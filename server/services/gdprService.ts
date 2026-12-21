@@ -30,8 +30,11 @@ import {
   notes,
   teamMembers,
   pushSubscriptions,
+  organizations,
+  tenants,
+  tenantScreenings,
 } from "@shared/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import crypto from "crypto";
 import { getActiveHoldsForOrg, assertNotUnderLegalHold, LegalHoldViolationError } from "./legalHold";
 import { clock } from "../utils/clock";
@@ -40,6 +43,14 @@ import { DSAR_DOMAINS, type DsarSubjectKind } from "@shared/privacy/dsarDomains"
 // routes, so erasure cannot be reached around it.
 import type { DsarSubject } from "./privacy/dsarActionGate";
 import { buildSubjectExport, type DsarSubjectExport } from "./privacy/dsarExporters";
+import {
+  tenantDepositRows,
+  tenantLeaseRows,
+  tenantLedgerRows,
+  tenantPropertyConditionRows,
+  tenantScreeningRows,
+} from "./privacy/tenantSubjectRecords";
+import { screeningRetainedUntil, tenantMirrorRetainedUntil, tenantScreeningRetentionDays } from "@shared/privacy/tenantScreeningRetention";
 
 /**
  * Safety limit per export domain. privacy/dsarExporters.ts holds a
@@ -89,7 +100,10 @@ export type LeadErasureReport = {
  */
 export class DsarErasureRefusedError extends Error {
   constructor(
-    public readonly reason: "SUBJECT_ALREADY_ERASED" | "RETENTION_REQUIRED_LOAN_RECORDS",
+    public readonly reason:
+      | "SUBJECT_ALREADY_ERASED"
+      | "RETENTION_REQUIRED_LOAN_RECORDS"
+      | "RETENTION_REQUIRED_SCREENING_RECORDS",
     message: string,
     public readonly details: Record<string, unknown> = {},
   ) {
@@ -367,6 +381,162 @@ async function eraseLeadSubject(organizationId: number, leadId: number): Promise
   };
 }
 
+/** A tenant is erased when its email carries the per-id tenant erasure marker. */
+export function isTenantErased(tenant: { id: string; email: string | null }): boolean {
+  return tenant.email === `deleted-tenant-${tenant.id}@gdpr-deleted.invalid`;
+}
+
+/** Tenant columns erasure overwrites: identity, contact and the screening mirror. */
+const TENANT_ERASURE_FIELDS = [
+  "firstName",
+  "lastName",
+  "companyName",
+  "email",
+  "phone",
+  "smsConsent",
+  "smsConsentAt",
+  "dateOfBirth",
+  "governmentIdLast4",
+  "screeningCompletedAt",
+  "screeningCreditScore",
+  "screeningHasPriorEviction",
+  "screeningHasCriminalRecord",
+  "screeningIncomeMonthlyCents",
+  "screeningCriteriaMet",
+  "notes",
+] as const;
+
+/** What `eraseTenantSubject` did. Retained rows are named by id, per table. */
+export type TenantErasureReport = {
+  organizationId: number;
+  tenantId: string;
+  erasedAt: string;
+  fieldsAnonymized: string[];
+  tenantsAnonymized: number;
+  screeningsDeleted: number;
+  retainedRecords: Record<string, string[]>;
+};
+
+/**
+ * Erase a rental tenant subject in ONE organization (Cure 3; founder rulings
+ * 2026-12-21, desk comment 7912382250).
+ *
+ * Order — every refusal happens before the first write:
+ *   1. org-wide legal hold → LegalHoldViolationError naming the hold;
+ *   2. already erased → SUBJECT_ALREADY_ERASED;
+ *   3. any screening still inside its retention window (2 years from the
+ *      decision, configurable — shared/privacy/tenantScreeningRetention.ts)
+ *      → RETENTION_REQUIRED_SCREENING_RECORDS naming the screenings and the
+ *      date erasure opens. A screening result on the tenant row itself is
+ *      held the same way (tenantRowScreeningHeld). Nothing has to be lifted: once the last window
+ *      lapses the same request succeeds (ruling 3);
+ *   4. anonymize the tenant row, delete the lapsed screenings, and keep the
+ *      lease, rent ledger, deposit and property-condition rows, naming each
+ *      kept row by id (TENANT_LEDGER_RETAIN in shared/privacy/dsarDomains.ts).
+ *
+ * The write is one transaction: an anonymized tenant never coexists with
+ * screenings that erasure meant to delete.
+ */
+async function eraseTenantSubject(subject: Extract<DsarSubject, { kind: "tenant" }>): Promise<TenantErasureReport> {
+  const { organizationId, tenantId } = subject;
+  await assertNotUnderLegalHold(organizationId, "tenant", tenantId);
+
+  // The whole row: its screening result (the mirror columns) is held by the
+  // same retention window as the screening rows.
+  const [tenant] = await db
+    .select()
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)));
+  if (!tenant) throw new Error(`Tenant ${tenantId} not found in organization ${organizationId}`);
+  if (isTenantErased(tenant)) {
+    throw new DsarErasureRefusedError("SUBJECT_ALREADY_ERASED", "This subject was already erased; nothing was changed.");
+  }
+
+  const [org] = await db
+    .select({ settings: organizations.settings })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId));
+  const days = tenantScreeningRetentionDays(org?.settings);
+  const now = clock.now();
+  const screenings = await tenantScreeningRows(subject);
+  const held = screenings
+    .map((r) => ({ id: r.id, until: screeningRetainedUntil(r, days) }))
+    .filter((r) => r.until.getTime() > now.getTime());
+  // A screening result written onto the tenant row with no screening row
+  // behind it (POST /api/tenants) is held the same way.
+  const mirrorUntil = tenantMirrorRetainedUntil(tenant, days);
+  const mirrorHeld = mirrorUntil !== null && mirrorUntil.getTime() > now.getTime();
+  if (held.length > 0 || mirrorHeld) {
+    const untils = held.map((h) => h.until.getTime());
+    if (mirrorHeld) untils.push(mirrorUntil.getTime());
+    const opensAt = new Date(Math.max(...untils));
+    throw new DsarErasureRefusedError(
+      "RETENTION_REQUIRED_SCREENING_RECORDS",
+      `This applicant's screening record(s) must be kept for ${days} days from the screening decision (FCRA record retention). Erasure is refused until ${opensAt.toISOString().slice(0, 10)}, when it opens on its own; the export is available now.`,
+      { screeningIds: held.map((h) => h.id), tenantRowScreeningHeld: mirrorHeld, retentionDays: days, opensAt: opensAt.toISOString() },
+    );
+  }
+
+  const { leaseTenantRows, leaseRows } = await tenantLeaseRows(subject);
+  const { chargeRows, paymentRows } = await tenantLedgerRows(subject);
+  const deposits = await tenantDepositRows(subject);
+  const { ticketRows, inspectionRows } = await tenantPropertyConditionRows(subject);
+  const retainedRecords: Record<string, string[]> = {
+    lease_tenants: leaseTenantRows.map((r) => r.id),
+    rental_leases: leaseRows.map((r) => r.id),
+    rent_charges: chargeRows.map((r) => r.id),
+    rent_payments: paymentRows.map((r) => r.id),
+    security_deposits: deposits.map((r) => r.id),
+    maintenance_tickets: ticketRows.map((r) => r.id),
+    move_inspections: inspectionRows.map((r) => r.id),
+  };
+
+  const screeningIds = screenings.map((r) => r.id);
+  const { tenantsAnonymized, screeningsDeleted } = await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(tenants)
+      .set({
+        firstName: "[Deleted]",
+        lastName: "[Tenant]",
+        companyName: null,
+        email: `deleted-tenant-${tenantId}@gdpr-deleted.invalid`,
+        phone: null,
+        smsConsent: false,
+        smsConsentAt: null,
+        dateOfBirth: null,
+        governmentIdLast4: null,
+        screeningCompletedAt: null,
+        screeningCreditScore: null,
+        screeningHasPriorEviction: null,
+        screeningHasCriminalRecord: null,
+        screeningIncomeMonthlyCents: null,
+        screeningCriteriaMet: null,
+        notes: null,
+        updatedAt: now,
+      })
+      .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)))
+      .returning({ id: tenants.id });
+    const deleted =
+      screeningIds.length === 0
+        ? []
+        : await tx
+            .delete(tenantScreenings)
+            .where(and(eq(tenantScreenings.organizationId, organizationId), inArray(tenantScreenings.id, screeningIds)))
+            .returning({ id: tenantScreenings.id });
+    return { tenantsAnonymized: updated.length, screeningsDeleted: deleted.length };
+  });
+
+  return {
+    organizationId,
+    tenantId,
+    erasedAt: now.toISOString(),
+    fieldsAnonymized: [...TENANT_ERASURE_FIELDS],
+    tenantsAnonymized,
+    screeningsDeleted,
+    retainedRecords,
+  };
+}
+
 /** Domains erasure RETAINS for a subject kind — derived from the registry, never hand-written. */
 function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reason: string }> {
   const retained: Array<{ domain: string; reason: string }> = [];
@@ -387,7 +557,7 @@ function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reas
  * is checked first: an already-erased subject is refused by name.
  */
 export async function eraseDsarSubject(subject: DsarSubject): Promise<{
-  report: DeletionReport | LeadErasureReport;
+  report: DeletionReport | LeadErasureReport | TenantErasureReport;
   retained: Array<{ domain: string; reason: string }>;
   operatorFollowUps: string[];
 }> {
@@ -408,6 +578,11 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
         `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the AcreOS users row only; the Clerk user was not deleted (S-3).`,
       ],
     };
+  }
+
+  if (subject.kind === "tenant") {
+    const report = await eraseTenantSubject(subject);
+    return { report, retained: retainedDomainsFor("tenant"), operatorFollowUps: [] };
   }
 
   const [lead] = await db

@@ -6,10 +6,8 @@
  */
 
 import { jsPDF } from "jspdf";
-import { db } from "../db";
-import { properties, deals, territories } from "@shared/schema";
-import { eq, and, desc, sql } from "drizzle-orm";
 import { clock } from "../utils/clock";
+import { orgInventoryCounties } from "./inventoryCounties";
 
 const GREEN: [number, number, number] = [30, 58, 30];
 const GRAY: [number, number, number] = [80, 80, 80];
@@ -244,27 +242,19 @@ export async function generateCountyReport(state: string, county: string): Promi
 // Data helpers (gracefully return empty/null on failure)
 // ---------------------------------------------------------------------------
 
+/**
+ * The org's counties for the report's portfolio context: the shared rule
+ * (live parcels only, one county however its name was typed, most-held
+ * first), cut at 20.
+ */
 async function getPortfolioCounties(orgId: number) {
-  const result = await db
-    .select({
-      county: properties.county,
-      state: properties.state,
-      propertyCount: sql<number>`COUNT(*)`,
-    })
-    .from(properties)
-    .where(eq(properties.organizationId, orgId))
-    .groupBy(properties.county, properties.state)
-    .orderBy(sql`COUNT(*) DESC`)
-    .limit(20);
-
-  return result
-    .filter((r) => r.county && r.state)
-    .map((r) => ({
-      county: r.county!,
-      state: r.state!,
-      propertyCount: Number(r.propertyCount),
-      appreciation: null as number | null,
-    }));
+  const counties = await orgInventoryCounties(orgId);
+  return counties.slice(0, 20).map((c) => ({
+    county: c.county,
+    state: c.state,
+    propertyCount: c.parcels,
+    appreciation: null as number | null,
+  }));
 }
 
 async function getMarketPredictions() {

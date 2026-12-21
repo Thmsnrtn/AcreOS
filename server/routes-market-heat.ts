@@ -22,9 +22,9 @@
  */
 
 import type { Express, Response } from "express";
-import { and, asc, count, desc, eq, gte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "./db";
-import { countyMarketRollups, properties } from "@shared/schema";
+import { countyMarketRollups } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
@@ -33,20 +33,26 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
 import { MIN_COHORT_SIZE, MIN_DISTINCT_OPERATORS } from "./services/dataCoop/privacyRollup";
 import { CROSS_ORG_CONSENT_EFFECTIVE_AT } from "./services/sophiePrivacyGuard";
+import { orgInventoryCounties } from "./services/inventoryCounties";
 
-/** Latest-period rollup for one county computed under the consent rule, or null. */
+/**
+ * Latest-period rollup for one county computed under the consent rule, or
+ * null. A county is matched by name regardless of case and surrounding
+ * spaces, the same way "Your counties" groups the inventory; if two spellings
+ * both cleared the floor for the latest period, the larger cohort is shown.
+ */
 async function latestRollup(state: string, county: string) {
   const rows = await db
     .select()
     .from(countyMarketRollups)
     .where(
       and(
-        eq(countyMarketRollups.state, state.toUpperCase()),
-        eq(countyMarketRollups.county, county),
+        eq(countyMarketRollups.state, state.trim().toUpperCase()),
+        sql`lower(trim(${countyMarketRollups.county})) = ${county.trim().toLowerCase()}`,
         gte(countyMarketRollups.computedAt, CROSS_ORG_CONSENT_EFFECTIVE_AT),
       ),
     )
-    .orderBy(desc(countyMarketRollups.period))
+    .orderBy(desc(countyMarketRollups.period), desc(countyMarketRollups.cohortSize))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -73,23 +79,15 @@ export function registerMarketHeatRoutes(app: Express): void {
         // arbitrary and nothing said any were missing. Now the counties
         // holding the most of the org's parcels come first (ties
         // alphabetical), and totalCounties says how many there are.
-        const countyRows = await db
-          .select({
-            county: properties.county,
-            state: properties.state,
-            parcels: count(),
-          })
-          .from(properties)
-          .where(and(eq(properties.organizationId, orgId), ne(properties.status, "deleted")))
-          .groupBy(properties.state, properties.county)
-          .orderBy(desc(count()), asc(properties.state), asc(properties.county));
+        // One county however its name was typed, live parcels only: the
+        // shared rule (server/services/inventoryCounties.ts).
+        const allCounties = await orgInventoryCounties(orgId);
 
-        const allCounties = countyRows.filter((r) => r.county && r.state);
         const counties = allCounties.slice(0, MY_COUNTIES_CAP);
 
         const results = [] as Array<Record<string, unknown>>;
         for (const c of counties) {
-          const state = String(c.state).toUpperCase();
+          const state = String(c.state);
           const county = String(c.county);
           const rollup = await latestRollup(state, county);
           if (rollup) {
