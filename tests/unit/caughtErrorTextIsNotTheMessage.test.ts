@@ -21,7 +21,13 @@
  *
  * Population: every non-test .ts under server/ (parsed, never regex-scanned),
  * and in each file every catch clause, promise rejection handler and
- * error-named function parameter, and every `Errors.*` call. Floors on each;
+ * error-named function parameter, every `Errors.*` call, and — widened
+ * 2026-12-21 (desk ruling #1043 comment 7897692674) — every direct call to the
+ * raw body writers `sendError` / `sendErrorWithFields` bound to
+ * `server/utils/errors.ts`. Those 315 calls had never been read: a route that
+ * wrote `sendError(res, 400, "BAD_REQUEST", err.message)` was invisible to a
+ * census of `Errors.*`. Measured on main 8941be850 the widening added 40 sites
+ * (23 keys) to the baseline: a population change, recorded, not a raise. Floors on each;
  * the helper tables are checked against the real `Errors` object so a new
  * helper cannot sit outside them; one canary per extraction shape.
  */
@@ -30,8 +36,9 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { stripComments } from "../helpers/stripComments";
 import { REPO_ROOT, listServerSources, parseSource, rel } from "../helpers/serverPopulation";
-import { analyzeSource, BUILTIN_ERROR_CLASSES, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, PARAM_CLASS_RULING, TYPED_GUARDS, type FileReport, type Site } from "../helpers/caughtErrorText";
+import { analyzeSource, boundSenders, BUILTIN_ERROR_CLASSES, SENDER_ARGS, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, PARAM_CLASS_RULING, TYPED_GUARDS, type FileReport, type Site } from "../helpers/caughtErrorText";
 import baseline from "./caughtErrorText.baseline.json";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
@@ -252,6 +259,51 @@ describe("the detector (canaries — one per shape it relies on)", () => {
     expect(r.patternOrBareCatches).toBe(2);
   });
 
+  describe("the raw body writers (sendError / sendErrorWithFields), bound to server/utils/errors.ts", () => {
+    // A fixture placed where a route file lives, so "./utils/errors" resolves
+    // to the real module.
+    const at = "server/routes-fixture.ts";
+    const run = (src: string) => analyzeSource(parseSource(at, src), at);
+    const imp = 'import { Errors, sendError, sendErrorWithFields } from "./utils/errors";\n';
+    const handler = (body: string) => `${imp}async function h(req, res) { try { await go(); } catch (err) { ${body} } }`;
+
+    it("flags the caught error's text as sendError's message", () => {
+      const s = run(handler('return sendError(res, 400, "BAD_REQUEST", err.message);')).sites;
+      expect(s.map((x) => [x.helper, x.role, x.typed])).toEqual([["sendError", "message", false]]);
+    });
+    it("flags it as details, and sendErrorWithFields' fields as details", () => {
+      expect(run(handler('return sendError(res, 409, "CONFLICT", "Conflict", { why: err.message });')).sites.map((x) => [x.helper, x.role])).toEqual([["sendError", "details"]]);
+      expect(run(handler('return sendErrorWithFields(res, 402, "PAY", "Pay first", { reason: err.message });')).sites.map((x) => [x.helper, x.role])).toEqual([["sendErrorWithFields", "details"]]);
+      expect(run(handler('return sendErrorWithFields(res, 402, "PAY", err.message, {});')).sites.map((x) => [x.helper, x.role])).toEqual([["sendErrorWithFields", "message"]]);
+    });
+    it("reads a call through an alias and an `await import` of the module", () => {
+      const aliased = `import { sendError as fail } from "./utils/errors";\nasync function h(req, res) { try { await go(); } catch (err) { fail(res, 400, "X", err.message); } }`;
+      expect(run(aliased).sites.map((x) => x.helper)).toEqual(["sendError"]);
+      const dyn = `async function h(req, res) { const { sendError } = await import("./utils/errors"); try { await go(); } catch (err) { sendError(res, 400, "X", err.message); } }`;
+      expect(run(dyn).sites.map((x) => x.helper)).toEqual(["sendError"]);
+    });
+    it("fixed copy is no site, and a call behind `instanceof SomeError` is typed", () => {
+      expect(run(handler('return sendError(res, 400, "BAD_REQUEST", "Send a whole number.");')).sites).toEqual([]);
+      expect(run(handler('if (err instanceof QuotaError) return sendError(res, 409, "Q", err.message);')).sites.map((x) => x.typed)).toEqual([true]);
+    });
+    it("counts every bound call (in and out of a catch), and an unbound sender by name, never silently", () => {
+      const r = run(`${imp}sendError(res, 400, "X", "fixed");\nasync function h(req, res) { try { await go(); } catch (err) { sendError(res, 400, "X", "fixed"); } }`);
+      expect(r.senderCalls).toBe(2);
+      expect(r.senderCallsInCatch).toBe(1);
+      const local = run(`function sendError(res, s, c, m) {}\nasync function h(req, res) { try { await go(); } catch (err) { sendError(res, 400, "X", err.message); } }`);
+      expect(local.sites).toEqual([]);
+      expect(local.senderCalls).toBe(0);
+      expect(local.unboundSenders.map((u) => u.name)).toEqual(["sendError"]);
+      const other = run(`import { sendError } from "./utils/elsewhere";\nasync function h(req, res) { try { await go(); } catch (err) { sendError(res, 400, "X", err.message); } }`);
+      expect(other.sites).toEqual([]);
+      expect(other.unboundSenders).toHaveLength(1);
+    });
+    it("inside server/utils/errors.ts the declarations themselves are bound", () => {
+      const sf = parseSource("server/utils/errors.ts", "export function sendError() {}\nexport function sendErrorWithFields() {}");
+      expect([...boundSenders(sf, "server/utils/errors.ts").keys()].sort()).toEqual(Object.keys(SENDER_ARGS).sort());
+    });
+  });
+
   it("reports an Errors helper it cannot classify", () => {
     expect(analyze('try { a(); } catch (err) { Errors.somethingNew(res, err.message); }').unknownHelpers).toHaveLength(1);
   });
@@ -262,7 +314,7 @@ describe("the detector (canaries — one per shape it relies on)", () => {
 const FILES = listServerSources();
 const reports = FILES.map((f) => analyzeSource(parseSource(f, fs.readFileSync(f, "utf8")), rel(f)));
 const SITES = reports.flatMap((r) => r.sites);
-const sum = (k: keyof Pick<FileReport, "catchClauses" | "promiseHandlers" | "errorParams" | "errorsCalls" | "errorsCallsInCatch">) =>
+const sum = (k: keyof Pick<FileReport, "catchClauses" | "promiseHandlers" | "errorParams" | "errorsCalls" | "errorsCallsInCatch" | "senderCalls" | "senderCallsInCatch">) =>
   reports.reduce((n, r) => n + r[k], 0);
 
 describe("the population", () => {
@@ -273,6 +325,11 @@ describe("the population", () => {
     expect(sum("errorParams")).toBeGreaterThan(200);
     expect(sum("errorsCalls")).toBeGreaterThan(4000);
     expect(sum("errorsCallsInCatch")).toBeGreaterThan(2000);
+    // The raw body writers (widened 2026-12-21): measured 315 bound calls, 62
+    // inside a catch, on main 8941be850. Floors well below, so a binder that
+    // stopped resolving the import reads as a failure, not a clean tree.
+    expect(sum("senderCalls")).toBeGreaterThan(250);
+    expect(sum("senderCallsInCatch")).toBeGreaterThan(40);
     // The census found 226 sites on 2026-12-14; a parser that stopped matching
     // would read as a sudden clean tree.
     //
@@ -307,6 +364,28 @@ describe("the population", () => {
     const unclassified = helpers.filter((h) => !(h in MESSAGE_ARG) && !(h in DETAILS_ARG) && !NO_TEXT_HELPERS.has(h));
     expect(unclassified).toEqual([]);
     expect(reports.flatMap((r) => r.unknownHelpers)).toEqual([]);
+  });
+
+  it("every call named like a raw body writer is bound to server/utils/errors.ts (none read as clean by being unresolved)", () => {
+    const unbound = reports.flatMap((r, i) => r.unboundSenders.map((u) => `${rel(FILES[i])}:${u.line} ${u.name}`));
+    expect(unbound).toEqual([]);
+  });
+
+  it("per file, the parse reads every raw body writer call a comment-stripped scan finds (no member silently dropped)", () => {
+    // The scan is the cross-check, never the gate: it cannot tell a call from
+    // a string, but on this tree they agree, and a file where the parse finds
+    // fewer calls than the text holds is a file the census stopped reading.
+    const disagree: string[] = [];
+    let filesWithCalls = 0;
+    FILES.forEach((f, i) => {
+      const code = stripComments(fs.readFileSync(f, "utf8"));
+      const named = (code.match(/(?<![\w.$])sendError(?:WithFields)?\s*\(/g) ?? []).length;
+      const declared = (code.match(/function\s+sendError(?:WithFields)?\s*\(/g) ?? []).length;
+      if (named - declared > 0) filesWithCalls++;
+      if (named - declared !== reports[i].senderCalls) disagree.push(`${rel(FILES[i])}: scan ${named - declared}, parse ${reports[i].senderCalls}`);
+    });
+    expect(disagree).toEqual([]);
+    expect(filesWithCalls).toBeGreaterThan(80);
   });
 });
 
