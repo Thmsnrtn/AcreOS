@@ -100,6 +100,13 @@ interface PortfolioAlert {
   };
 }
 
+/** `GET /api/ai/portfolio/alerts?withTotal=1`: the page plus counts over every match. */
+interface PortfolioAlertsPage {
+  alerts: PortfolioAlert[];
+  total: number;
+  bySeverity: Record<string, number>;
+}
+
 interface ComplianceRule {
   id: number;
   state: string;
@@ -201,10 +208,14 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
     },
   });
 
-  const { data: alerts, isLoading: alertsLoading, isError: alertsError, error: alertsErrorObj, isFetching: alertsFetching, refetch: refetchAlerts } = useQuery<PortfolioAlert[]>({
-    queryKey: ["/api/ai/portfolio/alerts"],
+  // Its own key under the alerts prefix: the founder AI console caches the
+  // bare array at ["/api/ai/portfolio/alerts"], and this read is a different
+  // shape (the page plus counts over every active alert). The prefix still
+  // means a scan or dismiss invalidates both.
+  const { data: alertsPage, isLoading: alertsLoading, isError: alertsError, error: alertsErrorObj, isFetching: alertsFetching, refetch: refetchAlerts } = useQuery<PortfolioAlertsPage>({
+    queryKey: ["/api/ai/portfolio/alerts", "active-with-total"],
     queryFn: async () => {
-      const res = await fetch("/api/ai/portfolio/alerts?status=active", { credentials: "include" });
+      const res = await fetch("/api/ai/portfolio/alerts?status=active&withTotal=1", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch alerts");
       return res.json();
     },
@@ -278,11 +289,17 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
     refetchProjections();
   };
 
-  const activeAlerts = alerts?.filter(a => a.status === "active") || [];
-  const criticalAlerts = activeAlerts.filter(a => a.severity === "critical").length;
-  const highAlerts = activeAlerts.filter(a => a.severity === "high").length;
-  const mediumAlerts = activeAlerts.filter(a => a.severity === "medium" || a.severity === "warning").length;
-  const lowAlerts = activeAlerts.filter(a => a.severity === "low" || a.severity === "info").length;
+  // The list is the worst-first page the server returns (at most 50); every
+  // figure below is counted over all active alerts (DEFECT-0171).
+  const activeAlerts = alertsPage?.alerts.filter(a => a.status === "active") || [];
+  const bySeverity = alertsPage?.bySeverity ?? {};
+  const activeTotal = alertsPage?.total ?? activeAlerts.length;
+  const criticalAlerts = bySeverity.critical ?? 0;
+  const highAlerts = bySeverity.high ?? 0;
+  const mediumAlerts = (bySeverity.medium ?? 0) + (bySeverity.warning ?? 0);
+  const lowAlerts = (bySeverity.low ?? 0) + (bySeverity.info ?? 0);
+  const shownAlerts = Math.min(activeAlerts.length, 5);
+  const moreAlerts = activeTotal - shownAlerts;
 
   const pieChartData = summary?.statusBreakdown
     .filter(s => s.count > 0)
@@ -413,9 +430,9 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                   <div className="flex items-center gap-2">
                     <Bell className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
                     <CardTitle className="acr-section-h2 text-section-h2">Portfolio alerts</CardTitle>
-                    {!alertsLoading && activeAlerts.length > 0 && (
-                      <Badge variant="secondary" className="bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink" aria-live="polite" aria-label={`${activeAlerts.length} active alert${activeAlerts.length === 1 ? "" : "s"}`}>
-                        <span className="tabular-nums">{activeAlerts.length}</span> active
+                    {!alertsLoading && activeTotal > 0 && (
+                      <Badge variant="secondary" className="bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink" aria-live="polite" aria-label={`${activeTotal} active alert${activeTotal === 1 ? "" : "s"}`} data-testid="badge-portfolio-alerts-active">
+                        <span className="tabular-nums">{activeTotal.toLocaleString()}</span> active
                       </Badge>
                     )}
                   </div>
@@ -448,7 +465,7 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                     description="Your portfolio alerts couldn't be loaded. Try again."
                     testId="portfolio-alerts-error"
                   />
-                ) : activeAlerts.length === 0 ? (
+                ) : activeTotal === 0 ? (
                   /* Canonical EmptyState — celebratory tone for a healthy zero state. */
                   // TODO(cta): "View dismissed alerts" filter could go here when dismissal history ships.
                   <EmptyState
@@ -543,9 +560,9 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                         );
                       })}
                     </ul>
-                    {activeAlerts.length > 5 && (
-                      <p className="text-sm text-muted-foreground text-center pt-2">
-                        And <span className="tabular-nums">{activeAlerts.length - 5}</span> more alert{activeAlerts.length - 5 === 1 ? "" : "s"}…
+                    {moreAlerts > 0 && (
+                      <p className="text-sm text-muted-foreground text-center pt-2" data-testid="text-portfolio-alerts-more">
+                        And <span className="tabular-nums">{moreAlerts.toLocaleString()}</span> more alert{moreAlerts === 1 ? "" : "s"}…
                       </p>
                     )}
                   </div>

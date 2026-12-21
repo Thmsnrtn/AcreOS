@@ -480,7 +480,17 @@ export function registerAIOperationsRoutes(app: Express): void {
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
       const alerts = await portfolioSentinelService.getActiveAlerts(org.id, options);
-      
+
+      // `withTotal=1` adds the counts over every matching alert, so a page
+      // that shows "N active" never states the length of this capped list
+      // (DEFECT-0171). Without it the response stays the bare array the
+      // founder AI console reads.
+      if (req.query.withTotal === "1") {
+        const { severities, status } = options;
+        const counts = await portfolioSentinelService.countActiveAlerts(org.id, { severities, status });
+        return res.json({ alerts, total: counts.total, bySeverity: counts.bySeverity });
+      }
+
       res.json(alerts);
     } catch (error) {
       logger.error("Get alerts error", error);
