@@ -63,3 +63,18 @@
 - No product code changed. All 3 files pass 107/107.
 
 **Next.** Desk: audit, then the Buy-and-Hold (f) read-back. The desk spec's "drill first" leg on staging (a synthetic tenant in a dedicated org) is desk-side: this lane's drill is the real-database one above, run against main's product code first (16 red) and then the change. Cure 1 (B-1 register line) is its own PR.
+
+## Bundle fix (head after `4f5251a1d`)
+
+CI's Build leg was red on `4f5251a1d`: the founder bundle measured 2161 KB against its 2160 KB ceiling (job 156530976268). The ceiling stays where it is. The component paid its own way instead, with no change to what it shows or to any test id:
+
+- The loan and lease retention refusals are one outcome kind with a `lease` flag, rendered by one Alert. They were two near-identical blocks.
+- The borrower and tenant warnings, both before submit and in the confirm dialog, are one Alert each, keyed the same way.
+- The three warning icons share one element. `borrower` and `tenantOfRecord` are optional on a candidate, so candidates that are neither carry no `false` fields.
+- The tenant warning copy is shorter, and still says "tenant of record".
+
+Measured with `node scripts/check-bundle-size.js --output founder` after a founder build: 2,212,085 bytes → 2,211,812 bytes, against a limit of 2,211,840 (2160 × 1024). That is **28 bytes under**. The founder budget is effectively full: the next founder-side change of any size will need its own trim, or a deliberate slimming slice. Main moved only by two ledger doc commits since this branch's base, so the measurement holds for the merge.
+
+DSAR neighbours: 15 files, 192 tests, of which 171 passed and 21 skipped. The 21 skips are the two real-DB drills, which then passed 21/21 against the drill database. `dsarSubjectActions.test.tsx` passes 8/8.
+
+`npm run check` on this tree: exit 0, read from a redirected file, not a pipe.
