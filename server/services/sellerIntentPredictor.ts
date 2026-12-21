@@ -899,29 +899,37 @@ What negotiation approach do you recommend?`
    * how many it holds of how many qualify.
    */
   async getHotLeads(organizationId: number, minScore: number): Promise<SellerIntentBook> {
-    const latest = sql`
-      select distinct on (p.lead_id) p.id, p.lead_id, p.intent_score, p.intent_level
-      from ${sellerIntentPredictions} p
-      join ${leads} l on l.id = p.lead_id and l.organization_id = p.organization_id
-      where p.organization_id = ${organizationId} and l.deleted_at is null
-      order by p.lead_id, p.created_at desc, p.id desc`;
-
+    // Each live lead's latest prediction: `q` picks the newest row per lead,
+    // `l` drops deleted leads. Table names are written literally (no CTE) so
+    // rawSqlColumnsExist can resolve and check every column.
     const summary = await db.execute(sql`
-      with latest as (${latest})
       select
         count(*)::int as tracked,
-        (count(*) filter (where intent_level = 'very_high'))::int as very_high,
-        (count(*) filter (where intent_level = 'high'))::int as high,
-        round(avg(intent_score))::int as average_score,
-        (count(*) filter (where intent_score >= ${minScore}))::int as above
-      from latest`);
+        (count(*) filter (where p.intent_level = 'very_high'))::int as very_high,
+        (count(*) filter (where p.intent_level = 'high'))::int as high,
+        round(avg(p.intent_score))::int as average_score,
+        (count(*) filter (where p.intent_score >= ${minScore}))::int as above
+      from seller_intent_predictions p
+      join leads l on l.id = p.lead_id and l.organization_id = p.organization_id
+      where p.organization_id = ${organizationId} and l.deleted_at is null
+        and p.id in (
+          select distinct on (q.lead_id) q.id from seller_intent_predictions q
+          where q.organization_id = ${organizationId}
+          order by q.lead_id, q.created_at desc, q.id desc
+        )`);
     const row = (summary.rows[0] ?? {}) as Record<string, unknown>;
 
     const top = await db.execute(sql`
-      with latest as (${latest})
-      select id from latest
-      where intent_score >= ${minScore}
-      order by intent_score desc, id desc
+      select p.id from seller_intent_predictions p
+      join leads l on l.id = p.lead_id and l.organization_id = p.organization_id
+      where p.organization_id = ${organizationId} and l.deleted_at is null
+        and p.intent_score >= ${minScore}
+        and p.id in (
+          select distinct on (q.lead_id) q.id from seller_intent_predictions q
+          where q.organization_id = ${organizationId}
+          order by q.lead_id, q.created_at desc, q.id desc
+        )
+      order by p.intent_score desc, p.id desc
       limit ${HOT_LEADS_LIST_CAP}`);
     const ids = (top.rows as Array<{ id: number }>).map((r) => Number(r.id));
 
