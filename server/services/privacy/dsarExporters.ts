@@ -62,6 +62,15 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "../../db";
 import {
+  leaseTenants,
+  maintenanceTickets,
+  moveInspections,
+  rentCharges,
+  rentPayments,
+  rentalLeases,
+  securityDeposits,
+  tenantScreenings,
+  tenants,
   activityEvents,
   aiConversations,
   borrowerMessages,
@@ -95,6 +104,14 @@ import { DSAR_IDENTITY_POSTURE } from "@shared/privacy/dsarIdentityPosture";
 import { omitSecretColumns } from "../../utils/secretColumns";
 import { clock } from "../../utils/clock";
 import type { DsarSubject } from "./dsarActionGate";
+import {
+  tenantDepositRows,
+  tenantLeaseRows,
+  tenantLedgerRows,
+  tenantProfileRows,
+  tenantPropertyConditionRows,
+  tenantScreeningRows,
+} from "./tenantSubjectRecords";
 
 /**
  * Safety cap per domain. Module-private: it mirrors gdprService.ts's exported
@@ -127,7 +144,7 @@ export class ExportTooLargeError extends Error {
 
 export interface DsarSubjectExport {
   exportedAt: string;
-  subject: { kind: DsarSubjectKind; userId?: string; organizationId?: number; leadId?: number };
+  subject: { kind: DsarSubjectKind; userId?: string; organizationId?: number; leadId?: number; tenantId?: string };
   /** DSAR_IDENTITY_POSTURE.id */
   posture: string;
   domains: Record<string, unknown[]>;
@@ -138,6 +155,7 @@ export interface DsarSubjectExport {
 
 type UserSubject = Extract<DsarSubject, { kind: "user" }>;
 type LeadSubject = Extract<DsarSubject, { kind: "lead" }>;
+type TenantSubject = Extract<DsarSubject, { kind: "tenant" }>;
 
 function asUser(s: DsarSubject, domain: string): UserSubject {
   if (s.kind !== "user") throw new Error(`DSAR exporter "${domain}" is a user-subject domain; got a ${s.kind} subject`);
@@ -148,6 +166,14 @@ function asLead(s: DsarSubject, domain: string): LeadSubject {
   if (s.kind !== "lead") throw new Error(`DSAR exporter "${domain}" is a lead-subject domain; got a ${s.kind} subject`);
   return s;
 }
+
+function asTenant(s: DsarSubject, domain: string): TenantSubject {
+  if (s.kind !== "tenant") throw new Error(`DSAR exporter "${domain}" is a tenant-subject domain; got a ${s.kind} subject`);
+  return s;
+}
+
+/** A processor reference on a rent payment — never exported. */
+const RENT_PAYMENT_PROCESSOR_KEYS = ["stripePaymentIntentId"] as const;
 
 /** Throw rather than truncate (refuse-not-fabricate). */
 function capped<T>(domain: string, rows: T[]): T[] {
@@ -469,12 +495,66 @@ export const DSAR_EXPORTERS: Record<string, (s: DsarSubject) => Promise<unknown[
       .limit(MAX_EXPORT_RECORDS);
     return capped("activity_events", rows).map((r) => clean(activityEvents, r));
   },
+
+  // ─── Tenant subjects: ./tenantSubjectRecords reads the tenant's own rows ──
+  tenant_profile: async (s) => {
+    const t = asTenant(s, "tenant_profile");
+    return capped("tenant_profile", await tenantProfileRows(t)).map((r) => clean(tenants, r));
+  },
+
+  tenant_screenings: async (s) => {
+    const t = asTenant(s, "tenant_screenings");
+    return capped("tenant_screenings", await tenantScreeningRows(t)).map((r) => clean(tenantScreenings, r));
+  },
+
+  tenant_leases: async (s) => {
+    const t = asTenant(s, "tenant_leases");
+    const { leaseTenantRows, leaseRows } = await tenantLeaseRows(t);
+    return [
+      ...capped("tenant_leases", leaseTenantRows).map((r) => ({ table: "lease_tenants", record: clean(leaseTenants, r) })),
+      ...capped("tenant_leases", leaseRows).map((r) => ({ table: "rental_leases", record: clean(rentalLeases, r) })),
+    ];
+  },
+
+  tenant_rent_ledger: async (s) => {
+    const t = asTenant(s, "tenant_rent_ledger");
+    const { chargeRows, paymentRows } = await tenantLedgerRows(t);
+    return [
+      ...capped("tenant_rent_ledger", chargeRows).map((r) => ({ table: "rent_charges", record: clean(rentCharges, r) })),
+      ...capped("tenant_rent_ledger", paymentRows).map((r) => ({
+        table: "rent_payments",
+        record: clean(rentPayments, r, RENT_PAYMENT_PROCESSOR_KEYS),
+      })),
+    ];
+  },
+
+  tenant_security_deposits: async (s) => {
+    const t = asTenant(s, "tenant_security_deposits");
+    return capped("tenant_security_deposits", await tenantDepositRows(t)).map((r) => clean(securityDeposits, r));
+  },
+
+  tenant_property_condition: async (s) => {
+    const t = asTenant(s, "tenant_property_condition");
+    const { ticketRows, inspectionRows } = await tenantPropertyConditionRows(t);
+    return [
+      ...capped("tenant_property_condition", ticketRows).map((r) => ({
+        table: "maintenance_tickets",
+        record: clean(maintenanceTickets, r),
+      })),
+      ...capped("tenant_property_condition", inspectionRows).map((r) => ({
+        table: "move_inspections",
+        record: clean(moveInspections, r),
+      })),
+    ];
+  },
 };
 
 function subjectRef(subject: DsarSubject): DsarSubjectExport["subject"] {
-  return subject.kind === "user"
-    ? { kind: "user", userId: subject.userId }
-    : { kind: "lead", organizationId: subject.organizationId, leadId: subject.leadId };
+  if (subject.kind === "user") return { kind: "user", userId: subject.userId };
+  if (subject.kind === "tenant") {
+    return { kind: "tenant", organizationId: subject.organizationId, tenantId: subject.tenantId };
+  }
+  return { kind: "lead", organizationId: subject.organizationId, leadId: subject.leadId };
 }
 
 /**
