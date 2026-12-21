@@ -27,6 +27,11 @@ import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
 import { heldPropertyIds, taxHoldRefusal } from "./tax/landExit";
+// The refusals live in a db-free module so the route can match them by class
+// (census slice 42). A refused request: land the org does not hold
+// (DEFECT-0177), land under a tax hold, or a lead that is not the org's own
+// (DEFECT-0179) — routes answer 400. A property the org does not have — 404.
+import { BuyerMatchPropertyNotFoundError, BuyerMatchRefusal } from "./buyerMatchRefusal";
 type ProfileType = "individual" | "investor" | "developer" | "builder";
 type MatchStatus = "pending" | "presented" | "interested" | "not_interested" | "purchased";
 
@@ -104,16 +109,6 @@ interface BuyerPoolAnalysis {
   aiInsights?: string;
 }
 
-/**
- * A refused buyer-matching request: land the org does not hold (DEFECT-0177)
- * or a lead that is not the org's own (DEFECT-0179). Routes answer 400.
- */
-class BuyerMatchRefusal extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "BuyerMatchRefusal";
-  }
-}
 
 export class BuyerMatchingAIService {
 
@@ -348,7 +343,7 @@ export class BuyerMatchingAIService {
       ));
 
     if (!property) {
-      throw new Error(`Property ${propertyId} not found`);
+      throw new BuyerMatchPropertyNotFoundError(propertyId);
     }
     // A match offers the property to a buyer, and a fresh match emails them
     // (tpl_buyer_match_found). Sold, prospect or offer-stage land is not

@@ -17,14 +17,7 @@ import { clock } from "../utils/clock";
 import { stampOwnerSuppression } from "../services/trust/ownerSuppression";
 import { DEFAULT_GRANT_SOURCE, stampConsentForInsert, stampConsentForUpdate, stripConsentForImport } from "../services/consentStamp";
 import { leadHasOptedOut } from "../services/leadContactability";
-
-/** Refused merge: the two leads are different parcels (DEFECT-0161). */
-class LeadsAreDistinctParcelsError extends Error {
-  constructor() {
-    super("These leads are different parcels (different APN/county), not duplicates — merging would delete one.");
-    this.name = "LeadsAreDistinctParcelsError";
-  }
-}
+import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./leadMergeErrors";
 
 /**
  * The row a lead create actually inserts. Server-owned fields are set by the
@@ -545,7 +538,7 @@ export const leadRepo = {
     ]);
 
     if (!primary || !duplicate) {
-      throw new Error("Lead not found");
+      throw new MergeLeadNotFoundError();
     }
     // The merge ends by deleting the duplicate, so a hold on it refuses the
     // whole merge here, before the primary is rewritten.
