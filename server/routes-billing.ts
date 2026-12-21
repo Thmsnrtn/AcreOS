@@ -20,6 +20,24 @@ import { lenderServicingPhase } from "./services/borrower/servicingPhase";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { countActiveServicedNotes } from "./services/billing/activeServicedNotes";
+import {
+  StripeNotConfiguredError,
+  STRIPE_NOT_CONFIGURED_COPY,
+  TrialAlreadyUsedError,
+  TRIAL_ALREADY_USED_COPY,
+} from "./services/billing/billingRefusals";
+
+/**
+ * The one answer for a failed Stripe Connect call. AcreOS's own Stripe key not
+ * being set is a 503 with fixed copy; anything else is a logged 500. No
+ * caught error's own text reaches the caller (census slice 43).
+ */
+function answerStripeConnectFailure(res: Response, err: unknown): void {
+  if (err instanceof StripeNotConfiguredError) {
+    return Errors.serviceUnavailable(res, STRIPE_NOT_CONFIGURED_COPY);
+  }
+  Errors.internal(res, err);
+}
 
 export function registerBillingRoutes(app: Express): void {
   const api = app;
@@ -976,10 +994,7 @@ export function registerBillingRoutes(app: Express): void {
       res.json(result);
     } catch (err: any) {
       logger.error("Stripe Connect link error", err instanceof Error ? err : undefined);
-      if (err.message?.includes("not configured")) {
-        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
-      }
-      Errors.internal(res, err);
+      answerStripeConnectFailure(res, err);
     }
   });
 
@@ -992,10 +1007,7 @@ export function registerBillingRoutes(app: Express): void {
       res.json(status);
     } catch (err: any) {
       logger.error("Stripe Connect status error", err instanceof Error ? err : undefined);
-      if (err.message?.includes("not configured")) {
-        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
-      }
-      Errors.internal(res, err);
+      answerStripeConnectFailure(res, err);
     }
   });
 
@@ -1016,10 +1028,7 @@ export function registerBillingRoutes(app: Express): void {
       res.json(status);
     } catch (err: any) {
       logger.error("Stripe Connect refresh error", err instanceof Error ? err : undefined);
-      if (err.message?.includes("not configured")) {
-        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
-      }
-      Errors.internal(res, err);
+      answerStripeConnectFailure(res, err);
     }
   });
 
@@ -1048,10 +1057,7 @@ export function registerBillingRoutes(app: Express): void {
       res.json({ success: true });
     } catch (err: any) {
       logger.error("Stripe Connect disconnect error", err instanceof Error ? err : undefined);
-      if (err.message?.includes("not configured")) {
-        return sendError(res, 503, "SERVICE_UNAVAILABLE", err.message);
-      }
-      Errors.internal(res, err);
+      answerStripeConnectFailure(res, err);
     }
   });
 
@@ -1106,10 +1112,7 @@ export function registerBillingRoutes(app: Express): void {
       }
     } catch (err: any) {
       logger.error("Stripe payment link error", err instanceof Error ? err : undefined);
-      if (err.message?.includes("not configured")) {
-        return Errors.serviceUnavailable(res, err.message);
-      }
-      Errors.internal(res, err);
+      answerStripeConnectFailure(res, err);
     }
   });
 
@@ -1147,9 +1150,9 @@ export function registerBillingRoutes(app: Express): void {
       const tier = parsed.data.tier;
       const status = await trialService.startTrial(org.id, tier);
       res.json(status);
-    } catch (error: any) {
-      if (error.message.includes("already used")) {
-        return sendError(res, 409, "CONFLICT", error.message);
+    } catch (error: unknown) {
+      if (error instanceof TrialAlreadyUsedError) {
+        return sendError(res, 409, "CONFLICT", TRIAL_ALREADY_USED_COPY, { reason: "trial_already_used" });
       }
       Errors.internal(res, error);
     }

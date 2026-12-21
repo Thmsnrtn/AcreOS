@@ -34,6 +34,7 @@ import {
   type CustomerMoneyRefusal,
 } from "./customerMoneyRouting";
 import { clock } from "../utils/clock";
+import { StripeNotConfiguredError } from "./billing/billingRefusals";
 
 function isStripeConfigured(): boolean {
   return !!process.env.STRIPE_SECRET_KEY;
@@ -144,7 +145,7 @@ export class StripeConnectService {
   ): Promise<{ accountId: string; onboardingUrl: string }> {
     const stripe = getStripeClient();
     if (!stripe) {
-      throw new Error("Stripe is not configured. Please contact support to enable payment processing.");
+      throw new StripeNotConfiguredError();
     }
     
     // STANDARD, not Express (founder decision 2026-10-20 #5, under the
@@ -177,7 +178,7 @@ export class StripeConnectService {
   async createOnboardingLink(accountId: string): Promise<Stripe.AccountLink> {
     const stripe = getStripeClient();
     if (!stripe) {
-      throw new Error("Stripe is not configured. Please contact support to enable payment processing.");
+      throw new StripeNotConfiguredError();
     }
     
     const baseUrl = process.env.APP_URL || "http://localhost:5000";
@@ -343,7 +344,7 @@ export class StripeConnectService {
 
     const stripe = getStripeClient();
     if (!stripe) {
-      throw new Error("Stripe is not configured. Please contact support to enable payment processing.");
+      throw new StripeNotConfiguredError();
     }
     
     return stripe.setupIntents.create(
@@ -375,7 +376,7 @@ export class StripeConnectService {
 
     const stripe = getStripeClient();
     if (!stripe) {
-      throw new Error("Stripe is not configured. Please contact support to enable payment processing.");
+      throw new StripeNotConfiguredError();
     }
     
     return stripe.customers.create(
@@ -613,7 +614,7 @@ export class StripeConnectService {
 
     const stripe = getStripeClient();
     if (!stripe) {
-      throw new Error("Stripe is not configured. Please contact support to enable payment processing.");
+      throw new StripeNotConfiguredError();
     }
 
     const org = await storage.getOrganization(organizationId);

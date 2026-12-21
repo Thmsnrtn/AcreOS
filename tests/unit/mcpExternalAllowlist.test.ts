@@ -64,7 +64,9 @@ describe("the external MCP surface over the real catalog", () => {
         "get_stale_leads",
         "get_system_context",
         "get_tasks",
-        "recall_facts",
+        // recall_facts left by founder ruling 15 (2026-12-21): recall is
+        // user-scoped and an API key is not a user. recallFactsIsNotExternal
+        // pins it at the endpoint and pins that Pax still has it.
       ].sort(),
     );
   });
@@ -82,11 +84,17 @@ describe("the external MCP surface over the real catalog", () => {
 
   it("an org-wide context read needs every read scope it touches — a notes-only key cannot read lead names", () => {
     const notesOnly = ["notes:read"];
-    for (const n of ["get_system_context", "get_dashboard_stats", "get_tasks", "recall_facts"]) {
+    for (const n of ["get_system_context", "get_dashboard_stats", "get_tasks"]) {
       expect(keyMaySatisfyIntent(intentFor(n), notesOnly), n).toBe(false);
     }
     expect(keyMaySatisfyIntent(intentFor("get_system_context"), ["leads:read", "deals:read", "properties:read"])).toBe(true);
     expect(keyMaySatisfyIntent(intentFor("get_notes"), notesOnly)).toBe(true);
+  });
+
+  it("recall_facts is not on the list, and no key can satisfy it (ruling 15)", () => {
+    expect(INTENT_META.recall_facts).toBeDefined();
+    expect(EXTERNAL).not.toContain("recall_facts");
+    expect(keyMaySatisfyIntent(intentFor("recall_facts"), ["leads:read", "deals:read", "properties:read", "notes:read"])).toBe(false);
   });
 
   it("an intent that can spend on a provider is not on the list", () => {
