@@ -8,8 +8,7 @@ const router = Router();
 
 // A radar config or opportunity id is a positive whole number. Anything else
 // is the caller's mistake and is answered as one, before any query runs.
-function positiveIdParam(raw: string | string[]): number | null {
-  const text = routeParam(raw);
+function positiveIdParam(text: string): number | null {
   if (!/^[1-9][0-9]*$/.test(text)) return null;
   const id = Number(text);
   return Number.isSafeInteger(id) ? id : null;
@@ -32,7 +31,7 @@ router.get('/config', async (req: Request, res: Response) => {
 router.put('/config/:id', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const configId = positiveIdParam(req.params.id);
+    const configId = positiveIdParam(routeParam(req.params.id));
     if (configId === null) {
       return Errors.badRequest(res, "The radar config id must be a positive whole number.");
     }
@@ -121,7 +120,7 @@ router.post('/score', async (req: Request, res: Response) => {
 router.patch('/opportunities/:id/status', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const opportunityId = positiveIdParam(req.params.id);
+    const opportunityId = positiveIdParam(routeParam(req.params.id));
     if (opportunityId === null) {
       return Errors.badRequest(res, "The opportunity id must be a positive whole number.");
     }
