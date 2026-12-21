@@ -97,7 +97,13 @@ export default function NotesPipelinePage() {
   const [, navigate] = useLocation();
   const [newDialogOpen, setNewDialogOpen] = useState(false);
 
-  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ acquisitions: Acquisition[] }>({
+  // `stageCounts` and `total` are the server's counts over the whole book;
+  // `acquisitions` is at most the 200 most recently updated cards.
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{
+    acquisitions: Acquisition[];
+    stageCounts: Partial<Record<NoteAcquisitionStage, number>>;
+    total: number;
+  }>({
     queryKey: ["/api/note-acquisitions"],
     queryFn: async () => {
       const res = await fetch("/api/note-acquisitions", { credentials: "include" });
@@ -107,6 +113,7 @@ export default function NotesPipelinePage() {
   });
 
   const acquisitions = data?.acquisitions ?? [];
+  const countOf = (stage: NoteAcquisitionStage) => data?.stageCounts?.[stage] ?? 0;
   const byStage = new Map<NoteAcquisitionStage, Acquisition[]>();
   for (const def of STAGE_DEFS) byStage.set(def.stage, []);
   for (const a of acquisitions) {
@@ -118,7 +125,7 @@ export default function NotesPipelinePage() {
   // Hide terminal stages (on_book + passed) when empty to reduce clutter.
   const VISIBLE_STAGES = STAGE_DEFS.filter(
     (d) =>
-      !((d.stage === "on_book" || d.stage === "passed") && (byStage.get(d.stage)?.length ?? 0) === 0),
+      !((d.stage === "on_book" || d.stage === "passed") && countOf(d.stage) === 0),
   );
 
   return (
@@ -146,7 +153,7 @@ export default function NotesPipelinePage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-40" />)}
         </div>
-      ) : acquisitions.length === 0 ? (
+      ) : (data?.total ?? 0) === 0 ? (
         <EmptyState
           icon={FileText}
           headline="No acquisitions in flight"
@@ -162,6 +169,7 @@ export default function NotesPipelinePage() {
         <div className="space-y-4">
           {VISIBLE_STAGES.map((def) => {
             const items = byStage.get(def.stage) ?? [];
+            const count = countOf(def.stage);
             return (
               <div key={def.stage}>
                 <div className="flex items-center gap-2 mb-2">
@@ -172,14 +180,14 @@ export default function NotesPipelinePage() {
                   >
                     {def.label}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {items.length}
+                  <span className="text-xs text-muted-foreground" data-testid={`stage-count-${def.stage}`}>
+                    {count}
                     <span className="sr-only"> acquisitions in this stage</span>
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {items.length === 0 ? (
-                    <p className="text-xs text-muted-foreground italic">None</p>
+                    count === 0 ? <p className="text-xs text-muted-foreground italic">None</p> : null
                   ) : items.map((a) => (
                     <button
                       key={a.id}
@@ -206,6 +214,11 @@ export default function NotesPipelinePage() {
                     </button>
                   ))}
                 </div>
+                {items.length < count && (
+                  <p className="text-xs text-muted-foreground mt-2" data-testid={`stage-shown-${def.stage}`}>
+                    Showing the {items.length} most recently updated of {count}.
+                  </p>
+                )}
               </div>
             );
           })}
