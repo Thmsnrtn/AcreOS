@@ -65,7 +65,7 @@ export default function LeadsDedupePage() {
   const [pending, setPending] = useState<PendingMerge | null>(null);
   const [isMerging, setIsMerging] = useState(false);
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery<{ clusters: LeadCluster[] }>({
+  const { data, isLoading, error, refetch, isFetching } = useQuery<{ clusters: LeadCluster[]; totalClusters?: number; totalDuplicates?: number }>({
     queryKey: ["/api/leads/duplicate-clusters"],
     staleTime: 60_000,
   });
@@ -106,8 +106,11 @@ export default function LeadsDedupePage() {
     }
   };
 
+  // The server lists the largest clusters (at most 100) and counts every one;
+  // the header states the counts, never the length of the list (DEFECT-0171).
   const clusters = data?.clusters ?? [];
-  const totalDuplicates = clusters.reduce((s, c) => s + (c.leads.length - 1), 0);
+  const totalClusters = data?.totalClusters ?? clusters.length;
+  const totalDuplicates = data?.totalDuplicates ?? clusters.reduce((s, c) => s + (c.leads.length - 1), 0);
 
   const pendingPrimary =
     pending?.cluster.leads.find((l) => l.id === pending.primaryId) ?? null;
@@ -135,10 +138,15 @@ export default function LeadsDedupePage() {
             </Button>
           }
         >
-          {!isLoading && clusters.length > 0 && (
-            <p className="text-sm text-muted-foreground">
-              {plural(clusters.length, "cluster")} found · {plural(totalDuplicates, "duplicate")}{" "}
+          {!isLoading && totalClusters > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="text-dedupe-totals">
+              {plural(totalClusters, "cluster")} found · {plural(totalDuplicates, "duplicate")}{" "}
               ready to merge.
+            </p>
+          )}
+          {!isLoading && totalClusters > clusters.length && (
+            <p className="text-sm text-muted-foreground" data-testid="text-dedupe-scope">
+              Showing the {clusters.length.toLocaleString()} largest. Merge these to see the rest.
             </p>
           )}
         </PageHeader>
@@ -156,7 +164,7 @@ export default function LeadsDedupePage() {
             title="Couldn't scan for duplicates"
             description="The dedupe scanner didn't respond. Your leads are safe — retry when ready."
           />
-        ) : clusters.length === 0 ? (
+        ) : totalClusters === 0 ? (
           <EmptyState
             icon={CheckCircle2}
             headline="No duplicates found"
