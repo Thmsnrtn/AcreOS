@@ -23,7 +23,7 @@
  * counterparty email and goes out only on the org's own connected identity, from
  * the product, behind a human. No tool here can reach a send path.
  */
-import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import {
   buyerBlastRecipients,
   buyerBlasts,
@@ -37,6 +37,7 @@ import {
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { CANDIDATE_STATUSES } from "@shared/wholesale/buyBox";
 import { clock } from "../utils/clock";
+import { liveDeal, liveProperty } from "../storage/liveBook";
 
 type WholesaleToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
 
@@ -76,7 +77,7 @@ async function loadDeal(orgId: number, dealId: unknown) {
   const [row] = await db
     .select({ id: deals.id, propertyId: deals.propertyId, type: deals.type, status: deals.status })
     .from(deals)
-    .where(and(eq(deals.id, id), eq(deals.organizationId, orgId), isNull(deals.deletedAt)))
+    .where(and(eq(deals.id, id), eq(deals.organizationId, orgId), liveDeal()))
     .limit(1);
   return row ?? null;
 }
@@ -86,7 +87,7 @@ async function loadProperty(orgId: number, propertyId: number) {
   const [row] = await db
     .select({ id: properties.id, address: properties.address, state: properties.state, county: properties.county, status: properties.status })
     .from(properties)
-    .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId), isNull(properties.deletedAt)))
+    .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId), liveProperty()))
     .limit(1);
   return row ?? null;
 }

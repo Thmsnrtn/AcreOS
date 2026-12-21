@@ -42,6 +42,7 @@ import { realDeal, realPayment } from "../onboarding/sampleFilters";
 import { liveMrrDetail } from "../finance/runwayModel";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { liveDeal } from "../../storage/liveBook";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Two weeks of rows: this week and last week. */
@@ -156,7 +157,7 @@ async function gatherFounderWeekFacts(nowMs: number): Promise<FounderWeekFacts> 
           .where(
             and(
               inArray(deals.status, [...CLOSED_DEAL_STATUSES]),
-              isNull(deals.deletedAt),
+              liveDeal(),
               realDeal(),
               gte(deals.closingDate, since),
               lte(deals.closingDate, until),

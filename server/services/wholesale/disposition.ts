@@ -30,12 +30,13 @@
  * double-close's two sides less the funder's fee — never typed a second time.
  * A record, not money: AcreOS holds and moves none of it.
  */
-import { and, desc, eq, isNull, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "../../db";
 import { contractAssignments, deals, doubleCloseDeals, properties, scenarios } from "@shared/schema";
 import { decisionsForSubject, getDecision, type RecordedDecision } from "../decisions/decisionStore";
 import { recordOutcome, type StoredOutcome } from "../outcomes/outcomeStore";
 import { computeWholesaleMao } from "../economics/engines/wholesaleMao";
+import { liveDeal } from "../../storage/liveBook";
 
 export class DispositionRefusal extends Error {
   constructor(message: string, readonly status: 404 | 409 | 422 = 409) {
@@ -119,7 +120,7 @@ export async function buildDispositionPacket(organizationId: number, propertyId:
         eq(deals.organizationId, organizationId),
         eq(deals.propertyId, propertyId),
         eq(deals.type, "acquisition"),
-        isNull(deals.deletedAt),
+        liveDeal(),
         isNotNull(deals.acceptedAmount),
       ),
     )
