@@ -18,6 +18,7 @@ import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
 import { DISPATCHABLE_REMINDER_STATUSES } from "../services/reminderOutcome";
+import { liveNote } from "./liveNotes";
 
 /**
  * Statuses a reminder row may sit in while it is still waiting for a rail to
@@ -30,13 +31,24 @@ const DISPATCHABLE_STATUSES = DISPATCHABLE_REMINDER_STATUSES;
 
 export const paymentRemindersRepo = {
   // Payment Reminders (Finance Agent)
+  /**
+   * The borrower dunning ladder's WORK-SET — not the delinquency rule.
+   * `financeAgent.processOrganizationNotes` (the `finance_agent` tick) walks
+   * these rows to prepare reminder rungs, and the ladder acts only on stored
+   * status "active" (`ensureLadderRung` refuses any other status) and has a
+   * "due" rung at offset 0 (`BORROWER_LADDER`), so a note due TODAY must be
+   * walked today: the ladder never backfills a skipped rung. The customer-
+   * facing "which notes are delinquent" answer is `classifyNote`
+   * (shared/notes/noteBook.ts) — `GET /api/notes/delinquent` uses that, not
+   * this (founder ruling 2026-12-20, item 5).
+   */
   async getDelinquentNotes(this: DatabaseStorage, orgId: number) {
     const now = clock.now();
     return await db.select().from(notes)
       .where(and(
         eq(notes.organizationId, orgId),
         eq(notes.status, "active"),
-        lte(notes.nextPaymentDate, now)
+        lte(notes.nextPaymentDate, now), liveNote()
       ))
       .orderBy(notes.nextPaymentDate);
   },
@@ -164,7 +176,7 @@ export const paymentRemindersRepo = {
     const rows = await db
       .selectDistinct({ organizationId: notes.organizationId })
       .from(notes)
-      .where(eq(notes.status, "active"));
+      .where(and(eq(notes.status, "active"), liveNote()));
     return rows.map((r) => r.organizationId);
   },
 
@@ -256,7 +268,7 @@ export const paymentRemindersRepo = {
         or(
           sql`${notes.lastReminderSentAt} IS NULL`,
           lte(notes.lastReminderSentAt, threeDaysAgo)
-        )
+        ), liveNote()
       ))
       .orderBy(notes.nextPaymentDate);
   },
@@ -270,7 +282,7 @@ export const paymentRemindersRepo = {
         eq(notes.organizationId, orgId),
         eq(notes.status, "active"),
         gte(notes.nextPaymentDate, now),
-        lte(notes.nextPaymentDate, futureDate)
+        lte(notes.nextPaymentDate, futureDate), liveNote()
       ))
       .orderBy(notes.nextPaymentDate);
   },
@@ -279,7 +291,7 @@ export const paymentRemindersRepo = {
     const activeNotes = await db.select().from(notes)
       .where(and(
         eq(notes.organizationId, orgId),
-        eq(notes.status, "active")
+        eq(notes.status, "active"), liveNote()
       ));
     
     const startOfMonth = clock.now();

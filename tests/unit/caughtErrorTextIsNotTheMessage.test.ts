@@ -31,7 +31,7 @@ import path from "node:path";
 import ts from "typescript";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import { REPO_ROOT, listServerSources, parseSource, rel } from "../helpers/serverPopulation";
-import { analyzeSource, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, type FileReport, type Site } from "../helpers/caughtErrorText";
+import { analyzeSource, BUILTIN_ERROR_CLASSES, DETAILS_ARG, MESSAGE_ARG, NO_TEXT_HELPERS, PARAM_CLASS_RULING, TYPED_GUARDS, type FileReport, type Site } from "../helpers/caughtErrorText";
 import baseline from "./caughtErrorText.baseline.json";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
@@ -112,6 +112,51 @@ describe("the detector (canaries — one per shape it relies on)", () => {
     expect(sitesOf(inCatch("if (!(err instanceof QuotaError)) log(err); return Errors.badRequest(res, err.message);"))[0]?.typed).toBe(false);
   });
 
+  describe("a registered type guard (TYPED_GUARDS) narrows only when bound to its module", () => {
+    // A fixture placed where a route file lives, so `./services/mail/mailLane`
+    // resolves to the registered module.
+    const at = "server/routes-fixture.ts";
+    const typedOf = (src: string) => analyzeSource(parseSource(at, src), at).sites.map((x) => x.typed);
+    const handler = (body: string) => `async function h(req, res) { try { await go(); } catch (chargeErr) { ${body} } }`;
+    const exitUnless = "if (!isHouseMailShort(chargeErr)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+
+    it("a static import from the registered module → typed", () => {
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler(exitUnless)}`)).toEqual([true]);
+    });
+    it("an `await import(module)` destructuring → typed", () => {
+      const src = `async function h(req, res) { const { isHouseMailShort } = await import("./services/mail/mailLane"); try { await go(); } catch (chargeErr) { ${exitUnless} } }`;
+      expect(typedOf(src)).toEqual([true]);
+    });
+    it("an `await import(module)` binds only inside its own function", () => {
+      const real = `async function a(req, res) { const { isHouseMailShort } = await import("./services/mail/mailLane"); try { await go(); } catch (chargeErr) { ${exitUnless} } }`;
+      const shim = `async function b(req, res) { const { isHouseMailShort } = await import("./services/mail/shim"); try { await go(); } catch (chargeErr) { ${exitUnless} } }`;
+      expect(typedOf(`${real}\n${shim}`)).toEqual([true, false]);
+    });
+    it("the positive form (`if (guard(err)) return …`) → typed", () => {
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler("if (isHouseMailShort(chargeErr)) return Errors.paymentRequired(res, chargeErr.message);")}`)).toEqual([true]);
+    });
+    it("the same name from ANOTHER module → raw", () => {
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/elsewhere";\n${handler(exitUnless)}`)).toEqual([false]);
+      expect(typedOf(`function isHouseMailShort(e) { return true; }\n${handler(exitUnless)}`)).toEqual([false]);
+    });
+    it("an unregistered guard, even from the same module → raw", () => {
+      const body = "if (!isSomethingElse(chargeErr)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isSomethingElse } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([false]);
+    });
+    it("the guard applied to something other than the caught error → raw", () => {
+      const body = "if (!isHouseMailShort(other)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([false]);
+    });
+    it("a negated guard that does not exit → raw", () => {
+      const body = "if (!isHouseMailShort(chargeErr)) log(chargeErr); return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isHouseMailShort } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([false]);
+    });
+    it("an aliased import (`{ isHouseMailShort as short }`) → typed under its local name", () => {
+      const body = "if (!short(chargeErr)) throw chargeErr; return Errors.paymentRequired(res, chargeErr.message);";
+      expect(typedOf(`import { isHouseMailShort as short } from "./services/mail/mailLane";\n${handler(body)}`)).toEqual([true]);
+    });
+  });
+
   it.each([
     ["the designed sink", "return Errors.internal(res, err);"],
     ["fixed copy", 'return Errors.badRequest(res, "That file could not be read.");'],
@@ -127,6 +172,64 @@ describe("the detector (canaries — one per shape it relies on)", () => {
     ["a helper with no text argument", 'return Errors.notFound(res, "Lead");'],
   ])("does not flag %s", (_label, body) => {
     expect(sitesOf(inCatch(body))).toEqual([]);
+  });
+
+  describe("the parameter rule: a parameter declared as a refusal class is typed (founder ruling 7754622081, 1(a))", () => {
+    const at = "server/routes-fixture.ts";
+    const imp = 'import { DispositionRefusal } from "./services/wholesale/disposition";\n';
+    const run = (src: string) => analyzeSource(parseSource(at, src), at).sites;
+    const typedOf = (src: string) => run(src).map((x) => x.typed);
+
+    it("a class imported from a repo module → typed, and names its class and module", () => {
+      const s = run(`${imp}function refuse(res, err: DispositionRefusal) { return Errors.notFound(res, err.message); }`);
+      expect(s.map((x) => x.typed)).toEqual([true]);
+      expect(s[0].typedBy).toEqual({ kind: "param-class", class: "DispositionRefusal", module: "server/services/wholesale/disposition.ts" });
+    });
+    it("a type-only import, an aliased import and the @shared alias → typed", () => {
+      expect(typedOf('import type { DispositionRefusal } from "./services/wholesale/disposition";\nfunction r(res, err: DispositionRefusal) { Errors.conflict(res, err.message); }')).toEqual([true]);
+      const aliased = run('import { DispositionRefusal as Refusal } from "./services/wholesale/disposition";\nfunction r(res, err: Refusal) { Errors.conflict(res, err.message); }');
+      expect(aliased[0].typedBy?.class).toBe("DispositionRefusal");
+      expect(run('import { LaneRefusal } from "@shared/lanes/refusal";\nfunction r(res, err: LaneRefusal) { Errors.conflict(res, err.message); }')[0].typedBy?.module).toBe("shared/lanes/refusal.ts");
+    });
+    it("a class declared in the same file → typed", () => {
+      expect(typedOf("class QuotaRefusal extends Error {}\nfunction r(res, err: QuotaRefusal) { Errors.badRequest(res, err.message); }")).toEqual([true]);
+    });
+    it("reaches through a nested arrow that does not rebind the name", () => {
+      expect(typedOf(`${imp}function r(res, err: DispositionRefusal) { items.forEach(() => Errors.badRequest(res, err.message)); }`)).toEqual([true]);
+    });
+
+    it.each([
+      ["unknown", "function r(res, err: unknown) { Errors.badRequest(res, err.message); }"],
+      ["Error", "function r(res, err: Error) { Errors.badRequest(res, err.message); }"],
+      ["any", "function r(res, err: any) { Errors.badRequest(res, err.message); }"],
+      ["no annotation", "function r(res, err) { Errors.badRequest(res, err.message); }"],
+      ["Error, even imported under another name", 'import { Error as Refusal } from "./errors";\nfunction r(res, err: Refusal) { Errors.badRequest(res, err.message); }'],
+      ["Error, even imported from a repo module", 'import { Error } from "./errors";\nfunction r(res, err: Error) { Errors.badRequest(res, err.message); }'],
+      ["a built-in error class", "function r(res, err: TypeError) { Errors.badRequest(res, err.message); }"],
+      ["a built-in error class declared locally by that name", "class RangeError extends Error {}\nfunction r(res, err: RangeError) { Errors.badRequest(res, err.message); }"],
+      ["an unbound class name", "function r(res, err: QuotaError) { Errors.badRequest(res, err.message); }"],
+      ["a package's error class", 'import { ZodError } from "zod";\nfunction r(res, err: ZodError) { Errors.badRequest(res, err.message); }'],
+      ["a union with Error", `${imp}function r(res, err: DispositionRefusal | Error) { Errors.badRequest(res, err.message); }`],
+      ["a qualified name", "function r(res, err: NodeJS.ErrnoException) { Errors.badRequest(res, err.message); }"],
+      ["a generic", `${imp}function r(res, err: DispositionRefusal<string>) { Errors.badRequest(res, err.message); }`],
+      ["the parameter reassigned", `${imp}function r(res, err: DispositionRefusal, other: unknown) { err = other as any; Errors.badRequest(res, err.message); }`],
+      ["the parameter re-declared inside as another error", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { { const err = cause; Errors.badRequest(res, err.message); } }`],
+      ["a nested catch binding the same name", `${imp}function r(res, err: DispositionRefusal) { try { go(); } catch (err) { Errors.badRequest(res, err.message); } }`],
+      ["a nested function's own error parameter", `${imp}function r(res, err: DispositionRefusal) { items.forEach((err) => Errors.badRequest(res, err.message)); }`],
+      ["the text read through an alias", `${imp}function r(res, err: DispositionRefusal) { const m = err.message; Errors.badRequest(res, m); }`],
+      ["a second, untyped error parameter", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { Errors.badRequest(res, cause.message); }`],
+      ["typed text mixed with an alias of an untyped error", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { const m = cause.message; Errors.badRequest(res, err.message + m); }`],
+      ["text mixing a typed and an untyped error", `${imp}function r(res, err: DispositionRefusal, cause: unknown) { Errors.badRequest(res, err.message + cause.message); }`],
+    ])("%s → raw", (_label, src) => {
+      const s = run(src);
+      expect(s).toHaveLength(1);
+      expect(s[0].typed).toBe(false);
+      expect(s[0].typedBy).toBeUndefined();
+    });
+
+    it("a caught error is never typed by the rule, even when named like a typed parameter elsewhere", () => {
+      expect(typedOf(`${imp}function r(res, err: DispositionRefusal) {}\nasync function h(req, res) { try { go(); } catch (err) { return Errors.badRequest(res, err.message); } }`)).toEqual([false]);
+    });
   });
 
   it("ends a binding's reach where a nested parameter shadows it", () => {
@@ -205,6 +308,76 @@ describe("the population", () => {
     expect(unclassified).toEqual([]);
     expect(reports.flatMap((r) => r.unknownHelpers)).toEqual([]);
   });
+});
+
+describe("every registered type guard is what its ruling says it is", () => {
+  for (const [name, entry] of Object.entries(TYPED_GUARDS)) {
+    it(`${name}: exported from ${entry.module} as a type predicate on a class declared there`, () => {
+      const file = path.join(REPO_ROOT, entry.module);
+      const sf = parseSource(file, fs.readFileSync(file, "utf8"));
+      const classes = new Map<string, ts.ClassDeclaration>();
+      let guard: ts.FunctionDeclaration | undefined;
+      const visit = (n: ts.Node) => {
+        if (ts.isClassDeclaration(n) && n.name) classes.set(n.name.text, n);
+        if (ts.isFunctionDeclaration(n) && n.name?.text === name) guard = n;
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+      expect(guard, `${name} is not declared in ${entry.module}`).toBeDefined();
+      expect(guard!.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)).toBe(true);
+      const ret = guard!.type;
+      expect(ret && ts.isTypePredicateNode(ret), `${name} must declare \`err is C\``).toBe(true);
+      const predicateType = (ret as ts.TypePredicateNode).type;
+      expect(predicateType && ts.isTypeReferenceNode(predicateType)).toBe(true);
+      const cls = ((predicateType as ts.TypeReferenceNode).typeName as ts.Identifier).text;
+      expect(cls).not.toBe("Error");
+      const decl = classes.get(cls);
+      expect(decl, `${cls} must be declared in ${entry.module}`).toBeDefined();
+      const ext = decl!.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
+      expect(ext && ts.isIdentifier(ext) ? ext.text : undefined).toBe("Error");
+      expect(entry.ruling).toMatch(/^founder ruling \d{4}-\d{2}-\d{2} /);
+    });
+
+    it(`${name}: reclassifies at least one real site (no dead exemption)`, () => {
+      const without = { ...TYPED_GUARDS } as Record<string, { module: string }>;
+      delete without[name];
+      let reclassified = 0;
+      FILES.forEach((f, i) => {
+        const typedWith = reports[i].sites.filter((x) => x.typed).length;
+        if (typedWith === 0) return;
+        const typedWithout = analyzeSource(parseSource(f, fs.readFileSync(f, "utf8")), rel(f), without).sites.filter((x) => x.typed).length;
+        reclassified += typedWith - typedWithout;
+      });
+      expect(reclassified).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe("every class the parameter rule types by is a real refusal class in its module", () => {
+  const used = new Map<string, { class: string; module: string; sites: string[] }>();
+  for (const r of reports)
+    for (const s of r.sites)
+      if (s.typedBy) {
+        const k = `${s.typedBy.module}::${s.typedBy.class}`;
+        if (!used.has(k)) used.set(k, { class: s.typedBy.class, module: s.typedBy.module, sites: [] });
+        used.get(k)!.sites.push(`${s.file}:${s.line}`);
+      }
+
+  it(`the rule is in use (no dead rule) — ${PARAM_CLASS_RULING}`, () => {
+    expect(used.size).toBeGreaterThan(0);
+  });
+
+  for (const [k, u] of used) {
+    it(`${k}: a class declared there, extending a class other than a bare built-in name`, () => {
+      expect(fs.existsSync(path.join(REPO_ROOT, u.module)), `${u.module} (used by ${u.sites.join(", ")})`).toBe(true);
+      const sf = parseSource(u.module, fs.readFileSync(path.join(REPO_ROOT, u.module), "utf8"));
+      const decl = sf.statements.find((st): st is ts.ClassDeclaration => ts.isClassDeclaration(st) && st.name?.text === u.class);
+      expect(decl, `class ${u.class} in ${u.module}`).toBeDefined();
+      expect(BUILTIN_ERROR_CLASSES.has(u.class)).toBe(false);
+      const ext = decl!.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword);
+      expect(ext, `${u.class} extends something`).toBeDefined();
+    });
+  }
 });
 
 describe("caught-error text through Errors.* only shrinks", () => {

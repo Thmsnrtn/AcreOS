@@ -39,7 +39,8 @@ import {
   organizations,
   payments,
 } from "@shared/schema";
-import { and, desc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
 import { clock } from "../utils/clock";
@@ -375,7 +376,7 @@ async function buildWeeklyDomainSummary(
         .select({
           total: sql<number>`count(*)::int`,
           auto: sql<number>`sum(case when status = 'auto_resolved' then 1 else 0 end)::int`,
-          reversed: sql<number>`sum(case when founder_override_action is not null then 1 else 0 end)::int`,
+          reversed: sql<number>`sum(case when ${founderOverrideRecorded()} then 1 else 0 end)::int`,
         })
         .from(decisionsInboxItems)
         .where(gte(decisionsInboxItems.createdAt, since)),
@@ -389,7 +390,7 @@ async function buildWeeklyDomainSummary(
         .from(decisionsInboxItems)
         .where(
           and(
-            isNotNull(decisionsInboxItems.founderOverrideAction),
+            founderOverrideRecorded(),
             gte(decisionsInboxItems.resolvedAt, since),
           ),
         )
@@ -405,7 +406,9 @@ async function buildWeeklyDomainSummary(
     `Organizations: ${orgs?.total ?? 0} total, ${orgs?.active ?? 0} active, ${orgs?.past_due ?? 0} past-due`,
   );
   lines.push(
-    `Payments (7d): ${pay?.last7_count ?? 0} charges totaling $${Number(pay?.last7_total ?? 0).toFixed(0)}`,
+    // payments = borrower note payments customers received, in dollars. Not
+    // AcreOS revenue or subscription charges, and the line must say so.
+    `Customer note payments received from their borrowers (7d, all orgs; NOT AcreOS revenue): ${pay?.last7_count ?? 0} payments totaling $${Number(pay?.last7_total ?? 0).toFixed(0)}`,
   );
   lines.push(
     `Decisions (7d): ${dec?.total ?? 0} total, ${dec?.auto ?? 0} auto-resolved, ${dec?.reversed ?? 0} founder-reversed`,

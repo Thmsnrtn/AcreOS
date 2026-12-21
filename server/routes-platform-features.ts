@@ -265,37 +265,11 @@ export function registerPlatformFeatureRoutes(app: Express): void {
   // needs a floor of distinct contributing operators; build it on the market
   // network's k (marketNetworkContributor.ts), not on the org count.
 
-  // ─── Behavioral Retention ────────────────────────────────────────
-
-  // Personal bests
-  app.get("/api/personal-bests", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const { checkPersonalBests } = await import("./services/personalBests");
-
-      // Get latest closed deal to check bests
-      const deals = await storage.getDeals(org.id);
-      const closedDeals = deals
-        .filter(d => d.status === "closed")
-        .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
-
-      if (closedDeals.length === 0) {
-        return res.json({ bests: [] });
-      }
-
-      // Check bests for the most recent deal
-      const latest = closedDeals[0];
-      const profit = parseFloat(latest.acceptedAmount || "0") - parseFloat(latest.offerAmount || "0");
-      const daysToClose = latest.closingDate && latest.offerDate
-        ? Math.ceil((new Date(latest.closingDate).getTime() - new Date(latest.offerDate).getTime()) / 86400000)
-        : 0;
-
-      const bests = await checkPersonalBests(org.id, latest.id, profit, daysToClose);
-      res.json({ bests });
-    } catch (error) {
-      Errors.internal(res, error);
-    }
-  });
+  // GET /api/personal-bests was deleted 2026-12-16 (DEFECT-0171; founder
+  // rulings 7731676325 and 7768525063), with services/personalBests.ts, its
+  // now-dead handler code. No client called it, and it picked "the latest
+  // closed deal" from the capped deal list. The personal_bests table is
+  // untouched.
 
   // ─── Google Integration ──────────────────────────────────────────
 

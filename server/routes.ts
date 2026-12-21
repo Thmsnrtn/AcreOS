@@ -1,5 +1,4 @@
 import type { Express, Request, Response, NextFunction } from "express";
-import { limitsTierFor } from "@shared/billing/tier-limits";
 import { type AuthenticatedRequest, getUserId } from "./types/request";
 import express from "express";
 import type { Server } from "http";
@@ -41,6 +40,7 @@ import paxInsightsRouter from "./routes-pax-insights";
 import paxControlsRouter from "./routes-pax-controls";
 import todayRouter from "./routes-today";
 import todayBriefsRouter from "./routes-today-briefs";
+import todayOvernightMatchesRouter from "./routes-today-overnight-matches";
 import parcelAlertsRouter from "./routes-parcel-alerts";
 import parcelBiographyRouter from "./routes-parcel-biography";
 // Voice AI deleted 2026-08-01 (deletion-ledger row: Voice / AI voice, founder-authorized drop).
@@ -61,7 +61,6 @@ import portfolioPnlRouter from "./routes-portfolio-pnl";
 // swapped-argument recordDealCommission bug and un-called paths (/agents,
 // /deal, /:id/payment); removed 2026-08 (Wave 2 pass C) so there is a single
 // source of truth.
-import certificationRouter from "./routes-certification";
 import buyerQualificationRouter from "./routes-buyer-qualification";
 import dueDiligenceRouter from "./routes-due-diligence";
 import dealPatternsRouter from "./routes-deal-patterns";
@@ -355,9 +354,6 @@ import { registerPlatformFeatureRoutes } from "./routes-platform-features";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
 import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
-import { organizations, leads, properties, deals, npsResponses, feedbackSubmissions, churnRiskScores } from "@shared/schema";
-import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
-import { count, isNull } from "drizzle-orm";
 
 // ============================================
 // JOB LOCKING FOR MULTI-INSTANCE DEPLOYMENT
@@ -768,107 +764,11 @@ export async function registerRoutes(
   // ============================================
   app.get("/api/founder/readiness", isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const checks: Array<{ name: string; status: "pass" | "warn" | "fail"; detail: string }> = [];
-      const env = process.env;
-
-      // ── Core infrastructure ──────────────────────────────────────────────
-      checks.push({
-        name: "Database connection",
-        status: env.DATABASE_URL ? "pass" : "fail",
-        detail: env.DATABASE_URL ? "DATABASE_URL is set" : "DATABASE_URL is missing — app will not start",
-      });
-
-      checks.push({
-        name: "Session secret strength",
-        status: !env.SESSION_SECRET ? "fail"
-          : env.SESSION_SECRET.length < 64 ? "warn"
-          : "pass",
-        detail: !env.SESSION_SECRET ? "SESSION_SECRET is missing"
-          : env.SESSION_SECRET.length < 64 ? `SESSION_SECRET is only ${env.SESSION_SECRET.length} chars (need ≥64)`
-          : "SESSION_SECRET is set and strong",
-      });
-
-      checks.push({
-        name: "Redis (job queue + real-time)",
-        status: env.REDIS_URL ? "pass" : "warn",
-        detail: env.REDIS_URL ? "REDIS_URL is set" : "REDIS_URL missing — background jobs and WebSocket pub/sub will not work in multi-instance mode",
-      });
-
-      // ── AI provider ──────────────────────────────────────────────────────
-      checks.push({
-        name: "AI provider (OpenRouter)",
-        status: env.AI_INTEGRATIONS_OPENROUTER_API_KEY ? "pass" : "warn",
-        detail: env.AI_INTEGRATIONS_OPENROUTER_API_KEY
-          ? "OpenRouter API key is set (primary AI provider)"
-          : "AI_INTEGRATIONS_OPENROUTER_API_KEY missing — all AI features will be unavailable",
-      });
-
-      const hasAnyAI = env.AI_INTEGRATIONS_OPENROUTER_API_KEY || env.AI_INTEGRATIONS_OPENAI_API_KEY || env.OPENAI_API_KEY;
-      checks.push({
-        name: "AI fallback provider",
-        status: hasAnyAI ? "pass" : "fail",
-        detail: hasAnyAI ? "At least one AI API key configured" : "No AI API keys found — platform is non-functional without AI",
-      });
-
-      // ── Payments ─────────────────────────────────────────────────────────
-      checks.push({
-        name: "Stripe secret key",
-        status: env.STRIPE_SECRET_KEY ? "pass" : "warn",
-        detail: env.STRIPE_SECRET_KEY
-          ? (env.STRIPE_SECRET_KEY.startsWith("sk_live_") ? "Stripe LIVE key configured" : "Stripe TEST key configured — switch to live key before charging real users")
-          : "STRIPE_SECRET_KEY missing — billing is disabled",
-      });
-
-      checks.push({
-        name: "Stripe in live mode",
-        status: !env.STRIPE_SECRET_KEY ? "warn"
-          : env.STRIPE_SECRET_KEY.startsWith("sk_live_") ? "pass"
-          : "warn",
-        detail: env.STRIPE_SECRET_KEY?.startsWith("sk_live_")
-          ? "Stripe is in LIVE mode — real payments will be processed"
-          : "Stripe is in TEST mode — no real charges will occur",
-      });
-
-      checks.push({
-        name: "Stripe webhook secret",
-        status: env.STRIPE_WEBHOOK_SECRET ? "pass" : "warn",
-        detail: env.STRIPE_WEBHOOK_SECRET ? "Webhook secret configured" : "STRIPE_WEBHOOK_SECRET missing — subscription events will not be verified",
-      });
-
-      // ── Email delivery ───────────────────────────────────────────────────
-      // These are exactly the vars getPlatformCredentials() requires to send.
-      // Region is NOT required (it defaults to us-east-1 in the send path), so
-      // it is not gated here. AWS_SES_FROM_EMAIL *is* required and must be
-      // reported by name so the founder knows precisely what's missing.
-      const missingEmailVars: string[] = [];
-      if (!env.AWS_ACCESS_KEY_ID) missingEmailVars.push("AWS_ACCESS_KEY_ID");
-      if (!env.AWS_SECRET_ACCESS_KEY) missingEmailVars.push("AWS_SECRET_ACCESS_KEY");
-      if (!env.AWS_SES_FROM_EMAIL) missingEmailVars.push("AWS_SES_FROM_EMAIL");
-      const hasEmail = missingEmailVars.length === 0;
-      checks.push({
-        name: "Email delivery (AWS SES)",
-        status: hasEmail ? "pass" : "warn",
-        detail: hasEmail
-          ? `AWS SES configured — transactional + campaign sends active (region: ${env.AWS_SES_REGION || env.AWS_REGION || "us-east-1 default"})`
-          : `AWS SES not configured — transactional emails (signup confirmation, password reset) will not send. Missing: ${missingEmailVars.join(", ")}`,
-      });
-
-      // ── Security ─────────────────────────────────────────────────────────
-      checks.push({
-        name: "Field encryption key",
-        status: !env.FIELD_ENCRYPTION_KEY ? "warn"
-          : env.FIELD_ENCRYPTION_KEY.length < 64 ? "fail"
-          : "pass",
-        detail: !env.FIELD_ENCRYPTION_KEY ? "FIELD_ENCRYPTION_KEY missing — PII stored unencrypted"
-          : env.FIELD_ENCRYPTION_KEY.length < 64 ? "FIELD_ENCRYPTION_KEY too short — must be 64 hex chars (32 bytes)"
-          : "AES-256 field encryption active",
-      });
-
-      checks.push({
-        name: "Sentry error tracking",
-        status: env.SENTRY_DSN ? "pass" : "warn",
-        detail: env.SENTRY_DSN ? "Sentry configured — errors will be captured" : "SENTRY_DSN missing — production errors will not be tracked",
-      });
+      // Every env check is defined once in launchEnvChecks; the
+      // /founder/readiness page renders the same checks through
+      // /api/founder/launch-readiness, so the two cannot disagree.
+      const { launchEnvChecks } = await import("./services/launchEnvChecks");
+      const checks: Array<{ name: string; status: "pass" | "warn" | "fail"; detail: string }> = launchEnvChecks.rows();
 
       // ── Rate limit abuse ─────────────────────────────────────────────────
       const { getRateLimitHitStats } = await import("./middleware/rateLimit");
@@ -896,15 +796,6 @@ export async function registerRoutes(
         name: "Cookie consent banner",
         status: "pass",
         detail: "GDPR cookie consent banner implemented",
-      });
-
-      // ── NODE_ENV ─────────────────────────────────────────────────────────
-      checks.push({
-        name: "Production mode",
-        status: env.NODE_ENV === "production" ? "pass" : "warn",
-        detail: env.NODE_ENV === "production"
-          ? "NODE_ENV=production — secure defaults active"
-          : `NODE_ENV=${env.NODE_ENV || "unset"} — set to 'production' before launch`,
       });
 
       const pass = checks.filter(c => c.status === "pass").length;
@@ -1462,6 +1353,11 @@ export async function registerRoutes(
   // without todayGuard: it calls no model, so the AI budget must not be able
   // to refuse a dismissal (routes-today-briefs.ts header).
   app.use('/api/today/briefs', isAuthenticated, getOrCreateOrg, todayBriefsRouter);
+  // Last night's tax-sale matches for the caller's org only (the deal
+  // machine's per-org slice, fenced by overnightMatchesForOrg). AHEAD of
+  // /api/today and without todayGuard for the same reason as the archive:
+  // it calls no model.
+  app.use('/api/today/overnight-matches', isAuthenticated, getOrCreateOrg, todayOvernightMatchesRouter);
   // todayGuard (the 10-a-minute burst cap + the per-org AI budget) is NOT on
   // this mount. It sits on the one route it was sized for — the consolidated
   // read, GET /api/today, inside routes-today.ts. Mounted here it also
@@ -1510,10 +1406,8 @@ export async function registerRoutes(
   // (registerOrganizationRoutes) — the single, validated, admin-scoped source
   // of truth. The duplicate standalone commissionsRouter mount was removed
   // 2026-08 (Wave 2 pass C).
-  // KILL — the Academy stump. The constitution's adjacency-risk trap says
-  // education revenue stays dead, so an enterprise-tier bypass on it is a
-  // subscription tier buying past a founder decision.
-  app.use('/api/certification', isAuthenticated, requireLadderFlag("feature_academy"), certificationRouter);
+  // /api/certification (the Academy stump, DEFECT-0127) was deleted 2026-12-16
+  // by founder ruling (KILL executed, desk relay 7754622081).
   app.use('/api/buyer-qualification', isAuthenticated, getOrCreateOrg, buyerQualificationRouter);
   app.use('/api/due-diligence', isAuthenticated, getOrCreateOrg, dueDiligenceRouter);
   app.use('/api/deal-patterns', isAuthenticated, getOrCreateOrg, dealPatternsRouter);
@@ -2216,177 +2110,6 @@ export async function registerRoutes(
     const { registerUnitEconomicsRoutes } = await import("./routes-unit-economics");
     registerUnitEconomicsRoutes(app);
   }
-
-  // Executive Revenue Dashboard — Founder-only aggregate metrics
-  app.get('/api/founder/executive-dashboard', isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      logger.info("[ExecutiveDashboard] Fetching metrics");
-
-      // Active organizations and subscription breakdown
-      const allOrgs = await db.select().from(organizations).limit(10000);
-      const activeOrgs = allOrgs.filter(o => o.subscriptionStatus === "active");
-      const thirtyDaysAgo = new Date(clock.nowMs() - 30 * 24 * 60 * 60 * 1000);
-      const orgsCreatedLast30 = allOrgs.filter(o => o.createdAt && new Date(o.createdAt) >= thirtyDaysAgo).length;
-
-      // MRR calculation — pulls prices from the canonical
-      // shared/billing/tier-pricing.ts so this surface can never drift
-      // from the pricing page or Stripe checkout amounts again.
-      // Yearly subscriptions are normalised to a per-month figure.
-      const mrr = activeOrgs.reduce((total, org) => {
-        const interval = (org.billingInterval === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
-        return total + monthlyRevenueCentsFor(org.subscriptionTier, interval) / 100;
-      }, 0);
-
-      // FW-MARISOL-1 (push-forward 2026-05-08): customer-concentration alert.
-      // Marisol/Ashok/Harlowe converged: any single org contributing >20% of
-      // total MRR is a Series-A diligence red flag. Surface the top 5 with
-      // their MRR share so the founder can see the concentration shape at a
-      // glance. Threshold is 20% (a common diligence trip-wire).
-      const orgMrrCents = activeOrgs.map((org) => {
-        const interval = (org.billingInterval === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
-        return {
-          orgId: org.id,
-          name: org.name,
-          slug: org.slug,
-          mrrCents: monthlyRevenueCentsFor(org.subscriptionTier, interval),
-          tier: org.subscriptionTier,
-        };
-      })
-        .filter((row) => row.mrrCents > 0)
-        .sort((a, b) => b.mrrCents - a.mrrCents);
-      const totalMrrCents = orgMrrCents.reduce((s, r) => s + r.mrrCents, 0);
-      const top5 = orgMrrCents.slice(0, 5).map((row) => ({
-        orgId: row.orgId,
-        name: row.name,
-        slug: row.slug,
-        tier: row.tier,
-        mrrCents: row.mrrCents,
-        sharePct: totalMrrCents > 0
-          ? Math.round((row.mrrCents / totalMrrCents) * 10000) / 100
-          : 0,
-      }));
-      const concentrationFlag = top5.length > 0 && top5[0].sharePct > 20;
-      const concentration = {
-        threshold: 20,
-        flag: concentrationFlag,
-        top1SharePct: top5[0]?.sharePct ?? 0,
-        top5,
-        totalMrrCents,
-      };
-
-      // Churn: orgs that cancelled or downgraded in last 30 days
-      const churnedOrgs = allOrgs.filter(o =>
-        o.subscriptionStatus !== "active" &&
-        o.updatedAt && new Date(o.updatedAt) >= thirtyDaysAgo
-      ).length;
-      const churnRate = activeOrgs.length > 0 ? churnedOrgs / activeOrgs.length : 0;
-
-      // ARPU
-      const arpu = activeOrgs.length > 0 ? mrr / activeOrgs.length : 0;
-
-      // Tier breakdown
-      const tierBreakdown = activeOrgs.reduce((acc, org) => {
-        const tier = limitsTierFor(org.subscriptionTier);
-        acc[tier] = (acc[tier] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
-
-      // Platform-wide usage stats
-      const [leadCount] = await db.select({ count: count() }).from(leads).where(isNull(leads.deletedAt));
-      const [propertyCount] = await db.select({ count: count() }).from(properties);
-      const [dealCount] = await db.select({ count: count() }).from(deals);
-
-      // NPS metrics — last 90 days only so the score reflects recent
-      // sentiment, not all-time. Earlier this endpoint pulled all rows; the
-      // 90d window prevents one cohort from anchoring NPS forever.
-      const ninetyDaysAgo = new Date(clock.nowMs() - 90 * 24 * 60 * 60 * 1000);
-      const npsRows = await db.select().from(npsResponses).limit(50000);
-      const recentNps = npsRows.filter(r => r.createdAt && new Date(r.createdAt) >= ninetyDaysAgo);
-      const npsCount = recentNps.length;
-      const npsAvg = npsCount > 0 ? recentNps.reduce((sum, r) => sum + r.score, 0) / npsCount : 0;
-      const promoters = recentNps.filter(r => r.score >= 9).length;
-      const detractors = recentNps.filter(r => r.score <= 6).length;
-      const passives = npsCount - promoters - detractors;
-      const npsScore = npsCount > 0 ? Math.round(((promoters - detractors) / npsCount) * 100) : 0;
-
-      // Forward-looking churn risk — last scored row per active org.
-      // The 30-day backward churnRate above only catches orgs that already
-      // left; this surface gives the founder time to intervene before they
-      // do. Each active org's most recent churn_risk_scores row counts.
-      const allRiskRows = await db.select().from(churnRiskScores).limit(50000);
-      const latestByOrg = new Map<number, typeof allRiskRows[number]>();
-      for (const row of allRiskRows) {
-        const existing = latestByOrg.get(row.organizationId);
-        if (!existing || (row.scoredAt && existing.scoredAt && new Date(row.scoredAt) > new Date(existing.scoredAt))) {
-          latestByOrg.set(row.organizationId, row);
-        }
-      }
-      const activeOrgIds = new Set(activeOrgs.map(o => o.id));
-      const activeRiskRows = Array.from(latestByOrg.values()).filter(r => activeOrgIds.has(r.organizationId));
-      const riskBands = { critical: 0, red: 0, yellow: 0, green: 0 } as Record<string, number>;
-      for (const r of activeRiskRows) {
-        if (r.riskBand in riskBands) riskBands[r.riskBand]++;
-      }
-      const riskScoreSum = activeRiskRows.reduce((sum, r) => sum + (r.riskScore ?? 0), 0);
-      const riskScoreAvg = activeRiskRows.length > 0 ? Math.round(riskScoreSum / activeRiskRows.length) : 0;
-      // Project forward: orgs in critical+red bands are the at-risk cohort
-      // most likely to churn next. % of active orgs lets the founder read
-      // it as a forward analog to the 30-day backward churnRate.
-      const atRiskOrgs = riskBands.critical + riskBands.red;
-      const projectedChurnRate = activeOrgs.length > 0
-        ? Math.round((atRiskOrgs / activeOrgs.length) * 10000) / 100
-        : 0;
-
-      const metrics = {
-        mrr,
-        activeOrganizations: activeOrgs.length,
-        totalOrganizations: allOrgs.length,
-        newOrgsLast30Days: orgsCreatedLast30,
-        churnRate: Math.round(churnRate * 10000) / 100, // percent with 2 decimals
-        churnedOrgsLast30Days: churnedOrgs,
-        arpu: Math.round(arpu * 100) / 100,
-        tierBreakdown,
-        platformUsage: {
-          totalLeads: Number(leadCount.count),
-          totalProperties: Number(propertyCount.count),
-          totalDeals: Number(dealCount.count),
-        },
-        nps: {
-          score: npsScore,
-          average: Math.round(npsAvg * 100) / 100,
-          responseCount: npsCount,
-          promoters,
-          passives,
-          detractors,
-        },
-        churnRisk: {
-          // Forward-looking: distribution of active orgs across risk bands +
-          // % at risk (critical+red). Founder uses this to decide when to
-          // intervene; the 30-day churnRate above is post-mortem.
-          bands: riskBands,
-          atRiskOrgs,
-          projectedChurnRate,
-          averageRiskScore: riskScoreAvg,
-          scoredOrgs: activeRiskRows.length,
-        },
-        concentration,
-      };
-
-      logger.info("[ExecutiveDashboard] Metrics fetched successfully", { mrr, activeOrgs: activeOrgs.length });
-      res.json(metrics);
-    } catch (err: any) {
-      logger.error("[ExecutiveDashboard] Error", { message: err?.message });
-      // Return empty metrics so page still renders
-      res.json({
-        totalOrgs: 0, activeOrgs: 0, newOrgsLast30: 0,
-        mrr: 0, arr: 0, mrrChange: 0,
-        tierBreakdown: { free: 0, sprout: 0, starter: 0, pro: 0 },
-        totalLeads: 0, totalProperties: 0, totalDeals: 0, totalNotes: 0,
-        newLeadsLast7: 0, newDealsLast7: 0,
-        recentSignups: [],
-      });
-    }
-  });
 
   // Epic H: Auto-Delinquent Scraper route
   app.post('/api/import/auto-delinquent', isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {

@@ -33,6 +33,7 @@ import {
   MailboxApiError,
 } from "./services/mailbox/mailboxClient";
 import { summarizeThread } from "./services/mailbox/threadSummary";
+import { mailboxHealthFromError, recordMailboxHealth } from "./services/mailbox/mailboxHealth";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -91,6 +92,23 @@ async function loadUsableMailbox(req: AuthenticatedRequest, res: Response, id: n
     row: mailbox,
     account: { userId: mailbox.userId, provider: mailbox.provider as MailboxOAuthProvider, emailAddress: mailbox.emailAddress },
   };
+}
+
+type UsableMailbox = NonNullable<Awaited<ReturnType<typeof loadUsableMailbox>>>;
+
+/**
+ * Record what a read or send saw about the mailbox's connection: a token or
+ * provider refusal marks the row "error"; a success on an "error" row marks it
+ * "connected" again. Transient failures change nothing. See mailboxHealth.ts.
+ */
+async function noteMailboxOutcome(usable: UsableMailbox | null, err?: unknown): Promise<void> {
+  if (!usable) return;
+  if (err === undefined) {
+    if (usable.row.status !== "connected") await recordMailboxHealth(usable.row.organizationId, usable.row.id, { status: "connected" });
+    return;
+  }
+  const health = mailboxHealthFromError(err);
+  if (health) await recordMailboxHealth(usable.row.organizationId, usable.row.id, health);
 }
 
 function escapeHtml(t: string): string {
@@ -268,19 +286,22 @@ router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
 
 // ── Read: list messages on-demand (nothing persisted) ───────────────────────
 router.get("/:id/messages", async (req: AuthenticatedRequest, res: Response) => {
+  let usable: UsableMailbox | null = null;
   try {
     const id = parseInt(routeParam(req.params.id), 10);
     if (!Number.isFinite(id)) return Errors.badRequest(res, "Invalid mailbox id");
 
-    const usable = await loadUsableMailbox(req, res, id);
+    usable = await loadUsableMailbox(req, res, id);
     if (!usable) return;
 
     const q = typeof req.query.q === "string" ? req.query.q : undefined;
     const pageToken = typeof req.query.pageToken === "string" ? req.query.pageToken : undefined;
 
     const result = await listMessages(usable.account, { query: q, pageToken });
+    await noteMailboxOutcome(usable);
     res.json(result);
   } catch (err) {
+    await noteMailboxOutcome(usable, err);
     if (handleMailboxError(res, err)) return;
     Errors.internal(res, err);
   }
@@ -288,16 +309,19 @@ router.get("/:id/messages", async (req: AuthenticatedRequest, res: Response) => 
 
 // ── Read: full single message on-demand ─────────────────────────────────────
 router.get("/:id/messages/:messageId", async (req: AuthenticatedRequest, res: Response) => {
+  let usable: UsableMailbox | null = null;
   try {
     const id = parseInt(routeParam(req.params.id), 10);
     if (!Number.isFinite(id)) return Errors.badRequest(res, "Invalid mailbox id");
 
-    const usable = await loadUsableMailbox(req, res, id);
+    usable = await loadUsableMailbox(req, res, id);
     if (!usable) return;
 
     const message = await getMessage(usable.account, routeParam(req.params.messageId));
+    await noteMailboxOutcome(usable);
     res.json({ message });
   } catch (err) {
+    await noteMailboxOutcome(usable, err);
     if (handleMailboxError(res, err)) return;
     Errors.internal(res, err);
   }
@@ -305,17 +329,20 @@ router.get("/:id/messages/:messageId", async (req: AuthenticatedRequest, res: Re
 
 // ── Read: one-line Pax summary of a thread (on-demand, never persisted) ──────
 router.get("/:id/messages/:messageId/summary", async (req: AuthenticatedRequest, res: Response) => {
+  let usable: UsableMailbox | null = null;
   try {
     const id = parseInt(routeParam(req.params.id), 10);
     if (!Number.isFinite(id)) return Errors.badRequest(res, "Invalid mailbox id");
 
-    const usable = await loadUsableMailbox(req, res, id);
+    usable = await loadUsableMailbox(req, res, id);
     if (!usable) return;
 
     const message = await getMessage(usable.account, routeParam(req.params.messageId));
+    await noteMailboxOutcome(usable);
     const summary = await summarizeThread(message, `${getOrganizationId(req)}:${usable.account.emailAddress}`);
     res.json({ summary });
   } catch (err) {
+    await noteMailboxOutcome(usable, err);
     if (handleMailboxError(res, err)) return;
     Errors.internal(res, err);
   }
@@ -332,6 +359,7 @@ const sendSchema = z.object({
 });
 
 router.post("/:id/send", async (req: AuthenticatedRequest, res: Response) => {
+  let usable: UsableMailbox | null = null;
   try {
     const organizationId = getOrganizationId(req);
     const id = parseInt(routeParam(req.params.id), 10);
@@ -340,7 +368,7 @@ router.post("/:id/send", async (req: AuthenticatedRequest, res: Response) => {
     const parsed = sendSchema.safeParse(req.body);
     if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-    const usable = await loadUsableMailbox(req, res, id);
+    usable = await loadUsableMailbox(req, res, id);
     if (!usable) return;
 
     // The saved signature is applied — it was stored and shown in the
@@ -350,11 +378,13 @@ router.post("/:id/send", async (req: AuthenticatedRequest, res: Response) => {
       ? `${parsed.data.body}<br><br>${escapeHtml(signature).replace(/\n/g, "<br>")}`
       : parsed.data.body;
     const sent = await sendMessage(usable.account, { ...parsed.data, body });
+    await noteMailboxOutcome(usable);
     logger.info(`[mailbox] send accepted by ${usable.account.provider} for org=${organizationId}`);
     // Accepted by the provider — not "delivered". Microsoft's 202 means
     // accepted for processing; Gmail's id means Gmail took it.
     res.json({ ok: true, id: sent.id, outcome: sent.outcome, provider: usable.account.provider, from: usable.account.emailAddress });
   } catch (err) {
+    await noteMailboxOutcome(usable, err);
     if (handleMailboxError(res, err)) return;
     Errors.internal(res, err);
   }

@@ -173,20 +173,12 @@ export const pulseAnimation = {
   },
 };
 
-// ─── Shared-element nav active indicator ───────────────────────────────────
-// A single Framer Motion `layoutId` lets the active-state pill animate
-// (slide + resize) from the previously-active nav item to the newly-active
-// one as the route changes, instead of cross-fading in place. Each nav
-// surface (desktop sidebar, mobile bottom navs, founder bottom nav) gets its
-// OWN id so the indicator never tries to fly BETWEEN surfaces (e.g. from the
-// sidebar to the bottom nav on a viewport change).
-export const NAV_INDICATOR_LAYOUT_IDS = {
-  customerSidebar: "nav-indicator-customer-sidebar",
-  founderSidebar: "nav-indicator-founder-sidebar",
-  customerBottomNav: "nav-indicator-customer-bottom",
-  founderBottomNav: "nav-indicator-founder-bottom",
-} as const;
+// ─── Nav active indicator ─────────────────────────────────────────────────
+// The active-state marker on each nav surface (desktop sidebar, mobile bottom
+// navs) animates into place on the newly active item. It used to slide there
+// with a shared framer `layoutId`; layout projection needs the domMax feature
+// bundle, and the app loads only domAnimation (lib/motion-features.ts).
 
-// Spring for the sliding indicator. `smooth` lands softly without overshoot
-// that would read as bouncy on a small pill traveling a short distance.
+// Spring for the indicator. `smooth` lands softly without overshoot that
+// would read as bouncy on a small pill.
 export const navIndicatorSpring: Transition = SPRINGS.smooth;

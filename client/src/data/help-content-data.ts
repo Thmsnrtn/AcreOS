@@ -39,10 +39,10 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     description: "Manage your seller and buyer leads with a full-featured CRM system.",
     details: [
       "Import leads from various sources or add them manually",
-      "Track lead status through customizable pipelines",
+      "Move each lead through AcreOS's lead stages, from new to closed",
       "Store contact information, notes, and communication history",
-      "Set follow-up reminders and automate outreach",
-      "Filter and search leads by location, status, or custom fields"
+      "Add dated follow-up tasks, and switch on sequences that send from your own connected email or number",
+      "Search leads by name, contact or address, and filter by stage or owner"
     ]
   },
   {
@@ -51,10 +51,10 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     description: "Track all properties in your pipeline from acquisition to sale.",
     details: [
       "Add properties with parcel data, acreage, and location details",
-      "Attach documents, photos, and due diligence materials",
-      "Track property status (researching, under contract, owned, listed, sold)",
+      "Work a due-diligence checklist and generate documents for a property",
+      "Track property status (prospect, due diligence, offer sent, under contract, owned, listed, sold)",
       "View properties on an interactive map",
-      "Calculate comps and market values"
+      "Pull comparable sales for a property"
     ]
   },
   {
@@ -62,9 +62,9 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     title: "Deals Pipeline",
     description: "Visualize and manage deals from initial offer to closing.",
     details: [
-      "Kanban-style deal pipeline with customizable stages",
+      "Kanban deal board with set stages, named for your kind of business",
       "Track offer amounts, counter-offers, and negotiations",
-      "Set closing dates and track contract deadlines",
+      "Set a closing date and add dated tasks to a deal",
       "Associate deals with leads and properties",
       "Calculate profit margins and ROI projections"
     ]
@@ -75,10 +75,10 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     description: "Run multi-channel marketing campaigns to reach motivated sellers.",
     details: [
       "Create email campaigns with templates and personalization",
-      "Send SMS messages to leads with opt-in/opt-out management",
-      "Launch direct mail campaigns with automated letter printing",
+      "Text leads from your own connected Twilio or Telnyx number, with consent and opt-out handling",
+      "Send letters and postcards through your own Lob or PostGrid key, or through AcreOS house mail paid for with purchased credits",
       "Set a planned send date as a reminder, then send when you're ready (campaigns are not sent automatically)",
-      "Track open rates, responses, and conversions"
+      "Track responses and the deals they lead to (opens and clicks are not tracked)"
     ]
   },
   {
@@ -88,8 +88,8 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     details: [
       "Create and track seller finance notes",
       "Set up payment schedules and amortization",
-      "Monitor payment status and send reminders",
-      "Generate borrower portals for online payments",
+      "Monitor payment status; AcreOS prepares borrower reminders for you to approve before they go out",
+      "Give borrowers a portal; online payments run on your own connected Stripe account",
       "Track portfolio performance and cash flow"
     ]
   },
@@ -99,10 +99,24 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     description: "{{PAX_STANDING_LINE}}",
     details: [
       "Ask about your leads, properties, deals or notes — Pax answers from your own records",
-      "Ask it to update a record — a lead's status, a task, a deal, a calendar event — and it does, leaving a receipt",
+      "Ask it to update a record — a lead's status, a task, a deal — and it does, leaving a receipt",
       "Ask for a draft — an email, a text, an offer letter — and it writes one for you to read",
       "Turn on rules that run by themselves: workflows, campaign sequences, scheduled prompts, lead scoring",
       "One button under {{PAX_CONTROLS_LABEL}} pauses everything that runs on its own"
+    ]
+  },
+  {
+    icon: "Phone",
+    title: "Texts & calls on your own Twilio account",
+    description: "AcreOS sends your texts and places your calls through your own Twilio account. The account, its identity checks and its phone number are yours, and Twilio bills you directly. These are the steps in the order a new Twilio account meets them.",
+    details: [
+      "Create a Twilio account at twilio.com and secure its sign-in — Twilio asks for a second step, such as a code by text",
+      "Complete Twilio's Trust Hub customer profile. Twilio checks your identity first, then asks for your business details, including your business registration number",
+      "Wait for Twilio to approve the profile. Twilio will not sell you a phone number until it does, and approval is not instant",
+      "Buy a US local phone number in the Twilio console. Twilio charges a monthly fee for the number, billed to you",
+      "To text owners, register your brand and campaign for A2P 10DLC with Twilio. Settings → Pax & connections shows the fields Twilio asks for and your registration status; texts to owners stay blocked until the registration is confirmed",
+      "Connect the account under Settings → Your provider keys: enter your Account SID, Auth Token and the number as accountSid:authToken:phoneNumber. AcreOS asks Twilio whether the credentials work when you save them",
+      "AcreOS never texts or calls from its own account for you, and never verifies or registers with Twilio on your behalf — Twilio's terms, identity checks and messaging rules apply to your account"
     ]
   }
 ];
@@ -110,15 +124,15 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
 export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   {
     question: "How do I get started with AcreOS?",
-    answer: "After signing up, complete the onboarding wizard to configure your organization. Start by importing or adding your first leads, then explore the different modules like Properties, Deals, and Campaigns. The Dashboard provides a quick overview of your entire operation."
+    answer: "After signing up, complete the onboarding wizard to configure your organization. Start by importing or adding your first leads, then explore the different modules like Properties, Deals, and Campaigns. Today shows what needs your attention first."
   },
   {
     question: "What's the difference between Platform and Custom credentials?",
-    answer: "Custom credentials are your own SendGrid, AWS SES, Twilio or Lob accounts, connected under Settings → Your provider keys: mail goes out from your domain and your numbers, and you pay the provider directly. Platform credentials are AcreOS's shared SMS and direct-mail rails, billed to you in credits. Email to a seller or buyer is the exception — it only sends from an email identity you have connected. AcreOS's own address is used for mail to you, like receipts and trial notices."
+    answer: "Email, texts and calls to a seller, buyer or borrower always go out from your own identity: an email domain or AWS SES account you connect, and your own Twilio or Telnyx number, under Settings → Your provider keys. AcreOS never sends them from a shared address or a shared number. Letters and postcards can go through your own Lob or PostGrid key, or through AcreOS house mail, which is paid for with purchased credits and still goes out under your verified sender name. AcreOS's own address is used only for mail to you, like receipts and trial notices."
   },
   {
     question: "How does the credit system work?",
-    answer: "AcreOS uses a credit-based system for billable actions like sending emails, SMS messages, and direct mail. Credits are deducted based on the action type. You can view pricing in Settings and purchase additional credits as needed. Your subscription tier may include monthly credit allowances."
+    answer: "Some actions use credits: skip traces, email sent through AcreOS's sending service, and AcreOS house mail. Texts, and anything sent on your own provider keys, use no credits. House mail can only be paid for with purchased credits, never with your plan's monthly credits. You can see your balance and buy credits in Settings."
   },
   {
     question: "Can I import existing leads?",
@@ -141,7 +155,7 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   },
   {
     question: "Is my data secure?",
-    answer: "Yes. AcreOS uses industry-standard encryption for data at rest and in transit. Your data is isolated per organization, and we follow security best practices. You can also connect your own API keys instead of using platform credentials for added control."
+    answer: "Connections to AcreOS are HTTPS-only, specific sensitive fields are encrypted one by one, and your data is kept separate by organization. The Security page lists exactly what is encrypted. You can also connect your own provider keys, so messages go out on your accounts."
   },
   {
     question: "How do I track deal profitability?",
@@ -149,6 +163,6 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   },
   {
     question: "Can multiple team members use AcreOS?",
-    answer: "Yes, AcreOS supports team collaboration. Organization members can access shared leads, properties, and deals. Different subscription tiers include varying numbers of team seats. Contact support to add team members."
+    answer: "Yes, AcreOS supports team collaboration. Organization members can access shared leads, properties, and deals. Your plan includes a set number of seats, and an admin can invite team members under Settings → Organization."
   }
 ];

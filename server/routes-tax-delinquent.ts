@@ -24,14 +24,14 @@ router.get("/", async (req: Request, res: Response) => {
     const org = req.organization;
     const { state, risk, limit = "50", page = "1" } = req.query;
 
-    const leads = await taxDelinquentPipeline.getLeads({
+    const list = await taxDelinquentPipeline.listDelinquentLeads({
       organizationId: org.id,
       stateCode: state as string | undefined,
       risk: risk as string | undefined,
       limit: Math.min(parseInt(String(limit)), 200),
       page: parseInt(String(page)),
     });
-    res.json(leads);
+    res.json(list);
   } catch (err) {
     Errors.internal(res, err);
   }

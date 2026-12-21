@@ -39,7 +39,14 @@ export interface ClassifiedNote {
   daysPastDue: number | null;
 }
 
-const OPEN_STATUSES = new Set(["active", "delinquent"]);
+/**
+ * The stored statuses that make a note OPEN. Exported so a SQL reader can
+ * narrow its population to these rows and still classify each one here
+ * (`inArray(notes.status, OPEN_NOTE_STATUSES)` then `classifyNote`), rather
+ * than restating the list.
+ */
+export const OPEN_NOTE_STATUSES = ["active", "delinquent"] as const;
+const OPEN_STATUSES = new Set<string>(OPEN_NOTE_STATUSES);
 
 const num = (v: unknown): number => {
   const n = typeof v === "string" ? Number(v) : (v as number);

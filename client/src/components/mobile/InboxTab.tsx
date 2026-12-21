@@ -26,7 +26,8 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useRespectfulTransition, DURATIONS } from "@/lib/motion-tokens";
 import { useLocation } from "wouter";
 import {
@@ -276,7 +277,6 @@ export function InboxTab() {
         {visible.map((c) => (
           <motion.div
             key={c.id}
-            layout
             initial={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0, marginTop: 0 }}
             transition={cardExitTransition}

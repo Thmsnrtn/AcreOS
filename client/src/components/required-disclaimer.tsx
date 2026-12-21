@@ -2,6 +2,7 @@ import { AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBrandName } from "@/hooks/use-white-label";
 import { ReadAloudButton } from "@/components/ReadAloudButton";
+import { borrowerLegend } from "@shared/notes/borrowerLegend";
 
 type RequiredDisclaimerType =
   | "financial"
@@ -10,14 +11,17 @@ type RequiredDisclaimerType =
   | "valuation"
   | "score"
   | "document"
-  | "worksheet";
+  | "worksheet"
+  | "borrower";
 
 interface RequiredDisclaimerProps {
   type: RequiredDisclaimerType;
   className?: string;
+  /** For `type="borrower"`: the lender the borrower pays. Blank reads "your lender". */
+  lenderName?: string | null;
 }
 
-function disclaimerFor(type: RequiredDisclaimerType, brand: string): string {
+function disclaimerFor(type: RequiredDisclaimerType, brand: string, lenderName?: string | null): string {
   switch (type) {
     case "financial":
       return `${brand} provides financial tools for informational purposes only. This is not financial, tax, or investment advice. Consult a licensed financial advisor before making investment decisions.`;
@@ -36,12 +40,17 @@ function disclaimerFor(type: RequiredDisclaimerType, brand: string): string {
       return `Generated documents are templates for review by you and your attorney before any use. ${brand} does not practice law and this is not legal advice — recordability and enforceability vary by state.`;
     case "worksheet":
       return `Figures shown are an informational worksheet computed from data you provided. Verify independently and with your attorney or CPA. ${brand} is not your servicer, lender, broker, or adviser.`;
+    // Addressed to a BORROWER, who provided none of the data and answers to
+    // their lender, not to AcreOS (N-G7). The same text the borrower's PDFs
+    // carry: shared/notes/borrowerLegend.ts.
+    case "borrower":
+      return borrowerLegend(lenderName, brand);
   }
 }
 
-export function RequiredDisclaimer({ type, className }: RequiredDisclaimerProps) {
+export function RequiredDisclaimer({ type, className, lenderName }: RequiredDisclaimerProps) {
   const brandName = useBrandName();
-  const text = disclaimerFor(type, brandName);
+  const text = disclaimerFor(type, brandName, lenderName);
   return (
     <div
       data-testid={`required-disclaimer-${type}`}

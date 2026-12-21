@@ -104,8 +104,8 @@ export function registerConstructionDrawRoutes(app: Express): void {
         .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId)));
       if (!r) return Errors.notFound(res, "Rehab");
 
-      const [maxRow] = await db.execute(sql`SELECT COALESCE(MAX(sequence), 0) AS m FROM construction_draws WHERE rehab_id = ${rehabId}`).then((res: any) => res.rows ?? []);
-      const seq = (Number((maxRow as any)?.m) ?? 0) + 1;
+      const [maxRow] = await db.execute(sql`SELECT COALESCE(MAX(sequence), 0) AS m FROM construction_draws WHERE rehab_id = ${rehabId}`).then((res) => res.rows ?? []);
+      const seq = (Number(maxRow?.m) ?? 0) + 1;
 
       const [created] = await db.insert(constructionDraws).values({
         organizationId: orgId,

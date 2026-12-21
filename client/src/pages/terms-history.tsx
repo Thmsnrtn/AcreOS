@@ -17,6 +17,16 @@ const VERSIONS: Array<{
   changes: string[];
 }> = [
   {
+    version: "1.2",
+    date: "2026-12-17",
+    changes: [
+      "§17 (E-sign consent and electronic communications): the Service's signing tools are described as a tool, not a guarantee. The sentence that electronic signatures executed through the Service \"have the same legal effect as handwritten signatures\" is removed. AcreOS does not warrant that a signed document is validly executed, enforceable or recordable in a given state, and the customer is responsible for valid execution and recording in their state. The E-SIGN consent to electronic communications is unchanged.",
+      "§2 (Service description): AcreOS is listed as not a consumer reporting agency.",
+      "§2 (Service description): the Service provides seller-finance note servicing tools; AcreOS is listed as not the servicer of record. You service your own notes with them.",
+      "§8 (Acceptable use): the FCRA prohibition is rewritten. The Service's attested screening flow, which records screening facts you obtained yourself after you attest a permissible purpose, is the permitted path. Prohibited: obtaining or relying on consumer reports for FCRA-covered decisions outside that flow, and treating Pax outputs or AcreOS data as a consumer report. The earlier requirement of AcreOS's prior written consent is removed.",
+    ],
+  },
+  {
     version: "1.1",
     date: "2026-07-25",
     changes: [

@@ -141,10 +141,11 @@ export async function checkVolumeAnomaly(agentCodename: string): Promise<{ anoma
       await db.insert(systemAlerts).values({
         title: `Agent volume anomaly: ${agentCodename}`,
         message: `${agentCodename} is acting ${Math.round(currentRate / Math.max(avgRate, 1))}× faster than normal (${currentRate} actions/hour vs avg ${avgRate}).`,
+        type: "agent_anomaly",
         alertType: "agent_anomaly",
         severity: "warning",
-        status: "active",
-      } as any);
+        status: "new",
+      });
     }
 
     return { anomaly, currentRate, avgRate };

@@ -157,10 +157,43 @@ const TRUST_PAGE_FILES = [
   "client/src/data/trust-content-data.ts",
 ];
 
+/**
+ * Bar (g) batch E (2026-12-16) — IN-APP outward copy. The 2026-12-08 claims
+ * pass (docs/evidence/2026-12-08/claims-pass-*.md) read the onboarding finish
+ * copy, the onboarding checklist, the customer changelog and the persona
+ * vocabulary (Pax starters, empty states) as outward claims, and its
+ * determinations name "register lines" as a pass condition. Until this change
+ * the register's population stopped at the public pages, so no register line
+ * COULD cover those sentences — and no completeness scan read them.
+ *
+ * Widening the population is what surfaced the changelog's "Large pipelines
+ * (1,000+ deals) now load in under a second … thanks to virtualized columns",
+ * a measurement nobody took for a mechanism the deals board does not have.
+ *
+ * The source MODULES are read (the served /*.json mirrors are pinned
+ * deep-equal to them by staticDataServedAsData / personaVocabularyServedAsData
+ * tests). Anchors on `surface: "inapp"` claims must be found in these files
+ * themselves, the same locality rule the /trust claims follow.
+ */
+const IN_APP_COPY_FILES = [
+  "client/src/data/onboarding-verticals-data.ts",
+  "client/src/data/onboarding-checklist-data.ts",
+  "client/src/data/customer-changelog.ts",
+  "client/src/lib/personaVocabulary.ts",
+  // Bar (g) batch F (2026-12-18): the help centre and the glossary — the two
+  // members of the 2026-12-08 population that were walked but only
+  // spot-triaged (claims-pass-population.md, "NOT read"). The help centre's
+  // feature guides and FAQ are in-app (/help); the glossary is also public
+  // (/glossary, sitemap-promised). Both source modules are pinned deep-equal
+  // to their served JSON by staticDataServedAsData.test.ts.
+  "client/src/data/help-content-data.ts",
+  "client/src/lib/glossary.ts",
+];
+
 /** Strip comments so truth-notes and design notes don't read as claims. */
 
 function landingSurface(): { file: string; text: string }[] {
-  return [...LANDING_FILES, ...PUBLIC_LAND_FILES, ...W5A_TRUST_FILES, ...TRUST_PAGE_FILES].map((f) => {
+  return [...LANDING_FILES, ...PUBLIC_LAND_FILES, ...W5A_TRUST_FILES, ...TRUST_PAGE_FILES, ...IN_APP_COPY_FILES].map((f) => {
     let raw = "";
     try {
       raw = readFileSync(join(ROOT, f), "utf8");
@@ -226,7 +259,7 @@ const TRUST_LINES: readonly string[] = [
   "It's in beta, and what early users tell us shapes what gets built next. Wherever AcreOS shows example data, it's labelled as example data.",
 ];
 
-const CLAIMS: { claim: string; anchor: string; surface?: "trust" }[] = [
+const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] = [
   ...TRUST_LINES.map((line) => ({ claim: line, anchor: line, surface: "trust" as const })),
   {
     // W5a giving panel (Settings → Billing). Founder decision 2026-10-09; the
@@ -371,6 +404,115 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" }[] = [
     claim:
       "The rules you switched on work your list without you — scoring and staging happen on their own, drips you turn on send on their own schedule, and every message Pax writes still waits for your tap.",
     anchor: "scoring and staging happen without you",
+  },
+  {
+    // Quotes card 02 (2026-12-18). Its second sentence said "In-box leads
+    // surfaced by morning" while the overnight run created no lead and no
+    // surface read its matches back. The matches now reach Today (the
+    // reader, the route and the panel named in the source below), and the
+    // sentence says only that. overnightMatchesReachToday.test.ts ties the
+    // rendered card to the mounted route and the rendered panel.
+    claim:
+      "Your imported tax-sale lists are matched against your buy-box overnight. Matches wait for you on Today by morning.",
+    anchor: "Matches wait for you on Today by morning",
+  },
+  {
+    // Landing hero sub (claims pass B-4, SUBSTANTIATED by (a) with no
+    // register line). Each named module is a mounted customer surface.
+    claim: "Deals, mail, inbox, offers, notes, and rentals under one roof.",
+    anchor: "notes, and rentals under one roof",
+  },
+  // ── Bar (g) note register (claims pass N-4, N-7, N-11), 2026-12-18. Batch E
+  // left these out because the notes (a) PASS re-walk was desk-side only; the
+  // record is now in the repo (docs/evidence/2026-11-23/note-investor-a-rewalk.md,
+  // walk-notes-2026-11-23-2069ad7f, 14/14 PASS), so each is registered with
+  // the walk steps and the code that prove it. Pinned by
+  // tests/unit/noteClaimsRegistered.test.ts.
+  {
+    // Landing Agents sub (claims pass N-7, UNTRACED (true)).
+    claim: "Pax prepares borrower reminders for your tap",
+    anchor: "prepares borrower reminders for your tap",
+  },
+  {
+    // Landing Quotes card 05 (claims pass N-4, scope-rewritten 2026-12-18).
+    claim:
+      "Notes serviced on schedule: late payments flagged from the payment record, receipts generated for payments on your own processor, and monthly borrower statements produced, with the reason recorded when a loan is out of scope.",
+    anchor:
+      "Notes serviced on schedule: late payments flagged from the payment record, receipts generated for payments on your own processor, and monthly borrower statements produced, with the reason recorded when a loan is out of scope.",
+  },
+  {
+    // Changelog 2026-11-09 (claims pass N-11).
+    claim: "Notes you hold show where each borrower sits on the delinquency ladder, based on the payment record",
+    anchor: "Notes you hold now show where each borrower sits",
+    surface: "inapp",
+  },
+  {
+    // Changelog 2026-10-28 (claims pass N-11).
+    claim: "Import a note tape and see where each value on the note record came from",
+    anchor: "Import a note tape and see where each value on the note record came from",
+    surface: "inapp",
+  },
+  {
+    // Changelog 2026-02-08 (claims pass N-11). Proof is code-level (bar (b)),
+    // coupled by changelogPortfolioPnlIsTrue.test.ts; no walk exercises it.
+    claim:
+      "A dedicated portfolio P&L view rolls up a year of sale proceeds, seller-finance interest income, acquisition cost, and net profit, with cash-on-cash return, an IRR estimate, and a quarterly breakdown",
+    anchor: "A dedicated /portfolio-pnl view rolls up a year of sale proceeds",
+    surface: "inapp",
+  },
+  // ── Bar (g) batch E — in-app register lines. Only claims whose proof is an
+  // IN-REPO record are registered (tax: TW + TD; buy-and-hold: BW). Claims
+  // whose (a) proof is desk-side only (the notes servicing sentences, N-7 /
+  // N-11) are deliberately NOT registered here — see the batch E PR body.
+  {
+    // Changelog, tax (claims pass T-3: SUBSTANTIATED in code + (a)/(e)).
+    claim: "The redemption clock shows time remaining and the current redemption amount",
+    anchor: "The redemption clock shows time remaining and the current redemption amount",
+    surface: "inapp",
+  },
+  {
+    // Onboarding finish, tax_lien_deed (claims pass T-1, UNTRACED (true)).
+    claim: "The redemption clock tracks every certificate window",
+    anchor: "The redemption clock tracks every certificate's window",
+    surface: "inapp",
+  },
+  {
+    // Onboarding data step, tax_lien_deed (claims pass T-1).
+    claim: "every redemption window on one clock",
+    anchor: "every redemption window on one clock",
+    surface: "inapp",
+  },
+  {
+    // Onboarding data step, tax_lien_deed (claims pass T-2). The Tax (g)
+    // re-pass of 2026-12-18 found the capability true — bulk import landed
+    // as #1468 — and the sentence untraced: nothing here registered it.
+    // Pinned by tests/unit/taxCertificatesClaimRegistered.test.ts.
+    claim:
+      "Bring in your certificates from a CSV file: every row is previewed on the same rules as a single certificate, and the import writes all of them or none",
+    anchor: "bring in your certificates",
+    surface: "inapp",
+  },
+  {
+    // Onboarding finish step, residential_wholesaler (claims pass W-2). The
+    // 2026-12-20 check found earnest money was NOT behind the Deals door (only
+    // the businessTypeOnly Wholesale module and a Today card linked it). The
+    // deal's assignment panel now links the deal's own earnest money.
+    // Pinned by tests/unit/wholesaleEarnestMoneyClaimRegistered.test.ts.
+    claim:
+      "The Deals door runs your assignment pipeline: the assignment contract and assignment fee are recorded on the deal, buyer blasts are under Outreach, and earnest money and state rules are a click away from the deal",
+    anchor: "with earnest money and state rules a click away",
+    surface: "inapp",
+  },
+  {
+    // Landlord Pax starters (claims pass B-3: SUBSTANTIATED by (c), BW:234).
+    claim: "Pax answers who is behind on rent from the rent roll",
+    anchor: "Who is behind on rent?",
+    surface: "inapp",
+  },
+  {
+    claim: "Pax answers what the rent roll looks like",
+    anchor: "What does my rent roll look like?",
+    surface: "inapp",
   },
 ];
 
@@ -726,10 +868,33 @@ function buildSources(): Source[] {
         turned on running by themselves; every message Pax writes still waits
         for a human tap.
 
-        Nothing else is scheduled for a customer. There is no buy-box scan
-        engine and no scheduled county-list pull: the nightly county job
-        (countyAssessorIngest) computes county market statistics and pulls
-        no lead list, so no public surface may claim a list pulls overnight.
+        One more pass runs overnight (since 2026-12-07, corrected here
+        2026-12-18): the deal machine matches tax-sale listings the
+        organization already imported against the buy box it set — see the
+        "Overnight tax-sale match on Today" source. It pulls no list and
+        creates no lead. There is no scheduled county-list pull: the nightly
+        county job (countyAssessorIngest) computes county market statistics
+        and pulls no lead list, so no public surface may claim a list pulls
+        overnight.
+      `,
+    },
+    {
+      name: "Overnight tax-sale match on Today",
+      ref: "server/jobs/autonomousDealMachine.ts (runAutonomousDealMachineOnce, perOrgFeedstock) + server/services/dealMachineFeedstock.ts (matchOrgTaxListings) + server/services/overnightMatches.ts (overnightMatchesForOrg) + server/routes-today-overnight-matches.ts (GET /api/today/overnight-matches) + client/src/components/today/OvernightMatches.tsx + tests/unit/overnightMatchesReachToday.test.ts",
+      content: `
+        Once a night, from 01:00 UTC, the deal machine reads each
+        organization's own imported tax-sale lists — the tax_sale_listings
+        rows it brought in through the lot-list import, status available,
+        sale date not passed — and those inside the buy-box it already set
+        (target counties, territories, saved radar criteria) are matched
+        against it, scored on measured signals only, with the unknown
+        signals named. Listings already among its leads are skipped. The run
+        keeps each organization's top 10 matches in that organization's own
+        slice of the run record. It creates no lead, so nothing lands in an
+        inbox. The matches wait for you on Today by morning: the Today panel
+        reads GET /api/today/overnight-matches, which returns only the
+        caller's own slice (overnightMatchesForOrg), with the run time and
+        an honest state when there is no run, no buy box or nothing new.
       `,
     },
     {
@@ -866,6 +1031,115 @@ function buildSources(): Source[] {
         intelligence over the top. Grouped connectors hub surface.
       `,
     },
+    {
+      name: "Bar (g) batch E — the tax redemption clock (TW + TD, in-repo)",
+      ref: "client/src/pages/redemption-clock.tsx (daysRemaining, currentRedemptionAmountCents; sorted by days remaining) + server/routes-tax-certificates.ts (GET /api/tax-certificates, org-scoped, limit 500) + server/services/redemptionClock.ts (computeRedemptionAmount) + docs/evidence/2026-11-24/tax-journey-walk.md step 5 case-a-clock PASS + docs/evidence/2026-11-24/tax-support-drills.md Drill 1 PASS",
+      content: `
+        The redemption clock shows time remaining and the current redemption amount for each certificate:
+        redemption-clock.tsx renders daysRemaining and currentRedemptionAmountCents (principal plus statutory
+        interest accrued) per certificate, sorted by days remaining, so every redemption window sits on one
+        clock. The redemption clock tracks every certificate window from the certificate record. Scope, stated:
+        GET /api/tax-certificates (routes-tax-certificates.ts) lists the org's own certificates, active by
+        default, at most 500 per view — a book above 500 active certificates would not all show at once. Proof in the repo: the tax journey walk (TW) step 5, case-a-clock, PASS on a won certificate
+        (phase redeemable, redemption deadline computed from the encoded rule with its procedure check), and
+        the tax support drills (TD) Drill 1, PASS, where the redemption amount is the encoded-rule computation
+        with its preliminary status stated.
+      `,
+    },
+    {
+      name: "Bar (g) T-2 — bring in your certificates (bulk CSV import, #1468)",
+      ref: "server/routes-tax-certificates.ts (POST /api/tax-certificates/import/preview + POST /api/tax-certificates/import, owner or admin) + server/services/tax/createTaxCertificate.ts (decideTaxCertificate behind prepareTaxCertificate and every import row; validateTaxCertificateImport, importTaxCertificates, TAX_CERT_IMPORT_MAX_ROWS) + client/src/components/tax/ImportCertificatesDialog.tsx + tests/unit/taxCertificateImport.test.ts + tests/unit/taxCertificateImportMapping.test.tsx",
+      content: `
+        Bring in your certificates from a CSV file: the Import certificates dialog on the redemption clock maps
+        your columns, and every row is previewed on the same rules as a single certificate. The preview
+        (POST /api/tax-certificates/import/preview) judges each row and writes nothing; every row goes through
+        decideTaxCertificate, the one decision the single create uses (the redemption deadline computed from
+        the state's encoded rule, or an entered deadline that names its source). The import
+        (POST /api/tax-certificates/import) writes all of them or none: one row with an error refuses the whole
+        file and names that row, and a clean file is inserted in one transaction, announced only after commit.
+        Scope, stated: CSV only; at most 2,000 rows per import; owner or admin only; the sale date written
+        YYYY-MM-DD; an import row carries no owner mailing address and no listing or property link — those
+        columns are refused by name and are added afterwards on the single certificate; a row with the same
+        state, county, APN and sale date as another row in the file, or as a certificate already on the org's
+        own clock, is refused; county names are matched exactly, case included. Proof in the repo:
+        taxCertificateImport.test.ts (the preview writes nothing, one bad row refuses the file, one
+        transaction, every create path reaches the one rule) and taxCertificateImportMapping.test.tsx.
+      `,
+    },
+    {
+      name: "Bar (g) W-2 — the Deals door runs the assignment pipeline, earnest money and state rules a click away",
+      ref: "client/src/components/deal-detail-content.tsx (Docs tab renders AssignmentPanel) + client/src/components/deals/AssignmentPanel.tsx (end buyer + assignment fee via POST /api/deals/:id/assignments; Earnest money link to earnestMoneyHrefForDeal; AssignmentStateRuleBanner) + client/src/lib/earnest-money-deal.ts + client/src/pages/earnest-money.tsx (dealIdFromSearch: filtered to the deal, deal pre-filled) + client/src/pages/campaigns.tsx (Buyer blasts tab) + tests/unit/assignmentPanel.test.tsx + tests/unit/wholesaleEarnestMoneyClaimRegistered.test.ts",
+      content: `
+        The Deals door runs your assignment pipeline. On a deal, the Docs tab holds the assignment panel for a
+        wholesaler: the assignment contract is drafted from the deal, and the end buyer and the assignment fee
+        are recorded on the deal (POST /api/deals/:id/assignments), so the contract and the fee live on the deal
+        record. Buyer blasts are under Outreach, behind the Deals door (the Buyer blasts tab of /campaigns); a
+        blast is keyed on a property, not started from the deal. Earnest money and state rules are a click away
+        from the deal: the assignment panel's Earnest money button opens the earnest-money tracker filtered to
+        that deal, with the deal pre-filled when you record a deposit, and recording an assignment shows the
+        state rule for the property's state on the panel, with a warning when the state's row has not been
+        reviewed. Scope, stated: the panel shows for wholesaler orgs, and for any org once the deal has
+        assignment records; the tracker itself is the existing /earnest-money page.
+      `,
+    },
+    {
+      name: "Bar (g) batch E — landlord Pax reads the rent roll (BW, in-repo)",
+      ref: "server/ai/tools.ts (get_rent_roll, get_rental_leases) + server/ai/buyHoldTools.ts + docs/evidence/2026-12-03/buy-and-hold-journey-walk.md Pax turn T1 PASS",
+      content: `
+        Pax answers what the rent roll looks like and who is behind on rent from the org's own rent roll:
+        get_rent_roll and get_rental_leases return units, occupancy, open and overdue rent per lease. Proof in
+        the repo: the buy-and-hold journey walk (BW) Pax turn T1, PASS, both tools succeeded and the answer
+        named 3 units, 100% occupied, $3,600 open and $900 overdue on Unit C, with the coverage statement.
+      `,
+    },
+    {
+      name: "Bar (g) note register — servicing the note after the close (N-7, in-repo walk)",
+      ref: "docs/evidence/2026-11-23/note-investor-a-rewalk.md (walk-notes-2026-11-23-2069ad7f, 14/14 PASS) + server/services/financeAgent.ts (send_borrower_reminder parked as pending_actions) + tests/unit/financeLadderAsksThroughKernel.test.ts",
+      content: `
+        AcreOS services the note after the close: the notes journey re-walk (14/14 PASS, in the repo) carried
+        an imported book through the delinquency ladder, the default-review act, a workout NPV, the yield read,
+        assignment paperwork and a recorded payoff quote. Pax prepares borrower reminders for your tap: every
+        reminder rung is parked as a send_borrower_reminder ask in pending_actions and waits for the operator's
+        tap at every stance (financeAgent, financeLadderAsksThroughKernel.test.ts); the note_investor starter set
+        installs the payment reminder sequence as a draft (walk step templates-installed).
+      `,
+    },
+    {
+      name: "Bar (g) note register — servicing on schedule, scoped (N-4)",
+      ref: "shared/notes/delinquency.ts (LADDER_STAGES, ladderStageFor) + server/services/borrower/portalPaymentPosting.ts (sendReceipt) + server/services/periodicStatements/predicate.ts (qualifiesForRegZStatement, skipReason) + server/jobs/runScheduledJobs.ts (periodic_statements_monthly) + note-investor-a-rewalk.md step ladder-stages PASS",
+      content: `
+        Notes serviced on schedule: late payments flagged from the payment record — each note's ladder stage
+        (current, under 30 days, 30, 60, 90+ days past due) is computed from days past due on its payment
+        record, walked PASS at step ladder-stages. Receipts generated for payments on your own processor: the
+        borrower receipt describes a charge on the lender's own processor; money recorded by hand gets no
+        receipt (sendReceipt). Monthly borrower statements produced by the periodic statements job on the 1st,
+        with the reason recorded when a loan is out of scope: the Reg-Z predicate returns a skipReason and
+        citation for every acquired note it does not cover (business-purpose, non-dwelling).
+      `,
+    },
+    {
+      name: "Bar (g) note register — the changelog's note lines (N-11)",
+      ref: "shared/notes/delinquency.ts (LADDER_STAGES) + server/services/notes/noteTapeCommit.ts + server/services/notes/noteRecord.ts + client/src/components/notes/NoteRecordPanels.tsx (ProvenanceChip) + server/services/portfolioPnl.ts + tests/unit/changelogPortfolioPnlIsTrue.test.ts + note-investor-a-rewalk.md steps tape-preview, tape-refuse-partial, tape-commit, carried-book, ladder-stages PASS",
+      content: `
+        Notes you hold show where each borrower sits on the delinquency ladder, based on the payment record
+        (walk step ladder-stages PASS: current, stage_30 and stage_90_plus earned by due date). Import a note
+        tape and see where each value on the note record came from: the tape is previewed, refused when
+        partial, and committed (walk steps tape-preview, tape-refuse-partial, tape-commit, carried-book PASS),
+        and each value on the note record carries a provenance chip naming its source. A dedicated portfolio
+        P&L view rolls up a year of sale proceeds, seller-finance interest income, acquisition cost, and net
+        profit, with cash-on-cash return, an IRR estimate, and a quarterly breakdown — code-level proof, the
+        changelog coupled to the P&L service, route and page by changelogPortfolioPnlIsTrue.test.ts.
+      `,
+    },
+    {
+      name: "Bar (g) batch E — the modules under one roof (mounted customer surfaces)",
+      ref: "client/src/App.tsx routes /deals, /campaigns, /inbox, /offers, /notes, /rent-roll + client/src/components/layout-sidebar.tsx NAV_MODULES",
+      content: `
+        Deals, mail, inbox, offers, notes, and rentals under one roof: each is a mounted customer surface in
+        the one workspace — the Deals door, mail campaigns, the Inbox, offers, the Notes book behind the
+        Finance door, and the rent roll for rentals — reached from the five fixed doors, not separate apps.
+      `,
+    },
   ];
 }
 
@@ -880,7 +1154,7 @@ async function main() {
   for (const { anchor, claim } of CLAIMS) {
     if (!allText.includes(anchor)) {
       failures += 1;
-      console.error(`[STALE] claim anchor no longer on the landing: "${anchor}"`);
+      console.error(`[STALE] claim anchor no longer on the audited surface: "${anchor}"`);
       console.error(`        (claim: ${claim.slice(0, 80)}…) — update or retire the entry.`);
     }
   }
@@ -917,6 +1191,24 @@ async function main() {
     if (!trustText.includes(anchor)) {
       failures += 1;
       console.error(`[STALE] /trust claim anchor is not on the /trust page: "${anchor}"`);
+      console.error(`        (claim: ${claim.slice(0, 80)}…) — update or retire the entry.`);
+    }
+  }
+  // Bar (g) batch E: the in-app copy population, with a per-member vacuity
+  // floor (a file that leaves the population reads exactly like clean copy)
+  // and anchor LOCALITY — an in-app claim must be found in the in-app files.
+  for (const f of IN_APP_COPY_FILES) {
+    const member = surface.find((s) => s.file === f);
+    if (!member || member.text.length <= 2000) {
+      failures += 1;
+      console.error(`[VACUOUS] in-app copy ${f} was not read — it left the scan's population.`);
+    }
+  }
+  const inAppText = surface.filter((s) => IN_APP_COPY_FILES.includes(s.file)).map((s) => s.text).join("\n");
+  for (const { anchor, claim } of CLAIMS.filter((c) => c.surface === "inapp")) {
+    if (!inAppText.includes(anchor)) {
+      failures += 1;
+      console.error(`[STALE] in-app claim anchor is not in the in-app copy: "${anchor}"`);
       console.error(`        (claim: ${claim.slice(0, 80)}…) — update or retire the entry.`);
     }
   }

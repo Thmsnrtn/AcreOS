@@ -182,11 +182,41 @@ export function findDisclosureRequirement(
  *     requirement is registered and the content is non-compliant.
  *
  * Throws:
- *   - `Error` if a requirement is registered but its statute text has not
+ *   - `DisclosureRegistryUnverifiedError` if a requirement is registered but its statute text has not
  *     yet been verified (`unverified: true`). This is intentional — we
  *     fail closed rather than passing a document that may legally
  *     require unknown disclosure language.
  */
+/**
+ * What the operator is told when a registry entry is not yet verified:
+ * registry-authored copy only (the entry's own `unverifiedReason`, else a
+ * sentence built from the entry's state and document type). Never a thrown
+ * error's text — see DisclosureRegistryUnverifiedError.
+ */
+export function unverifiedDisclosureMessage(requirement: DisclosureRequirement): string {
+  return (
+    requirement.unverifiedReason ||
+    `Disclosure registry entry for ${requirement.state} ${requirement.docType} is unverified — populate before dispatch.`
+  );
+}
+
+/**
+ * Thrown by `checkDisclosure` when the (state, document type) has a registry
+ * entry whose statutory text is not yet verified. A class, so a caller that
+ * fails closed on THIS can tell it apart from a fault (census slice 40): the
+ * dispatch gate used to turn every throw — a bug included — into a 422
+ * "disclosure missing" whose label was the thrown text.
+ */
+export class DisclosureRegistryUnverifiedError extends Error {
+  readonly code = "DISCLOSURE_REGISTRY_UNVERIFIED" as const;
+  readonly requirement: DisclosureRequirement;
+  constructor(requirement: DisclosureRequirement) {
+    super(unverifiedDisclosureMessage(requirement));
+    this.name = "DisclosureRegistryUnverifiedError";
+    this.requirement = requirement;
+  }
+}
+
 export function checkDisclosure(
   state: string,
   docType: string,
@@ -196,10 +226,7 @@ export function checkDisclosure(
   if (!requirement) return { ok: true };
 
   if (requirement.unverified) {
-    throw new Error(
-      requirement.unverifiedReason ||
-        `Disclosure registry entry for ${requirement.state} ${requirement.docType} is unverified — populate before dispatch.`
-    );
+    throw new DisclosureRegistryUnverifiedError(requirement);
   }
 
   const haystack = (content || "").toString();

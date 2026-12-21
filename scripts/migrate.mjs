@@ -1279,7 +1279,7 @@ $mig0262$`,
      VALUES ('AZ','unrestricted',false,false,'unrestricted','A.R.S. §32-2122','Arizona permits assignment-for-fee without licensing.')
      ON CONFLICT (state) DO NOTHING`,
   `INSERT INTO "wholesaler_state_rules" ("state","status","license_required","advertising_restricted","recommendation","citation","summary")
-     VALUES ('TX','unrestricted',false,false,'unrestricted','Tex. Occ. Code §1101.0045','Texas permits wholesaling but requires the wholesaler to disclose equitable interest, not the property itself, when marketing.')
+     VALUES ('TX','advertising_restricted',false,true,'consult_counsel','Tex. Occ. Code §1101.0045','Texas permits wholesaling but requires the wholesaler to disclose equitable interest, not the property itself, when marketing.')
      ON CONFLICT (state) DO NOTHING`,
   `INSERT INTO "wholesaler_state_rules" ("state","status","license_required","advertising_restricted","recommendation","citation","summary")
      VALUES ('FL','unrestricted',false,false,'unrestricted','Fla. Stat. §475.011','Florida permits assignment-for-fee without licensing.')
@@ -1302,6 +1302,17 @@ $mig0262$`,
   `INSERT INTO "wholesaler_state_rules" ("state","status","license_required","advertising_restricted","recommendation","citation","summary")
      VALUES ('TN','unrestricted',false,false,'unrestricted','Tenn. Code Ann. §62-13-103','Tennessee permits assignment-for-fee.')
      ON CONFLICT (state) DO NOTHING`,
+  // Founder ruling 2026-12-17C G2-2: the TX row said `unrestricted` while its
+  // own summary names a marketing duty (disclose that you hold an equitable
+  // interest, Tex. Occ. Code §1101.0045). A disclosure duty on marketing is an
+  // advertising restriction, so the row now says so and warns at the offer
+  // gate. The seed above is ON CONFLICT DO NOTHING, so existing databases are
+  // reconciled here. Only an unreviewed `unrestricted` TX row is touched: a
+  // row counsel has stamped is never overwritten. Idempotent: once applied,
+  // the WHERE matches nothing.
+  `UPDATE "wholesaler_state_rules"
+     SET "status" = 'advertising_restricted', "advertising_restricted" = true, "recommendation" = 'consult_counsel', "updated_at" = now()
+     WHERE "state" = 'TX' AND "status" = 'unrestricted' AND "attorney_reviewed_at" IS NULL`,
 
   // Wholesaler vertical W-2 — EMD inspection-period state machine.
   // Trey: "Saves me $1,000 per blown deal."
@@ -16986,6 +16997,68 @@ $$`,
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "county_supply_onboards_state_county_uidx" ON "county_supply_onboards" ("state", "county")`,
   `CREATE INDEX IF NOT EXISTS "county_supply_onboards_stage_idx" ON "county_supply_onboards" ("stage")`,
+  // 0329 — every organization owner holds an active owner team row
+  // (DEFECT-0265 (1)). Inserts the missing row for an owner with NO team
+  // row; counts and leaves inactive / non-owner-role rows; logs the
+  // [owner-team-row-backfill] line. Idempotent. Mirrors
+  // migrations/0329_owner_team_row_backfill.sql.
+  `DO $mig0329$
+DECLARE
+  inserted bigint;
+  inactive_left bigint;
+  nonowner_role bigint;
+BEGIN
+  IF to_regclass('team_members') IS NULL OR to_regclass('organizations') IS NULL THEN
+    RAISE NOTICE '[owner-team-row-backfill] skipped: tables absent';
+    RETURN;
+  END IF;
+
+  SELECT count(*) INTO inactive_left
+    FROM organizations o
+   WHERE o.owner_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM team_members t
+                  WHERE t.organization_id = o.id AND t.user_id = o.owner_id)
+     AND NOT EXISTS (SELECT 1 FROM team_members t
+                      WHERE t.organization_id = o.id AND t.user_id = o.owner_id
+                        AND t.is_active);
+
+  SELECT count(*) INTO nonowner_role
+    FROM organizations o
+   WHERE o.owner_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM team_members t
+                  WHERE t.organization_id = o.id AND t.user_id = o.owner_id
+                    AND t.is_active)
+     AND NOT EXISTS (SELECT 1 FROM team_members t
+                      WHERE t.organization_id = o.id AND t.user_id = o.owner_id
+                        AND t.is_active AND t.role = 'owner');
+
+  INSERT INTO team_members (organization_id, user_id, role, is_active, joined_at)
+  SELECT o.id, o.owner_id, 'owner', true, now()
+    FROM organizations o
+   WHERE o.owner_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM team_members t
+                      WHERE t.organization_id = o.id AND t.user_id = o.owner_id);
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+
+  RAISE NOTICE '[owner-team-row-backfill] inserted=% inactive_left=% nonowner_role=%',
+    inserted, inactive_left, nonowner_role;
+  IF inactive_left > 0 OR nonowner_role > 0 THEN
+    RAISE WARNING '[owner-team-row-backfill] % owner(s) with only an inactive row and % with a non-owner active role were left unchanged; requireRole refuses them until support restores the row',
+      inactive_left, nonowner_role;
+  END IF;
+END
+$mig0329$;`,
+  // 0330 — payments.note_id ON DELETE RESTRICT (founder ruling 2026-12-15):
+  // a note's payment ledger is never cascade-deleted; DELETE /api/notes/:id
+  // is a soft delete. Mirrors migrations/0330_payments_note_fk_restrict.sql.
+  `ALTER TABLE "payments" DROP CONSTRAINT IF EXISTS "payments_note_id_notes_id_fk"`,
+  `ALTER TABLE "payments" ADD CONSTRAINT "payments_note_id_notes_id_fk" FOREIGN KEY ("note_id") REFERENCES "notes"("id") ON DELETE RESTRICT`,
+  // 0331 — subdivision_plans.total_road_feet integer -> numeric (founder ruling
+  // 2026-12-20): a fractional road frontage total no longer fails the plan
+  // insert/update with a 500. Mirrors
+  // migrations/0331_subdivision_plans_road_feet_numeric.sql.
+  `-- destructive-reviewed: widens integer to numeric; every stored whole number is kept exactly, no row is lost or altered | rollback: ALTER COLUMN "total_road_feet" TYPE integer USING round("total_road_feet")::integer (rounds any fractional total written since)
+ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USING "total_road_feet"::numeric`,
 ];
 
 if (LIST_STATEMENTS) {

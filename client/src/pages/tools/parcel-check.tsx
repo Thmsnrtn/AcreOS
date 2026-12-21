@@ -18,7 +18,8 @@
  */
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Link } from "wouter";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { ArrowLeft, Search, MapPin, Loader2 } from "lucide-react";
 import { usePageMeta } from "@/hooks/use-document-title";
 import { OpenGraph } from "@/components/seo/OpenGraph";
@@ -149,7 +150,6 @@ function StreamingTile({ tile }: { tile: TileState }) {
 
   return (
     <motion.div
-      layout
       className="rounded-lg border border-border bg-card p-4"
       data-testid={`parcel-check-tile-${tile.category}`}
       data-status={tile.status}

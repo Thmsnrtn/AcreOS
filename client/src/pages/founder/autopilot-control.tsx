@@ -10,7 +10,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import {
   Power, Send, ShieldCheck, PauseCircle, ChevronUp, Loader2, AlertCircle,
   ScrollText, MessageSquareQuote, Sparkles, ArrowRight, TrendingUp, OctagonX,
@@ -1165,7 +1165,7 @@ const EXTERNAL_WATCHDOGS: ExternalWatchdogInfo[] = [
   {
     key: "uptime-probe",
     title: "Uptime probe",
-    what: "Pings the site from GitHub every ~5 minutes and records real outside-in uptime.",
+    what: "Pings the site from GitHub every ~5 minutes, records real outside-in uptime, and pages your phone (DEPLOY_ALERT_WEBHOOK) once when the site goes down and once when it is back.",
     stateLine:
       "Can't verify from here — dormant until you set UPTIME_PROBE_URL and UPTIME_PROBE_TOKEN; here's how.",
     secrets: ["UPTIME_PROBE_URL", "UPTIME_PROBE_TOKEN"],

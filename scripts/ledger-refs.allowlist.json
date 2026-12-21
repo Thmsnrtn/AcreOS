@@ -1,5 +1,9 @@
 [
   {
+    "ref": "utils/apiError.ts",
+    "reason": "Deleted 2026-12-17 by founder ruling (item 1). Cited in DEFECT-0050's open block, whose prose records the deletion: the gate errorResponsesUseTheContract.test.ts pins that the path stays absent and that nothing imports it. Kept as the row's evidence of the second error shape that was removed."
+  },
+  {
     "ref": "@shared/validators.ts",
     "reason": "Historical evidence in an OPEN defect-registry row. `@shared/validators.ts` was never a real file \u2014 the validators live at `server/ai/validators.ts`; the alias reference is a shorthand the registry author used at filing time. Kept verbatim as the row's original evidence; the live signal is the code, not this path."
   },
@@ -34,5 +38,13 @@
   {
     "ref": "server/jobs/notePaymentDueDetector.ts",
     "reason": "Never a real file. Cited in the 2026-09-27 REFUTED AT HEAD table of docs/audits/defect-registry.md as one of the paths the 'AcreOS at full maturity' research report got wrong, next to the path that is real. Kept verbatim so the correction is legible; the live pointer is the corrected path beside it."
+  },
+  {
+    "ref": "server/routes-certification.ts",
+    "reason": "Deleted 2026-12-16 when the certification KILL verdict was executed (founder ruling 2026-12-15 item 1(b), DEFECT-0127). The row's own prose records the deletion; the path is kept as the row's original evidence of what was killed. certificationSurfaceIsDeleted.test.ts holds the deletion."
+  },
+  {
+    "ref": "server/services/certification.ts",
+    "reason": "Deleted 2026-12-16 with the same KILL execution (DEFECT-0127): the in-memory certificate store the row describes. Kept as the row's original evidence; certificationSurfaceIsDeleted.test.ts holds the deletion."
   }
 ]

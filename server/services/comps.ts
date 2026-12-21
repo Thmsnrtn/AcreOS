@@ -166,6 +166,28 @@ export interface CompsSearchResult {
   residential?: boolean;
 }
 
+/**
+ * Whether a comps lookup is billed as a platform `comps_query` (ten cents).
+ *
+ * Billable only when ALL of these hold:
+ *   - the lookup SUCCEEDED. A refusal (no Regrid key configured, a 402/403
+ *     tier limit, a thrown fetch) returns `success: false` with no comps, and
+ *     the customer must not pay for an answer they did not get. Both comps
+ *     routes used to charge on every non-BYOK, non-residential result, so a
+ *     failed lookup cost ten cents. An honest empty answer (Regrid 404, no
+ *     parcels in the radius) is `success: true` and still bills: the query ran.
+ *   - it ran on the PLATFORM's Regrid key, not the org's own (BYOK).
+ *   - it was not the residential seam, which the provider registry meters as
+ *     `comps_lookup` itself.
+ *
+ * Both comps routes in routes-properties.ts decide through this one function.
+ */
+export function compsQueryIsBillable(
+  result: Pick<CompsSearchResult, "success" | "credentialSource" | "residential">,
+): boolean {
+  return result.success === true && result.credentialSource !== "organization" && !result.residential;
+}
+
 interface RegridCredentials {
   apiKey: string;
   source: 'organization' | 'platform';

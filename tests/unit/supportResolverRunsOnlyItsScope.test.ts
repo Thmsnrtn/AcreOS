@@ -118,7 +118,10 @@ describe("the support resolver dispatches only the tools it offered", () => {
     const model = scriptedModel((offered) => CATALOG.filter((n) => !offered.includes(n)));
     const result = await resolveTicketWithPax(9101, ORG, { createCompletion: model.fn, tryGeniusOnEscalate: false });
     const outOfScope = CATALOG.filter((n) => !model.offered().includes(n));
-    expect(outOfScope.length, "the population this test reads").toBeGreaterThanOrEqual(50);
+    // Vacuity floor: 50 -> 49 on 2026-12-20, when unlock_stuck_jobs moved from
+    // "in the catalog, not offered" to offered (a diagnose read of the remedy
+    // catalog). Measured: 49 catalog tools are not offered on this tree.
+    expect(outOfScope.length, "the population this test reads").toBeGreaterThanOrEqual(49);
     expect(mocks.executed).toEqual([]);
     // The model is told, per call, that the tool did not run.
     const toolMessages = model.requests[1]!.messages.filter((m) => m.role === "tool");

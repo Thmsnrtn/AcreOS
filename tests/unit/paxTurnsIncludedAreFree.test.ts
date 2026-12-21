@@ -45,6 +45,8 @@ const h = vi.hoisted(() => ({
   records: [] as Array<{ autoDeduct: boolean; meta: Record<string, unknown> }>,
   aiCalls: [] as Array<Record<string, unknown>>,
   aiFail: false,
+  /** When set, the model's raw message content (null = no content). */
+  aiContent: undefined as string | null | undefined,
   campaigns: [] as Array<Record<string, unknown>>,
   dueLeads: [] as Array<Record<string, unknown>>,
 }));
@@ -124,7 +126,6 @@ vi.mock("../../server/services/paxModelTier", () => ({
   PAX_MODEL_HAIKU: "h",
 }));
 vi.mock("../../server/services/realtimeAlerts", () => ({ realtimeAlertsService: {} }));
-vi.mock("../../server/services/certification", () => ({ certificationService: {} }));
 vi.mock("../../server/websocket", () => ({ wsServer: {} }));
 vi.mock("../../server/utils/openaiClient", () => ({ requireOpenAIClient: () => ({}), getOpenAIClient: () => ({}) }));
 // The metered call runs the REAL allowance enforcement for customer calls, so
@@ -137,6 +138,7 @@ vi.mock("../../server/services/aiSpendGuard", () => ({
       await enforceAiAllowance(meta.orgId);
     }
     if (h.aiFail) throw new Error("provider down");
+    if (h.aiContent !== undefined) return { choices: [{ message: { content: h.aiContent } }] };
     return {
       choices: [{
         message: {
@@ -170,6 +172,7 @@ function resetState() {
   h.records = [];
   h.aiCalls = [];
   h.aiFail = false;
+  h.aiContent = undefined;
   h.dueLeads = [];
 }
 const pastAllowance = () => ({ ...h.gate, allowed: false, reason: "byok_required", mode: "platform", current: PRO_ALLOWANCE, threshold: PRO_ALLOWANCE });
@@ -298,6 +301,40 @@ describe("a real Pax route: /realtime/ask", () => {
     expect(h.charges).toEqual(["balance"]);
     expect(h.refunds).toEqual([2]);
     expect(h.balance).toBe(100);
+  });
+
+  // The model answering with nothing is not a delivered turn. The route used
+  // to substitute "I can help with that…" and settle it DELIVERED, so the
+  // credit lane paid for a placeholder.
+  for (const [why, content] of [
+    ["no content at all", null],
+    ["JSON with no reply", JSON.stringify({ actionPath: "/leads", actionLabel: "Leads" })],
+    ["a blank reply", JSON.stringify({ reply: "   " })],
+  ] as const) {
+    it(`an empty answer (${why}) is refunded, recorded as no usage, and says so`, async () => {
+      h.gate = pastAllowance();
+      h.balance = 100;
+      h.aiContent = content;
+      const res = await ask();
+      expect(res.status).toBe(503);
+      expect(res.body.error).toBe("SERVICE_UNAVAILABLE");
+      expect(res.body.reply).toBeUndefined();
+      expect(h.charges).toEqual(["balance"]);
+      expect(h.refunds).toEqual([2]);
+      expect(h.balance).toBe(100);
+      expect(h.records, "a usage row says the turn was delivered").toEqual([]);
+    });
+  }
+
+  it("a reply that is not JSON is still the model's own words and is delivered", async () => {
+    h.gate = pastAllowance();
+    h.balance = 100;
+    h.aiContent = "You have 12 leads.";
+    const res = await ask();
+    expect(res.status).toBe(200);
+    expect(res.body.reply).toBe("You have 12 leads.");
+    expect(h.refunds).toEqual([]);
+    expect(h.balance).toBe(98);
   });
 
   it("concurrent credit-lane turns on a one-turn balance: exactly one is charged and answered", async () => {

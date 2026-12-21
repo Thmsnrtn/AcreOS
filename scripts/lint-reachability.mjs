@@ -723,6 +723,13 @@ for (const [id, c] of candidates) {
   // dynamically-imported module — six of them revealed by the comment strip
   // alone — would sit in the blind-spot count forever, uncounted by the rule
   // that actually describes them.
+  // An allowlisted symbol is exempt in EVERY family, the blind-spot family
+  // included: the opaque-exports remedy has always named "ALLOWLIST it with a
+  // reason" as one of its three ways down, but the check sat below this push,
+  // so an opaque export could not be allowlisted at all (found 2026-12-16,
+  // DEFECT-0171: a table export whose only textual reference was a deleted
+  // route's import path, and which cannot be deleted without a DROP TABLE).
+  if (allowlisted("export", id)) continue;
   if (!usedInOwnModule && isDynamicallyImported(c.file)) {
     opaqueExports.push({ ...c, id });
     continue;
@@ -872,11 +879,30 @@ const READ_RES = [
 ];
 
 const QUERY_ROOTS = ["server", "shared", "scripts"];
+// MIGRATION SQL IS NOT PRODUCTION USE (founder ruling 2026-12-20, #1043
+// 7888612269 item 3). The migration runner creates tables and repairs data
+// once, at release. A `DELETE FROM x` there, or a backfill `UPDATE x SET`, is
+// not a feature that writes x, and an `INSERT … SELECT … FROM x` is not a
+// surface that reads x. Counting them hid parked tables, such as
+// contractor_w9_documents and county_subdivision_timelines, behind their own
+// cleanup statements. Enumerated in the ratchet config ("migrationSources"),
+// and each must exist, so a renamed runner fails here rather than silently
+// re-entering the population. A config that declares none excludes nothing;
+// dropping the key from the real config re-counts the runner's statements,
+// which then makes the allowlisted parked tables stale and fails the gate.
+const MIGRATION_SOURCES = Array.isArray(ratchet.migrationSources) ? ratchet.migrationSources : [];
+for (const m of MIGRATION_SOURCES) {
+  if (!productionFiles.includes(m)) {
+    console.error(`${TAG} FAIL — migration source ${m} is not in the scanned population; update "migrationSources" in the ratchet config`);
+    process.exit(1);
+  }
+}
 const writeNames = new Set();
 const readNames = new Set();
 for (const p of productionFiles) {
   if (!QUERY_ROOTS.some((r) => p.startsWith(`${r}/`))) continue;
   if (schemaFiles.includes(p)) continue; // the definition is neither read nor write
+  if (MIGRATION_SOURCES.includes(p)) continue; // see MIGRATION_SOURCES above
   const text = read(p);
   for (const re of WRITE_RES) {
     re.lastIndex = 0;

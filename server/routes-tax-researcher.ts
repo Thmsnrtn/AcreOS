@@ -946,7 +946,7 @@ router.patch('/listings/:id', async (req: Request, res: Response) => {
       status: z.string().max(40).optional(),
       notes: z.string().max(4_000).optional(),
     }).safeParse(req.body);
-    if (!parsed.success) return res.status(422).json({ error: parsed.error.flatten() });
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
 
     const update: Partial<typeof taxSaleListings.$inferInsert> = {
       ...parsed.data,
@@ -1003,7 +1003,7 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
       // Required to log a bid or win above the listing's max (V-Tax-1 T3a).
       overMaxReason: z.string().trim().min(1).max(1_000).optional(),
     }).safeParse(req.body);
-    if (!parsed.success) return res.status(422).json({ error: parsed.error.flatten() });
+    if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
     const isBid = parsed.data.action === "bid" || parsed.data.action === "won";
     // A bid or win is measured against the max, so it needs the amount
     // actually bid or paid. It is never filled in from the max.

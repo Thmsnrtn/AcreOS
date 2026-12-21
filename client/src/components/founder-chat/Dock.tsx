@@ -38,7 +38,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Sparkles, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";

@@ -605,12 +605,32 @@ export function computeSellerMotivationScore(
  * UPDATE below used to resolve `leads` by bare primary key, relying on the
  * select above having been scoped; it now names the organization too.)
  */
+/**
+ * The refusal rescoreLeadsForOrg throws, as a class, so its one route answers
+ * it by `instanceof` rather than by searching the thrown text (census slice
+ * 39). The message stays the engineer-facing explanation, for logs; what a
+ * caller is shown is the fixed public copy below, never this message.
+ */
+export class SellerMotivationRescoreUnavailableError extends Error {
+  readonly code = "rescore_unavailable" as const;
+  constructor(message: string) {
+    super(message);
+    this.name = "SellerMotivationRescoreUnavailableError";
+  }
+}
+
+/** What `POST /seller-motivation/rescore-org` tells a caller when it refuses. */
+export const SELLER_MOTIVATION_RESCORE_UNAVAILABLE_COPY =
+  "Re-scoring every lead at once is not available yet: a lead's motivation score " +
+  "needs its property's data, which the batch re-score does not read. Score leads " +
+  "one at a time instead.";
+
 export async function rescoreLeadsForOrg(organizationId: number): Promise<{
   processed: number;
   highMotivation: number;
   upgraded: number;
 }> {
-  throw new Error(
+  throw new SellerMotivationRescoreUnavailableError(
     "rescoreLeadsForOrg cannot score anything: every signal computeSellerMotivationScore " +
       "takes (tax delinquency, ownership tenure, assessed value, out-of-state owner) lives " +
       "on the lead's PROPERTY and this function never joins it, so it wrote the same " +

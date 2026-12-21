@@ -35,10 +35,11 @@
  * never hidden by a persona toggle).
  */
 import { useState } from "react";
+import { Link } from "wouter";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import DOMPurify from "isomorphic-dompurify";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRightLeft, Copy, FileSignature, FileText, Info, ScrollText, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Banknote, Copy, FileSignature, FileText, Info, ScrollText, ShieldAlert } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { useOrganization } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
@@ -58,6 +59,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Verbs } from "@/lib/labels";
+import { earnestMoneyHrefForDeal } from "@/lib/earnest-money-deal";
+import { isUnreviewedUnrestricted, silentlyPermitsAssignment, unreviewedUnrestrictedSummary } from "@shared/wholesalerRuleReview";
 
 interface Assignment {
   id: number;
@@ -71,7 +74,7 @@ interface Assignment {
   notes: string | null;
 }
 
-interface StateRule {
+export interface StateRule {
   state: string;
   status: string;
   licenseRequired: boolean;
@@ -79,6 +82,7 @@ interface StateRule {
   recommendation: string;
   citation: string | null;
   summary: string | null;
+  attorneyReviewedAt?: string | null;
 }
 
 interface SigningLink {
@@ -157,6 +161,37 @@ function dollarsToCents(value: string): number | null {
 
 function centsToDollars(cents: number): string {
   return `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * The state-rule banner on a new assignment. G2-2: an `unrestricted` row
+ * counsel has not reviewed is a preliminary reading, so it shows the banner
+ * like any other restriction; only a reviewed `unrestricted` row is silent.
+ */
+export function AssignmentStateRuleBanner({ stateRule }: { stateRule: StateRule }) {
+  const unreviewed = isUnreviewedUnrestricted(stateRule);
+  const show =
+    !silentlyPermitsAssignment(stateRule) ||
+    stateRule.licenseRequired ||
+    stateRule.advertisingRestricted ||
+    stateRule.recommendation !== "unrestricted";
+  if (!show) return null;
+  return (
+    <div role="status" data-testid="assignment-state-rule-banner" className="flex items-start gap-2 rounded-md border border-acr-warn/50 bg-acr-warn/10 p-3">
+      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-acr-warn" aria-hidden="true" />
+      <div className="text-sm">
+        <p className="font-medium">
+          {unreviewed ? `${stateRule.state} rules not yet reviewed by counsel` : `${stateRule.state} assignment rules apply`}
+        </p>
+        {unreviewed ? (
+          <p className="text-muted-foreground">{unreviewedUnrestrictedSummary(stateRule.state, stateRule.summary)}</p>
+        ) : (
+          stateRule.summary && <p className="text-muted-foreground">{stateRule.summary}</p>
+        )}
+        {stateRule.citation && <p className="text-xs text-muted-foreground">{stateRule.citation}</p>}
+      </div>
+    </div>
+  );
 }
 
 export function AssignmentPanel({ dealId, propertyId }: { dealId: number; propertyId?: number | null }) {
@@ -360,10 +395,22 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
         onConfirm={() => { if (active) patchAssignment.mutate({ id: active.id, status: "cancelled" }); setCancelOpen(false); }}
       />
       <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ArrowRightLeft className="h-4 w-4 text-primary" aria-hidden="true" />
-          Assignment of contract
-        </CardTitle>
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ArrowRightLeft className="h-4 w-4 text-primary" aria-hidden="true" />
+            Assignment of contract
+          </CardTitle>
+          {/* The earnest money on this deal, one click from the deal itself
+              (Wholesale W-2: "earnest money … a click away" from the Deals
+              door). The tracker opens filtered to this deal, with the deal
+              pre-filled when recording a deposit. */}
+          <Button asChild variant="outline" size="sm">
+            <Link href={earnestMoneyHrefForDeal(dealId)} data-testid="link-deal-earnest-money">
+              <Banknote className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Earnest money
+            </Link>
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading ? (
@@ -430,16 +477,7 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
               )}
             </div>
 
-            {stateRule && (stateRule.licenseRequired || stateRule.advertisingRestricted || stateRule.recommendation !== "unrestricted") && (
-              <div role="status" className="flex items-start gap-2 rounded-md border border-acr-warn/50 bg-acr-warn/10 p-3">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-acr-warn" aria-hidden="true" />
-                <div className="text-sm">
-                  <p className="font-medium">{stateRule.state} assignment rules apply</p>
-                  {stateRule.summary && <p className="text-muted-foreground">{stateRule.summary}</p>}
-                  {stateRule.citation && <p className="text-xs text-muted-foreground">{stateRule.citation}</p>}
-                </div>
-              </div>
-            )}
+            {stateRule && <AssignmentStateRuleBanner stateRule={stateRule} />}
 
             {active.status === "draft" && (
               <div className="space-y-1">

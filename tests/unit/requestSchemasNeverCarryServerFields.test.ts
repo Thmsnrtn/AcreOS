@@ -159,8 +159,6 @@ const REVIEWED_RAW_BODY_SITES: Record<string, string> = {
     "validateRequest replaces the body with a closed local schema's output; the service takes the org from the server",
   "server/routes-ai-operations.ts post /voice/record :: recordCall":
     "validateRequest replaces the body with a closed local schema's output; the service takes the org from the server",
-  "server/routes-founder-intelligence.ts post /experiments :: createExperiment":
-    "founder-only (requireFounder); inserts named columns",
   "server/routes-founder-real-runtime.ts post /api/founder/v12/integrations/credentials :: registerCredential":
     "founder-only (/api/founder/v12 gate); inserts named columns",
   "server/routes-founder-real-runtime.ts post /api/founder/v12/verification/contracts :: createContract":

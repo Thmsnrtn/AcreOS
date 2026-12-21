@@ -78,6 +78,14 @@ ENV NODE_ENV="production"
 #      version to GH_DEP_OVERRIDES alongside x/net (the 2026-11-07
 #      mechanism); compress 1.20.2's go directive is 1.25, fits this
 #      toolchain.
+#      2026-12-16: red again with no commit on CVE-2026-97044, -97047,
+#      -97048, -97049 and -97053 (HIGH, stdlib net/http, mime and IDNA,
+#      fixed 1.26.12 / 1.27.5; -97044 and -97047 also in golang.org/x/net,
+#      fixed 0.64.0) in usr/bin/gh, the only findings in the image.
+#      1.26.11 → 1.26.12 (golang:1.26.12-bookworm, published 2026-12-08)
+#      and x/net v0.62.0 → v0.64.0 (published 2026-12-08; go directive
+#      1.26.0, fits this toolchain). The x/net check below now asserts the
+#      version, as the compress check already did.
 #      The build asserts the overridden VERSION, not just the module's
 #      presence: a presence check passes on the vulnerable v1.19.2 too, so a
 #      dropped or ignored override would only surface at the next scan.
@@ -87,9 +95,9 @@ ENV NODE_ENV="production"
 # (Known residual: in-toto-golang v0.9.0 is vendored by gh upstream —
 # GHSA-pmwq-pjrm-6p5r, MEDIUM, below the image scan's CRITICAL/HIGH gate;
 # clears when gh bumps the dep.)
-FROM golang:1.26.11-bookworm AS gh-build
+FROM golang:1.26.12-bookworm AS gh-build
 ARG GH_VERSION=v2.99.0
-ARG GH_DEP_OVERRIDES="golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"
+ARG GH_DEP_OVERRIDES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 WORKDIR /src
 RUN set -eux; \
@@ -100,7 +108,7 @@ RUN set -eux; \
     go mod tidy; \
     go build -trimpath -ldflags "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION#v}" -o /go/bin/gh ./cmd/gh; \
     /go/bin/gh --version; \
-    go version -m /go/bin/gh | grep -E 'golang.org/x/net[[:space:]]'; \
+    go version -m /go/bin/gh | grep -E 'golang.org/x/net[[:space:]]+v0\.64\.0'; \
     go version -m /go/bin/gh | grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.2'; \
     test "$(go version /go/bin/gh | awk '{print $2}')" = "$(go env GOVERSION)"
 

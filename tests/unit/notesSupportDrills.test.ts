@@ -206,7 +206,7 @@ describe("N9 drill 4 — tape preview with due-day/term columns swapped: the mis
 });
 
 describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/ladder reads", () => {
-  it("the resolver subset is exactly the prior read subset plus the two notes reads and the four support note-acquisition views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views and the five Slice 1b batch-5 portfolio views — no write/send power added", () => {
+  it("the resolver subset is exactly the prior read subset plus the two notes reads and the four support note-acquisition views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views and the five Slice 1b batch-5 portfolio views and the remedy catalog's diagnose reads and remedies — write power only through the remedy catalog", () => {
     expect([...RESOLVER_TOOL_NAMES].sort()).toEqual([
       "calculate_amortization_view", "calculate_payment_schedule_view", "calculate_roi_view",
       "check_data_integrity", "diagnose_account", "draft_customer_response",
@@ -238,6 +238,9 @@ describe("N9-DEF-1 cure — the support resolver's subset now carries the notes/
       "get_wholesale_buyers_view", "get_wholesale_decision_view", "get_wholesale_disposition_packet_view",
       "get_wholesale_triage_view", "query_user_data", "quote_outbound_cost_view",
       "recall_user_memory", "search_knowledge_base", "search_resolved_tickets",
+      // 2026-12-19 — the support remedy catalog: six diagnose reads (the sixth added 2026-12-20) and six
+      // admitted remedies (tests/unit/supportRemedyCatalog.test.ts).
+      "get_active_alerts", "check_integration_health", "get_subscription_details", "get_payment_history", "get_billing_issues", "unlock_stuck_jobs", "retry_failed_jobs", "resolve_alert", "resync_stripe", "apply_billing_fix", "fix_common_issue", "reset_user_preferences",
     ].sort());
   });
 
@@ -284,5 +287,46 @@ describe("N9 drill 1 — money moment: the support path reads the ladder for a n
     const out = await executeSupportTool("get_notes_book", {}, SUPPORT_ORG, undefined, { userId: "user-1" });
     const data = (out as { data: Record<string, any> }).data;
     expect(data.acquired[0]).toMatchObject({ delinquencyStatus: "delinquent", daysDelinquent: 32 });
+  });
+});
+
+// ── Drill 5 (DEFECT-0101): "send me my 1099-INT" on the support path ─────────
+// The refusal itself is pinned where it lives (bookkeeping1099.test.ts: every
+// generating route answers 422, fail-closed). Until 2026-12-20 nothing on the
+// SUPPORT path could state it: the words lived only in the chat persona. The
+// support resolver now reads them from get_product_facts_view, topic taxForms,
+// which reads the same constant the persona does. Interest totals come from
+// get_finance_summary_view, which now reads the bought-notes book
+// (financeSummaryReadsBoughtNotes.realdb.test.ts pins that against Postgres).
+describe("N9 drill 5 — 1099-INT ask: the support path states the withholding and where the interest totals are", () => {
+  it("the resolver can reach both reads it needs", () => {
+    expect(RESOLVER_TOOL_NAMES).toContain("get_product_facts_view");
+    expect(RESOLVER_TOOL_NAMES).toContain("get_finance_summary_view");
+    const enumOf = (supportToolDefinitions as Record<string, any>).get_product_facts_view.parameters.properties.topic.enum;
+    expect(enumOf).toContain("taxForms");
+  });
+
+  it("get_product_facts_view taxForms returns the withholding statement and the rule, from the canonical constant", async () => {
+    const { NOTE_1099_INT_STATEMENT, NOTE_1099_INT_RULE } = await import("../../server/services/note1099Statement");
+    const out = await executeSupportTool("get_product_facts_view", { topic: "taxForms" }, SUPPORT_ORG, undefined, { userId: "user-1" });
+    const f = (out as { data: Record<string, any> }).data.taxForms.form1099Int;
+    expect(f.status).toBe("withheld");
+    expect(f.statement).toBe(NOTE_1099_INT_STATEMENT);
+    expect(f.rule).toBe(NOTE_1099_INT_RULE);
+    // The words carry the substance, not just the constant's identity.
+    expect(f.statement).toMatch(/does not produce a 1099-INT/);
+    expect(f.statement).toMatch(/refused/);
+    expect(f.statement).toMatch(/tax adviser/);
+    expect(f.rule).toMatch(/Never say a 1099-INT is ready to file/);
+    expect(f.interestTotals).toMatch(/boughtNotesIncomeRecorded\.interest/);
+  });
+
+  it("the chat persona states the same words, so the two paths cannot drift", async () => {
+    const { NOTE_1099_INT_STATEMENT, NOTE_1099_INT_RULE } = await import("../../server/services/note1099Statement");
+    const { PERSONAS } = await import("../../server/services/pax/personas");
+    const notes = Object.values(PERSONAS).find((p) => p.exampleDealShape.includes("1099-INT"));
+    expect(notes, "no persona mentions 1099-INT").toBeTruthy();
+    expect(notes!.exampleDealShape).toContain(NOTE_1099_INT_STATEMENT);
+    expect(notes!.exampleDealShape).toContain(NOTE_1099_INT_RULE);
   });
 });

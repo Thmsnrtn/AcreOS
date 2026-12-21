@@ -28,6 +28,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
 import { terminalErrorHandler } from "../../server/middleware/terminalErrorHandler";
+import { LegalHoldViolationError, legalHoldRefusalCopy } from "../../server/services/legalHoldError";
 
 vi.mock("../../server/utils/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
@@ -169,22 +170,35 @@ describe("an unhandled throw carries the full contract", () => {
 });
 
 describe("the legal-hold branch keeps its shape", () => {
+  // Census slice 41: this used to be pinned with a plain Error whose NAME was
+  // "LegalHoldViolationError", because the handler matched the name. It now
+  // matches the CLASS, so the pin uses the real class — the invariant it
+  // guarded (423 with the case_ref the client panel renders) is unchanged —
+  // and a name-only lookalike is pinned as NOT a hold.
   it("423 with the case_ref the client panel renders", () => {
-    const err = Object.assign(new Error("Legal hold CASE-9 prevents deletion"), {
-      name: "LegalHoldViolationError",
-      code: "LEGAL_HOLD_ACTIVE",
-      resourceType: "deal",
-      resourceId: 42,
-      hold: { id: 7, caseRef: "CASE-9", scope: "org" },
-    });
+    const err = new LegalHoldViolationError(99, "deal", 42, { id: 7, caseRef: "CASE-9", scope: "org" } as never);
     const { res, captured } = fakeRes({ correlationId: RID });
     terminalErrorHandler(err, REQ, res, NEXT);
     expect(captured.status).toBe(423);
     expect(captured.body).toMatchObject({
       error: "LEGAL_HOLD_ACTIVE",
       statusCode: 423,
+      message: legalHoldRefusalCopy(err),
       details: { holdId: 7, caseRef: "CASE-9", scope: "org", resourceType: "deal", resourceId: 42 },
     });
+    // The hold's own message names the organization id; it is never sent.
+    expect(JSON.stringify(captured.body)).not.toContain("for org 99");
+  });
+
+  it("an error that only borrows the NAME is not a legal hold", () => {
+    const err = Object.assign(new Error("Legal hold CASE-9 prevents deletion"), {
+      name: "LegalHoldViolationError",
+      hold: { id: 7, caseRef: "CASE-9", scope: "org" },
+    });
+    const { res, captured } = fakeRes({ correlationId: RID });
+    terminalErrorHandler(err, REQ, res, NEXT);
+    expect(captured.status).toBe(500);
+    expect(JSON.stringify(captured.body)).not.toContain("CASE-9");
   });
 });
 

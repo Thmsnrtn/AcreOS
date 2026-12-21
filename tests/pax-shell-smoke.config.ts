@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { FACTOR_TWO_RETRY_TIMEOUT_ALLOWANCE_MS } from "./helpers/factorTwoStallRetry";
 
 /**
  * Playwright config for the Pax shell smoke (Suite C-lite,
@@ -13,7 +14,11 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 120_000,
+  // 120 s for the test itself, plus room for the full factor-two retry
+  // budget — each retry's backoff (C2) and the stalled attempt before it
+  // — so a sign-in that recovers on its last retry is not cut off by
+  // the test timeout. Derived from the helper's constants.
+  timeout: 120_000 + FACTOR_TWO_RETRY_TIMEOUT_ALLOWANCE_MS,
   reporter: [["line"]],
   outputDir: "./pax-shell-smoke-results",
   use: {

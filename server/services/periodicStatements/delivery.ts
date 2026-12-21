@@ -70,6 +70,7 @@ import { emailService, type EmailResult } from "../emailService";
 import { logger } from "../../utils/logger";
 import { ORG_IDENTITY_BLOCK_REASON, isOrgIdentityRefusal } from "./orgIdentityBlock";
 import { clock } from "../../utils/clock";
+import { liveNote } from "../../storage/liveNotes";
 
 /**
  * Machine-readable reason stamped into `delivery_error` alongside the
@@ -308,7 +309,7 @@ async function scopeOrgIdentityBlock(
       .select({ borrowerId: notes.borrowerId })
       .from(notes)
       .where(
-        and(eq(notes.organizationId, organizationId), inArray(notes.id, noteIds)),
+        and(eq(notes.organizationId, organizationId), inArray(notes.id, noteIds), liveNote()),
       );
     for (const r of noteRows) {
       if (typeof r.borrowerId === "number") borrowerIds.add(r.borrowerId);
@@ -535,7 +536,7 @@ export async function notifyStatementGenerated(
       const noteRows = await db
         .select()
         .from(notes)
-        .where(eq(notes.id, noteId))
+        .where(and(eq(notes.id, noteId), liveNote()))
         .limit(1);
       const note = noteRows[0];
       if (note && note.organizationId === statement.organizationId) {

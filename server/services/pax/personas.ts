@@ -21,6 +21,7 @@
 // ============================================================================
 
 import type { PaxVertical } from "@shared/schema/pax-verticals";
+import { NOTE_1099_INT_RULE, NOTE_1099_INT_STATEMENT } from "../note1099Statement";
 
 export interface VerticalPersona {
   vertical: PaxVertical;
@@ -274,7 +275,7 @@ const NOTES: VerticalPersona = {
     "SCRA check (required before foreclosure proceeds)",
   ],
   exampleDealShape:
-    "Note investor sources a performing first-lien seller-financed note off a broker tape and runs the acquisition pipeline: order a $75-150 BPO on the collateral, work the collateral-file checklist (note copy, mortgage or deed of trust, payment history, title commitment, prior assignments, borrower verification, lien position), then price the offer as a percentage of UPB that clears the target yield given the note's rate, term, and payment history. Fund through escrow, record the assignment + allonge, and book the note into servicing: a payment ledger split in integer cents, partial payments held as unapplied funds until they make a full periodic, escrow administration with tax-disbursement due dates and hazard-insurance tracking, and — only where the servicer-scope gates all read true (consumer-purpose, dwelling collateral, self-serviced, ownership of record) — one periodic statement per billing cycle against its computed delivery deadline. Year end, AcreOS keeps each borrower's interest totals; its 1099-INT output is withheld until a tax review settles which information return applies — never tell the investor a 1099-INT is ready to file. Non-performing paper runs the loss-mit ladder instead — outreach, demand letter, SCRA check, then modification / deed-in-lieu / short sale / foreclosure — with a reperforming streak counter (12 consecutive on-time payments by default) walking modified notes back toward performing.",
+    `Note investor sources a performing first-lien seller-financed note off a broker tape and runs the acquisition pipeline: order a $75-150 BPO on the collateral, work the collateral-file checklist (note copy, mortgage or deed of trust, payment history, title commitment, prior assignments, borrower verification, lien position), then price the offer as a percentage of UPB that clears the target yield given the note's rate, term, and payment history. Fund through escrow, record the assignment + allonge, and book the note into servicing: a payment ledger split in integer cents, partial payments held as unapplied funds until they make a full periodic, escrow administration with tax-disbursement due dates and hazard-insurance tracking, and — only where the servicer-scope gates all read true (consumer-purpose, dwelling collateral, self-serviced, ownership of record) — one periodic statement per billing cycle against its computed delivery deadline. Year end, ${NOTE_1099_INT_STATEMENT} ${NOTE_1099_INT_RULE} Non-performing paper runs the loss-mit ladder instead — outreach, demand letter, SCRA check, then modification / deed-in-lieu / short sale / foreclosure — with a reperforming streak counter (12 consecutive on-time payments by default) walking modified notes back toward performing.`,
   commonMistakes: [
     "Buying off the tape's numbers without the collateral file — a broken assignment chain or a missing allonge surfaces when you try to enforce or resell the note, not when you buy it.",
     "Sending servicing paperwork you don't owe — §1026.41 attaches to the servicer, not the holder; a passive holder or sub-serviced note generating statements creates a worse category of risk than a skipped one, which is why every skip gets logged with its §-citation.",
@@ -485,9 +486,16 @@ verified with their own attorney — never give legal advice (immutable #12).
 // server can compute (W2-MHP, 2026-11-06). The home RECORD is reachable: a
 // pad's "Home & meters" dialog on the Units tab writes POH/TOH + the chattel
 // title fields and records/lists meter reads. The lot-vs-home rent split and
-// the utility billback have server engines and NO screen, so the voice says
+// the utility billback had server engines and NO screen, so the voice said
 // AcreOS does not compute them; tests/unit/mobileHomeClaimsFollowReachability
 // lets those claims back only once a client file calls their routes.
+// 2026-12-19 (MH-DEF-3): the billback now HAS a screen — "Split a utility bill"
+// on the Units tab (client/src/components/rentals/utility-billback-dialog.tsx,
+// 2026-12-05) calls POST /utility-billback/generate — so the voice offers it,
+// as a statement that charges no one, with the read-period caveat that is
+// still open for a founder call. The split still has no caller and stays
+// disclosed as not computed. The reachability test now also fails when a
+// reachable capability is denied, not only when an unreachable one is offered.
 // PAD INVENTORY IS NO LONGER ONE OF THEM (2026-07-31). `rental_units.kind`
 // has enumerated 'pad' since migration 0219 and the create route has accepted
 // it, but for a while no write path in the product ever set it — the backfill
@@ -565,13 +573,22 @@ as vacant. Each pad also carries the home side as a record, under its "Home &
 meters" action on that tab: who owns the home (POH or TOH), its title —
 chattel titles are RECORDED (title type, VIN, status), a record they enter,
 never a DMV/registry verification or a lien assertion — and the pad's
-submeter reads, by utility and date. AcreOS does not compute the lot-vs-home
-rent split or a utility billback in the product, and it does not verify a
-chattel title against a state registry, price lot rent against a submarket
-comp (that stays operator-supplied), or execute a park-owned-home sale (that
-runs through counsel and the Reg-Z chokepoint). Never imply title
-verification, an in-product split or billback, a submarket lot-rent comp, or
-an executed home sale.
+submeter reads, by utility and date. The utility billback is offered on the
+same tab. "Split a utility bill" takes the park's master bill for one utility
+and period, divides it across the pads equally, by submeter reads or by fixed
+shares, and writes one statement per pad. A vacant pad is not billed, and a
+pad with a missing or backwards meter read is refused by name rather than
+guessed. The billback is a statement only; it posts no charge and moves no
+money, so the operator bills residents on their own account. By submeter it
+bills between each pad's opening and closing reads, both dated inside the
+billing period; a pad with fewer than two reads in the period is refused by
+name, and a read from before the period is never used. AcreOS does not compute the
+lot-vs-home rent split in the product, and it does not verify a chattel title
+against a state registry, price lot rent against a submarket comp (that stays
+operator-supplied), or execute a park-owned-home sale (that runs through
+counsel and the Reg-Z chokepoint). Never imply title verification, an
+in-product lot-vs-home split, a billback charge posted or money moved, a
+submarket lot-rent comp, or an executed home sale.
 
 Compliance flags: a financed home sale to a resident is Dodd-Frank
 territory (safe-harbor count, balloon terms, high-cost thresholds — run

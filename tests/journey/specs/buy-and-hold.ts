@@ -152,6 +152,58 @@ async function waitForWorkflowRuns(ctx: WalkContext, workflowId: number, atLeast
   return runs;
 }
 
+/** The landlord receipt BH-2 provisions on rent.received (shared/business-types.ts, buy_and_hold). */
+export const RENT_RECEIPT_TEMPLATE_ID = "tpl_landlord_rent_received_receipt";
+
+/**
+ * The provisioned rent receipt fires on the same rent.received as the
+ * fixture. Its email goes to the tenant, a counterparty, and counterparty mail
+ * goes out only under the org's OWN connected identity (BYO, founder decision
+ * 2026-07-17). The walk org connects none, so the run must record the email
+ * step as "unavailable" (emailSent false, the connect-your-email reason), still
+ * post its in-app notice, and end "completed_with_gaps" — never "completed",
+ * which would claim a receipt went out.
+ *
+ * On staging the org was provisioned through the wizard, so the receipt MUST
+ * be in the manifest: an empty manifest there is a failure, not a pass over
+ * nothing. The rehearsal provisions no templates, so there it is recorded as
+ * not provisioned. A manifest that names other templates but not the receipt
+ * fails on either driver.
+ */
+async function observeProvisionedReceipt(ctx: WalkContext, paymentId: number): Promise<Record<string, unknown>> {
+  const org = await ctx.api("GET", "/api/organization");
+  ctx.check(org.status === 200, `GET /api/organization must return 200, got ${fail(org)}`);
+  const manifest: any[] = body(org).onboardingData?.provisionedWorkflowTemplates ?? [];
+  const entry = manifest.find((e) => e?.templateId === RENT_RECEIPT_TEMPLATE_ID);
+  if (!entry) {
+    ctx.check(
+      ctx.driver !== "staging" && manifest.length === 0,
+      `the provisioned set must include ${RENT_RECEIPT_TEMPLATE_ID} (driver ${ctx.driver}), got ${JSON.stringify(manifest.map((e) => e?.templateId))}`,
+    );
+    return { provisioned: false };
+  }
+  const runs = await waitForWorkflowRuns(ctx, entry.workflowId, 1);
+  const mine = runs.filter((r) => r.triggerData?.data?.paymentId === paymentId);
+  ctx.check(mine.length === 1, `the provisioned receipt must run exactly once for payment ${paymentId}, got ${mine.length} of ${runs.length}`);
+  const run = mine[0];
+  ctx.check(run.triggerData?.event === "rent.received", `the receipt run must be rent.received, got ${JSON.stringify(run.triggerData?.event)}`);
+  const log: any[] = Array.isArray(run.executionLog) ? run.executionLog : [];
+  const email = log.filter((e) => e?.actionType === "send_email");
+  const notice = log.filter((e) => e?.actionType === "send_notification");
+  ctx.check(email.length === 1 && notice.length === 1, `the receipt must log one email and one notice step, got ${JSON.stringify(log.map((e) => e?.actionType))}`);
+  ctx.check(
+    email[0].status === "unavailable" && email[0].result?.emailSent === false,
+    `with no connected identity the receipt email must be unavailable and unsent, got ${JSON.stringify({ status: email[0].status, emailSent: email[0].result?.emailSent })}`,
+  );
+  ctx.check(
+    /connect your email/i.test(String(email[0].result?.reason ?? "")),
+    `the refusal must tell the operator to connect their email, got ${JSON.stringify(email[0].result?.reason)}`,
+  );
+  ctx.check(notice[0].status === "completed", `the in-app notice must still post, got ${JSON.stringify(notice[0].status)}`);
+  ctx.check(run.status === "completed_with_gaps", `the run must end completed_with_gaps, never completed, got ${JSON.stringify(run.status)}`);
+  return { provisioned: true, workflowId: entry.workflowId, runId: run.id, runStatus: run.status, email: email[0].status, notice: notice[0].status };
+}
+
 const PAX_DISCLOSURE = "/api/pax/acknowledge-disclosure";
 
 async function paxTurn(ctx: WalkContext, message: string, tools: string[]): Promise<{ called: string[]; calls: any[] }> {
@@ -182,6 +234,9 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
     { kind: "register", module: "../../../server/routes-rent-ledger", exportName: "registerRentLedgerRoutes" },
     { kind: "register", module: "../../../server/routes-rent-roll-import", exportName: "registerRentRollImportRoutes" },
     { kind: "register", module: "../../../server/routes-communications", exportName: "registerCommunicationRoutes" },
+    // GET /api/organization — the rent-received-workflow leg reads the
+    // onboarding manifest (provisionedWorkflowTemplates) through it.
+    { kind: "register", module: "../../../server/routes-organization", exportName: "registerOrganizationRoutes" },
     // The job hook: runRentCycle, the daily job's own entry point. Rehearsal-only.
     { kind: "router", module: "./realdb-jobs", mount: "/__walk/jobs" },
   ],
@@ -241,7 +296,7 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         const installed = Array.isArray(workflows.body) ? workflows.body.length : null;
         return {
           observed: { orgId: ctx.orgId, provisioned: body(provision).provisioned, businessType, leases: 0, workflowsInstalledByProvisioning: installed },
-          notes: ["The workflow census is recorded, not asserted: the 2026-11-26 walk found buy_and_hold provisioning installs campaigns and tags but no landlord workflow templates."],
+          notes: ["The workflow census is recorded, not asserted here: the 2026-11-26 walk found 0 landlord workflow templates installed; BH-2 (05e64e85e) since installs the declared set, and the fixture step reconciles the org's workflow list against the provisioning manifest."],
         };
       },
     },
@@ -338,8 +393,9 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
       id: "rent-received-workflow",
       title: "Fixture workflow — an in-app observer on rent.received",
       kind: "api",
-      how: "POST /api/workflows: trigger rent.received, ONE send_notification action (in-app only — no email or text action, so the observation can send nothing). Read it back through GET /api/workflows.",
-      mustObserve: "201, active, exactly one action of type send_notification; the org lists exactly this workflow.",
+      how: "POST /api/workflows: trigger rent.received, ONE send_notification action (in-app only — no email or text action, so the observation can send nothing). Read it back through GET /api/workflows and reconcile the list against the provisioning manifest on GET /api/organization.",
+      mustObserve:
+        "201, active, exactly one action of type send_notification. The org then lists exactly this workflow plus the provisioned template set — the workflow ids the org's own provenance manifest (onboardingData.provisionedWorkflowTemplates, BH-2) names, each under its manifest name — and nothing else.",
       async run(ctx) {
         const res = await ctx.api("POST", "/api/workflows", {
           name: `${ctx.tag} rent.received observer`,
@@ -352,9 +408,41 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         ctx.check(wf.isActive === true && (wf.actions ?? []).length === 1 && wf.actions[0].type === "send_notification", `the fixture must be one in-app action, got ${JSON.stringify(wf.actions)}`);
         ctx.store("workflow", wf.id);
         const list = await ctx.api("GET", "/api/workflows");
+        ctx.check(list.status === 200, `GET /api/workflows must return 200, got ${fail(list)}`);
         const listed: any[] = Array.isArray(list.body) ? list.body : [];
-        ctx.check(listed.length === 1 && listed[0].id === wf.id, `the org must list exactly the fixture workflow, got ${JSON.stringify(listed.map((w) => w.id))}`);
-        return { observed: { workflowId: wf.id, trigger: wf.trigger, actions: wf.actions.map((a: any) => a.type) } };
+        // Provisioning installs the vertical's declared workflow templates
+        // (BH-2, 05e64e85e) and records each one in the org's provenance
+        // manifest. The list is the fixture plus EXACTLY that set: a workflow
+        // the manifest does not name, a manifest entry the list lacks, or a
+        // second fixture all fail — the count is never the thing asserted.
+        const org = await ctx.api("GET", "/api/organization");
+        ctx.check(org.status === 200, `GET /api/organization must return 200, got ${fail(org)}`);
+        const manifest: any[] = body(org).onboardingData?.provisionedWorkflowTemplates ?? [];
+        ctx.check(Array.isArray(manifest), `the provisioning manifest must be a list, got ${JSON.stringify(manifest).slice(0, 300)}`);
+        const provisionedIds = manifest.map((e) => e?.workflowId);
+        ctx.check(
+          provisionedIds.every((id) => Number.isInteger(id)) && new Set(provisionedIds).size === provisionedIds.length,
+          `every manifest entry must name one distinct workflow id, got ${JSON.stringify(provisionedIds)}`,
+        );
+        const byId = (a: number, b: number) => a - b;
+        const expected = [wf.id, ...provisionedIds].sort(byId);
+        const actual = listed.map((w) => w.id).sort(byId);
+        ctx.check(
+          JSON.stringify(actual) === JSON.stringify(expected),
+          `the org must list exactly the fixture plus the provisioned template set, expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+        );
+        for (const e of manifest) {
+          const row = listed.find((w) => w.id === e.workflowId);
+          ctx.check(row?.name === e.name, `provisioned workflow ${e.workflowId} must carry its manifest name ${JSON.stringify(e.name)}, got ${JSON.stringify(row?.name)}`);
+        }
+        return {
+          observed: {
+            workflowId: wf.id,
+            trigger: wf.trigger,
+            actions: wf.actions.map((a: any) => a.type),
+            provisionedTemplates: manifest.map((e) => ({ templateId: e.templateId, workflowId: e.workflowId })),
+          },
+        };
       },
     },
     {
@@ -445,9 +533,9 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
       id: "record-payment",
       title: "A payment received on the landlord's own rails — recorded, allocated, and observed through rent.received",
       kind: "api",
-      how: "POST /api/leases/:B/payments: $500 by ACH, reference BHWALK-500, accepted as partial. Then lease B's ledger, GET /api/rent-ledger/summary, and the fixture workflow's runs.",
+      how: "POST /api/leases/:B/payments: $500 by ACH, reference BHWALK-500, accepted as partial. Then lease B's ledger, GET /api/rent-ledger/summary, the fixture workflow's runs, and the provisioned rent receipt's run (GET /api/organization manifest → GET /api/workflows/:id/runs).",
       mustObserve:
-        "201; the payment is partial, allocated $500 with $0 unapplied, and carries no Stripe payment intent (AcreOS moved nothing). Lease B's charge balance goes 120,000 → 70,000. The fixture workflow runs exactly once, completed, on rent.received for this payment, with the real payload (rentAmount 500, the property's address).",
+        "201; the payment is partial, allocated $500 with $0 unapplied, and carries no Stripe payment intent (AcreOS moved nothing). Lease B's charge balance goes 120,000 → 70,000. The fixture workflow runs exactly once, completed, on rent.received for this payment, with the real payload (rentAmount 500, the property's address). The provisioned rent receipt (BH-2) runs once for the same payment and sends nothing: its email step is unavailable (no connected identity — counterparty mail is BYO only), its in-app notice completes, and the run ends completed_with_gaps. On staging the receipt must be provisioned; the rehearsal provisions none and records that.",
       async run(ctx) {
         const b = ctx.get<string>("leaseB");
         const res = await ctx.api("POST", `/api/leases/${b}/payments`, {
@@ -476,8 +564,11 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         ctx.check(td.event === "rent.received" && td.data?.paymentId === p.id, `the run must be rent.received for payment ${p.id}, got ${JSON.stringify(td).slice(0, 300)}`);
         ctx.check(td.data?.rentAmount === 500 && td.data?.propertyAddress === "226 BH Walk Way", `the payload must carry the real fields, got ${JSON.stringify(td.data).slice(0, 300)}`);
         ctx.check(ctx.sentCount() === null || ctx.sentCount() === 0, `the observer sends nothing (sent=${String(ctx.sentCount())})`);
+        const receipt = await observeProvisionedReceipt(ctx, p.id);
+        ctx.check(ctx.sentCount() === null || ctx.sentCount() === 0, `the provisioned receipt sends nothing (sent=${String(ctx.sentCount())})`);
         return {
           observed: {
+            receipt,
             paymentId: p.id,
             isPartial: true,
             allocatedCents: 50_000,

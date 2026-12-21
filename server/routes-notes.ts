@@ -94,7 +94,9 @@ import { resolveOrgTimeZone } from "./services/form1098Batch";
 import { clock } from "./utils/clock";
 import { setAcquiredNoteServicingArrangement } from "./services/notes/servicingArrangement";
 import { routeParam } from "./utils/routeParams";
+import { checkUsury } from "./services/usury";
 import { registerSettlementRailRoutes } from "./services/settlementRail/routes";
+import { liveNote } from "./storage/liveNotes";
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -964,6 +966,33 @@ export function missingCarryTerms(
   return missing;
 }
 
+/** A carry the state usury table refuses: what the operator is told. */
+export interface CarryUsuryRefusal {
+  state: string;
+  limit: number;
+  rate: number;
+}
+
+/**
+ * L-18: the usury hard block on a deal → note carry. POST /api/notes and
+ * the deal create/update routes refuse a rate over the property's state
+ * ceiling; the carry, which is how a land flip's seller-financed sale
+ * becomes a serviced note, did not. It now applies the same check to the
+ * rate the note will actually carry (the operator's override or the deal's
+ * analysis), with the same scope: a note against a property in a known
+ * state. No property, or a state with no table, is not a refusal, exactly
+ * as on the other two paths. Pure, so the decision is testable on its own.
+ */
+export function carryUsuryRefusal(
+  propertyState: string | null | undefined,
+  annualRatePercent: number,
+): CarryUsuryRefusal | null {
+  if (!propertyState || !Number.isFinite(annualRatePercent)) return null;
+  const usury = checkUsury(propertyState, annualRatePercent);
+  if (usury.warningLevel !== "violation") return null;
+  return { state: propertyState, limit: usury.maxAllowedRate, rate: annualRatePercent };
+}
+
 // ─── Yield math ──────────────────────────────────────────────────────────────
 
 /**
@@ -1402,7 +1431,7 @@ async function loadServicedNoteForPayoff(orgId: number, noteId: number) {
   const [note] = await db
     .select()
     .from(sellerFinanceNotes)
-    .where(and(eq(sellerFinanceNotes.id, noteId), eq(sellerFinanceNotes.organizationId, orgId)))
+    .where(and(eq(sellerFinanceNotes.id, noteId), eq(sellerFinanceNotes.organizationId, orgId), liveNote()))
     .limit(1);
   if (!note) return null;
   const [borrower] = note.borrowerId
@@ -1427,9 +1456,9 @@ async function loadServicedNoteForPayoff(orgId: number, noteId: number) {
  */
 async function retractCarriedDealSale(orgId: number, dealId: number): Promise<void> {
   try {
-    const { closedSaleDealKey } = await import("./services/marketNetworkContributor");
-    const { acreOSValuation } = await import("./services/acreOSValuation");
-    await acreOSValuation.retractTrainingTransaction(orgId, `deal:${closedSaleDealKey(orgId, dealId)}`);
+    // The training label and the market-network contribution, together (DEFECT-0235).
+    const { retractClosedSale } = await import("./services/marketNetworkContributor");
+    await retractClosedSale(orgId, dealId);
   } catch (err) {
     logger.warn("notes.from_deal training retraction failed", {
       orgId,
@@ -3739,6 +3768,7 @@ export function registerNoteRoutes(app: Express): void {
             and(
               eq(sellerFinanceNotes.id, noteId),
               eq(sellerFinanceNotes.organizationId, orgId),
+              liveNote(),
             ),
           )
           .limit(1);
@@ -3840,6 +3870,7 @@ export function registerNoteRoutes(app: Express): void {
             and(
               eq(sellerFinanceNotes.organizationId, orgId),
               eq(sellerFinanceNotes.originatingDealId, dealId),
+              liveNote(),
             ),
           )
           .limit(1);
@@ -3886,6 +3917,20 @@ export function registerNoteRoutes(app: Express): void {
         }
 
         const mapped = mapDealToNoteFields(carryableDeal, overrides);
+
+        // L-18: refuse a rate over the property's state usury ceiling before
+        // any note exists, the same hard block POST /api/notes applies.
+        if (deal.propertyId != null) {
+          const property = await storage.getProperty(orgId, deal.propertyId);
+          const usury = carryUsuryRefusal(property?.state, Number(mapped.interestRate));
+          if (usury) {
+            return Errors.badRequest(
+              res,
+              `Interest rate ${usury.rate}% exceeds ${usury.state} usury limit of ${usury.limit}%. This note cannot be originated.`,
+              { code: "USURY_VIOLATION", limit: usury.limit, rate: usury.rate, state: usury.state, dealId },
+            );
+          }
+        }
 
         const note = await storage.createNote(mapped as unknown as InsertNote);
 
@@ -3936,6 +3981,7 @@ export function registerNoteRoutes(app: Express): void {
             and(
               eq(sellerFinanceNotes.organizationId, orgId),
               eq(sellerFinanceNotes.originatingDealId, dealId),
+              liveNote(),
             ),
           )
           .limit(1);

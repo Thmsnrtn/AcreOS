@@ -24,7 +24,7 @@
  *   server/ai/tools.ts. The Pax leg is declared `blocked` with the reason
  *   — the walk report stays PARTIAL on that leg until the tools land.
  * - Buyer profile + match creation has no real API (routes-buyer-network
- *   is a stub behind the marketplace ladder flag), and assignment creation
+ *   refuses 501 until built, behind the marketplace ladder flag), and assignment creation
  *   has no API either: on staging those two seed steps are operator acts
  *   through the UI, with the ids collected for the later steps.
  */
@@ -118,6 +118,10 @@ export const wholesaleWalk: WalkSpec = defineWalkSpec({
     { kind: "register", module: "../../../server/routes-contract-chain", exportName: "registerContractChainRoutes" },
   ],
   cleanupTables: [
+    // The acknowledged TX contract draft records a compliance acknowledgement
+    // in audit_log, which is append-only (hash-chained): the driver keeps the
+    // walk org with it rather than deleting either (drivers/realdb.ts).
+    "audit_log",
     "buyer_blast_recipients",
     "buyer_blasts",
     "buyer_property_matches",
@@ -294,18 +298,19 @@ export const wholesaleWalk: WalkSpec = defineWalkSpec({
       id: "contract-compliance",
       title: "Contract + compliance gate, both directions",
       kind: "api",
-      how: "TX: contract preview (assignment_of_contract) then draft with the echoed hash. IL: preview, then a blast preview. Both through the contract chain.",
+      how: "TX: contract preview (assignment_of_contract), then a draft with the echoed hash and NO acknowledgement (refused: TX's `unrestricted` row is not attorney-reviewed, G2-2), then the same draft with ackComplianceWarning. IL: preview, then a blast preview. Both through the contract chain.",
       mustObserve:
-        "TX preview 200 and writes nothing; TX draft succeeds and writes exactly one generated_documents row. IL preview is refused 422 STATE_NOT_CONFIGURED (no reviewed IL assignment template — expected, earlier than the gate). IL blast preview is refused 409 wholesaler_compliance_blocked and produces no blast row.",
+        "TX preview 200 and writes nothing; the unacknowledged TX draft is refused 422 WHOLESALER_COMPLIANCE_WARN and writes nothing (an unreviewed `unrestricted` state warns, founder ruling 2026-12-17C G2-2); the acknowledged TX draft records one compliance acknowledgement (audit_log, on the TX deal) and writes exactly one generated_documents row. IL preview is refused 422 STATE_NOT_CONFIGURED (no reviewed IL assignment template — expected, earlier than the gate). IL blast preview is refused 409 wholesaler_compliance_blocked and produces no blast row.",
       async run(ctx) {
         const previewGet = (key: string) =>
           ctx.api("GET", `/api/deals/${ctx.get<number>(`${key}Deal`)}/contract-preview?kind=assignment_of_contract&assignmentId=${ctx.get<number>(`${key}Assignment`)}`);
-        const draft = (key: string, contentHash: string) =>
+        const draft = (key: string, contentHash: string, ackComplianceWarning: boolean) =>
           ctx.api("POST", `/api/deals/${ctx.get<number>(`${key}Deal`)}/contract`, {
             kind: "assignment_of_contract",
             assignmentId: ctx.get<number>(`${key}Assignment`),
             confirmReviewed: true,
             reviewedContentHash: contentHash,
+            ...(ackComplianceWarning ? { ackComplianceWarning: true } : {}),
           });
         // generated_documents rows are readable only where SQL exists.
         const docDealIds = async (): Promise<string[]> => {
@@ -318,9 +323,26 @@ export const wholesaleWalk: WalkSpec = defineWalkSpec({
         if (ctx.driver === "realdb") {
           ctx.check((await docDealIds()).length === 0, "the preview writes nothing");
         }
-        const txDraft = await draft("tx", (txPreview.body as any).contentHash);
+        // G2-2: TX's `unrestricted` row has no attorney review stamp, so the
+        // gate warns. Without the operator's acknowledgement the draft is
+        // refused and nothing is written; with it, the draft goes through.
+        const txUnacked = await draft("tx", (txPreview.body as any).contentHash, false);
+        ctx.check(txUnacked.status === 422, `the unacknowledged TX draft must be refused 422, got ${txUnacked.status}: ${JSON.stringify(txUnacked.body).slice(0, 300)}`);
+        ctx.check(JSON.stringify(txUnacked.body).includes("WHOLESALER_COMPLIANCE_WARN"), `the unacknowledged TX draft must refuse WHOLESALER_COMPLIANCE_WARN, got ${JSON.stringify(txUnacked.body).slice(0, 300)}`);
+        if (ctx.driver === "realdb") {
+          ctx.check((await docDealIds()).length === 0, "the refused draft writes nothing");
+        }
+        const txDraft = await draft("tx", (txPreview.body as any).contentHash, true);
         ctx.check(txDraft.status < 300, `TX contract draft must succeed, got ${txDraft.status}: ${JSON.stringify(txDraft.body).slice(0, 300)}`);
         if (ctx.driver === "realdb") {
+          const acks = await ctx.sql(
+            `SELECT entity_id FROM audit_log WHERE organization_id = $1 AND action = 'wholesale.compliance_ack'`,
+            [ctx.orgId],
+          );
+          ctx.check(
+            acks.map((a) => String(a.entity_id)).join(",") === String(ctx.get<number>("txDeal")),
+            `the acknowledged draft records exactly one acknowledgement, on the TX deal; got ${JSON.stringify(acks)}`,
+          );
           ctx.check((await docDealIds()).join(",") === String(ctx.get<number>("txDeal")), "the draft writes exactly one generated_documents row, on the TX deal");
         }
         const ilPreview = await previewGet("il");
@@ -357,7 +379,7 @@ export const wholesaleWalk: WalkSpec = defineWalkSpec({
       mustObserve: "The buyer profile and match exist under the walk org.",
       staging: {
         mode: "manual",
-        note: "Buyer profile + match creation has no real API (routes-buyer-network is a stub behind the marketplace ladder flag): add one cash buyer through the Buyers door and match them to the TX property at score 90.",
+        note: "Buyer profile + match creation has no real API (routes-buyer-network refuses 501 until built, behind the marketplace ladder flag): add one cash buyer through the Buyers door and match them to the TX property at score 90.",
       },
       async run(ctx) {
         const [lead] = await ctx.sql(

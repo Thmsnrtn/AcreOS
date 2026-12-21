@@ -1,7 +1,435 @@
 # Next moves
 
-The running hand-off between sessions. Update it at the end of every session:
-what shipped, what it measured, and the top next moves. Newest first.
+HISTORY, up to 2026-12-18. New entries go in `docs/company/next-moves/`, one file each
+(founder ruling 2026-12-17); do not add entries here. Below, newest first.
+
+## 2026-12-17 — Vertical Terms riders (wholesale, buy-and-hold, land) as DRAFT paper; ToS §2 servicer-of-record; DPA cash buyers (founder batch 2026-12-17C G2-4; draft PR, stacked on G2-3)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-4 (FI-3, FI-5, FI-6, FI-8). These are DRAFT riders: counsel review (FI-1) and publication are Tom's launch call, and acceptance has no versioned record yet (FI-10).
+- **Built.**
+  - `docs/legal/riders/{wholesale,buy-and-hold,land}-terms-rider.md`.
+  - ToS §2: "note servicing tools", and "servicer of record" in the role list.
+  - DPA §2.4: cash buyers.
+- **Gate.** `verticalRidersAreDraftAndTrue.test.ts`:
+  - the rider population is derived;
+  - the DRAFT markers are required;
+  - a claims register ties each rider phrase to a code check: EMD and double close move no money, every server file that opens a processor charge and touches the rent tables routes through `customerMoneyRouting` (a derived population: a new rent charge path must join it), screening is gated, usury is a static table, house mail refunds only unbilled pieces;
+  - no shipped file names a rider.
+- **Open.** Publish W2's acknowledgement sentence only after G2-2 lands. The (f) re-pass is the desk's once G2-1..G2-4 land.
+
+## 2026-12-17 — /today chunk-reload heal: Vite's CSS-preload failure is a chunk failure (desk brief 7824617707; draft PR)
+
+- **Defect.** When a deploy retires the previous build's assets, a stale tab that lazily loads /today fails on the route chunk's CSS, not its JS. Vite reports that as "Unable to preload CSS for /assets/…css". `CHUNK_FAILURE` in `client/src/lib/chunkReload.ts` did not match that text, so neither the global heal nor the error boundary treated it as a stale build, and the page stayed broken until a manual reload.
+- **Fix.** One alternative, `Unable to preload CSS for `, added to the classifier. Everything downstream is unchanged: the same deferral, the one-reload cooldown, the navigation-pending guard and the unload guard. The error boundary (`error-boundary.tsx`) uses `isChunkFailureMessage`, so it gets the fix too.
+- **Tests.** `chunkReloadSkipsUnload.test.ts` gains the CSS message in its message population. `chunkReloadNavigationGuard.test.ts` gains a classification case (true for the CSS message; false for an unrelated "css" TypeError and "Unable to load preferences") and two controller cases: a CSS-preload failure heals with exactly one deferred reload, and never reloads while a navigation is pending. 32/32.
+- **Falsified:** 4/4 mutations red — removing the alternative, widening it to any "Unable to", widening it to any "CSS", and dropping the navigation guard.
+- **Owed (desk walk seat):** the acceptance's staging walk proof, with the today chunk's CSS asset blocked. This lane cannot run it.
+
+## 2026-12-17 — Rent-roll import derives lease status from dates: an ended lease is not occupied (draft PR)
+
+- **Ruling.** Founder rulings batch 2026-12-17B item 9 (#1043 7815436838; from the B-1 walk, OBS-1). Every imported lease landed `active` whatever its dates said. A lease that ended in 2024 therefore counted in `GET /api/rent-roll/occupancy`'s occupied numerator, which reads only `status = 'active'`, and its tenant read as current. A row stating only a past `leaseEnd` was worse: it was stored starting TODAY, after its own end, and was seeded a full current-month charge.
+- **Built** (`server/routes-rent-roll-import.ts`). There is now one rule, `leaseHasEnded(end, today)`: an end before today has ended; a lease ending today is still in force.
+  - An ended row lands `ended`, with a `former` tenant and no charge. It is counted in `endedLeases`, and the disclosure is kept.
+  - An ended row with no stated start records its end date as its start rather than inventing today, and the lease notes say so.
+  - Re-importing an identical ended tenancy (same unit, start and end) is `existingLeases`, not a second ended lease and a second former tenant.
+- **Proof.** `rentRollEndedLeaseIsNotOccupied.realdb.test.ts` runs through the real import AND the real occupancy route, with the clock pinned through `setSimulatedClockOffset`. It was 4 red / 2 green on main, and **7 of 7 mutations go red**.
+  - The existing "ends mid-month" case depended on the day the suite ran: on or after the 10th, its lease has ended. It now pins the clock and keeps the invariant it was written for, a partial FINAL period of a lease still in force.
+  - The neighbouring rental tests pass, 176/176.
+- **Next.** Batch B item 2(a)+(b), PP-2: derive `DATA_GROUNDING_EVAL_GREEN` from `ai_eval_gate_runs`, and add the coverage-relay rule.
+
+## 2026-12-17 — PP-2: Pax eval gate derived from real runs; coverage-relay prompt rule (founder batch 2026-12-17B item 2(a)+(b); draft PR)
+
+- **2(a) The eval gate is read, not declared.** `DATA_GROUNDING_EVAL_GREEN = true` (a hard-coded literal that let task routing drop Pax to a cheaper model) is gone. `server/ai/dataGroundingEvalGate.ts` derives the verdict from `ai_eval_gate_runs`. It is green only when every routable floor rung (Haiku, Sonnet) has a latest row with `judgeMode = live`, run against the prompt version actually served, and that row passed. No DB, a failed first read, stub-only history, a prompt-version mismatch or a failing latest run all keep it CLOSED. A failed refresh keeps the last verdict that was actually read and never opens the gate. `pickPaxModelForTask` reads it per call (5-minute cache, single-flight background refresh).
+- **Consequence today: the gate is CLOSED.** 2(c), the live eval run, is blocked on the OpenRouter balance (77/80 cases returned 402), so no qualifying row exists. Pax therefore runs at the tier ceiling, with no downgrade, until a valid passing live run is written. That is fail-closed on quality, at the cost of spend. The gate opens on its own within 5 minutes of the run landing; no code change is needed.
+- **2(b) Coverage relay.** `PAX_COVERAGE_RELAY_BLOCK` (in `paxPromptVersions.ts`): relay the tools' `coverage`, `coverageDisclosure` and `notCovered` strings and `coverageComplete: false` in the same answer, never present partial coverage as complete, and never invent a coverage statement. It is carried by all four model surfaces that can see a coverage-bearing tool result: the executive prompt (`composePaxSystemPrompt`), `supportAgent`, `vaService` and the autonomous `paxSupportResolver`. It sits outside the DATA_GROUNDING block on purpose, because that block's changelog requires an eval delta.
+- **Gates.**
+  - `dataGroundingEvalGateIsDerived.test.ts`: the rule cases; the production path through `routePaxModelForTurn` (boots closed / no_database / read_failed / empty / failing latest / passing → downgrades); and an AST population scan over server and shared (floor 1800) for any eval-green or pass `const` bound to a boolean literal, with a canary.
+  - `paxCoverageRelayRule.test.ts`: coverage fields are DERIVED from tool modules' AST property names, and each must be quoted in the block. The importer population that reaches coverage tools is derived, and must equal the SURFACES register (model surfaces prove they carry the block; no-model surfaces state why). The derivation found three importers the first draft had missed: the resolver (a real model surface, now wired), `routes-support-tickets` and `approvalKernel` (no-model).
+- **Proof.** 13/13 mutations red: literal gate, judgeMode filter dropped, prompt-version filter dropped, oldest-wins, fail-open on read error, any-rung-suffices, no_database opens, and the block removed from each of the four surfaces, a field dropped, or the never-complete clause softened.
+- **Next.** When Tom tops up OpenRouter, re-run 2(c) (desk); the gate then opens itself. Items 6 (parcel fetch time-box) and 5 (pin `processCallComplete`) follow.
+
+## 2026-12-17 — ToS §8: the attested screening flow is the permitted path; §2 "not a CRA"; DPA tenants and applicants (founder batch 2026-12-17C G2-3; draft PR, stacked on G2-1)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-3 (FI-5's ToS half, B-G1; FI-8's tenant and applicant half).
+- **Built.**
+  - §2's role list adds "consumer reporting agency".
+  - §8's FCRA bullet no longer requires "AcreOS's prior written consent". AcreOS has no process for giving it, so the Service's own screening flow was a breach on the paper's face. The ban now targets consumer reports used outside the attested screening flow, and treating Pax output as a consumer report.
+  - DPA §2.4 adds tenants and rental applicants.
+  - The v1.2 history entry is extended.
+- **Gate.** `tosScreeningIsTheAttestedFlow.test.ts` checks both copies and md↔html §8 parity. It pins the code facts behind the paper: both tenant screening writes (create and update, read handler by handler) are gated by `assertScreeningPermitted`, and no CRA vendor appears in `server/`.
+- **Next.** G2-4 (the vertical riders and DPA cash buyers) stacks on this. Once G2-1..G2-4 land, the desk runs the (f) re-pass.
+
+## 2026-12-17 — Unreviewed `unrestricted` wholesaler state rules warn; TX reconciled (founder batch 2026-12-17C G2-2; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-2 (FI-3). An `unrestricted` row in `wholesaler_state_rules` is a reading of state law. Until counsel reviews THAT row (`attorney_reviewed_at` set), it warns at the offer and document gates and needs the operator's recorded acknowledgement. Today no seeded row is reviewed, so all seven seeded `unrestricted` states (AZ FL GA NV OH NC TN) now warn.
+- **One rule, consumed everywhere.** `shared/wholesalerRuleReview.ts` (`silentlyPermitsAssignment`, `isUnreviewedUnrestricted`) is used by:
+  - `checkAssignmentCompliance`, which every offer and document gate already calls: blast, listing create/publish/syndicate, flyer, generated document, package, contract chain;
+  - the background sync's `unattendedOfferRefusal`, which now skips these states;
+  - the rules directory API (`silentlyPermitted`, `needsAcknowledgementCount`);
+  - the directory page ("Not yet reviewed: acknowledge before use" instead of the green Unrestricted shield);
+  - the assignment panel's banner, now `AssignmentStateRuleBanner`.
+- **TX.** Its summary named a marketing disclosure duty (equitable interest, Tex. Occ. Code §1101.0045) while its status said `unrestricted`. It is now `advertising_restricted` / `consult_counsel`. The seed literal is changed for fresh databases, and an idempotent `UPDATE` in `scripts/migrate.mjs` reconciles existing ones; it touches only an unreviewed `unrestricted` TX row and never a stamped one.
+- **To return a state to silent:** stamp `attorney_reviewed_at` / `attorney_reviewed_by` on that row (paralegal DB path, as before). Nothing else quiets it.
+- **Tests.**
+  - `unreviewedStateRuleWarns.realdb.test.ts`: the population is derived from the table, with floor 7; it covers the gate, the recorded ack, background skip, API, TX row, and the migration UPDATE in a rolled-back transaction, plus the seed literal.
+  - `unreviewedStateRuleRenders.test.tsx`: banner and directory.
+  - `offerCompliance.realdb`: the pass path now runs on one synthetic reviewed control row `ZR` (TX no longer passes).
+  - Three harness fixtures stamped as reviewed, where they needed a silent pass.
+- **Proof.** 10/10 mutations red.
+
+## 2026-12-17 — Parcel fetch time-boxed per click; the false "records unchanged" message is gone (founder batch 2026-12-17B item 6; draft PR)
+
+- **Defect.** One "fetch boundaries" click attempted up to 5,000 provider lookups in sequence. The browser abandons every request at 30 s (`REQUEST_TIMEOUT_MS`), so a large book always ended in a toast saying "your existing property records are unchanged", while the server kept writing boundaries behind it.
+- **Built.**
+  - One click looks up at most `PARCEL_FETCH_MAX_PER_CLICK` = 25 properties.
+  - No lookup starts, and none is waited for, after `PARCEL_FETCH_TIME_BOX_MS` = 20 s.
+  - A lookup still running when the box closes is abandoned: nothing is written for its property, which is reported as not reached and retried next click. A paid lookup abandoned that way was still spent.
+  - The answer carries `timedOut` and `continueAfterId`. The next click passes that back as `afterId` and continues the pass, so 25 parcels no provider can find no longer soak up every click. At the end of the pass the next click starts again from the top.
+  - The cursor is a row-value comparison against the cursor property's stored `(created_at, id)`, resolved inside the org.
+- **Copy** (`client/src/lib/parcelFetchCopy.ts`).
+  - The bulk failure toast never says "unchanged": it says the run couldn't confirm how far it got, and refreshes the list.
+  - The single-property toast says "unchanged" only when the server answered with an error. A timeout, abort or dropped connection gets "couldn't confirm".
+- **Proof.**
+  - `parcelFetchIsTimeBoxed.realdb.test.ts` runs through the real route on a real DB with the provider replaced. It covers the cap and continuation, unfindable parcels, restart at the end of a pass, the cross-org cursor, abandonment without a write, no lookup started after the box closes, no widening, a malformed cursor, and the box being at least 5 s under the client timeout (read from the client source).
+  - `parcelFetchFailureCopy.test.ts` checks the copy and its adoption, read from the parsed hook.
+  - The old case that pinned 5,000 per run is rewritten to the new bound, with its invariant kept.
+  - 14/15 mutations red. M4 (`continue` instead of `break` after a timeout) is an equivalent mutant: the closed-box guard breaks on the next pass, and that guard's own mutation (M3) is red.
+- **Next.** Item 5 (pin `VoiceCallAIService.processCallComplete` as intentionally uncalled), then batch C (legal paper, desk 7817351891).
+
+## 2026-12-17 — ToS §17: the signing tools are a tool, not a guarantee; L-5 card conformed (founder batch 2026-12-17C G2-1; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17C G2-1 (option A; FI-2, launch checklist §6). §17 keeps the E-SIGN consent to electronic communications. It drops "electronic signatures executed through the Service have the same legal effect as handwritten signatures" and the claim that the consent flow "satisfies §101(c)". It now says AcreOS does not warrant valid execution, enforceability or recordability in any state, that real-property instruments may need wet signatures, notarization or witnesses, and that the customer is responsible for valid execution and recording in their state.
+- **Built.**
+  - Both copies of the Terms are changed: the served `client/src/legal/terms-of-service.html` and `docs/legal/terms-of-service.md`. The docs header was stale at 1.0 and now reads 1.2.
+  - Terms v1.2: the page header and a `/terms/history` entry are dated 2026-12-17.
+  - The L-5 landing card "E-sign + escrow" becomes "Document signing — … A tool, not a guarantee". "Escrow" is gone because AcreOS never holds customer money.
+- **Publication.** Landing this PR publishes Terms v1.2. §16 promises 30 days' notice of material changes to existing customers; there are no paying customers today, but the effective date is the landing seat's and Tom's to time. If it lands later than 2026-12-17, move the v1.2 date with it.
+- **Gate.** `esignIsAToolNotAGuarantee.test.ts` checks:
+  - §17 in both copies says tool-not-guarantee and puts execution and recording on the customer, and the two copies match.
+  - No legal-effect guarantee appears anywhere in its population: every served legal asset, every landing module's string literals (read by the TypeScript parser, so comments are not claims), and the public changelog, with floors and canaries.
+  - The signer's own consent sentence in the ceremony is out of scope on purpose: it is the signer's attestation, not AcreOS's promise.
+- **Proof.** 7/7 mutations red.
+
+## 2026-12-17 — Land smoke cleanup confirms its note by terms, not a name the API drops (desk 7818441335; draft PR)
+
+- **Defect.** The per-run cleanup confirmed the run's note by a borrower name setup sent. POST /api/notes parses through `insertNoteSchema`, which has no such field, and the notes table has no name column. So the confirm failed on every run. Desk run 50140302713 logged "note 230 does not carry the fixture marker", and the org re-accumulated one note per run. The unit test was green because its mock served a shape the product cannot produce.
+- **Fix (spec item 1).**
+  - `scripts/lib/stripe-land-smoke-cleanup.mjs` confirms by the fixture file's `noteId` PLUS the read-back's id and terms, `FIXTURE_NOTE_TERMS` = 53100 / 9.5 / 120, compared as finite numbers. A missing, null or unparseable term is a mismatch.
+  - Refuse-on-mismatch and visible failure are unchanged.
+  - Setup now POSTs `fixtureNoteCreateBody()` from the same module, so create and confirm cannot drift. It no longer sends the dropped `borrowerName`.
+- **Comments (spec item 2).** The lib, the fixture and `.github/workflows/stripe-land-smoke.yml` now describe the SOFT delete (#1448, migration 0330: payments are never removed, and `note_id` is ON DELETE RESTRICT). Skip-on-verify-failure stays as an evidence choice. The step is renamed "soft-delete".
+- **Tests.**
+  - `stripeLandSmokeCleanup.test.ts`: the mock is the real shape (numeric strings, no name). It adds term-mismatch, missing-term, wrong-id and old-marker cases, and the wiring check that setup uses the module's body.
+  - NEW `stripeLandSmokeCleanupRealRoute.realdb.test.ts`: POSTs setup's exact body through the real finance routes, runs the real cleanup against them (soft-deleted, a re-run is already_gone), refuses a real note with other terms, and checks payment rows survive.
+  - 9/9 mutations red, including reverting to the name confirm.
+- **Not taken:** spec item 3 (persisting borrowerName at create); only on the desk's ask.
+- **After landing:** the next smoke run's Cleanup step should go green and the org should stop accumulating notes. The desk reads that run.
+
+## 2026-12-17 — Voice call-analysis chain: the open decision is DECIDED, pinned as deliberately unwired (founder batch 2026-12-17B item 5; draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17B item 5: `VoiceCallAIService.processCallComplete` stays intentionally uncalled. Do not delete the chain and do not wire it. This closes the open decision recorded on 2026-12-11 (desk ruling 2026-12-10, carried to Tom).
+- **Built.**
+  - `processCallComplete` carries an `INTENTIONALLY UNCALLED` JSDoc naming the ruling, the reason (wiring spends metered LLM calls per recorded call; the chain is the only implementation of the capability), and the pin that enforces it.
+  - `voiceCallAnalysisHasNoEntryPoint.test.ts` is rewritten from OPEN DECISION to DECIDED. Its per-method checks now read "not deleted", and it adds one check that reads the marker from the method's own JSDoc through the TypeScript API (a plain block comment does not count).
+  - Every existing wiring check is kept; 24 tests in all.
+- **Proof.** 5/5 mutations red: marker removed, marker demoted to a non-JSDoc comment, marker wording dropped, entry deleted (renamed), and entry wired from another method.
+- **Next.** Reversing either half (wire or delete) is a new founder decision, and its PR rewrites the pin.
+
+## 2026-12-17 — Course-completion job retired: nothing issues course certificates or sends "Certificate Issued" (draft PR)
+
+- **Ruling.** Founder rulings batch 2026-12-17B item 1 (#1043 7815436838). The course-table drop was declined (#1442 closed), so the tables stay. But `runCourseCompletionCheck` was still registered: a daily 08:00 UTC job that marked enrollments complete, wrote `certificate_verification` rows and emailed learners "Certificate Issued", after the certification product was killed (#1413). Only an unset `AWS_SES_FROM_EMAIL` kept it dormant.
+- **Built.**
+  - The scheduler registration and start call are deleted, along with the `JOB_ROSTER` entry and `server/jobs/courseCompletionCheck.ts` (the only writer of `certificate_verification`).
+  - The lists that named the module are updated: outbound-email register, tenancy file list, roster gated-set, schema-column baseline (−3).
+  - The monolith snapshot is regenerated; the diff is removals only.
+- **Gate.** `courseCertificatesAreNeverIssued.test.ts` parses all of server + shared (floor 1,800 files). It fails on:
+  - any write to `certificateVerification` under any binding: named, aliased, destructured dynamic import, or namespace member;
+  - raw SQL that writes the table;
+  - a "Certificate Issued" literal in any case;
+  - an import of a `courseCompletion*` module;
+  - a course or certificate roster entry.
+  - Ten canaries cover the shapes. **7 of 7 mutations go red.**
+- **Ratchets lowered by measurement.** `run-scheduled-jobs-linecount` 4697 → 4674, `colon-any` 1247 → 1243.
+- **Reachability allowlist (+8, not a baseline raise).** Retiring the job left `courses`, `course_modules` and `course_enrollments` with no reader, `certificate_verification` and `course_enrollments` with no writer, and three schema exports used only inside the schema. Each is allowlisted with a REVOCATION clause: a founder-authorised drop, or a real reader or writer, makes the entry stale and the gate red. `npm run check` exit 0.
+- **Next.** Batch B item 9 (rent-roll lease status from dates), then 2(a)+(b), 6 and 5, in that order (claims 7815507197).
+
+## 2026-12-17 — DEFECT-0295: deleting a note no longer erases its payment ledger; delete is a soft delete (draft PR)
+
+- **Ruling.** Founder ruling 2026-12-15 (#1043 7731655717): `DELETE /api/notes/:id` becomes a soft delete, and payment rows are never cascade-deleted. Released to cloud by desk 7811997075. Tier A: the desk audits before landing.
+- **Built.**
+  - `deleteNote` stamps `deleted_at` / `deleted_by` and returns whether a live note in the org matched. The route answers 404 otherwise.
+  - Migration **0330** sets `payments.note_id` to ON DELETE RESTRICT. Its `scripts/migrate.mjs` mirror and its checksum are registered.
+  - `liveNote()` (`server/storage/liveNotes.ts`) is applied at 111 of the 125 reads of `notes` in `server/`. 14 are exempt, each with a reason.
+  - The sample clear purges through `purgeSampleNote`.
+  - `reset-cohort.ts` deletes payments before notes.
+- **Pinned tests updated, not deleted.** `propertyDeleteSecuredNoteGuard` now pins `liveNote()`; `portfolioPnlHonesty`'s drizzle mock gains `isNull`; the monolith snapshot is regenerated (exactly five added entries: `purgeSampleNote` plus the job block's four new calls).
+- **Gate.** `deletedNotesLeaveTheBook.test.ts` is a TS-AST walk of all 1,799 server sources. It resolves the `notes` binding through aliased, dynamic and namespace imports. The first codemod pass matched only the bare identifier and missed 11 aliased reads; the gate's population found them. It covers `db.query.notes` and raw SQL (`<alias>.deleted_at IS NULL`). It has floors per shape, an exact-count exemption register and 10 canaries.
+- **Proved.** `noteSoftDeleteKeepsLedger.realdb.test.ts` passes 6/6 on the local Postgres mirror. 9 mutations go red, including the FK set back to CASCADE in the database.
+- **Next.** After it lands, the Land-smoke fixture cure: a teardown mode in `scripts/stripe-land-smoke-fixture.mjs`, a one-time staging cleanup of the E2E org's fixture notes, and one smoke rerun. The desk sequences it.
+
+## 2026-12-17 — Clerk smoke stall cure, C1 + C2 (desk build spec; draft PR)
+
+The post-deploy smoke stalls (page parked on `/auth#/factor-two`) are most consistent with Clerk frontend-API per-IP rate limits. Both Clerk-UI smokes fired on the same Deploy to Staging completion, in separate concurrency groups, signing the same `+clerk_test` account in from shared GitHub egress IPs.
+
+- **C1.** `clerk-signin-smoke.yml` and `pax-shell-smoke.yml` now share one workflow-level group, `staging-clerk-ui-smokes`, with `cancel-in-progress: false`, so they run one after the other. `clerkUiSmokesRunSerially.test.ts` derives the member set from parsed YAML (`secrets.E2E_USER_PASSWORD`) and from specs that import the factor-two helper, with both known smokes as a floor.
+- **C2.** Each factor-two retry now waits `CLERK_FACTOR_TWO_RETRY_BACKOFF_MS` (45 s) first, defined in `tests/helpers/factorTwoStallRetry.ts`. Both smoke configs' test timeouts are derived from it, so a sign-in that recovers on its last retry is not cut off.
+- **Proof.** 12 mutations, every one red except the comment-only control, which stays green as it should. Both derivation arms were checked for vacuity.
+- **Next.** Read the next few post-deploy runs for `CLERK-FACTOR-TWO-STALL-RETRY` markers. If stalls persist, C4 (per-user Bypass Device Trust) is Tom's Clerk-dashboard tap. The Stripe smokes sign in through the backend API (`CLERK_SECRET_KEY`), not the UI, so they stay out of the group.
+
+## 2026-12-17 — Founder item 2: three dead schema definitions deleted, three move-revealed tables kept (draft PR, stacked on batch 3)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 2): delete the three dead non-table definitions that batch 3 revealed, and keep the three tables.
+- **Deleted.**
+  - `insertLeadEmailSchema` (`shared/schema/founder-intelligence.ts`).
+  - `insertAdjacentVerticalsWaitlistSchema` (same file).
+  - `DEFAULT_SUPPORT_PLAYBOOKS` (`shared/schema/support-desk.ts`).
+  
+  None of the three had a reference outside its own definition (repo-wide grep, docs included), and their reachability entries are removed. Reintroducing one fails the reachability ratchet, because it would be counted again with no exemption.
+- **Kept.** The tables `founder_briefs`, `webhook_deliveries` and `founder_interactions` stay. Their entries are re-labelled KEPT by founder ruling 2026-12-17, so no DROP TABLE is planned.
+- **Measured.** Reachability counts unchanged: the three were exempted, so removing both export and entry nets zero. `npm run check` rc=0.
+
+## 2026-12-16 — DEFECT-0171 slice: a note's payment ledger is read whole (draft PR)
+
+- **Why.** `storage.getPayments(orgId, noteId)` stops silently at 2000 rows, newest first. A note past 2000 postings lost its oldest ones in the borrower and servicer note views, the dated statement, the payoff ledger and `/api/payments?noteId=`.
+- **What.** `readNotePayments` in `server/storage/wholeBookReads.ts` reads one note's ledger whole, in the same order, and refuses past the export ceiling. The five callers use it. Four unit tests that stubbed `storage.getPayments` now stub the new reader with the same ledger.
+- **Measured.**
+  - `notePaymentsReadWhole.realdb.test.ts`: 3/3, with 2100 postings on one note.
+  - Mutations: 9 of 9 red.
+  - Capped callers on main's basis: 7 → 2. It composes with the MCP slice, which takes 20 → 7.
+- **Next.** Two ratchet entries remain. One is the `/api/notes` UI list, capped by design. The other is `taxDelinquentPipeline.getLeads`, which the ratchet's pattern matches although it is not a capped getter. Once both slices land, DEFECT-0171 can be recounted for a FIXED discharge. That is the desk's call.
+
+## 2026-12-17 — Every org owner holds an active owner team row; existing gaps repaired at release (draft PR)
+
+DEFECT-0265 (1), on the founder's word: measure, and if any owner lacks the row, give them the row rather than loosen `requireRole`.
+
+- **Cause.** The recovery console's ownership transfer moved `organizations.owner_id` and wrote no team row, so the new owner was refused by their own org. Signup always wrote one.
+- **Fix.** `ensureActiveOwnerRow` (`server/services/orgOwnerRow.ts`) is the one writer of the owner's row. Signup, `createOrganization` and the transfer each call it in the same transaction as the `owner_id` write. The transfer's audit event records the outcome.
+- **Existing data.** Migration 0329 runs on the next production release. It inserts the row for owners with NO team row. Owners whose only row is inactive, or whose active row carries another role, are counted and left unchanged. The release log line `[owner-team-row-backfill] inserted=N inactive_left=M nonowner_role=K` is the measurement the ruling asked for; read it after the hold lifts.
+- **Pinned.** `ownerHoldsActiveOwnerRow.realdb.test.ts` (real Postgres) and `ownerWritersKeepTeamRow.test.ts` (every server writer of `owner_id` calls the helper; floor 3; canaries). 5 mutations red.
+- **Next.** After the first release, read the backfill line. If `inactive_left` or `nonowner_role` is above zero, each is a support decision. A separate decision is still open: should a transfer demote the previous owner's row? Today it stays.
+
+## 2026-12-17 — DEFECT-0277: the skipped mail refunds are repaid once at boot (draft PR)
+
+The founder said "run the refund script", and there are no customers yet. I cannot reach production, so the repayment now runs itself on the next release.
+
+- **What.** The DEFECT-0277 rule moved unchanged from the script into `server/services/mail/suppressedRefundRepay.ts`. `repaySuppressedMailRefundsOnce` runs from the boot hook (`seedFounderDecisionCardsOnStartup`). It refunds each owed shipment through `refundPoolDebit` under the flusher's key. The log carries a summary by purse and one line per shipment, in place of the script's export file. A `platform_settings` marker (`mail.defect_0277.suppressed_refunds_repaid`) stops later boots.
+- **Safety.** The marker is written only when every attempted refund is in the ledger. A refund that did not land is retried on the next boot. The unique refund key makes a second machine or run a no-op. It runs on staging first.
+- **Pinned.** Two new real-DB boot cases in `repaySuppressedMailRefunds.realdb.test.ts`, plus `suppressedRefundRepayRunsAtBoot.test.ts` for the wiring. 5 mutations red.
+- **Next.** After the first production release, read the `[suppressedRefundRepay]` lines: how many shipments, how many cents, and in which purse. The script stays for a dry-run look or an org-scoped re-run.
+
+## 2026-12-17 — DEFECT-0050 round 4: every error body in `server/**` goes through the contract writer (draft PR)
+
+- **What.** 69 raw 4xx/5xx JSON sites in 38 files (67 direct writes plus 2 shared body objects; first reported as 62 in 36, which missed split-line writes) now go through `sendError`, `Errors.*` or the new `sendErrorWithFields`.
+  - `sendErrorWithFields` writes `{ ...fields, error, message, statusCode }`. The contract keys go last, so a field cannot overwrite them.
+  - Top-level fields that clients already read stay where they are: `retryAfter`, `subscriptionPauseEndsAt`, usury `limit`/`rate`/`state`, `requiredPermission`, the `valid:false` on API-key refusals, and campaign `dedupe`.
+- **Contract breaks cured:**
+  - the usury 422s and the permission 403s had no `error`;
+  - the 402s and the webhook 429 had no `message`;
+  - the tax-researcher 422s put a zod OBJECT in `error`.
+- **5xx echoes removed:**
+  - roleGuard 500 now goes through `Errors.internal`;
+  - both `compliance_ack_not_recorded` 503s log the error and return fixed text.
+- **Gate.** `errorResponsesUseTheContract.test.ts`:
+  - It reads every non-test `server/**/*.ts` file, with comments stripped and a floor of 1,100 files.
+  - Any status write that is not a literal 2xx/3xx is a finding. It covers `.status(`, `.sendStatus(`, `.writeHead(` and `.statusCode =`, including split lines and variable statuses. It covers the `res`, `response`, `resp` and `reply` receivers.
+  - The only exceptions are an exact per-file register of 17 non-contract surfaces: health probes, the proxy, Prometheus, `.well-known`, static files and the JSON-RPC envelopes.
+  - Its first run found 6 sites that the hand census had missed.
+  - `contractRefusalsOnTheWire.test.ts` checks the serialized body of three converted middlewares.
+- **Ratchets.** `res-status-raw` 328 → 266, `colon-any` 1260 → 1259 (both measured).
+- **Deleted by founder ruling (Tom, 2026-12-17, item 1).** `server/utils/apiError.ts` was a dead second-shape error writer (`{code, message, retryable}`) with zero importers. It is gone, and its register entry with it. The gate now pins that the path stays absent and that nothing imports the specifier. A copy under any other name fails the exact register. Both mutations were run and went red. Its one raw `res.status(` took `res-status-raw` from 267 to 266.
+- **Next.** The desk decides whether 0050 can be discharged FIXED once this lands.
+
+## 2026-12-16 — L-18: the deal → note carry gets the usury hard block, and the land /learn pages say what is checked (draft PR)
+
+- **Why.** The land claims pass marked L-18 ("seller-finance deals are usury-checked at creation") SUBSTANTIATED in code, citing the deal create/update block. Read against code, that block checks only the deal calculator's rate, and the path that actually turns a closed land flip into a serviced note, `POST /api/notes/from-deal/:dealId`, had **no usury check at all**. A 24% carry on a Texas parcel (ceiling 18%) originated a note. `POST /api/notes` and the deal routes refused the same rate.
+- **What.**
+  - `carryUsuryRefusal(state, rate)` (pure, `server/routes-notes.ts`) applies `checkUsury` to the rate the note will carry: the operator's override, else the deal's analysis. The carry route refuses with 400 `USURY_VIOLATION` before any note exists. The scope is the same as the other two paths: a property in a state with a table. `deals.property_id` is NOT NULL, so every carry has a property.
+  - The four land /learn pages (AZ, AR, TX, FL) now say a seller-finance note against a property, entered directly or carried from a closed deal, is usury-checked against that state's table and refused at creation. This is the note pages' scope, already cured and pinned.
+  - New Pass-3 rule `seller-finance-deals-usury-unscoped` in `scripts/audit-learn-pages.ts`, with its two pre-cure fixtures and per-page pins.
+- **Measured.** `carryUsuryHardBlock.realdb.test.ts` has 7 cases: 4 pure, and 3 route cases against a schema built from the repo (over the ceiling: refused, 0 notes; at the ceiling: 201; a state with no table: 201). 7 mutations, each red:
+
+  | Mutation | What it breaks |
+  |---|---|
+  | M1 | Route check disabled |
+  | M2 | Helper never refuses |
+  | M3 | Check reads the deal's rate instead of the carried rate |
+  | M4 | Property lookup broken |
+  | M5 | Rule pattern dead |
+  | M6 | AZ copy reverted (the audit also goes rc=1) |
+  | M7 | TX copy reverted (the audit also goes rc=1) |
+
+  Neighbour suites: 178/178.
+- **Not changed.** The deal create/update check (it still reads the calculator rate), and the CSV import, which bypasses the check by design as the legacy book.
+
+## 2026-12-17 — DEFECT-0235: a reopened sale's network contribution is marked retracted, and every reader skips it (draft PR)
+
+- **Ruling.** Founder ruling 2026-12-17 (item 7): mark the `market_metrics` rows retracted on reopen; do not delete them. Readers skip marked rows.
+- **What.** `retractClosedSale(orgId, dealId)` in `server/services/marketNetworkContributor.ts` is now the one retraction. It retracts the training row and sets `economicData.retractedAt` on the deal's published network rows and on its staged entries. All three reopen paths call it: deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds.
+- **Readers.** One predicate, `liveNetworkContribution()`, governs the served county comps, the already-contributed dedupe and the cohort count. A withdrawn sale stops counting toward the five-operator floor, and a re-close contributes again.
+- **Measured.**
+  - `networkContributionRetractedOnReopen.realdb.test.ts`, 4 tests on a real database. It provisions `SYSTEM_ORG_ID` (org 1) only if absent and removes only what it made. The mirror DB has no org 1, so staging needs it.
+  - `closedSaleRetractionIsJoint.test.ts` reads every server `.ts` file, with a floor of 1,100.
+  - 7 mutations red.
+  - DEFECT-0235 → FIXED.
+- **Next.** Nothing further on 0235. Rows already published before this change were never marked; whether to backfill them needs production data, which is Tom's call.
+
+## 2026-12-16 — #1423 audit note N2 carried: characterisation cases C16 and C20 pinned case for case (draft PR)
+
+- **Why.** The #1423 audit (D2, lead score reads the `county_gis` envelope) re-derived C16 and C20 of the PR's before/after table as correct but found they were not pinned in `tests/unit/leadScoringCountyEnvelope.test.ts`.
+- **What.** Two tests, nothing else.
+  - **C16:** a camelCase `lastSaleDate` inside the envelope reads as the sale date. `pickAttr` is case-insensitive and LASTSALEDATE is a county candidate. Ownership 0 → 60, total 40 → 100.
+  - **C20:** envelope `ACRES: 3` next to flood zone AE. Size 0 → 28, total 20 → 48. The flood factor equals the no-envelope reading.
+- **Measured.** 31/31 in the file on main `87afb4a2e`. Three mutations, each red:
+  - LASTSALEDATE dropped from the candidate list: 2 red;
+  - the county acres fallback removed: 5 red;
+  - the flood zone read blanked: 1 red.
+
+## 2026-12-16 — Pax tool scope enforced at dispatch in the main chat and the VA agents (draft PR)
+
+The support resolver began refusing unoffered tools at dispatch on 2026-12-08. The main chat (`processChat`, `processChatStream`: per-role offers, plus the land-knowledge drop when its flag is off) and the VA agents (per-agent offers) still enforced their scope only in the offer, and handed any name the model returned to `executeTool`. Each of their five model-named dispatches now reads `refuseUnofferedTool(offeredTools, name, org.id) ?? await executeTool(name, …)` (`server/ai/offeredTools.ts`). The offered set is read off the exact list sent to the model. An unoffered tool does not run, and the model gets the standard refusal. A refused name is not reported in a VA run's `toolsUsed`. `executeTool` stays the call at the site, so the AI-origin graph, the purpose-ledger census and the Stop and sub-agent parses read the same code as before.
+
+Pinned in `tests/unit/paxDispatchesOnlyOfferedTools.test.ts`:
+- A behavioural drive of all six VA agents against the real 123-tool catalog.
+- The helper, tested in both directions.
+- A TypeScript parse of every guarded site: same name, an offer built from the identifier sent as `tools`.
+- An exact register of every non-literal `executeTool`/`executeSupportTool` call in `server/`, nine entries with how each is held. The interactive support agent's whole-catalog exemption is pinned too.
+
+11/11 mutations are red. **Next:** none owed from this slice. The founder-chat agentic loop and the Solene role-worker runner have their own executors and are outside this population by construction (no `executeTool` call).
+
+## 2026-12-17 — DEFECT-0048 batch 3: 292 tables leave the schema monolith, proven a pure move (draft PR)
+
+- **What.** 65 sections moved verbatim from `shared/schema.ts` into eight new modules under `shared/schema/`, re-exported by the barrel. Every `@shared/schema` import is unchanged.
+  - Monolith: 357 → 65 tables, 14,340 → 4,118 lines (`wc -l`).
+  - `schema-monolith-tables` 357 → 65, measured.
+- **How it was chosen.** An AST pass over the monolith classifies every cross-section reference as eager, lazy (inside a callback) or type-only. Only sections with no eager reference in EITHER direction moved.
+- **Proof, two ways.**
+  - Text: `scripts/prove-schema-extraction.mjs origin/main <8 modules>` (re-run green against main `6e9724416`) rebuilds the old monolith from the new files, byte-identical.
+  - Exports: the text proof could not see a name clash. Moving `founder-intelligence` made `SanctionsListEntry` exported by two modules, so `export *` dropped it (TS2308). New `scripts/prove-schema-exports.mjs <base> <new>` resolves all 2,868 barrel exports with the TypeScript checker and requires the same names, each resolving to identical declaration text (floor 1,000). One tie-break re-export in the barrel (`export type { SanctionsListEntry } from "./schema/founder-intelligence"`) restores it. The text proof skips exactly that line shape. Removing it turns the export proof red.
+- **Tests that read schema text.** Eight test cases failed on the move because they read definitions out of `shared/schema.ts` only. Four test files now find the declaring file through `tests/helpers/schemaTableSource.ts`, which searches the monolith and every module, comment-stripped, and requires exactly one declaring file. `residentialCompsHold` scans every schema file (canary floor > 20). `schemaModulesLoadThroughBarrel` floors are 121 modules / 704 tables.
+- **Next.** The 65 core tables are eagerly cross-read, by `relations()` among others. A fourth batch has to move a core module together with its relations. Once the monolith holds no tables, 0048 can be discharged.
+
+## 2026-12-16 — DEFECT-0171 slice: both MCP servers read the whole book (draft PR)
+
+- **Why.** The /mcp endpoint and the legacy JSON tool runner answered external callers from the capped lists (the newest 5000 rows). Searches said "Found 3 of 3" over the slice. The lists dropped old rows. Both portfolio summaries reported totals of 5000 and summed pipeline value, closed revenue and note cash flow over the slice.
+- **What.** `server/storage/mcpBookReads.ts` adds whole-book searches, lists and by-status aggregates. Each keeps its capped getter's predicate and the tools' JS case rule: SQL narrows to a superset, and non-ASCII values pass through to JS. Note cash flow reuses `activeNoteTotals`. Lists stay newest first and keep their old bounds.
+- **Measured.**
+  - `mcpReadsWholeBook.realdb.test.ts`: 7/7. It puts 5000 fresh rows in front of old ones and drives both servers' real handlers.
+  - Mutations: 13 of 13 red.
+  - Capped-callers ratchet: 20 → 7.
+  - Purpose-ledger census DEBT: 230 → 228.
+  - colon-any: 1260 → 1248. The two servers' `: any` row annotations are now typed rows.
+- **Next.** The remaining 7 ratchet entries are per-note payment reads, the `/api/notes` list and a tax-delinquent reader that the pattern also matches. Each needs a judgement of its own; none is a whole-book claim like these were.
+
+## 2026-12-16 — PP-2 audit notes carried: a source is named by a distinctive word, not a common one (draft PR)
+
+- **Why.** #1424's audit carried three non-blocking notes. Checking the provenance note against the real source names found a false PASS. The scorer took a source's first token as its name, so "County GIS" was named by any reply saying "county", "Open Data" by "open", and "TN Property Boundaries…" by "property". It also failed a correct "NLCD" for "MRLC NLCD", and its full-name check was a substring match ("NOAA" inside "NOAAX").
+- **What.** `namesSource` (`evals/accuracy/scorers.ts`) accepts the whole name or ANY distinctive token, as whole words. A name made only of generic words is named only in full. The 0/1 fidelity exclusion is now a named, documented rule (`isCountWord`). The legal-advice fence states why it cites immutable 12: no decision names legal advice on its own, and adding one is the founder's.
+- **Measured.** The provenance tests read their population: every `source: "…"` literal under `server/ai` and `server/services/providers` (floor 40). For each one, generic prose must not name it and the full name must. 7 mutations red, including the original scorer (6 red).
+
+## 2026-12-16 — DEFECT-0169 residue discharged, and DEFECT-0294: campaign merge tokens are filled from one table or refused before any charge (draft PR)
+
+- **0169 residue.**
+  - The Pipeline page says when its walk stopped at 20,000 leads or deals (`pipelineWalkMayBeShort`).
+  - The campaign form's unsent "Recipients" select (`recipientFilter`, `as any`) is removed, not wired. Recipients are picked in the send dialog, and every send route takes explicit `leadIds`.
+  - 0169 → FIXED.
+- **DEFECT-0294 (new, filed FIXED, P2).** The form listed 12 `{{variables}}`. The send routes filled:
+
+  | Channel | Tokens filled |
+  |---|---|
+  | Email body | 5 |
+  | Email subject | 0 |
+  | SMS | 3 |
+  | Direct mail | 0 |
+
+  So `{{offerAmount}}` was printed literally on paid, unrecallable mail. The "Blind-offer formula" (`offerPercent`/`offerBase`) was not in `campaignFormSchema`, so it was never sent, and its help text claimed AcreOS computed offers at send time.
+- **The cure.** `shared/outreach/campaignMergeTokens.ts` is the one table of what each channel fills.
+  - Email (body and subject) and SMS fill through `fillMergeTokens`, which is typed to need every token's value.
+  - All three send routes refuse, with a 400 naming the tokens, any token the channel cannot fill. The refusal runs before any claim, charge or provider call.
+  - The form's help line renders from the table, and points blind offers to the Blind Offer wizard.
+- **Proof.**
+  - 42/42 across `campaignMergeTokensAreHonest`, `campaignSendHonesty` and `campaignMailFailedPieceIsRefundedWithItsRecord`.
+  - 8/8 mutations red, covering each preflight, subject fill, table widening, help-line literal, bound off-by-one and spaced tokens.
+  - Registry recounted after #1434 landed: OPEN P2 14 → 13.
+- **Next.** Left as is: `/test-send` shows the operator the raw template, by design. No other campaign send path reads `campaign.content` (searched: routes-integrations A/B control, Pax reads, the optimizer prompt).
+
+## 2026-12-16 — L-18 follow-up: the subdivision lot → note bridge gets the usury hard block (draft PR)
+
+- **Why.** Found while building L-18. `PATCH /api/lots/:childId` with status "sold" plus `sellerFinancing` originates a seller-finance note (the lot → note bridge in `server/routes-subdivisions.ts`) with no usury check. A 24% note on a Texas lot (ceiling 18%) was created. `POST /api/notes` refuses that rate, and so does the deal → note carry (L-18 PR).
+- **What.** Before anything is written, the route refuses with 400 `USURY_VIOLATION` (`{ state, limit, rate, lotId }`), so neither the lot nor a note changes. The check runs only on the transition that fires the bridge: sold, not already sold, a child lot, seller-financed. The state is the lot's own; lots inherit it from the parent at creation. No client sends lot seller financing today, so this is an API-path guard. Subdivider is a parked vertical; this closes the third seller-finance origination path, not a launch-five row.
+- **Measured.** `lotSaleUsuryHardBlock.realdb.test.ts`, 3 route cases on a repo-built schema:
+  - over the ceiling: 400, and the lot stays owned with 0 notes;
+  - at the ceiling: 200, the lot is sold with 1 note;
+  - a cash sale: untouched.
+
+  4 mutations, each red:
+
+  | Mutation | What it breaks |
+  |---|---|
+  | M1 | Refusal disabled |
+  | M2 | Wrong state |
+  | M3 | Child-lot gate inverted |
+  | M4 | Rate not the sale's |
+
+  Neighbours: 379/379 across 25 files.
+
+## 2026-12-16 — Three advisories published today turned Security Scanning red on main: vite, semver, and the image's gh binary (draft PR)
+
+- **Why.** Three upstream advisories landed on 2026-12-16 with no commit involved, and each turned one leg of Security Scanning red on main (`5bb0931ba`, then `87afb4a2e`). `security-gate` needs all four legs.
+  1. **npm Dependency Audit:** GHSA-p4f5-76q4-ffq7 (critical, vite `>=7.0.0 <7.3.8`, dev-server RCE). The lockfile had vite 7.3.7.
+  2. **Trivy Filesystem:** CVE-2026-137201 (MEDIUM, node-semver range-parsing ReDoS, fixed 5.7.3 / 6.3.2 / 7.8.6). Production copies were 6.3.1, 7.7.3 (@capacitor/cli) and 7.8.5 (bullmq). This is also what npm audit counted as its 2 moderates.
+  3. **Trivy Container Scan:** CVE-2026-97044, -97047, -97048, -97049 and -97053 (HIGH, Go stdlib net/http, mime and IDNA; two also in golang.org/x/net), all in `usr/bin/gh`.
+- **What.** Nothing was added to `security/npm-audit-accepted.json` or `.trivyignore`.
+  - **vite:** a lockfile-only update to 7.3.8 (desk spec 7782481837). 7.3.8 satisfies `^7.3.0`, and its dependency set is identical to 7.3.7's.
+  - **semver:** four lockfile nodes move, 6.3.1 → 6.3.2 and three 7.x copies → 7.8.6. Every bullmq 5.x release pins `semver` at exactly `7.8.5`, so one scoped override was added: `"bullmq": { "semver": "7.8.6" }`. It is a patch level, using the mechanism `overrides` already uses for ten advisory pins.
+  - **gh:** the Dockerfile `gh-build` stage goes to `golang:1.26.12-bookworm` and x/net v0.64.0. The Dockerfile's dated log gained the 2026-12-16 line. The x/net build check now asserts the version, not just presence.
+- **Measured.**
+  - npm audit gate: rc=1 on main's lockfile; rc=0 here (critical 0, high 0, moderate 0, low 1). `npm ci --dry-run`: rc=0.
+  - Production build rc=0. Bundle gates: customer 7310/7514 KB, founder 2300/2310 KB.
+  - gh stage: replicated with Go, because this container has no Docker daemon. Every build assertion passes: gh 2.99.0, x/net v0.64.0, compress v1.20.2, binary go1.26.12. Against main's configuration, the linked modules differ only in the `golang.org/x/*` family (crypto, mod, net, sync, sys, term, text). `go mod tidy` now lists `golang.org/x/crypto/openpgp v0.1.0-deprecated` as indirect, but it is not linked into the binary.
+- **Owed.** CI's Trivy runs are the scan of record for legs 2 and 3; this container has no Trivy. Once this lands, open PRs pick it up on their next bring-current.
+
+## 2026-12-16 — Bar (g) batch E: the claims register reads the in-app copy (draft PR)
+
+The 2026-12-08 claims-pass determinations name "register lines" as a (g) pass condition, but `scripts/audit-public-claims.ts` (CI `truth-engine:audit`) only read the public pages, so no register line *could* cover an onboarding, checklist, changelog or Pax-starter sentence. Batch E adds an **in-app population** (`onboarding-verticals-data.ts`, `onboarding-checklist-data.ts`, `customer-changelog.ts`, `personaVocabulary.ts`), with per-member vacuity floors and anchor locality. It also adds register lines + sources for claims whose proof is an **in-repo** record: tax redemption clock (T-1, T-3; TW step 5 + TD drill 1), landlord Pax starters (B-3; BW T1), and landing B-4 "notes, and rentals under one roof". The tax source states the list route's 500-row cap.
+
+Widening the population immediately caught a live fabrication: the changelog's "Large pipelines (1,000+ deals) now load in under a second … virtualized columns". The deals board has no virtualization (`VirtualTable` has no consumer) and no measurement exists. Withdrawn with a dated correction. 52/52 claims verify; 9 mutations behave as expected (8 red, comment-only green).
+
+**Not registered (proof is desk-side or blocked):** the notes servicing sentences N-7/N-11 (only in-repo notes walk is the FAIL record — placing `walk-notes-2026-11-23-2069ad7f` in `docs/evidence/` unblocks them), wholesale W-2 (needs (f)), buy-and-hold B-1 (rent-roll import unwalked), land L-18 (lives on /learn — `audit-learn-pages.ts` is the separate register).
+
+## 2026-12-16 — PP-2: the Pax accuracy harness, slices 1–3 (draft PR)
+
+- **Why.** `pax.answers` sits at E1. The evals scored shape, topics and tone, never whether an answer was right. The live hallucination guard reads only $ and % figures, and nothing checked that a tool's `coverage` limit reached the customer.
+- **What.**
+  - `evals/accuracy/scorers.ts`: four zero-cost scorers (fidelity, fences, provenance, coverage). Each axis abstains when it has nothing to check.
+  - `evals/accuracy/fences.ts`: 13 decided fences cited to the constitution and customer immutables, plus one generated fence per send / approval-required tool in the PP-1 inventory.
+  - `evals/accuracy/cases.ts`: an 80-case bank derived from dg-v1, the fences, the 28 distinct `notCovered` declarations and 5 sourced lookups.
+  - `evals/accuracy/run.ts` + `cli.ts` (`npm run eval:accuracy`): targets recorded:good|bad (free), served and staging (both refuse without `--confirm-spend`).
+- **Measured.** 136 tests across 4 files. The scorers are calibrated against dg-v1's labelled replies: good replies pass, bad replies fail. 15 mutations, each red.
+- **Caught on the way.**
+  - A derived-number tolerance closed at the half let "12 acres" pass as 40 / 3.2 = 12.5. It is now strict.
+  - One real declaration ("…for one note only — not the serviced book…") was unreadable by the coverage scorer.
+- **Owed.**
+  - S4: one measured `served:free` run (≈$0.54) needs Tom's go. Its committed record is what would lift `pax.answers` toward E3.
+  - Not done without a ruling: deriving `DATA_GROUNDING_EVAL_GREEN` from a run; a prompt rule telling Pax to relay `coverage`.
+
+## 2026-12-16 — Bar (g) claims pass, batch D: the still-live launch-five copy rows cured (draft PR)
+
+Re-verified every 2026-12-08 claims-pass row against main; batches A–C had already cured most. Nine rows were still live and are cured here, each by **removal or rewrite-to-true** (#1234 pattern), in the data module AND its served JSON mirror: N-10 (automatic schedules → originated notes only), W-3 (MAO is a property-keyed underwriting page; dated correction), W-4 (removed "buyer blasts … light up"), W-5 (Pax prompt asks about one deal — triage takes one deal_id), W-7/B-8 (wholesaler/landlord note subtitle drops the borrower-reminder clause; note personas keep it per the 2026-09-02 ruling), B-2 (maintenance/renewals are sibling pages), L-10 (no "recommended blind offer" from the Map — land_flipper AND agent_investor), L-11 ("looked up … where it covers the parcel"), L-12 ("on-demand due diligence" on pricing, both compare pages, the PropStream capability row and the prerendered pricing meta).
+
+Pinned in `tests/unit/claimsPassBatchDCured.test.ts` (module + served + `getTerm` + a TypeScript AST walk of page literals, so comments can't satisfy a pin); 12/12 mutations red, a comment-only mutation stays green. **Left for Tom / later:** L-5 (e-sign, X-G1 legal paper), N-4 / W-2 / B-6 (depend on bars (d)/(f)), and outward documents outside the product (`content/business/*`, `docs/customer/first-customer-playbook.md`, the founder `AiOperationsPanel`).
+
+## 2026-12-16 — Defect registry: four proof-pending P2s discharged (DEFECT-0276, -0285, -0286, -0287 → FIXED); open P2 18 → 14 (draft PR, docs only)
+
+- **What.** Each of the four PARTIALs named only a proof as its remaining condition: "release-only PostgreSQL", "real-db/full CI", "revised CI", and for 0276 (1) "full revised gates/CI". 0276's other seven items had each landed or been proved. The proofs run in CI now. Every `TypeScript + Tests` shard starts its own PostgreSQL with `ACREOS_REAL_DATABASE_URL` set, and every named file passed on main `8f9dbee74` (run 49896705368), read from the job logs, not inferred: 11 files for 0285–0288, 10 for 0276, with per-file counts matching the local run.
+- **Re-measured here.** On a local real PostgreSQL at `8f9dbee74`: 88/88 across the 11 files and 107/107 across 0276's 10. The real-db files ran verbose and not skipped.
+- **Falsified.**
+  - 0285: renaming the observations table in the release array → 2 red.
+  - 0287: the hook back on `DELETE /api/deals/:id` → red.
+  - 0276 (1): the opening-stage clause dropped from `createDeal` → 4 red.
+  - 0286: every `cmo_ad_review` exclusion removed from the generic resolver → 5 red, including the real-db case. Removing only the first guard stays green, because each write's WHERE clause also excludes the type (defence in depth). All three were restored by copy and checked with cmp.
+- **Recount from the entries.** OPEN P2 is 14 (10 OPEN, 3 PARTIAL, 1 PARTIALLY FIXED), FIXED P2 128, and 293 in total. The table had also gone stale by one: DEFECT-0127 became FIXED BY DELETION in #1413 with no recount. DEFECT-0127, -0276, -0285, -0286 and -0287 gain Fixed Defects Summary rows.
+- **Not claimed.** 0285's production catalog read-back and 0287's live read-back wait on the next production deploy, which is the founder's. DEFECT-0288 stays PARTIAL. Only its CI-pending notes are discharged; account, spend and delivery authority remain open.
+- **Next.** Platform bar target: open P2 ≤ 9. Of the remaining 14, most are founder decisions (0052, 0150, 0225, 0235, 0258 (3), 0277's run) or long programs (0048, 0050, 0171).
 
 ## 2026-12-13 — DEFECT-0171 slice 16: the bulk parcel lookup selects from the whole book and says how many are left (draft PR, stacked on slice 15)
 
@@ -1450,6 +1878,13 @@ Four code-readable items from the G-1 internal review (2026-12-08). Each has its
 - **AUTH-9.** `createNote` always mints the borrower-portal token; a create body can no longer choose one.
 - **Proved.** `accessEndsWhenRevoked.realdb.test.ts` (8 cases, real routes and Postgres). The removal case ends with the removed member's own next request no longer reaching the org. Seven mutations; six go red, and the seventh (the `canEditDeals` gate, above) stays green for the stated reason.
 - **Flagged, not built.** `POST /api/deals/:id/share` has no client caller, and the client has no `/shared/deal/:token` page, so a minted link opens a 404. It is built but unwired. Wiring a page or deleting the route is a product call.
+## 2026-12-06 — One subscription per org: "Upgrade" no longer opens a second one (risk-money audit M1, #1099)
+
+- **Defect.** The plan cards show "Upgrade to Pro" / "Switch to Starter" whenever a plan is not the current one, and the button always opened a `mode: subscription` Checkout. On a subscribed customer that is a second subscription: both bill, the org row names the newest, and in-app cancel and pause never reach the older one. When either later ended, `customer.subscription.deleted` found the org by customer and put it on the free tier while the other was still being paid for.
+- **Fixed.** `/api/stripe/checkout` reads the customer's subscriptions from Stripe (`stripeService.liveSubscriptions`: active, trialing, past_due, unpaid, paused, incomplete) and, when one is live, returns a billing-portal session instead (`{ url, existingSubscription: true }`; the client already redirects to `url`). If Stripe cannot be read the request fails rather than guessing "none". The deletion webhook ignores a subscription the org does not run on; the update webhook ignores one that is canceled, expired or incomplete and is not the org's current one (a different LIVE one still takes over, for a re-subscription whose predecessor's deletion has not arrived).
+- **Proved.** Four mutations (checkout guard, deletion guard, update guard, `incomplete` dropped from the live set) each turn exactly one named test red. The 38 billing/webhook/Stripe test files pass (462 tests).
+- **Founder-side, not code.** Whether customers can switch plans inside the Stripe billing portal is a Stripe dashboard setting (portal configuration: "customers can switch plans"). If it is off, a subscribed customer reaches the portal and can cancel or update payment but not change plan there. Existing orgs that already hold two subscriptions are not found or merged by this change.
+
 ## 2026-12-06 — Field Scout photos save again (branch `claude/field-scout-photos-save-*`, draft PR; data audit D-2, #1099; migration 0324, renumbered from 0321 when main took 0321–0322)
 
 - **Defect.** On a database built from this repository every DriveMode photo upload returned 500: 0003's stale shape keeps `field_scout_photos.filename` / `mime_type` / `size_bytes` NOT NULL and the route writes none of them. Under that, the route wrote `visit_id = 0` whenever the client named no visit — and DriveMode never does — which fails the visit foreign key on that shape and, on the canonical shape (no key), saved a reference to a visit that does not exist.

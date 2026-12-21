@@ -406,7 +406,23 @@ describe("mobile_homes — deepened to production (wave V4 of ruling #11)", () =
     const flat = p.systemPromptAppendix.replace(/\s+/g, " ");
     expect(flat).toMatch(/chattel titles are RECORDED/i);
     expect(flat).toMatch(/submeter reads, by utility and date/i);
-    expect(flat).toMatch(/does not compute the lot-vs-home rent split or a utility billback/i);
+    // REWRITTEN a third time (MH-DEF-3, 2026-12-19): the billback gained a
+    // screen ("Split a utility bill" on the Units tab), so it is offered as a
+    // statement that charges no one, with the read-period caveat. The split
+    // still has no screen and stays disclosed as not computed.
+    expect(flat).toMatch(/does not compute the lot-vs-home rent split in the product/i);
+    expect(flat).not.toMatch(/or a utility billback in the product/i);
+    expect(flat).toMatch(/The utility billback is offered on the same tab/);
+    expect(flat).toMatch(/"Split a utility bill"/);
+    expect(flat).toMatch(/posts no charge and moves no money/i);
+    // REWRITTEN 2026-12-20 (founder ruling 7888612269 item 1): the route now
+    // binds both reads to the period, so the voice states the rule instead of
+    // asking the operator to check it. It must never go back to "latest reads
+    // on or before the period end".
+    expect(flat).toMatch(/opening and closing reads, both dated inside the billing period/i);
+    expect(flat).toMatch(/a read from before the period is never used/i);
+    expect(flat).not.toMatch(/on or before the period end/i);
+    expect(flat).not.toMatch(/check those reads fall inside the billing period/i);
     expect(flat).not.toMatch(/utilities pass-through is billed/i);
     expect(flat).not.toMatch(/split and POH\/TOH mix are computed/i);
 
@@ -422,7 +438,7 @@ describe("mobile_homes — deepened to production (wave V4 of ruling #11)", () =
     // The never-imply enumeration guards the residuals — now including an
     // in-product split or billback — never the pads or the home record.
     expect(flat).toMatch(/never imply title verification/i);
-    expect(flat).toMatch(/in-product split or billback/i);
+    expect(flat).toMatch(/in-product lot-vs-home split, a billback charge posted or money moved/i);
     expect(flat).not.toMatch(/never imply the platform models pads/i);
     // The home RECORD is not disclosed as absent: it is reachable.
     expect(flat).not.toMatch(/no chattel-title tracking/i);

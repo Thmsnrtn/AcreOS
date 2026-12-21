@@ -14,7 +14,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { ShieldCheck, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import {
   Card,

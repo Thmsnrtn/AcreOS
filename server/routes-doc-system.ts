@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { appOrigin } from "./utils/appOrigin";
+import { SIGNER_CONSENT_TEXT } from "@shared/esign/signerConsent";
 import { storage } from "./storage";
 import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
 import { db } from "./db";
@@ -11,10 +12,12 @@ import { deals, properties, leads, notes, organizations } from "@shared/schema";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { format as formatDate } from "date-fns";
 import { logger } from "./utils/logger";
-import { Errors } from "./utils/errors";
+import { Errors, sendErrorWithFields } from "./utils/errors";
 import {
   checkDisclosure,
   buildDisclosureMissingPayload,
+  DisclosureRegistryUnverifiedError,
+  unverifiedDisclosureMessage,
 } from "./services/disclosureRegistry";
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
@@ -122,7 +125,7 @@ export function missingAssignmentParties(
 
 type AssignmentGateOutcome =
   | { ok: true }
-  | { ok: false; status: 409 | 503; body: Record<string, unknown> };
+  | { ok: false; status: 409 | 503; body: { error: string; message: string; statusCode: number } & Record<string, unknown> };
 
 /**
  * Run the wholesaler state-rule check for an assignment template. An
@@ -169,10 +172,12 @@ async function assignmentComplianceGate(
     try {
       await recordComplianceAck({ ...ack, state }, result);
     } catch (err) {
+      // The cause is a storage failure: logged here, never echoed to the client.
+      logger.error("[doc-system] compliance acknowledgement not recorded", err instanceof Error ? err : undefined);
       return {
         ok: false,
         status: 503,
-        body: { error: "compliance_ack_not_recorded", message: (err as Error).message, statusCode: 503 },
+        body: { error: "compliance_ack_not_recorded", message: "The compliance acknowledgement could not be recorded, so nothing was generated. Try again.", statusCode: 503 },
       };
     }
   }
@@ -963,7 +968,10 @@ export function registerDocSystemRoutes(app: Express): void {
             entityId: typeof template.id === "number" ? template.id : null,
           },
         );
-        if (!gate.ok) return res.status(gate.status).json(gate.body);
+        if (!gate.ok) {
+          const { error, message, statusCode: _statusCode, ...fields } = gate.body;
+          return sendErrorWithFields(res, gate.status, error, message, fields);
+        }
         const missing = missingAssignmentParties(template, mergedVars);
         if (missing.length > 0) {
           return Errors.unprocessable(
@@ -1155,7 +1163,7 @@ export function registerDocSystemRoutes(app: Express): void {
         ipAddress: req.ip || (req.headers['x-forwarded-for'] as string) || null,
         userAgent: req.headers['user-agent'] || null,
         consentGiven: consentGiven !== false,
-        consentText: consentText || "I agree that this electronic signature is legally binding.",
+        consentText: consentText || SIGNER_CONSENT_TEXT,
         documentContentHash,
       });
       
@@ -1402,19 +1410,25 @@ export function registerDocSystemRoutes(app: Express): void {
             const payload = buildDisclosureMissingPayload(dCheck);
             return Errors.validationFailed(res, payload);
           }
-        } catch (e: any) {
-          // Unverified registry entry — fail closed at HTTP 422 with
-          // the message the operator (and counsel) needs to act on.
-          return Errors.validationFailed(res, {
-            code: "DISCLOSURE_MISSING",
-            state,
-            docType,
-            statute: "registry-incomplete",
-            requiredHeading: "<<unverified>>",
-            missingHeading: true,
-            missingPhrases: [],
-            friendlyName: e?.message || "Disclosure registry incomplete",
-          });
+        } catch (e) {
+          // Unverified registry entry — fail closed at HTTP 422 with the
+          // registry's own copy, which the operator (and counsel) needs to
+          // act on. Recognised by CLASS: any other throw is a fault, not a
+          // missing disclosure, and is rethrown to this route's catch (500,
+          // logged). Either way nothing is dispatched.
+          if (e instanceof DisclosureRegistryUnverifiedError) {
+            return Errors.validationFailed(res, {
+              code: "DISCLOSURE_MISSING",
+              state,
+              docType,
+              statute: "registry-incomplete",
+              requiredHeading: "<<unverified>>",
+              missingHeading: true,
+              missingPhrases: [],
+              friendlyName: unverifiedDisclosureMessage(e.requirement),
+            });
+          }
+          throw e;
         }
       }
 

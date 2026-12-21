@@ -11,7 +11,7 @@ import { useSearch } from "wouter";
 import { GrowthGenerationReceipt } from "@/components/founder/GrowthGenerationReceipt";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { ScrollText, ChevronDown, CheckCircle2, AlertCircle, PauseCircle, Send } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";

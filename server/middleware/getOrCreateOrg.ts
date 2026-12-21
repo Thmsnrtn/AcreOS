@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction, CookieOptions } from "express";
 import { storage, db } from "../storage";
 import { withTransaction } from "../db";
+import { ensureActiveOwnerRow } from "../services/orgOwnerRow";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { organizations, teamMembers } from "@shared/schema";
 import { signupSignals } from "@shared/schema";
@@ -205,11 +206,7 @@ export async function getOrCreateOrg(req: Request, res: Response, next: NextFunc
                 country: candidateCountry || null,
               },
             });
-            return res.status(403).json({
-              error: "SANCTIONS_BLOCK",
-              message: block.message,
-              statusCode: 403,
-            });
+            return sendError(res, 403, "SANCTIONS_BLOCK", block.message);
           }
         } catch (err) {
           // Sanctions module unavailable: log + continue (fail open).
@@ -271,14 +268,9 @@ export async function getOrCreateOrg(req: Request, res: Response, next: NextFunc
           utmContent: null,
         }).returning();
 
-        // Add user as owner team member
-        await tx.insert(teamMembers).values({
-          organizationId: newOrg.id,
-          userId,
-          displayName,
-          role: "owner",
-          isActive: true,
-        });
+        // Add user as owner team member — through the one owner-row writer
+        // (DEFECT-0265 (1)), so every owner_id write carries its active row.
+        await ensureActiveOwnerRow(tx, { organizationId: newOrg.id, userId, displayName });
 
         return { org: newOrg, created: true };
       });

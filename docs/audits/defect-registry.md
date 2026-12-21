@@ -588,7 +588,44 @@ eager read would hit the temporal dead zone.
 `tests/unit/schemaModulesLoadThroughBarrel.test.ts` loads the real barrel,
 checks every module table is exported by it, and forces every foreign key to
 resolve. An eager read added to a module turns it red.
-Resolving commits: pending (ratchet + first extraction on this branch, round 3)
+Batch 3 (2026-12-17, branch `claude/defect-0048-schema-batch3-1797570000`):
+65 more sections, holding 292 tables, moved verbatim into eight modules:
+`founder-intelligence`, `sovereign-protocol`, `subscription-analytics`,
+`support-desk`, `ops-workflow`, `acquisition-intel`, `documents-diligence` and
+`direct-mail`. The monolith went from 357 tables and 14,340 lines to 65 tables
+and 4,118 lines (`wc -l`). The `schema-monolith-tables` baseline went 357 → 65,
+measured.
+- **Export proof.** The text proof cannot see a name clash: moving
+  `founder-intelligence` exported `SanctionsListEntry` from two modules, and
+  `export *` silently drops an ambiguous name (TS2308).
+  `scripts/prove-schema-exports.mjs` resolves all 2,868 barrel exports with the
+  TypeScript checker on both trees and requires the same names, each resolving
+  to identical declaration text (floor 1,000). One explicit tie-break
+  re-export in the barrel restores the name. Removing it turns the proof red.
+- **Text-reading tests** find a table's declaring file through
+  `tests/helpers/schemaTableSource.ts` (exactly one declaring file, comments
+  stripped), not by assuming the monolith.
+- **Selection** is computed on the TypeScript AST and is stricter than batch 2.
+  A section moves only if its cross-references are lazy in BOTH directions:
+  nothing in it reads a monolith binding eagerly, and nothing left in the
+  monolith reads it eagerly. So the order in which modules are entered cannot
+  matter.
+- **Proof.** `scripts/prove-schema-extraction.mjs <base> <modules…>` rebuilds
+  the base monolith from the new files and requires it to be byte-identical.
+  Each pointer comment is expanded back into its module section, and the added
+  imports and exports are dropped. So no table, column, index or insert schema
+  changed.
+  It also refuses any import or `export … from` inside a moved section. Its first
+  version lacked that check, and it passed a draft whose last section had swept
+  the monolith's trailing `export *` lines into a module. There, those relative
+  paths would have pointed at `shared/schema/schema/…`. The reachability gate
+  caught it. Re-export statements, and whatever follows them up to the next
+  header, are now never part of a movable section.
+- **Remaining.** The 65 tables left are the core of the cross-reference graph,
+  such as organizations, leads, properties and deals. They are read eagerly by
+  `relations()` blocks and by each other, so a fourth batch has to move them
+  together with their relations.
+Resolving commits: pending (ratchet + first extraction on this branch, round 3); batch 3 (pending)
 
 ### DEFECT-0049
 Title: 44 setInterval background jobs in web server process
@@ -649,7 +686,45 @@ Re-verified 2026-09-28:
   left, since echoing `err.message` there can leak internals.
 Remaining: raw bodies whose `error` is a machine code (clients branch on some,
 e.g. `limit_exceeded`) and multi-field bodies. Each needs per-site review.
-Resolving commits: this branch, round 3 (partial)
+Round 4 (2026-12-17, branch `claude/defect-0050-coded-bodies-1797560000`):
+- Every raw 4xx/5xx JSON body left in `server/**` now goes through the
+  contract writer: 67 direct writes in 37 files (61 on one line, 6 with
+  `.status(` on its own line), plus 2 shared body objects that gained
+  `statusCode` — 69 sites in 38 files. The first count, 62 in 36, missed the
+  split-line writes; the desk's audit caught it. `res-status-raw` went
+  328 → 267, measured.
+- The coded and multi-field bodies use a new `sendErrorWithFields`, which
+  writes `{ ...fields, error, message, statusCode }`. The contract keys are
+  written last, so no field can overwrite them. Any field a client already
+  reads at the top level stays there: `retryAfter`, `subscriptionPauseEndsAt`,
+  the usury `limit`/`rate`/`state`, the reconciliation variances and
+  `requiredPermission`.
+- Bodies that broke the contract outright are cured:
+  - the usury 422s, permissions 403s, complianceGate 422 and ai-operations 400s
+    had no `error`;
+  - the properties 402s and the webhook 429 had no `message`;
+  - the tax-researcher 422s sent a zod `flatten()` OBJECT as `error`;
+  - the campaign 409 sent human text as `error`.
+- 5xx echoes are fixed:
+  - roleGuard's 500 echoed `err.message`; it now goes through `Errors.internal`;
+  - both `compliance_ack_not_recorded` 503s (document generation and wholesale
+    offers) echoed a storage error; they now log it and answer fixed text.
+- **Gate.** `errorResponsesUseTheContract.test.ts` forbids any status write that
+  is not a literal 2xx/3xx: `.status(`, `.sendStatus(`, `.writeHead(`,
+  `.statusCode =` and variable statuses, on `res`/`response`/`resp`/`reply`.
+  - The exception is an EXACT per-file register of 17 non-contract surfaces,
+    each with a reason. Stale entries fail.
+  - It has canaries for each shape, a population floor, a count of status writes
+    it found, and a pin that the dead second-shape writer `utils/apiError.ts`
+    stays deleted and has no importers. The founder ruled the deletion
+    (2026-12-17, item 1). A copy under another name fails the exact register.
+  - Its first run found 6 raw bodies the hand census had missed. All were
+    chained across lines.
+- `contractRefusalsOnTheWire.test.ts` drives three converted middlewares and
+  asserts the serialized body.
+Proposed for a FIXED discharge once this lands: every remaining raw status write
+is a registered non-contract surface. The discharge is the desk's call.
+Resolving commits: this branch, round 3 (partial); round 4 (pending)
 
 ### DEFECT-0051
 Title: Migration sequence number collisions (12 duplicate ordinals)
@@ -3355,7 +3430,7 @@ Resolving commits: (this branch, round 3)
 ### DEFECT-0127
 Title: Academy certification routes act on any user's id, cannot parse real user ids, and keep certificates in memory
 Severity: P2
-Status: OPEN — cross-user access closed; the rest must be fixed before feature_academy is enabled
+Status: FIXED BY DELETION (2026-12-16, founder ruling 2026-12-15 item 1(b): the KILL verdict executed)
 Surfaced by lenses: DEFECT-0055 map census, 2026-09-28
 Description: `server/routes-certification.ts` is mounted at `/api/certification`
 behind `requireLadderFlag("feature_academy")` and has no client caller. Three
@@ -3373,7 +3448,15 @@ Remediation plan: keep the flag off. Before enabling it, key the service by the
 string user id and persist certificates to a table with a real issuance record.
 Falsified by (part 1): `tests/unit/moduleMapsAreBounded.test.ts` — another
 user's id in the path returns 403, red on the pre-fix routes.
-Resolving commits: part 1 on this branch, round 3
+Resolving commits: part 1 on this branch, round 3. Parts 2 and 3: the KILL
+verdict executed 2026-12-16 (PR #1413): `server/routes-certification.ts`,
+`server/services/certification.ts`, the `/api/certification` mount and the three
+unflagged `/api/realtime/certifications/*` routes were deleted, so there is no
+surface left to parse ids or hold certificates in memory. The paths above are
+kept as the row's original evidence (`scripts/ledger-refs.allowlist.json`).
+`tests/unit/certificationSurfaceIsDeleted.test.ts` holds the deletion. The
+`courses` / `course_modules` / `course_enrollments` tables remain; dropping them
+is a founder decision.
 ### DEFECT-0128
 Title: A parcel alert could attach another county's or state's owner/tax change to a customer's parcel
 Severity: P1
@@ -4623,7 +4706,7 @@ Resolving commits: this branch, round 3
 ### DEFECT-0169
 Title: Lead pickers and lookups read the first page of leads
 Severity: P2
-Status: PARTIAL (2026-10-13)
+Status: FIXED (2026-12-16; residue discharged, see below)
 Surfaced by lenses: DEFECT-0168 audit, 2026-09-28
 Description: The offers page (`client/src/pages/offers.tsx`) reads
 `fetchJsonArray('/api/leads')`, which is the first page of 25 rows. It
@@ -4666,8 +4749,22 @@ Residue, kept open:
 - `pipeline.tsx` walks to 20,000 and stops without saying so.
 - The campaign form's "Recipients" select is registered as `recipientFilter`
   but sent nowhere (`as any`). Wiring it, or removing it, is a product call.
-Resolving commits: directed readiness branch, offer consumer only; DEFECT-0169
-census PR (draft)
+Discharged 2026-12-16 (residue PR, branch
+`claude/defect-0169-residue-1797530000`):
+- `pipeline.tsx` now says when its walk reached the bound
+  (`pipelineWalkMayBeShort`, `PIPELINE_ROW_BOUND` = 20,000). "These figures
+  cover the first 20,000 leads…; you may have more, and they are not counted
+  here."
+- The "Recipients" select is removed, not wired. Recipients are already chosen
+  lead by lead in the send dialog, and every send route takes explicit
+  `leadIds`, so a second, unsent filter could only mislead. In its place the
+  form says recipients are picked at send, from the live lead count.
+- Found alongside it on the same form, and filed as DEFECT-0294: the dead
+  blind-offer formula and the merge-token list.
+- Falsified by `tests/unit/campaignMergeTokensAreHonest.test.ts`. An
+  off-by-one on the bound (M7) goes red.
+Resolving commits: directed readiness branch, offer consumer only; #1345
+(8492f41e0, census and register); the residue PR above
 ### DEFECT-0170
 Title: Exports and book-wide money figures silently dropped an org's oldest rows past 5000
 Severity: P1
@@ -5265,6 +5362,95 @@ a total or claim from the newest 5000 rows, or act only on those rows.
   suggestions were the file's one outreach surface. Reintroducing the route
   on the capped getters turns `cappedListCallersRatchet` red, and a lead
   read without a census entry turns `purposeLedgerCensus` red.
+- Progress (2026-12-16): a note's payment ledger is read whole
+  (`readNotePayments`, `server/storage/wholeBookReads.ts`).
+  `storage.getPayments(orgId, noteId)` stops silently at 2000 rows, newest
+  first, so a note past 2000 postings lost its OLDEST ones. Its five
+  per-note callers now read the whole ledger, in the same order (payment
+  date newest first, then id), and refuse past the export ceiling:
+  - the borrower's note view, the servicer's note view and the dated
+    statement (`server/routes-borrower.ts`);
+  - the payoff quote's ledger (`server/services/notes/servicedNotePayoff.ts`);
+  - `/api/payments?noteId=` (`server/routes-finance.ts`).
+
+  Capped callers on main's basis: `routes-borrower` 3 → 0,
+  `servicedNotePayoff` 1 → 0, `routes-finance` 2 → 1. The finance survivor
+  is the `/api/notes` UI list. `wholeBookReadsAreWhole` allows
+  `routes-finance` 1 capped read, down from 2.
+  `tests/unit/notePaymentsReadWhole.realdb.test.ts` puts 2100 postings on
+  one note, shows the capped read drops the oldest, and reads the whole
+  ledger back. Nine mutations, each red:
+  - the org predicate dropped;
+  - the note predicate dropped;
+  - the newest-first sort dropped;
+  - the id tiebreak dropped;
+  - one page only;
+  - each of the four caller files back on `getPayments`.
+
+- Progress (2026-12-16): both MCP servers read the whole book
+  (`server/storage/mcpBookReads.ts`). The /mcp endpoint
+  (`server/mcp/index.ts`) and the legacy JSON tool runner
+  (`server/mcp-server.ts`) loaded the capped lists and answered an external
+  caller from the newest 5000 rows:
+  - `search_properties` / `search_leads` said "Found 3 of 3" over the slice;
+  - `get_deals` and the legacy `get_leads` / `get_properties` / `get_deals`
+    listed only what the cap kept;
+  - both `get_portfolio_summary` tools stated totals of 5000 and summed
+    pipeline value, closed revenue and note cash flow over the slice.
+
+  The tools' JS case rule for state and county stays the rule. SQL narrows to
+  a superset (a non-ASCII value passes through to the JS rule), then every
+  page is read and the JS rule decides. Counts and sums are SQL aggregates
+  with each capped getter's own predicate; note cash flow reuses
+  `activeNoteTotals`. Lists stay newest first and no longer than before.
+
+  Capped callers: 20 → 7 (`server/mcp-server.ts` 6 → 0,
+  `server/mcp/index.ts` 7 → 0). The purpose-ledger census DEBT drops
+  230 → 228: neither summary reads lead rows any more.
+  `tests/unit/mcpReadsWholeBook.realdb.test.ts` puts 5000 fresh rows of each
+  kind in front of old ones, shows the capped getters drop them, and drives
+  both servers' real handlers. Thirteen mutations, each red:
+  - the org predicate dropped;
+  - soft-deleted leads counted;
+  - deleted properties counted;
+  - oldest first (JS sort, and the SQL list);
+  - the non-ASCII pass-through dropped (a `ß` state lost);
+  - administrative deals listed, or counted in the summary;
+  - the revenue or pipeline fallback order swapped;
+  - the legacy 200-row cap dropped;
+  - the property or lead superset read one page only.
+
+  Remaining ratchet entries (7): per-note `getPayments` reads in
+  `routes-borrower` (3) and `servicedNotePayoff` (1); `routes-finance` (2:
+  the `/api/notes` list and one per-note `getPayments`); and
+  `routes-tax-delinquent` (1), which is `taxDelinquentPipeline.getLeads`, a
+  different reader that the ratchet's pattern also matches.
+- Progress (2026-12-20): the server-side ratchet population is down to two
+  entries (the `/api/notes` table list and `taxDelinquentPipeline.getLeads`),
+  but the defect had a CLIENT half the ratchet cannot see. The Today
+  note-investor, note-originator and note-servicer widgets fetched the capped
+  `/api/notes` list and summed it in the browser (outstanding, monthly
+  income, weighted yield, amount financed, average rate and term, delinquent
+  count, servicing fees, escrow), so past 5,000 notes every tile was short,
+  oldest notes first. Their arithmetic moved unchanged into
+  `shared/notes/dashboardNoteFigures.ts`, served over every live note by
+  `GET /api/notes/book-summary` (`readAllNotes`), and the widgets render it.
+  The servicer widget also gained the error branch the other two had: an
+  outage no longer tells a servicer to import their book from zero.
+  Falsified by `noteWidgetsReadTheWholeBook.realdb.test.ts` (5,003 notes on a
+  real database, the three oldest carrying the only large balances, fees,
+  escrow and late status) and `noteWidgetsRenderTheWholeBook.test.tsx` (the
+  real widget dispatcher per persona; the only notes read is the summary).
+  Seven product mutations red.
+  The Finance page half landed separately in #1532: its persona heroes and
+  tiles, which `client/src/pages/finance.tsx` used to derive from the same
+  capped list, now read `GET /api/notes/finance-figures`, built by
+  `financeBookFigures` in `shared/notes/personaFinanceMetrics.ts` on the
+  canonical `summarizeNoteBook` over every live note (falsified by
+  `financeFiguresReadTheWholeBook.realdb.test.ts` and
+  `financeHeroesReadTheWholeBook.test.tsx`; eight product mutations red).
+  That population counts every live note, sample notes included, as the list
+  it replaced did; counting the real book only is a separate product call.
 - The full ranked list is in the trace recorded with DEFECT-0170.
 Resolving commits: —
 ### DEFECT-0172
@@ -6786,12 +6972,13 @@ Resolving commits: quality-directive H4
 ### DEFECT-0235
 Title: A reopened deal's market-network contribution is not retracted
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: quality directive 2026-09-29 (H4)
 Description: Training rows are retracted on reopen; the anonymized `market_metrics` rows are not.
 Evidence: `server/services/marketNetworkContributor.ts`.
-Remediation plan: Mark or remove the dealKey's network rows on reopen (a data change on a shared aggregate — decide with the founder).
-Resolving commits: —
+Remediation: Founder ruling 2026-12-17: MARK, do not delete. Reopening a closed sale now calls one joint function, `retractClosedSale(orgId, dealId)`, which retracts the training row AND marks the deal's network rows with `economicData.retractedAt`; staged (not yet published) entries for the dealKey are marked the same way. Every reader skips marked rows through one predicate, `liveNetworkContribution()`: the served county comps, the already-contributed dedupe (so a re-close contributes again) and the cohort count (so a withdrawn sale no longer counts toward the five-operator floor). All three reopen paths (deal lifecycle reopen, the notes carried-sale retraction, and close evidence that no longer holds) call the joint function; nothing calls the training retraction alone.
+Falsified: `tests/unit/networkContributionRetractedOnReopen.realdb.test.ts` (real database: a served figure is withdrawn by one reopen and the row stays, marked; idempotent; a re-close contributes again; staged entries are marked, do not count, and keep the mark when flushed) and `tests/unit/closedSaleRetractionIsJoint.test.ts` (whole-server population: the training retraction is called only inside the joint function, every reopen path calls it, every `market_metrics` read in the contributor carries the predicate). Seven mutations red: served read without the predicate, joint function skipping the network, dedupe without the predicate, staged count including retracted entries, staging not marked, reopen retracting training only, flush dropping the mark.
+Resolving commits: DEFECT-0235 branch (founder ruling 2026-12-17)
 
 ### DEFECT-0236
 Title: Onboarding advanced past a failed save, and "complete" reported success over failed steps
@@ -7122,7 +7309,7 @@ Resolving commits: second audit fixes
 ### DEFECT-0265
 Title: Residue from the audit of 7cc7345 not fixed in this change
 Severity: P2
-Status: OPEN
+Status: FIXED
 Surfaced by lenses: independent audit of 7cc7345
 Description: (1) `requireRole` does not honour `organizations.ownerId`; an owner with no active `team_members` row would be refused — unverified against data, and widening a security middleware that deliberately requires an active row is a decision, not a fix. (2) `first_offer_made` now records no user, and a demo deal dragged to offer_sent counts as activation. (3) A recorded payment cannot be backdated; late fees measure from entry time. (4) Recording a payment while an ACH debit for the same installment is in flight advances the installment twice, unwarned. (5) The seeder's resume reads the 5,000-row capped lead/property lists; an org that imported more than that since seeding would get sample leads again; `counts` mixes matched and created. (6) `orgTypeWritersAskAuthority` checks that the rule is called, not that its answer is used.
 Evidence: `server/middleware/roleGuard.ts`; `server/services/dealLifecycleEvents.ts`; `server/routes-finance.ts`; `server/services/onboarding/sampleSeeder.ts`; `tests/unit/orgTypeWritersAskAuthority.test.ts`.
@@ -7133,6 +7320,7 @@ Progress 2026-12-13 — (2) is FIXED. `first_offer_made` now names who made the 
 Progress 2026-12-14 — the racing-clicks part of (4)'s residue is FIXED. Each card checkout route used to take "the session the slot named before" from the note it had read earlier. So two "Pay" clicks racing each other both read the same old session, and the earlier of the two new sessions was never expired: it stayed payable for up to a day with no note naming it. `swapCardCheckoutSlot` (in `server/storage/noteRepo.ts` with the other legacy `notes` writes, re-exported from `server/services/borrower/cardCheckoutGuard.ts`) now locks the note row (`SELECT … FOR UPDATE`), then writes `pendingCheckoutSessionId` and returns what it replaced, in one transaction. `nameCardCheckoutOnNote` expires exactly that session and no longer takes the note's earlier read at all. `tests/unit/checkoutSlotSwap.realdb.test.ts` fixes the interleaving on a real Postgres: click A's swap holds its transaction open, click B is seen waiting on the row lock, then A commits, and B must report A's session (red before: B reported the original). `tests/unit/cardCheckoutGuard.test.ts` pins the route's writer, and the server-wide population: a session id enters the slot only through the swap's own write (found exactly once), and every other write clears it, in Drizzle objects, property assignments and raw SQL alike. 7 mutations red, plus both org predicates removed together (each alone is covered by the other). Still open in (4): `POST /api/payments` (the lender's manual record) remains check-then-post against ACH attempt creation.
 Progress 2026-12-14 — the manual-record part of (4)'s residue is FIXED. `POST /api/payments` looked for an in-flight ACH attempt and then posted, and autopay read the note, claimed the period and submitted; nothing ordered the two. A claim landing after the route's look, or a posting landing after autopay's read, paid one installment twice: the recorded check and the bank debit. Each side now writes or locks first, then reads. The posting rule takes `refuseIfAchDebitInFlight` (`server/services/borrower/portalPaymentPosting.ts`): after locking the note row it looks for an in-flight attempt in the same transaction and throws `AchDebitInFlightError`, which rolls the posting back. The route sets it and answers the same 409 `ACH_DEBIT_IN_FLIGHT`. Its earlier check stays as a fast path. Processor settlements do not set it. Autopay re-reads the note after its claim (`readNoteAfterClaim`, replacing the slot-only re-read) under a share lock, and withdraws its unsubmitted claim with `installment_paid_meanwhile` when the due date has left the claimed period or the note has no next due date. A posting holding the row lock also holds up the claim itself, through the `note_id` foreign key's key-share lock. The share lock keeps the read correct without depending on that. `tests/unit/manualRecordAchHandshake.realdb.test.ts` fixes both interleavings on a real Postgres: a claim committed while the posting waits for the lock makes it refuse and roll back, and the after-claim read is seen waiting on a posting's lock and then returns the advanced due date. `tests/unit/achAutopayMoneyPath.test.ts` and `tests/unit/financePaymentIsRecordedOnce.test.ts` cover both sides' outcomes. 9 mutations red, including the in-flight check moved above the lock. Not done, by design: a partial payment recorded by hand does not advance the due date, so it does not stop that period's debit. The installment is still owed.
 Progress 2026-12-14 — (5) is FIXED. Its first half went with DEFECT-0171 slice 10 (5932cc5e0): the resume finds the sample set in the whole book (`server/storage/sampleBookReads.ts`), not the 5,000-row capped lists. The second half was that `counts` mixed matched and created rows. On the seed path, leads and properties counted the set while deals and notes counted only what this call created, so a resume reported "0 deals" beside a full set; the skip path reported the set. `seedSampleDataForOrg` now reports `counts` as the sample set present after the call on every path (deals and notes read the rows the seed resolved, created or matched), plus a separate `created` with what this call wrote. Falsified: `tests/unit/sampleSeeder.test.ts` (a lost-flag resume reports the full set and `created` all zero; a partial-seed repair reports the deals it wrote) and `tests/unit/sampleSeederReadsWholeBook.realdb.test.ts` (the resume against a 5,000-row book reports the set and writes nothing). Putting back the created-only deal and note counts turns 2 red. (1) remains OPEN: widening `requireRole` to honour `organizations.ownerId` is a decision, not a fix.
+Progress 2026-12-17 — (1) is FIXED on the founder's word ("measure before deciding… if not zero, give those owners the missing team row rather than loosening the security check"). `requireRole` is unchanged. Cause found: the recovery console's ownership transfer moved `organizations.owner_id` and wrote no team row, so the new owner was refused by their own org; signup always wrote one. `ensureActiveOwnerRow` (`server/services/orgOwnerRow.ts`) is now the one writer of the owner's row, called in the same transaction by every path that sets `owner_id`: signup (`getOrCreateOrg`), `createOrganization` (`server/storage/orgRepo.ts`) and the transfer (`server/routes-admin-recovery.ts`, which records the outcome in its audit event). It inserts a missing row, makes an existing row an active owner row, or leaves a correct one. Existing data: migration 0329 inserts the row for every owner with NO team row and logs `[owner-team-row-backfill] inserted=N inactive_left=M nonowner_role=K` on release, which is the measurement. An owner whose only row is inactive, or whose active row carries another role, is counted and left unchanged (a WARNING), since either may be deliberate. Not done: the previous owner keeps their own team row after a transfer; whether a transfer should demote it is a separate decision. `tests/unit/ownerHoldsActiveOwnerRow.realdb.test.ts` (migration on a real Postgres: insert, leave and count, idempotent re-run, the release-path mirror; the helper's three outcomes), `tests/unit/ownerWritersKeepTeamRow.test.ts` (every server file that writes `owner_id` calls the helper; floor of the three known writers; detector canaries). 5 mutations red.
 
 ### DEFECT-0266
 Title: A lead deleted in bulk stayed listed, its Undo restored nothing, and a new rule stranded it
@@ -7247,7 +7435,7 @@ Resolving commits: fourth audit fixes
 ### DEFECT-0276
 Title: Smaller residue of the audit of 1694a0b
 Severity: P2
-Status: PARTIAL (2026-10-14; creation rule repaired, remaining residue open)
+Status: FIXED (2026-12-16; all eight items fixed, deleted or proved; (1)'s pending CI is discharged)
 Surfaced by lenses: independent audit of 1694a0b
 Description: (1) `POST /api/deals`, the CSV deal import (`server/services/importExport.ts`) and an admin route (`server/routes-admin.ts`) accept any status at creation, including `closed`, without the close evidence; `dealRepo.createDeal` enforces nothing, so `OPENING_DEAL_STATUSES` has one production caller (Pax). The rule belongs in the repository insert, with an explicit import-only opt-out. (2) A version race on a non-PUT deal route answers 500 rather than 409. (3) The storage spread gate sees a patch spread only when it is spread inline; a patch copied to a local first is outside what it reads. (4) `runPostCloseAutomation` in `titleChainService` has no caller. (5) `assertWritablePatch` stripped a server-set `updatedAt`, so a touch threw — FIXED here (a `Date` survives; a JSON body cannot carry one): `tests/unit/emptyPatchIsNotAnUpdate.test.ts`. (6) Several mocked tests in this change return fixed rows whatever the WHERE (the ACH in-flight and refund-cap tests), so their predicates are verified by reading, not by the tests. (7) `POST /api/deals/:id/advance-stage` and the command palette move a deal to in_escrow without consulting contract evidence — no event even when a signed document exists. (8) Today's new `samplePropertyIds` read is not wrapped like its neighbouring derivations: if it throws, Today answers 500.
 Evidence: `server/routes-deals.ts`; `server/storage/dealRepo.ts`; `tests/unit/dealStatusWritersHoldTheStateMachine.test.ts`; `server/services/titleChainService.ts`; `server/utils/patch.ts`.
@@ -7259,17 +7447,19 @@ Progress (2026-12-14): (8) FIXED. Today reads the sample parcels inside a try, l
 Progress (2026-12-14): (2) FIXED. A deal write that loses a race is refused, nothing is written, and every route that writes a deal answers 409. The repository's stale-version refusal is a typed `DealVersionConflictError` (it was a plain `Error` whose text one route matched for a 400; every other route answered 500). A stage change is now a compare-and-set on the stage the state machine read, in `updateDeal` and, all or nothing in a transaction, in `bulkUpdateDeals`: before, two concurrent moves could each be validated against the same old stage and both be written, so a deal cancelled while a swipe was in flight came back as `offer_sent`. The named-version lock (`expectedUpdatedAt`) compares at millisecond precision, because a version reaches a caller through JSON while a row stamped by the column default holds microseconds; no production caller names a version yet, so that half is ready rather than adopted. Every route call of `storage.updateDeal`/`bulkUpdateDeals` opens its catch with `answerDealWriteRefusal(res, err)` (`server/utils/dealWriteRefusal.ts`); the bulk undo reports a refused deal in its 207 body and is the one listed exemption. The client error copy has a `conflict` kind (409) that shows the server's sentence. Falsified on a real database by `tests/unit/dealWriteConflicts.realdb.test.ts`: the race is made with a held row lock and Postgres's own lock-wait report, not timing; 14 cases. Population: `tests/unit/dealWriteConflictsAnswer409.test.ts` parses every server file, finds 10 route call sites (it found `POST /api/deals/bulk-update`, which the hand census missed) and pins the 9 non-route callers. Twelve mutations red: eight on the repository and routes, one more route, three on the gate.
 Progress (2026-12-14): (7) FIXED — the advance-stage half, and every other path. `deal.contract_signed` fired from `PUT /api/deals/:id` alone, so a move into escrow by the mobile swipe (`POST /api/deals/:id/advance-stage`), the bulk move, workflows, Pax or a voice-call CRM update emitted nothing even with a signed document on the deal. It now fires from the deal repository's transition hook (`recordDealTransitionEvidence` → `server/services/dealContractEvidence.ts`), which every status write goes through; the evidence rule is unchanged (a signed document on the deal, else the write's own attestation, else nothing). `PUT` passes the attestation into the write (`updateDeal` opts `contractSignedAttestedBy`); the route's inline emitter and its local copy of the rule are gone, and `emitContractSigned` has one production caller (pinned in `dealEvidenceIsEvidence.test.ts`). Proved on a real database by `tests/unit/escrowEntryRecordsContractEvidence.realdb.test.ts`: the swipe, `PUT` with an attestation, a bulk move and the repository write each emit once with the right evidence; no evidence, a `final`-but-unsigned document, a re-entry and another org's signed document emit nothing; the hook reads the deal in its own org only. Seven mutations red.
 
-Resolving commits: fourth audit fixes (5); directed creation-stage repair pending publication
+Discharged 2026-12-16: every item is closed. (1) the creation rule in `dealRepo.createDeal`; (2) 409 on every deal write; (3) the spread gate follows copies; (4) deleted; (5) the `updatedAt` touch; (6) proved on a real database; (7) contract evidence on every path into escrow; (8) Today withholds money. The last open condition was (1)'s "full revised gates/CI pending". In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), all ten proof files this entry names pass with the same per-file counts as a local real-PostgreSQL run at that SHA (107/107, real-db cases verbose, not skipped). `dealCreationStages.test.ts` passes 24 of 24 in both. Falsified: dropping the opening-stage clause from `createDeal`'s refusal (`server/storage/dealRepo.ts`) turns 4 cases red, and restoring it turns them green.
+Resolving commits: fourth audit fixes (5); the creation-stage repair, on main by `abe104239` (#979); `8cea33f67` (#1348, (3)+(4)), `22c95babd` (#1349, (6)), `b8a2b2640` (#1351, (8)), `e3f2d8deb` (#1354, (7)), `bd261a88d` (#1357, (2)); verified at `8f9dbee74`.
 
 ### DEFECT-0277
 Title: Suppressed-piece refunds skipped before DEFECT-0271 were never repaid
 Severity: P2
-Status: PARTIAL (2026-12-14; the script is built and proved on a real database; the founder's run is pending)
+Status: FIXED (2026-12-17; the repayment runs once at boot on the next production release. Nothing has been repaid until that release; its log carries each refund)
 Surfaced by lenses: independent audit of the fourth follow-up
 Description: From the day refunds began requiring their original debit to exist until DEFECT-0271, every suppressed mail piece's refund was logged "original debit not found" and skipped. Those customers paid for pieces that were never sent, and the fix does not reach back.
 Evidence: `server/services/mail/mailFlusher.ts`; `server/services/creditPool.ts`.
 Remediation plan: A founder-run script under `scripts/data/` (dry run by default, export before change, `--apply` to execute): find shipments with suppressed pieces and a debit key but no `<debit>:suppressed:refund` ledger row, and refund each share through `refundPoolDebit` (which picks the purse and caps the amount). It moves customer credit, so the founder runs it.
 Progress 2026-12-14: `scripts/data/repay-suppressed-mail-refunds.ts`. The dry run is the default: it lists each shipment owed, its share, and what earlier refunds of the same debit left. It names the purse: purchased credits come back to the balance; this month's pool usage is netted; an earlier month's pool debit is recorded under `refund_prior_period` and returns nothing to spend (DEFECT-0227), counted separately so the founder sees it before choosing. A shipment whose debit is not in its own org's ledger is listed and skipped. `--apply` exports the candidates, then refunds each through `refundPoolDebit` under `<debit>:suppressed:refund`, the flusher's own key, and reads the ledger back to report what was written. `--org=` limits the run. `tests/unit/repaySuppressedMailRefunds.realdb.test.ts` (11 cases): 13 mutations red. An already-refunded check without its org pin is equivalent, because `external_event_id` is unique across the ledger. The founder-script gate in `founderDataScripts.test.ts` read this script as read-only. It recognised writes only by write SQL in the script itself, and this script writes through `refundPoolDebit`. A script that imports server code now counts as a writer and must gate on `--apply`. Canaries were added, and both a mutation removing the server arm and one keeping only static imports went red. No production data was read or written.
+Progress 2026-12-17 — on the founder's word ("run the refund script… since we have no customers currently"), the repayment runs itself. The rule moved, unchanged, into `server/services/mail/suppressedRefundRepay.ts`; the script is now its founder CLI (dry run, export before write, `--org`). `repaySuppressedMailRefundsOnce` runs from the boot hook (`seedFounderDecisionCardsOnStartup`) once: it refunds every owed shipment through `refundPoolDebit` under the flusher's key, logs a summary by purse and one line per shipment (organization, shipment, refund key, cents written, purse) in place of the script's export file, and writes a `platform_settings` marker. The marker is written only when every refund it attempted is in the ledger; a refund that did not land leaves it unset, and the next boot repays only what is still owed. A shipment with no bounding debit is logged and never blocks the marker. Two machines booting together cannot double-pay: the refund key is unique and the insert is ON CONFLICT DO NOTHING. It runs on staging first, when staging deploys. `tests/unit/repaySuppressedMailRefunds.realdb.test.ts` (two new boot cases: repays + logs + marker + a later boot does nothing; a lost refund leaves the marker unset and the next boot repays it), `tests/unit/suppressedRefundRepayRunsAtBoot.test.ts` (the boot chain, comments stripped). 5 mutations red.
 Resolving commits: —
 
 ### DEFECT-0278
@@ -7353,34 +7543,37 @@ Resolving commits: W10.1b follow-up
 ### DEFECT-0285
 Title: Trust graduation stores have historical SQL but never reach the Fly release command
 Severity: P2
-Status: PARTIAL (2026-10-13; source repair local, release-only PostgreSQL and live proof pending)
+Status: FIXED (2026-12-16; the release-only PostgreSQL proof runs in CI and is falsified; the production catalog read-back waits on the next production deploy)
 Surfaced by lenses: directed readiness execution and authenticated Job health read
 Description: The live Job health page showed agent_retract_cron repeatedly failing its initial SELECT from agent_proposal_observations (including Oct13 19:49:55 ET). The UI shows the query, not its underlying PostgreSQL cause; a missing table/column or permission failure is not independently established. Source inspection establishes a separate concrete defect: migrations/0078_pillar_r_trust_graduation.sql declares both trust stores and five indexes, but none appeared in the executable STATEMENTS array of scripts/migrate.mjs. Fly's release_command runs that script alone; schema rebuild CI first applies historical SQL, concealing this release-path omission.
 Evidence: fly.toml; server/services/agentRetractCron.ts; shared/schema.ts; migrations/0078_pillar_r_trust_graduation.sql; scripts/migrate.mjs; live /job-health UI. No live job was retried and no production DDL was executed.
 Remediation: Mirror the seven existing idempotent CREATE statements into the release array. tests/unit/trustGraduationReachesRelease.test.ts reads executable literal array entries and checks complete definition parity. tests/unit/trustGraduationReachesRelease.realdb.test.ts applies those entries twice in an empty transaction-local schema, then performs both actual ORM reads, without historical migrations masking an omission; the entire fixture transaction rolls back. Local PostgreSQL is unavailable, so that proof must run in the required schema-building CI jobs. A CREATE IF NOT EXISTS does not repair arbitrary partial tables; inspect the live catalog and underlying failure before claiming recovery.
-Resolving commits: local directed execution; not deployed
+Discharged 2026-12-16: the proof that waited on "schema-building CI" runs there. In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), `trustGraduationReachesRelease.realdb.test.ts` (1 case) and `trustGraduationReachesRelease.test.ts` passed. Re-run on a local real PostgreSQL at the same SHA: 1/1, verbose, not skipped. Falsified: renaming the observations table in the release array of `scripts/migrate.mjs` turns both files red (2 failed), and restoring it turns them green. Not claimed here: the live `agent_retract_cron` recovery. The entry's own caveat stands, that a `CREATE IF NOT EXISTS` does not repair a partial table. Reading the production catalog and the job's next run belongs to the next production deploy, which is the founder's.
+Resolving commits: on main by `abe104239` (#979); verified at `8f9dbee74`. The production deploy is not done here.
 
 ### DEFECT-0286
 Title: Video reviews could be resolved by competing generic writers without their asset/outbox transaction
 Severity: P2
-Status: PARTIAL (2026-10-13; independent source audit cleared repairs, real-db/full CI pending)
+Status: FIXED (2026-12-16; the real-db cases run in CI and are falsified)
 Surfaced by lenses: independent completeness audit of directed Growth execution
 Description: CMO reject was nontransactional and accepted already-resolved cards; concurrent approval could overwrite a rejected render and queue publication while the final inbox said rejected. Generic service/chat approvals, scheduled autonomous triage, notification PATCH, purge and reverse could also resolve the inbox alone. Growth progress sent founders to a Decisions row without an actionable video-review handoff. The source audit traced 36 update/delete sites across eight files to establish the live mutation population.
 Remediation: Dedicated approve/reject claim the same pending inbox/context snapshot within their card/render/note/outbox transaction, mutate only ready assets belonging to the validated bundle, and record chosen destinations. Legacy producer-shaped pending cards read bundleId from actionPayload and normalize it into the approved context; new producer contexts include it. The worker verifies current approved review, destination and asset before upload and object creation; receipt writes preserve aggregate status. Generic service/chat methods, executor selection/processing, notification PATCH, purge and reverse refuse or exclude CMO resolution. Decisions and Growth progress hand off to the mounted video reviewer over the same queue. No historical cards were repaired or removed.
 Evidence: server/routes-cmo.ts; server/jobs/cmoBroadcast.ts; server/services/decisionsInbox.ts; server/services/autonomousDecisionExecutor.ts; server/routes-rosy-river.ts; server/routes-founder-intelligence.ts; server/services/cmo/renderOrchestrator.ts; client/src/pages/founder-decisions.tsx; client/src/components/founder/growth-workspace.tsx.
 Falsified/verified: tests/unit/cmoApprovalQueue.test.ts; tests/unit/cmoPublicationReceipts.test.ts; tests/unit/cmoGenericResolutionRefused.test.ts; tests/unit/cmoAutonomousResolutionRefused.test.ts; tests/unit/cmoNotificationResolutionRefused.test.ts; tests/unit/growthWorkspace.test.tsx. Consolidated repair run: 56 pass, two real-db concurrency/rollback cases skip locally (tests/unit/cmoReviewResolution.realdb.test.ts). These must run in schema-building CI. Independent reviewer found no remaining concrete blocker in the final source diff. Full CI subsequently found two added platform-read exemptions exceeded the fixed ceiling (18 versus 16). The narrowed repair removes both exemptions without raising the ceiling: worker reads require the founder-global lane, generic approval reuses its original lookup, and all generic updates require returned CMO-excluding rows. Independent review cleared that actual diff. A third real-DB case proves all four generic methods leave video state untouched; revised-head CI remains required. Exact content/account revision hashes, atomic spend reservations and real-provider evidence remain open acceptance work.
-Resolving commits: directed execution audit repairs, not deployed
+Discharged 2026-12-16: the two real-db cases that "must run in schema-building CI" run there. In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), `cmoReviewResolution.realdb.test.ts` passed (4 cases), as did the five other files this entry names. Re-run on a local real PostgreSQL at the same SHA: 88/88 across the 11 proof files of DEFECT-0285/0286/0287/0288, the real-db cases verbose, not skipped. Falsified: removing the `cmo_ad_review` exclusion from all five generic-resolver guards in `server/services/decisionsInbox.ts` turns 5 cases red, including the real-db case "all four generic resolvers leave the pending video card and ready asset intact". Removing only the first guard (the read at `resolve`) stays green, because each write's WHERE clause also excludes the type: defence in depth, not a gap.
+Resolving commits: on main by `abe104239` (#979); verified at `8f9dbee74`.
 
 ### DEFECT-0287
 Title: Single-deal Delete called a server endpoint that was never registered
 Severity: P2
-Status: PARTIAL (2026-10-14; hook repaired and audited, revised CI/live read-back pending)
+Status: FIXED (2026-12-16; the hook's proof runs in CI and is falsified; a live read-back waits on the next production deploy)
 Surfaced by lenses: directed P1-05 creation/status writer census
 Description: useDeleteDeal sent DELETE /api/deals/:id, but no server route or repository deleteDeal writer exists. The mounted deletion path is POST /api/deals/bulk-delete; ordinary single-deal deletion therefore failed before reaching the canonical writer.
 Remediation: The hook posts one ID through the existing authenticated, organization-scoped, canDeleteDeals-gated bulk endpoint. Existing success invalidations and refusal behavior are preserved; no new route or duplicate writer is added. This addresses reachability only, not the existing bulk affected-count, hold or close/retraction concurrency semantics.
 Evidence: client/src/hooks/use-deals.ts; server/routes-deals.ts; server/storage/dealRepo.ts.
 Falsified/verified: tests/unit/dealDeletionEndpoint.test.tsx. An initial missing-library harness failure was corrected using the existing React createRoot/act setup; then the original hook failed one request-contract case with one refusal case passing. The corrected hook's five-file creation/deletion/census/transaction group passed all 72 tests. Independent source reviewer confirmed endpoint mounting, permission/scoping and unchanged cache paths. No live customer record was deleted.
-Resolving commits: directed lifecycle follow-up pending publication
+Discharged 2026-12-16: `useDeleteDeal` on main posts `{ ids: [id] }` to `/api/deals/bulk-delete` (`client/src/hooks/use-deals.ts`). In CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS), `dealDeletionEndpoint.test.tsx` passed (2 cases). Falsified: putting back `DELETE /api/deals/${id}` turns it red (1 failed), and restoring it turns it green. The entry's own scope note stands: this repaired reachability only, not the bulk route's affected-count, hold or close/retraction semantics.
+Resolving commits: on main by `abe104239` (#979); verified at `8f9dbee74`.
 
 ### DEFECT-0288
 Title: Video publication could switch configured account or record a missing provider ID as created
@@ -7393,6 +7586,7 @@ Evidence: server/integrations/metaAdsVideo.ts; server/integrations/tiktokAds.ts;
 Falsified/verified: tests/unit/cmoProviderAccountBinding.test.ts; tests/unit/cmoPublicationReceipts.test.ts; tests/unit/cmoApprovalQueue.test.ts. Account cases were 7 fail / 2 pass before repair; missing Meta-ID cases were 4 fail / 10 pass before refusal. Final group: 46 pass, including actual worker identity forwarding, refusal before new effects and uncertain receipt SQL parameters without object_created. Independent reviewer cleared the final bounded diff. These are mocked-provider engineering proofs. Approval-time account/config revision, founder displayed revision, video bytes, frozen outbound copy/CTA, render/destination matrix, spend reservations, provider ownership/permissions and delivery remain open. Selecting one configured identity does not prove external account ownership.
 Additional bounded verification (2026-10-14): Displayed dashboard metadata carries a canonical revision hash; approval compares it under decision and ordered render row locks before mutations. The queue/context records exact destination/render pairs, TikTok only9:16, and the worker refuses missing/mismatched revision or pair. The UI preserves the witnessed snapshot through polling and blocks in-flight retargeting/closure. Seven red-first route failures; final focused six-file group 88 pass including four DOM cases; four PostgreSQL cases still require CI after local skips. This does not freeze post-approval metadata, file bytes, live script/CTA/configuration or approval-time account identity. Rejection still has no displayed revision token. Status remains PARTIAL. No baseline or external authority is broadened.
 Additional content binding (2026-10-14): Actual rendered output now yields SHA-256/byte length and frozen publication copy/CTA. Approval stores strict per-render assets; queue binds the full asset hash and worker checks it on its first and later reads. Preview and provider uploads use precisely the verified Buffer; adapters never reopen the file. Before-start CTA drift was reproduced red and repaired after independent review found a video-only hash insufficient. Eight focused files: 77 pass/four local real-DB skips; independent worker/assets: 34 pass. Final full gates/build and new mandatory CI remain required. Local cross-machine storage and pure R2 transfer remain unproven; account/config/spend authority, rejection revision and provider/delivery proofs remain open. Status remains PARTIAL.
+Progress (2026-12-16): the "CI pending" and local-skip notes above are discharged. The PostgreSQL cases run in CI run 49896705368 on main `8f9dbee74` (TypeScript + Tests shards 1–3, each on its own PostgreSQL 16 with `ACREOS_REAL_DATABASE_URL` set, all SUCCESS) and passed, and the six files this entry names passed there too. Status stays PARTIAL: what remains open (approval-time account/config identity, rejection revision, spend authority, provider ownership and delivery) is product and authority work, not a proof gap.
 Resolving commits: account/displayed-review PR #354 a3e89b4b (CI pending); further byte/copy proof awaiting release; none of this follow-up is deployed
 
 ### DEFECT-0290
@@ -7447,6 +7641,117 @@ Falsified by: `tests/unit/portfolioHealthAlertsTrackTheirCondition.realdb.test.t
 Residual: alert ids in `metadata` are unbounded (recorded on DEFECT-0243). The Summary Statistics table is not recounted here; the recount in #1346 will need this entry.
 Resolving commits: 88639d076 (#1347).
 
+### DEFECT-0294
+Title: The campaign form advertised merge variables no channel filled, and direct mail printed them as written
+Severity: P2
+Status: FIXED (2026-12-16)
+Surfaced by lenses: DEFECT-0169 residue scoping (2026-12-16)
+Description: The campaign form's help line listed twelve variables:
+{{firstName}}, {{lastName}}, {{county}}, {{state}}, {{apn}}, {{offerAmount}},
+{{acreage}}, {{assessedValue}}, {{marketValue}}, {{landUseCode}},
+{{lastSalePrice}} and {{ownerType}}. The send routes filled:
+- email body: firstName, lastName, email, county, state;
+- email subject: none;
+- SMS: firstName, lastName, county;
+- direct mail: none.
+A token a channel does not fill goes out as written. A letter or postcard
+saying "we can offer {{offerAmount}}" was printed that way, paid for, and could
+not be recalled. Beside the list sat a "Blind-offer formula"
+(`offerPercent`, `offerBase`, both registered `as any`). Neither is in
+`campaignFormSchema`, so both were stripped on submit, and the help text said
+"AcreOS computes per-row {{offerAmount}} at send time". Nothing did.
+Evidence: `client/src/components/campaigns-content.tsx` (help line, formula);
+`shared/forms/entity-forms.ts` (`campaignFormSchema`); `server/routes-campaigns.ts`
+(the hand-rolled `.replace` chains in send-email and send-sms; send-direct-mail
+prints `campaign.content` and, on a postcard, `campaign.subject`).
+Fix:
+- `shared/outreach/campaignMergeTokens.ts` is the one table of what each
+  channel fills.
+- send-email (body and subject) and send-sms fill through `fillMergeTokens`.
+  It needs a value for every token of the channel, so a token added to the
+  table without a value does not compile.
+- send-direct-mail, send-email and send-sms each refuse (400, naming the
+  tokens) a message holding a token the channel cannot fill. The refusal runs
+  before anything is claimed or charged, and before the provider is called.
+  For direct mail that is any token in the content or in a postcard's back
+  message.
+- The form's help line renders from the same table for the chosen channel.
+- The dead formula is removed. The help line points to the Blind Offer wizard,
+  which does compute per-parcel offers.
+Falsified by: `tests/unit/campaignMergeTokensAreHonest.test.ts`, plus new
+cases in `tests/unit/campaignSendHonesty.test.ts` and
+`tests/unit/campaignMailFailedPieceIsRefundedWithItsRecord.test.ts`. These
+drive the real registered handlers. 8 of 8 mutations go red:
+- each route's preflight removed (M1 to M3);
+- the subject sent unfilled (M4);
+- SMS claiming {{state}} (M5);
+- the help line back to a literal (M6);
+- the pipeline bound off by one (M7);
+- spaced tokens unrecognised (M8).
+Residual: the test send (`/test-send`) still shows the operator their tokens
+unfilled. It goes only to the operator, so it is left as is: seeing the raw
+template is arguably the point of a test.
+Resolving commits: the DEFECT-0169 residue PR (branch
+`claude/defect-0169-residue-1797530000`).
+
+### DEFECT-0295
+Title: Deleting a note erased its payment ledger
+Severity: P1
+Status: FIXED (2026-12-17)
+Surfaced by lenses: founder ruling 2026-12-15 (#1043 7731655717), Land-smoke fixture review
+Description: `DELETE /api/notes/:id` called `storage.deleteNote`, which ran
+`db.delete(notes)`. Migration 0024 had set `payments.note_id` to
+ON DELETE CASCADE, so that single delete also removed every payment recorded
+against the note. That included money actually received, the interest a
+Form 1098 reports, and the history a borrower dispute is settled from. Nothing
+recorded that the payments had existed. `notes.deleted_at` and `deleted_by`
+were in the schema, but nothing wrote them.
+Evidence: `server/routes-finance.ts` (`DELETE /api/notes/:id`);
+`server/storage/noteRepo.ts` (`deleteNote`);
+`migrations/0024_cascade_critical_fks.sql` (the `payments_note_id_notes_id_fk`
+cascade); `shared/schema.ts` (`payments.noteId`).
+Fix:
+- `deleteNote` is a soft delete. It stamps `deleted_at`, `deleted_by` (the
+  signed-in user) and `updated_at` on a live note in the caller's org, and
+  reports whether it matched one. The route answers 404 when it did not:
+  absent, another org's, or already deleted.
+- Migration 0330 makes `payments_note_id_notes_id_fk` ON DELETE RESTRICT,
+  so the database refuses a hard delete that would erase payments
+  (SQLSTATE 23503). The schema says `onDelete: "restrict"`.
+- Book reads filter through `liveNote()` (`server/storage/liveNotes.ts`).
+  There are 125 reads of `notes` in `server/`: query-builder chains under any
+  import alias, `db.query.notes`, and raw SQL. 111 now apply it. 14 must
+  still see deleted notes and are named, with reasons, in the gate's
+  exemption register:
+  - the Dodd-Frank origination counter;
+  - interest received and 1098;
+  - payment reversals on money already posted;
+  - the accounting sync;
+  - privacy export and erasure;
+  - the shadow-org emptiness check;
+  - the sample clear.
+- The sample clear hard-deletes only seeder-recorded sample notes, through
+  `purgeSampleNote`. A sample note someone has posted a payment against is
+  refused by the FK and kept, which is the clear's existing behaviour.
+  `reset-cohort.ts` deletes a simulated org's payments explicitly before its
+  notes.
+Falsified by: `tests/unit/noteSoftDeleteKeepsLedger.realdb.test.ts` (6 cases
+on real Postgres: FK is RESTRICT, soft delete keeps the row and every payment,
+deleted note leaves getNote/getNotes/count, no cross-org or double delete,
+hard delete refused with 23503, sample purge) and
+`tests/unit/deletedNotesLeaveTheBook.test.ts` (TS-AST population gate over
+every server source, floors per shape, exact-count exemption register,
+10 canaries). Mutations red: a liveNote() removed from a storage read, from an
+aliased-import read, from raw SQL, and from the relational read; a new
+unguarded read inside an exempt function; liveNote() made a constant true;
+deleteNote back to a hard delete; the liveness guard dropped from deleteNote;
+the FK set back to CASCADE in the database.
+Residual: `ach_autopay` tables still cascade on notes. A soft delete never
+fires them, and the RESTRICT on payments blocks a hard delete of any note with
+a ledger first. Payment lists read by `payments.organization_id` still show
+a deleted note's payments, deliberately: the ledger survives.
+Resolving commits: the note soft-delete PR (branch `claude/note-soft-delete-1797523641`).
+
 ### REFUTED AT HEAD, 2026-09-27
 
 The research report ("AcreOS at full maturity", pinned at `a2dc971`) was
@@ -7483,14 +7788,26 @@ not implemented against.
 
 | Status | P0 | P1 | P2 | Total |
 |--------|-----|-----|-----|-------|
-| OPEN   | 0   | 0   | 19  | 19    |
-| FIXED  | 14  | 135 | 123 | 272   |
+| OPEN   | 0   | 0   | 13  | 13    |
+| FIXED  | 14  | 136 | 130 | 280   |
 | DEFERRED | 0 | 2   | 0   | 2     |
-| **Total** | **14** | **137** | **142** | **293** |
+| **Total** | **14** | **138** | **143** | **295** |
 
-Recounted from the entries 2026-12-14 (DEFECT-0202 → FIXED, P2, after
-DEFECT-0185 on 2026-12-13; and DEFECT-0293, a new entry filed FIXED, P2, by
-#1347). OPEN P2 is 12 OPEN, 6 PARTIAL and 1 PARTIALLY FIXED.
+Recounted 2026-12-17: DEFECT-0295 (note delete erased its payment ledger) is
+a new entry, filed FIXED, P1. OPEN is unchanged at 13.
+
+Recounted from the entries 2026-12-16, after #1434, by each entry's
+`Severity:` and first `Status:` line. DEFECT-0169 moves PARTIAL → FIXED, and
+DEFECT-0294 is a new entry, filed FIXED, P2. OPEN P2 is 13: 10 OPEN, 2 PARTIAL
+and 1 PARTIALLY FIXED.
+
+Recounted from the entries 2026-12-16, by each entry's `Severity:` and first
+`Status:` line. Four entries moved PARTIAL → FIXED once their CI-pending
+proofs were read in CI and falsified: DEFECT-0276, DEFECT-0285, DEFECT-0286
+and DEFECT-0287. The table had also gone stale by one: DEFECT-0127 became FIXED BY
+DELETION in #1413 with no recount. OPEN P2 is 10 OPEN, 3 PARTIAL and 1
+PARTIALLY FIXED. The previous recount (2026-12-14) followed DEFECT-0202 →
+FIXED and DEFECT-0293, filed FIXED by #1347.
 
 Recounted from the entries 2026-12-08 (DEFECT-0273 and DEFECT-0281 →
 FIXED, both P2). Before this the table read one FIXED P1 short of the
@@ -7648,6 +7965,13 @@ audit of H3 (0225, 0227, 0229 OPEN); 0230–0235 slice H4 (0232, 0235 OPEN).
 | DEFECT-0185 | Late fees: each missed installment assessed forward-only; owed read under the lock; a catch-up advances the due date | 76e79cabf, fc9d11355, fbfa06c20, 4a9fc1a3a |
 | DEFECT-0202 | Shared parcel cache follows each county's reviewed licence; un-reviewed county GIS rows are not cached globally | 667e73f7e |
 | DEFECT-0293 | A dismissed portfolio-health alert stays dismissed; alerts follow their condition and resolve | 88639d076 |
+| DEFECT-0127 | Academy certification routes act on any user's id, cannot parse real user ids, and keep certificates in memory | efa1a703f (fixed by deletion) |
+| DEFECT-0276 | Smaller residue of the audit of 1694a0b | 8cea33f67, 22c95babd, b8a2b2640, e3f2d8deb, bd261a88d (verified at 8f9dbee74) |
+| DEFECT-0285 | Trust graduation stores have historical SQL but never reach the Fly release command | abe104239 (verified at 8f9dbee74) |
+| DEFECT-0286 | Video reviews could be resolved by competing generic writers without their asset/outbox transaction | abe104239 (verified at 8f9dbee74) |
+| DEFECT-0287 | Single-deal Delete called a server endpoint that was never registered | abe104239 (verified at 8f9dbee74) |
+| DEFECT-0169 | Lead reads walk the book; residue: the Pipeline page says when it stopped at 20,000, and the unsent Recipients select is gone | 8492f41e0; DEFECT-0169 residue PR |
+| DEFECT-0294 | Campaign merge tokens come from one table: each send fills from it and refuses what it cannot fill, before any charge | DEFECT-0169 residue PR |
 
 ### Deferred Defects (3)
 

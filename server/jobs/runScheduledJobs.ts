@@ -17,8 +17,9 @@ import { wsServer } from "../websocket";
 import { jobSupervisor } from "../services/jobSupervisor";
 import { trackInterval, withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { startCountyCoverageJobs } from "./countyCoverageJobs";
+import { startDecisionDefaultApplyJob } from "./decisionDefaultApplyJob";
 import { startAnthropicWatchJob, startDailyAiCostGuardJob, startNpmWatchJob } from "./dailyWindowJobs"; // window-gate cure (2026-11-30)
-import { startBeatriceRegWatchJob, startModelUpgradePathBackfillJob, startSoleneFailureModeLibrarySeedJob, startSorenSeoTrackerJob } from "./wallClockDailyJobs"; // phase-miss cure (2026-12-09)
+import { startBeatriceRegWatchJob, startModelUpgradePathBackfillJob, startSoleneFailureModeLibrarySeedJob, startSorenSeoTrackerJob, startTrustWallClockJobs } from "./wallClockDailyJobs"; // phase-miss cure (2026-12-09); W5a trust jobs joined 2026-12-17
 import { startLeadNurturingJob, startCampaignOptimizationJob } from "./leadCampaignJobs"; // S3 decomposition slice 1
 import { startReferralMaturityJob } from "./referralMaturityJob"; // S3 slice
 import { startLandCreditScoreRecalcJob } from "./landCreditScoreRecalcJob"; // S3 slice
@@ -35,14 +36,15 @@ import { startCostOptimizerSelfReschedulingJob } from "./costOptimizer";
 import { startBorrowerServicingJobs } from "./servicingWindDownJob";
 import { startSubscriptionLifecycleJobs } from "./subscriptionLifecycleJobs";
 import { startForecastingMonthlyJob } from "./forecastingJobs";
-import { startTrustJobs } from "./trustJobs";
 import { seedFounderDecisionCardsOnStartup } from "./seedFounderDecisionCards";
 import { runDecisionExecutorTickBounded, AUTONOMOUS_DECISION_EXECUTOR_MAX_USD_PER_TICK, AUTONOMOUS_DECISION_EXECUTOR_MAX_DECISIONS_PER_TICK } from "./decisionExecutorTick";
 import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 2026-11-08)
 import { startLq22TripwireJob } from "./lq22TripwireJobs"; // PKG-4 (LQ-22) tripwire
 import { startProofChainAuditJob } from "./proofChainAuditJob"; // S3 slice (extracted 2026-11-21, MON-DEF-1 fix round)
 import { clock } from "../utils/clock";
+import { thrownText, thrownStack } from "../utils/thrownText";
 import { startAutonomousDealMachineJob } from "./overnightJobs"; // wired 2026-12-07 (founder decision)
+import { startProductionSignalJobs } from "./productionSignalJobs"; // deadman moved + defect intake (2026-12-18, S5)
 import { startSoleneAuditJob, startSoleneMorningPulseJob, startSoleneContinuousTickJob, startSoleneLoopWatchdogJob, startAgentClaimsExpiryJob, startSoleneWeeklyRetroJob, startMonthlyTeamMemberReviewJob, startTeamSystemAuditJob, startQuarterlySoleneArcReviewJob } from "./soleneJobs";
 
 // Auto-seed county GIS endpoints on startup
@@ -340,8 +342,8 @@ async function runPaxNudges() {
   try {
     const { processPaxNudges } = await import("../services/paxNudges");
     await processPaxNudges();
-  } catch (err: any) {
-    log(`Pax nudges error: ${err.message}`, 'pax-nudges');
+  } catch (err: unknown) {
+    log(`Pax nudges error: ${thrownText(err)}`, 'pax-nudges');
   }
 }
 
@@ -657,7 +659,6 @@ function startCustomerUnitEconomicsJob() {
   }).catch(err => log(`Unit economics scheduler import failed: ${err}`, 'unit-economics'));
 }
 
-
 // ============================================================================
 // Tahoe L6 — reserve-floor compliance check.
 //
@@ -845,10 +846,7 @@ function startFounderWeeklyDigestJob() {
 //     cascade until spend drains) — this is the enforcing bound.
 //   • POST-tick: re-measure spend incurred + decisions processed; if either
 //     ceiling was crossed, log a structured warn so the breach is greppable.
-// Both ceilings are env-tunable with sensible defaults.
-// The per-tick cost bound lives in server/jobs/decisionExecutorTick.ts. It was
-// module-private here, which is why nobody could assert on what it measured —
-// and it measured EVERY AI call on the platform, not the executor's own.
+// Both ceilings are env-tunable; the bound lives in server/jobs/decisionExecutorTick.ts.
 
 function startAutonomousDecisionExecutorJob() {
   // 2026-06-05 cost-audit kill-switch. This job was identified as the
@@ -947,7 +945,7 @@ function startChurnEngineJob() {
   trackInterval(() => {
     const now = clock.now();
     if (now.getHours() === 6 && now.getMinutes() < 5) {
-      withJobLock("churn_engine_daily", 60 * 60, processChurnEngine).catch((err: any) => {
+      withJobLock("churn_engine_daily", 60 * 60, processChurnEngine).catch((err: unknown) => {
         log(`Churn engine lock error: ${err}`, 'churn');
       });
     }
@@ -972,7 +970,7 @@ function startFounderBriefingJob() {
   trackInterval(() => {
     const now = clock.now();
     if (now.getHours() === 7 && now.getMinutes() < 5) {
-      withJobLock("founder_briefing_daily", 60 * 60, processFounderBriefing).catch((err: any) => {
+      withJobLock("founder_briefing_daily", 60 * 60, processFounderBriefing).catch((err: unknown) => {
         log(`Founder briefing lock error: ${err}`, 'briefing');
       });
     }
@@ -1014,7 +1012,7 @@ function startAtlasMorningBriefJob() {
   trackInterval(() => {
     const now = clock.now();
     if (now.getHours() === 7 && now.getMinutes() < 5) {
-      withJobLock("atlas_morning_brief_daily", 60 * 60, processAtlasMorningBrief).catch((err: any) => {
+      withJobLock("atlas_morning_brief_daily", 60 * 60, processAtlasMorningBrief).catch((err: unknown) => {
         log(`Atlas morning brief lock error: ${err}`, 'atlas-morning-brief');
       });
     }
@@ -1047,7 +1045,7 @@ function startErrorBoundarySpikeDetectorJob() {
   const TTL_SECONDS = 14 * 60;
   log('Starting ErrorBoundary spike detector (every 15 min)', 'error-boundary-spike');
   trackInterval(() => {
-    withJobLock('error_boundary_spike_detect', TTL_SECONDS, processErrorBoundarySpikeDetect).catch((err: any) => {
+    withJobLock('error_boundary_spike_detect', TTL_SECONDS, processErrorBoundarySpikeDetect).catch((err: unknown) => {
       log(`ErrorBoundary spike detector lock error: ${err}`, 'error-boundary-spike');
     });
   }, FIFTEEN_MINUTES);
@@ -1561,9 +1559,9 @@ function seedCompanyAgentsOnStartup() {
         `[sovereign] company agents seeded successfully (${agents.length}/${EXPECTED_AGENT_COUNT})`,
         'sovereign',
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       log(
-        `[sovereign] !!! SEED_AGENTS_FAILED attempt=${attempt} error=${err?.message ?? err} stack=${err?.stack?.slice(0, 500) ?? ''}`,
+        `[sovereign] !!! SEED_AGENTS_FAILED attempt=${attempt} error=${thrownText(err)} stack=${thrownStack(err, 500)}`,
         'sovereign',
       );
       if (attempt < 3) {
@@ -1598,8 +1596,8 @@ function startPromptEvolutionJob() {
         `[prompt-evolution] monthly: scanned=${r.scanned} proposals=${r.proposals.filter(p => p.proposalId).length}`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[prompt-evolution] monthly failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[prompt-evolution] monthly failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1637,16 +1635,16 @@ function startOutcomeDrivenEvolutionJob() {
           const result = await agentEvolutionEngine.proposePromptChangeFromOutcomes(agent.codename);
           if (result) proposed++;
           else skipped++;
-        } catch (err: any) {
-          log(`[outcome-evolution] agent=${agent.codename} failed: ${err?.message ?? err}`, 'sovereign');
+        } catch (err: unknown) {
+          log(`[outcome-evolution] agent=${agent.codename} failed: ${thrownText(err)}`, 'sovereign');
         }
       }
       log(
         `[outcome-evolution] nightly: agents=${agents.length} proposed=${proposed} skipped=${skipped}`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[outcome-evolution] nightly failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[outcome-evolution] nightly failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1673,8 +1671,8 @@ function startExperimentSweepJob() {
           'sovereign',
         );
       }
-    }).catch((err: any) => {
-      log(`[experiments] sweep failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[experiments] sweep failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1698,8 +1696,8 @@ function startAgentMemoryConsolidationJob() {
         `[agent-memory] week ${r.weekKey}: ${r.notesWritten} notes, ${r.skipped.length} skipped`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[agent-memory] failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[agent-memory] failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1721,8 +1719,8 @@ function startExpansionRadarJob() {
         `[expansion-radar] ${r.weekKey}: scanned=${r.scanned} qualifiers=${r.qualifiers} top=${r.topCandidates.length}`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[expansion-radar] failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[expansion-radar] failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1748,8 +1746,8 @@ function startOnboardingSweeperJob() {
           'sovereign',
         );
       }
-    }).catch((err: any) => {
-      log(`[onboarding] sweep failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[onboarding] sweep failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR, { initialDelayMs: 60_000 }); // MON-DEF-1 follow-up: boot tick — a restart must not starve the first run for a full hour
 }
@@ -1775,8 +1773,8 @@ function startCustomerLetterJob() {
         `[customer-letters] generated ${r.succeeded}/${r.orgsProcessed} for ${r.monthKey} (${r.failed} failed)`,
         'sovereign',
       );
-    }).catch((err: any) => {
-      log(`[customer-letters] run failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[customer-letters] run failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1795,8 +1793,8 @@ function startActionPreviewSweeperJob() {
       const { sweepOrphanedPreviews } = await import('../services/actionPreview');
       const r = await sweepOrphanedPreviews();
       if (r.swept > 0) log(`[action-preview] swept ${r.swept} orphans`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[action-preview] sweep failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[action-preview] sweep failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1817,8 +1815,8 @@ function startMailFlusherJob() {
       const { flushDueMailShipments } = await import('../services/mail/mailFlusher');
       const r = await flushDueMailShipments();
       if (r.claimed > 0) log(`[mail-flusher] claimed=${r.claimed} sent=${r.sent} failed=${r.failed}`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[mail-flusher] failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[mail-flusher] failed: ${thrownText(err)}`, 'sovereign');
     });
   }, THREE_MIN);
 }
@@ -1841,8 +1839,8 @@ function startDispatchReaperJob() {
       const { reapOrphanedDispatches } = await import('../services/solene/dispatchQueue');
       const n = await reapOrphanedDispatches();
       if (n > 0) log(`[dispatch-reaper] reaped ${n} orphaned in_progress dispatch(es)`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[dispatch-reaper] reap failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[dispatch-reaper] reap failed: ${thrownText(err)}`, 'sovereign');
     });
   }, TEN_MIN);
 }
@@ -1863,8 +1861,8 @@ function startStrategicProposalsJobs() {
         const { runWeeklyProposals } = await import('../services/strategicProposals');
         const r = await runWeeklyProposals();
         log(`[strategic-proposals] weekly ${r.weekKey}: ${r.proposalsCreated} created`, 'sovereign');
-      }).catch((err: any) => {
-        log(`[strategic-proposals] weekly failed: ${err?.message ?? err}`, 'sovereign');
+      }).catch((err: unknown) => {
+        log(`[strategic-proposals] weekly failed: ${thrownText(err)}`, 'sovereign');
       });
     }
     // Monthly synthesis: 1st at 10:00 UTC — TTL = 60m.
@@ -1873,8 +1871,8 @@ function startStrategicProposalsJobs() {
         const { runMonthlySynthesis } = await import('../services/strategicProposals');
         const r = await runMonthlySynthesis();
         log(`[strategic-proposals] synthesis ${r.monthKey}: ${r.synthesizedCount} picked`, 'sovereign');
-      }).catch((err: any) => {
-        log(`[strategic-proposals] synthesis failed: ${err?.message ?? err}`, 'sovereign');
+      }).catch((err: unknown) => {
+        log(`[strategic-proposals] synthesis failed: ${thrownText(err)}`, 'sovereign');
       });
     }
   }, ONE_HOUR);
@@ -1896,8 +1894,8 @@ function startFounderLetterJob() {
       const { generateMonthlyLetter } = await import('../services/founderNarrative');
       const r = await generateMonthlyLetter();
       log(`[founder-letter] generated ${r.monthKey}`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[founder-letter] generation failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[founder-letter] generation failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_HOUR);
 }
@@ -1916,8 +1914,8 @@ function startAutonomyOutcomeGraderJob() {
       const { gradeRecentDecisions } = await import('../services/autonomyHealth');
       const { graded } = await gradeRecentDecisions();
       log(`[autonomy-health] initial grade pass: ${graded} decisions`, 'sovereign');
-    } catch (err: any) {
-      log(`[autonomy-health] initial grade failed: ${err?.message ?? err}`, 'sovereign');
+    } catch (err: unknown) {
+      log(`[autonomy-health] initial grade failed: ${thrownText(err)}`, 'sovereign');
     }
   }, 2 * 60 * 1000);
   trackInterval(async () => {
@@ -1926,8 +1924,8 @@ function startAutonomyOutcomeGraderJob() {
       const { gradeRecentDecisions } = await import('../services/autonomyHealth');
       const { graded } = await gradeRecentDecisions();
       if (graded > 0) log(`[autonomy-health] graded ${graded} decisions`, 'sovereign');
-    }).catch((err: any) => {
-      log(`[autonomy-health] grade failed: ${err?.message ?? err}`, 'sovereign');
+    }).catch((err: unknown) => {
+      log(`[autonomy-health] grade failed: ${thrownText(err)}`, 'sovereign');
     });
   }, ONE_DAY);
 }
@@ -2592,28 +2590,6 @@ function startBackupRestoreVerifyJob() {
   }, 5 * 60 * 1000);
 }
 
-// ── Tess #5 — course-completion check (daily ~08:00 UTC, config-gated) ──────
-// Wired but DORMANT until email creds land: runCourseCompletionCheck() checks
-// AWS_SES_FROM_EMAIL at run time and logs a structured INFO skip + no-ops if
-// unset (the completion path issues certificates AND emails learners — we don't
-// want to mutate enrollment state we can't notify on). Idempotent — completed
-// enrollments are filtered out. Never crashes the scheduler.
-function startCourseCompletionCheckJob() {
-  log('Registering course-completion check (daily ~08:00 UTC, config-gated on AWS_SES_FROM_EMAIL)', 'course-completion');
-  trackInterval(() => {
-    const now = clock.now();
-    if (now.getUTCHours() !== 8 || now.getUTCMinutes() >= 5) {
-      return;
-    }
-    void withJobLock('course_completion_check', 55 * 60, async () => {
-      const { runCourseCompletionCheck } = await import('./courseCompletionCheck');
-      await runCourseCompletionCheck();
-    }).catch((err) => {
-      log(`Course-completion check run failed: ${err}`, 'course-completion');
-    });
-  }, 5 * 60 * 1000);
-}
-
 // ── Iris (CTO) — continuous p95 baseline sampler (every 30m) ────────────────
 // Drains the response-time ring buffer (server/middleware/responseTimeRing.ts)
 // per IRIS_TRACKED_ENDPOINTS, persists per-window p50/p95/p99 rows to
@@ -3271,7 +3247,6 @@ export async function runScheduledJobs(): Promise<void> {
   startIndexAnalyzerJob();           // daily ~02:00 UTC
   startFeatureEngineeringJob();      // weekly Sun ~02:30 UTC
   startDbBackupJob();                // daily ~07:00 UTC (dormant w/o DB_BACKUP_S3_BUCKET)
-  startCourseCompletionCheckJob();   // daily ~08:00 UTC (dormant w/o AWS_SES_FROM_EMAIL)
   // Tier 1E — weekly restore-verification of the latest backup (Sun ~05:00 UTC; dormant w/o
   // DB_BACKUP_S3_BUCKET + AWS creds — visible via the deadman's config-dormant meta-check, never silently forgotten).
   startBackupRestoreVerifyJob();
@@ -3433,7 +3408,7 @@ export async function runScheduledJobs(): Promise<void> {
   // Monthly founder letter — the month's one-page narrative (primary 1-hour/month surface).
   startFounderLetterJob();
   startForecastingMonthlyJob(); // W4 vintage recorder + scored forecast registry, 25th 06:00 UTC — see ./forecastingJobs
-  startTrustJobs(); // W5a owner opt-out deadlines (daily), giving pledge (monthly), collateral watch (daily) — see ./trustJobs
+  startTrustWallClockJobs(); // W5a owner opt-out deadlines (daily 08:00 UTC + boot catch-up), giving pledge (monthly), collateral watch (daily) — wall-clock pinned, see ./wallClockDailyJobs
 
   // Strategic proposals — weekly per-agent proposal generation
   // (Sunday 00:00 UTC) + monthly synthesis pass (1st 10:00 UTC,
@@ -3522,7 +3497,7 @@ export async function runScheduledJobs(): Promise<void> {
       .catch(() => {/* boot-time tick: swallow */});
     trackInterval(() => {
       withJobLock("health_check_periodic", 54, () => healthCheckService.checkAll())
-        .catch((err: any) => log(`Health check failed: ${err}`, "health-check"));
+        .catch((err: unknown) => log(`Health check failed: ${err}`, "health-check"));
     }, 60_000);
     log("Health check job registered (every 60s, lock-gated)", "health-check");
   });
@@ -3574,7 +3549,7 @@ export async function runScheduledJobs(): Promise<void> {
                 status: outage.status.status,
                 latencyMs: outage.status.latency ?? null,
               },
-            }).catch((err: any) =>
+            }).catch((err: unknown) =>
               log(`Founder-side vendor alert failed for ${outage.service}: ${err}`, "external-monitor"),
             );
           }
@@ -3584,7 +3559,7 @@ export async function runScheduledJobs(): Promise<void> {
         if (recoveryResult.resolved > 0) {
           log(`Auto-resolved ${recoveryResult.resolved} outage alert(s) across: ${recoveryResult.recovered.join(", ")}`, "external-monitor");
         }
-      }).catch((err: any) => log(`External status monitor failed: ${err}`, "external-monitor"));
+      }).catch((err: unknown) => log(`External status monitor failed: ${err}`, "external-monitor"));
     }, 5 * 60 * 1000);
     log("External service status monitoring started (every 5 minutes, lock-gated, auto-resolves on recovery)", "external-monitor");
   }).catch(err => {
@@ -3593,7 +3568,7 @@ export async function runScheduledJobs(): Promise<void> {
 
   // Passive Command Center: Revenue Protection (every 6h) + Founder Digest (daily at 8 AM CST)
   import("../services/revenueProtection").then(({ startRevenueProtectionJob }) => {
-    startRevenueProtectionJob(withJobLock).catch((err: any) => {
+    startRevenueProtectionJob(withJobLock).catch((err: unknown) => {
       log(`Revenue protection job failed: ${err}`, "revenue-protection");
     });
     log("Revenue protection job registered (every 6h, 3-min startup delay)", "revenue-protection");
@@ -3602,7 +3577,7 @@ export async function runScheduledJobs(): Promise<void> {
   });
 
   import("../services/founderDigest").then(({ startFounderDigestJob }) => {
-    startFounderDigestJob(withJobLock).catch((err: any) => {
+    startFounderDigestJob(withJobLock).catch((err: unknown) => {
       log(`Founder digest job error: ${err}`, "founder-digest");
     });
     log("Founder digest job registered (hourly check, sends at 8 AM CST)", "founder-digest");
@@ -3616,11 +3591,11 @@ export async function runScheduledJobs(): Promise<void> {
     eventMeshDrain.initialize().then(() => {
       log("Event mesh drain initialized — draining every 10s", "event-mesh");
       trackInterval(() => {
-        eventMeshDrain.drain().catch((err: any) => {
+        eventMeshDrain.drain().catch((err: unknown) => {
           log(`Event mesh drain error: ${err}`, "event-mesh");
         });
       }, 10_000);
-    }).catch((err: any) => {
+    }).catch((err: unknown) => {
       log(`Event mesh drain init failed: ${err}`, "event-mesh");
     });
   }).catch(err => {
@@ -3639,7 +3614,7 @@ export async function runScheduledJobs(): Promise<void> {
       const now = clock.now();
       if (now.getUTCHours() === 7 && now.getUTCMinutes() < 5) {
         withJobLock("daily_autonomous_summary", 55 * 60, generateDailyAutonomousSummary)
-          .catch((err: any) => log(`Daily summary failed: ${err}`, "autonomy"));
+          .catch((err: unknown) => log(`Daily summary failed: ${err}`, "autonomy"));
       }
     }, 5 * 60 * 1000);
 
@@ -3647,21 +3622,21 @@ export async function runScheduledJobs(): Promise<void> {
     // 15m cadence → TTL = ~90% (13m).
     trackInterval(() => {
       withJobLock("check_delegation_completions", 13 * 60, checkDelegationCompletions)
-        .catch((err: any) => log(`Delegation completion check failed: ${err}`, "autonomy"));
+        .catch((err: unknown) => log(`Delegation completion check failed: ${err}`, "autonomy"));
     }, 15 * 60 * 1000);
 
     // Retry failed actions (every 30 minutes)
     // 30m cadence → TTL = ~90% (27m).
     trackInterval(() => {
       withJobLock("retry_failed_actions", 27 * 60, retryFailedActions)
-        .catch((err: any) => log(`Retry failed actions failed: ${err}`, "autonomy"));
+        .catch((err: unknown) => log(`Retry failed actions failed: ${err}`, "autonomy"));
     }, 30 * 60 * 1000);
 
     // Consensus auto-execution (every 5 minutes)
     // 5m cadence → TTL = ~90% (4m).
     trackInterval(() => {
       withJobLock("execute_resolved_consensus", 4 * 60, executeResolvedConsensus)
-        .catch((err: any) => log(`Execute resolved consensus failed: ${err}`, "autonomy"));
+        .catch((err: unknown) => log(`Execute resolved consensus failed: ${err}`, "autonomy"));
     }, 5 * 60 * 1000);
 
     log("Final mile autonomy jobs registered (summary/delegation/retry/consensus)", "autonomy");
@@ -3676,7 +3651,7 @@ export async function runScheduledJobs(): Promise<void> {
       const now = clock.now();
       if (now.getUTCDay() === 0 && now.getUTCHours() === 9 && now.getUTCMinutes() < 5) {
         withJobLock("weekly_alert_digest", 55 * 60, () => alertPolicyService.sendWeeklyDigest())
-          .catch((err: any) => log(`Weekly digest failed: ${err}`, "alert-policy"));
+          .catch((err: unknown) => log(`Weekly digest failed: ${err}`, "alert-policy"));
       }
     }, 5 * 60 * 1000);
   }).catch(err => {
@@ -4017,7 +3992,7 @@ export async function runScheduledJobs(): Promise<void> {
         intervalMs: 24 * 60 * 60 * 1000,
         initialDelayMs: 10 * 60 * 1000,
         run: async () => {
-          const { db } = await import("../db");
+          const [{ db }, { liveNote }] = await Promise.all([import("../db"), import("../storage/liveNotes")]);
           const {
             organizations: organizationsTbl,
             preChurnRungs,
@@ -4025,7 +4000,7 @@ export async function runScheduledJobs(): Promise<void> {
             deals,
             notes: notesTable,
           } = await import("@shared/schema");
-          const { eq, sql: sqlOp } = await import("drizzle-orm");
+          const { eq, and, sql: sqlOp } = await import("drizzle-orm");
           const RUNG_DAYS: Record<string, number> = {
             d5: 5, d10: 10, d14: 14, d21: 21, d30: 30,
           };
@@ -4046,7 +4021,7 @@ export async function runScheduledJobs(): Promise<void> {
               const [recentNote] = await db
                 .select({ at: sqlOp<string>`max(${notesTable.createdAt})` })
                 .from(notesTable)
-                .where(eq(notesTable.organizationId, org.id));
+                .where(and(eq(notesTable.organizationId, org.id), liveNote()));
               const lastIso = [recentLead?.at, recentDeal?.at, recentNote?.at]
                 .filter((x): x is string => !!x)
                 .sort()
@@ -4076,7 +4051,7 @@ export async function runScheduledJobs(): Promise<void> {
   import("../services/autonomyBootstrap").then(({ bootstrapAutonomy }) => {
     // Delay bootstrap by 30s to ensure DB migrations are complete
     setTimeout(() => {
-      bootstrapAutonomy().catch((err: any) => {
+      bootstrapAutonomy().catch((err: unknown) => {
         log(`Autonomy bootstrap failed: ${err}`, "autonomy");
       });
     }, 30_000);
@@ -4099,7 +4074,7 @@ export async function runScheduledJobs(): Promise<void> {
       trackInterval(() => {
         withJobLock("agent_initiative_engine", INITIATIVE_TTL_SECONDS, () =>
           agentInitiativeEngine.runInitiativeCycle(1),
-        ).catch((err: any) => {
+        ).catch((err: unknown) => {
           log(`Initiative cycle failed: ${err}`, "initiative");
         });
       }, 30 * 60 * 1000);
@@ -4116,7 +4091,7 @@ export async function runScheduledJobs(): Promise<void> {
       if (now.getUTCHours() === 2 && now.getUTCMinutes() < 5) {
         withJobLock("outcome_verification", 55 * 60, async () => {
           return outcomeVerificationLoop.verifyAllOrganizations();
-        }).catch((err: any) => {
+        }).catch((err: unknown) => {
           log(`Outcome verification failed: ${err}`, "outcome-verify");
         });
       }
@@ -4212,6 +4187,7 @@ export async function runScheduledJobs(): Promise<void> {
   // on-demand county parcel pipeline) — server/jobs/countyCoverageJobs.ts.
   startCountyCoverageJobs();
 
+  startDecisionDefaultApplyJob(); // founder per-class "apply after N days" + away hold
   // ─── Maren/Iris — LandProfile cache pre-warm backfill (15m) ──────────
   // Belt-and-suspenders for the property-create pre-warm hook: catches
   // imported / bulk-added parcels (and any create whose fire-and-forget
@@ -4511,37 +4487,7 @@ export async function runScheduledJobs(): Promise<void> {
     log(`Failed to import redemption-clock refresh job: ${err}`, "redemption-clock");
   });
 
-  // ─── Tess — Deadman job-roster monitor (every ~5 min) ────────────────────
-  // Closes the "a job silently went dark and all alarms stayed green" blind
-  // spot. The three existing health systems key on rows that EXIST; this one
-  // keys on rows that SHOULD exist (JOB_ROSTER). For every non-disabled roster
-  // job it checks last job_health_logs liveness vs 2× the job's cadence and
-  // pages on-call (P1 critical / P2 otherwise) + records a reliability finding
-  // on absence. Self-rescheduling + advisory-lock-gated so only one worker
-  // machine runs the sweep per tick.
-  import("./deadmanCheck").then(({ runJobDeadmanCheck }) => {
-    import("./scheduler").then(({ scheduleSelfRescheduling }) => {
-      log("Deadman job-roster monitor registered (self-rescheduling, 5m)", "deadman");
-      scheduleSelfRescheduling({
-        name: "job_deadman_monitor",
-        intervalMs: 5 * 60 * 1000,
-        // Delay the first sweep so freshly-registered jobs have a chance to run
-        // once before we judge them dark (the per-job uptime guard backstops
-        // this, but a longer initial delay avoids noise on every boot).
-        initialDelayMs: 10 * 60 * 1000,
-        run: async () => {
-          // 5m cadence → TTL = ~90% (4m). Lock-gated so two worker generations
-          // don't double-page the same dark job.
-          await withJobLock("job_deadman_monitor", 4 * 60, async () => {
-            const r = await runJobDeadmanCheck();
-            log(`[deadman] checked=${r.checked} dark=${r.dark.length}`, "deadman");
-          });
-        },
-      });
-    });
-  }).catch((err) => {
-    log(`Failed to import deadman monitor: ${err}`, "deadman");
-  });
+  startProductionSignalJobs(); // deadman (absence) + S5 defect intake (recurrence), see ./productionSignalJobs
 
   // ─── Quinn F2 — Audit-chain integrity verifier (weekly) ──────────────────
   // verifyAuditEventsChain() walks the global audit_events hash chain and

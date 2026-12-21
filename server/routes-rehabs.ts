@@ -388,7 +388,7 @@ async function recomputeRehabSpend(orgId: number, rehabId: string) {
     SELECT COALESCE(SUM(spent_cents), 0) AS spent
     FROM rehab_line_items
     WHERE rehab_id = ${rehabId} AND organization_id = ${orgId}
-  `).then((r: any) => r.rows ?? []);
+  `).then((r) => r.rows ?? []);
   if (agg) {
     await db.update(rehabs).set({
       spentTotalCents: Number(agg.spent) || 0,
@@ -794,8 +794,8 @@ export function registerRehabRoutes(app: Express): void {
         return Errors.badRequest(res, ESTIMATE_LOCK_MESSAGE, { field: "budgetCents" });
       }
 
-      const [maxRow] = await db.execute(sql`SELECT COALESCE(MAX(sequence), -1) AS m FROM rehab_line_items WHERE rehab_id = ${r.id}`).then((res: any) => res.rows ?? []);
-      const seq = (Number((maxRow as any)?.m) ?? -1) + 1;
+      const [maxRow] = await db.execute(sql`SELECT COALESCE(MAX(sequence), -1) AS m FROM rehab_line_items WHERE rehab_id = ${r.id}`).then((res) => res.rows ?? []);
+      const seq = (Number(maxRow?.m) ?? -1) + 1;
 
       const [item] = await db.insert(rehabLineItems).values({
         organizationId: orgId,
@@ -899,11 +899,11 @@ export function registerRehabRoutes(app: Express): void {
         LIMIT 5
       `);
 
-      const activeRehabs = (rows.rows ?? []).map((r: any) => {
+      const activeRehabs = (rows.rows ?? []).map((r) => {
         const budget = Number(r.budget_total_cents) || 0;
         const spent = Number(r.spent_total_cents) || 0;
         return {
-          id: r.id,
+          id: r.id as string,
           name: r.name,
           status: r.status,
           budgetCents: budget,
@@ -931,8 +931,8 @@ export function registerRehabRoutes(app: Express): void {
         r.flags = varianceFlags(lineRows.filter((l) => l.rehabId === r.id).map((l) => ({ ...l, id: String(l.id) })));
       }
 
-      const totalBudget = activeRehabs.reduce((s: number, r: any) => s + r.budgetCents, 0);
-      const totalSpent = activeRehabs.reduce((s: number, r: any) => s + r.spentCents, 0);
+      const totalBudget = activeRehabs.reduce((s, r) => s + r.budgetCents, 0);
+      const totalSpent = activeRehabs.reduce((s, r) => s + r.spentCents, 0);
 
       // Stalled draws — past inspection date and not funded yet.
       const today = clock.now().toISOString().slice(0, 10);
@@ -1000,8 +1000,8 @@ export function registerRehabRoutes(app: Express): void {
           .where(and(eq(rehabLineItems.rehabId, r.id as string), eq(rehabLineItems.organizationId, orgId)));
       }
 
-      const [maxRow] = await db.execute(sql`SELECT COALESCE(MAX(sequence), -1) AS m FROM rehab_line_items WHERE rehab_id = ${r.id}`).then((res: any) => res.rows ?? []);
-      let seq = (Number((maxRow as any)?.m) ?? -1) + 1;
+      const [maxRow] = await db.execute(sql`SELECT COALESCE(MAX(sequence), -1) AS m FROM rehab_line_items WHERE rehab_id = ${r.id}`).then((res) => res.rows ?? []);
+      let seq = (Number(maxRow?.m) ?? -1) + 1;
 
       const inserts = templateLineItems(tpl).map((line) => ({
         organizationId: orgId,

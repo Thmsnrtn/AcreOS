@@ -33,6 +33,7 @@ import {
   payments,
 } from "@shared/schema";
 import { and, desc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { isFounderOverride } from "@shared/decisions/founderOverride";
 import { FOUNDER_MINUTES_BUDGET } from "@sovereign/immutables";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
@@ -310,8 +311,10 @@ async function buildSummary(
   const escalated = decisionRows.filter(
     (r) => r.status === "deferred" || r.status === "pending",
   ).length;
+  // A machine stamp in the column ([AUTO], [AUTO-REJECT], [DEFAULT after …])
+  // is the system's own decision, not a founder reversal.
   const founderReversed = decisionRows.filter(
-    (r) => r.founderOverrideAction != null,
+    (r) => isFounderOverride(r.founderOverrideAction),
   ).length;
   const guardrailBlocked = decisionRows.filter(
     (r) => r.resolvedBy === "hard_guardrail",
@@ -354,11 +357,11 @@ async function buildSummary(
     );
 
   const topLowlights = decisionRows
-    .filter((r) => (r.outcomeScore ?? 0) <= -1 || r.founderOverrideAction != null)
+    .filter((r) => (r.outcomeScore ?? 0) <= -1 || isFounderOverride(r.founderOverrideAction))
     .slice(0, 5)
     .map(
       (r) =>
-        `[${r.ownerAgentCodename ?? "agent"}] "${r.recommendedActionLabel}" — ${r.founderOverrideAction ? `founder ${r.founderOverrideAction}` : "negative outcome"}${r.actualOutcome ? ` (${r.actualOutcome})` : ""}`,
+        `[${r.ownerAgentCodename ?? "agent"}] "${r.recommendedActionLabel}" — ${isFounderOverride(r.founderOverrideAction) ? `founder ${r.founderOverrideAction}` : "negative outcome"}${r.actualOutcome ? ` (${r.actualOutcome})` : ""}`,
     );
 
   // Candidate "one decision for the founder" — highest-urgency pending

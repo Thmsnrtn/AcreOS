@@ -247,7 +247,6 @@ const BASELINE = new Set([
   // status: a "no prior window" branch answering 0 reads to every consumer as
   // "held flat".
   "server/jobs/founderWeeklyDigest.ts::wowGrowth = ... : 0",
-  "server/routes-founder-intelligence.ts::momGrowth = ... : 0",
   "server/services/usdaNassService.ts::fiveYearChange = ... : 0",
   "server/services/usdaNassService.ts::oneYearChange = ... : 0",
   "server/services/usdaNassService.ts::threeYearChange = ... : 0",
@@ -305,8 +304,6 @@ const BASELINE = new Set([
   "server/routes-deals.ts::offerData.closingDays ?? 30",
   "server/routes-deals.ts::offerData.offerExpirationDays ?? 10",
   "server/routes-founder-now.ts::row.urgencyScore ?? 50",
-  "server/routes-micro-features.ts::a.distance ?? 99",
-  "server/routes-micro-features.ts::b.distance ?? 99",
   "server/routes-scp-v2.ts::currentAgent.trustScore ?? 50",
   "server/services/acquisitionRadar.ts::parcel.market?.medianDaysOnMarket || 90",
   "server/services/agent-skills.ts::pricingOverrides?.cashPercentage ?? 25",

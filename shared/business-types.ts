@@ -834,6 +834,12 @@ export const BUSINESS_TYPES: Record<BusinessTypeId, BusinessTypeMeta> = {
     // billback needs read-period and provenance rules before any screen), so
     // the Pax voice no longer offers them. `maturity` is untouched (OD-5).
     //
+    // 2026-12-20 (founder ruling, #1043 7888612269 item 1): the billback screen
+    // (shipped 2026-12-05) STAYS, and the read-period rule now exists. A submeter
+    // billback bills between two reads both dated inside the period
+    // (pairPeriodReads in shared/rental/utilityBillback.ts). Provenance beyond
+    // the read dates is still open.
+    //
     // FD1 (2026-11-12): registry_only. Outside the public promise; existing
     // park books keep the Units tab, pad inventory and the record half above.
     maturity: "registry_only",

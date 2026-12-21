@@ -124,3 +124,48 @@ describe("gradeRecentDecisions — Horizon A1 ownership split", () => {
     expect(UPDATES[0].set.actualOutcome).toContain("Founder reversed");
   });
 });
+
+describe("gradeRecentDecisions — a founder rejection is a negative outcome", () => {
+  // decisionsInbox.reject() stores the founder's reason text (or nothing) in
+  // founderOverrideAction. The grader used to look for the literal "reject",
+  // which no writer produces, so these rows were graded +1.
+  it("a founder rejection with a reason is graded -2", async () => {
+    ROWS.push(legacyRow({ id: 10, status: "rejected", founderOverrideAction: "Not worth the spend this month" }));
+
+    await gradeRecentDecisions();
+
+    expect(UPDATES).toHaveLength(1);
+    expect(UPDATES[0].set.outcomeScore).toBe(-2);
+    expect(UPDATES[0].set.actualOutcome).toContain("Founder rejected");
+  });
+
+  it("a founder rejection with no reason is graded -2", async () => {
+    ROWS.push(legacyRow({ id: 11, status: "rejected", founderOverrideAction: null }));
+
+    await gradeRecentDecisions();
+
+    expect(UPDATES[0].set.outcomeScore).toBe(-2);
+  });
+
+  it("the executor's own [AUTO-REJECT] is not a founder rejection", async () => {
+    ROWS.push(legacyRow({
+      id: 12,
+      status: "rejected",
+      resolvedBy: "autonomous_executor",
+      founderOverrideAction: "[AUTO-REJECT] duplicate of an open ticket",
+    }));
+
+    await gradeRecentDecisions();
+
+    expect(UPDATES[0].set.outcomeScore).not.toBe(-2);
+    expect(UPDATES[0].set.actualOutcome).not.toContain("Founder");
+  });
+
+  it("a founder approval that records the chosen option stays +1", async () => {
+    ROWS.push(legacyRow({ id: 13, status: "approved", founderOverrideAction: "option:grant — Promote to act" }));
+
+    await gradeRecentDecisions();
+
+    expect(UPDATES[0].set.outcomeScore).toBe(1);
+  });
+});

@@ -35,6 +35,7 @@ import { recordPaxEffect } from "../services/paxReceipts";
 import { checkPaxLimit, paxLimitRefusalMessage, recordPaxLimitDenied } from "../services/paxLimits";
 import { ALWAYS_ASK_SUPPORT_TOOLS, effectiveControlsForMember } from "@shared/pax-controls";
 import type { ExecuteToolOptions } from "./tools";
+import { PAX_COVERAGE_RELAY_BLOCK } from "./paxPromptVersions";
 import { validateAtlasOutput, AtlasOutputType } from "./validators";
 import { getUserPermissionContext } from "../utils/permissions";
 import { toTeamMemberView, teamViewerSeesEmails, type ViewerRole } from "@shared/accountViews";
@@ -44,6 +45,7 @@ import { serializeToolResultForModel } from "./untrustedEnvelope";
 import { subscriptionEndedPatch, subscriptionHasEnded } from "../services/borrower/servicingPhase";
 import { clock } from "../utils/clock";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
+import { liveNote } from "../storage/liveNotes";
 
 const MAX_TOOL_ITERATIONS = 10;
 
@@ -356,7 +358,7 @@ export const supportToolDefinitions = {
 
   get_campaigns_view: {
     name: "get_campaigns_view",
-    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/delivered/responded counts, plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
+    description: "List this account's outreach campaigns (email, SMS, direct mail) with status and sent/responded counts (deliveries, opens and clicks are not tracked — never state them), plus direct-mail pieces actually sent per month over the last 120 days — the same read the chat path's get_campaigns performs. Read-only: this never creates, starts or pauses a campaign.",
     parameters: {
       type: "object",
       properties: {
@@ -392,7 +394,7 @@ export const supportToolDefinitions = {
 
   get_finance_summary_view: {
     name: "get_finance_summary_view",
-    description: "Read what Finance has RECORDED for this account for a period — completed borrower payments received (total, principal, interest, fees, late fees) and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
+    description: "Read what Finance has RECORDED for this account for a period — payments received in two separate books — notes you carry (seller financing: total, principal, interest, fees, late fees) and notes you bought (principal, interest, late fees, with escrow held apart as not income) — and the acquisition/improvement costs entered on properties bought in the period — the same read the chat path's get_finance_summary performs. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Read-only.",
     parameters: {
       type: "object",
       properties: {
@@ -415,11 +417,11 @@ export const supportToolDefinitions = {
 
   get_product_facts_view: {
     name: "get_product_facts_view",
-    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
+    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101) — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
     parameters: {
       type: "object",
       properties: {
-        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "all"], description: "Which facts (default all)" }
+        topic: { type: "string", enum: ["imports", "exports", "roles", "navigation", "sending", "billing", "payments", "sequences", "cancellation", "taxForms", "all"], description: "Which facts (default all)" }
       }
     }
   },
@@ -1099,7 +1101,7 @@ export const supportToolDefinitions = {
   
   send_proactive_warning: {
     name: "send_proactive_warning",
-    description: "Send a proactive warning to the user about a predicted issue before it becomes critical. Use this when anomalies are detected.",
+    description: "Post a proactive warning about a predicted issue as an in-app alert on the user's account, before it becomes critical. It appears in the app; it is not emailed or texted. Use this when anomalies are detected.",
     parameters: {
       type: "object",
       properties: {
@@ -1130,11 +1132,14 @@ export const supportToolDefinitions = {
   
   schedule_proactive_outreach: {
     name: "schedule_proactive_outreach",
-    description: "Schedule a proactive outreach to the user (email or in-app notification) about an issue or recommendation.",
+    // Email left the enum 2026-12-19: nothing behind it sent or queued an
+    // email. A stored call that still names "email" or "both" is answered
+    // honestly by the case (refused, or posted in-app with "no email sent").
+    description: "Post a proactive in-app alert on the user's account about an issue or recommendation. It appears in the app; it is not emailed or texted.",
     parameters: {
       type: "object",
       properties: {
-        outreach_type: { type: "string", enum: ["email", "in_app_notification", "both"], description: "How to reach the user" },
+        outreach_type: { type: "string", enum: ["in_app_notification"], description: "How to reach the user — an in-app alert is the only channel" },
         subject: { type: "string", description: "Subject of the outreach" },
         message: { type: "string", description: "Message content" },
         urgency: { type: "string", enum: ["low", "medium", "high"], description: "Urgency level" },
@@ -1239,15 +1244,18 @@ export const supportToolDefinitions = {
   
   apply_bulk_fix: {
     name: "apply_bulk_fix",
-    description: "Apply a fix to multiple affected organizations at once for systemic issues.",
+    // `resync_data` left the enum 2026-12-19: the only thing behind it was a
+    // platform-wide health check that resynced nothing (applyBulkFix now
+    // reports it as not applied if a stored call still names it).
+    description: "Apply a fix for a systemic issue to this account. Reports per account whether the fix changed anything; a fix with nothing to do is reported as not applied.",
     parameters: {
       type: "object",
       properties: {
         issue_type: { type: "string", description: "Type of issue being fixed" },
         fix_action: { 
           type: "string", 
-          enum: ["clear_cache", "resync_data", "retry_failed_jobs"],
-          description: "The fix action to apply" 
+          enum: ["clear_cache", "retry_failed_jobs"],
+          description: "clear_cache drops Pax's cached summary of the account so it is rebuilt from the records; retry_failed_jobs queues this account's failed background jobs to run again" 
         },
         affected_org_ids: { 
           type: "array", 
@@ -1337,7 +1345,7 @@ export const supportToolDefinitions = {
   
   fix_data_integrity_issue: {
     name: "fix_data_integrity_issue",
-    description: "Automatically fix a detected data integrity issue.",
+    description: "Re-check a detected data integrity issue on this account and report how many records have it. Records are changed only when a safe automatic repair exists; deals not linked to a property are never changed automatically (a person re-links them), and the result says when nothing was changed.",
     parameters: {
       type: "object",
       properties: {
@@ -1751,18 +1759,18 @@ export const supportToolDefinitions = {
   
   unlock_stuck_jobs: {
     name: "unlock_stuck_jobs",
-    description: "Unlock background jobs that are stuck in processing state. Jobs older than the specified threshold are reset to pending for retry.",
+    description: "Find this account's background jobs that have been running longer than a threshold. It reports them and does not restart them: a job that may still be running cannot be safely restarted from here, so stuck jobs go to a person.",
     parameters: {
       type: "object",
       properties: {
         job_type: {
           type: "string",
           enum: ["email", "webhook", "sync", "all"],
-          description: "Type of jobs to unlock"
+          description: "Type of jobs to look for"
         },
         older_than_minutes: {
           type: "number",
-          description: "Only unlock jobs that have been processing for longer than this many minutes. Default is 30."
+          description: "Only report jobs that have been running for longer than this many minutes. Default is 30."
         }
       },
       required: ["job_type"]
@@ -2188,6 +2196,8 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "suggest_next_steps",
   "trace_root_cause",
   "twilio",
+  // Reads the job queue and restarts nothing (2026-12-20): a diagnose read.
+  "unlock_stuck_jobs",
 ]);
 
 /**
@@ -4452,7 +4462,7 @@ export async function executeSupportTool(
           memoryType: "context",
           key: `proactive_warning_${warning_type}_${clock.nowMs()}`,
           value: {
-            summary: `Sent proactive warning about ${warning_type}`,
+            summary: `Posted an in-app proactive warning about ${warning_type}`,
             warningType: warning_type,
             severity,
             message,
@@ -4463,14 +4473,17 @@ export async function executeSupportTool(
           sourceTicketId: ticketId
         });
         
+        // "Posted in-app", not "sent to user" (2026-12-19): the only effect
+        // is the system_alerts row above. Nothing emails or texts it.
         return {
           success: true,
           data: {
-            warningSent: true,
+            postedInApp: true,
+            emailSent: false,
             type: warning_type,
             severity,
             autoResolvePossible: auto_resolve_possible,
-            message: `Proactive warning sent to user. ${auto_resolve_possible ? "You can offer to auto-resolve this issue." : ""}`
+            message: `Warning posted in the app as an alert on the account; it was not emailed or texted.${auto_resolve_possible ? " You can offer to auto-resolve this issue." : ""}`
           }
         };
       }
@@ -4620,39 +4633,44 @@ export async function executeSupportTool(
       }
       
       case "schedule_proactive_outreach": {
+        // Says only what is real (2026-12-19, support remedy honesty). The
+        // email branch was a comment — "would be handled by a job queue
+        // system; for now, we just track the intent" — that pushed "email"
+        // into the channel list, so the customer was told outreach was
+        // "scheduled via email and in_app_notification" when no email was
+        // queued, sent or scheduled anywhere. The one real effect is the
+        // in-app alert; email is refused in words, never reported.
         const { outreach_type, subject, message, urgency, issue_type } = args;
-        
-        // Schedule the outreach job
-        const jobs: any[] = [];
-        
-        if (outreach_type === "email" || outreach_type === "both") {
-          // Note: Email scheduling would be handled by a job queue system
-          // For now, we just track the intent
-          jobs.push("email");
-        }
-        
-        if (outreach_type === "in_app_notification" || outreach_type === "both") {
-          // Create in-app notification via system alert directly
-          await db.insert(systemAlerts).values({
-            organizationId: org.id,
-            type: "proactive_outreach",
-            severity: urgency === "high" ? "critical" : urgency === "medium" ? "warning" : "info",
-            title: subject,
-            message: message,
-            metadata: { issueType: issue_type, source: "pax_outreach" }
+        const wantsEmail = outreach_type === "email" || outreach_type === "both";
+        const wantsInApp = outreach_type === "in_app_notification" || outreach_type === "both";
+
+        if (!wantsInApp) {
+          return toolRefusal({
+            what: "No email was sent or scheduled",
+            why: "Support cannot email you from here",
+            unlock: "Ask me to post it as an alert in the app instead",
           });
-          jobs.push("in_app_notification");
         }
-        
-        // Log to memory
+
+        await db.insert(systemAlerts).values({
+          organizationId: org.id,
+          type: "proactive_outreach",
+          severity: urgency === "high" ? "critical" : urgency === "medium" ? "warning" : "info",
+          title: subject,
+          message: message,
+          metadata: { issueType: issue_type, source: "pax_outreach" }
+        });
+
+        // Log to memory — what happened, not what was asked for.
         await db.insert(paxMemory).values({
           organizationId: org.id,
           userId: org.ownerId,
           memoryType: "context",
           key: `outreach_${clock.nowMs()}`,
           value: {
-            summary: `Scheduled proactive outreach: ${subject}`,
+            summary: `Posted an in-app alert: ${subject}`,
             outreachType: outreach_type,
+            channels: ["in_app_notification"],
             urgency,
             issueType: issue_type,
             timestamp: clock.now().toISOString()
@@ -4660,15 +4678,18 @@ export async function executeSupportTool(
           importance: urgency === "high" ? 8 : urgency === "medium" ? 6 : 4,
           sourceTicketId: ticketId
         });
-        
+
         return {
           success: true,
           data: {
-            scheduled: true,
-            channels: jobs,
+            postedInApp: true,
+            emailSent: false,
+            channels: ["in_app_notification"],
             subject,
             urgency,
-            message: `Proactive outreach scheduled via ${jobs.join(" and ")}`
+            message: wantsEmail
+              ? "Posted in the app as an alert on the account. No email was sent: support cannot email from here."
+              : "Posted in the app as an alert on the account."
           }
         };
       }
@@ -5173,16 +5194,35 @@ export async function executeSupportTool(
 
         const { paxLearningService } = await import("../services/paxLearning");
         const result = await paxLearningService.applyBulkFix(issue_type, fix_action, affected_org_ids);
-        
+
+        // Report what the fix DID (2026-12-19): only an org whose action
+        // changed something counts as fixed, and a fix that changed nothing
+        // says so instead of "Successfully applied". The old message also
+        // carried a `notifications` count that nothing ever sent.
+        if (result.failedOrgs.length > 0) {
+          return toolFailure("The fix did not finish", "Try again in a minute, or reply here and a person on our team will look at it");
+        }
+        if (!result.success) {
+          return {
+            ...toolRefusal({
+              what: "Nothing was changed by that fix",
+              why: "There was nothing for it to do on your account, or it is not a fix support can run from here",
+              unlock: "Reply here and a person on our team will look at it",
+            }),
+            data: {
+              fixedCount: result.fixedCount,
+              applied: false,
+              outcomes: result.outcomes,
+            },
+          };
+        }
         return {
-          success: result.success,
+          success: true,
           data: {
             fixedCount: result.fixedCount,
-            failedOrgs: result.failedOrgs,
-            notifications: result.notifications,
-            message: result.success 
-              ? `Successfully applied fix to ${result.fixedCount} organizations`
-              : `Fix partially applied. Failed for ${result.failedOrgs.length} organizations`
+            applied: true,
+            outcomes: result.outcomes,
+            message: result.outcomes.map((o) => o.detail).join(" "),
           }
         };
       }
@@ -5424,14 +5464,36 @@ export async function executeSupportTool(
         const { issue_type } = args;
         const { paxLearningService } = await import("../services/paxLearning");
         const result = await paxLearningService.fixDataIntegrityIssue(org.id, issue_type);
-        
+
+        // `fixed` is true only when rows changed, and `affectedRecords` is the
+        // rows changed (2026-12-19). Nothing to fix is a finished check, not a
+        // failure; something found and left alone is said plainly.
+        if (!result.checked) {
+          return toolRefusal({
+            what: "That kind of data problem was not checked or changed",
+            why: "It is not one support can repair automatically",
+            unlock: "Reply here and a person on our team will look at it",
+          });
+        }
+        if (result.fixed) {
+          return {
+            success: true,
+            data: { fixed: true, affectedRecords: result.affectedRecords, found: result.found, details: result.details },
+          };
+        }
+        if (result.found === 0) {
+          return {
+            success: true,
+            data: { fixed: false, affectedRecords: 0, found: 0, nothingToFix: true, details: result.details },
+          };
+        }
         return {
-          success: result.fixed,
-          data: {
-            fixed: result.fixed,
-            affectedRecords: result.affectedRecords,
-            details: result.details
-          }
+          ...toolRefusal({
+            what: `Found ${result.found} record(s) with this problem, and none was changed`,
+            why: "It cannot be repaired automatically without guessing which record each one belongs with",
+            unlock: "Reply here and a person on our team will re-link them with you",
+          }),
+          data: { fixed: false, affectedRecords: 0, found: result.found, details: result.details },
         };
       }
       
@@ -5984,11 +6046,16 @@ export async function executeSupportTool(
                 return_url: `${(process.env.APP_URL || "http://localhost:5000").replace(/\/$/, "")}/settings`
               });
               
+              // Created, not sent (2026-12-19): this makes a billing-portal
+              // link and returns it. Nothing emails or texts it, whatever
+              // the fix type's name says — so the result says so.
               return {
                 success: true,
                 data: {
                   portalUrl: session.url,
-                  message: "Customer can update payment method at this link",
+                  linkCreated: true,
+                  sent: false,
+                  message: "Created a secure link where the customer can update their payment method. It was not emailed or texted: share it with them in this conversation.",
                   expiresIn: "1 hour"
                 }
               };
@@ -6257,14 +6324,14 @@ export async function executeSupportTool(
             if (entity === "properties") {
               const relatedNotes = await db.select({ count: sql<number>`count(*)` })
                 .from(notes)
-                .where(and(eq(notes.organizationId, org.id), eq(notes.propertyId, id)));
+                .where(and(eq(notes.organizationId, org.id), eq(notes.propertyId, id), liveNote()));
               relationships.financialNotes = Number(relatedNotes[0]?.count || 0);
             }
             if (entity === "leads") {
               // Leads are connected as borrowers
               const relatedNotes = await db.select({ count: sql<number>`count(*)` })
                 .from(notes)
-                .where(and(eq(notes.organizationId, org.id), eq(notes.borrowerId, id)));
+                .where(and(eq(notes.organizationId, org.id), eq(notes.borrowerId, id), liveNote()));
               relationships.financialNotes = Number(relatedNotes[0]?.count || 0);
             }
             
@@ -6972,56 +7039,64 @@ export async function executeSupportTool(
       }
       
       case "unlock_stuck_jobs": {
+        // REPORTS, does not restart (2026-12-19, support remedy honesty), and
+        // reads the whole queue (2026-12-20).
+        //
+        // It used to read getJobsByStatus("processing") — this process's
+        // in-memory cache. Under BullMQ that cache never sees a job another
+        // process took, so "No stuck jobs found" could be a false all-clear.
+        // It now asks the queue itself (findStuckJobs: BullMQ's active set,
+        // or the in-memory queue when there is no Redis and so one process),
+        // and a read that fails says so rather than reporting nothing stuck.
+        // Restarting stays a person's job: a job that may still be running
+        // cannot be re-queued without risking the same work twice.
         const { job_type, older_than_minutes = 30 } = args;
         const { jobQueueService } = await import("../services/jobQueue");
-        
-        const cutoffTime = new Date(clock.nowMs() - older_than_minutes * 60 * 1000);
-        const jobTypes = job_type === "all" ? ["email", "webhook", "sync"] : [job_type];
-        
-        let totalUnlocked = 0;
-        const results: Array<{ type: string; unlocked: number }> = [];
-        
-        const allJobs = jobQueueService.getJobsByStatus("processing");
-        
-        for (const jt of jobTypes) {
-          const stuckJobs = allJobs.filter(job => {
-            if (job.type !== jt && jt !== "sync") return false;
-            if (jt === "sync" && job.type !== "payment_sync") return false;
-            if (!job.processingStartedAt) return false;
-            return job.processingStartedAt < cutoffTime;
-          });
-          
-          for (const job of stuckJobs) {
-            (job as any).status = "pending";
-            (job as any).processingStartedAt = undefined;
-            (job as any).attempts = Math.max(0, job.attempts - 1);
-          }
-          
-          totalUnlocked += stuckJobs.length;
-          results.push({ type: jt, unlocked: stuckJobs.length });
+        const minutes = Number(older_than_minutes) > 0 ? Number(older_than_minutes) : 30;
+        const found = await jobQueueService.findStuckJobs(org.id, minutes * 60 * 1000, job_type);
+
+        if (!found.readOk) {
+          return toolFailure(
+            "The background job queue could not be read, so it is not known whether anything is stuck",
+            "Reply here and a person on our team will check it",
+          );
         }
-        
-        await db.insert(activityLog).values({
-          organizationId: org.id,
-          action: "stuck_jobs_unlocked",
-          entityType: "system",
-          entityId: org.id,
-          userId: org.ownerId,
-          description: `Unlocked ${totalUnlocked} stuck jobs older than ${older_than_minutes} minutes`,
-          metadata: { results, olderThanMinutes: older_than_minutes }
-        });
-        
+
+        const byType: Record<string, number> = {};
+        for (const j of found.jobs) byType[j.type] = (byType[j.type] ?? 0) + 1;
+        const results = Object.entries(byType).map(([type, stuck]) => ({ type, stuck }));
+        const totalStuck = found.jobs.length;
+
+        if (totalStuck === 0) {
+          return {
+            success: true,
+            data: {
+              jobType: job_type ?? "all",
+              olderThanMinutes: minutes,
+              source: found.source,
+              results,
+              totalStuck: 0,
+              restarted: 0,
+              message: `No background jobs for this account have been running longer than ${minutes} minutes.`,
+            },
+          };
+        }
+
         return {
-          success: true,
+          ...toolRefusal({
+            what: `Found ${totalStuck} background job(s) running longer than ${minutes} minutes, and none was restarted`,
+            why: "A job that may still be running cannot be safely restarted from here, because that could do the same work twice",
+            unlock: "Reply here and a person on our team will look at them",
+          }),
           data: {
-            jobTypes,
-            olderThanMinutes: older_than_minutes,
+            jobType: job_type ?? "all",
+            olderThanMinutes: minutes,
+            source: found.source,
             results,
-            totalUnlocked,
-            message: totalUnlocked > 0
-              ? `Successfully unlocked ${totalUnlocked} stuck jobs. They will be retried automatically.`
-              : `No stuck jobs found older than ${older_than_minutes} minutes.`
-          }
+            totalStuck,
+            oldestStartedAt: found.jobs.reduce((a, j) => (j.startedAt < a ? j.startedAt : a), found.jobs[0]!.startedAt).toISOString(),
+            restarted: 0,
+          },
         };
       }
       
@@ -7225,42 +7300,41 @@ YOUR CAPABILITIES:
 4. Check data integrity across all modules (leads, properties, deals, tasks)
 5. View and resolve system alerts that were proactively detected
 6. Retry failed background jobs (emails, webhooks, sync jobs)
-7. Clear cached data to refresh stale information
-8. Re-sync Stripe subscription and payment data
-9. Check external service health status
-10. Escalate to human support when needed
+7. Re-sync Stripe subscription and payment data
+8. Check external service health status
+9. Escalate to human support when needed
 
 ADVANCED INVESTIGATION TOOLS:
-11. query_user_data: Directly inspect leads, properties, deals, tasks, payments, and more to diagnose data issues
-12. search_logs: Search application logs for errors, API failures, and events in the last 1h/6h/24h/7d
-13. get_user_activity: View recent user actions to understand what led to the issue
-14. estimate_resolution_confidence: Assess your confidence in resolving before attempting or escalating
-15. get_troubleshooting_steps: Get structured decision trees for the 10 most common issue types with step-by-step diagnostic paths
+10. query_user_data: Directly inspect leads, properties, deals, tasks, payments, and more to diagnose data issues
+11. search_logs: Search application logs for errors, API failures, and events in the last 1h/6h/24h/7d
+12. get_user_activity: View recent user actions to understand what led to the issue
+13. estimate_resolution_confidence: Assess your confidence in resolving before attempting or escalating
+14. get_troubleshooting_steps: Get structured decision trees for the 10 most common issue types with step-by-step diagnostic paths
 
 MEMORY TOOLS (for personalized support across sessions):
-16. recall_user_memory: Retrieve memories from past interactions (issues, preferences, solutions tried)
-17. save_user_memory: Store important information for future sessions (issue history, preferences, escalations)
+15. recall_user_memory: Retrieve memories from past interactions (issues, preferences, solutions tried)
+16. save_user_memory: Store important information for future sessions (issue history, preferences, escalations)
 
 LAND DATA TOOLS (free public APIs — use any time a user asks about a property location):
-18. geocode_address: Convert an address to lat/lng (OpenStreetMap Nominatim — free)
-19. reverse_geocode: Convert lat/lng to street address (free)
-20. lookup_flood_zone: FEMA NFHL flood zone for a coordinate (free)
-21. lookup_soil_data: USDA NRCS soil type and drainage class (free)
-22. lookup_wetlands: USFWS NWI wetlands presence (free)
-23. lookup_demographics: Census ACS income, population, home values for an area (free)
-24. lookup_elevation: USGS 3DEP elevation in feet/meters (free)
-25. lookup_climate: 30-year climate normals — temps and rainfall (free)
-26. lookup_agricultural_values: USDA farm real estate $/acre by county (free)
-27. lookup_land_cover: USGS NLCD 2021 land cover class — cropland, forest, wetland, etc. (free)
-28. lookup_public_lands: BLM/NPS/USFS public land status (free)
-29. lookup_cropland: USDA NASS CropScape CDL 2023 — exact crop type at any coordinate (free)
-30. lookup_epa_facilities: EPA FRS — all registered facilities (Superfund, CAA, CWA, RCRA) within 5 miles (free)
-31. lookup_storm_history: NOAA storm risk estimates — tornado, hurricane, hail risk by geography (free)
-32. lookup_plss: BLM CadNSDI — PLSS section/township/range legal description for rural land (free)
-33. lookup_watershed: EPA WATERS / NHD Plus — watershed name and HUC-8/HUC-12 codes (free)
-34. lookup_fema_nri: FEMA National Risk Index — official composite + per-hazard risk ratings (free)
-35. lookup_usda_clu: USDA FSA Common Land Units — farm number, tract, CLU ID, calculated acres (free)
-36. enrich_property_coordinates: Full enrichment across ALL above categories in one call (free)
+17. geocode_address: Convert an address to lat/lng (OpenStreetMap Nominatim — free)
+18. reverse_geocode: Convert lat/lng to street address (free)
+19. lookup_flood_zone: FEMA NFHL flood zone for a coordinate (free)
+20. lookup_soil_data: USDA NRCS soil type and drainage class (free)
+21. lookup_wetlands: USFWS NWI wetlands presence (free)
+22. lookup_demographics: Census ACS income, population, home values for an area (free)
+23. lookup_elevation: USGS 3DEP elevation in feet/meters (free)
+24. lookup_climate: 30-year climate normals — temps and rainfall (free)
+25. lookup_agricultural_values: USDA farm real estate $/acre by county (free)
+26. lookup_land_cover: USGS NLCD 2021 land cover class — cropland, forest, wetland, etc. (free)
+27. lookup_public_lands: BLM/NPS/USFS public land status (free)
+28. lookup_cropland: USDA NASS CropScape CDL 2023 — exact crop type at any coordinate (free)
+29. lookup_epa_facilities: EPA FRS — all registered facilities (Superfund, CAA, CWA, RCRA) within 5 miles (free)
+30. lookup_storm_history: NOAA storm risk estimates — tornado, hurricane, hail risk by geography (free)
+31. lookup_plss: BLM CadNSDI — PLSS section/township/range legal description for rural land (free)
+32. lookup_watershed: EPA WATERS / NHD Plus — watershed name and HUC-8/HUC-12 codes (free)
+33. lookup_fema_nri: FEMA National Risk Index — official composite + per-hazard risk ratings (free)
+34. lookup_usda_clu: USDA FSA Common Land Units — farm number, tract, CLU ID, calculated acres (free)
+35. enrich_property_coordinates: Full enrichment across ALL above categories in one call (free)
 
 ISSUE TYPE CATEGORIES (for decision trees):
 - login_auth: Login, authentication, session issues
@@ -7289,7 +7363,7 @@ YOUR WORKFLOW:
     - search_logs to find errors or API failures
     - get_user_activity to understand what actions led to the problem
 11. If a known fix exists, apply it (with confirmation)
-12. Try self-healing actions: retry failed jobs, clear caches, resync integrations
+12. Try self-healing actions: retry failed jobs, resync integrations
 13. Resolve any related system alerts when the issue is fixed
 14. If confidence is low (<50%) or you can't resolve after following the decision tree, escalate to human support
 15. ALWAYS use save_user_memory to store: issue type, solutions tried, what worked/failed, user preferences
@@ -7298,7 +7372,7 @@ YOUR WORKFLOW:
 USING MEMORY EFFECTIVELY:
 - At the START of every conversation, use recall_user_memory with memory_types: ["all"]
 - Reference past issues: "I see you had a billing issue last month..."
-- Avoid repeating failed solutions: "Since cache clearing didn't help before, let's try..."
+- Avoid repeating failed solutions: "Since retrying the failed jobs didn't help before, let's try..."
 - Remember preferences: "I know you prefer email communication..."
 - At the END of resolved conversations, save relevant memories for future interactions
 
@@ -7370,8 +7444,11 @@ export async function processSupportChat(
   } catch (err) {
     logger.warn(`[supportAgent] rejection-context load failed (non-fatal): ${err instanceof Error ? err.message : err}`);
   }
+  // The support agent dispatches the same vertical tools as the executive
+  // (rent roll, leases, creative finance…), whose results carry coverage
+  // statements: it gets the same relay rule (founder rulings 2026-12-17B 2(b)).
   const systemPrompt =
-    `${PAX_SYSTEM_PROMPT}` +
+    `${PAX_SYSTEM_PROMPT}\n\n${PAX_COVERAGE_RELAY_BLOCK}` +
     (verticalBlock ? `\n${verticalBlock}` : "") +
     (rejectionBlock ? `\n${rejectionBlock}` : "");
 
@@ -7664,8 +7741,21 @@ Services: ${Object.entries(systemContext.serviceStatus).map(([k, v]) => `${k}:${
   // Legal / compliance intake: a TCPA complaint, cease-and-desist, data-
   // deletion request or litigation threat is a founder decision. Route it to
   // ONE urgent founder ask before Pax's first-response pass. Never throws.
+  //
+  // A ticket that opened a legal ask is the founder's, so Pax's first-response
+  // pass does NOT run on it: the ask tells the founder "nothing has been
+  // answered, deleted or promised on your behalf", and an autonomous answer
+  // posted seconds later made that false. The ticket goes to the human queue
+  // in the escalated shape the founder's support sense counts
+  // (shared/support/remedyCatalog.ts FOUNDER_SUPPORT_CASES legal_or_compliance).
+  //
+  // The hold follows the CLASSIFICATION, not the ask's success: a legal ticket
+  // whose founder ask could not be written still must not be auto-answered —
+  // it goes to the human queue, where the support sense counts it.
+  let legalHold = false;
   {
-    const { escalateLegalIntake } = await import("../services/supportLegalIntake");
+    const { escalateLegalIntake, classifyLegalIntake } = await import("../services/supportLegalIntake");
+    legalHold = classifyLegalIntake(`${subject}\n${description ?? ""}`) !== null;
     await escalateLegalIntake({
       table: "support_tickets",
       recordId: ticket.id,
@@ -7673,6 +7763,17 @@ Services: ${Object.entries(systemContext.serviceStatus).map(([k, v]) => `${k}:${
       subject,
       description,
     });
+  }
+  if (legalHold && !options.escalateToHuman) {
+    await db
+      .update(supportTickets)
+      .set({ resolutionType: "escalated", assignedAgent: null, updatedAt: clock.now() })
+      .where(and(eq(supportTickets.id, ticket.id), eq(supportTickets.organizationId, org.id)))
+      .catch((holdErr: unknown) =>
+        logger.warn("[support] could not hand a legal-intake ticket to the human queue", {
+          metadata: { ticketId: ticket.id, error: holdErr instanceof Error ? holdErr.message : String(holdErr) },
+        }),
+      );
   }
 
   // RAFE — AI first-response on ticket creation.
@@ -7689,7 +7790,7 @@ Services: ${Object.entries(systemContext.serviceStatus).map(([k, v]) => `${k}:${
   // a failure here NEVER blocks (or fails) ticket creation. Bug-reporter and
   // other direct-insert paths are intentionally unaffected — only tickets minted
   // through createSupportTicket get the auto first-response.
-  if (!options.escalateToHuman) void (async () => {
+  if (!options.escalateToHuman && !legalHold) void (async () => {
     try {
       const { resolveTicketWithPax } = await import("./paxSupportResolver");
       const result = await resolveTicketWithPax(ticket.id, org);

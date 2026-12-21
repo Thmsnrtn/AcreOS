@@ -34,14 +34,15 @@ import { createClerkClient } from "@clerk/express";
 import { eq, desc, ilike, or, inArray } from "drizzle-orm";
 import Stripe from "stripe";
 
-import { db } from "./db";
+import { db, withTransaction } from "./db";
+import { ensureActiveOwnerRow } from "./services/orgOwnerRow";
 import { STRIPE_API_VERSION } from "./stripeClient";
 import { auditEvents, organizations } from "@shared/schema";
 import { chainAndInsertAuditEvent } from "./utils/auditEventsChain";
 import { users } from "@shared/models/auth";
 import { isAuthenticated } from "./auth";
 import { isFounderIdentity } from "./services/founder";
-import { Errors } from "./utils/errors";
+import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { getClerkAuth, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
@@ -444,11 +445,7 @@ export function registerAdminRecoveryRoutes(app: Express): void {
                 clerkResult: "SDK_GAP",
               },
             });
-            return res.status(501).json({
-              error: "NOT_IMPLEMENTED",
-              message: "Clerk admin API not yet wired: sessions.revokeSession",
-              statusCode: 501,
-            });
+            return sendError(res, 501, "NOT_IMPLEMENTED", "Clerk admin API not yet wired: sessions.revokeSession");
           }
           logger.error(
             "[admin-recovery] Clerk revokeSession failed",
@@ -704,10 +701,21 @@ export function registerAdminRecoveryRoutes(app: Express): void {
               .limit(1)
           : [];
 
-        await db
-          .update(organizations)
-          .set({ ownerId: String(newOwnerUserId) })
-          .where(eq(organizations.id, orgId));
+        // The owner_id move and the new owner's team row commit together:
+        // requireRole authorizes from an ACTIVE team_members row only, so an
+        // owner_id with no such row is an owner refused by their own org
+        // (DEFECT-0265 (1)).
+        const ownerRow = await withTransaction(async (tx) => {
+          await tx
+            .update(organizations)
+            .set({ ownerId: String(newOwnerUserId) })
+            .where(eq(organizations.id, orgId));
+          return ensureActiveOwnerRow(tx, {
+            organizationId: orgId,
+            userId: String(newOwnerUserId),
+            email: newOwner.email ?? null,
+          });
+        });
 
         // Best-effort emails to old + new owner. Failures must not roll
         // back the transfer — we audit-log either outcome.
@@ -761,6 +769,7 @@ export function registerAdminRecoveryRoutes(app: Express): void {
             oldOwnerId,
             newOwnerUserId,
             courtDocumentS3Key: courtDocumentS3Key ?? null,
+            ownerRow,
             emailResults,
           },
         });
@@ -850,12 +859,7 @@ export function registerAdminRecoveryRoutes(app: Express): void {
         });
 
         if (clerkGap) {
-          return res.status(501).json({
-            error: "NOT_IMPLEMENTED",
-            message:
-              "Clerk admin API not yet wired: signInTokens.createSignInToken",
-            statusCode: 501,
-          });
+          return sendError(res, 501, "NOT_IMPLEMENTED", "Clerk admin API not yet wired: signInTokens.createSignInToken");
         }
 
         return res.json({ url });

@@ -30,6 +30,7 @@ import {
 import { and, desc, eq, lte, sql, isNotNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { mapboxToken } from "../utils/mapboxToken";
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -64,10 +65,7 @@ export async function fetchAerialImagery(
   lat: number,
   lng: number,
 ): Promise<ImageryFetchResult> {
-  const token =
-    process.env.MAPBOX_PUBLIC_TOKEN ||
-    process.env.VITE_MAPBOX_ACCESS_TOKEN ||
-    process.env.VITE_MAPBOX_TOKEN;
+  const token = mapboxToken.resolve()?.value;
 
   if (!token) {
     // Deterministic mock so the job can run without credentials.

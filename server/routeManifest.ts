@@ -85,7 +85,6 @@ export const ROUTE_MANIFEST: RouteManifestEntry[] = [
   { file: "routes-capital-markets.ts", mountPath: "/api/capital-markets", kind: "router", export: "default" },
   { file: "routes-cash-flow.ts", mountPath: "/api/cash-flow", kind: "router", export: "default" },
   { file: "routes-ccr-templates.ts", mountPath: null, kind: "register", export: "registerCcrTemplateRoutes" },
-  { file: "routes-certification.ts", mountPath: "/api/certification", kind: "router", export: "default" },
   { file: "routes-closing.ts", mountPath: null, kind: "register", export: "registerClosingRoutes" },
   { file: "routes-cmo.ts", mountPath: null, kind: "register", export: "registerCmoRoutes" },
   // Platform Connections — native connect-an-account infra (encrypted
@@ -345,6 +344,7 @@ export const ROUTE_MANIFEST: RouteManifestEntry[] = [
   { file: "routes-title-partners.ts", mountPath: null, kind: "register", export: "registerTitlePartnerRoutes" },
   { file: "routes-title-search.ts", mountPath: "/api/title-search", kind: "router", export: "default" },
   { file: "routes-today-briefs.ts", mountPath: "/api/today/briefs", kind: "router", export: "default" },
+  { file: "routes-today-overnight-matches.ts", mountPath: "/api/today/overnight-matches", kind: "router", export: "default" },
   { file: "routes-today.ts", mountPath: "/api/today", kind: "router", export: "default" },
   { file: "routes-transparency.ts", mountPath: null, kind: "register", export: "registerTransparencyRoutes" },
   { file: "routes-ui-state.ts", mountPath: "/api/ui-state", kind: "router", export: "default" },

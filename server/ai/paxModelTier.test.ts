@@ -8,17 +8,42 @@
  *   4. The router never exceeds the tier ceiling (Free→Haiku stays Haiku).
  *   5. The eval gate / master switch make routing fully reversible.
  */
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   classifyPaxTaskType,
   pickPaxModelForTask,
   DEFAULT_ROUTING_CONFIG,
-  DATA_GROUNDING_EVAL_GREEN,
+  isDataGroundingEvalGreen,
   PAX_ROUTE_MODEL_HAIKU,
   PAX_ROUTE_MODEL_SONNET,
   PAX_ROUTE_MODEL_OPUS,
   type PaxRoutingConfig,
 } from "./paxModelTier";
+import {
+  refreshDataGroundingEvalGate,
+  resetDataGroundingEvalGateForTests,
+  type EvalGateRunFact,
+} from "./dataGroundingEvalGate";
+import { DEFAULT_PAX_PROMPT_VERSION } from "./paxPromptVersions";
+
+/** A live, passing run of the served prompt on `model`. */
+const passingRun = (model: string): EvalGateRunFact => ({
+  modelKey: model,
+  paxPromptVersion: DEFAULT_PAX_PROMPT_VERSION,
+  judgeMode: "live",
+  passed: true,
+  createdAt: new Date("2027-01-01T00:00:00Z"),
+});
+
+// The routing behaviour below is the behaviour WITH a green eval. The gate is
+// derived from ai_eval_gate_runs (dataGroundingEvalGate.ts), so it is opened
+// here the only way it can be: by reading passing live runs for every rung the
+// policy routes down to. The closed-gate behaviour has its own describe block.
+beforeAll(async () => {
+  resetDataGroundingEvalGateForTests();
+  await refreshDataGroundingEvalGate(async () => [passingRun(PAX_ROUTE_MODEL_HAIKU), passingRun(PAX_ROUTE_MODEL_SONNET)]);
+});
+afterAll(() => resetDataGroundingEvalGateForTests());
 
 describe("classifyPaxTaskType", () => {
   it("classifies single-fact lookups as data_lookup_restate", () => {
@@ -128,10 +153,18 @@ describe("pickPaxModelForTask — reversibility / gating", () => {
     expect(r.reason).toBe("routing_disabled");
   });
 
-  it("the shipped eval gate is green (routing is active)", () => {
-    // Guards against accidentally shipping with the gate flipped off. If the
-    // eval is intentionally re-baselined, update this expectation deliberately.
-    expect(DATA_GROUNDING_EVAL_GREEN).toBe(true);
+  it("the eval gate is green only because passing live runs were READ (no shipped literal)", () => {
+    // This used to assert a hand-set `DATA_GROUNDING_EVAL_GREEN === true`.
+    // Founder rulings 2026-12-17B item 2(a): the gate is derived from
+    // ai_eval_gate_runs. It is green here because beforeAll read passing runs.
+    expect(isDataGroundingEvalGreen()).toBe(true);
+  });
+
+  it("a closed eval gate never downgrades, even an eval-supported turn", () => {
+    const r = pickPaxModelForTask(PAX_ROUTE_MODEL_OPUS, "what's the flood zone?", DEFAULT_ROUTING_CONFIG, false);
+    expect(r.model).toBe(PAX_ROUTE_MODEL_OPUS);
+    expect(r.downgraded).toBe(false);
+    expect(r.reason).toBe("eval_not_green");
   });
 
   it("an unknown ceiling model is treated as top capability (safe, no spurious downgrade above it)", () => {

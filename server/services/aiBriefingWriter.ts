@@ -12,6 +12,7 @@ import { routeAITask, TaskComplexity } from "./aiRouter";
 import { getPrioritiesForPrompt } from "./strategicCompass";
 import { getLearnedPatternsForPrompt } from "./overrideLearner";
 import { getSharedKnowledgeForPrompt } from "./agentKnowledgeGraph";
+import { describeListPriceMrr } from "./finance/mrrTrajectory";
 
 interface AgentBriefingInput {
   codename: string;
@@ -111,10 +112,12 @@ Write 1-2 sentences in your characteristic voice. Be specific. Lead with the mos
  * Used for the headline of the morning briefing.
  */
 export async function generateHeadlineInsight(metrics: {
-  mrrDollars: number;
+  /** liveMrrDetail() cents via the forge resolver; null = not measured. */
+  listPriceMrrCents: number | null;
   pendingDecisions: number;
   totalAgentActions: number;
-  atRiskAccounts: number;
+  /** null = not measured, never "no accounts at risk". */
+  atRiskAccounts: number | null;
 }): Promise<string> {
   try {
     const response = await routeAITask({
@@ -123,11 +126,11 @@ export async function generateHeadlineInsight(metrics: {
       messages: [
         {
           role: "system",
-          content: "Write a single headline sentence summarizing the CEO's morning. Be warm but factual. Example: 'Quiet night — your team handled 12 actions autonomously and MRR is healthy at $4,500.'",
+          content: "Write a single headline sentence summarizing the CEO's morning. Be warm but factual. MRR is list price (billed, not collected): if you mention it, call it list-price MRR, never collected revenue, and if it is not measured do not state a figure. Example: 'Quiet night — your team handled 12 actions autonomously and list-price MRR is $4,500.'",
         },
         {
           role: "user",
-          content: `MRR: $${metrics.mrrDollars.toLocaleString()}, Pending decisions: ${metrics.pendingDecisions}, Agent actions overnight: ${metrics.totalAgentActions}, At-risk accounts: ${metrics.atRiskAccounts}. Write the headline.`,
+          content: `${describeListPriceMrr(metrics.listPriceMrrCents)}, Pending decisions: ${metrics.pendingDecisions}, Agent actions overnight: ${metrics.totalAgentActions}, At-risk accounts: ${metrics.atRiskAccounts ?? "not measured"}. Write the headline.`,
         },
       ],
       maxTokens: 60,

@@ -9,6 +9,7 @@ import {
 } from '../../shared/schema';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { logger } from "../utils/logger";
+import { liveNote } from "../storage/liveNotes";
 
 interface NotePooling {
   noteIds: number[];
@@ -40,7 +41,8 @@ class CapitalMarkets {
       const pooledNotes = await db.query.notes.findMany({
         where: and(
           eq(notes.organizationId, organizationId),
-          inArray(notes.id, noteIds)
+          inArray(notes.id, noteIds),
+          liveNote(),
         ),
       });
 

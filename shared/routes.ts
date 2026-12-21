@@ -104,7 +104,9 @@ export const api = {
       method: 'GET' as const,
       path: '/api/notes',
       responses: {
-        200: z.array(z.custom<typeof notes.$inferSelect>()),
+        // `isSample`: the row hangs off a "Try with sample data" parcel — the
+        // list keeps it and labels it (founder ruling 2026-12-20, item 6).
+        200: z.array(z.custom<typeof notes.$inferSelect & { isSample: boolean }>()),
       },
     },
     create: {

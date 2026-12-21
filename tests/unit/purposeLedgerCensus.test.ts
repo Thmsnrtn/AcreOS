@@ -592,9 +592,7 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/index.ts route:POST /mcp": "lead_contact_api",
   // server/mcp-server.ts
   "server/mcp-server.ts case:get_leads": "lead_contact_api",
-  "server/mcp-server.ts case:get_portfolio_summary": "review",
   // server/mcp/index.ts
-  "server/mcp/index.ts tool:get_portfolio_summary": "review",
   "server/mcp/index.ts tool:search_leads": "lead_contact_api",
   // server/routes-accounting.ts
   "server/routes-accounting.ts route:POST /1098-batch": "review",
@@ -754,8 +752,6 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-leads.ts route:PUT /api/leads/:id": "review",
   // server/routes-lifecycle.ts
   "server/routes-lifecycle.ts route:POST /api/founder/pre-churn/sweep": "review",
-  // server/routes-micro-features.ts
-  "server/routes-micro-features.ts route:GET /api/properties/:id/neighbors": "review",
   // server/routes-misc.ts
   "server/routes-misc.ts route:GET /api/leads/:id/suggested-response": "review",
   "server/routes-misc.ts route:POST /api/check-hot-leads": "review",
@@ -967,14 +963,21 @@ const DEBT: Record<string, ProposedSurface> = {
 // 232 → 231 (DEFECT-0171, 2026-12-14): GET /api/dashboard/intelligence had no
 // reader (/dashboard redirects to /today, which builds its own queue) and is
 // deleted, so it left the population.
-// 231 → 232 (founder ruling, option (a) of cloud post 7754955515, taken under
+// 231 → 230 (DEFECT-0171, 2026-12-16): GET /api/properties/:id/neighbors is
+// deleted. It could only answer an empty list and its component was mounted
+// nowhere, so it left the population.
+// 230 → 228 (DEFECT-0171, 2026-12-16): both MCP servers' get_portfolio_summary
+// count and sum in SQL (server/storage/mcpBookReads.ts) and no longer load a
+// lead row, so they read no contact field and left the population.
+// 228 → 229 (brought current onto main 003a48854, 2026-12-21; first
+// recorded as 231 → 232 before main's DEFECT-0171 deletions) (founder ruling, option (a) of cloud post 7754955515, taken under
 // Tom's standing authorization relayed in 7758803133): the census now reads
 // through the storage.ts facade, so GET /api/ai/search-entities (Pax's
 // @-mention picker, which returns a lead's email in its preview) entered the
 // population. It is not new debt: the route was person-adjacent before the
 // census could see it. It is registered here, under the code it will need
 // when it is ledgered, so the debt stays visible.
-const DEBT_BASELINE = 232;
+const DEBT_BASELINE = 229;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
@@ -1021,7 +1024,10 @@ const ROUTE_MEMBERS: Record<string, number> = {
   "server/routes-leads.ts": 39,
   "server/api-v1/leads.ts": 4,
   "server/routes-import-export.ts": 23,
-  "server/routes.ts": 31,
+  // 31 → 30 (2026-12-18): measured 31 → 30 by retiring the inline
+  // GET /api/founder/executive-dashboard handler (its only reader was the
+  // deleted founder-dashboard monolith).
+  "server/routes.ts": 30,
 };
 
 /** Whole-population floors (measured 2026-10-24; a drop means the reader lost files or units). */

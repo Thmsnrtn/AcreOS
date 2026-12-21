@@ -27,7 +27,7 @@ import { VerticalSelectSection } from "@/components/billing/VerticalSelectSectio
 // pricing-copy module — the single source both this page and the landing
 // Pricing section render. Prices inside it derive from
 // shared/billing/tier-pricing.ts so this page can never drift from the
-// MRR math in /api/founder/executive-dashboard or the Stripe checkout.
+// Stripe checkout.
 
 interface Feature {
   name: string;
@@ -162,7 +162,7 @@ export default function PricingPage() {
   const [annual, setAnnual] = useState(true);
   usePageMeta(
     "Pricing",
-    "Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, automated due diligence, and seller financing in one platform."
+    "Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
   );
 
   return (
@@ -171,7 +171,7 @@ export default function PricingPage() {
       <OpenGraph
         url={`${SITE.url}/pricing`}
         title="Pricing · AcreOS"
-        description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, automated due diligence, and seller financing in one platform."
+        description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
         type="product"
       />
       <JsonLd id="ld-pricing-product" data={pricingProductSchema()} />

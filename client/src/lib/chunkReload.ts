@@ -41,7 +41,12 @@
  * the deferred heal can still fire first. The intersection is the rare case
  * the guards cannot see, not the incident class cured here.
  */
-const CHUNK_FAILURE = /Failed to fetch dynamically imported module|Loading (?:CSS )?chunk|Importing a module script failed|MIME type of "text\/html"/i;
+// "Unable to preload CSS for <asset>" is Vite's own preload-helper error when
+// a lazy route's CSS asset fails to load (a deploy swapped the hashed file).
+// It is the same stale-bundle incident as the JS signatures beside it, and it
+// is half of the /today boundary trips (desk diagnosis 2026-12-17): without it
+// the heal never fired for those and the user sat on the error page.
+const CHUNK_FAILURE = /Failed to fetch dynamically imported module|Loading (?:CSS )?chunk|Importing a module script failed|Unable to preload CSS for |MIME type of "text\/html"/i;
 const RELOAD_COOLDOWN_MS = 10_000;
 const UNLOADING_EXPIRY_MS = 5_000;
 const NAV_PENDING_WINDOW_MS = 10_000;
@@ -54,6 +59,18 @@ const CONTROLLER_RELOAD_MAX_DEFERRALS = 6;
 export function isChunkFailureMessage(message: string): boolean {
   return CHUNK_FAILURE.test(message);
 }
+
+/**
+ * The heal's verdict on one incident, for observers that need to know
+ * whether the deferred reload actually engaged (the error boundary's trip
+ * ledger: a healed chunk failure is a deploy-straddle non-event, an
+ * unhealed one leaves the user on the error page and counts like any
+ * genuine failure). "healed" fires inside fire() immediately BEFORE
+ * reload() engages; "unhealed" fires when scheduling is refused
+ * (unloading / navigation pending / not a chunk failure) or when fire()
+ * suppresses (URL moved, guards, cooldown — the reload-loop guard).
+ */
+export type ChunkHealOutcome = "healed" | "unhealed";
 
 export function shouldReloadForChunkFailure(input: {
   message: string;
@@ -93,6 +110,7 @@ export class ChunkFailureHeal {
   private pendingTimer: unknown;
   private pendingMessage = "";
   private pendingHref = "";
+  private pendingOutcomeCallbacks: Array<(outcome: ChunkHealOutcome) => void> = [];
   private controllerReloadRequested = false;
 
   constructor(private deps: ChunkFailureHealDeps) {}
@@ -127,23 +145,53 @@ export class ChunkFailureHeal {
   /** A chunk-load failure was observed. Schedules the deferred heal; the
    * reload itself is decided at fire time by shouldReloadForChunkFailure
    * against the then-current state. Repeated failures during one incident
-   * share the first failure's timer. */
-  handleFailure(message: string): void {
-    if (!isChunkFailureMessage(message)) return;
-    if (this.unloading || this.isNavigationPending()) return;
+   * share the first failure's timer.
+   *
+   * `onOutcome`, when given, resolves exactly once with the incident's
+   * verdict (see ChunkHealOutcome): synchronously when scheduling is
+   * refused, at fire time otherwise. Callers sharing a pending incident
+   * attach to it and resolve with its outcome; an incident replaced by a
+   * new-route failure flushes its callbacks as "unhealed". No-callback
+   * callers (the global handlers) are unchanged. */
+  handleFailure(message: string, onOutcome?: (outcome: ChunkHealOutcome) => void): void {
+    if (!isChunkFailureMessage(message)) {
+      onOutcome?.("unhealed");
+      return;
+    }
+    if (this.unloading || this.isNavigationPending()) {
+      onOutcome?.("unhealed");
+      return;
+    }
     if (this.pendingTimer !== undefined) {
       // Repeated failures during one incident share the first timer — but
       // a failure from a NEW route (the page SPA-navigated meanwhile)
       // replaces the incident: the old route's deferred heal would be
       // cancelled by the fire-time URL check, and the new route's failure
       // must not be swallowed with it.
-      if (this.deps.getHref() === this.pendingHref) return;
+      if (this.deps.getHref() === this.pendingHref) {
+        if (onOutcome) this.pendingOutcomeCallbacks.push(onOutcome);
+        return;
+      }
       this.deps.clearTimeout(this.pendingTimer);
       this.pendingTimer = undefined;
+      this.resolveOutcomeCallbacks("unhealed");
     }
     this.pendingMessage = message;
     this.pendingHref = this.deps.getHref();
+    if (onOutcome) this.pendingOutcomeCallbacks.push(onOutcome);
     this.pendingTimer = this.deps.setTimeout(() => this.fire(), RELOAD_DEFER_MS);
+  }
+
+  private resolveOutcomeCallbacks(outcome: ChunkHealOutcome): void {
+    const callbacks = this.pendingOutcomeCallbacks;
+    this.pendingOutcomeCallbacks = [];
+    for (const cb of callbacks) {
+      try {
+        cb(outcome);
+      } catch {
+        /* an observer must never fault the heal it observes */
+      }
+    }
   }
 
   /**
@@ -180,7 +228,10 @@ export class ChunkFailureHeal {
     // belonged to the previous route; its own failures, if any, start a
     // fresh cycle. A document navigation needs no check — it destroyed
     // this document and the timer with it.
-    if (this.deps.getHref() !== this.pendingHref) return;
+    if (this.deps.getHref() !== this.pendingHref) {
+      this.resolveOutcomeCallbacks("unhealed");
+      return;
+    }
     const now = this.deps.now();
     const lastReloadAt = this.deps.getLastReloadAt();
     if (
@@ -192,9 +243,13 @@ export class ChunkFailureHeal {
         now,
       })
     ) {
+      this.resolveOutcomeCallbacks("unhealed");
       return;
     }
     this.deps.setLastReloadAt(now);
+    // "healed" resolves BEFORE reload() engages: observers post with
+    // keepalive, which survives the reload the verdict announces.
+    this.resolveOutcomeCallbacks("healed");
     this.deps.reload();
   }
 }

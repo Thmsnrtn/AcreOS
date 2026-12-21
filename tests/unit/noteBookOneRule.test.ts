@@ -18,7 +18,8 @@ import {
 } from "../../shared/notes/noteBook";
 import { daysPastDue } from "../../shared/notes/delinquency";
 import { computeNoteDelinquency } from "../../server/services/notes/acquiredNoteSchedule";
-import { computeInvestorMetrics } from "../../client/src/components/finance/personaFinanceMetrics";
+import { financeBookFigures } from "../../shared/notes/personaFinanceMetrics";
+import { dashboardNoteFigures } from "../../shared/notes/dashboardNoteFigures";
 import { buildSampleFixtures } from "../../server/services/onboarding/sampleSeeder";
 import { stripComments, REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
 
@@ -48,7 +49,7 @@ describe("one rule for tiles and rows", () => {
     expect(s.performingCount).toBe(0);
     expect(s.lateCount).toBe(3);
     expect(s.openBalance).toBe(50450);
-    const m = computeInvestorMetrics(STAGING as any, NOW);
+    const m = financeBookFigures(STAGING as any, NOW).investor;
     expect(m.performingCount).toBe(0);
     expect(m.activeCount).toBe(3);
     expect(m.principalOutstanding).toBe(50450);
@@ -74,10 +75,15 @@ describe("one rule for tiles and rows", () => {
       for (const r of rows.filter((r) => r.standing !== "late")) expect(r.label).not.toMatch(/ late$/);
       expect(s.performingCount + s.lateCount + s.unknownCount).toBe(s.openCount);
       expect(s.openCount + s.excludedCount).toBe(notes.length);
-      const hero = computeInvestorMetrics(notes, NOW);
+      const hero = financeBookFigures(notes as any, NOW).investor;
       expect(hero.performingCount).toBe(s.performingCount);
       expect(hero.activeCount).toBe(s.openCount);
       expect(hero.principalOutstanding).toBeCloseTo(s.openBalance, 6);
+      // Today's note widgets: the same rule (founder ruling 2026-12-20, item 5).
+      const today = dashboardNoteFigures(notes, NOW);
+      expect(today.delinquentCount).toBe(s.lateCount);
+      expect(today.activeCount).toBe(s.openCount);
+      expect(today.outstanding).toBeCloseTo(s.openBalance, 6);
     }
   });
 
@@ -126,10 +132,18 @@ describe("the real surfaces consume the shared rule", () => {
   const read = (p: string) => stripComments(readFileSync(join(__dirname, "../..", p), "utf8"));
   it("Finance page tiles and row chip come from noteBook, not a local filter", () => {
     const src = read("client/src/pages/finance.tsx");
-    expect(src).toContain("summarizeNoteBook(");
+    // The tiles are noteBook's rule summed over the WHOLE book by the server
+    // (DEFECT-0171): the page reads them through useFinanceBookFigures and
+    // never re-sums its capped note list.
+    expect(src).toContain("useFinanceBookFigures(");
+    expect(src).not.toContain("summarizeNoteBook(");
+    expect(read("shared/notes/personaFinanceMetrics.ts")).toMatch(/export function financeBookFigures[\s\S]*summarizeNoteBook\(/);
     expect(src).toContain("noteRowHealth(");
     expect(src).not.toMatch(/filter\(\s*\(?n\)?\s*=>\s*n\.status\s*===\s*['"]active['"]\s*\)/);
     expect(src).not.toMatch(/days late`/);
+  });
+  it("Today's note widgets classify with noteBook, not a rule of their own (ruling 2026-12-20 #5)", () => {
+    expect(read("shared/notes/dashboardNoteFigures.ts")).toContain("classifyNote(");
   });
   it("the investor hero takes no server-supplied delinquent count", () => {
     expect(read("client/src/components/finance/PersonaFinanceHero.tsx")).not.toMatch(/delinquentCount=\{/);

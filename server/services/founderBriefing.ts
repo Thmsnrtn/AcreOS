@@ -1,10 +1,18 @@
 /**
  * founderBriefing.ts
  *
- * Sends the founder a daily AI-written briefing email at 7am:
- *  - What happened yesterday (signups, MRR delta, autonomous actions)
- *  - System health (all jobs healthy / any degraded)
- *  - Items that may need attention (if any)
+ * Sends the founder a daily briefing email at 7am:
+ *  - A short narrative (AI-written when a model is available, deterministic
+ *    otherwise) over real numbers only
+ *  - OUTCOMES for the last 7 days — new paying customers, customers lost, the
+ *    MRR change, deals customers closed, note payments they received
+ *  - FOUNDER LOAD for the last 7 days — how many times the business needed the
+ *    founder, per paying customer, and the biggest causes
+ *  - SYSTEM HEALTH, labelled as activity (background tasks, job status, alerts)
+ *
+ * The outcomes and founder-load paragraphs are the SAME sentences the Letter
+ * (/founder) renders: both call computeFounderWeek() and founderWeekLines()
+ * (shared/outcomes/founderWeek.ts), so the email and the Letter cannot drift.
  *
  * Prevents duplicate sends via system_meta table key 'founder_briefing_last_sent'.
  */
@@ -16,7 +24,7 @@ import {
   systemAlerts,
   systemMeta,
 } from "@shared/schema";
-import { sql, count, gte, eq, desc } from "drizzle-orm";
+import { sql, count, gte, eq } from "drizzle-orm";
 import { sendRegisteredEmail } from "./emailRegistry";
 import { jobSupervisor } from "./jobSupervisor";
 import { logActivity } from "./systemActivityLogger";
@@ -25,6 +33,12 @@ import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
+import { computeFounderWeek } from "./founder/founderWeek";
+import { founderWeekLines, type FounderWeekReport } from "@shared/outcomes/founderWeek";
+import { readNightlySelfTest } from "./founder/nightlySelfTest";
+import { nightlySelfTestLines, type NightlySelfTestReading } from "@shared/evidence/nightlySelfTest";
+import { awayStatus, heldForFounder } from "./founderAway";
+import { heldForYouLines, type AwayStatus, type HeldForFounder } from "@shared/decisions/awayPosture";
 const FOUNDER_EMAILS: string[] = [
   ...(process.env.FOUNDER_EMAIL ? [process.env.FOUNDER_EMAIL.trim()] : []),
   ...(process.env.FOUNDER_EMAILS
@@ -57,28 +71,23 @@ async function markSentToday(): Promise<void> {
     .onConflictDoUpdate({ target: systemMeta.key, set: { value: now, updatedAt: clock.now() } });
 }
 
-async function gatherStats(since: Date): Promise<Record<string, number | string>> {
-  const [newOrgs, newPaid, totalPaid, atRisk, unresolvedAlerts, actionsCount] =
+/**
+ * The last-24h counters the email still reports. Only two are outcomes-ish
+ * funnel facts (signups, at-risk); the background-task count is ACTIVITY and
+ * is rendered only in the clearly-labelled system-health paragraph, never as
+ * an accomplishment. (Before 2026-12-18 this also counted "New Paid" as orgs
+ * CREATED in 24h on a non-free tier — a trial or a comp read as a paying
+ * customer. New paying customers now come from computeFounderWeek(), the same
+ * canonical projection the Letter renders.)
+ */
+async function gatherStats(since: Date): Promise<DailyStats> {
+  const [newOrgs, atRisk, unresolvedAlerts, actionsCount] =
     await Promise.all([
-      // New signups in last 24h
+      // New signups (accounts created) in last 24h
       db
         .select({ n: count() })
         .from(organizations)
         .where(gte(organizations.createdAt, since))
-        .then(([r]) => Number(r?.n ?? 0)),
-      // New paying orgs in last 24h
-      db
-        .select({ n: count() })
-        .from(organizations)
-        .where(
-          sql`${organizations.createdAt} >= ${since} AND ${organizations.subscriptionTier} != 'free'`
-        )
-        .then(([r]) => Number(r?.n ?? 0)),
-      // Total paying orgs
-      db
-        .select({ n: count() })
-        .from(organizations)
-        .where(sql`${organizations.subscriptionTier} != 'free' AND ${organizations.subscriptionStatus} = 'active'`)
         .then(([r]) => Number(r?.n ?? 0)),
       // At-risk orgs (churn score > 80)
       db
@@ -92,7 +101,7 @@ async function gatherStats(since: Date): Promise<Record<string, number | string>
         .from(systemAlerts)
         .where(sql`${systemAlerts.resolvedAt} IS NULL`)
         .then(([r]) => Number(r?.n ?? 0)),
-      // Autonomous actions in last 24h
+      // Background tasks logged in last 24h — ACTIVITY, not an outcome.
       db
         .select({ n: count() })
         .from(systemActivity)
@@ -100,81 +109,138 @@ async function gatherStats(since: Date): Promise<Record<string, number | string>
         .then(([r]) => Number(r?.n ?? 0)),
     ]);
 
-  const jobHealth = jobSupervisor.getSummary();
-
-  return {
-    "New Signups": newOrgs,
-    "New Paid": newPaid,
-    "Paying Orgs": totalPaid,
-    "At Risk": atRisk,
-    "Alerts": unresolvedAlerts,
-    "Tasks Run": actionsCount,
-  };
+  return { newSignups: newOrgs, atRisk, unresolvedAlerts, backgroundTasksLogged: actionsCount };
 }
 
-async function getTopActions(since: Date, limit = 8): Promise<string[]> {
-  const rows = await db
-    .select({ summary: systemActivity.summary, job: systemActivity.jobName })
-    .from(systemActivity)
-    .where(gte(systemActivity.createdAt, since))
-    .orderBy(desc(systemActivity.createdAt))
-    .limit(limit);
-
-  return rows.map((r) => `• [${r.job}] ${r.summary}`);
+interface DailyStats {
+  newSignups: number;
+  atRisk: number;
+  unresolvedAlerts: number;
+  /** Activity, not an outcome — system-health section only. */
+  backgroundTasksLogged: number;
 }
 
-async function writeBriefingWithAI(
-  stats: Record<string, number | string>,
-  topActions: string[],
-  jobHealthSummary: ReturnType<typeof jobSupervisor.getSummary>
+type JobHealth = ReturnType<typeof jobSupervisor.getSummary>;
+
+/** "Outcomes, last 7 days: …" — the SAME sentences the Letter renders. */
+function outcomesParagraph(week: FounderWeekReport | null): string {
+  if (!week) return "Outcomes, last 7 days: not measured — the outcome reads failed this morning.";
+  return `Outcomes, last 7 days: ${founderWeekLines(week).outcomes.join(" ")}`;
+}
+
+/** "Founder load, last 7 days: …" — the SAME sentences the Letter renders. */
+function founderLoadParagraph(week: FounderWeekReport | null): string {
+  if (!week) return "Founder load, last 7 days: not measured — the reads failed this morning.";
+  const lines = founderWeekLines(week);
+  const causes = lines.causes.length > 0 ? [`Biggest causes: ${lines.causes.join("; ")}.`] : [];
+  return `Founder load, last 7 days: ${[...lines.load, ...causes].join(" ")}`;
+}
+
+/** "Nightly self-test …" — the SAME sentences the Letter renders (LetterSelfTest). */
+function selfTestParagraph(reading: NightlySelfTestReading): string {
+  const lines = nightlySelfTestLines(reading);
+  return [lines.headline, ...lines.rows].join(" ");
+}
+
+/** "N decisions are held for you …" — the SAME sentences the Letter renders (LetterHeldForYou). */
+function heldParagraph(reading: { away: AwayStatus; held: HeldForFounder }): string {
+  const lines = heldForYouLines(reading.away, reading.held);
+  return [lines.headline, ...lines.rows].join(" ");
+}
+
+/**
+ * The away posture + held queue for the email. The email is not a founder
+ * request, so unlike any founder surface it CAN see the founder away — and
+ * then it lists what was held since the founder's last activity.
+ */
+async function readHeldForBriefing(): Promise<{ away: AwayStatus; held: HeldForFounder }> {
+  const away = await awayStatus();
+  const held = await heldForFounder(away.away ? away.lastActivityAt : null);
+  return { away, held };
+}
+
+/** Activity and machinery, labelled as such — never presented as results. */
+function systemHealthParagraph(stats: DailyStats, jobHealth: JobHealth): string {
+  return (
+    `System health (activity, not outcomes): ${stats.backgroundTasksLogged} background task(s) logged in the last 24 hours; ` +
+    `jobs ${jobHealth.healthy} healthy, ${jobHealth.degraded} degraded, ${jobHealth.failed} failed, ${jobHealth.unknown} not yet reported; ` +
+    `${stats.unresolvedAlerts} unresolved alert(s).`
+  );
+}
+
+/** Deterministic narrative used when no model is available or the call fails. States only what was read. */
+function deterministicNarrative(stats: DailyStats): string[] {
+  return [
+    `In the last 24 hours: ${stats.newSignups} new signup(s) (accounts created, not paying customers).`,
+    stats.atRisk > 0
+      ? `${stats.atRisk} organization(s) have an elevated churn-risk score.`
+      : `No organization currently has an elevated churn-risk score.`,
+  ];
+}
+
+async function writeNarrativeWithAI(
+  stats: DailyStats,
+  week: FounderWeekReport | null,
+  selfTest: NightlySelfTestReading,
+  heldLine: string,
 ): Promise<string[]> {
   const openai = getOpenAIClient();
-  if (!openai) {
-    // Fallback without AI
-    const { healthy, degraded, failed } = jobHealthSummary;
-    return [
-      `In the last 24 hours: ${stats["New Signups"]} new signup(s), ${stats["New Paid"]} new paying org(s). There are now ${stats["Paying Orgs"]} active paying organizations. ${stats["Tasks Run"]} autonomous tasks were completed by the system.`,
-      `System health: ${healthy} jobs healthy, ${degraded} degraded, ${failed} failed. ${stats["Alerts"]} unresolved alert(s) on the platform.`,
-      stats["At Risk"] as number > 0
-        ? `${stats["At Risk"]} org(s) have elevated churn risk. Pax has been notified and may have sent re-engagement emails automatically.`
-        : `No organizations are currently at high churn risk. The platform is running smoothly.`,
-    ];
-  }
+  if (!openai) return deterministicNarrative(stats);
 
+  const lines = week ? founderWeekLines(week) : null;
   const prompt = [
     `You are the AcreOS autonomous operating system delivering a daily briefing to the founder.`,
-    `Be specific with numbers. Be direct and confident. If all is healthy, say so clearly.`,
-    `If something needs attention, name it specifically.`,
-    `Write exactly 3 paragraphs: (1) yesterday's highlights, (2) system health, (3) action items or "no action needed".`,
-    `Keep total length under 200 words.`,
+    `Be specific with numbers and use ONLY the numbers given below. Never invent a number, an action or a result.`,
+    `Report OUTCOMES (customers won or lost, revenue change, what customers achieved), not activity.`,
+    `Where a figure says "not measured", say it is not measured — never guess it.`,
+    `Write exactly 2 short paragraphs: (1) what changed for the business, (2) what needs the founder, or "nothing needs you" only if the founder-load and alert figures support it.`,
+    `Keep total length under 160 words.`,
     ``,
-    `Stats (last 24 hours):`,
-    ...Object.entries(stats).map(([k, v]) => `  ${k}: ${v}`),
+    `Last 24 hours: ${stats.newSignups} new signup(s) (accounts created, not paying); ${stats.atRisk} org(s) at elevated churn risk; ${stats.unresolvedAlerts} unresolved alert(s).`,
     ``,
-    `Job health: ${jobHealthSummary.healthy} healthy, ${jobHealthSummary.degraded} degraded, ${jobHealthSummary.failed} failed`,
+    `Outcomes, last 7 days:`,
+    ...(lines ? lines.outcomes.map((l) => `  ${l}`) : ["  not measured"]),
     ``,
-    `Sample autonomous actions taken:`,
-    ...topActions,
+    `Founder load, last 7 days:`,
+    ...(lines ? [...lines.load, ...lines.causes].map((l) => `  ${l}`) : ["  not measured"]),
+    ``,
+    `Did the product work last night (nightly five-vertical self-test on staging):`,
+    `  ${selfTestParagraph(selfTest)}`,
+    ``,
+    `Decisions held for the founder (the system waited instead of acting):`,
+    `  ${heldLine}`,
   ].join("\n");
 
   try {
     const resp = await meteredChatCompletion(openai, {
       model: "openai/gpt-4o-mini",
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.4,
-      max_tokens: 300,
+      temperature: 0.3,
+      max_tokens: 260,
     }, { taskType: "founder_brief", origin: "background" });
     const text = resp.choices[0]?.message?.content?.trim() ?? "";
-    // Split into paragraphs
-    return text.split(/\n\n+/).filter(Boolean);
-  } catch {
-    // Fallback
-    return [
-      `Last 24 hours: ${stats["New Signups"]} new signup(s), ${stats["Tasks Run"]} autonomous tasks completed.`,
-      `All ${jobHealthSummary.healthy} background jobs are healthy.`,
-      `No manual action required.`,
-    ];
+    const paragraphs = text.split(/\n\n+/).filter(Boolean);
+    return paragraphs.length > 0 ? paragraphs : deterministicNarrative(stats);
+  } catch (err) {
+    logger.warn("[FounderBriefing] narrative model call failed — using the deterministic narrative", {
+      metadata: { detail: err instanceof Error ? err.message : String(err) },
+    });
+    return deterministicNarrative(stats);
   }
+}
+
+/** The four headline tiles. Every value is a field of the report or "n/m" (not measured). */
+function briefingTiles(stats: DailyStats, week: FounderWeekReport | null): Record<string, string | number> {
+  const NM = "n/m";
+  const load = week?.load ?? null;
+  return {
+    "New paying (7d)": week?.outcomes.newPayingCustomers ? week.outcomes.newPayingCustomers.thisWeek : NM,
+    "Customers lost (7d)": week?.outcomes.churnedCustomers ? week.outcomes.churnedCustomers.thisWeek : NM,
+    "Founder touches (7d)": load
+      ? `${load.unmeasuredSources.length > 0 ? "≥" : ""}${load.touches.thisWeek}`
+      : NM,
+    "Unresolved alerts": stats.unresolvedAlerts,
+  };
 }
 
 export async function sendDailyBriefing(): Promise<void> {
@@ -215,20 +281,50 @@ export async function sendDailyBriefing(): Promise<void> {
 
   const since = new Date(clock.nowMs() - 24 * 60 * 60 * 1000);
 
-  const [stats, topActions] = await Promise.all([
+  // The week's outcomes + founder load: the canonical projection the Letter
+  // also renders (server/services/founder/founderWeek.ts). A failure is
+  // reported as "not measured" in the email, never as zeros.
+  const [stats, week, selfTest, held] = await Promise.all([
     gatherStats(since),
-    getTopActions(since),
+    computeFounderWeek(clock.now()).catch((err: unknown) => {
+      logger.warn("[FounderBriefing] founder week unreadable — reported as not measured", {
+        metadata: { detail: err instanceof Error ? err.message : String(err) },
+      });
+      return null;
+    }),
+    // readNightlySelfTest() reports its own failures as not_measured; this
+    // catch only covers a throw it did not anticipate.
+    readNightlySelfTest().catch(
+      (err: unknown): NightlySelfTestReading => ({
+        status: "not_measured",
+        reason: `the read failed this morning (${err instanceof Error ? err.message : String(err)})`,
+      }),
+    ),
+    // Both readers report their own failures (away errs toward away; held is
+    // null = not measured); this catch only covers a throw neither anticipated.
+    readHeldForBriefing().catch((err: unknown) => {
+      logger.warn("[FounderBriefing] held queue unreadable — reported as not measured", {
+        metadata: { detail: err instanceof Error ? err.message : String(err) },
+      });
+      return null;
+    }),
   ]);
 
   const jobHealth = jobSupervisor.getSummary();
-  const paragraphs = await writeBriefingWithAI(stats, topActions, jobHealth);
+  const heldLine = held
+    ? heldParagraph(held)
+    : "Held for you: not measured — the away and held-queue reads failed this morning.";
+  const narrative = await writeNarrativeWithAI(stats, week, selfTest, heldLine);
+  const paragraphs = [
+    ...narrative,
+    outcomesParagraph(week),
+    founderLoadParagraph(week),
+    selfTestParagraph(selfTest),
+    heldLine,
+    systemHealthParagraph(stats, jobHealth),
+  ];
 
-  const emailStats: Record<string, string | number> = {
-    "Signups": stats["New Signups"],
-    "New Paid": stats["New Paid"],
-    "Tasks Run": stats["Tasks Run"],
-    "Alerts": stats["Alerts"],
-  };
+  const emailStats = briefingTiles(stats, week);
 
   for (const email of FOUNDER_EMAILS) {
     // Tahoe E10: routed through the typed lifecycle email registry. Founder
@@ -250,7 +346,7 @@ export async function sendDailyBriefing(): Promise<void> {
     job: "founder_briefing",
     action: "briefing_sent",
     summary: `Daily founder briefing sent to ${FOUNDER_EMAILS.length} recipient(s)`,
-    metadata: { recipients: FOUNDER_EMAILS.length, stats },
+    metadata: { recipients: FOUNDER_EMAILS.length, stats, tiles: emailStats },
   });
 
   logger.info(`[FounderBriefing] Sent daily briefing to ${FOUNDER_EMAILS.length} founder(s)`);

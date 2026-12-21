@@ -40,7 +40,8 @@ import {
   organizations,
   type IrSeverity,
 } from "@shared/schema";
-import { eq, and, gte, desc, count, sum, sql, lt } from "drizzle-orm";
+import { eq, and, gte, count, sum, sql, lt, inArray } from "drizzle-orm";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { subHours, subDays } from "date-fns";
 import { clearAICache, getAICacheStats } from "../services/aiRouter";
 import { logger } from "../utils/logger";
@@ -107,7 +108,9 @@ async function createAlert(
       .from(systemAlerts)
       .where(and(
         eq(systemAlerts.title, title),
-        eq(systemAlerts.status, "open"),
+        // Any still-unresolved alert with this title, including rows written
+        // as "open" before the vocabulary was enforced.
+        inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
         gte(systemAlerts.createdAt, subHours(clock.now(), 24)),
       ))
       .limit(1);
@@ -125,7 +128,10 @@ async function createAlert(
       title,
       message: description,
       severity,
-      status: "open",
+      // "new" is the vocabulary's unresolved state (shared/alerts/
+      // systemAlertStatus.ts). This wrote "open", which no acknowledge,
+      // root-cause or alert-feed reader recognises.
+      status: "new",
     });
   } catch (err: any) {
     logger.warn("[HealthMonitor] Failed to create alert", { metadata: { detail: err.message } });

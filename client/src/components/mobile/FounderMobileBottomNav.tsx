@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { useLocation, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { cn } from "@/lib/utils";
-import { NAV_INDICATOR_LAYOUT_IDS, navIndicatorSpring } from "@/lib/animations";
+import { navIndicatorSpring } from "@/lib/animations";
 import {
   Inbox,
   Compass,
@@ -196,7 +196,8 @@ export function FounderMobileBottomNav() {
                 <div className="relative flex items-center justify-center w-full h-8 rounded-full">
                   {isActive && (
                     <motion.div
-                      layoutId={NAV_INDICATOR_LAYOUT_IDS.founderBottomNav}
+                      initial={{ opacity: 0, scale: 0.6 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       className="absolute inset-0 rounded-full bg-primary/15"
                       transition={navIndicatorSpring}
                       aria-hidden="true"

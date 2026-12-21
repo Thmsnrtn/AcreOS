@@ -197,7 +197,7 @@ class BetaAnalyticsService {
         (SELECT MAX(s.started_at) FROM user_sessions s WHERE s.org_id = o.id) as "lastActive",
         (SELECT COUNT(*) FROM leads l WHERE l.organization_id = o.id AND l.deleted_at IS NULL) as "leadCount",
         (SELECT COUNT(*) FROM deals d WHERE d.organization_id = o.id) as "dealCount",
-        (SELECT COUNT(*) FROM notes n WHERE n.organization_id = o.id) as "noteCount"
+        (SELECT COUNT(*) FROM notes n WHERE n.organization_id = o.id AND n.deleted_at IS NULL) as "noteCount"
       FROM organizations o
       WHERE o.is_founder = false
       ORDER BY o.created_at DESC

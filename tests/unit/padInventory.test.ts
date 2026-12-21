@@ -604,15 +604,20 @@ describe("the Pax mobile-homes voice matches what the product does", () => {
     expect(flat).not.toMatch(/never imply the platform models pads/i);
   });
 
-  it("offers the reachable home record, discloses the split + billback, refuses verification / comps / sale", () => {
+  it("offers the reachable home record and billback, discloses the split, refuses verification / comps / sale", () => {
     // REWRITTEN again (W2-MHP, 2026-11-06), not deleted. Wave 5 had the voice
     // offer the split and the billback while no client file called either
     // route. The home RECORD is now reachable (a pad's "Home & meters" dialog
     // on the Units tab), so the voice offers that and says the split and the
     // billback are not computed in the product.
+    // REWRITTEN a third time (MH-DEF-3, 2026-12-19): the billback is reachable
+    // too ("Split a utility bill" on the Units tab), so the voice offers it as
+    // a statement that charges no one; the split still has no screen.
     expect(flat).toMatch(/chattel titles are RECORDED/i);
     expect(flat).toMatch(/"Home & meters"/);
-    expect(flat).toMatch(/does not compute the lot-vs-home rent split or a utility billback/i);
+    expect(flat).toMatch(/does not compute the lot-vs-home rent split in the product/i);
+    expect(flat).toMatch(/The utility billback is offered on the same tab/);
+    expect(flat).toMatch(/posts no charge and moves no money/i);
     expect(flat).not.toMatch(/utilities pass-through is billed/i);
     expect(flat).toMatch(/never imply title verification/i);
   });

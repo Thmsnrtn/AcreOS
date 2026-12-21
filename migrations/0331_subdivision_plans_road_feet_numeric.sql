@@ -1,0 +1,14 @@
+-- 0331 — a subdivision plan's road frontage total keeps its decimals
+-- (founder ruling 2026-12-20: change the column, do not round).
+--
+-- subdivision_plans.total_road_feet was created as integer. The plan routes
+-- sum each road centerline's frontageFeet from the plan's GeoJSON, and a
+-- frontage like 120.5 ft made that sum fractional, so the insert or update
+-- failed (invalid input syntax for type integer) and creating or changing the
+-- plan returned a 500. total_acres beside it is already numeric.
+--
+-- What it changes: the column type, integer to numeric. Every integer value is
+-- represented exactly in numeric, so no stored value changes. Re-running it on
+-- a numeric column changes nothing.
+-- destructive-reviewed: widens integer to numeric; every stored whole number is kept exactly, no row is lost or altered | rollback: ALTER COLUMN "total_road_feet" TYPE integer USING round("total_road_feet")::integer (rounds any fractional total written since)
+ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USING "total_road_feet"::numeric;

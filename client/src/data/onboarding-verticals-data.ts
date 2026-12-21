@@ -55,7 +55,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
       path: "/maps",
       cta: "Make your first offer →",
       blurb:
-        "Open a parcel on the Map, get a recommended blind offer, and hand it to Pax to draft — your first offer can be out the door in minutes.",
+        "Open a parcel on the Map to see what free public data says about it, then hand it to Pax to draft your offer letter at the price you set.",
     },
   },
   note_investor: {
@@ -115,7 +115,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
       path: "/rent-roll",
       cta: "Open your rent roll →",
       blurb:
-        "The rent roll is home base: every door, every lease, every charge — with maintenance and renewals tracked alongside.",
+        "The rent roll is home base: every door, every lease, every charge — with maintenance and renewals on their own pages alongside.",
     },
   },
   short_term_rental: {
@@ -223,7 +223,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
       path: "/maps",
       cta: "Make your first offer →",
       blurb:
-        "Open a parcel on the Map, get a recommended blind offer, and hand it to Pax to draft — the same loop works for client deals and your own.",
+        "Open a parcel on the Map to see what free public data says about it, then hand it to Pax to draft your offer letter at the price you set — the same loop works for client deals and your own.",
     },
   },
 };

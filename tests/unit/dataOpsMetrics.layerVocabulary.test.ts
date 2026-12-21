@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { stripComments } from "../helpers/stripComments";
 import { foldFallThrough } from "../../server/services/ops/dataOpsMetrics";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { schemaFileDeclaringConst } from "../helpers/schemaTableSource";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
@@ -37,6 +38,13 @@ function walk(dir: string): string[] {
 }
 
 const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join("/");
+/**
+ * The file that declares the answering_layer COLUMN: whichever schema file holds
+ * provider_lookup_log. It was shared/schema.ts until DEFECT-0048 batch 3 moved
+ * the table; deriving it keeps the column exemption pinned to the one real
+ * declaration instead of to a path the column may leave.
+ */
+const COLUMN_FILE = schemaFileDeclaringConst("providerLookupLog").file;
 const SOURCES = SOURCE_DIRS.flatMap((d) => walk(path.join(ROOT, d))).map((p) => ({ file: rel(p), src: stripComments(fs.readFileSync(p, "utf8")) }));
 
 /** The vocabulary answeringLayerFor() can return: every string literal in its body. */
@@ -73,7 +81,7 @@ function sites(): Site[] {
         value = lit[1];
       } else if (/^answeringLayerFor\(/.test(rhs)) kind = "derived";
       else if (/^(AnsweringLayer|string)\b/.test(rhs)) kind = "type";
-      else if (/^text\("answering_layer"\)$/.test(rhs) && file === "shared/schema.ts") kind = "column";
+      else if (/^text\("answering_layer"\)$/.test(rhs) && file === COLUMN_FILE) kind = "column";
       else if (rhs === "providerLookupLog.answeringLayer" || rhs === "r.answeringLayer") kind = "reader";
       // providerIntelligence.recordLookup copies a field typed AnsweringLayer.
       else if (rhs === "record.answeringLayer ?? null" && file === "server/services/providerIntelligence.ts") kind = "passthrough";
@@ -91,7 +99,7 @@ describe("answering-layer vocabulary is derived from the writers, and every valu
   it("population floor: the source walk read the repo, and the known writers are in it", () => {
     expect(SOURCES.length).toBeGreaterThan(500);
     const files = new Set(all.map((s) => s.file));
-    for (const f of ["server/services/providers/provider-registry.ts", "server/services/providerIntelligence.ts", "shared/openData/demandEvent.ts", "shared/schema.ts"]) {
+    for (const f of ["server/services/providers/provider-registry.ts", "server/services/providerIntelligence.ts", "shared/openData/demandEvent.ts", COLUMN_FILE]) {
       expect(files, `${f} must be in the population`).toContain(f);
     }
     const registry = all.filter((s) => s.file === "server/services/providers/provider-registry.ts" && (s.kind === "literal" || s.kind === "derived"));
@@ -123,7 +131,7 @@ describe("answering-layer vocabulary is derived from the writers, and every valu
   });
 
   it("no raw-SQL write of answering_layer outside the schema column definition", () => {
-    const raw = SOURCES.filter((s) => s.file !== "shared/schema.ts" && /answering_layer/.test(s.src)).map((s) => s.file);
+    const raw = SOURCES.filter((s) => s.file !== COLUMN_FILE && /answering_layer/.test(s.src)).map((s) => s.file);
     expect(raw).toEqual([]);
   });
 

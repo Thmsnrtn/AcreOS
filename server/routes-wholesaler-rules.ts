@@ -3,10 +3,11 @@
  *
  * GET /api/wholesaler-rules         — directory of all states
  * GET /api/wholesaler-rules/:state  — single-state detail
- * GET /api/wholesaler-rules/check?state=&type=
- *                                    — compliance pre-check used by the
- *                                      document-generator UI before
- *                                      submitting an assignment template.
+ *
+ * There is no /check route (a request for one would match `/:state`). The
+ * compliance pre-check is the exported `checkAssignmentCompliance` below,
+ * called in-process by the document generator (routes-doc-system.ts) and the
+ * wholesale offer compliance service.
  *
  * Read-only customer endpoints. Updates are paralegal-driven via DB
  * mutation (same pattern as tax_jurisdiction_rules in TD-3).
@@ -22,6 +23,12 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { routeParam } from "./utils/routeParams";
+import {
+  isAttorneyReviewed,
+  isUnreviewedUnrestricted,
+  silentlyPermitsAssignment,
+  unreviewedUnrestrictedSummary,
+} from "@shared/wholesalerRuleReview";
 
 export function registerWholesalerRuleRoutes(app: Express): void {
   // List all states.
@@ -33,15 +40,21 @@ export function registerWholesalerRuleRoutes(app: Express): void {
       try {
         const rows = await db.select().from(wholesalerStateRules);
         const totalStates = rows.length;
-        const reviewedCount = rows.filter((r) => r.attorneyReviewedAt).length;
+        const reviewedCount = rows.filter((r) => isAttorneyReviewed(r)).length;
         const restrictedCount = rows.filter(
           (r) => r.status !== "unrestricted",
         ).length;
+        // G2-2: an `unrestricted` row counsel has not reviewed is served as
+        // needing acknowledgement, never as a silent pass.
+        const needsAcknowledgementCount = rows.filter((r) => isUnreviewedUnrestricted(r)).length;
         return res.json({
-          rules: rows.sort((a, b) => a.state.localeCompare(b.state)),
+          rules: rows
+            .sort((a, b) => a.state.localeCompare(b.state))
+            .map((r) => ({ ...r, silentlyPermitted: silentlyPermitsAssignment(r) })),
           totalStates,
           reviewedCount,
           restrictedCount,
+          needsAcknowledgementCount,
         });
       } catch (err) {
         logger.error("wholesalerRules.list failed", err instanceof Error ? err : undefined);
@@ -107,7 +120,10 @@ export function registerWholesalerRuleRoutes(app: Express): void {
               `mailto:support@acreos.io?subject=Statute%20citation%20request%3A%20${state}%20wholesaler%20rules&body=I%27m%20wholesaling%20in%20${state}.%20Please%20review%20the%20broker-license%20%2B%20assignment-disclosure%20regime%20and%20seed%20the%20wholesaler_state_rules%20entry.%0A%0AStatute%20citation%20(if%20I%20have%20one)%3A%20`,
           });
         }
-        return res.json({ rule: row, preliminary: !row.attorneyReviewedAt });
+        return res.json({
+          rule: { ...row, silentlyPermitted: silentlyPermitsAssignment(row) },
+          preliminary: !isAttorneyReviewed(row),
+        });
       } catch (err) {
         logger.error("wholesalerRules.get failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
@@ -185,7 +201,7 @@ export async function checkAssignmentCompliance(
       recommendation: rule.recommendation,
       citation: rule.citation,
       summary: rule.summary ?? "Assignment for fee is restricted in this state.",
-      attorneyReviewed: !!rule.attorneyReviewedAt,
+      attorneyReviewed: isAttorneyReviewed(rule),
     };
   }
 
@@ -197,7 +213,22 @@ export async function checkAssignmentCompliance(
       recommendation: rule.recommendation,
       citation: rule.citation,
       summary: rule.summary ?? "Restrictions apply in this state.",
-      attorneyReviewed: !!rule.attorneyReviewedAt,
+      attorneyReviewed: isAttorneyReviewed(rule),
+    };
+  }
+
+  // Founder ruling 2026-12-17C G2-2: `unrestricted` is a reading of state
+  // law. Until counsel has reviewed THIS row it is preliminary, so it warns
+  // and needs the operator's recorded acknowledgement — every offer and
+  // document gate calls this function, so none of them passes it silently.
+  if (!silentlyPermitsAssignment(rule)) {
+    return {
+      blocked: false,
+      warn: true,
+      recommendation: "consult_counsel",
+      citation: rule.citation,
+      summary: unreviewedUnrestrictedSummary(stateUp, rule.summary),
+      attorneyReviewed: false,
     };
   }
 
@@ -207,6 +238,6 @@ export async function checkAssignmentCompliance(
     recommendation: rule.recommendation,
     citation: rule.citation,
     summary: rule.summary ?? "Permitted in this state.",
-    attorneyReviewed: !!rule.attorneyReviewedAt,
+    attorneyReviewed: true,
   };
 }

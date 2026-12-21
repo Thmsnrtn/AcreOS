@@ -21,6 +21,10 @@
  *   - readTeamActivityForPax: drop `eq(activityLog.organizationId, …)` → red.
  *   - readFinanceSummaryForPax: drop `eq(payments.organizationId, …)` or
  *     `eq(costBasis.organizationId, …)` → red (one query each, so each is read).
+ *   - readFinanceSummaryForPax: drop `eq(notePayments.organizationId, …)` →
+ *     red; delete the note_payments query → red ("reads both books"); fold
+ *     escrow into totalReceived → red; report the bought book's interest in
+ *     cents (drop the /100) → red.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -30,6 +34,8 @@ const ORG = 4242;
 
 type Captured = { from: string; where: SQL | null; joins: Array<{ table: string; on: SQL }> };
 const queries: Captured[] = [];
+/** Rows a test wants a given FROM table to return; empty by default. */
+const rowsFor: Record<string, unknown[]> = {};
 
 vi.mock("../../server/db", () => {
   const select = (_fields?: unknown) => {
@@ -59,6 +65,7 @@ vi.mock("../../server/db", () => {
         return chain;
       },
       then(resolve: (rows: unknown[]) => void) {
+        if (rowsFor[q.from]) return resolve(rowsFor[q.from]);
         resolve(q.from === "team_members" ? [{ id: 1, userId: "u_va", displayName: "Val", role: "va", isActive: true, viewOnlyAssignedLeads: true }] : []);
       },
     };
@@ -134,6 +141,7 @@ const DELEGATING_READERS: Record<string, () => Promise<unknown>> = {
 
 beforeEach(() => {
   queries.length = 0;
+  for (const k of Object.keys(rowsFor)) delete rowsFor[k];
   vi.clearAllMocks();
 });
 
@@ -182,6 +190,37 @@ describe("the finance summary reports only what is recorded", () => {
     expect(sql).toContain('"payments"."status" = $');
     expect(sql).toContain('"payments"."payment_date" >= $');
     expect(sql).toContain('"payments"."payment_date" < $');
+  });
+
+  // A note investor's whole income is on the acquired-note ledger
+  // (note_payments). Reading only `payments` told them they had received $0.
+  it("reads both books: notes carried (payments) AND notes bought (note_payments), windowed on payment_date", async () => {
+    await reads.readFinanceSummaryForPax(ORG, { period: "last_year", now: new Date("2026-10-07T12:00:00Z") });
+    const q = queries.find((x) => x.from === "note_payments");
+    expect(q, "the finance summary never reads the acquired-note ledger").toBeTruthy();
+    const { sql, params } = render(q!.where!);
+    expect(sql).toContain('"note_payments"."payment_date" >= $');
+    expect(sql).toContain('"note_payments"."payment_date" < $');
+    expect(params).toContain("2025-01-01");
+    expect(params).toContain("2026-01-01");
+  });
+
+  it("reports the bought book apart, in dollars, with escrow held out of income", async () => {
+    rowsFor.note_payments = [{ count: 3, principalCents: "120000", interestCents: "45050", lateFeeCents: "2500", escrowCents: "30000" }];
+    const out: any = await reads.readFinanceSummaryForPax(ORG, { period: "this_year" });
+    expect(out.boughtNotesIncomeRecorded).toMatchObject({
+      payments: 3,
+      principal: 1200,
+      interest: 450.5,
+      lateFees: 25,
+      totalReceived: 1675.5,
+      escrowHeld: 300,
+    });
+    expect(out.boughtNotesIncomeRecorded.source).toMatch(/notes you bought/);
+    expect(out.incomeRecorded.source).toMatch(/notes you carry/);
+    // The carried book is untouched by the bought book's rows.
+    expect(out.incomeRecorded).toMatchObject({ payments: 0, totalReceived: 0 });
+    expect(out).not.toHaveProperty("profit");
   });
 });
 

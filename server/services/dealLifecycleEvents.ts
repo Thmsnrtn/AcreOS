@@ -220,10 +220,11 @@ export function recordDealTransitionEvidence(
         .catch(swallowed("contract evidence"));
     }
     if (before.status === "closed") {
+      // A reopened deal is no longer a closed sale: its training label AND its
+      // market-network contribution are retracted together (DEFECT-0235).
       void (async () => {
-        const { closedSaleDealKey } = await import("./marketNetworkContributor");
-        const { acreOSValuation } = await import("./acreOSValuation");
-        await acreOSValuation.retractTrainingTransaction(orgId, `deal:${closedSaleDealKey(orgId, dealId)}`);
+        const { retractClosedSale } = await import("./marketNetworkContributor");
+        await retractClosedSale(orgId, dealId);
       })().catch(swallowed("reopen retraction"));
     }
   } catch (err) {

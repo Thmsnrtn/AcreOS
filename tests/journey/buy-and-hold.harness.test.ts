@@ -126,6 +126,11 @@ describe.runIf(realDbAvailable)("the buy-and-hold journey — harness rehearsal 
       checkoutSessionC: NOT_COLLECTED,
     });
 
+    // The rehearsal provisions no templates, so the provisioned rent receipt
+    // is recorded as absent here; on staging the wizard provisions it and the
+    // leg then requires its email to be refused for want of an identity.
+    expect(step("record-payment").observed.receipt).toEqual({ provisioned: false });
+
     // The two import defects the walk found are cured (2026-12-08): the
     // record now shows the 422 refusals, not the 500 / silent acceptance.
     expect(String(step("rent-roll-malformed").observed.b)).toMatch(/^422 VALIDATION_FAILED \(leaseEnd\), nothing written/);

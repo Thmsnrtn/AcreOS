@@ -13,6 +13,7 @@ import { requireScope } from "./middleware/roleScope";
 import { checkUsageLimit } from "./services/usageLimits";
 import { onboardingService, type BusinessType } from "./services/onboarding";
 import { evaluateBusinessTypeAdoptionForRequest } from "./services/businessTypeMaturityGuard";
+import { enableStagingWalkSimulationMode } from "./services/stagingWalkSimulation";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
@@ -1095,6 +1096,22 @@ export function registerOrganizationRoutes(app: Express): void {
     }
   });
   
+  // Staging walk hook (S4 nightly self-test cure): per-org simulationMode for
+  // a fresh dedicated journey-walk org on staging, behind the FD1 walk-org
+  // predicate. Turns simulation ON only; a 404 for every other caller. See
+  // server/services/stagingWalkSimulation.ts.
+  api.post("/api/test/staging-walk/simulation-mode", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const authed = req as AuthenticatedRequest;
+      const org = getOrganization(authed);
+      const result = await enableStagingWalkSimulationMode(authed, org, "POST /api/test/staging-walk/simulation-mode");
+      if (!result.applied) return Errors.notFound(res, "Route");
+      res.json({ organizationId: result.organizationId, simulationMode: result.simulationMode });
+    } catch (error) {
+      Errors.internal(res, error);
+    }
+  });
+
   // POST /api/onboarding/complete lives in server/routes-onboarding.ts — the
   // single code path. A duplicate handler here was dead code (the onboarding
   // router mounts at /api/onboarding before this function runs, so it always

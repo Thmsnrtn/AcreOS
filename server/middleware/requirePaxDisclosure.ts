@@ -23,6 +23,7 @@ import { users } from "@shared/models/auth";
 import { getClerkAuth, type AuthenticatedRequest } from "../types/request";
 import { logger } from "../utils/logger";
 
+import { sendError, sendErrorWithFields } from "../utils/errors";
 export async function requirePaxDisclosure(
   req: AuthenticatedRequest,
   res: Response,
@@ -35,10 +36,7 @@ export async function requirePaxDisclosure(
   // identity it hydrated. A signed-out middleware verdict is never final.
   const clerkUserId = getClerkAuth(req)?.userId ?? req.user?.clerkUserId ?? undefined;
   if (!clerkUserId) {
-    res.status(401).json({
-      error: "Unauthorized",
-      message: "Session required for AI chat",
-    });
+    sendError(res, 401, "Unauthorized", "Session required for AI chat");
     return;
   }
 
@@ -52,10 +50,7 @@ export async function requirePaxDisclosure(
     if (!row || row.ackAt === null) {
       // 428 Precondition Required — signals the client to show the
       // AiDisclosureDialog and retry only after ack.
-      res.status(428).json({
-        error: "DisclosureRequired",
-        message:
-          "AI disclosure must be acknowledged before using Pax chat. Please complete the disclosure prompt and retry.",
+      sendErrorWithFields(res, 428, "DisclosureRequired", "AI disclosure must be acknowledged before using Pax chat. Please complete the disclosure prompt and retry.", {
         code: "PAX_DISCLOSURE_REQUIRED",
       });
       return;

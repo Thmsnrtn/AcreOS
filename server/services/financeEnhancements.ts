@@ -7,6 +7,7 @@ import { db } from "../db";
 import { leads, notes, payments } from "@shared/schema";
 import { eq, and, sql, gte, lte } from "drizzle-orm";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 /**
  * A note has no borrower-name column: the borrower is the lead `borrowerId`
@@ -38,7 +39,7 @@ export async function getPaymentCalendar(orgId: number, year: number, month: num
   const allNotes = await db.select({ note: notes, ...borrowerNameColumns })
     .from(notes)
     .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
-    .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`));
+    .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`, liveNote()));
 
   const calendar = [];
   for (const row of allNotes) {
@@ -71,7 +72,7 @@ export async function stressTestPortfolio(orgId: number, defaultRate: number = 0
 }> {
   const activeNotes = await db.select()
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`));
+    .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`, liveNote()));
 
   const totalMonthlyIncome = activeNotes.reduce((sum, n) => sum + (Number(n.monthlyPayment) || 0), 0);
   const notesAtRisk = Math.ceil(activeNotes.length * defaultRate);
@@ -117,7 +118,7 @@ export async function getCollectionRate(orgId: number, months: number = 6): Prom
       total: sql<number>`COALESCE(SUM(${notes.monthlyPayment}), 0)`,
     })
       .from(notes)
-      .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`));
+      .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`, liveNote()));
 
     const expected = Number(expectedRow?.total || 0);
     const rate = expected > 0 ? Math.min(100, Math.round((Number(received?.total || 0) / expected) * 100)) : 0;
@@ -137,7 +138,7 @@ export async function getNoteSeasoning(orgId: number): Promise<Array<{ noteId: n
   const activeNotes = await db.select({ note: notes, ...borrowerNameColumns })
     .from(notes)
     .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
-    .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`))
+    .where(and(eq(notes.organizationId, orgId), sql`${notes.status} = 'active'`, liveNote()))
     .limit(50);
 
   // Honesty: derive on-time / total counts from the ACTUAL payments table.

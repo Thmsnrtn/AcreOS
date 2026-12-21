@@ -159,17 +159,38 @@ async function residentialLookup(
     preDebit = { eventId, cents: debit.debitedCents };
   }
 
-  const result = await providerRegistry.lookup(
-    category,
-    toLookupInput(subject),
-    // "pro" is the ATTOM registration tier, not a subscription check — see
-    // module header. The allowlist below is what keeps this residential-only.
-    "pro",
-    // The pool has already paid for exactly one platform lookup; BYOK pays 0.
-    byok ? 0 : costCents,
-    organizationId,
-    { allowProviders: RESIDENTIAL_CAPABLE_PROVIDERS, ...(byok ? {} : { poolPreDebited: true }) },
-  );
+  let result: Awaited<ReturnType<typeof providerRegistry.lookup>>;
+  try {
+    result = await providerRegistry.lookup(
+      category,
+      toLookupInput(subject),
+      // "pro" is the ATTOM registration tier, not a subscription check — see
+      // module header. The allowlist below is what keeps this residential-only.
+      "pro",
+      // The pool has already paid for exactly one platform lookup; BYOK pays 0.
+      byok ? 0 : costCents,
+      organizationId,
+      { allowProviders: RESIDENTIAL_CAPABLE_PROVIDERS, ...(byok ? {} : { poolPreDebited: true }) },
+    );
+  } catch (err) {
+    // The lookup itself threw (its circuit-breaker read or key resolution
+    // sit outside its own catch): nothing was served, so the pre-debit goes
+    // back before the error propagates.
+    if (preDebit && preDebit.cents > 0) {
+      const { refundPoolDebit } = await import("./creditPool");
+      await refundPoolDebit({
+        organizationId,
+        originalEventId: preDebit.eventId,
+        amountCents: preDebit.cents,
+        reason: `ATTOM residential ${category}: lookup failed — pre-debit returned`,
+      }).catch((refundErr: unknown) =>
+        logger.warn("[residentialComps] pool refund failed (non-fatal)", {
+          metadata: { organizationId, error: refundErr instanceof Error ? refundErr.message : String(refundErr) },
+        }),
+      );
+    }
+    throw err;
+  }
 
   // Nothing billable happened (no data, or served from cache at $0): give the
   // pre-debit back so the customer pays only for a live vendor answer.

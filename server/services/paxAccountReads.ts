@@ -21,11 +21,13 @@
  */
 import { and, desc, eq, gte, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { db } from "../db";
+import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 import {
   activityLog,
   campaigns,
   costBasis,
   notes,
+  notePayments,
   payments,
   conversations,
   inboxMessages,
@@ -38,7 +40,7 @@ import {
 import { creditsToDollars, type SendRails } from "./sendPricing";
 import { creditService } from "./credits";
 import { getAllUsageLimits, getSeatInfo } from "./usageLimits";
-import { PLACE_TEXT } from "./paxPlaces";
+import { OTHER_PLACES, PLACE_TEXT } from "./paxPlaces";
 import { getPaxProductFacts } from "./paxProductFacts";
 import { counterpartyEmailIdentityStatus } from "./emailService";
 import { orgHasConnectedSmsIdentity } from "./smsService";
@@ -125,7 +127,6 @@ export async function readCampaignsForPax(
       type: campaigns.type,
       status: campaigns.status,
       totalSent: campaigns.totalSent,
-      totalDelivered: campaigns.totalDelivered,
       totalResponded: campaigns.totalResponded,
       scheduledDate: campaigns.scheduledDate,
       completedDate: campaigns.completedDate,
@@ -177,7 +178,6 @@ export async function readCampaignsForPax(
       channel: c.type,
       status: c.status,
       sent: c.totalSent ?? 0,
-      delivered: c.totalDelivered ?? 0,
       responded: c.totalResponded ?? 0,
       scheduledFor: iso(c.scheduledDate),
       completedAt: iso(c.completedDate),
@@ -187,6 +187,9 @@ export async function readCampaignsForPax(
       .sort(([a], [b]) => (a < b ? 1 : -1))
       .map(([month, v]) => ({ month, ...v, total: v.campaignMail + v.outreachMail })),
     mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from AcreOS)`,
+    // No `delivered` (or opens / clicks) per campaign: nothing writes those
+    // counters, so a 0 there was never measured. Say so instead.
+    notTracked: campaignEngagementNotTrackedSentence(),
   };
 }
 
@@ -525,7 +528,13 @@ function financeWindow(period: FinancePeriod, now: Date = clock.now()): { start:
 
 /**
  * What Finance has RECORDED for a period — nothing estimated, nothing netted.
- * Income = completed borrower payments on this org's notes; costs = the
+ * Income comes from TWO books, reported side by side and never added together:
+ * completed borrower payments on notes the org CARRIES (seller financing,
+ * `payments`), and payments recorded on notes the org BOUGHT (`note_payments`,
+ * the acquired-note ledger the 1099-INT aggregation reads). A note investor's
+ * whole income lives in the second book; reading only the first told them they
+ * had received nothing. Escrow collected on a bought note is held for taxes and
+ * insurance, not income, so it is reported apart. Costs = the
  * acquisition and improvement costs recorded on the org's properties bought in
  * the period. There is no operating-expense ledger in Finance (mailing spend,
  * software), so profit is deliberately not computed: the result says so.
@@ -558,6 +567,26 @@ export async function readFinanceSummaryForPax(
       ),
     );
 
+  // Acquired-note ledger. payment_date is a DATE column, so the window is
+  // compared as ISO dates. NSF reversals are stored as negative rows, so the
+  // plain sum is already net of bounced payments.
+  const [bought] = await db
+    .select({
+      count: sql<number>`count(*)::int`,
+      principalCents: sql<string>`coalesce(sum(${notePayments.principalCents}), 0)::text`,
+      interestCents: sql<string>`coalesce(sum(${notePayments.interestCents}), 0)::text`,
+      lateFeeCents: sql<string>`coalesce(sum(${notePayments.lateFeeCents}), 0)::text`,
+      escrowCents: sql<string>`coalesce(sum(${notePayments.escrowCents}), 0)::text`,
+    })
+    .from(notePayments)
+    .where(
+      and(
+        eq(notePayments.organizationId, organizationId),
+        gte(notePayments.paymentDate, start.toISOString().slice(0, 10)),
+        lt(notePayments.paymentDate, end.toISOString().slice(0, 10)),
+      ),
+    );
+
   const [costs] = await db
     .select({
       properties: sql<number>`count(*)::int`,
@@ -575,12 +604,16 @@ export async function readFinanceSummaryForPax(
     );
 
   const num = (v: string | undefined) => Math.round(Number(v ?? 0) * 100) / 100;
+  const dollars = (cents: string | undefined) => Math.round(Number(cents ?? 0)) / 100;
+  const boughtPrincipal = dollars(bought?.principalCents);
+  const boughtInterest = dollars(bought?.interestCents);
+  const boughtLateFees = dollars(bought?.lateFeeCents);
   return {
     period,
     from: start.toISOString().slice(0, 10),
     to: new Date(end.getTime() - 1).toISOString().slice(0, 10),
     incomeRecorded: {
-      source: "completed borrower payments recorded on your notes (Finance → Notes)",
+      source: `completed borrower payments on notes you carry (seller financing), recorded at ${PLACE_TEXT.recordPayment}`,
       payments: Number(income?.count ?? 0),
       totalReceived: num(income?.total),
       principal: num(income?.principal),
@@ -588,6 +621,18 @@ export async function readFinanceSummaryForPax(
       fees: num(income?.fees),
       lateFees: num(income?.lateFees),
     },
+    boughtNotesIncomeRecorded: {
+      source: `payments recorded on notes you bought, at ${OTHER_PLACES.acquiredNotePayment.text}`,
+      payments: Number(bought?.count ?? 0),
+      totalReceived: Math.round((boughtPrincipal + boughtInterest + boughtLateFees) * 100) / 100,
+      principal: boughtPrincipal,
+      interest: boughtInterest,
+      lateFees: boughtLateFees,
+      escrowHeld: dollars(bought?.escrowCents),
+      escrowNote: "Escrow is held for the borrower's taxes and insurance; it is not income and is not in totalReceived.",
+    },
+    booksNote:
+      "The two income books are separate: notes you carry and notes you bought. Report each one; do not add them into a single income figure unless the customer asks for the combined total.",
     costsRecorded: {
       source: "acquisition and improvement costs entered on properties bought in the period",
       propertiesWithCosts: Number(costs?.properties ?? 0),

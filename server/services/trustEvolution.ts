@@ -21,6 +21,7 @@ import {
   companyAgents, decisionsInboxItems, trustEvolutionLog, agentActionLog,
 } from "@shared/schema";
 import { eq, and, gte, desc, count, sql } from "drizzle-orm";
+import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { companyAgentService } from "./companyAgents";
 import { agentCommsService } from "./agentComms";
 import { getSetting } from "./settings";
@@ -77,7 +78,7 @@ export async function runTrustEvolution(): Promise<{
       approved: sql<number>`count(*) filter (where status = 'approved')`,
       autoResolved: sql<number>`count(*) filter (where status = 'auto_resolved')`,
       rejected: sql<number>`count(*) filter (where status = 'rejected')`,
-      overridden: sql<number>`count(*) filter (where founder_override_action is not null)`,
+      overridden: sql<number>`count(*) filter (where ${founderOverrideRecorded()})`,
     })
       .from(decisionsInboxItems)
       .where(and(

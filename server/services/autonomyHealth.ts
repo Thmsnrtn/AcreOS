@@ -47,6 +47,7 @@ import {
   spendAnomalies,
 } from "@shared/schema";
 import { eq, and, gte, lt, ne, sql, desc, isNull, isNotNull } from "drizzle-orm";
+import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -114,7 +115,7 @@ async function gradeFounderInterventionRate(): Promise<DimensionResult> {
     .where(
       and(
         gte(decisionsInboxItems.resolvedAt, sevenDaysAgo),
-        isNotNull(decisionsInboxItems.founderOverrideAction),
+        founderOverrideRecorded(),
       ),
     );
   const count = Number(row?.c ?? 0);
@@ -360,13 +361,23 @@ export async function gradeRecentDecisions(): Promise<{ graded: number }> {
     let score = 0;
     let outcome = "Graded by auto-outcome heuristic.";
 
-    // Founder reversed? hard negative.
-    if (
-      row.founderOverrideAction === "reverse" ||
-      row.founderOverrideAction === "reject"
-    ) {
+    // Founder reversed or rejected? hard negative.
+    //
+    // A rejection is read from the row's STATE, not from the text in
+    // founderOverrideAction. decisionsInbox.reject() stores the founder's
+    // free-text reason there (or nothing), so the literal "reject" this branch
+    // used to test for was never written by anyone: every founder rejection
+    // was graded +1 "no reversal needed". The /decision-log/:id/reverse route
+    // writes "reverse" AND sets status rejected; the executor's own
+    // [AUTO-REJECT] sets status rejected with resolvedBy "autonomous_executor",
+    // which is the machine's call, not the founder's, and is not counted.
+    const founderReversed = row.founderOverrideAction === "reverse";
+    const founderRejected = row.status === "rejected" && row.resolvedBy === "founder";
+    if (founderReversed || founderRejected) {
       score = -2;
-      outcome = "Founder reversed this decision — system chose poorly.";
+      outcome = founderReversed
+        ? "Founder reversed this decision — system chose poorly."
+        : "Founder rejected this recommendation — system chose poorly.";
     } else if (row.resolvedBy === "hard_guardrail") {
       // Hard-guardrail stops are a system WIN, not a decision failure.
       score = 2;

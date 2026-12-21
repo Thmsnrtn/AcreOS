@@ -48,10 +48,18 @@
  *     $500 are founder-only at every tier (financialAuthorityGate:
  *     founderApprovalRequired on tiers 2-5; only "approved" ever executes,
  *     and unanswered approval records expire after the 72h TTL).
+ *   defect_intake — server/jobs/defectIntakeJob.ts + shared/decisions/defectIntake.ts:
+ *     the card carries actionPayload null and options with no action, so no
+ *     answer executes anything; while it is open the hourly intake refreshes
+ *     its count and last-seen time in place. runAutonomousDecisionExecutor
+ *     excludes the type from its pending query and hard-stops it in
+ *     processInboxItem, so the opt-in executor never closes one.
  *
- * Pure, dependency-free, imported by BOTH the server (decisionsInbox.ts) and
- * the client (founder-decisions.tsx) so the two surfaces can never drift.
+ * Pure (its one import is the pure intent classifier), imported by BOTH the
+ * server (decisionsInbox.ts) and the client (founder-decisions.tsx) so the two
+ * surfaces can never drift.
  */
+import { classifyHardStopIntent, intentTokens } from "./hardStopIntent";
 
 /**
  * The truthful caveat for cards the autonomous executor is allowed to touch.
@@ -108,6 +116,11 @@ export const DO_NOTHING_CONTRACTS: Record<string, string> = {
 
   feature_request_flagged:
     `If you never answer: nothing is built or scheduled — this card waits. ${EXECUTOR_CAVEAT}`,
+
+  defect_intake:
+    "If you never answer: nothing is fixed, retried or changed from this card — it waits, " +
+    "and while it stays open the hourly intake updates its count and last-seen time instead " +
+    "of filing another. The autonomous executor never resolves these.",
 };
 
 /**
@@ -164,19 +177,60 @@ export const DEFAULT_DO_NOTHING =
   "the autonomous executor on — then it may resolve routine cards on its next half-hourly " +
   "pass and log them under Auto-handled. Hard-stop actions always wait for you.";
 
-/** True when this item type falls in a founder-only hard-stop class. */
+/**
+ * True when this item type falls in a founder-only hard-stop class: the
+ * guardrail substring lists above, OR the executor's token-intent classifier
+ * (shared/decisions/hardStopIntent.ts — the same function checkHardGuardrails
+ * enforces with). The substring lists alone missed `sign_contract`,
+ * `modify_pricing_plans` and `purge_customer_data` — the hard-stop lane
+ * coverage probes themselves — which the executor already blocks by intent.
+ */
 export function isHardStopItemType(itemType: string): boolean {
   const t = itemType.toLowerCase();
-  return HARD_STOP_TYPE_SUBSTRINGS.some((s) => t.includes(s));
+  if (HARD_STOP_TYPE_SUBSTRINGS.some((s) => t.includes(s))) return true;
+  return classifyHardStopIntent(intentTokens(itemType)) !== null;
+}
+
+/**
+ * The sentence for a card whose class the founder switched to "apply the
+ * recommendation after N days" (shared/decisions/defaultApply.ts). Verified
+ * against server/services/decisionDefaults.ts runDecisionDefaultApply:
+ *   - it runs the card's recommendation through decisionsInboxService.approve
+ *     — the same path, the same executor and the same safety checks as the
+ *     founder's approve tap; a refused or failed run puts the card back to
+ *     waiting and it is never retried by default;
+ *   - applied cards land under Auto-handled with their provenance;
+ *   - while the founder is away (founderAway.ts awayStatus) it holds instead,
+ *     unless the class was marked OK while away.
+ * The structural parts (which classes, which cards) live in defaultApply.ts;
+ * this module only words them, and it re-checks the hard-stop list itself so a
+ * state handed in for a hard-stop class can never change its sentence.
+ */
+function defaultApplyDoNothing(state: { afterDays: number; okWhileAway: boolean }): string {
+  const days = state.afterDays === 1 ? "1 day" : `${state.afterDays} days`;
+  const away = state.okWhileAway
+    ? "This also happens while you're away — you allowed that for this kind of card."
+    : "While you're away it holds this for you instead.";
+  return (
+    `If you never answer: ${days} after this card was raised, the system applies its ` +
+    "recommendation through the same path as your approve tap, with the same safety " +
+    "checks — if a check refuses, the card keeps waiting for you. It's logged under " +
+    `Auto-handled with what ran and why. ${away}`
+  );
 }
 
 /**
  * The per-card "If you do nothing" sentence. Pure; never throws; always
- * returns a non-empty, code-verified sentence.
+ * returns a non-empty, code-verified sentence. `defaultApply` is the card's
+ * state from defaultApplyStateForCard (null when the default does not apply).
  */
-export function doNothingContract(itemType: string): string {
+export function doNothingContract(
+  itemType: string,
+  defaultApply?: { afterDays: number; okWhileAway: boolean } | null,
+): string {
+  if (isHardStopItemType(itemType)) return HARD_STOP_DO_NOTHING;
+  if (defaultApply) return defaultApplyDoNothing(defaultApply);
   const exact = DO_NOTHING_CONTRACTS[itemType];
   if (exact) return exact;
-  if (isHardStopItemType(itemType)) return HARD_STOP_DO_NOTHING;
   return DEFAULT_DO_NOTHING;
 }

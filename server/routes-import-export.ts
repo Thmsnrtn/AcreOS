@@ -13,6 +13,7 @@ import {
   getLeadsData, getPropertiesData, getDealsData, getNotesData,
   createBackupZip, getExpectedColumns, IMPORT_EXPORT_CONTRACT, type ExportFilters,
 } from "./services/importExport";
+import { CSV_INPUT_REFUSAL_COPY } from "./services/csvInputRefusal";
 import { ACQUIRED_NOTES_EXPORT, exportAcquiredNotesToCSV, readAcquiredNotesForExport } from "./services/notes/acquiredNotesExport";
 import {
   createImportJob,
@@ -23,6 +24,7 @@ import {
   listExportJobs,
   readExportArchive,
   MAX_IMPORT_ROWS,
+  ImportTooLargeError,
 } from "./services/migrationJobs";
 import { logger } from "./utils/logger";
 import { tcpaConsentFigures } from "./storage/tcpaConsentFigures";
@@ -227,7 +229,7 @@ export function registerImportExportRoutes(app: Express): void {
 
       res.json(result);
     } catch (error: any) {
-      if (error instanceof CsvInputError) return Errors.badRequest(res, error.message);
+      if (error instanceof CsvInputError) return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[error.code], { reason: error.code });
       logger.error("[import/notes] Error", error);
       Errors.internal(res, error);
     }
@@ -266,8 +268,11 @@ export function registerImportExportRoutes(app: Express): void {
           kind: job.kind,
         });
       } catch (error: any) {
-        if (typeof error?.message === "string" && error.message.includes("exceeds maximum")) {
-          return Errors.badRequest(res, error.message ?? "Bad request");
+        // The row cap is a class, answered with this route's own copy. Any
+        // other failure — a driver error included, whatever its text says —
+        // is a fault, answered generically.
+        if (error instanceof ImportTooLargeError) {
+          return Errors.badRequest(res, `CSV file exceeds maximum of ${MAX_IMPORT_ROWS.toLocaleString()} rows. Please split into smaller files.`);
         }
         logger.error("[import/communications] error", error);
         Errors.internal(res, error);
@@ -408,7 +413,7 @@ export function registerImportExportRoutes(app: Express): void {
 
       res.json(result);
     } catch (error: any) {
-      if (error instanceof CsvInputError) return Errors.badRequest(res, error.message);
+      if (error instanceof CsvInputError) return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[error.code], { reason: error.code });
       logger.error("Import error", error);
       Errors.internal(res, error);
     }
@@ -924,9 +929,7 @@ export function registerImportExportRoutes(app: Express): void {
       const userId = user?.id || user?.id;
       const parsed = exportEverythingSchema.safeParse(req.body ?? {});
       if (!parsed.success) {
-        return res
-          .status(422)
-          .json({ message: "Invalid export params", details: parsed.error.flatten() });
+        return sendError(res, 422, "VALIDATION_FAILED", "Invalid export params", parsed.error.flatten());
       }
       const job = await createExportJob({
         organizationId: org.id,
@@ -979,9 +982,7 @@ export function registerImportExportRoutes(app: Express): void {
         const job = await getExportJob(org.id, id);
         if (!job) return Errors.notFound(res, "Job");
         if (job.status !== "completed") {
-          return res
-            .status(409)
-            .json({ message: `Job is ${job.status}; download is only available when completed` });
+          return sendError(res, 409, "CONFLICT", `Job is ${job.status}; download is only available when completed`);
         }
         const buf = await readExportArchive(id, org.id);
         if (!buf) return sendError(res, 410, "GONE", "Archive expired or unavailable");

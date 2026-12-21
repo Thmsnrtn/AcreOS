@@ -1,7 +1,7 @@
 # AcreOS Terms of Service
-**Version:** 1.0  
+**Version:** 1.2  
 **Effective date:** 2026-06-01  
-**Last updated:** 2026-05-31
+**Last updated:** 2026-12-17
 
 *This is a legally binding agreement. Please read it carefully before using AcreOS.*
 
@@ -19,9 +19,9 @@ The Service is operated by AcreOS ("AcreOS," "we," "us," or "our"), a sole propr
 
 ## 2. Service Description
 
-AcreOS provides a software platform for real estate investors — primarily land investors — that includes tools for lead management, parcel analysis, direct mail campaign management, offer generation, e-signature workflow, seller-finance note servicing, and AI-assisted workflow automation ("Pax"). The Service is a software tool. AcreOS does not provide legal, financial, investment, or tax advice.
+AcreOS provides a software platform for real estate investors — primarily land investors — that includes tools for lead management, parcel analysis, direct mail campaign management, offer generation, e-signature workflow, seller-finance note servicing tools, and AI-assisted workflow automation ("Pax"). The Service is a software tool. AcreOS does not provide legal, financial, investment, or tax advice.
 
-**AcreOS is not a broker, lender, servicer, real estate agent, investment adviser, or fiduciary.** Nothing in the Service or in communications from AcreOS or Pax constitutes legal, financial, tax, or investment advice. You make every decision about your investments, your money, and your business.
+**AcreOS is not a broker, lender, servicer of record, real estate agent, investment adviser, consumer reporting agency, or fiduciary.** Nothing in the Service or in communications from AcreOS or Pax constitutes legal, financial, tax, or investment advice. You make every decision about your investments, your money, and your business.
 
 ---
 
@@ -118,7 +118,8 @@ You agree to use the Service only for lawful purposes and in compliance with all
 - Send spam, unsolicited communications, or violate the CAN-SPAM Act (15 U.S.C. §7701 et seq.) or the TCPA (47 U.S.C. §227)
 - Engage in predatory practices toward property owners, including misrepresentation of your identity, false statements about property values, or coercive tactics
 - Make lending or credit decisions based on protected characteristics in violation of the Fair Housing Act (42 U.S.C. §3604) or the Equal Credit Opportunity Act (15 U.S.C. §1691)
-- Use Pax outputs or any AcreOS data as the basis for decisions regulated by the Fair Credit Reporting Act (15 U.S.C. §1681) without AcreOS's prior written consent and appropriate FCRA certifications
+- Obtain, use or rely on a consumer report for a tenancy, credit or other decision covered by the Fair Credit Reporting Act (15 U.S.C. §1681 et seq.) outside the Service's attested screening flow. That flow records screening facts you obtained yourself, and only after you attest a permissible purpose (15 U.S.C. §1681b); AcreOS does not obtain, pull, furnish or evaluate consumer reports. You remain responsible for permissible purpose, adverse-action notices and every other FCRA duty
+- Treat Pax outputs or other AcreOS data as a consumer report, or use them as a substitute for one, in any decision covered by the FCRA
 - Use the Service to discriminate against any person based on race, color, national origin, religion, sex, familial status, disability, or any other protected class
 - Reverse engineer, decompile, or extract source code from the Service
 - Attempt unauthorized access to AcreOS systems or other users' accounts
@@ -221,7 +222,9 @@ AcreOS will maintain a version history of these Terms accessible at acreos.io/te
 
 By using the Service, you consent to receive electronic communications from AcreOS, including notices, disclosures, and account-related communications, in electronic form. This consent satisfies any requirement that communications be in writing.
 
-The Service includes native e-signature functionality governed by the Electronic Signatures in Global and National Commerce Act (E-SIGN Act, 15 U.S.C. §7001 et seq.) and, where applicable, the Uniform Electronic Transactions Act (UETA). Electronic signatures executed through the Service have the same legal effect as handwritten signatures. The E-SIGN consent flow within the signing surface satisfies §101(c) disclosure requirements.
+The Service includes tools to prepare documents for electronic signature, collect signatures and keep a record of the signing. Electronic signatures and records are governed by the Electronic Signatures in Global and National Commerce Act (E-SIGN Act, 15 U.S.C. §7001 et seq.) and, where applicable, the Uniform Electronic Transactions Act (UETA) or your state's equivalent. Before a consumer signs, the signing surface presents the disclosures and asks for the consent that E-SIGN §101(c) describes.
+
+These signing tools are a tool, not a guarantee. AcreOS does not warrant that a document signed through the Service is validly executed, enforceable or recordable in any particular state. Some documents are excluded from E-SIGN and UETA, and deeds, mortgages, deeds of trust, land contracts and other instruments affecting real property may need a wet signature, notarization, witnesses or particular formatting before they can be recorded. You are responsible for the valid execution and recording of your documents in your state, and for getting legal advice where you need it.
 
 ---
 

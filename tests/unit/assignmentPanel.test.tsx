@@ -105,6 +105,16 @@ describe("AssignmentPanel — persona gate", () => {
   });
 });
 
+describe("AssignmentPanel — earnest money is one click from the deal (W-2)", () => {
+  it("links THIS deal's earnest money, filtered to the deal", async () => {
+    await mount(5);
+    const link = container.querySelector('[data-testid="link-deal-earnest-money"]') as HTMLAnchorElement | null;
+    expect(link, "no earnest-money link on the deal's assignment panel").not.toBeNull();
+    expect(link!.getAttribute("href")).toBe("/earnest-money?dealId=5");
+    expect(link!.textContent).toContain("Earnest money");
+  });
+});
+
 describe("AssignmentPanel — flow states", () => {
   it("an active draft shows the REAL fee in dollars and the generate action", async () => {
     state.assignments = [

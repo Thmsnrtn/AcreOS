@@ -47,7 +47,7 @@ import { BidDialog, DiscardControl, MaxBidLine, OverMaxFlag, RightsStackEditor, 
 import { AuctionCalendarPanel } from "@/components/tax/AuctionCalendarPanel";
 import { LotRecordPanel } from "@/components/tax/LotRecordPanel";
 import { isDiscarded, type DiscardRecord, type MaxBidRecord } from "@shared/tax/maxBid";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useSearch, Link } from "wouter";
 import {

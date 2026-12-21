@@ -13,7 +13,7 @@
  */
 
 import type { PeriodicStatement } from "@shared/schema/reg-z";
-import { DISCLAIMER_WORKSHEET } from "../legalDisclaimers";
+import { borrowerLegend } from "@shared/notes/borrowerLegend";
 
 const PRIMARY = "#9C4221";
 const TEXT = "#1f2937";
@@ -46,12 +46,21 @@ export async function renderPeriodicStatementPdf(input: RenderStatementInput) {
   const { statement, orgName, borrowerName, borrowerAddress, contactPhone, contactEmail } =
     input;
 
+  // N-G2: the statement cites §1026.41 only where the predicate established
+  // that §1026.41 applies. An ACQUIRED-note statement exists only when all
+  // four gates passed (consumer purpose, dwelling collateral, self-serviced,
+  // ownership of record). An ORIGINATED note carries no dwelling or consumer
+  // fact at all, and the 2026-06-02 ruling puts raw-land contracts — the
+  // typical originated note — outside §1026.41, so its statement makes no
+  // statutory claim (docs/legal/acquired-notes-1026-41-ruling.md §1).
+  const citesRegZ = statement.loanType === "acquired_note";
+
   const PDFDocument = (await import("pdfkit")).default;
   const doc = new PDFDocument({
     margin: 50,
     info: {
       Title: `Periodic statement — cycle ${statement.cycleStart}`,
-      Subject: "12 C.F.R. §1026.41 periodic statement",
+      Subject: citesRegZ ? "12 C.F.R. §1026.41 periodic statement" : "Periodic loan statement",
     },
   });
 
@@ -209,15 +218,17 @@ export async function renderPeriodicStatementPdf(input: RenderStatementInput) {
     .fontSize(8)
     .fillColor(MUTED)
     .text(
-      `This statement is provided pursuant to 12 C.F.R. §1026.41. Generated ${new Date(statement.generatedAt).toISOString().slice(0, 10)} for billing cycle ${statement.cycleStart} – ${statement.cycleEnd}.`,
+      `${citesRegZ ? "This statement is provided pursuant to 12 C.F.R. §1026.41. " : ""}Generated ${new Date(statement.generatedAt).toISOString().slice(0, 10)} for billing cycle ${statement.cycleStart} – ${statement.cycleEnd}.`,
       { align: "center" },
     );
 
-  // L1 liability shield — standing worksheet legend. The servicer named
-  // above is the organization; AcreOS is the software that rendered this
-  // statement, and the legend keeps that distinction on the artifact.
+  // L1 liability shield, addressed to the borrower who reads this (N-G7).
+  // The servicer named above is the organization; AcreOS is the software
+  // that rendered this statement, and the legend keeps that distinction on
+  // the artifact without telling the borrower the lender's own figures "may
+  // contain errors" (shared/notes/borrowerLegend.ts).
   doc.moveDown(0.4);
-  doc.fontSize(7).fillColor(MUTED).text(DISCLAIMER_WORKSHEET, { align: "center" });
+  doc.fontSize(7).fillColor(MUTED).text(borrowerLegend(orgName), { align: "center" });
 
   return doc;
 }

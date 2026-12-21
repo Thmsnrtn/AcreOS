@@ -39,6 +39,8 @@ import { format } from "date-fns";
 import { calendarDateFromInput, calendarDateToInput, formatCalendarDate } from "@/lib/calendar-date";
 import { useToast } from "@/hooks/use-toast";
 import { Verbs } from "@/lib/labels";
+import { fillableMergeTokens, isCampaignChannel } from "@shared/outreach/campaignMergeTokens";
+import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 
 const campaignTypes = [
   { value: 'direct_mail', label: 'Direct Mail', icon: Mail },
@@ -597,8 +599,7 @@ function CampaignList({ campaigns, isLoading, onSelect, onCreateNew }: {
     <div className="grid gap-4">
       {campaigns.map((campaign) => {
         const TypeIcon = campaignTypes.find(t => t.value === campaign.type)?.icon || Mail;
-        const deliveryRate = campaign.totalSent ? ((campaign.totalDelivered || 0) / campaign.totalSent * 100).toFixed(0) : '0';
-        
+
         return (
           <Card 
             key={campaign.id} 
@@ -622,34 +623,19 @@ function CampaignList({ campaigns, isLoading, onSelect, onCreateNew }: {
                 </Badge>
               </div>
 
-              <div className="mt-4 grid grid-cols-4 gap-4">
+              {/* Sent and Responded only: delivered, opened and clicked have
+                  no writer (shared/outreach/campaignEngagement.ts), so a tile
+                  for them would show a 0 nothing measured. */}
+              <div className="mt-4 grid grid-cols-2 gap-4">
                 <div>
                   <p className="text-xs text-muted-foreground">Sent</p>
                   <p className="font-medium tabular-nums">{campaign.totalSent || 0}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Delivered</p>
-                  <p className="font-medium tabular-nums">{campaign.totalDelivered || 0}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Opened</p>
-                  <p className="font-medium tabular-nums">{campaign.totalOpened || 0}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Responded</p>
                   <p className="font-medium text-acr-pos tabular-nums">{campaign.totalResponded || 0}</p>
                 </div>
               </div>
-
-              {campaign.totalSent ? (
-                <div className="mt-4">
-                  <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                    <span>Delivery rate</span>
-                    <span className="tabular-nums">{deliveryRate}%</span>
-                  </div>
-                  <Progress value={Number(deliveryRate)} className="h-1.5" />
-                </div>
-              ) : null}
 
               <SparklineTrend campaignId={campaign.id} />
             </CardContent>
@@ -1019,25 +1005,14 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
               <div className="space-y-4">
                 <div>
                   <div className="flex justify-between text-sm mb-1">
-                    <span>Delivery rate</span>
-                    <span className="tabular-nums">{campaign.totalSent ? ((campaign.totalDelivered || 0) / campaign.totalSent * 100).toFixed(1) : 0}%</span>
-                  </div>
-                  <Progress value={campaign.totalSent ? ((campaign.totalDelivered || 0) / campaign.totalSent * 100) : 0} className="h-2" />
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span>Open rate</span>
-                    <span className="tabular-nums">{campaign.totalDelivered ? ((campaign.totalOpened || 0) / campaign.totalDelivered * 100).toFixed(1) : 0}%</span>
-                  </div>
-                  <Progress value={campaign.totalDelivered ? ((campaign.totalOpened || 0) / campaign.totalDelivered * 100) : 0} className="h-2" />
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
                     <span>Response rate</span>
                     <span className="tabular-nums">{campaign.totalSent ? ((campaign.totalResponded || 0) / campaign.totalSent * 100).toFixed(1) : 0}%</span>
                   </div>
                   <Progress value={campaign.totalSent ? ((campaign.totalResponded || 0) / campaign.totalSent * 100) : 0} className="h-2" />
                 </div>
+                <p className="text-xs text-muted-foreground" data-testid="text-engagement-not-tracked">
+                  {campaignEngagementNotTrackedSentence()}
+                </p>
               </div>
             </CardContent>
           </Card>
@@ -1197,8 +1172,8 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
   const { data: healthData } = useQuery<{ services: HealthService[] }>({
     queryKey: ['/api/system/health'],
   });
-  // Cycle 5 r4 Ty: show the live lead count next to the recipient
-  // selector so the user knows what list they're about to mail to.
+  // The live lead count, shown beside the form's Recipients note (DEFECT-0169).
+  // Recipients are picked in the send dialog; the form itself sends no filter.
   const { data: leads, total: leadTotal } = useLeads();
   const leadCount = leadTotal ?? (Array.isArray(leads) ? leads.length : 0);
 
@@ -1420,69 +1395,26 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
             </div>
           </button>
         </div>
-        <p className="text-xs text-muted-foreground mt-2">
-          {"Variables: {{firstName}}, {{lastName}}, {{county}}, {{state}}, {{apn}}, {{offerAmount}}, {{acreage}}, {{assessedValue}}, {{marketValue}}, {{landUseCode}}, {{lastSalePrice}}, {{ownerType}}"}
+        {/* Rendered from the same table the send routes fill from and refuse
+            against (DEFECT-0169). It used to list twelve variables, most of
+            which no channel filled, and direct mail fills none. */}
+        <p className="text-xs text-muted-foreground mt-2" data-testid="text-campaign-variables">
+          {isCampaignChannel(campaignType) && fillableMergeTokens(campaignType).length > 0
+            ? `Variables: ${fillableMergeTokens(campaignType).map((t) => `{{${t}}}`).join(", ")}. Any other {{…}} is refused at send.`
+            : "Direct mail is printed exactly as written: it fills no {{…}} variables, and a campaign containing one is refused at send."}
         </p>
         <p className="text-xs text-muted-foreground mt-1">
-          Blind-offer example: set {"{{offerAmount}}"} = 25% × {"{{assessedValue}}"} at list-import time, then reference {"{{offerAmount}}"} in your template.
+          To make per-parcel offers from assessed values, use the{" "}
+          <Link href="/blind-offer-wizard" className="underline hover:text-foreground">Blind Offer wizard</Link>.
         </p>
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="offer-percent">
-          Blind-offer formula <span className="text-muted-foreground font-normal">(optional)</span>
-        </Label>
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm text-muted-foreground">{"{{offerAmount}}"} =</span>
-          <Input
-            id="offer-percent"
-            {...form.register("offerPercent" as any)}
-            type="number"
-            inputMode="numeric"
-            placeholder="25"
-            step="1"
-            min="1"
-            max="100"
-            className="w-24 text-right tabular-nums"
-            aria-label="Offer percent"
-            data-testid="input-offer-percent"
-          />
-          <span className="text-sm text-muted-foreground">% of</span>
-          <select
-            {...form.register("offerBase" as any)}
-            defaultValue="assessedValue"
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-            aria-label="Offer base field"
-            data-testid="select-offer-base"
-          >
-            <option value="assessedValue">{"{{assessedValue}}"}</option>
-            <option value="marketValue">{"{{marketValue}}"}</option>
-            <option value="lastSalePrice">{"{{lastSalePrice}}"}</option>
-          </select>
-        </div>
+      <div className="space-y-1" data-testid="text-recipients-chosen-at-send">
+        <p className="text-sm font-medium">Recipients</p>
         <p className="text-xs text-muted-foreground">
-          Leave blank to enter offers as a static amount in your CSV. When set, AcreOS computes per-row {"{{offerAmount}}"} at send time.
-        </p>
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="recipient-filter">
-          Recipients <span className="text-destructive" aria-hidden="true">*</span>
-        </Label>
-        <select
-          id="recipient-filter"
-          {...form.register("recipientFilter" as any)}
-          defaultValue="all"
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm w-full"
-          data-testid="select-recipient-filter"
-        >
-          <option value="all">All current leads ({leadCount.toLocaleString()})</option>
-          <option value="tax_delinquent">Tax-delinquent only</option>
-          <option value="absentee">Absentee owners only</option>
-          <option value="new">New (never contacted)</option>
-        </select>
-        <p className="text-xs text-muted-foreground">
-          Or upload a fresh CSV on the <Link href="/leads" className="underline hover:text-foreground">Leads</Link> page and come back here.
+          You choose who receives this campaign when you send it, from your{" "}
+          {leadCount.toLocaleString()} current leads. Or upload a fresh CSV on the{" "}
+          <Link href="/leads" className="underline hover:text-foreground">Leads</Link> page first.
         </p>
       </div>
 

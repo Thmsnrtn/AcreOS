@@ -24,6 +24,7 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor } from "./services/esign/signingProgress";
+import { SIGNER_CONSENT_TEXT } from "@shared/esign/signerConsent";
 import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
 import { hashDocumentContent } from "./services/esign/contentIntegrity";
 import { clock } from "./utils/clock";
@@ -290,13 +291,8 @@ export function registerPublicSignRoutes(app: Express): void {
         .orderBy(desc(signingConsentAudit.consentedAt))
         .limit(1);
       if (!consentRow) {
-        return res.status(412).json({
-          error: "ESIGN_CONSENT_REQUIRED",
-          message:
-            "E-SIGN Act §101(c) consent has not been captured for this signer + document. " +
-            "The signing UI must present the five required disclosures before submitting a signature.",
-          statusCode: 412,
-        });
+        return sendError(res, 412, "ESIGN_CONSENT_REQUIRED", "E-SIGN Act §101(c) consent has not been captured for this signer + document. " +
+            "The signing UI must present the five required disclosures before submitting a signature.");
       }
 
       // What the signer saw must be what is signed. A pending_signature document
@@ -334,8 +330,7 @@ export function registerPublicSignRoutes(app: Express): void {
         ipAddress: req.ip || (req.headers["x-forwarded-for"] as string) || null,
         userAgent: (req.headers["user-agent"] as string) || null,
         consentGiven: consentGiven !== false,
-        consentText:
-          "I agree that this electronic signature is legally binding and has the same legal effect as a handwritten signature.",
+        consentText: SIGNER_CONSENT_TEXT,
         // The content this signer is signing, as read for this request, hashed
         // exactly as the operator route and every integrity reader hash it.
         // Without it the sealed PDF and the completion certificate have nothing

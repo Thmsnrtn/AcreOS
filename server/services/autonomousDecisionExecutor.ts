@@ -192,6 +192,52 @@ import { companyAgentService } from "./companyAgents";
 import { logger } from "../utils/logger";
 import { AUTONOMOUS_SPEND_CEILING_CENTS } from "./financialAuthorityGate";
 import { clock } from "../utils/clock";
+import { DEFECT_INTAKE_ITEM_TYPE } from "@shared/decisions/defectIntake";
+import { DEFAULT_APPLY_EXCLUDED_KEY } from "@shared/decisions/defaultApply";
+
+/**
+ * Billing, legal and account-standing support tickets are never answered by a
+ * machine (founder ruling 2026-12-19, recorded by the desk with Tom's
+ * auto-send confirmation: "any class touching billing, legal, or account
+ * standing remains excluded from auto-send"). `createFromEscalation` marks
+ * such a card with `contextBundle.defaultApplyExcluded`, and default-apply
+ * skips it; this executor sends support replies too, so it honours the same
+ * mark. A card created before the mark existed is classified from its ticket
+ * by the same rule, `supportAutoSendExclusion`, so there is one definition.
+ * A ticket that cannot be read is kept for the founder: this check fails
+ * closed, never open.
+ *
+ * Returns the reason the card stays with the founder, or null.
+ */
+async function supportCardKeptForFounder(item: {
+  contextBundle?: unknown;
+  sourceTicketId?: number | null;
+  organizationId?: number | null;
+}): Promise<string | null> {
+  const bundle = item.contextBundle as Record<string, unknown> | null | undefined;
+  const mark = bundle?.[DEFAULT_APPLY_EXCLUDED_KEY];
+  if (typeof mark === "string" && mark.trim().length > 0) return mark.trim();
+  if (!item.sourceTicketId || item.organizationId == null) return null;
+  try {
+    const [ticket] = await db
+      .select({ subject: supportTickets.subject, description: supportTickets.description, category: supportTickets.category })
+      .from(supportTickets)
+      .where(and(eq(supportTickets.id, item.sourceTicketId), eq(supportTickets.organizationId, item.organizationId)))
+      .limit(1);
+    if (!ticket) return null;
+    const { supportAutoSendExclusion } = await import("./decisionsInbox");
+    return supportAutoSendExclusion({
+      isBilling: ticket.category === "billing",
+      subject: ticket.subject,
+      description: ticket.description,
+    });
+  } catch (err) {
+    logger.warn(`[AutonomousExecutor] could not read ticket #${item.sourceTicketId} to classify support card; keeping it for the founder`, err as Error);
+    return "its ticket could not be read to check whether it is a billing, legal or account-standing ticket";
+  }
+}
+import { classifyHardStopIntent, intentTokens } from "@shared/decisions/hardStopIntent";
+import { awayStatus, markHeldForFounder } from "./founderAway";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Configuration — all controlled via env vars (founder owns these, system cannot change)
@@ -678,70 +724,17 @@ const LEGAL_SIGNING_ACTIONS = [
 // for unknown item types, so a euphemism that slips through executes nothing
 // and is recorded as unexecuted.
 
-function intentTokens(...parts: Array<string | null | undefined>): Set<string> {
-  const out = new Set<string>();
-  for (const p of parts) {
-    if (!p) continue;
-    for (const t of String(p)
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)) {
-      if (t) out.add(t);
-    }
-  }
-  return out;
-}
-
-interface HardStopIntent {
-  name: string;
-  /** Any single token blocks on its own. */
-  singles: string[];
-  /** One noun AND one verb, in any order, block together. */
-  nouns: string[];
-  verbs: string[];
-  reason: string;
-}
-
-const HARD_STOP_INTENTS: HardStopIntent[] = [
-  {
-    name: "billing/pricing",
-    singles: ["pricing", "reprice", "repricing", "discount", "discounts", "promo", "promos", "coupon", "coupons", "chargeback", "refund", "refunds", "waive", "waiver"],
-    nouns: ["price", "prices", "tier", "tiers", "plan", "plans", "subscription", "subscriptions", "billing", "invoice", "invoices", "allowance", "allowances", "quota", "quotas", "seat", "seats", "trial", "trials", "fee", "fees", "credit", "credits", "rate", "rates", "account"],
-    verbs: ["change", "modify", "update", "set", "adjust", "apply", "create", "grant", "upgrade", "downgrade", "cancel", "extend", "bump", "raise", "increase", "decrease", "lower", "override", "waive", "comp", "issue", "revoke"],
-    reason: "billing/pricing change — pricing is a founder-only hard stop",
-  },
-  {
-    name: "data deletion",
-    singles: ["delete", "deletes", "deletion", "deletions", "erase", "erasure", "purge", "purges", "wipe", "wipes", "truncate", "destroy", "expunge", "shred", "forgotten", "anonymize", "anonymise", "gdpr", "ccpa"],
-    nouns: ["record", "records", "data", "account", "accounts", "org", "orgs", "organization", "organizations", "lead", "leads", "customer", "customers", "table", "tables", "row", "rows"],
-    verbs: ["remove", "drop", "clear", "prune", "scrub", "clean", "cleanup"],
-    reason: "customer-data deletion — a founder-only hard stop",
-  },
-  {
-    name: "legal signing",
-    singles: ["sign", "signing", "signed", "signature", "signatures", "esign", "countersign", "notarize", "notarization", "loi", "docusign"],
-    nouns: ["contract", "contracts", "agreement", "agreements", "envelope", "envelopes", "document", "documents", "terms", "addendum", "lease", "deed"],
-    verbs: ["execute", "send", "accept", "bind", "countersign", "finalize", "ratify", "deliver"],
-    reason: "legally binding act — legal signing is founder-only forever",
-  },
-  {
-    name: "money movement",
-    singles: ["payout", "payouts", "disburse", "disbursement", "disbursements", "wire", "ach", "remit", "remittance"],
-    nouns: ["payment", "payments", "funds", "money", "balance", "escrow"],
-    verbs: ["transfer", "send", "move", "initiate", "execute", "release", "capture", "charge"],
-    reason: "money movement — customer money never moves autonomously",
-  },
-];
-
-function classifyHardStopIntent(tokens: Set<string>): HardStopIntent | null {
-  for (const intent of HARD_STOP_INTENTS) {
-    if (intent.singles.some((t) => tokens.has(t))) return intent;
-    const noun = intent.nouns.some((t) => tokens.has(t));
-    const verb = intent.verbs.some((t) => tokens.has(t));
-    if (noun && verb) return intent;
-  }
-  return null;
-}
+// The classifier itself lives in shared/decisions/hardStopIntent.ts (moved
+// 2026-12-18, verbatim) so the pure decision-default eligibility rule
+// (shared/decisions/defaultApply.ts) applies the SAME intent classification
+// this executor enforces — one classifier, not a second copy that could drift.
+/**
+ * Classes whose triage "auto-approve" means only "seen": activity
+ * notifications that carry no action. The executor closes these as
+ * auto_resolved and says nothing ran. Every other triage auto-approve is left
+ * for the founder (see processInboxItem).
+ */
+const TRIAGE_ACKNOWLEDGE_ONLY_CLASSES: ReadonlySet<string> = new Set(["agent_event"]);
 
 /** Destructive verb + an "all X"-shaped scope anywhere in the payload. */
 const BULK_SCOPE_RE = /"(?:all|entire|every)[_ ]?(?:leads|customers|records|orgs|organizations|accounts|data|notes|deals|properties)"/;
@@ -908,7 +901,10 @@ async function captureTelemetryBaseline(): Promise<Record<string, number>> {
   }
 }
 
-async function processInboxItem(item: any): Promise<ExecutionResult> {
+async function processInboxItem(
+  item: any,
+  run?: { founderAway: () => Promise<{ away: boolean; summary: string }> },
+): Promise<ExecutionResult> {
   const result: ExecutionResult = {
     itemId: item.id,
     itemType: item.itemType,
@@ -925,6 +921,30 @@ async function processInboxItem(item: any): Promise<ExecutionResult> {
   if (item.itemType === "cmo_ad_review") {
     result.decision = { action: "hard_stop", confidence: 1, reasoning: "Video bundles require founder review in /founder/cmo" };
     return result;
+  }
+
+  // S5: defect-intake cards are the founder's to read. Never triaged, never a
+  // model call, never resolved here (defence in depth behind the query above).
+  if (item.itemType === DEFECT_INTAKE_ITEM_TYPE) {
+    result.decision = { action: "hard_stop", confidence: 1, reasoning: "Defect-intake cards record an observed failure for the founder; nothing to execute" };
+    return result;
+  }
+
+  // Billing, legal and account-standing support cards are the founder's to
+  // answer: no model call, no reply, no status write (the card stays in the
+  // founder's queue). See supportCardKeptForFounder.
+  if (item.itemType === "support_escalation") {
+    const keptFor = await supportCardKeptForFounder(item);
+    if (keptFor) {
+      result.decision = {
+        action: "hard_stop",
+        confidence: 1,
+        reasoning: `Kept for the founder: ${keptFor}. Billing, legal and account-standing tickets are never answered automatically.`,
+      };
+      result.executedAction = "kept_for_founder";
+      result.executionSuccess = true;
+      return result;
+    }
   }
 
   // ── Pax pause kill-switch (Workstream A honesty) ────────────────────────
@@ -962,6 +982,37 @@ async function processInboxItem(item: any): Promise<ExecutionResult> {
     }
   }
 
+  // ── Safe when away (self-operation 2026-12-18) ─────────────────────────
+  // While the founder is away (founderAway.ts — computed from recorded
+  // founder activity; unknown or unreadable = away), this executor stands in
+  // for nobody: every card is HELD for the founder — left pending, stamped
+  // with the hold so the Letter can show the held queue, never triaged,
+  // guessed at by a model, or executed. Same gate position and shape as the
+  // Pax-pause kill switch above: before triage/LLM/execution, logged, never
+  // silent. Away ends on the founder's next activity; the next pass resumes.
+  if (run) {
+    let posture: { away: boolean; summary: string };
+    try {
+      posture = await run.founderAway();
+    } catch {
+      posture = { away: true, summary: "founder away posture unreadable — holding (fail closed)" };
+    }
+    if (posture.away) {
+      result.decision = { action: "defer", confidence: 100, reasoning: `Held for the founder: ${posture.summary}` };
+      result.executedAction = "held_founder_away";
+      result.executionSuccess = true;
+      try {
+        await markHeldForFounder(item, "autonomous_executor", posture.summary);
+      } catch (err) {
+        logger.warn("[AutonomousExecutor] hold stamp failed (item still held)", {
+          metadata: { itemId: item.id, error: err instanceof Error ? err.message : String(err) },
+        });
+      }
+      logger.info(`[AutonomousExecutor] Holding item #${item.id} for the founder — ${posture.summary}`);
+      return result;
+    }
+  }
+
   // ── Agent Attribution (Sovereign Company Protocol) ──
   const ownerAgent = companyAgentService.getOwnerForDecisionType(item.itemType);
   if (ownerAgent && !item.ownerAgentCodename) {
@@ -993,21 +1044,49 @@ async function processInboxItem(item: any): Promise<ExecutionResult> {
     });
 
     if (triageDecision.kind === "auto-approve") {
+      // Refuse-not-fabricate. Triage runs nothing: it only writes a status.
+      // It used to write "approved" here, for every class it auto-approves
+      // (agent_initiative, agent_recommendation, agent_event), and none of
+      // them has an executor below, so the card read "approved" while nothing
+      // ran. And an agent_initiative card exists precisely because the
+      // initiative engine declined to auto-execute it (low trust or low
+      // confidence), so "approving" it either drops the initiative silently
+      // or would override the engine's own refusal.
+      //
+      // So triage approves nothing. A purely informational class is closed
+      // as machine-resolved, saying nothing ran; every other class is left
+      // pending for the founder, with no write and no model call.
+      if (TRIAGE_ACKNOWLEDGE_ONLY_CLASSES.has(item.itemType)) {
+        result.decision = {
+          action: "approve",
+          confidence: triageDecision.confidence,
+          reasoning: `Triage acknowledged: ${triageDecision.reason}`,
+        };
+        result.executedAction = "acknowledged_informational: nothing to execute";
+        result.executionSuccess = true;
+        await db.update(decisionsInboxItems)
+          .set({
+            status: "auto_resolved",
+            resolvedAt: clock.now(),
+            resolvedBy: "intelligence/triage",
+            // Recorded on the card, not in founderOverrideAction: that column
+            // is read as "the founder reversed this" (founderNarrative.ts).
+            contextBundle: {
+              ...((item.contextBundle as Record<string, unknown> | null) ?? {}),
+              triage: { acknowledged: true, executed: false, reason: triageDecision.reason },
+            },
+            updatedAt: clock.now(),
+          })
+          .where(eq(decisionsInboxItems.id, item.id));
+        return result;
+      }
       result.decision = {
-        action: "approve",
+        action: "defer",
         confidence: triageDecision.confidence,
-        reasoning: `Triage auto-approve: ${triageDecision.reason}`,
+        reasoning: `Left for the founder: triage would approve (${triageDecision.reason}), but the executor runs nothing for "${item.itemType}", so an approval here would record an action no one carried out.`,
       };
-      result.executedAction = "auto_approved_via_triage";
+      result.executedAction = "left_for_founder: triage approval has no executor";
       result.executionSuccess = true;
-      await db.update(decisionsInboxItems)
-        .set({
-          status: "approved",
-          resolvedAt: clock.now(),
-          resolvedBy: "intelligence/triage",
-          updatedAt: clock.now(),
-        })
-        .where(eq(decisionsInboxItems.id, item.id));
       return result;
     }
     if (triageDecision.kind === "auto-reject") {
@@ -1602,17 +1681,39 @@ export async function runAutonomousDecisionExecutor(): Promise<DecisionExecutorR
   // Get all pending items, highest urgency first
   const pendingItems = await db.select()
     .from(decisionsInboxItems)
-    .where(and(eq(decisionsInboxItems.status, "pending"), ne(decisionsInboxItems.itemType, "cmo_ad_review")))
+    .where(and(
+      eq(decisionsInboxItems.status, "pending"),
+      ne(decisionsInboxItems.itemType, "cmo_ad_review"),
+      // S5: a defect-intake card records an observed failure for the founder;
+      // it has nothing to execute, and closing it would hide the defect. It
+      // never takes one of this tick's 20 slots.
+      ne(decisionsInboxItems.itemType, DEFECT_INTAKE_ITEM_TYPE),
+      // A support card marked for the founder (billing, legal, account
+      // standing) is never answered here, so it never takes one of the 20
+      // slots either: high-urgency billing cards would otherwise crowd out
+      // the cards this executor can actually work.
+      sql`NOT (${decisionsInboxItems.itemType} = ${"support_escalation"} AND COALESCE(btrim(${decisionsInboxItems.contextBundle} ->> ${DEFAULT_APPLY_EXCLUDED_KEY}), '') <> '')`,
+    ))
     .orderBy(desc(decisionsInboxItems.urgencyScore))
     .limit(20); // Process up to 20 items per run (cost guard)
 
   const results: ExecutionResult[] = [];
   let approved = 0, rejected = 0, deferred = 0, hardStopped = 0, successes = 0, failures = 0;
 
+  // Away posture, read at most once per pass and only when a card reaches
+  // the hold gate (founderAway.ts).
+  let awayRead: Promise<{ away: boolean; summary: string }> | null = null;
+  const runCtx = {
+    founderAway: () => {
+      if (!awayRead) awayRead = awayStatus();
+      return awayRead;
+    },
+  };
+
   for (const item of pendingItems) {
     try {
       logger.info(`[AutonomousExecutor] Processing item #${item.id} (${item.itemType}, urgency: ${item.urgencyScore})`);
-      const result = await processInboxItem(item);
+      const result = await processInboxItem(item, runCtx);
       results.push(result);
 
       if (result.decision.action === "approve") approved++;

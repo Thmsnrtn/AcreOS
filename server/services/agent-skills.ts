@@ -13,6 +13,7 @@ import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
+import { thrownText, thrownMessageOr } from "../utils/thrownText";
 export type CoreAgentType = "research" | "deals" | "communications" | "operations";
 
 /**
@@ -129,10 +130,10 @@ const lookupParcelSkill: Skill = {
         data: result.parcel,
         message: `Found parcel ${apn} via ${result.source}`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Parcel lookup failed",
+        error: thrownMessageOr(error, "Parcel lookup failed"),
       };
     }
   },
@@ -196,8 +197,8 @@ const lookupEnvironmentalSkill: Skill = {
               riskScore += 2;
             }
           }
-        } catch (error: any) {
-          results[category] = { success: false, error: error.message };
+        } catch (error: unknown) {
+          results[category] = { success: false, error: thrownText(error) };
         }
       }
 
@@ -215,10 +216,10 @@ const lookupEnvironmentalSkill: Skill = {
         },
         message: `Environmental analysis complete: ${riskLevel} risk`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Environmental lookup failed",
+        error: thrownMessageOr(error, "Environmental lookup failed"),
       };
     }
   },
@@ -306,10 +307,10 @@ ${org?.name || "AcreOS"}
         },
         message: `Offer letter generated for $${offerPrice.toLocaleString()}`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Failed to generate offer",
+        error: thrownMessageOr(error, "Failed to generate offer"),
       };
     }
   },
@@ -416,10 +417,10 @@ const calculateFinancingSkill: Skill = {
         },
         message: `Monthly payment: $${(Math.round(monthlyPayment * 100) / 100).toLocaleString()}`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Financing calculation failed",
+        error: thrownMessageOr(error, "Financing calculation failed"),
       };
     }
   },
@@ -480,10 +481,10 @@ const researchCompsSkill: Skill = {
         message: `Found ${result.comps.length} comparable properties`,
         costIncurred: result.comps.length > 0 ? 2 : 0,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Comps research failed",
+        error: thrownMessageOr(error, "Comps research failed"),
       };
     }
   },
@@ -544,8 +545,8 @@ const enrichLeadSkill: Skill = {
           const stateCountyPath = `${property.state}/${property.county.replace(/\s+/g, "-")}`;
           const parcelResult = await lookupParcelByAPN(property.apn, stateCountyPath, context.organizationId);
           enrichmentResults.property_data = parcelResult;
-        } catch (error: any) {
-          enrichmentResults.property_data = { success: false, error: error.message };
+        } catch (error: unknown) {
+          enrichmentResults.property_data = { success: false, error: thrownText(error) };
         }
       }
 
@@ -567,8 +568,8 @@ const enrichLeadSkill: Skill = {
             }
           }
           enrichmentResults.environmental = envResults;
-        } catch (error: any) {
-          enrichmentResults.environmental = { success: false, error: error.message };
+        } catch (error: unknown) {
+          enrichmentResults.environmental = { success: false, error: thrownText(error) };
         }
       }
 
@@ -581,8 +582,8 @@ const enrichLeadSkill: Skill = {
             marketAnalysis: compsResult.marketAnalysis,
             offerPrices: compsResult.offerPrices,
           };
-        } catch (error: any) {
-          enrichmentResults.comps = { success: false, error: error.message };
+        } catch (error: unknown) {
+          enrichmentResults.comps = { success: false, error: thrownText(error) };
         }
       }
 
@@ -595,10 +596,10 @@ const enrichLeadSkill: Skill = {
         },
         message: `Lead ${leadId} enriched with ${types.join(", ")}`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Lead enrichment failed",
+        error: thrownMessageOr(error, "Lead enrichment failed"),
       };
     }
   },
@@ -784,8 +785,8 @@ const generateBatchOffersSkill: Skill = {
           });
 
           results.offersGenerated++;
-        } catch (err: any) {
-          results.errors.push(`Lead ${lead.id}: ${err.message}`);
+        } catch (err: unknown) {
+          results.errors.push(`Lead ${lead.id}: ${thrownText(err)}`);
           results.skipped++;
         }
       }
@@ -803,8 +804,8 @@ const generateBatchOffersSkill: Skill = {
         message: `Generated ${results.offersGenerated} offers, ${results.skipped} skipped`,
         costIncurred: results.offersGenerated * 2,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Batch offer generation failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Batch offer generation failed") };
     }
   },
 };
@@ -913,8 +914,8 @@ const scrubLeadListSkill: Skill = {
           `Scrubbed list ${listId}: ${stats.members} members, ${stats.duplicates} duplicates removed` +
           (opts.validateAddresses ? `, ${stats.verified} addresses verified, ${stats.unverified} unverified` : ""),
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Lead list scrubbing failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Lead list scrubbing failed") };
     }
   },
 };
@@ -1017,8 +1018,8 @@ const scoreBuyerSkill: Skill = {
         },
         message: `Buyer score: ${score}/100 (${recommendation})`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Buyer scoring failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Buyer scoring failed") };
     }
   },
 };
@@ -1107,8 +1108,8 @@ Suited to:
         },
         message: `Generated ${style} ad copy for property ${propertyId}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Ad copy generation failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Ad copy generation failed") };
     }
   },
 };
@@ -1189,8 +1190,8 @@ const startCollectionSequenceSkill: Skill = {
         },
         message: `Note ${noteId} enrolled in collection sequence "${sequence.name}"`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Failed to start collection sequence" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Failed to start collection sequence") };
     }
   },
 };
@@ -1281,8 +1282,8 @@ const researchCountySkill: Skill = {
         data: research,
         message: `Research complete for ${county}, ${state}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "County research failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "County research failed") };
     }
   },
 };
@@ -1439,8 +1440,8 @@ const prepareContractSkill: Skill = {
         },
         message: `Contract prepared for ${buyerName} - $${salePrice.toLocaleString()} (${paymentType})`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Contract preparation failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Contract preparation failed") };
     }
   },
 };
@@ -1506,8 +1507,8 @@ const generateClosingPacketSkill: Skill = {
         },
         message: `Closing packet created for deal ${dealId} with ${documentList.length} documents`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Failed to generate closing packet" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Failed to generate closing packet") };
     }
   },
 };
@@ -1604,8 +1605,8 @@ const processPayoffSkill: Skill = {
         },
         message: `Payoff quote recorded: $${dollars(quote.totalPayoffCents).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, good through ${quote.payoffDate}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Payoff calculation failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Payoff calculation failed") };
     }
   },
 };
@@ -1706,8 +1707,8 @@ const escalateDelinquencySkill: Skill = {
         },
         message: `Note ${noteId} escalated from ${previousStep} to ${escalationType}${sendNotification ? " (no notice sent — see notificationReason)" : ""}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Escalation failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Escalation failed") };
     }
   },
 };
@@ -1861,8 +1862,8 @@ const generateSwotReportSkill: Skill = {
         },
         message: `SWOT report generated for property ${propertyId}: ${recommendation}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "SWOT report generation failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "SWOT report generation failed") };
     }
   },
 };
@@ -1912,10 +1913,10 @@ const gisPropertyEnrichmentSkill: Skill = {
         data: result,
         message: `Property enrichment complete for (${latitude}, ${longitude}) in ${result.lookupTimeMs}ms`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "GIS property enrichment failed",
+        error: thrownMessageOr(error, "GIS property enrichment failed"),
       };
     }
   },
@@ -1971,10 +1972,10 @@ const gisFloodLookupSkill: Skill = {
         },
         message: `Flood zone: ${result.data.zone || "Unknown"}, Risk: ${result.data.riskLevel || "Unknown"}`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Flood zone lookup failed",
+        error: thrownMessageOr(error, "Flood zone lookup failed"),
       };
     }
   },
@@ -2035,10 +2036,10 @@ const gisEnvironmentalLookupSkill: Skill = {
         },
         message: `Environmental risk: ${riskLevel}, ${superfundCount} Superfund site(s) nearby`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Environmental lookup failed",
+        error: thrownMessageOr(error, "Environmental lookup failed"),
       };
     }
   },
@@ -2100,10 +2101,10 @@ const gisInfrastructureLookupSkill: Skill = {
         },
         message: `Found ${infrastructure.hospitals.count} hospitals, ${infrastructure.fireStations.count} fire stations, ${infrastructure.schools.count} schools nearby`,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Infrastructure lookup failed",
+        error: thrownMessageOr(error, "Infrastructure lookup failed"),
       };
     }
   },
@@ -2172,10 +2173,10 @@ const gisHazardsLookupSkill: Skill = {
           ? `High risk for: ${highRisks.join(", ")}`
           : "No high-risk natural hazards identified",
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Natural hazards lookup failed",
+        error: thrownMessageOr(error, "Natural hazards lookup failed"),
       };
     }
   },
@@ -2301,10 +2302,10 @@ const browserResearchSkill: Skill = {
         success: false,
         error: "Either 'url' or 'templateName' must be provided",
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       return {
         success: false,
-        error: error.message || "Browser research failed",
+        error: thrownMessageOr(error, "Browser research failed"),
       };
     }
   },
@@ -2413,8 +2414,8 @@ const scoreLeadSkill: Skill = {
         data: { leadId, leadName: `${lead.firstName ?? ""} ${lead.lastName ?? ""}`, score, grade, factors, nextAction },
         message: `Lead score: ${score}/100 (${grade}) — ${nextAction}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Lead scoring failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Lead scoring failed") };
     }
   },
 };
@@ -2490,8 +2491,8 @@ Do not include legal advice disclaimers inside the letter body. Keep it under 35
         data: { propertyId, leadId, offerPrice, tone: tone || "professional", offerLetter, generatedAt: clock.now().toISOString() },
         message: `Offer letter drafted for $${offerPrice.toLocaleString()} on ${property.address || `Property #${propertyId}`}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Offer letter generation failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Offer letter generation failed") };
     }
   },
 };
@@ -2581,8 +2582,8 @@ const analyzeNoteSkill: Skill = {
         },
         message: `Note #${noteId} — ${healthRating} | Remaining: $${Math.round(remainingBalance).toLocaleString()} | Yield: ~${Math.round(yield_ * 10) / 10}% | ${monthsRemaining} months left`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Note analysis failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Note analysis failed") };
     }
   },
 };
@@ -2674,8 +2675,8 @@ Be specific and actionable.`;
         },
         message: `Follow-up suggestion for ${lead.firstName ?? ""}: ${suggestion.channel || "email"} — ${suggestion.timing || "as soon as possible"}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Follow-up suggestion failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Follow-up suggestion failed") };
     }
   },
 };
@@ -2753,8 +2754,8 @@ Return a JSON object with:
         },
         message: `Market analysis for ${county}, ${state}: ${analysis.recommendation || "See details"} — ${analysis.recommendationReason || ""}`,
       };
-    } catch (error: any) {
-      return { success: false, error: error.message || "Market analysis failed" };
+    } catch (error: unknown) {
+      return { success: false, error: thrownMessageOr(error, "Market analysis failed") };
     }
   },
 };
@@ -2894,16 +2895,16 @@ export class SkillRegistry {
       logger.info(`[SkillRegistry] Skill ${skillId} completed in ${duration}ms`, { metadata: { detail: { success: result.success } } });
       
       return result;
-    } catch (error: any) {
-      if (error.name === "ZodError") {
+    } catch (error: unknown) {
+      if (typeof error === "object" && error !== null && "name" in error && error.name === "ZodError") {
         return {
           success: false,
-          error: `Invalid parameters: ${error.message}`,
+          error: `Invalid parameters: ${thrownText(error)}`,
         };
       }
       return {
         success: false,
-        error: error.message || `Skill execution failed: ${skillId}`,
+        error: thrownMessageOr(error, `Skill execution failed: ${skillId}`),
       };
     }
   }

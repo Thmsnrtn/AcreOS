@@ -475,7 +475,7 @@ if (OUT.ceilings.totalKB != null && OUT.ceilings.totalKB * 1024 > totalBytes * L
 // production importer is itself on this list (or there is none). The P1-9 N1
 // additions (2026-11-16) are: components/solene/** (the Solene founder-assistant
 // chat tree, imported only by pages/founder/solene-chat.tsx); info-tooltip.tsx
-// (founder-ai-observatory + executive-dashboard); prompt-diff-viewer.tsx
+// (founder-ai-observatory); prompt-diff-viewer.tsx
 // (founder-prompt-history + founder-prompt-evolutions); lib/atlas-discuss.ts
 // (pages/founder/cockpit + pages/founder/inspector/cost-event); and
 // founder-setup-wizard.tsx (the platform-credential wizard; no importer in
@@ -487,7 +487,7 @@ const FOUNDER_ONLY_MODULES = [
   /^client\/src\/pages\/founder-[\w-]+\.tsx?$/,
   /^client\/src\/components\/founder(?:-chat|-bridge)?\//,
   /^client\/src\/components\/mobile\/FounderMobileBottomNav\.tsx?$/,
-  /^client\/src\/pages\/(?:safety-gates|executive-dashboard|dunning-manager|reseller-dashboard|agent-performance|agent-detail|job-health)\.tsx?$/,
+  /^client\/src\/pages\/(?:safety-gates|dunning-manager|reseller-dashboard|agent-performance|agent-detail|job-health)\.tsx?$/,
   /^client\/src\/hooks\/use-sovereign-dashboard\.ts$/,
   /^client\/src\/founder-routes\.tsx$/,
   /^client\/src\/FounderApp\.tsx$/,
@@ -498,15 +498,28 @@ const FOUNDER_ONLY_MODULES = [
   /^client\/src\/lib\/atlas-discuss\.ts$/,
   /^client\/src\/components\/founder-setup-wizard\.tsx?$/,
 ];
-const REQUIRE_GRAPH = args.includes("--require-graph") || envFlag("BUNDLE_SIZE_REQUIRE_GRAPH");
+// The founder console loads no PostHog (founder ruling 2026-12-20, #1043
+// 7889212889, bundle Slice 2 option A; vite.config.ts founderNoAnalyticsPlugin).
+// Read from the founder build's OWN chunk graph, so the gate is about what
+// shipped, not about which import specifiers the source happens to use.
+const FOUNDER_FORBIDDEN_MODULES = [
+  /(^|\/)node_modules\/posthog-js\//,
+  /^client\/src\/lib\/analytics\.ts$/,
+];
+const FORBIDDEN_MODULES = OUTPUT === "customer" ? FOUNDER_ONLY_MODULES : FOUNDER_FORBIDDEN_MODULES;
+const FORBIDDEN_LABEL =
+  OUTPUT === "customer" ? "founder-only module in the CUSTOMER bundle" : "PostHog module in the FOUNDER bundle";
+// The founder output was explicitly requested, so its graph is always required.
+const REQUIRE_GRAPH =
+  OUTPUT === "founder" || args.includes("--require-graph") || envFlag("BUNDLE_SIZE_REQUIRE_GRAPH");
 let graphLine = `chunk graph: not checked (--output ${OUTPUT})`;
-if (OUTPUT === "customer") {
+{
   const graphPath = join(DIST_ROOT, OUT.graphFile);
   if (!existsSync(graphPath)) {
     if (REQUIRE_GRAPH) {
       violations.push(
-        `${rel(graphPath)} is missing, so founder-only code in the customer bundle cannot be ruled out — ` +
-          `the build writes it beside dist/public (vite.config.ts chunkGraphPlugin)`,
+        `${rel(graphPath)} is missing, so a ${FORBIDDEN_LABEL} cannot be ruled out — ` +
+          `the build writes it beside its output directory (vite.config.ts chunkGraphPlugin)`,
       );
       graphLine = `chunk graph: MISSING ${rel(graphPath)} (required)`;
     } else {
@@ -542,17 +555,17 @@ if (OUTPUT === "customer") {
     for (const [file, chunk] of chunkEntries) {
       for (const mod of Object.keys(chunk?.modules ?? {})) {
         modulesSeen++;
-        if (FOUNDER_ONLY_MODULES.some((re) => re.test(mod))) leaks.push(`${file}: ${mod}`);
+        if (FORBIDDEN_MODULES.some((re) => re.test(mod))) leaks.push(`${file}: ${mod}`);
       }
     }
     if (chunkEntries.length > 0 && modulesSeen === 0) {
       violations.push(`${rel(graphPath)} lists ${chunkEntries.length} chunk(s) but no modules — the module records are gone`);
     }
-    for (const l of leaks.slice(0, 20)) violations.push(`founder-only module in the CUSTOMER bundle — ${l}`);
-    if (leaks.length > 20) violations.push(`…and ${leaks.length - 20} more founder-only module(s) in the customer bundle`);
+    for (const l of leaks.slice(0, 20)) violations.push(`${FORBIDDEN_LABEL} — ${l}`);
+    if (leaks.length > 20) violations.push(`…and ${leaks.length - 20} more (${FORBIDDEN_LABEL})`);
     graphLine =
       `chunk graph: ${rel(graphPath)} — ${chunkEntries.length} chunks, ${modulesSeen} modules scanned, ` +
-      `${leaks.length} founder-only`;
+      `${leaks.length} ${OUTPUT === "customer" ? "founder-only" : "PostHog"}`;
   }
 }
 

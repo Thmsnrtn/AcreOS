@@ -35,7 +35,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Menu, Plus, MessageSquare, Sparkles, AlertCircle, RefreshCw } from "lucide-react";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {

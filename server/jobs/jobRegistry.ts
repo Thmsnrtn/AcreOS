@@ -402,7 +402,7 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // keys (Census permits and outcomes need none); a missing FRED_API_KEY /
   // NASS_API_KEY refuses only those families, reported in the run log.
   { name: "forecasting_monthly", intervalMs: MONTH, critical: false, cron: "0 6 25 * *" },
-  // W5a (server/jobs/trustJobs.ts). owner_optout_deadlines is CRITICAL: it is
+  // W5a (server/jobs/wallClockDailyJobs.ts). owner_optout_deadlines is CRITICAL: it is
   // the statutory clock on owner deletion requests (45 days), and its silence
   // is exactly how a legal deadline is missed. giving_monthly moves no money
   // (it proposes a pledge to the founder); collateral_watch alerts Today.
@@ -534,10 +534,6 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "backup_restore_verify", intervalMs: WEEK, critical: true, cron: "0 5 * * 0",
     disabledWhen: () => backupConfigMissingReason() !== null,
     disabledReason: "backup bucket/creds not configured — 🔑 founder: fly secrets set DB_BACKUP_S3_BUCKET / AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY" },
-  // course_completion_check's body no-ops without SES sender config.
-  { name: "course_completion_check", intervalMs: DAY, critical: false,
-    disabledWhen: () => !process.env.AWS_SES_FROM_EMAIL,
-    disabledReason: "AWS_SES_FROM_EMAIL unset — completion path emails learners; dormant until SES sender configured" },
 
   // ── Per-member continuous audits ───────────────────────────────────────────
   { name: "krieger_mobile_feel_audit", intervalMs: 30 * MIN, critical: false },
@@ -615,6 +611,10 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // the monitor's own withJobLock liveness goes quiet. (If EVERY worker is
   // down, the external worker-heartbeat probe is the backstop.)
   { name: "job_deadman_monitor", intervalMs: 5 * MIN, critical: true },
+  // S5 defect intake (server/jobs/defectIntakeJob.ts): turns RECURRING job
+  // failures and route 5xx into one founder decision card each. Registered
+  // alongside the deadman in productionSignalJobs.ts; the deadman watches it.
+  { name: "defect_intake", intervalMs: HOUR, critical: false },
 
   // ── Cadenced agent/ops jobs the roster initially missed (parity-test caught) ──
   // The two solene reviews are wall-clock jobs (1st-of-month / quarter-start at
@@ -627,6 +627,7 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // consumed.
   { name: "solene_quarterly_arc_review", intervalMs: 3 * MONTH, critical: false, cron: "0 9 1 1,4,7,10 *" },
   { name: "support_resolve_calibration_grader", intervalMs: DAY, critical: false },
+  { name: "decision_default_apply", intervalMs: HOUR, critical: false }, // founder per-class "apply after N days" + away hold (server/jobs/decisionDefaultApplyJob.ts)
 ];
 
 /** Roster entries that are NOT currently disabled by their env predicate. */

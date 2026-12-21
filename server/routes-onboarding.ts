@@ -127,8 +127,10 @@ router.post("/complete", async (req: Request, res: Response) => {
       await storage.updateOrganization(org.id, {
         onboardingData: onboardingData as typeof org.onboardingData,
       });
-    } catch (updateErr: any) {
-      logger.warn("Non-fatal: failed to save onboarding data", { error: updateErr.message });
+    } catch (updateErr) {
+      logger.warn("Non-fatal: failed to save onboarding data", {
+        error: updateErr instanceof Error ? updateErr.message : String(updateErr),
+      });
       incomplete.push("workspace details");
     }
 
@@ -158,8 +160,10 @@ router.post("/complete", async (req: Request, res: Response) => {
             .set({ investorType: BUSINESS_TYPE_TO_INVESTOR_TYPE[businessType] })
             .where(eq(organizations.id, org.id));
         }
-      } catch (personaErr: any) {
-        logger.warn("Non-fatal: failed to derive/persist persona+investorType", { error: personaErr.message });
+      } catch (personaErr) {
+        logger.warn("Non-fatal: failed to derive/persist persona+investorType", {
+          error: personaErr instanceof Error ? personaErr.message : String(personaErr),
+        });
         incomplete.push("your role and business type");
       }
     }
@@ -187,9 +191,11 @@ router.post("/complete", async (req: Request, res: Response) => {
         sampleData = await seedSampleDataForOrg(String(org.id), seedBusinessType, {
           userId: user?.id,
         });
-      } catch (seedErr: any) {
+      } catch (seedErr) {
         // Sample data failure must not block completing onboarding.
-        logger.warn("Non-fatal: sample data seeding failed", { error: seedErr?.message });
+        logger.warn("Non-fatal: sample data seeding failed", {
+          error: seedErr instanceof Error ? seedErr.message : String(seedErr),
+        });
         incomplete.push("sample data");
       }
     }
@@ -202,7 +208,13 @@ router.post("/complete", async (req: Request, res: Response) => {
       ...(sampleData ? { sampleData } : {}),
     });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : "Bad request");
+    // Every refusal this handler means to give is returned above, in its own
+    // words (an unknown businessType, the maturity gate). What reaches here is
+    // a fault — the membership check, the maturity read, or the durable
+    // completion write failing — and answers a logged 500. It answered a 400
+    // in the fault's own words, telling a new customer their request was bad
+    // when the database was.
+    Errors.internal(res, err);
   }
 });
 

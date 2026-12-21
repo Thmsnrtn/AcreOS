@@ -129,7 +129,7 @@ export class CustomerSuccessAgent extends BaseAgent {
       SELECT o.id, o.name, o.owner_id,
         (SELECT COUNT(*) FROM leads l WHERE l.organization_id = o.id AND l.deleted_at IS NULL) as lead_count,
         (SELECT COUNT(*) FROM deals d WHERE d.organization_id = o.id) as deal_count,
-        (SELECT COUNT(*) FROM notes n WHERE n.organization_id = o.id) as note_count,
+        (SELECT COUNT(*) FROM notes n WHERE n.organization_id = o.id AND n.deleted_at IS NULL) as note_count,
         (SELECT MAX(s.started_at) FROM user_sessions s WHERE s.org_id = o.id) as last_active
       FROM organizations o
       WHERE o.is_founder = false

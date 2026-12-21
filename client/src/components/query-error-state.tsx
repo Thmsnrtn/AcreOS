@@ -1,7 +1,7 @@
 import { AlertCircle, RefreshCw, WifiOff, ServerCrash, Database, Shield, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { classifyError, retryAfterSecondsOf } from "@/lib/error-utils";
 
 type ErrorType = "network" | "server" | "auth" | "forbidden" | "notFound" | "rateLimited" | "planLimit" | "generic";

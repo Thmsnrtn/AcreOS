@@ -22,6 +22,7 @@ import { and, count, desc, eq, gt, isNull, ne, notInArray, sql } from "drizzle-o
 import { db } from "../db";
 import { deals, leads, notes, properties } from "@shared/schema";
 import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { liveNote } from "./liveNotes";
 
 const RECENT = 5;
 
@@ -126,11 +127,11 @@ export async function paxBookContext(orgId: number, since: Date) {
       balance: sql<string>`coalesce(sum(${notes.currentBalance}) filter (where ${notes.status} = 'active'), 0)`,
     })
     .from(notes)
-    .where(eq(notes.organizationId, orgId));
+    .where(and(eq(notes.organizationId, orgId), liveNote()));
   const recentActiveNotes = await db
     .select({ id: notes.id, balance: notes.currentBalance, payment: notes.monthlyPayment, status: notes.status })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")))
+    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()))
     .orderBy(desc(notes.createdAt), desc(notes.id))
     .limit(RECENT);
 

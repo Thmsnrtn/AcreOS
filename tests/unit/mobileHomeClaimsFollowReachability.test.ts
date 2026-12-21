@@ -148,6 +148,25 @@ describe("mobile-home home-side claims", () => {
     }
   });
 
+  // MH-DEF-3 (2026-12-19): the rule cut one way only. The billback gained its
+  // first client caller (utility-billback-dialog.tsx, 2026-12-05) while the
+  // voice still said AcreOS has no in-product billback, and nothing failed: an
+  // underclaim is as wrong for a "Pax told me X" ticket as an overclaim. Now a
+  // capability whose route a client file calls must be offered by the voice.
+  it("a capability whose route a client file calls is offered by the voice, never only denied", () => {
+    for (const cap of [CAPS.split, CAPS.billback]) {
+      if (!called(cap.caller)) continue;
+      expect(affirmative(voice, cap.mention), `a client file calls the ${cap.name} route, but the voice never offers it`).not.toEqual([]);
+    }
+  });
+
+  it("the detector reads the pre-MH-DEF-3 denial as offering nothing (canary)", () => {
+    const denial =
+      "AcreOS does not compute the lot-vs-home rent split or a utility billback in the product. " +
+      "Never imply title verification, an in-product split or billback, a submarket lot-rent comp, or an executed home sale.";
+    expect(affirmative(denial, CAPS.billback.mention)).toEqual([]);
+  });
+
   it("while the split and the billback have no caller, the voice says AcreOS does not compute them", () => {
     if (!called(CAPS.split.caller)) expect(voice).toMatch(/does not compute the lot-vs-home rent split/i);
     if (!called(CAPS.billback.caller)) expect(voice).toMatch(/or a utility billback in the product/i);

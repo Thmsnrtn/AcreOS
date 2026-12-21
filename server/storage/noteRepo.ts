@@ -18,6 +18,7 @@ import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, noteReferences } from "./ownedReferences";
+import { liveNote } from "./liveNotes";
 
 // Amortization helpers — co-located with notes. createNote and the
 // finance regenerate route (routes-finance.ts) both build through here. Original implementations lived in server/storage.ts
@@ -118,7 +119,7 @@ export const noteRepo = {
     // Audit F-10-2: was unbounded (OOM risk on a large note book). Bounded with
     // a LOUD cap — truncation is logged, never silent.
     const rows = await db.select().from(notes)
-      .where(eq(notes.organizationId, orgId))
+      .where(and(eq(notes.organizationId, orgId), liveNote()))
       .orderBy(desc(notes.createdAt))
       .limit(LIST_READ_CAP + 1);
     return capListRead(rows, LIST_READ_CAP, "getNotes", orgId);
@@ -126,13 +127,13 @@ export const noteRepo = {
 
   async getNote(this: DatabaseStorage, orgId: number, id: number): Promise<Note | undefined> {
     const [note] = await db.select().from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.id, id)));
+      .where(and(eq(notes.organizationId, orgId), eq(notes.id, id), liveNote()));
     return note;
   },
 
   async getNoteByAccessToken(this: DatabaseStorage, accessToken: string): Promise<Note | undefined> {
     const [note] = await db.select().from(notes)
-      .where(eq(notes.accessToken, accessToken));
+      .where(and(eq(notes.accessToken, accessToken), liveNote()));
     return note;
   },
 
@@ -316,7 +317,7 @@ export const noteRepo = {
     // read from the row when the caller did not pass it.
     const refs = noteReferences(updates);
     if (refs.some((r) => r.id !== null && r.id !== undefined)) {
-      const [owner] = await db.select({ organizationId: notes.organizationId }).from(notes).where(and(...conditions)).limit(1);
+      const [owner] = await db.select({ organizationId: notes.organizationId }).from(notes).where(and(...conditions, liveNote())).limit(1);
       if (owner) await assertOwnedReferences(owner.organizationId, refs);
     }
 
@@ -328,7 +329,7 @@ export const noteRepo = {
       const [stored] = await db
         .select({ atrExemptionCode: notes.atrExemptionCode })
         .from(notes)
-        .where(and(...conditions))
+        .where(and(...conditions, liveNote()))
         .limit(1);
       if (stored?.atrExemptionCode !== "legacy") {
         const { ActivationRefused } = await import("../services/notes/originationGate");
@@ -372,7 +373,7 @@ export const noteRepo = {
         const [existing] = await tx
           .select()
           .from(notes)
-          .where(and(...conditions))
+          .where(and(...conditions, liveNote()))
           .limit(1)
           .for("update");
         if (existing && existing.status === "pending") {
@@ -414,21 +415,40 @@ export const noteRepo = {
     return updated;
   },
 
-  async deleteNote(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
-    const conditions = [eq(notes.id, id)];
-    if (organizationId) conditions.push(eq(notes.organizationId, organizationId));
-    await db.delete(notes).where(and(...conditions));
+  /**
+   * Soft delete (founder ruling 2026-12-15): the note leaves every book read
+   * (`liveNote()`), but the row — and the payment ledger that references it —
+   * stays. Payments are never cascade-deleted; the FK is ON DELETE RESTRICT
+   * (migration 0330). Returns false when no live note matched (absent, other
+   * org, or already deleted).
+   */
+  async deleteNote(this: DatabaseStorage, id: number, organizationId: number, deletedBy?: string | null): Promise<boolean> {
+    const now = clock.now();
+    const deleted = await db.update(notes)
+      .set({ deletedAt: now, deletedBy: deletedBy ?? null, updatedAt: now })
+      .where(and(eq(notes.id, id), eq(notes.organizationId, organizationId), liveNote()))
+      .returning({ id: notes.id });
+    return deleted.length > 0;
+  },
+
+  /**
+   * Hard delete of a seeder-recorded SAMPLE note (sample clear only). Never
+   * touches payments: a sample note someone has posted a payment against is
+   * refused by the RESTRICT foreign key, and the caller keeps it.
+   */
+  async purgeSampleNote(this: DatabaseStorage, id: number, organizationId: number): Promise<void> {
+    await db.delete(notes).where(and(eq(notes.id, id), eq(notes.organizationId, organizationId)));
   },
 
   async getNoteCount(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), isNull(notes.deletedAt)));
+      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
     return result?.count || 0;
   },
 
   async getActiveNotesValue(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ total: sum(notes.currentBalance) }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active")));
+      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
     return Number(result?.total) || 0;
   },
 
@@ -477,7 +497,7 @@ export async function swapCardCheckoutSlot(
     const [row] = await tx
       .select({ replaced: notes.pendingCheckoutSessionId })
       .from(notes)
-      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)))
+      .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()))
       .for("update");
     if (!row) return null;
     await tx

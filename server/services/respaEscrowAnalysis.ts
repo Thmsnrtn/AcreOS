@@ -55,6 +55,7 @@ import { notes, taxEscrowPayments } from "@shared/schema";
 import { and, eq, gte, lte } from "drizzle-orm";
 import { jsPDF } from "jspdf";
 import { clock } from "../utils/clock";
+import { liveNote } from "../storage/liveNotes";
 
 export interface RespaEscrowAnalysisInput {
   noteId: number;
@@ -143,7 +144,7 @@ export async function analyzeEscrowAccount(
   const [note] = await db
     .select()
     .from(notes)
-    .where(and(eq(notes.id, input.noteId), eq(notes.organizationId, input.organizationId)))
+    .where(and(eq(notes.id, input.noteId), eq(notes.organizationId, input.organizationId), liveNote()))
     .limit(1);
   if (!note) throw new Error(`Note ${input.noteId} not found.`);
 
@@ -330,7 +331,7 @@ export async function analyzeAllEscrowAccountsForOrg(
   const escrowNotes = await db
     .select({ id: notes.id })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.taxEscrowEnabled, true)));
+    .where(and(eq(notes.organizationId, orgId), eq(notes.taxEscrowEnabled, true), liveNote()));
 
   const analyses: RespaEscrowAnalysis[] = [];
   for (const n of escrowNotes) {

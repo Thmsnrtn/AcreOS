@@ -175,7 +175,7 @@ describe("registration — every place the pattern registers a tool", () => {
 });
 
 describe("support variants — from day one, identical helpers, write pinned absent", () => {
-  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four buy-hold reads + the eight support wholesale reads + the three support reads and the two support note reads and the four support note views, after get_account_summary", () => {
+  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four buy-hold reads + the eight support wholesale reads + the three support reads and the two support note reads and the four support note views, after get_account_summary + the remedy catalog's six diagnose reads and six admitted remedies", () => {
     // The land, tax, buy-hold and wholesale support reads compose at
     // the same point, before these three views — the subset is pinned whole so
     // any further silent addition fails here.
@@ -246,6 +246,23 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_cashflow_summary_view",
       "get_deals_view",
       "get_tasks_view",
+      // 2026-12-19 — the support remedy catalog (shared/support/remedyCatalog.ts):
+      // six diagnose reads (the sixth added 2026-12-20), then six admitted remedies (two run now, four wait
+      // for the customer's tap). Pinned by tests/unit/supportRemedyCatalog.test.ts.
+      "get_active_alerts",
+      "check_integration_health",
+      "get_subscription_details",
+      "get_payment_history",
+      "get_billing_issues",
+      // 2026-12-20 — a sixth diagnose read: unlock_stuck_jobs reads the job
+      // queue itself (BullMQ's active set) and restarts nothing.
+      "unlock_stuck_jobs",
+      "retry_failed_jobs",
+      "resolve_alert",
+      "resync_stripe",
+      "apply_billing_fix",
+      "fix_common_issue",
+      "reset_user_preferences",
     ]);
   });
   it("every subset name resolves to a real support tool definition", () => {

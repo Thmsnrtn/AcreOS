@@ -1935,9 +1935,17 @@ export function registerLeadRoutes(app: Express): void {
             emitLeadCreated(org.id, insertedLead);
           } catch (insertErr) {
             skippedInvalid++;
+            // The driver's own text names the statement, the column list and
+            // the parameters: it stays in the log. The row gets the field and
+            // the fix, through the same mapping every other import path uses.
+            logger.warn("CSV lead import row could not be saved", {
+              organizationId: org.id,
+              row: i + 1,
+              error: insertErr instanceof Error ? insertErr.message : String(insertErr),
+            });
             errors.push({
               row: i + 1,
-              message: (insertErr as Error)?.message ?? "Insert failed",
+              message: importRowError(insertErr),
             });
           }
         }

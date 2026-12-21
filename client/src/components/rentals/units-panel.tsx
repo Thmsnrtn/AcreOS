@@ -51,7 +51,7 @@ import { PropertyCombobox } from "@/components/property-combobox";
 import { showsParkUnderwriteHint } from "@/lib/lease-form";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Building2, LayoutGrid, Plus, Layers, Upload } from "lucide-react";
 

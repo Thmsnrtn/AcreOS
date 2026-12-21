@@ -145,17 +145,30 @@ describe.runIf(realDbAvailable)("the bulk parcel lookup reads the whole property
     const { fn } = stubLookup(true);
     const out = await backfillParcelBoundaries(ids.a, fn as never);
     expect(fn).not.toHaveBeenCalled();
-    expect(out).toEqual({ message: "All properties already have parcel boundaries", updated: 0, failed: 0, remaining: 0, results: [] });
+    expect(out).toEqual({
+      message: "All properties already have parcel boundaries",
+      updated: 0,
+      failed: 0,
+      remaining: 0,
+      timedOut: false,
+      continueAfterId: null,
+      results: [],
+    });
   });
 
+  // One click was bounded at 5000 lookups (LIST_READ_CAP); founder ruling
+  // 2026-12-17B item 6 time-boxes it to 25 (parcelFetchIsTimeBoxed.realdb).
+  // The invariant this case held is unchanged: past one run's bound the
+  // answer names how many of the WHOLE book are left.
   it("past one run's bound, attempts the newest and names how many are left", async () => {
-    const { backfillParcelBoundaries } = await import("../../server/services/parcelBoundaryBackfill");
+    const { backfillParcelBoundaries, PARCEL_FETCH_MAX_PER_CLICK: CLICK } = await import("../../server/services/parcelBoundaryBackfill");
     const { fn, calls } = stubLookup(false);
     const out = await backfillParcelBoundaries(ids.c, fn as never);
-    expect(calls).toHaveLength(FRESH);
+    expect(calls).toHaveLength(CLICK);
     expect(calls).not.toContain(`${tag}-CO1`);
     expect(calls).not.toContain(`${tag}-CO2`);
-    expect(out).toMatchObject({ updated: 0, failed: FRESH, remaining: 2 });
-    expect(out.message).toBe(`Updated 0 properties with parcel data, ${FRESH} failed. 2 more still need a location; run it again to continue`);
+    const left = FRESH + 2 - CLICK;
+    expect(out).toMatchObject({ updated: 0, failed: CLICK, remaining: left });
+    expect(out.message).toBe(`Updated 0 properties with parcel data, ${CLICK} not found or failed. ${left} more still need a location; run it again to continue`);
   });
 });

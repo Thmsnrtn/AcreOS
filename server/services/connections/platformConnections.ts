@@ -29,6 +29,7 @@ import { founderAudit } from "../founderAuditService";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { twilioAccountUrl } from "../../utils/twilioIds";
+import { ConnectionRefusal } from "./connectionRefusal";
 
 // ─── Catalog ─────────────────────────────────────────────────────────────────
 
@@ -160,8 +161,13 @@ export function providerSpec(key: string): ConnectionProviderSpec | null {
 /** Fields the OAuth flow writes — legal to store but never founder-typed. */
 export const OAUTH_FIELDS = ["oauth_access_token", "oauth_refresh_token", "oauth_account_id", "oauth_state"] as const;
 
-function isKnownField(spec: ConnectionProviderSpec, field: string): boolean {
-  return spec.fields.some((f) => f.name === field) || (OAUTH_FIELDS as readonly string[]).includes(field);
+/**
+ * The catalog's own spelling of a field the caller named, or null. Everything
+ * written, logged or returned after validation uses THIS string, never the
+ * caller's: a name is only ever one the catalog declares.
+ */
+function canonicalFieldName(spec: ConnectionProviderSpec, field: string): string | null {
+  return spec.fields.find((f) => f.name === field)?.name ?? OAUTH_FIELDS.find((f) => f === field) ?? null;
 }
 
 function isSecretField(spec: ConnectionProviderSpec, field: string): boolean {
@@ -184,60 +190,94 @@ export async function setConnectionField(
   plaintext: string,
   updatedBy: string,
 ): Promise<{ fingerprint: string | null }> {
-  const spec = providerSpec(provider);
-  if (!spec) throw new Error(`setConnectionField: unknown provider "${provider}"`);
-  if (!isKnownField(spec, field)) throw new Error(`setConnectionField: unknown field "${provider}.${field}"`);
-  const value = plaintext.trim();
-  if (!value) throw new Error("setConnectionField: value must be non-empty (use disconnect to clear)");
+  const saved = await setConnectionFields(provider, { [field]: plaintext }, updatedBy);
+  return { fingerprint: saved[field] ?? null };
+}
 
-  const secret = isSecretField(spec, field);
-  const fingerprint = secret ? fingerprintOf(value) : null;
+/**
+ * Set (or replace) several fields of one provider, ALL OR NOTHING.
+ *
+ * Every field is checked before anything is written, and every write runs in
+ * one transaction. The founder route used to call setConnectionField once per
+ * field: a form with a valid key and an unknown second field replaced the key,
+ * then answered 400 for the second — "nothing saved" over a credential that
+ * had already changed.
+ *
+ * Returns each field's fingerprint (…last4 for a secret, null for a plain
+ * field). Refusals are ConnectionRefusal.
+ */
+export async function setConnectionFields(
+  provider: string,
+  values: Record<string, string>,
+  updatedBy: string,
+): Promise<Record<string, string | null>> {
+  const spec = providerSpec(provider);
+  if (!spec) throw new ConnectionRefusal("unknown_provider", "setConnectionField: unknown provider");
+  // From here on, the provider and every field are the catalog's own strings.
+  const providerKey = spec.key;
+  const prepared = Object.entries(values).map(([requested, plaintext]) => {
+    const field = canonicalFieldName(spec, requested);
+    if (field === null) {
+      throw new ConnectionRefusal("unknown_field", `setConnectionField: unknown field for ${providerKey}`, requested);
+    }
+    const value = plaintext.trim();
+    if (!value) {
+      throw new ConnectionRefusal("empty_value", "setConnectionField: value must be non-empty (use disconnect to clear)", field);
+    }
+    const secret = isSecretField(spec, field);
+    return { field, value, secret, fingerprint: secret ? fingerprintOf(value) : null };
+  });
 
   await db.transaction(async (tx) => {
-    await tx
-      .update(platformConnections)
-      .set({ revokedAt: clock.now() })
-      .where(and(eq(platformConnections.provider, provider), eq(platformConnections.field, field), isNull(platformConnections.revokedAt)));
-    await tx.insert(platformConnections).values({
-      provider,
-      field,
-      secretEncrypted: secret ? Buffer.from(encrypt(value), "utf8") : null,
-      valuePlain: secret ? null : value,
-      fingerprint,
-      updatedBy,
-    });
+    for (const { field, value, secret, fingerprint } of prepared) {
+      await tx
+        .update(platformConnections)
+        .set({ revokedAt: clock.now() })
+        .where(and(eq(platformConnections.provider, providerKey), eq(platformConnections.field, field), isNull(platformConnections.revokedAt)));
+      await tx.insert(platformConnections).values({
+        provider: providerKey,
+        field,
+        secretEncrypted: secret ? Buffer.from(encrypt(value), "utf8") : null,
+        valuePlain: secret ? null : value,
+        fingerprint,
+        updatedBy,
+      });
+    }
   });
 
   bustResolveCache();
-  void founderAudit.log({
-    category: "security_event",
-    severity: "info",
-    action: "platform_connection_set",
-    description: `Platform connection ${provider}.${field} set${fingerprint ? ` (${fingerprint})` : ""}`,
-    userId: updatedBy,
-  });
-  logger.warn(`[connections] ${provider}.${field} set by founder${fingerprint ? ` (${fingerprint})` : ""}`);
-  return { fingerprint };
+  for (const { field, fingerprint } of prepared) {
+    void founderAudit.log({
+      category: "security_event",
+      severity: "info",
+      action: "platform_connection_set",
+      description: `Platform connection ${providerKey}.${field} set${fingerprint ? ` (${fingerprint})` : ""}`,
+      userId: updatedBy,
+    });
+    logger.warn(`[connections] ${providerKey}.${field} set by founder${fingerprint ? ` (${fingerprint})` : ""}`);
+  }
+  return Object.fromEntries(prepared.map(({ field, fingerprint }) => [field, fingerprint]));
 }
 
 /** Revoke every active field for a provider (full disconnect). */
 export async function disconnectProvider(provider: string, updatedBy: string): Promise<number> {
   const spec = providerSpec(provider);
-  if (!spec) throw new Error(`disconnectProvider: unknown provider "${provider}"`);
+  if (!spec) throw new ConnectionRefusal("unknown_provider", "disconnectProvider: unknown provider");
+  const providerKey = spec.key;
   const revoked = await db
     .update(platformConnections)
     .set({ revokedAt: clock.now() })
-    .where(and(eq(platformConnections.provider, provider), isNull(platformConnections.revokedAt)))
+    .where(and(eq(platformConnections.provider, providerKey), isNull(platformConnections.revokedAt)))
     .returning({ id: platformConnections.id });
   bustResolveCache();
   void founderAudit.log({
     category: "security_event",
     severity: "warning",
     action: "platform_connection_disconnect",
-    description: `Platform connection ${provider} disconnected (${revoked.length} field(s) revoked); env fallbacks (if set) now govern`,
+    description: `Platform connection ${providerKey} disconnected (${revoked.length} field(s) revoked); env fallbacks (if set) now govern`,
     userId: updatedBy,
   });
-  logger.warn(`[connections] ${provider} disconnected by founder (${revoked.length} field(s))`);
+  logger.warn(`[connections] ${providerKey} disconnected by founder (${revoked.length} field(s))`);
   return revoked.length;
 }
 

@@ -4,7 +4,7 @@
  * entry). Read-only guidance: what to do next on which deal and why.
  */
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Sparkles, CheckCircle2, ArrowUpRight, Clock, PhoneCall, UserPlus, Filter } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { staggerContainer, staggerItem } from "@/lib/animations";

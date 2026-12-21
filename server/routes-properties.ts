@@ -9,9 +9,10 @@ import { checkUsageLimit } from "./services/usageLimits";
 import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { usageMeteringService, creditService } from "./services/credits";
 import { parseCSV, importProperties, exportPropertiesToCSV, getExpectedColumns, type ExportFilters } from "./services/importExport";
+import { CsvInputError, CSV_INPUT_REFUSAL_COPY } from "./services/csvInputRefusal";
 import { propertyEnrichmentService } from "./services/propertyEnrichment";
 import { recordParcelObservations } from "./services/data-cache/observation-log";
-import { Errors } from "./utils/errors";
+import { Errors, sendErrorWithFields } from "./utils/errors";
 // A declared permission that nothing enforces is not a permission.
 import { requirePermission } from "./utils/permissions";
 import { logger } from "./utils/logger";
@@ -26,6 +27,7 @@ import { emitPropertyCreated, emitPropertyStatusChanged } from "./services/prope
 import { CSV_IMPORT_MAX_ROWS_PER_FILE } from "@shared/product-limits";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { liveNote } from "./storage/liveNotes";
 
 // Write schemas for POST / PUT / bulk-update. `land_status` is a free-text
 // column, so drizzle-zod's insert schema accepts ANY string for it; the
@@ -654,7 +656,7 @@ export function registerPropertyRoutes(app: Express): void {
       // out from under the notes book silently.
       const securingNotes = await db.select({ id: notes.id, status: notes.status })
         .from(notes)
-        .where(and(eq(notes.organizationId, org.id), eq(notes.propertyId, propertyId), isNull(notes.deletedAt)));
+        .where(and(eq(notes.organizationId, org.id), eq(notes.propertyId, propertyId), liveNote()));
       const refusal = propertyDeletionRefusal(securingNotes);
       if (refusal) {
         return Errors.badRequest(res, refusal, {
@@ -700,7 +702,7 @@ export function registerPropertyRoutes(app: Express): void {
       // property's live notes rather than deleting around them silently.
       const bulkSecuring = await db.select({ id: notes.id, status: notes.status, propertyId: notes.propertyId })
         .from(notes)
-        .where(and(eq(notes.organizationId, org.id), inArray(notes.propertyId, ids), isNull(notes.deletedAt)));
+        .where(and(eq(notes.organizationId, org.id), inArray(notes.propertyId, ids), liveNote()));
       for (const pid of ids) {
         const forProperty = bulkSecuring.filter((n) => n.propertyId === pid);
         const refusal = propertyDeletionRefusal(forProperty);
@@ -826,8 +828,14 @@ export function registerPropertyRoutes(app: Express): void {
       const result = await importProperties(csvData, org.id);
       res.json(result);
     } catch (err) {
+      // A file that is not a CSV is the caller's to fix: a 400 with fixed copy.
+      // Anything else (a database fault inside importProperties) is a 500 whose
+      // text stays in the log. It used to be a 400 echoing the driver error.
+      if (err instanceof CsvInputError) {
+        return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[err.code], { reason: err.code });
+      }
       logger.error("Property import error", err instanceof Error ? err : undefined);
-      Errors.badRequest(res, err instanceof Error ? err.message : "Failed to import properties");
+      Errors.internal(res, err);
     }
   });
   
@@ -857,8 +865,11 @@ export function registerPropertyRoutes(app: Express): void {
         expectedColumns,
       });
     } catch (err) {
+      if (err instanceof CsvInputError) {
+        return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[err.code], { reason: err.code });
+      }
       logger.error("Property import preview error", err instanceof Error ? err : undefined);
-      Errors.badRequest(res, err instanceof Error ? err.message : "Failed to parse CSV");
+      Errors.internal(res, err);
     }
   });
   
@@ -915,8 +926,7 @@ export function registerPropertyRoutes(app: Express): void {
         const hasCredits = await creditService.hasEnoughCredits(org.id, compsCost);
         if (!hasCredits) {
           const balance = await creditService.getBalance(org.id);
-          return res.status(402).json({
-            error: "Insufficient credits",
+          return sendErrorWithFields(res, 402, "Insufficient credits", `A comps query costs $${(compsCost / 100).toFixed(2)} and your credit balance is $${(balance / 100).toFixed(2)}. Add credits to run it.`, {
             required: compsCost / 100,
             balance: balance / 100,
           });
@@ -937,7 +947,7 @@ export function registerPropertyRoutes(app: Express): void {
       
       const subjectAcreage = property.sizeAcres ? parseFloat(String(property.sizeAcres)) : 0;
       
-      const { getPropertyComps } = await import("./services/comps");
+      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       
       // Build property attributes for desirability scoring
       const propertyAttributes = {
@@ -951,13 +961,10 @@ export function registerPropertyRoutes(app: Express): void {
       
       const result = await getPropertyComps(lat, lng, subjectAcreage, radiusMiles, filters, propertyAttributes, org.id);
 
-      // Skip credit recording if using organization's own Regrid credentials
-      // (BYOK), or when the residential seam served it — the provider
-      // registry already debits comps_lookup for a paid residential lookup.
-      const usingOrgCredentials = result.credentialSource === 'organization';
-
-      if (!usingOrgCredentials && !result.residential) {
-        // Record usage after successful comps query only when using platform credentials
+      // Charge only a successful platform-key land lookup (compsQueryIsBillable):
+      // never a failed lookup, never a BYOK lookup, never the residential seam
+      // (the provider registry meters comps_lookup for that itself).
+      if (compsQueryIsBillable(result)) {
         await usageMeteringService.recordUsage(org.id, "comps_query", 1, {
           propertyId: property.id,
           lat,
@@ -965,7 +972,7 @@ export function registerPropertyRoutes(app: Express): void {
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json({
@@ -1023,8 +1030,7 @@ export function registerPropertyRoutes(app: Express): void {
         const hasCredits = await creditService.hasEnoughCredits(org.id, compsCost);
         if (!hasCredits) {
           const balance = await creditService.getBalance(org.id);
-          return res.status(402).json({
-            error: "Insufficient credits",
+          return sendErrorWithFields(res, 402, "Insufficient credits", `A comps query costs $${(compsCost / 100).toFixed(2)} and your credit balance is $${(balance / 100).toFixed(2)}. Add credits to run it.`, {
             required: compsCost / 100,
             balance: balance / 100,
           });
@@ -1036,22 +1042,18 @@ export function registerPropertyRoutes(app: Express): void {
       const radiusMiles = radius || 5;
       const acreage = subjectAcreage || 0;
 
-      const { getPropertyComps } = await import("./services/comps");
+      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       const result = await getPropertyComps(lat, lng, acreage, radiusMiles, filters || {}, undefined, org.id);
 
-      // Skip credit recording if using organization's own Regrid credentials
-      // (BYOK), or when the residential seam served it (registry-metered).
-      const usingOrgCredentials = result.credentialSource === 'organization';
-
-      if (!usingOrgCredentials && !result.residential) {
-        // Record usage after successful comps search only when using platform credentials
+      // Same rule as /api/properties/:id/comps above (compsQueryIsBillable).
+      if (compsQueryIsBillable(result)) {
         await usageMeteringService.recordUsage(org.id, "comps_query", 1, {
           lat,
           lng,
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json(result);
@@ -1236,7 +1238,17 @@ export function registerPropertyRoutes(app: Express): void {
       // answer says how many still need a location after this run. The lookup
       // is called here, not handed over as a bare value, so the purpose-ledger
       // census still sees this route read parcel snapshots (its DEBT entry).
-      res.json(await backfillParcelBoundaries(req.organization.id, (apn, path, orgId) => lookupParcelByAPN(apn, path, orgId)));
+      // A click continues the pass the previous click stopped in (`afterId`,
+      // the `continueAfterId` that answer carried); absent, it starts at the top.
+      const rawAfter = (req.body as { afterId?: unknown } | undefined)?.afterId;
+      if (rawAfter != null && !(typeof rawAfter === "number" && Number.isInteger(rawAfter) && rawAfter > 0)) {
+        return Errors.badRequest(res, "afterId must be a positive whole number");
+      }
+      res.json(
+        await backfillParcelBoundaries(req.organization.id, (apn, path, orgId) => lookupParcelByAPN(apn, path, orgId), {
+          afterId: typeof rawAfter === "number" ? rawAfter : null,
+        }),
+      );
     } catch (err) {
       logger.error("Bulk fetch parcel error", err instanceof Error ? err : undefined);
       Errors.internal(res, err instanceof Error ? err : new Error("Failed to bulk fetch parcel data"));

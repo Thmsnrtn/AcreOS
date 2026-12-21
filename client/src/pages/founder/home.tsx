@@ -13,7 +13,7 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion-features";
 import { Sparkles, CheckCircle2, MessageSquare, ArrowUpRight, ListChecks, BookOpen, Mic, SlidersHorizontal, LayoutGrid, Clock } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { staggerContainer, staggerItem } from "@/lib/animations";
@@ -28,6 +28,9 @@ import { LetterTrackRecord } from "@/components/founder/LetterTrackRecord";
 import { LetterConfession } from "@/components/founder/LetterConfession";
 import { LetterOutlook } from "@/components/founder/LetterOutlook";
 import { LetterCustomerOutcomes } from "@/components/founder/LetterCustomerOutcomes";
+import { LetterFounderWeek } from "@/components/founder/LetterFounderWeek";
+import { LetterSelfTest } from "@/components/founder/LetterSelfTest";
+import { LetterHeldForYou } from "@/components/founder/LetterHeldForYou";
 import { ReadinessLadderLetterLine } from "@/components/founder/ReadinessLadderSection";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd, formatRelative } from "@/lib/format";
@@ -310,6 +313,27 @@ export default function FounderHomePage() {
             <ReadinessLadderLetterLine />
           </motion.div>
 
+          {/* This week — OUTCOMES (what the business achieved) and FOUNDER
+              LOAD (how many times it needed you, per paying customer, by
+              cause). The same computeFounderWeek() report and the same
+              sentences as the 7am briefing email. */}
+          <motion.div variants={staggerItem}>
+            <LetterFounderWeek />
+          </motion.div>
+
+          {/* Did the product work last night? The nightly five-vertical
+              self-test's verdicts — the same sentences as the briefing email. */}
+          <motion.div variants={staggerItem}>
+            <LetterSelfTest />
+          </motion.div>
+
+          {/* What the system held for you instead of acting — the pending
+              cards stamped "held for the founder", the same sentences as the
+              briefing email and the Decisions door. */}
+          <motion.div variants={staggerItem}>
+            <LetterHeldForYou />
+          </motion.div>
+
           {/* The vital sign — Pulse strip */}
           <motion.div variants={staggerItem} className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <VitalStat
@@ -335,7 +359,12 @@ export default function FounderHomePage() {
 
           {/* The wedge + platform health — the launch-week funnel at a glance.
               The three wedge tiles are receipts (F3): tap a number to open
-              the exact rows it counts. */}
+              the exact rows it counts. Labelled as ACTIVITY: sends, replies,
+              offers and error rates are what ran, not what it achieved — the
+              outcomes are in the "This week's outcomes" section above. */}
+          <motion.p variants={staggerItem} className="text-xs font-medium text-muted-foreground" data-testid="letter-activity-label">
+            Activity and system health — what ran, not what it achieved
+          </motion.p>
           <motion.div variants={staggerItem} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <VitalStat
               label="Outreach (7d)"

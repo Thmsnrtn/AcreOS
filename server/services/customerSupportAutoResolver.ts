@@ -12,16 +12,16 @@
  *   - customerSupportAutoResolver → handles all automated ticket resolution
  *   - decisionsInbox → only receives tickets that NEITHER model could resolve
  *
- * Transparency: all auto-resolutions are logged so the founder can review
- * aggregate stats ("Sophie auto-resolved X tickets this week") without
- * being in the critical path.
+ * Transparency: all auto-resolutions are logged. The founder's count of
+ * tickets handled without them versus escalated to them is computed from the
+ * ticket and decision-card rows by projectSupportHandled
+ * (shared/outcomes/founderWeek.ts) and shown on the Letter.
  */
 
 import { db } from "../db";
 import { supportTickets, supportTicketMessages } from "@shared/schema";
-import { eq, gte, count, and, desc } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { logger } from "../utils/logger";
-import { clock } from "../utils/clock";
 import { settleResolutionPass, type ResolutionSettlement } from "./support/ticketResolutionSettlement";
 
 // Confidence thresholds per SOPHIE_CONFIDENCE_MODE env var
@@ -136,7 +136,7 @@ Please provide a definitive resolution. Address the customer as Pax / AcreOS Sup
     if (confidence >= 80 && parsed.response) {
       // Opus is confident — settle through the one writer (row lock, one
       // standing answer per ticket). agentName encodes the resolver for
-      // telemetry (getResolutionStats counts by it).
+      // agent telemetry.
       const settlement = await settleResolutionPass({
         ticketId,
         organizationId: ticket.organizationId,
@@ -267,43 +267,6 @@ export const customerSupportAutoResolver = {
 
     // Path 3: Low confidence + billing → goes straight to inbox
     return { autoResolved: false };
-  },
-
-  /**
-   * Get auto-resolution stats for the founder briefing.
-   * Shows how many tickets were handled without founder intervention.
-   */
-  async getResolutionStats(periodHours: number = 24): Promise<{
-    sophieAutoResolved: number;
-    geniusAutoResolved: number;
-    totalAutoResolved: number;
-    escalatedToFounder: number;
-  }> {
-    const since = new Date(clock.nowMs() - periodHours * 60 * 60 * 1000);
-
-    const [sophieResult] = await db.select({ c: count() })
-      .from(supportTicketMessages)
-      .where(and(
-        eq(supportTicketMessages.agentName, "sophie"),
-        gte(supportTicketMessages.createdAt, since),
-      ));
-
-    const [geniusResult] = await db.select({ c: count() })
-      .from(supportTicketMessages)
-      .where(and(
-        eq(supportTicketMessages.agentName, "sophie_genius"),
-        gte(supportTicketMessages.createdAt, since),
-      ));
-
-    const sophieCount = Number(sophieResult?.c ?? 0);
-    const geniusCount = Number(geniusResult?.c ?? 0);
-
-    return {
-      sophieAutoResolved: sophieCount,
-      geniusAutoResolved: geniusCount,
-      totalAutoResolved: sophieCount + geniusCount,
-      escalatedToFounder: 0, // populated by decisionsInbox
-    };
   },
 
   getConfidenceThreshold,

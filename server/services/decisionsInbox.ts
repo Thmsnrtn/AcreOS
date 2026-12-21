@@ -27,6 +27,41 @@ import { meteredChatCompletion } from "./aiSpendGuard";
  * changing behavior for a class means updating BOTH the code and its sentence.
  */
 export { doNothingContract, DO_NOTHING_CONTRACTS } from "@shared/decisions/doNothing";
+import { DEFAULT_APPLY_EXCLUDED_KEY, DEFAULT_APPLY_RESOLVER, RECOMMENDATION_EXECUTORS } from "@shared/decisions/defaultApply";
+import { classifyLegalIntake } from "./supportLegalIntake";
+
+/** What a support card shows when no reply was drafted — never sent anywhere. */
+const SUPPORT_NO_DRAFT_PLACEHOLDER = "Review ticket and respond to customer.";
+
+// A ticket about the standing of the account itself — closing, cancelling,
+// suspending or reactivating it.
+const ACCOUNT_STANDING_RE =
+  /\b(?:cancel\w*|close|closing|terminat\w*|suspend\w*|deactivat\w*|reactivat\w*|reinstat\w*)\b[^.\n]{0,40}\b(?:account|subscription|membership)\b|\b(?:account|subscription|membership)\b[^.\n]{0,40}\b(?:cancel\w*|closed|terminated|suspended|deactivated|locked|banned)\b/i;
+
+/**
+ * Why a support card must never be applied by default, or null. Founder
+ * ruling 2026-12-19 (recorded with the auto-send confirmation): support
+ * auto-send excludes any class touching billing, legal, or account standing.
+ * The founder's own tap still sends the reply; only the unattended default is
+ * withheld. The autonomous decision executor applies the same rule to cards
+ * created before the mark existed (`supportCardKeptForFounder`), so this is
+ * the one definition both paths read.
+ */
+export function supportAutoSendExclusion(t: { isBilling: boolean; subject?: string | null; description?: string | null }): string | null {
+  if (t.isBilling) return "a billing ticket";
+  const text = `${t.subject ?? ""}\n${t.description ?? ""}`;
+  const legal = classifyLegalIntake(text);
+  if (legal) return `a legal or compliance ticket (${legal.label})`;
+  if (ACCOUNT_STANDING_RE.test(text)) return "a ticket about the account's standing";
+  return null;
+}
+
+/** A real drafted reply, or null: blank text and the placeholder are not drafts. */
+function supportDraftReply(text: string | null | undefined): string | null {
+  const t = typeof text === "string" ? text.trim() : "";
+  if (!t || t === SUPPORT_NO_DRAFT_PLACEHOLDER) return null;
+  return t;
+}
 
 function genericResolutionUnavailable(): Error {
   return Object.assign(new Error("Decision unavailable or requires video review in /founder/cmo; this queue cannot resolve video bundles"), { code: "CMO_REVIEW_REQUIRED" });
@@ -205,21 +240,38 @@ export const decisionsInboxService = {
     });
 
     const options = sanitizeDecisionOptions(opts?.options);
+    // The reply the card shows is the reply an approval posts (founder
+    // decision 2026-12-19). Only a REAL draft is carried as `reply` — never
+    // the placeholder — and only a card with one carries the class's
+    // recommendation (`action: "resolve"`), so a draftless card can never be
+    // applied by default and its tap refuses instead of sending anything.
+    const draftReply = supportDraftReply(resolution.geniusResponse ?? opts?.draftResponse);
+    const autoSendExclusion = supportAutoSendExclusion({
+      isBilling,
+      subject: ticket.subject,
+      description: ticket.description,
+    });
     const [item] = await db.insert(decisionsInboxItems).values({
       itemType: "support_escalation",
       riskLevel: isBilling ? "high" : "medium",
       urgencyScore: isBilling ? 80 : 50,
       sophieAnalysis: opts?.sophieAnalysis ?? `Support ticket #${ticketId} requires founder attention.`,
       sophieConfidenceScore: confidence,
-      recommendedAction: resolution.geniusResponse ?? opts?.draftResponse ?? "Review ticket and respond to customer.",
-      recommendedActionLabel: "Resolve Ticket",
-      actionPayload: opts?.actionPayload ?? { ticketId, action: "resolve" },
+      recommendedAction: draftReply ?? SUPPORT_NO_DRAFT_PLACEHOLDER,
+      recommendedActionLabel: draftReply ? "Send this reply" : "Answer in the ticket",
+      actionPayload: {
+        ...(opts?.actionPayload ?? {}),
+        ticketId,
+        ...(ticket.organizationId ? { orgId: ticket.organizationId } : {}),
+        ...(draftReply ? { action: "resolve", reply: draftReply } : {}),
+      },
       sourceTicketId: ticketId,
       organizationId: ticket.organizationId ?? null,
       contextBundle: {
         ticketTitle: ticket.subject ?? "",
         category: ticket.category ?? "",
         geniusConfidence: resolution.geniusConfidence,
+        ...(autoSendExclusion ? { [DEFAULT_APPLY_EXCLUDED_KEY]: autoSendExclusion } : {}),
         ...(options ? { options } : {}),
         ...(pred ? { outcomePrediction: pred.outcomePrediction } : {}),
       },
@@ -498,6 +550,11 @@ export const decisionsInboxService = {
     recommendedActionLabel: string;
     subject: string;
     options: DecisionCardOption[];
+    /**
+     * Extra, inert context stored on the card (evidence, links). Spread FIRST,
+     * so it can never override the dedupe key or the options below.
+     */
+    context?: Record<string, unknown>;
   }): Promise<{ itemId: number | null; created: boolean }> {
     // Founder-global card (the insert below pins organizationId: null), so the
     // dedupe lane is the null lane. `null` matches only `null` — an org-tagged
@@ -532,6 +589,7 @@ export const decisionsInboxService = {
         organizationId: null,
         ownerAgentCodename: this.inferAgent(card.itemType),
         contextBundle: {
+          ...(card.context ?? {}),
           directCardSubject: card.subject,
           options: sanitizeDecisionOptions(card.options),
         },
@@ -540,6 +598,39 @@ export const decisionsInboxService = {
       })
       .returning();
     return { itemId: item?.id ?? null, created: true };
+  },
+
+  /**
+   * S5 defect intake — refresh an OPEN founder-global direct card in place
+   * (new count, last-seen time) instead of filing a duplicate. Only the
+   * analysis text and the named context keys change; status, options, the
+   * dedupe subject and actionPayload (null) are untouched. A card that is no
+   * longer open, or that is org-tagged, is left alone and `false` is returned.
+   */
+  async refreshOpenDirectCard(
+    itemId: number,
+    update: { sophieAnalysis: string; context: Record<string, unknown> },
+  ): Promise<boolean> {
+    // The dedupe key and the tap options are the card's identity; a refresh
+    // may not rewrite them.
+    const { directCardSubject: _subject, options: _options, ...context } = update.context;
+    const changed = await db
+      .update(decisionsInboxItems)
+      .set({
+        sophieAnalysis: update.sophieAnalysis,
+        contextBundle: sql`coalesce(${decisionsInboxItems.contextBundle}, '{}'::jsonb) || ${JSON.stringify(context)}::jsonb`,
+        updatedAt: clock.now(),
+      })
+      .where(and(
+        eq(decisionsInboxItems.id, itemId),
+        isNull(decisionsInboxItems.organizationId),
+        or(
+          eq(decisionsInboxItems.status, "pending"),
+          eq(decisionsInboxItems.status, "deferred"),
+        ),
+      ))
+      .returning({ id: decisionsInboxItems.id });
+    return changed.length > 0;
   },
 
   async createOutcomeCheckIn(original: {
@@ -750,25 +841,56 @@ export const decisionsInboxService = {
    * (`option:<key> — <label>`) into founderOverrideAction so the log shows
    * WHICH option answered the card.
    */
-  async approve(itemId: number, chosenOptionText?: string): Promise<{ executed: boolean; detail?: string }> {
+  async approve(
+    itemId: number,
+    chosenOptionText?: string,
+    byDefault?: { afterDays: number },
+  ): Promise<{ executed: boolean; detail?: string; succeeded?: boolean; noLongerPending?: boolean }> {
     // Reuse the existing executor lookup before any write. Video bundles have
     // one canonical writer, which also commits the assets and publication jobs.
     const item = await db.query.decisionsInboxItems.findFirst({
       where: eq(decisionsInboxItems.id, itemId),
     });
     if (!item || item.itemType === "cmo_ad_review") throw genericResolutionUnavailable();
-    // Mark as approved
+    // A support card's approval sends the reply the card shows. A card with no
+    // drafted reply has nothing to send: refuse BEFORE the approved write, so
+    // the card stays open rather than leaving the queue while the customer
+    // gets nothing (founder decision 2026-12-19).
+    if (
+      item.itemType === "support_escalation" &&
+      !supportDraftReply((item.actionPayload as Record<string, unknown> | null)?.reply as string | undefined)
+    ) {
+      return {
+        executed: false,
+        succeeded: false,
+        detail:
+          "This card has no drafted reply, so nothing was sent and the card stays open. Open the ticket and answer it there.",
+      };
+    }
+    // Mark as approved. `byDefault` is the decision_default_apply job applying
+    // the card's recommendation after the founder's N days (decisionDefaults.ts):
+    // the SAME write and the SAME execution below, stamped with the default
+    // resolver instead of "founder", and guarded on the card still being
+    // pending so a founder answer that lands first always wins.
     const changed = await db.update(decisionsInboxItems)
       .set({
         status: "approved",
         resolvedAt: clock.now(),
-        resolvedBy: "founder",
+        resolvedBy: byDefault ? DEFAULT_APPLY_RESOLVER : "founder",
         updatedAt: clock.now(),
         ...(chosenOptionText ? { founderOverrideAction: chosenOptionText } : {}),
+        ...(byDefault ? { founderOverrideAction: `[DEFAULT after ${byDefault.afterDays}d] ${item.recommendedActionLabel}`.slice(0, 500) } : {}),
       })
-      .where(and(eq(decisionsInboxItems.id, itemId), ne(decisionsInboxItems.itemType, "cmo_ad_review")))
+      .where(and(
+        eq(decisionsInboxItems.id, itemId),
+        ne(decisionsInboxItems.itemType, "cmo_ad_review"),
+        ...(byDefault ? [eq(decisionsInboxItems.status, "pending")] : []),
+      ))
       .returning({ id: decisionsInboxItems.id });
-    if (!changed.length) throw genericResolutionUnavailable();
+    if (!changed.length) {
+      if (byDefault) return { executed: false, noLongerPending: true, detail: "The card was no longer pending — nothing was applied." };
+      throw genericResolutionUnavailable();
+    }
 
     // v3: Execute the approved action only after the guarded write succeeds.
 
@@ -780,15 +902,12 @@ export const decisionsInboxService = {
     const agentCodename = item.ownerAgentCodename || this.inferAgent(item.itemType);
     const actionName = payload.action || item.itemType;
 
-    // Map common action payloads to registered executors
-    const executionMap: Record<string, { agent: string; action: string }> = {
-      send_retention_email: { agent: "sophie_csm", action: "send_retention_email" },
-      resolve: { agent: "sophie_csm", action: "resolve_stale_ticket" },
-      acknowledge: { agent: "atlas_cto", action: "acknowledge_incident" },
-      add_to_roadmap: { agent: "atlas_research", action: "store_learning" },
-    };
-
-    const mapping = executionMap[actionName];
+    // Map common action payloads to registered executors — the one shared map
+    // (shared/decisions/defaultApply.ts), so a default-applied card runs
+    // exactly what this tap would.
+    const mapping = Object.prototype.hasOwnProperty.call(RECOMMENDATION_EXECUTORS, actionName)
+      ? RECOMMENDATION_EXECUTORS[actionName]
+      : undefined;
     const finalAgent = mapping?.agent || agentCodename;
     const finalAction = mapping?.action || actionName;
 
@@ -797,9 +916,9 @@ export const decisionsInboxService = {
         agentCodename: finalAgent,
         actionName: finalAction,
         input: payload,
-        triggeredBy: "approval",
+        triggeredBy: byDefault ? "approval_by_default" : "approval",
       });
-      return { executed: true, detail: result.detail };
+      return { executed: true, detail: result.detail, succeeded: result.success };
     }
 
     return { executed: false, detail: `No executor registered for ${finalAgent}:${finalAction}` };
@@ -812,6 +931,8 @@ export const decisionsInboxService = {
       churn_risk_intervention: "forge_revenue",
       dunning_recovery: "forge_revenue",
       critical_alert: "sentinel_devops",
+      // S5 — a recurring production failure filed by the defect-intake job.
+      defect_intake: "sentinel_devops",
       feature_request_flagged: "compass_pm",
       outcome_check_in: "sophie_csm",
       // Horizon A3 — the shown-back parse of a founder's letter reply.
@@ -841,8 +962,16 @@ export const decisionsInboxService = {
 
   async defer(itemId: number, hours = 24): Promise<void> {
     const deferredUntil = new Date(clock.nowMs() + hours * 60 * 60 * 1000);
+    // founderDeferredAt: the founder acted on this card, so a class default
+    // ("apply after N days") restarts its clock from here
+    // (defaultApplyDueAtMs). Every caller of defer() is a founder route.
     const changed = await db.update(decisionsInboxItems)
-      .set({ status: "deferred", deferredUntil, updatedAt: clock.now() })
+      .set({
+        status: "deferred",
+        deferredUntil,
+        updatedAt: clock.now(),
+        contextBundle: sql`coalesce(${decisionsInboxItems.contextBundle}, '{}'::jsonb) || jsonb_build_object('founderDeferredAt', ${clock.now().toISOString()}::text)`,
+      })
       .where(and(eq(decisionsInboxItems.id, itemId), ne(decisionsInboxItems.itemType, "cmo_ad_review")))
       .returning({ id: decisionsInboxItems.id });
     if (!changed.length) throw genericResolutionUnavailable();

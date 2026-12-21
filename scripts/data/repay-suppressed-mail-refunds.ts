@@ -31,33 +31,31 @@
  * It moves customer credit. The founder runs it: dry run by default; with
  * `--apply` it exports the candidates to JSON first, then refunds each.
  *
+ * Since 2026-12-17 the same repayment also runs ONCE at boot
+ * (`repaySuppressedMailRefundsOnce`, marker-guarded), so the next release
+ * repays what is owed without anyone running this. The script stays for the
+ * dry-run look and for an org-scoped run.
+ *
  *   DATABASE_URL=... npx tsx scripts/data/repay-suppressed-mail-refunds.ts          # dry run
  *   DATABASE_URL=... npx tsx scripts/data/repay-suppressed-mail-refunds.ts --apply  # export + refund
  *   ... --org=12,34   # only these organizations
  */
 import { connect, exportRows, isMain, parseFlags, type Queryable } from "./_client";
+import {
+  applySuppressedRefunds,
+  findSuppressedRefundCandidates,
+  splitCandidates,
+  type RefundFn,
+  type RefundPurse,
+  type SuppressedRefundCandidate,
+  type WrittenRefund,
+} from "../../server/services/mail/suppressedRefundRepay";
 
-export type RefundPurse = "purchased" | "pool_this_month" | "pool_prior_period";
-
-export interface SuppressedRefundCandidate {
-  shipment_id: number;
-  organization_id: number;
-  debit_event_key: string;
-  debited_cents: number;
-  piece_count: number;
-  suppressed_pieces: number;
-  /** floor(debited_cents × suppressed_pieces / piece_count), as the flusher computes it. */
-  share_cents: number;
-  /** null when the original debit is not in the ledger: skipped. */
-  original_cents: number | null;
-  original_posted_by: string | null;
-  original_posted_at: string | Date | null;
-  /** What earlier refunds of this debit (a failure, a cancel) already returned. */
-  prior_refunded_cents: number;
-  /** min(share, original − prior): what the refund will write. 0 when nothing is left. */
-  refundable_cents: number;
-  purse: RefundPurse | null;
-}
+// The rule (candidates, share, purse, refund key) lives in the server
+// service, which the boot one-shot also runs; this script is its founder
+// CLI: dry run by default, and an export to JSON before any write.
+export { findSuppressedRefundCandidates } from "../../server/services/mail/suppressedRefundRepay";
+export type { RefundFn, RefundPurse, SuppressedRefundCandidate } from "../../server/services/mail/suppressedRefundRepay";
 
 export interface RepayResult {
   candidates: SuppressedRefundCandidate[];
@@ -66,115 +64,7 @@ export interface RepayResult {
   exportPath: string | null;
   applied: boolean;
   /** Per shipment, what the ledger holds under the refund key after the run (apply only). */
-  written: Array<{ shipment_id: number; refund_key: string; cents: number | null }>;
-}
-
-export type RefundFn = (args: {
-  organizationId: number;
-  originalEventId: string;
-  amountCents: number;
-  reason: string;
-  refundKey: string;
-}) => Promise<void>;
-
-export const refundKeyFor = (debitEventKey: string): string => `${debitEventKey}:suppressed:refund`;
-
-function purseOf(postedBy: string | null, postedAt: string | Date | null, now: Date): RefundPurse {
-  if (postedBy?.endsWith(":purchased-overflow")) return "purchased";
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  return postedAt != null && new Date(postedAt) >= monthStart ? "pool_this_month" : "pool_prior_period";
-}
-
-/**
- * Every shipment owed a suppressed-piece refund, with what the refund would
- * write. Read-only. Each join is pinned to the shipment's own organization:
- * a piece, a debit or a refund row in another org is not this shipment's.
- */
-export async function findSuppressedRefundCandidates(
-  client: Queryable,
-  opts: { now?: Date; organizationIds?: number[] | null } = {},
-): Promise<SuppressedRefundCandidate[]> {
-  const now = opts.now ?? new Date();
-  const orgs = opts.organizationIds && opts.organizationIds.length > 0 ? opts.organizationIds : null;
-  const { rows } = await client.query<{
-    shipment_id: number;
-    organization_id: number;
-    debit_event_key: string;
-    debited_cents: number;
-    piece_count: number;
-    suppressed_pieces: number;
-    original_cents: number | null;
-    original_posted_by: string | null;
-    original_posted_at: string | Date | null;
-    prior_refunded_cents: number;
-  }>(
-    `SELECT s.id AS shipment_id,
-            s.organization_id,
-            s.debit_event_key,
-            s.debited_cents,
-            s.piece_count,
-            sup.n AS suppressed_pieces,
-            abs(orig.amount_cents)::int AS original_cents,
-            orig.posted_by AS original_posted_by,
-            orig.posted_at AS original_posted_at,
-            coalesce((
-              SELECT sum(abs(r.amount_cents))::int FROM financial_ledger r
-               WHERE r.book = 'platform'
-                 AND r.organization_id = s.organization_id
-                 AND r.posted_by = 'system:credit-pool:refund'
-                 AND starts_with(r.external_event_id, s.debit_event_key || ':')
-            ), 0) AS prior_refunded_cents
-       FROM mail_shipments s
-       JOIN LATERAL (
-              SELECT count(*)::int AS n FROM mail_shipment_pieces p
-               WHERE p.shipment_id = s.id
-                 AND p.organization_id = s.organization_id
-                 AND p.status = 'suppressed'
-            ) sup ON sup.n > 0
-       LEFT JOIN LATERAL (
-              SELECT l.amount_cents, l.posted_by, l.posted_at FROM financial_ledger l
-               WHERE l.book = 'platform'
-                 AND l.organization_id = s.organization_id
-                 AND l.external_event_id = s.debit_event_key
-               LIMIT 1
-            ) orig ON true
-      WHERE s.debit_event_key IS NOT NULL
-        AND s.debited_cents > 0
-        AND s.piece_count > 0
-        AND ($1::int[] IS NULL OR s.organization_id = ANY($1::int[]))
-        AND NOT EXISTS (
-              SELECT 1 FROM financial_ledger done
-               WHERE done.book = 'platform'
-                 AND done.organization_id = s.organization_id
-                 AND done.external_event_id = s.debit_event_key || ':suppressed:refund'
-            )
-      ORDER BY s.id`,
-    [orgs],
-  );
-  return rows.map((r) => {
-    const debited = Number(r.debited_cents);
-    const pieces = Number(r.piece_count);
-    const suppressed = Math.min(Number(r.suppressed_pieces), pieces);
-    const share = Math.floor((debited * suppressed) / pieces);
-    const original = r.original_cents == null ? null : Number(r.original_cents);
-    const prior = Number(r.prior_refunded_cents);
-    const refundable = original == null ? 0 : Math.max(0, Math.min(share, original - prior));
-    return {
-      shipment_id: Number(r.shipment_id),
-      organization_id: Number(r.organization_id),
-      debit_event_key: r.debit_event_key,
-      debited_cents: debited,
-      piece_count: pieces,
-      suppressed_pieces: suppressed,
-      share_cents: share,
-      original_cents: original,
-      original_posted_by: r.original_posted_by,
-      original_posted_at: r.original_posted_at,
-      prior_refunded_cents: prior,
-      refundable_cents: refundable,
-      purse: original == null ? null : purseOf(r.original_posted_by, r.original_posted_at, now),
-    };
-  });
+  written: WrittenRefund[];
 }
 
 export async function repaySuppressedMailRefunds(
@@ -182,33 +72,13 @@ export async function repaySuppressedMailRefunds(
   opts: { apply: boolean; outDir: string; refund?: RefundFn; now?: Date; organizationIds?: number[] | null },
 ): Promise<RepayResult> {
   const all = await findSuppressedRefundCandidates(client, { now: opts.now, organizationIds: opts.organizationIds });
-  const unbounded = all.filter((c) => c.original_cents == null);
-  const candidates = all.filter((c) => c.original_cents != null && c.refundable_cents > 0);
+  const { candidates, unbounded } = splitCandidates(all);
   if (!opts.apply || candidates.length === 0) {
     return { candidates, unbounded, exportPath: null, applied: false, written: [] };
   }
   const exportPath = exportRows(opts.outDir, "suppressed-mail-refunds-owed", all);
   const refund: RefundFn = opts.refund ?? (await import("../../server/services/creditPool")).refundPoolDebit;
-  const written: RepayResult["written"] = [];
-  for (const c of candidates) {
-    const refundKey = refundKeyFor(c.debit_event_key);
-    await refund({
-      organizationId: c.organization_id,
-      originalEventId: c.debit_event_key,
-      // The share; refundPoolDebit caps it at what is left of the debit.
-      amountCents: c.share_cents,
-      refundKey,
-      reason: `${c.suppressed_pieces} piece(s) not sent — the recipient opted out or was removed during the hold (repaid, DEFECT-0277)`,
-    });
-    // refundPoolDebit logs its failures and returns nothing: read the ledger
-    // to report what was actually written.
-    const { rows } = await client.query<{ cents: number }>(
-      `SELECT amount_cents::int AS cents FROM financial_ledger
-        WHERE book = 'platform' AND organization_id = $1 AND external_event_id = $2`,
-      [c.organization_id, refundKey],
-    );
-    written.push({ shipment_id: c.shipment_id, refund_key: refundKey, cents: rows[0] ? Number(rows[0].cents) : null });
-  }
+  const written = await applySuppressedRefunds(client, candidates, refund);
   return { candidates, unbounded, exportPath, applied: true, written };
 }
 

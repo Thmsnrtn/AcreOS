@@ -56,6 +56,8 @@ interface DelinquencyData {
     days30: { count: number; value: number };
     days60: { count: number; value: number };
     days90Plus: { count: number; value: number };
+    /** Open notes with no due date — not claimed current (ruling 2026-12-20, item 5). */
+    unknown?: { count: number; value: number };
   };
   totalPrincipalCollected: number;
   totalInterestCollected: number;
@@ -139,6 +141,7 @@ const SEVERITY_STYLES: Record<string, { bg: string; text: string; border: string
 // re-tint when the user switches themes.
 const STATUS_COLORS: Record<string, string> = {
   active: "var(--acr-pos)",
+  delinquent: "var(--acr-accent)",
   paid_off: "var(--acr-brand)",
   defaulted: "var(--acr-neg)",
   pending: "var(--acr-warn)",
@@ -146,6 +149,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 const STATUS_LABELS: Record<string, string> = {
   active: "Active",
+  delinquent: "Delinquent",
   paid_off: "Paid off",
   defaulted: "Defaulted",
   pending: "Pending",
@@ -733,6 +737,11 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                           <AlertTriangle className="w-3 h-3 mr-1" aria-hidden="true" />
                           90+ days: <span className="tabular-nums ml-1">{delinquency?.agingBuckets.days90Plus.count || 0}</span>
                         </Badge></li>
+                        {(delinquency?.agingBuckets.unknown?.count ?? 0) > 0 && (
+                          <li><Badge variant="outline" className="text-muted-foreground" aria-label={`No due date: ${delinquency?.agingBuckets.unknown?.count ?? 0}`} data-testid="badge-aging-no-due-date">
+                            No due date: <span className="tabular-nums ml-1">{delinquency?.agingBuckets.unknown?.count ?? 0}</span>
+                          </Badge></li>
+                        )}
                       </ul>
                     </div>
                     <div

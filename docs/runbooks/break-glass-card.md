@@ -81,8 +81,11 @@ appearing here.
 
 - **uptime-probe** (`.github/workflows/uptime-probe.yml`) — pings the site from
   GitHub every ~5 minutes and records real outside-in uptime. Dormant until you set
-  BOTH `UPTIME_PROBE_URL` and `UPTIME_PROBE_TOKEN`. *Its runs go green
-  either way* — the log line "probe dormant. Skipping." is the only tell.
+  BOTH `UPTIME_PROBE_URL` and `UPTIME_PROBE_TOKEN`. *While dormant its runs go
+  green* — the log line "probe dormant. Skipping." is the only tell. Once armed,
+  a run fails red while the site is down, and it pages `DEPLOY_ALERT_WEBHOOK`
+  once when the site goes down and once when it comes back (the same secret the
+  release watchdog uses; without it the red run is the only signal).
 - **desktop-feel-audit**, **customer-journey-audit**
   (`.github/workflows/*-audit.yml`) — every 6 hours, walk the live site's
   viewports and the end-to-end customer journey. Both dormant until you set

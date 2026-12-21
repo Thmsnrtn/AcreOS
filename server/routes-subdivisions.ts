@@ -38,6 +38,8 @@ import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
+import { checkUsury } from "./services/usury";
+import { liveNote } from "./storage/liveNotes";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -134,7 +136,10 @@ interface RollupMetrics {
   pipelineCounts: Record<string, number>;
 }
 
-function computeRollup(parent: any, children: ChildSummary[]): RollupMetrics {
+function computeRollup(
+  parent: Pick<typeof properties.$inferSelect, "purchasePrice" | "sizeAcres">,
+  children: ChildSummary[],
+): RollupMetrics {
   let soldProceedsCents = 0;
   let totalChildAcres = 0;
   let remainingChildAcres = 0;
@@ -398,6 +403,35 @@ export function registerSubdivisionRoutes(app: Express): void {
           ));
         if (!existing) return Errors.notFound(res, "Lot");
 
+        // Usury hard block on the LOT → NOTE bridge (L-18 follow-up). A
+        // seller-financed lot sale originates a note below; refuse a rate
+        // over the lot's state ceiling before ANYTHING is written (lot or
+        // note), the same block POST /api/notes and the deal → note carry
+        // apply. Gated on exactly the transition that fires the bridge.
+        const sellerFinancing = parsed.data.sellerFinancing;
+        if (
+          sellerFinancing &&
+          parsed.data.status === "sold" &&
+          existing.status !== "sold" &&
+          existing.parentParcelId != null &&
+          existing.state
+        ) {
+          const usury = checkUsury(existing.state, sellerFinancing.interestRate);
+          if (usury.warningLevel === "violation") {
+            return Errors.badRequest(
+              res,
+              `Interest rate ${sellerFinancing.interestRate}% exceeds ${existing.state} usury limit of ${usury.maxAllowedRate}%. The lot was not marked sold and no note was originated.`,
+              {
+                code: "USURY_VIOLATION",
+                limit: usury.maxAllowedRate,
+                rate: sellerFinancing.interestRate,
+                state: existing.state,
+                lotId: childId,
+              },
+            );
+          }
+        }
+
         // Default soldDate when status flips to "sold" without one supplied.
         if (parsed.data.status === "sold" && existing.status !== "sold" && !parsed.data.soldDate) {
           updates.soldDate = clock.now();
@@ -444,7 +478,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             .where(and(
               eq(notes.organizationId, orgId),
               eq(notes.propertyId, updated.id),
-              isNull(notes.deletedAt),
+              liveNote(),
             ));
 
           if (existingNote) {
@@ -589,7 +623,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             )
         `);
 
-        const parents = (parentRows as any).rows ?? [];
+        const parents = parentRows.rows ?? [];
         if (parents.length === 0) {
           return res.json({ hasData: false });
         }
@@ -602,7 +636,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           totalChildren += Number(p.child_count) || 0;
           soldChildren += Number(p.sold_count) || 0;
           if (p.purchase_price) {
-            totalParentBasisCents += Math.round(parseFloat(p.purchase_price) * 100);
+            totalParentBasisCents += Math.round(parseFloat(String(p.purchase_price)) * 100);
           }
           totalSoldProceedsCents += Number(p.sold_proceeds_cents) || 0;
         }
@@ -617,7 +651,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             AND expected_return_at IS NOT NULL
             AND expected_return_at <= ${today}::date
         `);
-        const stalledGates = Number(((stalledRows as any).rows?.[0]?.c) ?? 0);
+        const stalledGates = Number(stalledRows.rows?.[0]?.c ?? 0);
 
         return res.json({
           hasData: true,

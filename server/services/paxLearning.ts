@@ -53,6 +53,31 @@ const BASE_BACKOFF_MS = 1000;
 // realistic self-heal retry — anything longer should escalate, not sleep.
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
+/**
+ * What one bulk-fix action did for one org. Only `applied` counts as fixed;
+ * `nothing_to_do` and `not_available` are honest no-ops, never a fix.
+ */
+export interface BulkFixOutcome {
+  orgId: number;
+  status: "applied" | "nothing_to_do" | "not_available" | "failed";
+  /** Records or jobs the action changed — 0 unless `applied`. */
+  affected: number;
+  detail: string;
+}
+
+/**
+ * Fix actions with no real per-account effect behind them, and the plain
+ * reason. They are reported as not applied; none is ever counted as fixed.
+ */
+const BULK_FIX_NOT_AVAILABLE: Record<string, string> = {
+  resync_data:
+    "There is no per-account data resync to run from here. The only thing behind this option was a platform-wide health check, which changes nothing on your account.",
+  refresh_sessions:
+    "Sign-in sessions cannot be refreshed from here, so nobody was signed out or back in.",
+  reset_limits:
+    "Usage limits cannot be reset from here; they follow your plan and reset on their own schedule.",
+};
+
 export const paxLearningService = {
   
   /**
@@ -568,52 +593,89 @@ Page Context: ${JSON.stringify(ticket.pageContext || {})}`
     };
   },
   
+  /**
+   * Apply one fix to each named org, and report per org what ACTUALLY
+   * happened (2026-12-19, support remedy honesty).
+   *
+   * This used to count every org as fixed once the switch fell through, so
+   * four of its five actions reported effects they never had:
+   *   - `refresh_sessions` and `reset_limits` only wrote a log line;
+   *   - `resync_data` ran the platform-wide health check, which resyncs
+   *     nothing on any account;
+   *   - `retry_failed_jobs` called `processJobs()`, a documented no-op under
+   *     BullMQ, so nothing was queued again;
+   *   - an unknown action did nothing and still counted;
+   * and `notifications` echoed the fixed count, though nothing notified anyone.
+   *
+   * Now an org counts as fixed only when its action changed something:
+   * `clear_cache` drops Pax's cached account summary, `retry_failed_jobs`
+   * re-queues that org's failed jobs through `retryFailedJobs` and counts
+   * only when at least one was queued. Everything else is reported as not
+   * applied, with the reason, and is never counted.
+   */
   async applyBulkFix(issueType: string, fixAction: string, affectedOrgIds: number[]): Promise<{
     success: boolean;
     fixedCount: number;
     failedOrgs: number[];
-    notifications: number;
+    notAppliedOrgs: number[];
+    outcomes: BulkFixOutcome[];
   }> {
-    const fixedOrgs: number[] = [];
-    const failedOrgs: number[] = [];
-    
+    const outcomes: BulkFixOutcome[] = [];
+
     for (const orgId of affectedOrgIds) {
       try {
         switch (fixAction) {
-          case "clear_cache":
+          case "clear_cache": {
             const { invalidateContextCache } = await import("./aiContextAggregator");
             invalidateContextCache(orgId);
-            logger.info(`[pax-bulk-fix] Cleared cache for org ${orgId}`);
+            logger.info(`[pax-bulk-fix] Cleared cached account summary for org ${orgId}`);
+            outcomes.push({
+              orgId,
+              status: "applied",
+              affected: 1,
+              detail: "Cleared the cached summary Pax keeps of this account; it is rebuilt from your records on the next request.",
+            });
             break;
-          case "resync_data":
-            const { healthCheckService } = await import("./healthCheck");
-            await healthCheckService.checkAll();
-            logger.info(`[pax-bulk-fix] Resynced health data for org ${orgId}`);
-            break;
-          case "retry_failed_jobs":
+          }
+          case "retry_failed_jobs": {
             const { jobQueueService } = await import("./jobQueue");
-            await jobQueueService.processJobs();
-            logger.info(`[pax-bulk-fix] Processed pending jobs for org ${orgId}`);
+            // Awaited: #1501 makes this resolve a Promise (BullMQ failed-set read); a
+            // plain number awaits to itself, so this is right before and after.
+            const queued = await jobQueueService.retryFailedJobs("all", orgId);
+            logger.info(`[pax-bulk-fix] Re-queued ${queued} failed job(s) for org ${orgId}`);
+            outcomes.push(
+              queued > 0
+                ? { orgId, status: "applied", affected: queued, detail: `Queued ${queued} failed background job(s) to run again.` }
+                : { orgId, status: "nothing_to_do", affected: 0, detail: "No failed background jobs for this account were waiting to be retried." },
+            );
             break;
-          case "refresh_sessions":
-            logger.info(`[pax-bulk-fix] Session refresh recommended for org ${orgId}`);
-            break;
-          case "reset_limits":
-            logger.info(`[pax-bulk-fix] Limits reset not available for org ${orgId}`);
-            break;
+          }
+          default:
+            outcomes.push({
+              orgId,
+              status: "not_available",
+              affected: 0,
+              detail: BULK_FIX_NOT_AVAILABLE[fixAction] ?? "That fix is not one support can run, so nothing was changed.",
+            });
         }
-        fixedOrgs.push(orgId);
       } catch (err) {
         logger.error(`[pax-bulk-fix] Failed to apply ${fixAction} for org ${orgId}`, err);
-        failedOrgs.push(orgId);
+        outcomes.push({ orgId, status: "failed", affected: 0, detail: "The fix did not finish." });
       }
     }
-    
+
+    const fixed = outcomes.filter((o) => o.status === "applied");
+    const failedOrgs = outcomes.filter((o) => o.status === "failed").map((o) => o.orgId);
+    const notAppliedOrgs = outcomes
+      .filter((o) => o.status === "nothing_to_do" || o.status === "not_available")
+      .map((o) => o.orgId);
+
     return {
-      success: failedOrgs.length === 0,
-      fixedCount: fixedOrgs.length,
+      success: fixed.length > 0 && fixed.length === outcomes.length,
+      fixedCount: fixed.length,
       failedOrgs,
-      notifications: fixedOrgs.length
+      notAppliedOrgs,
+      outcomes,
     };
   },
   
@@ -948,21 +1010,24 @@ This requires human investigation.`,
     }> = [];
     
     try {
+      // The same count fixDataIntegrityIssue("orphaned_deals") reads. Not
+      // auto-fixable: deals.property_id is NOT NULL, so the only repair is a
+      // person re-linking each deal (2026-12-19 — this said autoFixable: true
+      // and offered to "clear" a column that cannot be cleared).
       const orphanedDeals = await db.execute(sql`
-        SELECT COUNT(*) as count FROM deals d 
-        LEFT JOIN properties p ON d.property_id = p.id 
-        WHERE d.organization_id = ${orgId} 
-        AND d.property_id IS NOT NULL 
+        SELECT COUNT(*) AS count FROM deals d
+        LEFT JOIN properties p ON p.id = d.property_id AND p.organization_id = ${orgId}
+        WHERE d.organization_id = ${orgId}
         AND p.id IS NULL
       `);
       const orphanCount = Number((orphanedDeals.rows as any[])?.[0]?.count || 0);
       if (orphanCount > 0) {
         issues.push({
-          issue: "Deals referencing deleted properties",
+          issue: "Deals not linked to a property in this account",
           severity: "medium",
           affected: orphanCount,
-          autoFixable: true,
-          suggestedFix: "Clear property references from orphaned deals"
+          autoFixable: false,
+          suggestedFix: "Re-link each deal to the right property"
         });
       }
     } catch (err) {
@@ -990,27 +1055,66 @@ This requires human investigation.`,
     return issues;
   },
   
+  /**
+   * Fix a detected data-integrity issue, reporting the rows it really changed
+   * (2026-12-19, support remedy honesty).
+   *
+   * `orphaned_deals` used to run `UPDATE deals SET property_id = NULL …` and
+   * return `fixed: true` whatever happened. But `deals.property_id` is NOT
+   * NULL with a RESTRICT foreign key (shared/schema.ts): a deal can never be
+   * left pointing at a deleted property, and the column can never be cleared.
+   * So the UPDATE either matched nothing — and reported a fix of 0 rows — or
+   * matched a deal linked to a property outside the org and failed on the
+   * NOT NULL constraint.
+   *
+   * There is no safe automatic repair: every deal must keep a property, and
+   * choosing which one is a person's call. So this now only COUNTS the deals
+   * whose property is missing or belongs to another account, changes nothing,
+   * and says so plainly — `fixed` is true only when rows actually changed,
+   * which on this path is never.
+   */
   async fixDataIntegrityIssue(orgId: number, issueType: string): Promise<{
     fixed: boolean;
+    /** Rows this call CHANGED. */
     affectedRecords: number;
+    /** Rows the issue was found on, changed or not. */
+    found: number;
+    /** False when this issue type is not one this function checks at all. */
+    checked: boolean;
     details: string;
   }> {
     switch (issueType) {
-      case "orphaned_deals":
-        const result = await db.execute(sql`
-          UPDATE deals SET property_id = NULL 
-          WHERE organization_id = ${orgId} 
-          AND property_id IS NOT NULL 
-          AND property_id NOT IN (SELECT id FROM properties WHERE organization_id = ${orgId})
+      case "orphaned_deals": {
+        const found = await db.execute(sql`
+          SELECT COUNT(*) AS count FROM deals d
+          LEFT JOIN properties p ON p.id = d.property_id AND p.organization_id = ${orgId}
+          WHERE d.organization_id = ${orgId}
+          AND p.id IS NULL
         `);
+        const unlinked = Number((found.rows as Array<{ count?: unknown }> | undefined)?.[0]?.count ?? 0);
+        if (unlinked === 0) {
+          return {
+            fixed: false,
+            affectedRecords: 0,
+            found: 0,
+            checked: true,
+            details: "Nothing to fix: every deal in this account is linked to one of its own properties.",
+          };
+        }
         return {
-          fixed: true,
-          affectedRecords: Number((result as any).rowCount || 0),
-          details: "Cleared property references from deals where property was deleted"
+          fixed: false,
+          affectedRecords: 0,
+          found: unlinked,
+          checked: true,
+          details:
+            `Found ${unlinked} deal(s) not linked to a property in this account. None was changed: ` +
+            "every deal must keep a property, so the link cannot be cleared automatically. " +
+            "Each one needs a person to re-link it to the right property.",
         };
-      
+      }
+
       default:
-        return { fixed: false, affectedRecords: 0, details: "Unknown issue type or not auto-fixable" };
+        return { fixed: false, affectedRecords: 0, found: 0, checked: false, details: "Unknown issue type or not auto-fixable" };
     }
   },
   

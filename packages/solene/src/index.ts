@@ -24,6 +24,7 @@ export * from "../../../server/services/solene/dispatchQueue";
 export * from "../../../server/services/solene/dispatchRunner";
 export * from "../../../server/services/solene/dispatchToolExecutor";
 export * from "../../../server/services/solene/planProposals";
+export * from "../../../server/services/solene/planProposalRefusal";
 export * from "../../../server/services/solene/sessionTaskStore";
 
 // --- COO substrate: capital, paging, continuous loop ------------------------
@@ -41,6 +42,7 @@ export * from "../../../server/services/solene/codeReviewQueue";
 
 // --- Founder collaboration & bypass -----------------------------------------
 export * from "../../../server/services/solene/founderCollab";
+export * from "../../../server/services/solene/founderAskRefusal";
 export * from "../../../server/services/solene/founderBypass";
 
 // --- Constitution, alignment, self-audit ------------------------------------

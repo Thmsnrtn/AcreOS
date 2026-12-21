@@ -672,17 +672,35 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
     )
     .join("");
 
+  // The two match counts are measured every run, so a zero there is a real
+  // answer. "Leads Added" and "Follow-Ups Queued" are not: the machine creates
+  // no leads (leadsAutoEnrolled is 0 by construction) and the follow-up engine
+  // is quarantined under every offered stance, so both tiles printed a
+  // permanent 0 dressed as a night's measurement. Each renders only when it
+  // counts something that happened.
+  const overnightTiles: Array<{ value: number; label: string; color: string }> = [
+    { value: data.overnightActivity.hotDealsFound, label: "Hot Deals Found", color: "#dc2626" },
+    { value: data.overnightActivity.newDealsFound, label: "Matched", color: "#1e3a5f" },
+    ...(data.overnightActivity.leadsAutoEnrolled > 0
+      ? [{ value: data.overnightActivity.leadsAutoEnrolled, label: "Leads Added", color: "#059669" }]
+      : []),
+    ...(data.overnightActivity.followUpsScheduled > 0
+      ? [{ value: data.overnightActivity.followUpsScheduled, label: "Follow-Ups Queued", color: "#7c3aed" }]
+      : []),
+  ];
   const overnightHtml =
     data.overnightActivity.hotDealsFound > 0 ||
     data.overnightActivity.newDealsFound > 0
       ? `
   <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
     <h2 style="margin: 0 0 12px; font-size: 15px; color: #166534;">🌙 Overnight Activity</h2>
-    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 12px; text-align: center;">
-      <div><div style="font-size: 22px; font-weight: 700; color: #dc2626;">${data.overnightActivity.hotDealsFound}</div><div style="font-size: 11px; color: #6b7280;">Hot Deals Found</div></div>
-      <div><div style="font-size: 22px; font-weight: 700; color: #1e3a5f;">${data.overnightActivity.newDealsFound}</div><div style="font-size: 11px; color: #6b7280;">Total Scanned</div></div>
-      <div><div style="font-size: 22px; font-weight: 700; color: #059669;">${data.overnightActivity.leadsAutoEnrolled}</div><div style="font-size: 11px; color: #6b7280;">Leads Added</div></div>
-      <div><div style="font-size: 22px; font-weight: 700; color: #7c3aed;">${data.overnightActivity.followUpsScheduled}</div><div style="font-size: 11px; color: #6b7280;">Follow-Ups Queued</div></div>
+    <div style="display: grid; grid-template-columns: ${overnightTiles.map(() => "1fr").join(" ")}; gap: 12px; text-align: center;">
+${overnightTiles
+  .map(
+    (t) =>
+      `      <div><div style="font-size: 22px; font-weight: 700; color: ${t.color};">${t.value}</div><div style="font-size: 11px; color: #6b7280;">${t.label}</div></div>`,
+  )
+  .join("\n")}
     </div>
   </div>`
       : "";
@@ -834,7 +852,9 @@ export async function runAutonomousDealMachineOnce(trigger: { source: string }):
   // and must never be rendered into a tenant's briefing.
   const perOrgActivity: Record<string, OvernightActivity> = {};
   // Each org's own matches and why they scored — read back only by that org
-  // (the same fence as perOrg; see overnightActivityForOrg).
+  // (the same fence as perOrg): overnightMatchesForOrg in
+  // server/services/overnightMatches.ts, served to the org's Today panel by
+  // GET /api/today/overnight-matches.
   const perOrgFeedstock: Record<string, OrgFeedstockActivity> = {};
 
   try {

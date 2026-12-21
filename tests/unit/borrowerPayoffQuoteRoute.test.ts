@@ -81,7 +81,7 @@ const LEDGER = [
 
 /** Every note_payoff_quotes row the route inserted, in order. */
 const QUOTES = vi.hoisted(() => ({ rows: [] as Array<Record<string, any>>, nextId: 1 }));
-const TABLES = vi.hoisted(() => ({ notePayoffQuotes: null as any }));
+const TABLES = vi.hoisted(() => ({ notePayoffQuotes: null as any, organizations: null as any }));
 
 vi.mock("../../server/storage", () => {
   const storage = {
@@ -100,7 +100,14 @@ vi.mock("../../server/storage", () => {
     limit: () => makeStep(table),
     for: () => makeStep(table),
     then: (ok: any, no: any) => {
-      const rows = table === TABLES.notePayoffQuotes ? QUOTES.rows.slice(-1) : [NOTE_ROW];
+      // The lender's name for the borrower legend (N-G7) is read from
+      // organizations; every other read is the note.
+      const rows =
+        table === TABLES.notePayoffQuotes
+          ? QUOTES.rows.slice(-1)
+          : table === TABLES.organizations
+            ? [{ name: "Acme Lender" }]
+            : [NOTE_ROW];
       return Promise.resolve(rows).then(ok, no);
     },
   });
@@ -120,6 +127,12 @@ vi.mock("../../server/storage", () => {
   return { storage, db };
 });
 
+// The per-note ledger is read whole (DEFECT-0171), not through the capped
+// storage.getPayments(orgId, noteId): the same ledger, from its new reader.
+vi.mock("../../server/storage/wholeBookReads", async (orig) => ({
+  ...(await orig<typeof import("../../server/storage/wholeBookReads")>()),
+  readNotePayments: async () => LEDGER,
+}));
 vi.mock("../../server/db", () => {
   // `resolveOrgTimeZone` (form1098Batch.ts) reads organizations.timezone
   // through this module's `db`.
@@ -181,15 +194,17 @@ vi.mock("pdfkit", () => {
   return { default: FakePdf };
 });
 
-import { notePayoffQuotes } from "@shared/schema";
+import { notePayoffQuotes, organizations } from "@shared/schema";
 import {
   computePayoffQuote,
   payoffInputsFromServicedNote,
   parseIsoDateUtc,
 } from "../../server/services/notePaymentMath";
 import { registerBorrowerRoutes } from "../../server/routes-borrower";
+import { borrowerLegend } from "@shared/notes/borrowerLegend";
 
 TABLES.notePayoffQuotes = notePayoffQuotes;
+TABLES.organizations = organizations;
 
 const TOKEN = "borrower-session-token";
 
@@ -348,6 +363,10 @@ describe("GET /api/borrower/payoff-quote — engine, session, recorded", () => {
     expect(printed).toMatch(/per day after that date/i);
     // The PDF renders the RECORDED row — no second quote is written.
     expect(QUOTES.rows).toHaveLength(1);
+    // N-G7: the borrower is told who keeps the account, by the lender's own
+    // name, and who AcreOS is — the legend the portal and statements carry.
+    expect(PDF_TEXT.lines).toContain(borrowerLegend("Acme Lender"));
+    expect(printed).toMatch(/^Acme Lender keeps this loan account\./m);
   });
 
   it("(7b) a quoteId that resolves to no recorded quote is a 404, not a recompute", async () => {
