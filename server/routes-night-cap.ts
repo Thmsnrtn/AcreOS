@@ -21,7 +21,8 @@
 import { Router, type Request, type Response } from "express";
 import { Errors, sendError } from "./utils/errors";
 import { db } from "./db";
-import { sql, desc, eq, and, gte, lte } from "drizzle-orm";
+import { sql, desc, eq, and, gte, lte, notInArray } from "drizzle-orm";
+import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import {
   payments, notes, deals, leads, campaigns, leadScoreHistory,
   activityLog, organizations,
@@ -145,7 +146,8 @@ router.get("/snapshot", async (req: Request, res: Response) => {
         status: deals.status,
         count: sql<number>`COUNT(*)`,
       }).from(deals)
-        .where(eq(deals.organizationId, orgId))
+        // The deals list's own rule: a deleted deal is not a stage.
+        .where(and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES])))
         .groupBy(deals.status),
 
       // Campaign pulse: responses today
@@ -200,12 +202,15 @@ router.get("/snapshot", async (req: Request, res: Response) => {
 
     // Freedom meter calculation
     const monthlyPassiveIncome = Number(freedomData.monthlyIncome) || 0;
-    // TODO(tsc): neither organizations.settings.monthlyExpenses nor a
-    // freedomNumber column exists yet; default the freedom-meter denominator.
-    const monthlyExpenses = 5000;
-    const freedomPercent = monthlyExpenses > 0
-      ? Math.min(100, Math.round((monthlyPassiveIncome / monthlyExpenses) * 100))
-      : 0;
+    // No customer has ever told AcreOS their monthly expenses: there is no
+    // organizations.settings.monthlyExpenses and no freedom-number column.
+    // This used to default the denominator to 5000, so every org was shown a
+    // freedom percentage, a distance to freedom and a "you're $X from your
+    // freedom number" suggestion computed against a figure nobody entered.
+    // With no denominator there is no meter: the income is real and stated,
+    // the ratio and the gap are unknown and say so (null).
+    const monthlyExpenses: number | null = null;
+    const freedomPercent: number | null = null;
 
     // Pipeline velocity: group by status
     const pipelineByStage = pipeline.reduce((acc: Record<string, number>, row: any) => {
@@ -217,7 +222,7 @@ router.get("/snapshot", async (req: Request, res: Response) => {
     const leadsScoreToday = topLeads.length;
 
     // Tomorrow's one thing: AI-suggested highest-impact action
-    const tomorrowOneThing = computeTomorrowOneThing(pipelineByStage, topLeads, monthlyPassiveIncome, monthlyExpenses);
+    const tomorrowOneThing = computeTomorrowOneThing(pipelineByStage, topLeads);
 
     res.json({
       generatedAt: clock.now().toISOString(),
@@ -228,10 +233,10 @@ router.get("/snapshot", async (req: Request, res: Response) => {
       },
       freedomMeter: {
         monthlyPassiveIncome,
-        monthlyExpenses: Number(monthlyExpenses),
+        monthlyExpenses,
         freedomPercent,
         activeNotes: Number(freedomData.activeNotes) || 0,
-        distanceToFreedom: Math.max(0, Number(monthlyExpenses) - monthlyPassiveIncome),
+        distanceToFreedom: null as number | null,
       },
       pipelineHeat: {
         byStage: pipelineByStage,
@@ -270,8 +275,6 @@ router.get("/snapshot", async (req: Request, res: Response) => {
 function computeTomorrowOneThing(
   pipeline: Record<string, number>,
   topLeads: any[],
-  monthlyIncome: number,
-  monthlyExpenses: number
 ): { action: string; reason: string; priority: "high" | "medium" | "low" } {
   // Rule 1: If unscored leads exist, score them
   if (topLeads.length === 0) {
@@ -285,11 +288,9 @@ function computeTomorrowOneThing(
     return { action: `Send blind offers to your top ${Math.min(newLeads, 20)} scored leads`, reason: `You have ${newLeads} leads in your pipeline but no offers sent. The proven formula: offers out = passive income in.`, priority: "high" };
   }
 
-  // Rule 3: If close to freedom number
-  const freedomGap = monthlyExpenses - monthlyIncome;
-  if (freedomGap > 0 && freedomGap < 500) {
-    return { action: "Close one more note — you're $" + freedomGap.toFixed(0) + " from your freedom number", reason: "One more owner-financed deal could push you over the freedom number. Check your pipeline for deals ready to close.", priority: "high" };
-  }
+  // (A "you're $X from your freedom number" rule stood here. It measured the
+  // gap to a freedom number no customer had set — see the freedom meter above
+  // — so it is gone until a real one exists.)
 
   // Rule 4: Default — send a campaign
   return { action: "Plan tomorrow's direct mail campaign", reason: "Consistent mailing is the engine of the real estate business. If you haven't mailed in the last 30 days, plan a campaign tonight.", priority: "medium" };
