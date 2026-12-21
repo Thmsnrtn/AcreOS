@@ -86,7 +86,7 @@ const PAGES: Array<{
   failTitle: string;
 }> = [
   { name: "Double-close", page: () => <DoubleClosePage />, url: /\/api\/double-close$/, empty: { deals: [] }, emptyText: "No double-close deals", failTitle: "Couldn't load your double-close deals" },
-  { name: "Seller intent", page: () => <SellerIntentPage />, url: /\/api\/seller-intent\/hot-leads$/, empty: { predictions: [] }, emptyText: "No seller intent data yet", failTitle: "Couldn't load seller intent" },
+  { name: "Seller intent", page: () => <SellerIntentPage />, url: /\/api\/seller-intent\/hot-leads$/, empty: { minScore: 60, trackedLeads: 0, veryHigh: 0, high: 0, averageScore: null, aboveMinScore: 0, predictions: [] }, emptyText: "No seller intent data yet", failTitle: "Couldn't load seller intent" },
   { name: "Assignment legality", page: () => <WholesalerStateRulesPage />, url: /\/api\/wholesaler-rules$/, empty: { rules: [], reviewedCount: 0, totalStates: 0 }, emptyText: "No rules loaded yet", failTitle: "Couldn't load the state rules" },
   { name: "Field notes", page: () => <FieldNotesArchivePage />, url: /\/api\/field-notes$/, empty: { letters: [] }, emptyText: "No field notes published yet", failTitle: "Couldn't load field notes" },
 ];
