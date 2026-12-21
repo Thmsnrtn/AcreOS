@@ -355,6 +355,25 @@ export function registerLeadRoutes(app: Express): void {
     res.json(insights);
   });
 
+  // The Leads page's quality distribution (tier mix, total, overdue for
+  // follow-up) over every live lead the list could page through, not the
+  // rows of the page on screen. Same narrowing as GET /api/leads: an
+  // assigned-only caller counts only their own leads.
+  api.get("/api/leads/quality-distribution", isAuthenticated, getOrCreateOrg, attachPermissionContext(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const org = getOrganization(req);
+      const context = req.permissionContext as UserPermissionContext | undefined;
+      const { leadQualityDistribution } = await import("./storage/leadQualityFigures");
+      const figures = await leadQualityDistribution(
+        org.id,
+        context?.permissions.viewOnlyAssignedLeads ? { assignedTo: context.teamMemberId ?? null } : undefined,
+      );
+      res.json(figures);
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
   api.get("/api/leads/aging", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const agingLeads = await alertingService.getAgingLeads(org.id);
