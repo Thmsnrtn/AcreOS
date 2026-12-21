@@ -77,6 +77,7 @@ The report's `retainedRecords` names every kept id, per table. The rent ledger, 
   - truthiness in place of null checks, which would release a `false` or a `0`.
 - **Neighbours.** The DSAR, privacy, legal-hold, retention and rental families, plus the org-deletion coverage and tenant-key pins: **51 files / 619 tests**.
 - **Neighbours after the follow-up**, a wider net (every test naming gdprService, tenant screening, DSAR, routes-rentals, legal holds or retention): **88 files / 1,214 tests**.
+- **CI shard 1 on `55a2666dc`** went red on `protectedTraitsNeverScore.test.ts`. Its population is every service module, and `gdprService.ts` now names `dateOfBirth` twice: once in the tenant erasure field list and once in the update that sets it to null. The erasure names the trait in order to delete it; nothing in the file decides on it. So the file joins the exemption register pinned to exactly 2 lines, with that reason. Falsified: a third line reading `tenant.dateOfBirth` turns the pin red (1 failed / 45). The gate file passes 46/46.
 - **`npm run check`**: rc 0 on the follow-up. The first run flagged my new list export as internal-only (reachability 400 > 399); it is un-exported, and the baseline is untouched.
 
 ## Left open
