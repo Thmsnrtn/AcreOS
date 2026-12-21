@@ -28,6 +28,7 @@ import {
 import { eq, count, isNull, and } from 'drizzle-orm';
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
+import { liveDeal, liveProperty } from "../storage/liveBook";
 
 export type InvestorType =
   | 'wholesaler'
@@ -309,7 +310,7 @@ class ContextProfileService {
       const [propResult] = await db
         .select({ count: count() })
         .from(properties)
-        .where(eq(properties.organizationId, organizationId));
+        .where(and(eq(properties.organizationId, organizationId), liveProperty()));
       signals.propertyCount = Number(propResult?.count || 0);
     } catch (_) {}
 
@@ -317,7 +318,7 @@ class ContextProfileService {
       const [dealResult] = await db
         .select({ count: count() })
         .from(deals)
-        .where(eq(deals.organizationId, organizationId));
+        .where(and(eq(deals.organizationId, organizationId), liveDeal()));
       signals.dealCount = Number(dealResult?.count || 0);
     } catch (_) {}
 
