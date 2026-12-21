@@ -11,8 +11,9 @@ import {
   type InsertRadarConfig,
   type OpportunityType,
   OPPORTUNITY_TYPES,
+  deals,
 } from "@shared/schema";
-import { eq, and, desc, asc, gte, lte, sql, isNull, or } from "drizzle-orm";
+import { eq, and, desc, asc, gte, lte, sql, isNull, or, inArray } from "drizzle-orm";
 import { DataSourceBroker, type LookupCategory } from "./data-source-broker";
 import { getCountyMomentum, type CountyMomentum } from "./openData/countyMarketSignals";
 import { getCountyFips } from "./censusDataService";
@@ -139,7 +140,11 @@ export interface ScannerConfig {
   priorityCounties?: string[];
 }
 
-const DEFAULT_WEIGHTS: ScoringWeights = {
+// Frozen (2026-12-21). Calibration used to write its EMA result into this
+// module-level object, so one org's outcomes re-weighted the radar for EVERY
+// org scored by this process. Calibrated weights now live per org in
+// `calibratedWeightsByOrg`; the defaults are immutable.
+const DEFAULT_WEIGHTS: Readonly<ScoringWeights> = Object.freeze({
   priceVsAssessed: 25,
   daysOnMarket: 15,
   sellerMotivation: 20,
@@ -147,7 +152,106 @@ const DEFAULT_WEIGHTS: ScoringWeights = {
   comparableSpreads: 15,
   environmentalRisk: -10,
   ownerSignals: 20,
-};
+});
+
+const CALIBRATION_MIN_OUTCOMES = 15;
+const CALIBRATION_MIN_PURSUED = 5;
+const CALIBRATION_EMA_ALPHA = 0.1;
+
+export interface RadarCalibrationOutcome {
+  factors: ScoreBreakdown | null;
+  /** True only when a pursuit action is recorded for the opportunity. */
+  pursued: boolean;
+}
+
+export type RadarCalibrationResult =
+  | { calibrated: true; totalOpportunities: number; totalPursued: number; weights: ScoringWeights }
+  | {
+      calibrated: false;
+      reason: "too_few_opportunities" | "too_few_pursued" | "no_separation";
+      totalOpportunities: number;
+      totalPursued: number;
+    };
+
+/**
+ * Pure EMA step: how well each factor's score separates pursued opportunities
+ * from the rest, blended into `prior` (0.9 * prior + 0.1 * empirical).
+ *
+ * "Pursued" is the founder's definition (ruling 2026-12-20, #1043 comment
+ * 7898294114): an opportunity counts as pursued only when a pursuit action is
+ * actually recorded. A status written through the radar's status route is
+ * preparation, not pursuit, so the caller derives `pursued` from a recorded
+ * deal, never from the opportunity's status text.
+ */
+function calibrateWeightsFromOutcomes(
+  prior: Readonly<ScoringWeights>,
+  outcomes: RadarCalibrationOutcome[],
+): RadarCalibrationResult {
+  const totalOpportunities = outcomes.length;
+  const totalPursued = outcomes.filter((o) => o.pursued).length;
+  if (totalOpportunities < CALIBRATION_MIN_OUTCOMES) {
+    return { calibrated: false, reason: "too_few_opportunities", totalOpportunities, totalPursued };
+  }
+  if (totalPursued < CALIBRATION_MIN_PURSUED) {
+    return { calibrated: false, reason: "too_few_pursued", totalOpportunities, totalPursued };
+  }
+
+  const factorKeys = Object.keys(DEFAULT_WEIGHTS) as (keyof ScoringWeights)[];
+  const empirical: Record<string, number> = {};
+  for (const key of factorKeys) {
+    const pursueScores: number[] = [];
+    const skipScores: number[] = [];
+    for (const o of outcomes) {
+      const score = (o.factors as Record<string, { score?: number } | undefined> | null)?.[key]?.score;
+      if (score == null) continue;
+      (o.pursued ? pursueScores : skipScores).push(score);
+    }
+    const avg = (xs: number[]) => (xs.length > 0 ? xs.reduce((s, v) => s + v, 0) / xs.length : 50);
+    empirical[key] = Math.abs(avg(pursueScores) - avg(skipScores));
+  }
+
+  const empTotal = Object.values(empirical).reduce((s, v) => s + v, 0);
+  if (empTotal === 0) {
+    return { calibrated: false, reason: "no_separation", totalOpportunities, totalPursued };
+  }
+
+  const weights = { ...prior } as ScoringWeights;
+  for (const key of factorKeys) {
+    const empWeight = (empirical[key] / empTotal) * 100;
+    weights[key] = parseFloat(
+      ((1 - CALIBRATION_EMA_ALPHA) * prior[key] + CALIBRATION_EMA_ALPHA * empWeight).toFixed(2),
+    );
+  }
+  return { calibrated: true, totalOpportunities, totalPursued, weights };
+}
+
+/** The calibration route's answer: says whether weights changed, and why not. */
+export function describeRadarCalibration(result: RadarCalibrationResult) {
+  if (result.calibrated) {
+    return {
+      ok: true as const,
+      calibrated: true as const,
+      totalOpportunities: result.totalOpportunities,
+      totalPursued: result.totalPursued,
+      weights: result.weights,
+      message: "Radar weights calibrated.",
+    };
+  }
+  const message =
+    result.reason === "too_few_opportunities"
+      ? "Not enough scored opportunities yet to calibrate radar weights."
+      : result.reason === "too_few_pursued"
+        ? "Not enough pursued opportunities yet to calibrate radar weights. An opportunity counts as pursued once a deal is recorded on its property."
+        : "Pursued and passed opportunities score alike, so there is nothing to calibrate yet.";
+  return {
+    ok: true as const,
+    calibrated: false as const,
+    reason: result.reason,
+    totalOpportunities: result.totalOpportunities,
+    totalPursued: result.totalPursued,
+    message,
+  };
+}
 
 const DEFAULT_THRESHOLDS: ScoringThresholds = {
   hotOpportunity: 80,
@@ -783,7 +887,9 @@ class AcquisitionRadarService {
   ): Promise<ScoringResult> {
     const enriched = await this.fetchEnrichedData(parcel);
     
-    const weights = (config.weights as ScoringWeights) || DEFAULT_WEIGHTS;
+    const weights =
+      (config.weights as ScoringWeights) ||
+      this.calibratedWeightsFor(config.organizationId);
     const thresholds = (config.thresholds as ScoringThresholds) || DEFAULT_THRESHOLDS;
 
     const factors: ScoreBreakdown = {
@@ -1204,104 +1310,68 @@ class AcquisitionRadarService {
     this.scanIntervalId = setInterval(runScan, intervalMinutes * 60 * 1000);
   }
 
+  /** Per-org calibrated weights; an org never calibrated scores with the defaults. */
+  private calibratedWeightsByOrg = new Map<number, ScoringWeights>();
+
+  calibratedWeightsFor(organizationId: number): Readonly<ScoringWeights> {
+    return this.calibratedWeightsByOrg.get(organizationId) ?? DEFAULT_WEIGHTS;
+  }
+
   /**
-   * Calibrate radar scoring weights based on which radar-scored parcels the user
-   * actually pursued (deals created from radar opportunities).
-   * Uses EMA (0.9 * old + 0.1 * empirical).
+   * Calibrate one org's radar weights from the opportunities it actually
+   * pursued. Pursued = a deal is recorded in this org on the opportunity's
+   * property (founder ruling 2026-12-20, 7898294114); the opportunity's status
+   * text is never read for this. The result is kept for this org only, and
+   * the return value says whether anything was calibrated, so the caller can
+   * answer truthfully. Faults propagate to the caller.
    */
-  async calibrateRadarWeights(orgId: number): Promise<void> {
-    const MIN_OUTCOMES = 15;
-    const EMA_ALPHA = 0.1;
+  async calibrateRadarWeights(orgId: number): Promise<RadarCalibrationResult> {
+    const allOpps = await db
+      .select({
+        propertyId: opportunityScores.propertyId,
+        scoreFactors: opportunityScores.scoreFactors,
+      })
+      .from(opportunityScores)
+      .where(and(
+        eq(opportunityScores.organizationId, orgId),
+        eq(opportunityScores.isStale, false),
+      ))
+      .orderBy(desc(opportunityScores.scoredAt))
+      .limit(500);
 
-    try {
-      // Get opportunities that were pursued (status = 'pursued' or linked to a deal)
-      const allOpps = await db.select().from(opportunityScores)
+    const propertyIds = Array.from(
+      new Set(allOpps.map((o) => o.propertyId).filter((id): id is number => id != null)),
+    );
+    const pursuedPropertyIds = new Set<number>();
+    if (propertyIds.length > 0) {
+      const dealRows = await db
+        .select({ propertyId: deals.propertyId })
+        .from(deals)
         .where(and(
-          eq(opportunityScores.organizationId, orgId),
-          eq(opportunityScores.isStale, false),
-        ))
-        .orderBy(desc(opportunityScores.scoredAt))
-        .limit(500);
+          eq(deals.organizationId, orgId),
+          inArray(deals.propertyId, propertyIds),
+        ));
+      for (const d of dealRows) pursuedPropertyIds.add(d.propertyId);
+    }
 
-      if (allOpps.length < MIN_OUTCOMES) {
-        return;
-      }
+    const result = calibrateWeightsFromOutcomes(
+      this.calibratedWeightsFor(orgId),
+      allOpps.map((o) => ({
+        factors: (o.scoreFactors as ScoreBreakdown | null) ?? null,
+        pursued: o.propertyId != null && pursuedPropertyIds.has(o.propertyId),
+      })),
+    );
 
-      // Determine which were pursued (status indicates user action)
-      const pursuedStatuses = new Set(["pursued", "under_contract", "closed", "due_diligence"]);
-      const factorKeys = Object.keys(DEFAULT_WEIGHTS) as (keyof ScoringWeights)[];
-
-      // For each factor, compute average contribution in pursued vs not-pursued
-      const factorStats: Record<string, { pursueScores: number[]; skipScores: number[] }> = {};
-      for (const key of factorKeys) {
-        factorStats[key] = { pursueScores: [], skipScores: [] };
-      }
-
-      for (const opp of allOpps) {
-        const factors = (opp.scoreFactors as ScoreBreakdown) || {};
-        const pursued = pursuedStatuses.has(opp.status || "");
-
-        for (const key of factorKeys) {
-          const factor = (factors as any)[key];
-          const score = factor?.score;
-          if (score == null) continue;
-
-          if (pursued) {
-            factorStats[key].pursueScores.push(score);
-          } else {
-            factorStats[key].skipScores.push(score);
-          }
-        }
-      }
-
-      // Count total pursued to check threshold
-      const totalPursued = allOpps.filter(o => pursuedStatuses.has(o.status || "")).length;
-      if (totalPursued < 5) {
-        return; // Not enough pursued outcomes for meaningful calibration
-      }
-
-      // Compute empirical weights based on how well each factor separates pursued from skipped
-      const empiricalWeights: Record<string, number> = {};
-      for (const key of factorKeys) {
-        const { pursueScores, skipScores } = factorStats[key];
-        const pursueAvg = pursueScores.length > 0
-          ? pursueScores.reduce((s, v) => s + v, 0) / pursueScores.length
-          : 50;
-        const skipAvg = skipScores.length > 0
-          ? skipScores.reduce((s, v) => s + v, 0) / skipScores.length
-          : 50;
-
-        // Higher separation = better predictor of user pursuit
-        const separation = Math.abs(pursueAvg - skipAvg);
-        empiricalWeights[key] = separation;
-      }
-
-      // Normalize empirical weights
-      const empTotal = Object.values(empiricalWeights).reduce((s, v) => s + v, 0);
-      if (empTotal === 0) return;
-
-      for (const key of factorKeys) {
-        empiricalWeights[key] = (empiricalWeights[key] / empTotal) * 100;
-      }
-
-      // Apply EMA to DEFAULT_WEIGHTS (module-level mutable)
-      for (const key of factorKeys) {
-        const oldWeight = DEFAULT_WEIGHTS[key];
-        const empWeight = empiricalWeights[key] ?? oldWeight;
-        (DEFAULT_WEIGHTS as any)[key] = parseFloat(
-          ((1 - EMA_ALPHA) * oldWeight + EMA_ALPHA * empWeight).toFixed(2)
-        );
-      }
-
+    if (result.calibrated) {
+      this.calibratedWeightsByOrg.set(orgId, result.weights);
       logger.info("Radar weights calibrated", {
         orgId,
-        totalOpps: allOpps.length,
-        totalPursued,
-        newWeights: { ...DEFAULT_WEIGHTS },
+        totalOpps: result.totalOpportunities,
+        totalPursued: result.totalPursued,
+        newWeights: result.weights,
       });
-    } catch (err) {
-      logger.error("Radar calibration failed", err instanceof Error ? err : undefined);
     }
+    return result;
   }
 
   stopBackgroundScanner(): void {
