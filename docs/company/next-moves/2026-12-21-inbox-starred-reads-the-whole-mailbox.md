@@ -41,6 +41,7 @@ Cloud lane. This is one item in DEFECT-0171's client population (inbox bucket co
     - no scope line;
     - the scope line shown even when the list is whole.
 - **Neighbours: 16 files, 164 tests, all pass.** That is every test naming the inbox routes or the mail repository, plus `purposeLedgerCensus`, `repoSweepsDeclareTheirBudget`, `routeManifest` and `inboxLeadPopulationUi`.
+- **Storage population snapshot regenerated.** `countInboxMessages` is a new storage facade method, added on purpose, so `tests/unit/monolithSplitPopulation.snapshot.json` gains exactly that one name, as `monolithSplitPreservesPopulation` asks. CI shard 2/3 caught it on the first head (`7a13e3e56`). It was missing from the local neighbour run, and is in it now. That test is 12/12.
 
 ## Left open
 
