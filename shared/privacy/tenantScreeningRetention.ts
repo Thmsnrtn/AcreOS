@@ -58,3 +58,41 @@ function screeningDecisionAt(row: ScreeningTimes): Date {
 export function screeningRetainedUntil(row: ScreeningTimes, days: number): Date {
   return new Date(screeningDecisionAt(row).getTime() + days * DAY_MS);
 }
+
+/**
+ * The screening result copied onto the tenant row itself (credit score,
+ * prior eviction, criminal record, income, criteria met, completed-at).
+ *
+ * POST /api/tenants can write these with only the org-level FCRA
+ * attestation, before any `tenant_screenings` row exists, so a tenant can
+ * carry a screening result that no screening row holds. That result is
+ * consumer-report data under the same retention ruling.
+ *
+ * The row records no decision time for it. `updatedAt` is stamped on every
+ * write to the row, so it is at or after the moment the result was written;
+ * the window runs from the later of `screeningCompletedAt` and `updatedAt`.
+ * Like the screening rows, an unrelated edit only lengthens retention.
+ */
+const TENANT_SCREENING_MIRROR_FIELDS = [
+  "screeningCompletedAt",
+  "screeningCreditScore",
+  "screeningHasPriorEviction",
+  "screeningHasCriminalRecord",
+  "screeningIncomeMonthlyCents",
+  "screeningCriteriaMet",
+] as const;
+
+export type TenantScreeningMirror = { updatedAt: Date } & Partial<
+  Record<(typeof TENANT_SCREENING_MIRROR_FIELDS)[number], unknown>
+>;
+
+/**
+ * The first moment erasure may clear the tenant row's screening result, or
+ * null when the row carries none.
+ */
+export function tenantMirrorRetainedUntil(row: TenantScreeningMirror, days: number): Date | null {
+  const carries = TENANT_SCREENING_MIRROR_FIELDS.some((f) => row[f] !== null && row[f] !== undefined);
+  if (!carries) return null;
+  const completed = row.screeningCompletedAt instanceof Date ? row.screeningCompletedAt.getTime() : 0;
+  return new Date(Math.max(completed, row.updatedAt.getTime()) + days * DAY_MS);
+}

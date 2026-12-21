@@ -4,7 +4,7 @@
  * These pin the arithmetic the erasure refusal rests on.
  */
 import { describe, it, expect } from "vitest";
-import { tenantScreeningRetentionDays, screeningRetainedUntil } from "@shared/privacy/tenantScreeningRetention";
+import { tenantScreeningRetentionDays, screeningRetainedUntil, tenantMirrorRetainedUntil } from "@shared/privacy/tenantScreeningRetention";
 
 const DAY_MS = 86_400_000;
 const attestedAt = new Date("2024-01-10T00:00:00Z");
@@ -42,5 +42,22 @@ describe("tenant screening retention window", () => {
   it("retained until = decision + days", () => {
     expect(screeningRetainedUntil({ outcome: "denied", attestedAt, updatedAt }, 730).getTime()).toBe(updatedAt.getTime() + 730 * DAY_MS);
     expect(screeningRetainedUntil({ outcome: null, attestedAt, updatedAt }, 10).getTime()).toBe(attestedAt.getTime() + 10 * DAY_MS);
+  });
+
+  it("a tenant row carrying no screening result holds nothing", () => {
+    expect(tenantMirrorRetainedUntil({ updatedAt }, 730)).toBeNull();
+    expect(tenantMirrorRetainedUntil({ updatedAt, screeningCreditScore: null, screeningCriteriaMet: undefined }, 730)).toBeNull();
+  });
+
+  it("any one screening value on the row holds it, false and 0 included", () => {
+    for (const v of [{ screeningCreditScore: 0 }, { screeningHasPriorEviction: false }, { screeningCriteriaMet: false }, { screeningIncomeMonthlyCents: 0 }, { screeningHasCriminalRecord: true }]) {
+      expect(tenantMirrorRetainedUntil({ updatedAt, ...v }, 730)?.getTime()).toBe(updatedAt.getTime() + 730 * DAY_MS);
+    }
+  });
+
+  it("the row's window runs from the later of completed-at and the row's last write", () => {
+    const later = new Date(updatedAt.getTime() + 5 * DAY_MS);
+    expect(tenantMirrorRetainedUntil({ updatedAt, screeningCompletedAt: later }, 10)?.getTime()).toBe(later.getTime() + 10 * DAY_MS);
+    expect(tenantMirrorRetainedUntil({ updatedAt: later, screeningCompletedAt: updatedAt }, 10)?.getTime()).toBe(later.getTime() + 10 * DAY_MS);
   });
 });

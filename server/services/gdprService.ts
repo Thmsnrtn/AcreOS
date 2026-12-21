@@ -50,7 +50,7 @@ import {
   tenantPropertyConditionRows,
   tenantScreeningRows,
 } from "./privacy/tenantSubjectRecords";
-import { screeningRetainedUntil, tenantScreeningRetentionDays } from "@shared/privacy/tenantScreeningRetention";
+import { screeningRetainedUntil, tenantMirrorRetainedUntil, tenantScreeningRetentionDays } from "@shared/privacy/tenantScreeningRetention";
 
 /**
  * Safety limit per export domain. privacy/dsarExporters.ts holds a
@@ -427,7 +427,8 @@ export type TenantErasureReport = {
  *   3. any screening still inside its retention window (2 years from the
  *      decision, configurable — shared/privacy/tenantScreeningRetention.ts)
  *      → RETENTION_REQUIRED_SCREENING_RECORDS naming the screenings and the
- *      date erasure opens. Nothing has to be lifted: once the last window
+ *      date erasure opens. A screening result on the tenant row itself is
+ *      held the same way (tenantRowScreeningHeld). Nothing has to be lifted: once the last window
  *      lapses the same request succeeds (ruling 3);
  *   4. anonymize the tenant row, delete the lapsed screenings, and keep the
  *      lease, rent ledger, deposit and property-condition rows, naming each
@@ -440,8 +441,10 @@ async function eraseTenantSubject(subject: Extract<DsarSubject, { kind: "tenant"
   const { organizationId, tenantId } = subject;
   await assertNotUnderLegalHold(organizationId, "tenant", tenantId);
 
+  // The whole row: its screening result (the mirror columns) is held by the
+  // same retention window as the screening rows.
   const [tenant] = await db
-    .select({ id: tenants.id, email: tenants.email })
+    .select()
     .from(tenants)
     .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)));
   if (!tenant) throw new Error(`Tenant ${tenantId} not found in organization ${organizationId}`);
@@ -459,12 +462,18 @@ async function eraseTenantSubject(subject: Extract<DsarSubject, { kind: "tenant"
   const held = screenings
     .map((r) => ({ id: r.id, until: screeningRetainedUntil(r, days) }))
     .filter((r) => r.until.getTime() > now.getTime());
-  if (held.length > 0) {
-    const opensAt = new Date(Math.max(...held.map((h) => h.until.getTime())));
+  // A screening result written onto the tenant row with no screening row
+  // behind it (POST /api/tenants) is held the same way.
+  const mirrorUntil = tenantMirrorRetainedUntil(tenant, days);
+  const mirrorHeld = mirrorUntil !== null && mirrorUntil.getTime() > now.getTime();
+  if (held.length > 0 || mirrorHeld) {
+    const untils = held.map((h) => h.until.getTime());
+    if (mirrorHeld) untils.push(mirrorUntil.getTime());
+    const opensAt = new Date(Math.max(...untils));
     throw new DsarErasureRefusedError(
       "RETENTION_REQUIRED_SCREENING_RECORDS",
       `This applicant's screening record(s) must be kept for ${days} days from the screening decision (FCRA record retention). Erasure is refused until ${opensAt.toISOString().slice(0, 10)}, when it opens on its own; the export is available now.`,
-      { screeningIds: held.map((h) => h.id), retentionDays: days, opensAt: opensAt.toISOString() },
+      { screeningIds: held.map((h) => h.id), tenantRowScreeningHeld: mirrorHeld, retentionDays: days, opensAt: opensAt.toISOString() },
     );
   }
 

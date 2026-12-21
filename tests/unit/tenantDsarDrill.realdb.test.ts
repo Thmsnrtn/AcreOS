@@ -21,6 +21,8 @@
  *     maintenance ticket and a move-in inspection for TA. TA's screening was
  *     decided three years ago (lapsed under the default window).
  *   - Applicant TS in Org T with a screening opened today (inside its window).
+ *   - Applicant TM in Org T whose screening result sits on the tenant row
+ *     (written on create, today) with no screening row behind it.
  *   - Decoy: a tenant in Org D with TA's SAME email.
  *   - Tenant TH in Org H, which is under an org-wide legal hold.
  */
@@ -51,7 +53,7 @@ const PI_HANDLE = `pi_tenant_${tag}`; // a processor reference: never exported
 const ids = {
   orgT: 0, orgD: 0, orgH: 0,
   prop: 0, propH: 0,
-  tA: "", tB: "", tS: "", tS2: "", tD: "", tH: "",
+  tA: "", tB: "", tS: "", tS2: "", tM: "", tD: "", tH: "",
   l1: "", l2: "",
   ltA1: "", ltB1: "", ltA2: "",
   chg1: "", chg2: "",
@@ -149,7 +151,11 @@ describe.runIf(realDbAvailable)("tenant DSAR drill (Cure 3)", () => {
 
     const tenant = async (organizationId: number, values: Record<string, unknown>) =>
       (await one(db.insert(S.tenants).values({ organizationId, ...values } as any).returning())).id as string;
+    const threeYearsAgo = new Date(Date.now() - 3 * 365 * DAY_MS);
+    // TA's screening result on the tenant row was written with the row,
+    // three years ago: lapsed with its screening.
     ids.tA = await tenant(ids.orgT, {
+      createdAt: threeYearsAgo, updatedAt: threeYearsAgo,
       firstName: "Tess", lastName: "Applicant", email: em("ta"), phone: "555-0200",
       dateOfBirth: "1990-04-01", governmentIdLast4: "4321", status: "active",
       smsConsent: true, smsConsentAt: new Date(), notes: `tenant note ${tag}`,
@@ -158,6 +164,9 @@ describe.runIf(realDbAvailable)("tenant DSAR drill (Cure 3)", () => {
     ids.tB = await tenant(ids.orgT, { firstName: CO_NAME, lastName: "Joint", email: em("tb"), phone: "555-0201", status: "active" });
     ids.tS = await tenant(ids.orgT, { firstName: "Sam", lastName: "Screened", email: em("ts"), status: "applicant" });
     ids.tS2 = await tenant(ids.orgT, { firstName: "Dee", lastName: "Cided", email: em("ts2"), status: "applicant" });
+    // A screening result written on create (POST /api/tenants, org-level
+    // attestation only) with NO screening row behind it, today.
+    ids.tM = await tenant(ids.orgT, { firstName: "Mia", lastName: "Mirror", email: em("tm"), status: "denied", screeningCreditScore: 590, screeningCriteriaMet: false });
     ids.tD = await tenant(ids.orgD, { firstName: DECOY_NAME, lastName: "Decoy", email: em("ta"), status: "active" });
     ids.tH = await tenant(ids.orgH, { firstName: "Hana", lastName: "Held", email: em("th"), status: "active" });
 
@@ -188,7 +197,6 @@ describe.runIf(realDbAvailable)("tenant DSAR drill (Cure 3)", () => {
 
     const screening = async (tenantId: string, values: Record<string, unknown>) =>
       (await one(db.insert(S.tenantScreenings).values({ organizationId: ids.orgT, tenantId, purposeOfUse: "tenant_screening", requestingUserId: `${tag}-operator`, attestationVersion: "drill", ...values } as any).returning())).id as string;
-    const threeYearsAgo = new Date(Date.now() - 3 * 365 * DAY_MS);
     ids.scrA = await screening(ids.tA, { outcome: "denied", creditScore: 701, attestedAt: threeYearsAgo, updatedAt: threeYearsAgo, createdAt: threeYearsAgo });
     ids.scrS = await screening(ids.tS, {});
     // Opened three years ago, DECIDED (denied) thirty days ago: the window
@@ -202,6 +210,7 @@ describe.runIf(realDbAvailable)("tenant DSAR drill (Cure 3)", () => {
     await newRecord("S_erase", "erasure", em("ts"));
     await newRecord("H_erase", "erasure", em("th"));
     await newRecord("S2_erase", "erasure", em("ts2"));
+    await newRecord("M_erase", "erasure", em("tm"));
 
     app = express();
     app.use(express.json());
@@ -291,6 +300,7 @@ describe.runIf(realDbAvailable)("tenant DSAR drill (Cure 3)", () => {
     expect(res.status).toBe(422);
     expect(res.body.details.reason).toBe("RETENTION_REQUIRED_SCREENING_RECORDS");
     expect(res.body.details.screeningIds).toEqual([ids.scrS]);
+    expect(res.body.details.tenantRowScreeningHeld).toBe(false);
     expect(res.body.details.retentionDays).toBe(730);
     const opensAt = Date.parse(res.body.details.opensAt);
     expect(Math.abs(opensAt - (Date.now() + 730 * DAY_MS))).toBeLessThan(DAY_MS);
@@ -306,6 +316,19 @@ describe.runIf(realDbAvailable)("tenant DSAR drill (Cure 3)", () => {
     const opensAt = Date.parse(res.body.details.opensAt);
     expect(Math.abs(opensAt - (Date.now() - 30 * DAY_MS + 730 * DAY_MS))).toBeLessThan(DAY_MS);
     expect(await countWhere("tenant_screenings", "id", ids.scrS2)).toBe(1);
+  });
+
+  it("3c. a screening result on the tenant row with no screening row behind it is held too; nothing changes", async () => {
+    const before = await tenantRow(ids.tM);
+    const res = await eraseCall(rec.M_erase, tenantSubject(ids.orgT, ids.tM));
+    expect(res.status).toBe(422);
+    expect(res.body.details.reason).toBe("RETENTION_REQUIRED_SCREENING_RECORDS");
+    expect(res.body.details.screeningIds).toEqual([]);
+    expect(res.body.details.tenantRowScreeningHeld).toBe(true);
+    const opensAt = Date.parse(res.body.details.opensAt);
+    expect(Math.abs(opensAt - (Date.now() + 730 * DAY_MS))).toBeLessThan(DAY_MS);
+    expect(await tenantRow(ids.tM)).toEqual(before);
+    expect(before.screeningCreditScore).toBe(590);
   });
 
   it("4. the window is configurable: lengthened, a lapsed screening is held again", async () => {

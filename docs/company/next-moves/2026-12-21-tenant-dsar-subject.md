@@ -26,6 +26,7 @@ Cloud lane. This is Cure 3 for Buy-and-Hold (f). It follows Cure spec 2 in `clai
 - The default is 730 days. `organizations.settings.retentionPolicies.tenantScreenings.retentionDays` overrides it with any whole number from 1 to 36,500.
 - `enabled: false` does **not** switch the hold off. It is a record-keeping floor, not an opt-in.
 - **The window runs from the decision time.** That is the write that recorded the outcome (`updated_at`, written by the adverse-action route, the only writer of `outcome`). If no outcome is recorded, it is the attestation. There is no `decided_at` column yet.
+- **A screening result on the tenant row is held too.** `POST /api/tenants` can write the screening columns on the tenant row (credit score, prior eviction, criminal record, income, criteria met) with only the org-level attestation, before any `tenant_screenings` row exists. The first version of this PR checked only the screening rows, so such a tenant's result would have been cleared inside the window. `tenantMirrorRetainedUntil` now holds the row from the later of `screening_completed_at` and the row's `updated_at`. Nothing writes `screening_completed_at`, so in practice it is `updated_at`. The refusal names it as `tenantRowScreeningHeld: true`. CI found the shape of this: shard 1 went red on the FCRA writer pin below.
 
 **Gate and exporters.**
 - `dsarActionGate.ts` resolves a tenant only inside the named org. The tenant's lease ids come from the tenant's OWN `lease_tenants` rows, so a co-tenant never widens the subject. `listDsarSubjectCandidates` returns `tenants` (ids and an erased flag only). That read is cross-org by design, the same founder-plane posture as the lead read beside it, and it goes through `unscopedForPlatformOps(reason)`. The first `npm run check` flagged it under the tenancy lint's rule 3. The fix routes it through the sanctioned hatch instead of adding a `RULE3_BASELINE` entry. Rule 3 stays at 68, and the hatch's exempted-by-id count stays at 18, because the read is by email.
@@ -46,22 +47,37 @@ The report's `retainedRecords` names every kept id, per table. The rent ledger, 
 
 ## Proof
 
-- **`tests/unit/tenantDsarDrill.realdb.test.ts`, 9 tests**, run against the real routes, services and Postgres:
+- **`tests/unit/tenantDsarDrill.realdb.test.ts`, 10 tests**, run against the real routes, services and Postgres:
   - candidates;
   - export completeness and own-data-only;
   - refusal inside the window;
   - the window running from the decision, not the opening;
+  - a screening result on the tenant row with no screening row behind it, held and unchanged;
   - the configured length honoured;
   - lapsed erasure: anonymized, screening deleted, ledger kept and named by id;
   - already erased;
   - org-wide hold (423);
   - another org's tenant id (404).
 - **`dsarErasureRegistryEquivalence.test.ts`.** The tenant subject's observed writes equal the registry's anonymize/delete domains, and `retained` equals its retain domains. Tenant refusals write nothing. The mock db gained `transaction` (same recorder) and `groupBy`.
-- **`tenantScreeningRetention.test.ts`, 6 tests.**
+- **`tenantScreeningRetention.test.ts`, 9 tests.** Three are for the tenant-row hold: nothing held without a value; `false` and `0` count as values; the window runs from the later of the two times.
+- **`fcraPermissiblePurposeGate.test.ts`: the writer pin is rewritten, not deleted.** It said the screening columns are named by exactly one server file, `routes-rentals.ts`. Erasure now names them in `gdprService.ts`, which turned CI shard 1 red. Clearing a consumer-report field is not a consumer-report write, but only if clearing is all it does. So the pin now:
+  - enumerates the two files, as a setter list and a clearer list;
+  - takes the column population from the `tenants` schema itself, so a new screening column is covered with no edit here;
+  - requires every assignment of those columns in a clearer to be `null`;
+  - requires each column to be found at least once, so a scan that stops reading fails;
+  - forbids a snake_case raw-SQL write, an `insert(tenants)`, and a spread into a tenants `set`.
 - **Red on main.** 11 of 11 new drill and equivalence tests are red, and the retention file cannot load.
-- **Mutations: 12 of 12 red.** The list is in the evidence record.
+- **Mutations: 12 of 12 red.** The list is in the evidence record. **Then 7 of 7 red on the follow-up:**
+  - erasure sets a screening value;
+  - erasure stops clearing one column;
+  - the tenant-row hold is switched off;
+  - the hold reads `screening_completed_at` only;
+  - the hold reads one field only;
+  - a raw-SQL screening write;
+  - truthiness in place of null checks, which would release a `false` or a `0`.
 - **Neighbours.** The DSAR, privacy, legal-hold, retention and rental families, plus the org-deletion coverage and tenant-key pins: **51 files / 619 tests**.
-- **`npm run check`** — see the PR.
+- **Neighbours after the follow-up**, a wider net (every test naming gdprService, tenant screening, DSAR, routes-rentals, legal holds or retention): **88 files / 1,214 tests**.
+- **`npm run check`**: rc 0 on the follow-up. The first run flagged my new list export as internal-only (reachability 400 > 399); it is un-exported, and the baseline is untouched.
 
 ## Left open
 
