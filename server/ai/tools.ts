@@ -4816,11 +4816,16 @@ export async function executeTool(
 
       case "recall_facts": {
         // The asking person's own memory only (founder ruling 2026-12-21),
-        // read through the canonical reader.
+        // read through the canonical reader. With no person (an MCP key, a
+        // helper with no one behind it) there is no memory to read, and an
+        // empty list would say "you have none", which nobody checked. Refuse.
+        if (!options?.userId) {
+          return toolRefusal({ what: "Nothing was recalled", why: "No person is signed in to this request, and a memory belongs to the person who gave it", unlock: "Ask me again from your own signed-in session" });
+        }
         const { recallFacts } = await import("../services/pax/memoryRecall");
         const facts = await recallFacts({
           organizationId: org.id,
-          userId: options?.userId ?? null,
+          userId: options.userId,
           category: typeof args.category === "string" ? args.category : undefined,
           query: typeof args.query === "string" ? args.query : undefined,
           limit: typeof args.limit === "number" ? args.limit : undefined,

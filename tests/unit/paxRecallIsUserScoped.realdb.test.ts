@@ -10,7 +10,9 @@
  *      person's (support history included), not the legacy "pax" rows, not
  *      the same user id in another org, not an expired row;
  *   2. a category narrows within the person's own rows, never widens;
- *   3. with no person asking, a recall returns nothing;
+ *   3. with no person asking, a recall refuses plainly — an empty list would
+ *      claim "you have no memories", which nobody checked (an MCP key has no
+ *      person behind it);
  *   4. remember_fact writes under the person, and only that person recalls
  *      it; with no person it refuses and writes nothing.
  *
@@ -98,8 +100,18 @@ describeReal("Pax recall is user-scoped (real DB)", () => {
     expect(await recall(ANA, { query: "", category: "issue_history" })).toEqual([]);
   });
 
-  it("with no person asking, nothing comes back", async () => {
-    expect(await recall(undefined)).toEqual([]);
+  it("with no person asking, the recall refuses instead of answering empty", async () => {
+    const r = await run("recall_facts", { query: "" }, undefined);
+    expect(r?.success).toBe(false);
+    expect(JSON.stringify(r)).toMatch(/Nothing was recalled/);
+    // Nobody's memory leaks into the refusal.
+    expect(JSON.stringify(r)).not.toMatch(/ana |ben |legacy/i);
+  });
+
+  it("the reader itself fails closed with no person, for any caller that skips the tool", async () => {
+    const { recallFacts } = await import("../../server/services/pax/memoryRecall");
+    expect(await recallFacts({ organizationId: org.id, userId: null })).toEqual([]);
+    expect(await recallFacts({ organizationId: org.id, userId: null, category: "insight" })).toEqual([]);
   });
 
   it("remember_fact writes under the person, and only they recall it", async () => {

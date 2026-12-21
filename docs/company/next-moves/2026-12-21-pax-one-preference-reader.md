@@ -89,7 +89,17 @@ Desk comment 7912382250 (Tom directly, 2026-12-21) ruled the second `recall_fact
 
 **For the desk.**
 - Facts written before this change sit under `user_id = 'pax'` and are no longer recalled by anyone. That is the ruling's effect, not a loss of data: the rows stay in the table.
-- Any caller of `executeTool` that passes no `userId` now recalls nothing and cannot remember. Which callers do that (MCP, scheduled runs) was not surveyed in this slice.
+- **The callers that pass no person (surveyed after the first push).** Nobody is surprised except an MCP client:
+  - Chat and sub-agents pass the person, or the acting person for a helper. Scheduled tasks pass the task's saved `userId`. Approval replays pass the approver.
+  - The VA loop passes no `userId`, but no VA profile offers either memory tool.
+  - MCP is the one caller that does reach these tools with no person. `server/mcp/streamableHttp.ts` invokes app intents with only the key's organization, and `recall_facts` is on the external allowlist (`server/mcp/safeIntents.ts`).
+  - Until this follow-up, an MCP `recall_facts` answered `success: true` with an empty list, which tells the client "this org has no memories". Nobody checked that. It now refuses ("Nothing was recalled … a memory belongs to the person who gave it"), the same shape as `remember_fact`.
+  - Whether `recall_facts` should stay on the external allowlist at all, now that it can only refuse there, is a desk or founder call. It is left on.
+- **The follow-up's proof.**
+  - Test 3 is rewritten to the new truth: with no person the recall refuses, and nobody's memory appears in the refusal.
+  - A new test pins the reader itself failing closed with no person, for any caller that skips the tool.
+  - Mutations, 3 of 3 red: the tool answering empty again, the refusal replaced by a success-shaped empty, and the reader dropping both its early return and its person predicate. The last one went green at first, because the predicate string also occurs in the preferences reader and the mutation hit that one. Re-targeted at `recallFacts`, it is red in 4 tests.
+  - Neighbours: every test naming `recall_facts`, `safeIntents`, `appIntents`, `paxMemory` or `memoryRecall`, 35 files / 621 tests.
 
 ## Gates
 - **Stacked on M-1** (#1568, `e1e2571fc`), which has since landed. For ruling 5, origin/main `45591f765` was merged into the branch before the ruling-5 commit.
