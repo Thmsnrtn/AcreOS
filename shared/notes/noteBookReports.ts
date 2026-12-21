@@ -51,6 +51,41 @@ export function lateNotes<T extends Classifiable>(notes: T[], asOf: Date): T[] {
     .sort((a, b) => dueMs(a) - dueMs(b));
 }
 
+const positiveOrNull = (days: number | null): number | null => (days !== null && days > 0 ? days : null);
+
+/** The most delinquent open note: who it is, and how late. */
+export interface MostLateNote {
+  noteId: number;
+  borrowerId: number | null;
+  /**
+   * Calendar days past due by `daysPastDue`, always > 0; null for a note late
+   * only by its stored "delinquent" status (no due date, or one not yet
+   * passed), so a reader never shows "0d" for a note it calls the worst.
+   */
+  daysPastDue: number | null;
+}
+
+/**
+ * The FIRST of `lateNotes`: the late note with the oldest due date, or, when no
+ * late note carries a due date, a note late by its stored status alone. null
+ * when nothing is late. The Map door's servicing strip names this note
+ * (DEFECT-0171): it used to pick the worst one out of the capped, newest-first
+ * list, so past 5,000 notes the oldest, and most delinquent, never appeared,
+ * and its own day arithmetic ignored a stored-"delinquent" status.
+ */
+export function mostLateNote(
+  notes: Array<Classifiable & { id: number; borrowerId?: number | null }>,
+  asOf: Date,
+): MostLateNote | null {
+  const worst = lateNotes(notes, asOf)[0];
+  if (!worst) return null;
+  return {
+    noteId: worst.id,
+    borrowerId: worst.borrowerId ?? null,
+    daysPastDue: positiveOrNull(classifyNote(worst, asOf).daysPastDue),
+  };
+}
+
 export interface PortfolioDelinquency {
   /** Open notes (`summarizeNoteBook(...).openCount`). */
   openCount: number;
