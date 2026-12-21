@@ -78,11 +78,14 @@ export interface AgingReport<T> {
    *               "delinquent" status whose date is not (yet) past: it is late,
    *               and by its date it is under 30 days.
    *   days60      late, 31–60 days
-   *   days90Plus  late, more than 60 days (the bucket's existing bounds)
+   *   days90      late, 61–90 days
+   *   days90Plus  late, more than 90 days. (Until 2026-12-20 this bucket
+   *               held everything past 60 days while every surface labelled
+   *               it "90+"; days90 now carries 61–90 so the label is true.)
    *   unknown     open, no due date — not claimed current
    */
-  buckets: { current: T[]; days30: T[]; days60: T[]; days90Plus: T[]; unknown: T[] };
-  /** days30 + days60 + days90Plus — exactly the notes `classifyNote` calls late. */
+  buckets: { current: T[]; days30: T[]; days60: T[]; days90: T[]; days90Plus: T[]; unknown: T[] };
+  /** days30 + days60 + days90 + days90Plus — exactly the notes `classifyNote` calls late. */
   late: T[];
   openCount: number;
   /** late / open × 100, unrounded; 0 when nothing is open. */
@@ -93,7 +96,7 @@ export interface AgingReport<T> {
 
 /** `/api/finance/delinquency`'s aging report. */
 export function agingReport<T extends Classifiable & Pick<NoteBookInput, "currentBalance">>(notes: T[], asOf: Date): AgingReport<T> {
-  const buckets: AgingReport<T>["buckets"] = { current: [], days30: [], days60: [], days90Plus: [], unknown: [] };
+  const buckets: AgingReport<T>["buckets"] = { current: [], days30: [], days60: [], days90: [], days90Plus: [], unknown: [] };
   let openCount = 0;
   let atRiskAmount = 0;
   for (const n of notes) {
@@ -107,10 +110,11 @@ export function agingReport<T extends Classifiable & Pick<NoteBookInput, "curren
       const d = c.daysPastDue ?? 0;
       if (d <= 30) buckets.days30.push(n);
       else if (d <= 60) buckets.days60.push(n);
+      else if (d <= 90) buckets.days90.push(n);
       else buckets.days90Plus.push(n);
     }
   }
-  const late = [...buckets.days30, ...buckets.days60, ...buckets.days90Plus];
+  const late = [...buckets.days30, ...buckets.days60, ...buckets.days90, ...buckets.days90Plus];
   return {
     buckets,
     late,

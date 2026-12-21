@@ -303,6 +303,17 @@ describe.runIf(realDbAvailable)("the other note surfaces, one rule (2026-12-20, 
     expect(r.body.agingBuckets.days30).toEqual({ count: 3, value: 102 + 103 + 106 });
     expect(r.body.agingBuckets.unknown).toEqual({ count: 1, value: 104 });
     expect(r.body.atRiskAmount).toBe(102 + 103 + 106);
+    // Every bucket the route serves is agingReport's, key for key, over the
+    // same real book (the sample note, 108, is not in the aging). days90
+    // (61–90) is in this list, so a route that drops it fails here.
+    const { agingReport } = await import("../../shared/notes/noteBookReports");
+    const { clock } = await import("../../server/utils/clock");
+    const realRows = [...(await byBalance()).values()].filter((n) => Number(n.currentBalance) !== 108);
+    const a = agingReport(realRows, clock.now());
+    for (const k of ["current", "days30", "days60", "days90", "days90Plus", "unknown"] as const) {
+      expect(r.body.agingBuckets[k]?.count, k).toBe(a.buckets[k].length);
+      expect(r.body.byBook.sellerFinance.agingBuckets[k]?.count, `sellerFinance.${k}`).toBe(a.buckets[k].length);
+    }
     expect(r.body.delinquencyRate).toBe(50);
   });
 
