@@ -24,6 +24,11 @@
 
 import type { NextFunction, Request, Response } from "express";
 import { Errors, httpErrorCode, sendError } from "../utils/errors";
+import {
+  LegalHoldViolationError,
+  legalHoldRefusalCopy,
+  legalHoldRefusalDetails,
+} from "../services/legalHoldError";
 
 /** In production a 5xx message is never the raw error; a 4xx safely can be. */
 function devOnlyMessage(err: unknown): string | undefined {
@@ -44,14 +49,11 @@ export function terminalErrorHandler(
   // case_ref so the client can render an actionable "this row is under legal
   // hold" panel rather than a generic error. Through the helper now, so it
   // also carries the contract's shape rather than a hand-built lookalike.
-  if (err?.name === "LegalHoldViolationError") {
-    Errors.legalHoldActive(res, err.message || "Resource is under an active legal hold", {
-      holdId: err.hold?.id,
-      caseRef: err.hold?.caseRef,
-      scope: err.hold?.scope,
-      resourceType: err.resourceType,
-      resourceId: err.resourceId,
-    });
+  // Recognised by CLASS (census slice 41): an error that merely sets this
+  // name is not a legal hold, and the hold's message — an internal sentence
+  // naming the resource and the organization id — is never sent.
+  if (err instanceof LegalHoldViolationError) {
+    Errors.legalHoldActive(res, legalHoldRefusalCopy(err), legalHoldRefusalDetails(err));
     return;
   }
 
