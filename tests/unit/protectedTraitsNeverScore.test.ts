@@ -57,6 +57,9 @@ const EXEMPT: Record<string, { reason: string; lines: number }> = {
   "server/services/founder-chat/providers/fly.ts": { reason: "machine/deploy age", lines: 1 },
   "server/services/founder/taxEngine.ts": { reason: "the founder's own self-employment tax (Social Security wage base)", lines: 2 },
   "server/services/founder/taxRules.ts": { reason: "the founder's own self-employment tax (Social Security wage base)", lines: 3 },
+  // 2026-12-21 (tenant DSAR erasure): names the tenant's date of birth only to
+  // OVERWRITE it with null — the erasure field list and the erasing SET.
+  "server/services/gdprService.ts": { reason: "privacy erasure clears a tenant's date of birth (writes null); nothing is scored", lines: 2 },
   "server/services/landlordCompliance.ts": { reason: "fair-housing checker: names protected classes in order to REFUSE them", lines: 3 },
 };
 

@@ -51,6 +51,7 @@ import express from "express";
 import request from "supertest";
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 const ORG_ID = 42;
 const USER_ID = "user-1";
@@ -1099,12 +1100,32 @@ describe("writer enumeration for consumer-report rows (action-anchored ratchet)"
     }
   });
 
-  it("tenant screening columns are written from exactly one server file (routes-rentals.ts)", () => {
+  // 2026-12-21 (tenant DSAR erasure, desk cure 3): privacy erasure is the one
+  // other file that names the screening columns, and it may only CLEAR them —
+  // erasing a consumer report is not obtaining one, so it needs no permissible
+  // purpose. The pin below proves every screening value gdprService writes is
+  // null; a write of anything else from it fails, as does any third file.
+  const SCREENING_CLEARERS = ["server/services/gdprService.ts"];
+
+  it("tenant screening columns are written from exactly one server file (routes-rentals.ts), plus erasure that only clears them", () => {
     expect(
-      serverFilesMatching(/screeningCreditScore/),
+      [...serverFilesMatching(/screeningCreditScore/)].sort(),
       "A NEW server file touches tenant screening fields. Every write to screening data must go " +
         "through assertScreeningPermitted BEFORE the write (15 U.S.C. §1681b) — gate it and extend this suite.",
-    ).toEqual(["server/routes-rentals.ts"]);
+    ).toEqual(["server/routes-rentals.ts", ...SCREENING_CLEARERS].sort());
+  });
+
+  it.each(SCREENING_CLEARERS)("%s writes every screening column it names as null, and nothing else", (rel) => {
+    const sf = ts.createSourceFile(rel, fs.readFileSync(path.join(ROOT, rel), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const writes: string[] = [];
+    sf.forEachChild(function walk(n): void {
+      if ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && /^screening/.test(n.name.getText())) {
+        writes.push(ts.isPropertyAssignment(n) ? `${n.name.getText()}=${n.initializer.getText()}` : `${n.name.getText()}=<shorthand>`);
+      }
+      ts.forEachChild(n, walk);
+    });
+    expect(writes.length, "vacuity: the erasure SET names no screening column").toBeGreaterThanOrEqual(4);
+    for (const w of writes) expect(w, `${rel} writes a screening value other than null`).toMatch(/=null$/);
   });
 
   it("routes-rentals: the gate call precedes the tenants update in source", () => {

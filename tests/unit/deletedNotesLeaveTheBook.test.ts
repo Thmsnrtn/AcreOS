@@ -221,6 +221,10 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Privacy erasure must find every note naming the subject, deleted or not — a soft-deleted row still holds their personal data.",
   },
+  "server/services/privacy/dsarActionGate.ts#listDsarSubjectCandidates": {
+    sites: 1,
+    why: "DSAR subject list (2026-12-21): the borrower badge and S-1 pre-warning read every note naming the lead, deleted or not — a soft-deleted note still holds their data and still gates erasure, exactly as borrowerNoteIds does.",
+  },
   "server/services/privacy/dsarActionGate.ts#borrowerNoteIds": {
     sites: 1,
     why: "DSAR action gate: a subject's notes include soft-deleted ones, which still hold their data and still gate the action.",

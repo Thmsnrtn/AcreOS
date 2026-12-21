@@ -56,4 +56,10 @@
 2. *Joint leases.* A co-tenant's export includes the whole lease's charges, which partly concern the other tenants.
 3. The lease refusal is the conservative direction (nothing is erased). Widening it to allow erasure of a former tenant's identity after a retention period is the hard-stop direction and needs a ruling.
 
-**Next.** Desk: audit, then the Buy-and-Hold (f) read-back. The desk spec's "drill first" leg on staging (a synthetic tenant in a dedicated org) is desk-side: this lane's drill is the real-database one above, run against main's product code first (16 red) and then the change. Cure 1 (B-1 register line) still waits on the 2026-12-17 walk record, which is desk-only.
+**CI fix (second commit).** Branch CI on `0c8f5d529` went red on three population gates that the new erasure code had entered. My local run of 7 files had not opened them:
+- `deletedNotesLeaveTheBook` read `listDsarSubjectCandidates` as a notes read without `liveNote()`. It is EXEMPT, for the same reason as `borrowerNoteIds`: a soft-deleted note still holds the subject's data.
+- `fcraPermissiblePurposeGate` found `gdprService.ts` as a second file naming the screening columns. It is registered as a clearer, with a new AST pin: every screening value `gdprService` writes is `null`. Mutated to `0`, the pin goes red. A third file still fails.
+- `protectedTraitsNeverScore` found the two `dateOfBirth` lines (the erasure field list and the erasing SET). They are EXEMPT and pinned at exactly 2 lines. A third trait line goes red.
+- No product code changed. All 3 files pass 107/107.
+
+**Next.** Desk: audit, then the Buy-and-Hold (f) read-back. The desk spec's "drill first" leg on staging (a synthetic tenant in a dedicated org) is desk-side: this lane's drill is the real-database one above, run against main's product code first (16 red) and then the change. Cure 1 (B-1 register line) is its own PR.
