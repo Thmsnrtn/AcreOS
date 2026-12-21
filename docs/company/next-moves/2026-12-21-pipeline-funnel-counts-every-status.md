@@ -1,4 +1,4 @@
-# 2026-12-21 — The Pipeline header counts every lead and every deal by the shared vocabulary
+## 2026-12-21 — The Pipeline header counts every lead and every deal by the shared vocabulary
 
 **Lane:** cloud. **Branch:** `claude/pipeline-funnel-every-status-1797881165`. Base: main `0f6d8e69d`.
 
