@@ -684,7 +684,6 @@ const BASELINE_FUNCTION_UNUSED_ORG = new Set([
   "server/services/propertyVisionReimaging.ts::reimageProperty",
   "server/services/publicWebhookDispatcher.ts::attemptDelivery",
   "server/services/rental/depositClock.ts::startDepositClock",
-  "server/services/revenueProtection.ts::processOrganization",
   "server/services/solene/doctrineIngest.ts::ingestDoctrineFile",
   "server/services/solene/founderPrecedent.ts::recordFounderPrecedent",
   "server/services/solene/verifyQueue.ts::enqueueDunningEventVerify",

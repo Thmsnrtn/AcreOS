@@ -21,6 +21,21 @@
  * Population: every non-test .ts under server/, with floors on files, tables
  * and statements; comments are stripped with the real scanner, so a comment
  * quoting an unscoped write does not count. Canaries pin each statement shape.
+ *
+ * A REAL PREDICATE, NOT AN ORG TOKEN (2026-12-08). The gate used to credit a
+ * write whose statement merely CONTAINED an org token. An org inside
+ * `.set({…})` passed, and so did ``sql`${org} = ${org}``` and
+ * `eq(t.organizationId, t.organizationId)`: it guarded against a dropped
+ * predicate but not against a fake one (next-moves.md, "Gate limit still
+ * open"). It now credits only an org predicate on the WHERE side, with the
+ * `.set(…)` arguments removed first: `eq`/`inArray(<x>.organizationId, <a
+ * value that is not that same column>)` (an import alias such as `_eq` and a
+ * cast such as `as any` included), `isNull(<x>.organizationId)` (a write
+ * confined to platform rows), the raw-SQL form `organization_id = ${…}`, the
+ * scoped-db helpers, or a same-file helper the WHERE calls whose own body holds
+ * one of those (`this.ownedBy(id, org)`). Measured on main at f9c64d183: of
+ * 573 writes, exactly two changed verdict, both genuine fake credits (an org
+ * only in `.set`), and both are fixed in the same commit.
  */
 import { describe, it, expect, vi } from "vitest";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
@@ -49,7 +64,6 @@ const ORG_TABLES = (() => {
 
 const SERVER_FILES = ls("'server/*.ts' 'server/**/*.ts'").filter((f) => !/\.(test|spec)\.ts$/.test(f));
 
-const ORG_TOKEN = /organizationId|orgId|organization_id|forOrg\(|unscopedForPlatformOps\(/;
 
 /**
  * The predicate a statement uses may live in a variable — the repo's most
@@ -71,6 +85,76 @@ function predicateText(statement: string, code: string): string {
     for (const m of code.matchAll(new RegExp(`\\b${id}\\s*\\.\\s*push\\s*\\([^;]*;`, "g"))) text += m[0];
   }
   return text;
+}
+
+/** The statement with every `.set(…)` argument list removed: a value written is not a predicate. */
+function withoutSet(statement: string): string {
+  let out = "";
+  let i = 0;
+  while (i < statement.length) {
+    const hit = /^\.\s*set\s*\(/.exec(statement.slice(i));
+    if (!hit) {
+      out += statement[i++];
+      continue;
+    }
+    let depth = 0;
+    let j = i + hit[0].length - 1;
+    for (; j < statement.length; j++) {
+      if (statement[j] === "(") depth++;
+      else if (statement[j] === ")" && --depth === 0) break;
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+const ORG_COLUMN = String.raw`[\w$.]+\.organizationId(?:\s+as\s+[\w<>[\]]+)?`;
+/**
+ * An org predicate: `eq`/`inArray(<x>.organizationId, value)` (group 1 is the
+ * column, group 2 the value, so a column compared with itself is refused),
+ * `isNull(<x>.organizationId)`, the raw-SQL forms, or the scoped-db helpers.
+ */
+const ORG_PREDICATE = new RegExp(
+  String.raw`(?:\b|_)(?:eq|inArray)\(\s*(${ORG_COLUMN})\s*,\s*([^,()]+(?:\([^()]*\))?)` +
+    String.raw`|(?:\b|_)isNull\(\s*${ORG_COLUMN}\s*\)` +
+    String.raw`|organization_id\s*=\s*\$\{|\$\{\s*[\w$.]+\.organizationId\s*\}\s*=\s*\$\{` +
+    String.raw`|\bforOrg\(|\bunscopedForPlatformOps\(`,
+  "g",
+);
+const DRIZZLE_OPS = /^(?:and|or|not|eq|ne|inArray|notInArray|isNull|isNotNull|sql|lt|lte|gt|gte|like|ilike|between|exists)$/;
+
+/** Bodies of same-file functions the WHERE side calls (`this.ownedBy(id, org)`), so a helper predicate is read. */
+function calledHelperBodies(text: string, code: string): string {
+  let out = "";
+  for (const call of text.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const name = call[1];
+    if (DRIZZLE_OPS.test(name.replace(/^_/, ""))) continue;
+    const decl = new RegExp(
+      String.raw`(?:function\s+|(?:private|public|protected|static|async)\s+)${reEscape(name)}\s*\([^)]*\)\s*(?::[^{=;]+)?\{`,
+      "g",
+    );
+    for (const d of code.matchAll(decl)) {
+      const start = d.index ?? 0;
+      let depth = 0;
+      let j = start + d[0].length - 1;
+      for (; j < code.length; j++) {
+        if (code[j] === "{") depth++;
+        else if (code[j] === "}" && --depth === 0) break;
+      }
+      out += code.slice(start, j + 1);
+    }
+  }
+  return out;
+}
+
+const bareColumn = (text: string) => text.trim().replace(/\s+as\s+[\w<>[\]]+$/, "");
+
+function hasOrgPredicate(text: string, code: string): boolean {
+  for (const m of (text + calledHelperBodies(text, code)).matchAll(ORG_PREDICATE)) {
+    if (m[1] && m[2] && bareColumn(m[2]) === bareColumn(m[1])) continue; // eq(t.organizationId, t.organizationId)
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -126,13 +210,13 @@ function isSelfSourced(rawTable: string, statement: string, code: string, at: nu
   // the same note, `ne(id)`) is genuinely narrowed by the loaded row's org.
   if (!new RegExp(`\\beq\\(\\s*${table}\\.id\\s*,`).test(statement)) return false;
   // Any OTHER org token in the statement still scopes it.
-  if (ORG_TOKEN.test(predicateText(statement.replace(orgEq, ""), code))) return false;
+  if (hasOrgPredicate(predicateText(withoutSet(statement.replace(orgEq, "")), code), code)) return false;
   const before = code.slice(0, at);
   return hits.every((h) => {
     const decl = declarationOf(h[1], before);
     if (!decl) return false;
     const readsSameTable = new RegExp(`\\.from\\(\\s*${table}\\s*\\)|\\bquery\\.${table}\\.`).test(decl);
-    return readsSameTable && !ORG_TOKEN.test(predicateText(decl, code));
+    return readsSameTable && !hasOrgPredicate(predicateText(decl, code), code);
   });
 }
 
@@ -144,7 +228,7 @@ function writeStatements(src: string): Array<{ kind: string; table: string; scop
   let m: RegExpExecArray | null;
   while ((m = re.exec(code))) {
     if (!ORG_TABLES.has(m[2])) continue;
-    const named = ORG_TOKEN.test(predicateText(m[3], code));
+    const named = hasOrgPredicate(predicateText(withoutSet(m[3]), code), code);
     out.push({ kind: m[1], table: m[2], scoped: named && !isSelfSourced(m[2], m[3], code, m.index) });
   }
   return out;
@@ -219,6 +303,21 @@ describe("the detector (canaries)", () => {
     [
       "a parent row read from ANOTHER table (credited: not self-sourced)",
       "const [lead] = await db.select().from(leads).where(eq(leads.id, leadId));\nawait db.update(deals).set({ a: 1 }).where(and(eq(deals.id, id), eq(deals.organizationId, lead.organizationId)));",
+      true,
+    ],
+    // A fake predicate is not a predicate (2026-12-08).
+    ["an org only in .set({…})", "await db.update(deals).set({ organizationId: orgId, a: 1 }).where(eq(deals.id, id));", false],
+    ["an org only in a spread .set", "const row = { organizationId: orgId, a: 1 };\nawait db.update(deals).set({ ...row }).where(eq(deals.id, id));", false],
+    ["a tautology in raw sql", "await db.delete(deals).where(and(eq(deals.id, id), sql`${orgId} = ${orgId}`));", false],
+    ["the org column compared with itself", "await db.delete(deals).where(and(eq(deals.id, id), eq(deals.organizationId, deals.organizationId)));", false],
+    ["an org token in an unrelated value", "await db.delete(deals).where(eq(deals.propertyId, orgIdLookup.propertyId));", false],
+    ["a helper whose body names no org", "function byId(id: number) { return eq(deals.id, id); }\nawait db.delete(deals).where(byId(id));", false],
+    ["an import alias and a cast", "await db.update(deals).set({ a: 1 }).where(_and(_eq(deals.id, id), _eq(deals.organizationId as any, orgId)));", true],
+    ["a raw-sql org predicate", "await db.delete(deals).where(sql`${deals.organizationId} = ${orgId} AND ${deals.id} = ${id}`);", true],
+    ["a write confined to platform rows", "await db.update(deals).set({ a: 1 }).where(and(eq(deals.id, id), isNull(deals.organizationId)));", true],
+    [
+      "a same-file helper whose body is a real predicate",
+      "class S {\n  private ownedBy(id: number, organizationId: number) {\n    return and(eq(deals.id, id), eq(deals.organizationId, organizationId));\n  }\n  async f() { await db.update(deals).set({ a: 1 }).where(this.ownedBy(id, organizationId)); }\n}",
       true,
     ],
   ])("sees %s", (_l, src, scoped) => {

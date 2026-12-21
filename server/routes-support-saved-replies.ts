@@ -5,6 +5,11 @@
  * composer. `organization_id IS NULL` rows are globally available
  * (founder-curated); scoped rows belong to a specific customer org.
  *
+ * Mounted behind requireFounder (server/routes.ts). Edits and deletes act on
+ * a reply by id across every org on purpose: the founder curates replies for
+ * all of them, so those two writes are declared platform operations rather
+ * than credited with an org token that only appears in the values written.
+ *
  * Endpoints:
  *   GET    /api/admin/support/saved-replies        — list (global + scoped if ?organizationId=X)
  *   POST   /api/admin/support/saved-replies        — create
@@ -16,6 +21,7 @@ import { Router, type Response } from "express";
 import { eq, isNull, or, desc } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
+import { unscopedForPlatformOps } from "./utils/orgScopedDb";
 import { supportSavedReplies } from "@shared/schema";
 import { Errors } from "./utils/errors";
 import { getUserId } from "./types/request";
@@ -75,7 +81,7 @@ router.patch("/:id", async (req: AuthenticatedRequest, res: Response) => {
     if (isNaN(id)) return Errors.badRequest(res, "Invalid id");
     const parsed = upsertSchema.partial().safeParse(req.body);
     if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
-    const [row] = await db
+    const [row] = await unscopedForPlatformOps("founder edits a curated support saved reply, which may belong to any org")
       .update(supportSavedReplies)
       .set({
         ...(parsed.data.name !== undefined && { name: parsed.data.name }),
@@ -96,7 +102,10 @@ router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
   try {
     const id = parseInt(routeParam(req.params.id), 10);
     if (isNaN(id)) return Errors.badRequest(res, "Invalid id");
-    const [row] = await db.delete(supportSavedReplies).where(eq(supportSavedReplies.id, id)).returning();
+    const [row] = await unscopedForPlatformOps("founder deletes a curated support saved reply, which may belong to any org")
+      .delete(supportSavedReplies)
+      .where(eq(supportSavedReplies.id, id))
+      .returning();
     if (!row) return Errors.notFound(res, "Saved reply");
     res.json({ ok: true });
   } catch (err) {

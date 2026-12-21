@@ -202,7 +202,7 @@ async function processOrganization(orgId: number): Promise<void> {
   if (existingScore) {
     await db.update(churnRiskScores)
       .set({ ...scored, scoredAt: clock.now() })
-      .where(eq(churnRiskScores.id, existingScore.id));
+      .where(and(eq(churnRiskScores.id, existingScore.id), eq(churnRiskScores.organizationId, orgId)));
   } else {
     await db.insert(churnRiskScores).values({ ...scored });
   }
