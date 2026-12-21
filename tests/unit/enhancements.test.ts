@@ -50,9 +50,9 @@ import {
 // ── Campaign Enhancements ──
 import {
   categorizeResponse,
-  getCampaignBenchmarks,
   isHoliday,
 } from "../../server/services/campaignEnhancements";
+import * as campaignEnhancementsModule from "../../server/services/campaignEnhancements";
 
 
 // ── Reporting Enhancements ──
@@ -435,11 +435,11 @@ describe("Campaign Enhancements", () => {
     });
   });
 
-  it("returns valid campaign benchmarks", () => {
-    const b = getCampaignBenchmarks();
-    expect(b.avgOpenRate).toBeGreaterThan(0);
-    expect(b.avgResponseRate).toBeGreaterThan(0);
-    expect(b.avgConversionRate).toBeGreaterThan(0);
+  // Rewritten 2026-12-21: this pinned getCampaignBenchmarks() returning
+  // positive rates. Those rates were an uncited constant with no production
+  // caller, so the function is deleted and the pin is now that it stays gone.
+  it("offers no campaign benchmarks it cannot source", () => {
+    expect("getCampaignBenchmarks" in campaignEnhancementsModule).toBe(false);
   });
 
   describe("isHoliday", () => {

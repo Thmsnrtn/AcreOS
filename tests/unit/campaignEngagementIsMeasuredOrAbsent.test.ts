@@ -362,7 +362,6 @@ const DECLARATION_FILES = ["shared/forms/campaign.ts"]; // + the schema file fou
 const KNOWN_RATE_DEFAULTS: Record<string, { count: number; reason: string }> = {
   "server/routes-campaigns.ts :: openRate": { count: 1, reason: "campaign_variants.openCount has no writer either (GET /api/campaigns/:id/variants) — follow-up slice" },
   "server/routes-campaigns.ts :: clickRate": { count: 1, reason: "campaign_variants.clickCount has no writer either — follow-up slice" },
-  "server/services/campaignEnhancements.ts :: avgOpenRate": { count: 1, reason: "getCampaignBenchmarks(): an uncited 31% constant with zero production callers — follow-up to delete" },
 };
 
 // ── Run the scan once over the real tree ────────────────────────────────────
