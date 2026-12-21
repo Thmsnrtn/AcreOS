@@ -1,8 +1,11 @@
 /**
  * PKG-1 §2 / §5 companion — the DSAR action gate, without a database.
  *
- * `gateDsarAction` (server/services/privacy/dsarActionGate.ts) is the ONLY
- * producer of a DsarSubject. This pins:
+ * `gateDsarAction` (server/services/privacy/dsarActionGate.ts) is the
+ * producer of a DsarSubject for an outside requester. (The other producer,
+ * `ownTenantErasureSubject`, serves an organization deleting its own tenant,
+ * founder ruling 14; tenantDeleteGoesThroughErasure.realdb.test.ts covers it.)
+ * This pins:
  *   - every refusal reason, and the gate ORDER: not-found → not-verified →
  *     type → subject-missing → mismatch / already-erased. Order is proved by
  *     scripting a record that is wrong in SEVERAL ways at once and asserting

@@ -2362,7 +2362,7 @@ export async function clearSampleDataForOrg(
       const touchesCleared = tenantLinks.some((lt) => sampleLeaseIds.has(String(lt.leaseId)));
       const touchesSurvivor = tenantLinks.some((lt) => !sampleLeaseIds.has(String(lt.leaseId)));
       if (touchesCleared && !touchesSurvivor) {
-        await storage.deleteTenant(tenantId, id);
+        await storage.deleteSampleTenant(tenantId, id);
       }
     }
     // `deleteProperty` below is a SOFT delete (status = 'deleted'): nothing

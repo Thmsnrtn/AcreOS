@@ -254,8 +254,16 @@ vi.mock("../../server/storage", () => {
     async getTenants(orgId: number) {
       return mem.tenants.filter((t) => t.organizationId === orgId);
     },
-    async deleteTenant(id: string, orgId: number) {
-      mem.tenants = mem.tenants.filter((t) => !(t.id === (id as unknown as number) && t.organizationId === orgId));
+    // Mirrors the real predicate: only a row the seeder marked is removed.
+    async deleteSampleTenant(id: string, orgId: number) {
+      mem.tenants = mem.tenants.filter(
+        (t) =>
+          !(
+            t.id === (id as unknown as number) &&
+            t.organizationId === orgId &&
+            (t as { sourceChannel?: unknown }).sourceChannel === "sample_data"
+          ),
+      );
     },
     async createRentalLease(data: Record<string, unknown>) {
       const row = { id: `lease-${mem.nextId++}`, ...data } as unknown as Row;
