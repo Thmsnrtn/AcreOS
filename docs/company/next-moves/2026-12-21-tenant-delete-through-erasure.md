@@ -2,7 +2,7 @@
 
 Cloud lane. Founder ruling 14 came via desk comment 7920873362 on #1043 ("14 and 15 address as recommended").
 
-**Stacked on #1593** (`claude/tenant-dsar-subject-1797859275`, Cure 3 tenant DSAR). This PR's base is that branch. Once #1593 lands, retarget this PR to `main`; the diff is then only this change.
+**Built on #1593** (Cure 3 tenant DSAR), which landed as `1aaea7765` while this was in flight. The branch merges that main. The only conflicts were in #1593's own two files, identical on main and at #1593's head `5b569d92a`, and they resolved to this branch's side. The PR targets `main`, and its diff is only this change.
 
 **The defect.** `DELETE /api/tenants/:id` called `storage.deleteTenant`, a raw `db.delete(tenants)`. The FK cascade took the tenant's `tenant_screenings` with it, inside the FCRA retention window that Cure 3 exists to honour. It read no legal hold, wrote no audit row and named nothing it kept. That made it a second deletion door, beside the erasure path #1593 built, and the one without any checks.
 
@@ -65,7 +65,7 @@ Cloud lane. Founder ruling 14 came via desk comment 7920873362 on #1043 ("14 and
 | M6 | erase, then raw delete anyway | 5 failed |
 | M7 | hold refusal answers with the internal error message | 2 failed |
 
-**Neighbours:** every test that names `routes-rentals`, `routes-privacy-dsar`, `dsarActionGate`, `sampleSeed`, `auditLog`, `gdprService` or `legalHold`, plus `monolithSplitPreservesPopulation`, `purposeLedgerCensus` and the two new files. That is 91 test files and 1,442 tests, all passing, rc 0. `npm run check` was run on the final tree before commit, with rc captured to a file.
+**Neighbours:** every test that names `routes-rentals`, `routes-privacy-dsar`, `dsarActionGate`, `sampleSeed`, `auditLog`, `gdprService` or `legalHold`, plus `monolithSplitPreservesPopulation`, `purposeLedgerCensus` and the two new files. Before the merge of main: 91 files and 1,442 tests, all passing, rc 0. On the composed tree after the merge: 88 files and 1,398 tests, all passing, rc 0 (main's landings removed some referencing tests). `npm run check` passed with rc 0 on both trees, with rc captured to a file.
 
 `server/routes-privacy-dsar.ts` is byte-identical to its base. The DSAR route did not change.
 
@@ -78,5 +78,5 @@ Cloud lane. Founder ruling 14 came via desk comment 7920873362 on #1043 ("14 and
 
 ## Where it stands
 
-- Draft, stacked on #1593. Needs #1593 to land, then a retarget to `main`, then the desk's undraft and audit.
+- Draft against `main`. Needs the desk's undraft and audit.
 - I do not audit my own PR.
