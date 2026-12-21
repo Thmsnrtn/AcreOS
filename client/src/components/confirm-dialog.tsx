@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Loader2 } from "lucide-react";
+import type { ReactNode } from "react";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -20,6 +21,10 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   isLoading?: boolean;
   variant?: "default" | "destructive";
+  /** Extra fields shown between the description and the buttons (e.g. a required choice). */
+  children?: ReactNode;
+  /** Holds the confirm button disabled until the caller's own fields are complete. */
+  confirmDisabled?: boolean;
 }
 
 export function ConfirmDialog({
@@ -32,6 +37,8 @@ export function ConfirmDialog({
   onConfirm,
   isLoading = false,
   variant = "destructive",
+  children,
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   const handleConfirm = () => {
     onConfirm();
@@ -46,13 +53,14 @@ export function ConfirmDialog({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isLoading} data-testid="button-confirm-cancel">
             {cancelLabel}
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={handleConfirm}
-            disabled={isLoading}
+            disabled={isLoading || confirmDisabled}
             aria-busy={isLoading}
             aria-label={isLoading ? `Processing: ${confirmLabel}` : confirmLabel}
             className={variant === "destructive" ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : ""}
