@@ -629,6 +629,13 @@ export async function refundPoolDebit(args: {
 const REFUND_ATTEMPTS = 2;
 
 /**
+ * The alert source (and so the domain-audit detector id) a refund that could
+ * not be written is raised under. `owedRefundRetry` reads findings by this id
+ * and re-runs each one, so both sides must name the same string.
+ */
+export const REFUND_FAILED_SOURCE = "credit_pool_refund_failed";
+
+/**
  * What a refund did. `failed` means the customer is still owed the money and
  * an alert carries the refund's identity; nothing else returns it.
  */
@@ -643,7 +650,7 @@ async function raiseRefundFailed(
     const refundKey = args.refundKey ?? `${args.originalEventId}:refund`;
     await raiseAlert({
       severity: "warning",
-      source: "credit_pool_refund_failed",
+      source: REFUND_FAILED_SOURCE,
       domain: "finance",
       title: "A credit refund could not be written",
       detail: `Org ${args.organizationId} is owed ${Math.abs(args.amountCents)}¢ (${args.reason}). The refund failed ${REFUND_ATTEMPTS} times; re-running it with the same keys is safe and writes it at most once.`,
