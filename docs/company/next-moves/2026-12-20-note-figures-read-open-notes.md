@@ -1,4 +1,4 @@
-# 2026-12-20 — Note figures read the open notes (founder ruling 5, the residue)
+## 2026-12-20 — Note figures read the open notes (founder ruling 5, the residue)
 
 Cloud lane. Branch `claude/note-figures-open-population-*`, draft PR. Follow-up to `2026-12-20-notes-one-rule-everywhere.md`, whose list of figure readers still counting stored `active` only is closed here.
 
