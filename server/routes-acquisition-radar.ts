@@ -1,12 +1,19 @@
 import { Router, type Request, type Response } from 'express';
 import { Errors } from './utils/errors';
 import { acquisitionRadar } from './services/acquisitionRadar';
-import { sendError } from "./utils/errors";
 import { omitServerOwnedFields } from "./utils/updatePayload";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
 
+// A radar config or opportunity id is a positive whole number. Anything else
+// is the caller's mistake and is answered as one, before any query runs.
+function positiveIdParam(raw: string | string[]): number | null {
+  const text = routeParam(raw);
+  if (!/^[1-9][0-9]*$/.test(text)) return null;
+  const id = Number(text);
+  return Number.isSafeInteger(id) ? id : null;
+}
 
 // =====================
 // CONFIGURATION
@@ -25,15 +32,24 @@ router.get('/config', async (req: Request, res: Response) => {
 router.put('/config/:id', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
+    const configId = positiveIdParam(req.params.id);
+    if (configId === null) {
+      return Errors.badRequest(res, "The radar config id must be a positive whole number.");
+    }
     const config = await acquisitionRadar.updateConfig(
       org.id,
-      parseInt(routeParam(req.params.id)),
+      configId,
       // The config's id and tenant key are the server's; the body edits the rest.
       omitServerOwnedFields(req.body)
     );
+    // No row came back: no config of this org has that id. Saying 200 here
+    // would tell the caller their change was saved when nothing was.
+    if (!config) return Errors.notFound(res, "Radar config");
     res.json({ config });
-  } catch (error: any) {
-    sendError(res, 400, "BAD_REQUEST", error.message);
+  } catch (error) {
+    // The service refuses nothing on purpose, so anything caught is a fault:
+    // a 500 with fixed copy, never the fault's own text as a 400.
+    Errors.internal(res, error);
   }
 });
 
@@ -93,8 +109,8 @@ router.post('/score', async (req: Request, res: Response) => {
     await acquisitionRadar.saveOpportunityScore(org.id, req.body, result, config.id);
 
     res.json({ result });
-  } catch (error: any) {
-    sendError(res, 400, "BAD_REQUEST", error.message);
+  } catch (error) {
+    Errors.internal(res, error);
   }
 });
 
@@ -105,11 +121,29 @@ router.post('/score', async (req: Request, res: Response) => {
 router.patch('/opportunities/:id/status', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const { status, reviewNotes } = req.body;
-    await acquisitionRadar.updateOpportunityStatus(parseInt(routeParam(req.params.id)), org.id, status, reviewNotes);
-    res.json({ success: true });
-  } catch (error: any) {
-    sendError(res, 400, "BAD_REQUEST", error.message);
+    const opportunityId = positiveIdParam(req.params.id);
+    if (opportunityId === null) {
+      return Errors.badRequest(res, "The opportunity id must be a positive whole number.");
+    }
+    const { status, reviewNotes } = req.body ?? {};
+    if (typeof status !== "string" || status.trim() === "") {
+      return Errors.badRequest(res, "Send the opportunity's new status.");
+    }
+    if (reviewNotes !== undefined && reviewNotes !== null && typeof reviewNotes !== "string") {
+      return Errors.badRequest(res, "Review notes must be text.");
+    }
+    const updated = await acquisitionRadar.updateOpportunityStatus(
+      opportunityId,
+      org.id,
+      status.trim(),
+      reviewNotes ?? undefined,
+    );
+    // No row came back: no opportunity of this org has that id. Answering
+    // success here would report a status change that never happened.
+    if (!updated) return Errors.notFound(res, "Opportunity");
+    res.json({ success: true, opportunity: updated });
+  } catch (error) {
+    Errors.internal(res, error);
   }
 });
 
