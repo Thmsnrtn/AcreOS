@@ -88,7 +88,7 @@ function localNames(src: string): string[] {
 export function memoryReads(src: string): string[] {
   const hits: string[] = [];
   for (const name of localNames(src)) {
-    const esc = name.replace(/[$]/g, "\\$");
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // An optional namespace prefix: `.from(schema.paxMemory)`.
     if (new RegExp(`\\.from\\(\\s*(?:[\\w$]+\\s*\\.\\s*)?${esc}\\s*[,)]`).test(src)) hits.push(`from(${name})`);
   }
