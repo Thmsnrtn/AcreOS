@@ -8,8 +8,6 @@
   "server/routes-analytics.ts::badRequest.message::typed": 1,
   "server/routes-billing.ts::badRequest.message::raw": 1,
   "server/routes-billing.ts::badRequest.message::typed": 1,
-  "server/routes-billing.ts::sendError.message::raw": 5,
-  "server/routes-billing.ts::serviceUnavailable.message::raw": 1,
   "server/routes-bookkeeping.ts::sendErrorWithFields.message::typed": 1,
   "server/routes-buy-and-hold-underwriting.ts::badRequest.message::typed": 1,
   "server/routes-campaigns.ts::paymentRequired.message::typed": 3,

@@ -18,6 +18,7 @@ import { getToolsForRoleFromRegistry } from "../services/appIntents";
 // (PAX_LAND_KNOWLEDGE_ENABLED) so the hot Pax path never pays a per-turn DB
 // read to decide whether the tool is exposed.
 import { isLandKnowledgeEnabled } from "../services/pax/landKnowledge/corpus";
+import { loadLeadScoreCalibrationContext } from "../services/pax/calibrationContext";
 import { aiConversations, aiMessages, agentMemory, type Organization, type AiConversation, type AiMessage } from "@shared/schema";
 import {
   selectProviderAndModel,
@@ -291,30 +292,10 @@ Return ONLY valid JSON: {"score": <number 1-10>, "reasons": ["<reason>"], "impro
 }
 
 // ── Calibration Context Loader ───────────────────────────────────────────────
-// Loads outcome calibration data (from outcomeAnalyzer) into the system prompt
-// so Pax knows which score buckets actually convert and which price estimates drift.
-async function loadCalibrationContext(orgId: number): Promise<string> {
-  try {
-    const calibrations = await db
-      .select()
-      .from(agentMemory)
-      .where(eq(agentMemory.organizationId, orgId))
-      .orderBy(desc(agentMemory.createdAt))
-      .limit(3);
-    const calibration = calibrations.find(m => m.memoryType === "calibration");
-    if (!calibration || !calibration.value) return "";
-    const data = calibration.value as any;
-    if (!data.buckets) return "";
-    const lines = data.buckets
-      .filter((b: any) => b.sampleSize >= 5)
-      .map((b: any) => `Score ${b.range}: actual conversion rate ${(b.actualRate * 100).toFixed(1)}% (expected ${(b.expectedRate * 100).toFixed(1)}%, n=${b.sampleSize})`);
-    if (lines.length === 0) return "";
-    return `\n\n--- LEAD SCORE CALIBRATION (from closed deals) ---\n${lines.join("\n")}\nUse this to calibrate which leads to prioritize.\n--- END CALIBRATION ---`;
-  } catch {
-    return "";
-  }
-}
-
+// Outcome calibration (from outcomeAnalyzer) goes into the system prompt so Pax
+// knows which score buckets actually convert. Read by its key in
+// services/pax/calibrationContext.ts: see that file for why a recency window
+// lost it.
 // Thrown when the AI provider (OpenRouter) returns 402 indicating the
 // account doesn't have enough credit for the requested completion — even
 // after we've tried to clamp max_tokens to what the account can afford.
@@ -1357,7 +1338,7 @@ export async function processChat(
     : "";
   const _connectedIds = await storage.getConnectedConnectorIds(org.id);
   const _connectorCtx = buildConnectorContextBlock(_connectedIds);
-  const _calibrationCtx = await loadCalibrationContext(org.id);
+  const _calibrationCtx = await loadLeadScoreCalibrationContext(org.id);
   // Vertical-aware persona context. Without this, every wholesaler /
   // fix-and-flipper / note-investor / etc gets a "Land Investor" system
   // prompt and Pax addresses them in the wrong vocabulary. Surfaced by the
@@ -1895,7 +1876,7 @@ export async function* processChatStream(
     : "";
   const _connectedIds = await storage.getConnectedConnectorIds(org.id);
   const _connectorCtx = buildConnectorContextBlock(_connectedIds);
-  const _calibrationCtx = await loadCalibrationContext(org.id);
+  const _calibrationCtx = await loadLeadScoreCalibrationContext(org.id);
   // Vertical-aware persona context. Without this, every wholesaler /
   // fix-and-flipper / note-investor / etc gets a "Land Investor" system
   // prompt and Pax addresses them in the wrong vocabulary. Surfaced by the

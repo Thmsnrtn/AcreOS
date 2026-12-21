@@ -19,9 +19,6 @@
  * thermometer faster and more accurately than any competitor.
  */
 
-import { db } from "../db";
-import { leads, properties, leadScoreHistory, campaigns, notes } from "@shared/schema";
-import { eq, and, desc, gte, lte, sql, count, avg } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MOTIVATION SIGNAL CATALOG
@@ -231,52 +228,6 @@ export function getOutreachRecommendation(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// COUNTY OPPORTUNITY SCAN
-// Identify best counties to target based on aggregated signals
-// ─────────────────────────────────────────────────────────────────────────────
-
-export interface CountyOpportunityScan {
-  county: string;
-  state: string;
-  opportunityDensity: "HIGH" | "MEDIUM" | "LOW";
-  estimatedDelinquentParcels: number;
-  avgMotivationScore: number;
-  dealsClosedLast90d: number;
-  averagePricePerAcre: number;
-  recommendedAction: string;
-  dataLastVerified?: Date;
-}
-
-export async function scanOrganizationCounties(organizationId: number): Promise<CountyOpportunityScan[]> {
-  try {
-    // Get counties where this org has properties/leads
-    const countyData = await db
-      .select({
-        county: properties.county,
-        state: properties.state,
-        propertyCount: count(properties.id),
-      })
-      .from(properties)
-      .where(eq(properties.organizationId, organizationId))
-      .groupBy(properties.county, properties.state)
-      .orderBy(desc(count(properties.id)));
-
-    return countyData.map(c => ({
-      county: c.county || "Unknown",
-      state: c.state || "Unknown",
-      opportunityDensity: "MEDIUM" as const,
-      estimatedDelinquentParcels: Math.round(Number(c.propertyCount) * 3), // Estimate
-      avgMotivationScore: 45,
-      dealsClosedLast90d: 0,
-      averagePricePerAcre: 2500,
-      recommendedAction: `Obtain delinquent tax list from ${c.county} County and run blind offer campaign`,
-    }));
-  } catch (error) {
-    return [];
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // LEAD ENRICHMENT PIPELINE
 // Progressive enrichment: start free, upgrade as needed
 // ─────────────────────────────────────────────────────────────────────────────
@@ -475,7 +426,6 @@ export function calculateFreedomNumber(
 export const prospectIntelligenceService = {
   calculateMotivationScore,
   getOutreachRecommendation,
-  scanOrganizationCounties,
   getEnrichmentPipeline,
   getCampaignIntelligence,
   calculateFreedomNumber,

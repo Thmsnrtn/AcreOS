@@ -71,6 +71,11 @@ const subjectSelectorSchema = z.discriminatedUnion("kind", [
     organizationId: z.number().int().positive(),
     leadId: z.number().int().positive(),
   }),
+  z.object({
+    kind: z.literal("tenant"),
+    organizationId: z.number().int().positive(),
+    tenantId: z.string().uuid(),
+  }),
 ]);
 
 /**
@@ -101,9 +106,11 @@ const verifyBodySchema = z.object({
  * deliberate departure from routes-dsar.ts, which logs `email`).
  */
 function subjectRef(subject: DsarSubject): Record<string, unknown> {
-  return subject.kind === "user"
-    ? { kind: "user", userId: subject.userId }
-    : { kind: "lead", organizationId: subject.organizationId, leadId: subject.leadId };
+  if (subject.kind === "user") return { kind: "user", userId: subject.userId };
+  if (subject.kind === "tenant") {
+    return { kind: "tenant", organizationId: subject.organizationId, tenantId: subject.tenantId };
+  }
+  return { kind: "lead", organizationId: subject.organizationId, leadId: subject.leadId };
 }
 
 /**
@@ -313,6 +320,7 @@ export function registerPrivacyDsarRoutes(app: Express): void {
           posture: DSAR_IDENTITY_POSTURE.id,
           users: candidates.users,
           leads: candidates.leads,
+          tenants: candidates.tenants,
         });
       } catch (err) {
         return Errors.internal(res, err);
@@ -363,7 +371,9 @@ export function registerPrivacyDsarRoutes(app: Express): void {
         const subjectPart =
           subject.kind === "user"
             ? `user-${subject.userId}`
-            : `lead-${subject.organizationId}-${subject.leadId}`;
+            : subject.kind === "tenant"
+              ? `tenant-${subject.organizationId}-${subject.tenantId}`
+              : `lead-${subject.organizationId}-${subject.leadId}`;
         res.setHeader("Content-Type", "application/json");
         res.setHeader(
           "Content-Disposition",

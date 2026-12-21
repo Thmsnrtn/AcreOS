@@ -40,42 +40,23 @@ or call, and where to find the machine-readable contracts.
   founder-only tools are not reachable here. Each call is rejected unless the
   key holds a scope that satisfies the tool.
 
-### Read-mostly tools exposed over MCP (34)
+### Read-mostly tools exposed over MCP (15)
 
-- batch_leads_skip_trace — Skip trace a lead via BatchLeads to find phone numbers and contact info
 - calculate_amortization — Calculate loan amortization schedule given principal, rate, and term
 - calculate_payment_schedule — Generate an amortization schedule for seller financing or loan analysis. Shows monthly payment, total interest, and payment breakdown
 - calculate_roi — Calculate ROI and financial metrics for a potential investment. Computes profit, ROI percentage, annualized return, and cash-on-cash return
-- generate_offer — Generate offer suggestions for a property including market analysis, pricing strategies, and AI reasoning. Uses comparable sales data to determine fair offer prices
-- get_cashflow_summary — Get monthly cashflow summary from all active notes
-- get_dashboard_stats — Get key business metrics: total properties, active notes, pipeline value, monthly cashflow
+- get_cashflow_summary — Get monthly cashflow summary from active notes in BOTH books. The unprefixed fields are the serviced book (originated notes); the acquired* fields are the acquired book (bought notes). Present them labelled by book — never merge them into one unlabelled total
+- get_dashboard_stats — Get key business metrics: lead count, owned properties, active notes and monthly note income, and recent activity. Notes are reported per book under byBook: sellerFinance (notes the org carries) and acquired (notes the org bought). The top-level activeNotes and monthlyRevenue are the seller-finance book only; never add the two books together
 - get_deals — Get all deals in the pipeline with their status and amounts
-- get_drive_file — Get metadata and view link for a specific Google Drive file
-- get_lead_details — Get detailed information about a specific lead including notes and timeline
-- get_leads — Get all leads in the CRM pipeline. Returns lead name, status, source, and contact info
-- get_mls_comps — Get comparable sold listings from MLS for a given property address
-- get_notes — Get seller financing notes with payment schedules and balances
+- get_lead_details — Get detailed information about a specific lead including notes and timeline, and `reachability` (which of text, call, email and mail are usable now, and why not)
+- get_leads — Get leads in the CRM pipeline. Returns name, status, source, contact info, county/state, lead score and nurturing stage, and consent / do-not-contact flags. Each lead carries `reachability`: which of text, call, email and mail are actually usable now and why not (consent, do-not-contact, missing phone/email/address), and the result carries a per-channel count. Use it, never a guess, when advising how to contact someone. Filter by status, type or county
+- get_notes — Get notes from BOTH note books — the serviced book (seller-financed notes this account originated) and the acquired book (notes this account bought) — with balances, payment schedules and each borrower's contact as recorded on their linked lead. The result carries a coverage statement naming both books and their counts: state that coverage when you summarize a portfolio, and never present one book as the whole book. Each note is tagged with its book. Borrower contact comes from the linked lead record; if a field is null there, say it is not on the borrower's lead record — do not say it "isn't stored" without this read
 - get_pipeline_summary — Get CRM pipeline summary with lead counts by status
 - get_properties — Get property inventory list with acreage, price, and status
 - get_property_details — Get full details for a specific property including location, price, and history
-- get_property_enrichment — Retrieve previously stored enrichment data for a property (flood zone, soil, demographics, hazards, scores, etc.) without making new API calls. Faster than research_property when enrichment has already been run
 - get_stale_leads — Find leads that haven't been contacted recently. Queries leads to find those with no activity in N days and returns a list with lead names and last contact dates
-- get_stripe_customer — Look up a customer in Stripe by email or customer ID
 - get_system_context — Get a comprehensive overview of the entire system including leads, properties, deals, notes, tasks, campaigns, and finance. Use this to understand the current state of the business before taking actions across any module
 - get_tasks — Get tasks with optional filtering. Works from any page
-- list_calendar_events — List upcoming Google Calendar events. Use to check schedule before booking showings or closings
-- list_stripe_payments — List recent Stripe charges/payments. Can filter by customer
-- propstream_comps — Pull comparable sales from PropStream for a given address
-- propstream_lookup — Look up owner info, equity, liens, and property history via PropStream
-- recall_facts — Recall previously remembered facts and preferences for this organization. Use before answering questions where context from past conversations might be relevant
-- remember_fact — Permanently remember an important fact, preference, decision, or insight for this organization. Use proactively when the user states preferences, makes key decisions, or shares important context that should persist across conversations
-- research_property — Research comprehensive property data using ALL available data sources: flood zone, wetlands, soil, environmental, infrastructure proximity, demographics, public lands, transportation access, water resources, elevation, climate, agricultural values, land cover, cropland, PLSS section/township, watershed, FEMA NRI risk scores, and USDA CLU farm data. Use this for deep property due diligence
-- run_comps — Find comparable sales for a property to estimate market value. Queries properties table for similar properties in the same county/state, calculates median price per acre, and returns a comp analysis summary
-- run_comps_analysis — Run a comparable sales analysis for a property. Finds nearby sold properties to estimate market value and provide pricing insights
-- search_drive — Search Google Drive for property documents, contracts, or due diligence files
-- search_gmail — Search the user's Gmail inbox. Use to find emails from leads, sellers, or about specific properties
-- search_mls_listings — Search MLS listings via RESO API. Find active listings or sold comps
-- spawn_subagent — Spawn a sub-agent to handle an independent subtask and return its result. Use for parallelizable research tasks, e.g. analyzing multiple properties or markets simultaneously. Max depth: 2
 
 ## Notes
 

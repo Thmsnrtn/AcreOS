@@ -1519,6 +1519,7 @@
       "registerReferenceEtlHandlers",
       "repaySuppressedMailRefundsOnce",
       "resolvePgClientTool",
+      "retryOwedRefunds",
       "routeAITask",
       "runAchAutopayCycle",
       "runAgentRetractCron",
