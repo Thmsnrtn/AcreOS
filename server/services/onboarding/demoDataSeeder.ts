@@ -22,13 +22,8 @@ import { storage } from "../../storage";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
 import type { InsertDeal, InsertLead, InsertProperty } from "@shared/schema";
-import {
-  SAMPLE_APN_PREFIX,
-  SAMPLE_LEAD_SOURCE,
-  SAMPLE_SEEDER_RECORDED_BY,
-  mergeSampleSeedIds,
-  readRecordedSampleSeedIds,
-} from "./sampleSeeder";
+import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY } from "./sampleMarkers";
+import { mergeSampleSeedIds, readRecordedSampleSeedIds } from "./sampleSeeder";
 
 type DemoLead = Omit<InsertLead, "source" | "tags">;
 
