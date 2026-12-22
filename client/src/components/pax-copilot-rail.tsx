@@ -48,6 +48,7 @@ import { PAX_LABELS, PAX_STANDING_LINE } from "@shared/pax-glossary-core";
 import { useReadAloud } from "@/hooks/useReadAloud";
 import { useReadAloudPrefs } from "@/hooks/useReadAloud.prefs";
 import { apiRequest } from "@/lib/queryClient";
+import { AttachedPicture } from "@/components/attached-picture";
 import { PAX_CONNECTION_FAILURE, checkPaxFiles, paxHttpFailure, readAsDataURL, readPaxTurn, type PaxFailure } from "@/lib/pax-turn";
 import {
   PAX_ATTACHMENT_MAX_TOTAL_BYTES,
@@ -1680,19 +1681,13 @@ export function PaxCopilotRail() {
                 <div className="flex flex-wrap gap-1">
                   {attachedFiles.map((f, i) => {
                     const isImage = f.type.startsWith("image/");
-                    const previewUrl = isImage ? URL.createObjectURL(f) : null;
                     return (
                       <div
                         key={i}
                         className="flex items-center gap-1 text-caption bg-muted rounded px-2 py-0.5 border"
                       >
-                        {isImage && previewUrl ? (
-                          <img
-                            src={previewUrl}
-                            alt={f.name}
-                            className="w-6 h-6 object-cover rounded"
-                            onLoad={() => URL.revokeObjectURL(previewUrl)}
-                          />
+                        {isImage ? (
+                          <AttachedPicture file={f} />
                         ) : (
                           <Paperclip className="w-3 h-3 text-muted-foreground" />
                         )}

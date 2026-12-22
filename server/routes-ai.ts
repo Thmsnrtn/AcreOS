@@ -694,7 +694,7 @@ export function registerAIRoutes(app: Express): void {
         if (!res.writableEnded) res.end();
         return;
       }
-      logger.error("AI Stream error", error instanceof Error ? error : undefined);
+      logger.error(`AI Stream error at step=${step}`, error instanceof Error ? error : undefined);
       const providerOutOfCredits =
         "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
       if (!res.headersSent) {

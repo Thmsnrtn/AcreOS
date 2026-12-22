@@ -214,6 +214,57 @@ describe.each(SURFACES)("$name", ({ element, box, send, file }) => {
   });
 });
 
+describe("a picture attached in the side rail", () => {
+  const rail = SURFACES[0];
+  const png = (name: string) => new File([name], name, { type: "image/png" });
+  let opened: string[];
+  let drawn: string[];
+  let links: number;
+  beforeEach(() => {
+    opened = []; drawn = []; links = 0;
+    URL.createObjectURL = () => { links++; return "blob:x"; };
+    HTMLCanvasElement.prototype.getContext = (() => ({
+      clearRect: () => undefined,
+      drawImage: (p: { name: string }, ...at: number[]) => drawn.push(`${p.name} ${at.join(",")}`),
+    })) as unknown as HTMLCanvasElement["getContext"];
+    vi.stubGlobal("createImageBitmap", async (f: File) => {
+      opened.push(f.name);
+      if (f.name === "broken.png") throw new Error("not a picture");
+      return { name: f.name, width: 400, height: 200, close: () => undefined };
+    });
+  });
+
+  it("is drawn once, square, and typing does not open it again", async () => {
+    await render(rail.element);
+    await pick(rail.file, [png("plat.png")]);
+    await settle();
+    expect(drawn).toEqual(["plat.png 100,0,200,200,0,0,48,48"]);
+    await type(rail.box, "What is this?");
+    await type(rail.box, "What is this lot?");
+    await settle();
+    expect(opened).toEqual(["plat.png"]);
+    expect(links).toBe(0);
+  });
+
+  it("one the browser cannot open shows a paperclip and keeps its name", async () => {
+    await render(rail.element);
+    await pick(rail.file, [png("broken.png")]);
+    await settle();
+    expect(document.querySelector("canvas")).toBeNull();
+    expect(document.body.textContent).toContain("broken.png");
+  });
+
+  it("removing one of two leaves the other's picture", async () => {
+    await render(rail.element);
+    await pick(rail.file, [png("one.png"), png("two.png")]);
+    await settle();
+    await act(async () => q('[aria-label="Remove one.png"]').click());
+    await settle();
+    expect(document.querySelectorAll("canvas")).toHaveLength(1);
+    expect(drawn.at(-1)).toContain("two.png");
+  });
+});
+
 describe("controls that are only there when they work", () => {
   it("the microphone shows when the server can transcribe, and not otherwise", async () => {
     await render(<PaxCopilotRail />);

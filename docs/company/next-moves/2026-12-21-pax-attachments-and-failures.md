@@ -30,6 +30,8 @@
 - `npm run check`: every lint and ratchet step rc 0 on this tree, and the commit hook type-checked it. The full run, `check:tests` included, is CI's
 - No real key was used. No transcription, model or Stripe call was made; all were stubbed.
 
+- 2026-12-22: the side rail's picture preview is drawn from the file itself (`client/src/components/attached-picture.tsx`) instead of through a temporary link remade on every keystroke, and a failed streamed turn now logs the step it stopped at. Both came from the code scan. 3 new tests; opening the picture again on every render turns them red.
+
 ### Left open
 
 - **Founder decision: should a turn that never got an answer count against the monthly message limit?** It still does. Nothing here changed that.
