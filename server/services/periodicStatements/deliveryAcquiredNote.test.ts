@@ -43,6 +43,7 @@ type StatementRow = {
   organizationId: number;
   cycleStart: string;
   cycleEnd: string;
+  generatedAt: Date;
   dueDate: string;
   amountDueCents: number;
   deliveryStatus: string;
@@ -244,6 +245,7 @@ function stmt(
     organizationId: 7,
     cycleStart: "2026-11-01",
     cycleEnd: "2026-11-30",
+    generatedAt: new Date("2026-07-01T09:05:00.000Z"),
     dueDate: "2026-12-15",
     amountDueCents: 71_946,
     deliveryStatus,

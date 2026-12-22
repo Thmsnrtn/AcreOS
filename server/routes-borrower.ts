@@ -1806,9 +1806,11 @@ export function registerBorrowerRoutes(app: Express): void {
       }
       
       // Calculate totals
-      const totalPaid = filteredPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      const totalPrincipal = filteredPayments.reduce((sum, p) => sum + Number(p.principalAmount || 0), 0);
-      const totalInterest = filteredPayments.reduce((sum, p) => sum + Number(p.interestAmount || 0), 0);
+      const sumDollars = (amounts: Array<string | number | null>) =>
+        amounts.reduce<number>((cents, a) => cents + Math.round(Number(a || 0) * 100), 0) / 100;
+      const totalPaid = sumDollars(filteredPayments.map(p => p.amount));
+      const totalPrincipal = sumDollars(filteredPayments.map(p => p.principalAmount));
+      const totalInterest = sumDollars(filteredPayments.map(p => p.interestAmount));
       
       // Generate statement data based on type
       const statementType = type === '1098' ? '1098' : 'statement';
