@@ -41,6 +41,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { LandSnapshot } from "@/components/parcels/land-snapshot";
+import { EditPropertyButton } from "@/components/properties/property-edit-dialog";
+import { PROPERTY_STATUSES } from "@shared/lifecycle/property-statuses";
 
 interface PropertyDetail {
   id: number;
@@ -69,16 +71,6 @@ interface PropertyDetail {
   longitude?: string | number | null;
   sellerId?: number | null;
 }
-
-const PROPERTY_STATUSES = [
-  "prospect",
-  "due_diligence",
-  "offer_sent",
-  "under_contract",
-  "owned",
-  "listed",
-  "sold",
-] as const;
 
 function fmtMoney(v: string | number | null | undefined): string {
   if (v == null || v === "") return "—";
@@ -368,6 +360,8 @@ export function MobilePropertyDetail({ propertyId }: Props) {
             </div>
           )}
         </Card>
+
+        <EditPropertyButton property={data} className="w-full min-h-[44px]" />
       </div>
     </div>
   );

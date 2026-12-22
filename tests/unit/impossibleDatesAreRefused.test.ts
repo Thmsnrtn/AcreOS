@@ -267,6 +267,20 @@ describe("every YYYY-MM-DD boundary in the repo checks validity, not shape", () 
     }
   });
 
+  it("the property edit form refuses February 30 and takes a real day or a blank", async () => {
+    const { propertyEditFormSchema } = await import("../../shared/forms/entity-forms");
+    for (const field of ["purchaseDate", "soldDate"] as const) {
+      const refused = (value: string) => {
+        const r = propertyEditFormSchema.safeParse({ [field]: value });
+        return !r.success && r.error.issues.some((x) => x.path[0] === field);
+      };
+      expect(refused("2026-02-30"), field).toBe(true);
+      expect(refused("2026-02-28T09:00"), field).toBe(true);
+      expect(refused("2026-02-28"), field).toBe(false);
+      expect(refused(""), field).toBe(false);
+    }
+  });
+
   it("no YYYY-MM-DD zod validator is left as a bare shape test", () => {
     // Derived from source rather than listed: the three known files are checked
     // by reading every `\d{4}-\d{2}-\d{2}` zod declaration in the repo and
