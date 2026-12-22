@@ -7,6 +7,7 @@ import { routeAITask, TaskComplexity, classifyTaskComplexity, MODEL_SIMPLE } fro
 import { skillRegistry, type Skill, type SkillResult, type AgentContext as SkillAgentContext } from "./agent-skills";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { summarizeEnvironmentalRisk } from "./environmentalRiskSummary";
 
 export type CoreAgentType = "research" | "deals" | "communications" | "operations";
 
@@ -414,7 +415,7 @@ export class ResearchIntelligenceAgent extends CoreAgent {
       }
     }
 
-    const riskAssessment = this.assessRisks(results);
+    const riskAssessment = summarizeEnvironmentalRisk(results, categories);
 
     return {
       success: true,
@@ -426,32 +427,6 @@ export class ResearchIntelligenceAgent extends CoreAgent {
       },
       actions,
     };
-  }
-
-  private assessRisks(results: Record<string, any>): { level: string; factors: string[] } {
-    const factors: string[] = [];
-    let riskScore = 0;
-
-    if (results.flood_zone?.data?.riskLevel === "high") {
-      factors.push("High flood risk zone");
-      riskScore += 3;
-    } else if (results.flood_zone?.data?.riskLevel === "medium") {
-      factors.push("Moderate flood risk");
-      riskScore += 1;
-    }
-
-    if (results.wetlands?.data?.hasWetlands) {
-      factors.push("Wetlands present on property");
-      riskScore += 2;
-    }
-
-    if (results.environmental?.data?.riskLevel === "high") {
-      factors.push("EPA sites nearby");
-      riskScore += 2;
-    }
-
-    const level = riskScore >= 4 ? "high" : riskScore >= 2 ? "medium" : "low";
-    return { level, factors: factors.length > 0 ? factors : ["No significant risk factors identified"] };
   }
 
   private async lookupEnvironmental(params: Record<string, any>, context: AgentContext): Promise<AgentTaskResult> {
@@ -496,7 +471,7 @@ Purchase Price: $${purchasePrice || "Unknown"}
 Target ROI: ${targetRoi || "Not specified"}%
 
 Environmental Assessment:
-${JSON.stringify(dueDiligence.data?.riskAssessment, null, 2)}
+${JSON.stringify(dueDiligence.data?.riskAssessment ?? { level: "unknown", factors: [`Not checked: ${dueDiligence.message ?? "no lookup ran"}`] }, null, 2)}
 
 Provide a brief investment analysis including:
 1. Risk assessment summary

@@ -23,27 +23,21 @@ import { leads } from "@shared/schema";
 import { eq, and, sql, isNull } from "drizzle-orm";
 import { normalizeParcelRef, parcelKey } from "@shared/parcel/parcelRef";
 import { splitOwnerName } from "@shared/parcel/ownerName";
+import { parcelStateOfLead } from "@shared/leads/parcelState";
 import { clock } from "../utils/clock";
 import { stampOwnerSuppression } from "./trust/ownerSuppression";
 import { leadParcelFactsFromRow, parcelFactCellsFromRecord, type LeadParcelFactColumns } from "@shared/leads/parcelFacts";
 
 // ─── Tax-delinquent payload convention ──────────────────────────────────────
-// Tax-delinquent imports flag the lead with the TAX_DELINQUENT_TAG in `tags`
-// and stash the extra structured fields as JSON in the `notes` column. Since
-// migration 0286 the parcel facts — acreage, assessed / estimated value,
-// tax_delinquent, amount owed, years delinquent — ALSO land on the lead's own
-// columns (shared/leads/parcelFacts.ts), so the lead list and detail show
-// them; the payload below is still what listDelinquentLeads reads.
+// Tax-delinquent imports flag the lead with the TAX_DELINQUENT_TAG in `tags`.
+// The facts are the lead's OWN COLUMNS — county, property_address, and since
+// migration 0286 assessed value, amount owed and years delinquent
+// (shared/leads/parcelFacts.ts). That is what the live importer (POST
+// /api/leads/import/tax-delinquent) writes and what listDelinquentLeads reads.
 //
-// KNOWN DEBT (groundwork, no schema change this wave): JSON-in-notes makes
-// these fields unqueryable — dedup, state/county filtering, and equity math
-// all require decoding every row in application code, and `notes` can no
-// longer hold free-form user notes for these leads. Intended fix: promote
-// apn / county / delinquentAmountCents / delinquentYears / daysUntilTaxSale /
-// propertyValueCents (+ provenance) / acres to real columns — either on
-// `leads` or a dedicated `tax_delinquent_leads` child table keyed by lead id —
-// with a backfill that decodes existing payloads and then frees `notes`.
-// TODO(tsc): column promotion tracked for the schema wave.
+// Leads imported before the columns existed carry the same facts only as the
+// JSON payload below, in `notes`. It is read per field, and only where the
+// column is null. Days until the tax sale has no column, so it is payload only.
 const TAX_DELINQUENT_TAG = "tax_delinquent";
 
 interface TaxDelinquentPayload {
@@ -458,8 +452,11 @@ export type ValueProvenance = "assessed" | "none";
 export interface DelinquentLeadRow {
   id: number;
   ownerName: string;
+  /** The PARCEL's address, never the owner's mailing address. "" when not on file. */
   propertyAddress: string;
+  /** "" when not on file. */
   county: string;
+  /** The state the PARCEL is in. "" when the list did not say. */
   stateCode: string;
   /** null when the county list didn't include years delinquent — never defaulted to 0. */
   yearsDelinquent: number | null;
@@ -471,8 +468,10 @@ export interface DelinquentLeadRow {
   equityPercent: number | null;
   valueProvenance: ValueProvenance;
   daysUntilTaxSale?: number;
-  risk: "critical" | "high" | "medium" | "low";
-  score: number;
+  /** null when neither years delinquent nor a sale date is on file: not known, which is not "low". */
+  risk: "critical" | "high" | "medium" | "low" | null;
+  /** null until the lead has been scored — never shown as 0. */
+  score: number | null;
 }
 
 /**
@@ -529,12 +528,43 @@ export interface LeadRowInput {
   address: string | null;
   city: string | null;
   state: string | null;
+  zip: string | null;
+  county: string | null;
+  propertyAddress: string | null;
+  /** Postgres numerics arrive as strings; null = the list did not say. */
+  assessedValue: string | null;
+  taxDelinquentAmount: string | null;
+  taxDelinquentYears: number | null;
   score: number | null;
   notes: string | null;
 }
 
+/** Dollars as stored (a numeric column, or the payload's string) → integer cents; null when absent or unreadable. */
+function dollarsToCents(v: string | number | null | undefined): number | null {
+  if (v == null) return null;
+  const n = parseFloat(String(v));
+  return Number.isFinite(n) ? Math.round(n * 100) : null;
+}
+
 /**
- * Pure mapper: lead row + notes payload → API row.
+ * The parcel's address. Before 2026-12-21 the importer filed the parcel in the
+ * mailing block, with "" for city and ZIP; it is the only thing on file for
+ * those leads, so it still shows. Any other `address` is where the owner gets
+ * mail, and is not shown as the land.
+ */
+function parcelAddressOf(l: LeadRowInput, meta: TaxDelinquentPayload): string {
+  if (l.propertyAddress?.trim()) return l.propertyAddress.trim();
+  const fromPayload = Object.keys(meta).length > 0;
+  const parcelInMailingBlock = fromPayload || (l.city === "" && l.zip === "");
+  if (!parcelInMailingBlock) return "";
+  return [meta.propertyAddress ?? l.address, l.city, l.state].filter(Boolean).join(", ");
+}
+
+/**
+ * Pure mapper: lead row → API row. Each fact is the lead's column, else the
+ * old notes payload, else null. Everything the page filters, counts or
+ * averages by (state, risk, equity) is taken from THIS row, so a filter can
+ * never disagree with what the row says.
  *
  * Refuse-not-fabricate: every field either comes from real imported data or
  * is null. The pre-fix version invented propertyValueCents = taxOwed × 8 when
@@ -549,19 +579,16 @@ export function mapLeadToDelinquentRow(l: LeadRowInput): DelinquentLeadRow {
     [l.firstName, l.lastName].filter(Boolean).join(" ").trim() || (l.email ?? "Unknown owner");
 
   // Tax owed: null when no delinquent amount is on file (never a fake $0).
-  const taxOwedDollars =
-    meta.delinquentAmount != null ? parseFloat(meta.delinquentAmount) : NaN;
-  const taxOwedCents = Number.isFinite(taxOwedDollars)
-    ? Math.round(taxOwedDollars * 100)
-    : null;
+  const taxOwedCents = dollarsToCents(l.taxDelinquentAmount) ?? dollarsToCents(meta.delinquentAmount);
 
   // Property value: assessed-only. No value on file → null + provenance "none".
-  const assessedValueCents =
-    typeof meta.propertyValueCents === "number" &&
-    Number.isFinite(meta.propertyValueCents) &&
-    meta.propertyValueCents > 0
+  const columnValueCents = dollarsToCents(l.assessedValue);
+  const payloadValueCents =
+    typeof meta.propertyValueCents === "number" && Number.isFinite(meta.propertyValueCents)
       ? Math.round(meta.propertyValueCents)
       : null;
+  const valueCents = columnValueCents ?? payloadValueCents;
+  const assessedValueCents = valueCents !== null && valueCents > 0 ? valueCents : null;
   const valueProvenance: ValueProvenance = assessedValueCents !== null ? "assessed" : "none";
 
   // Equity: derivable only when both real inputs exist.
@@ -576,18 +603,19 @@ export function mapLeadToDelinquentRow(l: LeadRowInput): DelinquentLeadRow {
         )
       : null;
 
-  const yearsDelinquent = meta.delinquentYears ?? null;
+  const yearsDelinquent = l.taxDelinquentYears ?? meta.delinquentYears ?? null;
   const daysUntilTaxSale = meta.daysUntilTaxSale;
-  const riskBucket = deriveRisk({ yearsDelinquent, daysUntilTaxSale, equityPercent });
+  const riskBucket =
+    yearsDelinquent === null && daysUntilTaxSale === undefined
+      ? null
+      : deriveRisk({ yearsDelinquent, daysUntilTaxSale, equityPercent });
 
   return {
     id: l.id,
     ownerName,
-    propertyAddress: [meta.propertyAddress ?? l.address, l.city, l.state]
-      .filter(Boolean)
-      .join(", "),
-    county: meta.county ?? "",
-    stateCode: l.state ?? "",
+    propertyAddress: parcelAddressOf(l, meta),
+    county: l.county?.trim() || meta.county || "",
+    stateCode: (parcelStateOfLead(l) ?? "").toUpperCase(),
     yearsDelinquent,
     taxOwedCents,
     propertyValueCents: assessedValueCents,
@@ -595,7 +623,7 @@ export function mapLeadToDelinquentRow(l: LeadRowInput): DelinquentLeadRow {
     valueProvenance,
     daysUntilTaxSale,
     risk: riskBucket,
-    score: l.score ?? 0,
+    score: l.score,
   };
 }
 
@@ -620,16 +648,27 @@ const LEAD_ROW_COLUMNS = {
   address: leads.address,
   city: leads.city,
   state: leads.state,
+  zip: leads.zip,
+  county: leads.county,
+  propertyAddress: leads.propertyAddress,
+  assessedValue: leads.assessedValue,
+  taxDelinquentAmount: leads.taxDelinquentAmount,
+  taxDelinquentYears: leads.taxDelinquentYears,
   score: leads.score,
   notes: leads.notes,
 };
+
+const RISK_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+const riskRank = (r: DelinquentLeadRow["risk"]) => (r === null ? 4 : RISK_RANK[r]);
+/** Highest first; a lead with no score comes after every scored one. */
+const byScore = (a: number | null, b: number | null) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : b - a);
 
 /**
  * One page of the tax-delinquent list, with a total and a summary that cover
  * the WHOLE filtered list.
  *
- * Risk is derived from the JSON payload in `notes` (see the KNOWN DEBT note
- * above), so SQL cannot filter, count or page by it. This used to pull
+ * Risk, equity and the parcel's state are derived per row (a column, or an old
+ * lead's notes payload), so SQL cannot filter, count or page by them. This used to pull
  * `limit × 4` rows from an offset of `(page − 1) × limit`, filter that window,
  * and report the window's size as `total`: the page's "Total leads" tile read
  * at most 200 for any book, and with a risk filter consecutive pages
@@ -648,9 +687,6 @@ async function listDelinquentLeads(
     sql`${leads.tags} @> ${JSON.stringify([TAX_DELINQUENT_TAG])}::jsonb`,
     isNull(leads.deletedAt),
   ];
-  if (stateCode) {
-    conditions.push(eq(leads.state, stateCode.toUpperCase()));
-  }
 
   const rows = await db
     .select(LEAD_ROW_COLUMNS)
@@ -658,8 +694,17 @@ async function listDelinquentLeads(
     .where(and(...conditions))
     .orderBy(sql`${leads.score} DESC NULLS LAST`, leads.id);
 
+  // State is filtered on the mapped row too: `leads.state` is the OWNER'S
+  // mailing state, so in SQL a "TN" filter lost every Tennessee parcel whose
+  // owner lives elsewhere.
+  const wantedState = stateCode?.trim().toUpperCase();
   const mapped = rows.map((l) => mapLeadToDelinquentRow(l));
-  const filtered = risk && risk !== "all" ? mapped.filter((m) => m.risk === risk) : mapped;
+  const filtered = mapped
+    .filter((m) => !wantedState || m.stateCode === wantedState)
+    .filter((m) => !risk || risk === "all" || m.risk === risk)
+    // A fresh import has no scores yet, so equal scores fall back to risk. The
+    // sort is stable: the query's order (score, then id) decides the rest.
+    .sort((a, b) => byScore(a.score, b.score) || riskRank(a.risk) - riskRank(b.risk));
   const summary = summarizeDelinquentList(filtered);
   const offset = (page - 1) * limit;
   return { leads: filtered.slice(offset, offset + limit), total: summary.total, summary };

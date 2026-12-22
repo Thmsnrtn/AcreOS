@@ -19,6 +19,8 @@ import { isFounderIdentity } from "./services/founder";
 import { Errors, sendErrorWithFields } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { stampTraceContext } from "./utils/queueTraceContext";
+import { z } from "zod";
+import { isValidTaxId, taxIdFormatHint } from "@shared/taxIdentity";
 import { generateTrialBalance } from "./services/trialBalance";
 import { generateGeneralLedgerPdf } from "./services/glPdfExport";
 import { exportLedgerAsIIF, exportLedgerAsQBOJournal } from "./services/qboExport";
@@ -26,7 +28,9 @@ import {
   generate1099Batch,
   getForm1099BatchStatus,
 } from "./services/form1099Batch";
-import { generate1098Batch } from "./services/form1098Batch";
+import { generate1098Batch, taxYearNotEndedCopy, TaxYearNotEndedError } from "./services/form1098Batch";
+import { issue1098Forms, withIssueState } from "./services/form1098Issue";
+import { recordBorrowerTaxId } from "./services/notes/borrowerTaxId";
 import {
   generateInvestorStatementBatch,
   aggregateInvestorIncomeForYear,
@@ -348,6 +352,11 @@ function sendTaxIdentityError(res: Response, err: unknown): boolean {
 // see exactly which borrowers to chase for a W-9. An EXCLUSION is a note that
 // legitimately requires no form (under the $600 threshold, no interest
 // received, entity payer). A wrong tax form is worse than a missing one.
+//
+// `loans` is the lender's list: which forms are ready, which are missing what,
+// and which the lender has already issued (services/form1098Issue.ts).
+// `formPdfs` are the lender's own copies and carry full tax ids, as the
+// 1099 batch's do; `loans` carries the last four digits only.
 router.post("/1098-batch", async (req: AuthenticatedRequest, res: Response) => {
   if (!(await requireOrgOwnerOrAdmin(req, res))) return;
   try {
@@ -370,15 +379,79 @@ router.post("/1098-batch", async (req: AuthenticatedRequest, res: Response) => {
     });
     res.json({
       taxYear,
+      loans: await withIssueState(org.id, result),
+      formPdfs: result.formPdfs,
       formCount: result.formCount,
       totalInterestReceivedCents: result.totalInterestReceivedCents,
       refusals: result.refusals,
       exclusions: result.exclusions,
       fireRecordCounts: result.fireRecordCounts,
+      fireUnavailableReason: result.fireUnavailableReason,
       fireFileBytes: result.fireFileBytes,
     });
   } catch (err) {
+    if (err instanceof TaxYearNotEndedError) return Errors.unprocessable(res, taxYearNotEndedCopy(err.taxYear));
     if (sendTaxIdentityError(res, err)) return;
+    Errors.internal(res, err);
+  }
+});
+
+// ── POST /1098-batch/issue ────────────────────────────────────────────────
+// The lender issues the named forms. Only then can the borrower download
+// their copy from the portal. All or none, and nothing is sent anywhere.
+const issue1098Schema = z.object({
+  taxYear: z.number().int().min(2000).max(2100),
+  noteRefs: z.array(z.string().min(1).max(200)).min(1).max(5_000),
+});
+router.post("/1098-batch/issue", async (req: AuthenticatedRequest, res: Response) => {
+  if (!(await requireOrgOwnerOrAdmin(req, res))) return;
+  const parsed = issue1098Schema.safeParse(req.body);
+  if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+  try {
+    const org = getOrganization(req);
+    const result = await issue1098Forms({
+      organizationId: org.id,
+      taxYear: parsed.data.taxYear,
+      noteRefs: parsed.data.noteRefs,
+      userId: req.user?.id ?? null,
+    });
+    if (!result.ok) {
+      return Errors.unprocessable(
+        res,
+        `Nothing was issued. These loans have no form that can be issued for ${parsed.data.taxYear}: ${result.notReady.join(", ")}. Check the list again for what is missing.`,
+      );
+    }
+    res.json({ taxYear: parsed.data.taxYear, issued: result.issued, alreadyIssued: result.alreadyIssued });
+  } catch (err) {
+    if (err instanceof TaxYearNotEndedError) return Errors.unprocessable(res, taxYearNotEndedCopy(err.taxYear));
+    if (sendTaxIdentityError(res, err)) return;
+    Errors.internal(res, err);
+  }
+});
+
+// ── PUT /1098-batch/borrower-tax-id ───────────────────────────────────────
+// The borrower's tax id on a loan the organization services. Stored encrypted
+// on the borrower's record; the reply carries the last four digits only.
+const borrowerTaxIdSchema = z
+  .object({ noteId: z.number().int().positive(), taxIdType: z.enum(["SSN", "ITIN", "EIN"]), taxId: z.string() })
+  .superRefine((v, ctx) => {
+    if (!isValidTaxId(v.taxId, v.taxIdType)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["taxId"], message: taxIdFormatHint(v.taxIdType) });
+    }
+  });
+router.put("/1098-batch/borrower-tax-id", async (req: AuthenticatedRequest, res: Response) => {
+  if (!(await requireOrgOwnerOrAdmin(req, res))) return;
+  const parsed = borrowerTaxIdSchema.safeParse(req.body);
+  if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+  try {
+    const org = getOrganization(req);
+    const saved = await recordBorrowerTaxId({ organizationId: org.id, userId: req.user?.id ?? null, ...parsed.data });
+    if (saved === "note_not_found") return Errors.notFound(res, "Note");
+    if (saved === "no_borrower") {
+      return Errors.unprocessable(res, "This loan has no borrower on file. Add the borrower to the loan first.");
+    }
+    res.json({ borrowerTaxIdMasked: saved.masked });
+  } catch (err) {
     Errors.internal(res, err);
   }
 });

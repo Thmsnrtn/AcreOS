@@ -20,6 +20,15 @@ const CALENDAR_DATE_FMT = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+const CALENDAR_DATE_LONG_FMT = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function toValidDate(value: Date | string | null | undefined): Date | null {
   if (value == null || value === "") return null;
   const d = value instanceof Date ? value : new Date(value);
@@ -50,9 +59,26 @@ export function formatCalendarDate(value: Date | string | null | undefined): str
   return d ? CALENDAR_DATE_FMT.format(d) : "—";
 }
 
+/** A stored calendar date written out: "November 1, 2026" ("—" if none). */
+export function formatCalendarDateLong(value: Date | string | null | undefined): string {
+  const d = toValidDate(value);
+  return d ? CALENDAR_DATE_LONG_FMT.format(d) : "—";
+}
+
+/** The month of a stored calendar date: "Nov 2026" ("—" if none). */
+export function formatCalendarMonth(value: Date | string | null | undefined): string {
+  const d = toValidDate(value);
+  return d ? d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : "—";
+}
+
+/** The day it is where the viewer is, in the form a calendar date is stored. */
+export function viewerCalendarDay(now: Date = new Date()): Date {
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+}
+
 /** The viewer's own calendar day at `now`, as the "yyyy-MM-dd" a date input expects. */
 export function todayForInput(now: Date = new Date()): string {
-  return calendarDateToInput(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+  return calendarDateToInput(viewerCalendarDay(now));
 }
 
 /**
@@ -64,5 +90,5 @@ export function todayForInput(now: Date = new Date()): string {
 export function calendarDaysUntil(value: Date | string | null | undefined, now: Date = new Date()): number | null {
   const day = parseCalendarDate(value);
   if (!day) return null;
-  return (day.getTime() - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86_400_000;
+  return (day.getTime() - viewerCalendarDay(now).getTime()) / DAY_MS;
 }

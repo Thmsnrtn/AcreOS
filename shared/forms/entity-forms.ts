@@ -14,10 +14,11 @@
  *   - every required field names itself and says what to enter — for a field
  *     left empty AND for a value of the wrong kind (`{ error }` sets both);
  *   - a form requires only fields it renders or defaults;
- *   - imports nothing but zod and the other hand-written client-safe form
- *     modules (never drizzle, never `@shared/schema`).
+ *   - imports nothing but zod, the pure `shared/dates/calendar` and the other
+ *     hand-written client-safe form modules (never drizzle, never `@shared/schema`).
  */
 import { z } from "zod";
+import { isCalendarDate } from "../dates/calendar";
 import { insertCampaignSchema } from "./campaign";
 import { insertDealSchema } from "./deal";
 import { insertLeadSchema } from "./lead";
@@ -123,15 +124,25 @@ export const leadFormSchema = insertLeadSchema.extend({
 
 // ── Properties ──────────────────────────────────────────────────────────────
 
-const apnPattern = /^[\d]+([-][\d]+)*$/;
+/**
+ * An APN is whatever the county prints: "123-456-789", "104-32-016B",
+ * "R0123456", "123.45-6-7", "12/34/56". The one thing they share is a digit
+ * (the same test parcelRef.ts applies). "N/A" is for a property without one.
+ */
+function isAcceptableApn(value: string): boolean {
+  const apn = value.trim();
+  return /^n\/?a$/i.test(apn) || (/\d/.test(apn) && apn.length <= 100);
+}
+
+const apnField = z
+  .string({ error: "Enter the parcel's APN (Assessor Parcel Number)." })
+  .min(1, "Enter the parcel's APN (Assessor Parcel Number).")
+  .refine(isAcceptableApn, {
+    message: "Enter the APN as the county writes it (e.g., 123-456-789 or 104-32-016B), or N/A if it has none.",
+  });
 
 export const propertyFormSchema = insertPropertySchema.extend({
-  apn: z
-    .string({ error: "Enter the parcel's APN (Assessor Parcel Number)." })
-    .min(1, "Enter the parcel's APN (Assessor Parcel Number).")
-    .refine((val) => apnPattern.test(val.replace(/\s/g, "")), {
-      message: "Please enter a valid APN format (e.g., 123-456-789 or 12345678)",
-    }),
+  apn: apnField,
   county: requiredText("Enter the county the parcel is in."),
   state: z
     .string({ error: "Enter the 2-letter state code (e.g., CA, TX)." })
@@ -160,6 +171,53 @@ export const propertyFormSchema = insertPropertySchema.extend({
     }),
   status: requiredText("Choose a status for this property."),
 });
+
+const optionalMoney = (message: string) =>
+  z.string().refine((v) => v === "" || (Number.isFinite(Number(v)) && Number(v) >= 0), { message }).optional();
+const optionalCoordinate = (limit: number, message: string) =>
+  z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Math.abs(Number(v)) <= limit), { message }).optional();
+const optionalDay = (message: string) =>
+  z.string().refine((v) => v === "" || (/^\d{4}-\d{2}-\d{2}$/.test(v) && isCalendarDate(v)), { message }).optional();
+
+const STATE_CODE = "Enter the 2-letter state code (e.g., CA, TX).";
+const ACRES = "Enter the parcel's size in acres (e.g., 5.0).";
+
+/**
+ * Edit one property. Every value is the text in its input ("" = blank); the
+ * form sends only the fields the user changed (client/src/lib/propertyEdit.ts).
+ */
+export const propertyEditFormSchema = z
+  .object({
+    apn: apnField,
+    county: requiredText("Enter the county the parcel is in."),
+    state: z.string({ error: STATE_CODE }).refine((v) => /^[A-Za-z]{2}$/.test(v), { message: STATE_CODE }),
+    sizeAcres: z.string({ error: ACRES }).refine((v) => v.trim() !== "" && Number.isFinite(Number(v)) && Number(v) > 0, { message: ACRES }),
+    status: requiredText("Choose a status for this property."),
+    address: z.string().optional(),
+    city: z.string().optional(),
+    zip: z.string().optional(),
+    zoning: z.string().optional(),
+    latitude: optionalCoordinate(90, "Enter a latitude between -90 and 90 (e.g., 34.2519), or leave it blank."),
+    longitude: optionalCoordinate(180, "Enter a longitude between -180 and 180 (e.g., -110.0298), or leave it blank."),
+    marketValue: optionalMoney("Enter the market value as an amount of $0 or more, or leave it blank."),
+    purchasePrice: optionalMoney("Enter the purchase price as an amount of $0 or more, or leave it blank."),
+    purchaseDate: optionalDay("Enter a valid purchase date, or leave it blank."),
+    listPrice: optionalMoney("Enter the list price as an amount of $0 or more, or leave it blank."),
+    soldPrice: optionalMoney("Enter the sold price as an amount of $0 or more, or leave it blank."),
+    soldDate: optionalDay("Enter a valid sold date, or leave it blank."),
+    description: z.string().optional(),
+  })
+  .superRefine((p, ctx) => {
+    const lat = p.latitude?.trim() ?? "";
+    const lng = p.longitude?.trim() ?? "";
+    if ((lat === "") !== (lng === "")) {
+      ctx.addIssue({ code: "custom", path: [lat === "" ? "latitude" : "longitude"], message: "Enter both the latitude and the longitude, or leave both blank." });
+    }
+    if (p.purchaseDate && p.soldDate && p.soldDate < p.purchaseDate) {
+      ctx.addIssue({ code: "custom", path: ["soldDate"], message: "The sold date can't be before the purchase date." });
+    }
+  });
+export type PropertyEditForm = z.infer<typeof propertyEditFormSchema>;
 
 // ── Campaigns, counties ─────────────────────────────────────────────────────
 

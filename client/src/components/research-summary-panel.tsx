@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { nullOn404 } from "@/lib/fetch-honesty";
@@ -27,6 +27,7 @@ import {
   Search,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { isPaidCompsRead } from "@/lib/propertyReads";
 import { useToast } from "@/hooks/use-toast";
 import type { Property } from "@shared/schema";
 
@@ -148,7 +149,8 @@ function buildExternalLinks(property: Property): { label: string; url: string; i
 }
 
 export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
-  const [notes, setNotes] = useState((property.dueDiligenceData as any)?.researchNotes || "");
+  const existingNotes: string = (property.dueDiligenceData as { researchNotes?: string } | null)?.researchNotes || "";
+  const [notes, setNotes] = useState(existingNotes);
   const [isSaving, setIsSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const { toast } = useToast();
@@ -198,20 +200,20 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
   // Save notes mutation
   const saveNotesMutation = useMutation({
     mutationFn: async (newNotes: string) => {
-      const existingData = (property.dueDiligenceData as any) || {};
-      const res = await apiRequest("PATCH", `/api/properties/${property.id}`, {
+      // PUT merges `dueDiligenceData`, so only the notes are sent and a note
+      // never puts back an older copy of the rest. (PATCH here has no route.)
+      const res = await apiRequest("PUT", `/api/properties/${property.id}`, {
         dueDiligenceData: {
-          ...existingData,
           researchNotes: newNotes,
           researchNotesUpdatedAt: new Date().toISOString(),
         },
       });
-      if (!res.ok) throw new Error("Failed to save notes");
       return res.json();
     },
     onSuccess: () => {
       setLastSaved(new Date());
-      queryClient.invalidateQueries({ queryKey: ["/api/properties", property.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/properties"], predicate: (q) => !isPaidCompsRead(q.queryKey) });
+      queryClient.invalidateQueries({ queryKey: [`/api/properties/${property.id}`] });
     },
     onError: (error: Error) => {
       toast({
@@ -224,14 +226,40 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
     },
   });
 
+  // The dialog opens on the list's copy and then loads the current one. Show
+  // the current notes unless the user has already started typing.
+  const shownNotes = useRef(existingNotes);
+  useEffect(() => {
+    const before = shownNotes.current;
+    shownNotes.current = existingNotes;
+    setNotes((typed) => (typed === before ? existingNotes : typed));
+  }, [existingNotes]);
+
+  // Text typed but not yet saved. Closing the dialog or changing tab inside the
+  // 1.5 second wait used to drop it.
+  const unsavedNotes = useRef<string | null>(null);
+  const saveNow = useRef(saveNotesMutation.mutate);
+  saveNow.current = saveNotesMutation.mutate;
+  useEffect(
+    () => () => {
+      if (unsavedNotes.current !== null) saveNow.current(unsavedNotes.current);
+    },
+    [],
+  );
+
   // Auto-save debounce
   useEffect(() => {
-    const existingNotes = (property.dueDiligenceData as any)?.researchNotes || "";
-    if (notes === existingNotes) return;
+    if (notes === existingNotes) {
+      unsavedNotes.current = null;
+      return;
+    }
+    unsavedNotes.current = notes;
 
     const timer = setTimeout(() => {
+      unsavedNotes.current = null;
       setIsSaving(true);
       saveNotesMutation.mutate(notes, {
+        onError: () => { unsavedNotes.current ??= notes; },
         onSettled: () => setIsSaving(false),
       });
     }, 1500);

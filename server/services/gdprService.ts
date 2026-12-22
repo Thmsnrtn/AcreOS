@@ -342,6 +342,8 @@ const LEAD_ERASURE_FIELDS = [
   "city",
   "zip",
   "doNotContact",
+  "taxId",
+  "taxIdType",
 ] as const;
 
 /**
@@ -355,8 +357,10 @@ const LEAD_ERASURE_FIELDS = [
  * address / city / zip are nulled — all three are nullable. `state`,
  * `propertyAddress` and the parcel fields describe the parcel, not the
  * person, and are left as the org's record. firstName/lastName are NOT NULL,
- * hence placeholders. `taxId` is never written (borrowers are refused before
- * this runs). `deletedAt` is never set — soft-deleting would hide the lead
+ * hence placeholders. `taxId` / `taxIdType` are cleared: a borrower of record is
+ * refused before this runs, but a person who was once a loan's borrower and is
+ * no longer on one can still have a tax id here (recorded from Tax readiness),
+ * and nothing requires keeping it. `deletedAt` is never set — soft-deleting would hide the lead
  * from the org's own records and is a separate decision.
  *
  * Carries its own org scope: the update is filtered by `organizationId` as
@@ -373,6 +377,8 @@ async function anonymizeLeadContactFields(organizationId: number, leadId: number
     city: null,
     zip: null,
     doNotContact: true,
+    taxId: null,
+    taxIdType: null,
   }).where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId))).returning({ id: leads.id });
   return updated.length;
 }
