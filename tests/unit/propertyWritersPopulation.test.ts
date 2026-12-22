@@ -50,6 +50,7 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/services/onboarding/sampleSeeder.ts": { kind: "via-repository", note: "static fixtures" },
   "server/routes-subdivisions.ts": { kind: "direct", note: "lot creation takes the parent from the route, after resolving it in the organization; lot edit has no parent field; detach sets null" },
   "server/routes-lot-basis.ts": { kind: "direct", note: "sold status and price only" },
+  "server/ai/lotSaleTools.ts": { kind: "direct", note: "Pax's lot sale (record_lot_sale, on a tap): sold status, price and date only, org-scoped; never names a parent" },
   "server/routes-lot-pricing.ts": { kind: "direct", note: "list price only" },
   "server/routes-bulk.ts": { kind: "direct", note: "status and assignee allow-list" },
   "server/jobs/featureEngineeringJob.ts": { kind: "direct", note: "aiInsights only" },

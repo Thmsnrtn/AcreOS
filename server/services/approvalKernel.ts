@@ -74,6 +74,11 @@ export const APPROVAL_REQUIRED_TOOLS: ReadonlySet<string> = new Set([
   // nothing leaves AcreOS — but it is never recorded on Pax's word alone,
   // so the tap gates it exactly like one.
   "record_creative_finance_decision_change",
+  // 2026-12-22: a lot's recorded sale marks the lot sold, books its cost of
+  // goods and takes its listings off the market (subdivider/developer Pax
+  // family). Not a send — nothing leaves AcreOS — but it is never recorded
+  // on Pax's word alone, so the tap gates it exactly like one.
+  "record_lot_sale",
 ]);
 
 /** Pending approvals expire after 24 hours — stale drafts must be re-witnessed. */

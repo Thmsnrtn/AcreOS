@@ -116,6 +116,8 @@ const PREPARED_TOOL_WORDS: Readonly<Record<string, readonly [string, string]>> =
   // A change to a recorded creative-finance decision — all nine terms
   // restated, parked for a tap like the records above (2026-12-11).
   record_creative_finance_decision_change: ["creative finance decision change", "creative finance decision changes"],
+  // A lot's recorded sale, parked for a tap like the records above (2026-12-22).
+  record_lot_sale: ["lot sale record", "lot sale records"],
 };
 
 export function composeBriefSections(inputs: BriefSectionInputs): BriefSections {
