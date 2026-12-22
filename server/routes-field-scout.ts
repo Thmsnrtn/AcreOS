@@ -9,6 +9,7 @@ import { createUploadMiddleware, validateFileMiddleware } from "./middleware/fil
 import { processUploadedImage } from "./services/imagePipeline";
 import { persistPhotoBytes, photoStorageAvailable, PHOTO_STORAGE_UNAVAILABLE_MESSAGE } from "./services/photoStorage";
 import { signedOrgObjectUrl } from "./services/documentStore";
+import { isTranscriptionConfigured, transcribeAudio } from "./services/audioTranscription";
 import { createHash } from "node:crypto";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -120,42 +121,17 @@ fieldScoutRouter.post('/voice/transcribe', voiceUpload.single('audio'), async (r
       return Errors.badRequest(res, 'No audio file provided. Upload as multipart field "audio".');
     }
 
-    const openaiKey = process.env.OPENAI_API_KEY;
-
-    if (openaiKey) {
-      // Use OpenAI Whisper API for transcription.
-      // AI_SPEND_EXEMPTION: whisper_transcription — deliberately unmetered;
-      // see server/services/aiSpendExemptions.ts (P1-5 R2).
+    if (isTranscriptionConfigured()) {
       try {
-        const blob = new Blob([file.buffer as Buffer<ArrayBuffer>], { type: file.mimetype || 'audio/webm' });
-        const formData = new FormData();
-        formData.append('file', blob, file.originalname || 'audio.webm');
-        formData.append('model', 'whisper-1');
-        formData.append('response_format', 'verbose_json');
-
-        const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${openaiKey}`,
-          },
-          body: formData,
+        const result = await transcribeAudio({
+          data: file.buffer,
+          filename: file.originalname || 'audio.webm',
+          mimeType: file.mimetype || 'audio/webm',
         });
-
-        if (!response.ok) {
-          const errBody = await response.text();
-          logger.error('[field-scout] Whisper API error', undefined, { metadata: { detail: errBody } });
-          throw new Error(`Whisper API error: ${response.status}`);
-        }
-
-        const result: any = await response.json();
-
-        return res.json({
-          text: result.text || '',
-          duration: result.duration || 0,
-          confidence: 0.95, // Whisper doesn't return confidence per-transcript; use high default
-        });
-      } catch (whisperErr: any) {
-        logger.error('[field-scout] Whisper transcription failed', undefined, { metadata: { detail: whisperErr.message } });
+        // No confidence figure: the provider does not give one.
+        return res.json({ text: result.text, duration: result.duration ?? null });
+      } catch (whisperErr) {
+        logger.error('[field-scout] transcription failed', whisperErr);
       }
     }
 
