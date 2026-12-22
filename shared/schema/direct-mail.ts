@@ -149,6 +149,11 @@ export type MailingOrder = typeof mailingOrders.$inferSelect;
 // MAILING ORDER PIECES (Individual Mail Pieces)
 // ============================================
 
+/** `mailing_order_pieces.status` of a piece sent in test mode or simulated: nothing was printed. */
+export const TEST_MAIL_PIECE_STATUS = "test";
+/** The provider's answer was lost (timeout, 5xx): the piece may have been printed and billed. */
+export const UNCONFIRMED_MAIL_PIECE_STATUS = "unconfirmed";
+
 export const mailingOrderPieces = pgTable("mailing_order_pieces", {
   id: serial("id").primaryKey(),
   mailingOrderId: integer("mailing_order_id").references(() => mailingOrders.id).notNull(),
@@ -167,7 +172,7 @@ export const mailingOrderPieces = pgTable("mailing_order_pieces", {
   // Attribution tracking — unique 8-char code tied to this mail piece
   trackingCode: text("tracking_code").unique(),
 
-  status: text("status").notNull().default("pending"), // pending, processing, mailed, in_transit, delivered, returned, failed
+  status: text("status").notNull().default("pending"), // pending, processing, mailed, in_transit, delivered, returned, failed, unconfirmed (may have printed), test (printed nothing)
   
   trackingEvents: jsonb("tracking_events").$type<Array<{
     type: string;
