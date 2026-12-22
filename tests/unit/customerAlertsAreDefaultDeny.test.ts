@@ -38,6 +38,8 @@ const FOUNDER_ONLY_TYPES = [
   "refund_deny_notice_failed", "refund_credits_settlement",
   // The lender gets their own notice for these two (notifyLender in each file)
   "borrower_charge_dispute", "stripe_connect_onboarding_stall",
+  // A payment for an organization that was erased (#1621): there is no customer left to tell
+  "erased_org_charged",
   // Platform operation
   "system_error", "api_error", "service_degraded", "data_source_down", "health_check_failure", "invariant_breach",
   "cost_optimizer_margin", "agent_anomaly", "breach_notification", "dsar_breach",
