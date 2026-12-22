@@ -45,6 +45,7 @@ import { fillMergeTokens, unfillableMergeTokens, unfillableTokensMessage } from 
 import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 // Delivery-event statuses that record a send which did NOT happen. They are on
@@ -82,7 +83,7 @@ export function registerCampaignRoutes(app: Express): void {
     try {
       const { campaignOverlapDetector } = await import("./services/campaignOverlapDetector");
       const org = req.organization;
-      const report = await campaignOverlapDetector.generateOverlapReport(org.id);
+      const report = await campaignOverlapDetector.generateOverlapReport(org.id, await assignedLeadScopeForRequest(req));
       res.json(report);
     } catch (e: any) {
       Errors.internal(res, e instanceof Error ? e : new Error(e.message));

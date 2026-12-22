@@ -58,6 +58,7 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 import { emitAssignmentPending } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
 
@@ -278,7 +279,8 @@ export function registerDealRoutes(app: Express): void {
     // observable (Errors.internal previously masked the door behind a 500).
     try {
       const { getDealCoachForOrg } = await import("./services/autopilot/dealActions");
-      const items = await getDealCoachForOrg(req.organization.id);
+      // Each item is about a lead, so it is narrowed to the leads the caller may see.
+      const items = await getDealCoachForOrg(req.organization.id, undefined, await assignedLeadScopeForRequest(req));
       res.json({ items });
     } catch (err: any) {
       logger.error(

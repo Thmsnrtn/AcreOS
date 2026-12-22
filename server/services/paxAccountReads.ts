@@ -19,7 +19,7 @@
  *   - returns counts the caller can quote, never an estimate. Where a number
  *     cannot be read it says so instead of returning 0.
  */
-import { and, desc, eq, gte, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 import { campaignRepliesCountedSentence } from "@shared/outreach/campaignReplies";
@@ -54,6 +54,8 @@ import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
 import { clock } from "../utils/clock";
 import { effectiveTierFor } from "./effectiveTier";
 import { resolveViewOnlyAssignedLeads } from "../utils/permissions";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
+import { activityInLeadScope } from "../storage/workspaceActivityRepo";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -203,7 +205,7 @@ export async function readCampaignsForPax(
 
 export async function readInboxRepliesForPax(
   organizationId: number,
-  opts: { days?: unknown; limit?: unknown } = {},
+  opts: { days?: unknown; limit?: unknown; leadScope?: AssignedLeadScope } = {},
 ) {
   const days = clampInt(opts.days, 1, 90, 7);
   const limit = clampInt(opts.limit, 1, 50, 20);
@@ -222,7 +224,23 @@ export async function readInboxRepliesForPax(
       receivedAt: inboxMessages.receivedAt,
     })
     .from(inboxMessages)
-    .where(and(eq(inboxMessages.organizationId, organizationId), gte(inboxMessages.receivedAt, since)))
+    .where(
+      and(
+        eq(inboxMessages.organizationId, organizationId),
+        gte(inboxMessages.receivedAt, since),
+        // A message from a lead assigned to someone else is left out; one that
+        // matched no lead is ordinary mail and stays.
+        opts.leadScope
+          ? or(
+              isNull(inboxMessages.leadId),
+              inArray(
+                inboxMessages.leadId,
+                db.select({ id: leads.id }).from(leads).where(and(eq(leads.organizationId, organizationId), isNull(leads.deletedAt), inLeadScope(opts.leadScope))),
+              ),
+            )
+          : undefined,
+      ),
+    )
     .orderBy(desc(inboxMessages.receivedAt))
     .limit(limit);
   const textsQ = db
@@ -246,6 +264,7 @@ export async function readInboxRepliesForPax(
         eq(messages.organizationId, organizationId),
         eq(messages.direction, "inbound"),
         gte(messages.createdAt, since),
+        inLeadScope(opts.leadScope),
       ),
     )
     .orderBy(desc(messages.createdAt))
@@ -283,7 +302,7 @@ export async function readInboxRepliesForPax(
 
 export async function readTeamActivityForPax(
   organizationId: number,
-  opts: { days?: unknown; role?: unknown; limit?: unknown; ownerUserId?: string | null } = {},
+  opts: { days?: unknown; role?: unknown; limit?: unknown; ownerUserId?: string | null; leadScope?: AssignedLeadScope } = {},
 ) {
   const days = clampInt(opts.days, 1, 30, 1);
   const limit = clampInt(opts.limit, 1, 100, 50);
@@ -337,6 +356,7 @@ export async function readTeamActivityForPax(
               eq(activityLog.organizationId, organizationId),
               gte(activityLog.createdAt, since),
               personFilter ?? sql`true`,
+              activityInLeadScope(organizationId, opts.leadScope),
             ),
           )
           .orderBy(desc(activityLog.createdAt))
