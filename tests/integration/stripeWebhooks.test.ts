@@ -72,6 +72,8 @@ const txState = vi.hoisted(() => ({
   inserts: [] as any[],
   /** transaction_ids already in the payments table — ON CONFLICT DO NOTHING fires for these. */
   existingPaymentTxnIds: new Set<string>(),
+  /** Extra columns on the note row the posting locks. */
+  lockedNote: {} as Record<string, unknown>,
 }));
 
 vi.mock("../../server/db", () => {
@@ -134,7 +136,7 @@ vi.mock("../../server/db", () => {
       c.where = () => c;
       c.for = () => c;
       c.then = (ok: any, no: any) =>
-        Promise.resolve([{ id: 42, organizationId: 1, currentBalance: "10000", version: 1 }]).then(ok, no);
+        Promise.resolve([{ id: 42, organizationId: 1, currentBalance: "10000", version: 1, ...txState.lockedNote }]).then(ok, no);
       return c;
     },
   };
@@ -279,6 +281,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     txState.inserts.length = 0;
     txState.updates.length = 0;
     txState.existingPaymentTxnIds.clear();
+    txState.lockedNote = {};
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
     mockStripe = { webhooks: { constructEvent: vi.fn() }, prices: { retrieve: vi.fn() } };
     const { getUncachableStripeClient } = await import("../../server/stripeClient");
@@ -310,6 +313,12 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       status: "active",
     });
 
+    txState.lockedNote = {
+      nextPaymentDate: new Date("2026-04-01"),
+      pendingCheckoutSessionId: "cs_borrower_1",
+      status: "active",
+    };
+
     const payload = Buffer.from("{}");
     await WebhookHandlers.processWebhook(payload, "sig");
 
@@ -318,7 +327,12 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     // writer left to assert against; the guarantee is the storage interface
     // plus the widened legacyNoteModelIsTerminal ratchet.)
     expect(txState.inserts.some((r) => r.transactionId === "cs_borrower_1")).toBe(true);
-    expect(storageMock.updateNote).toHaveBeenCalled();
+    // 2026-12-21: the due date and the pending-checkout slot are written with
+    // the balance, under the note's row lock. They were a second write
+    // (storage.updateNote) after the commit.
+    expect(txState.updates).toHaveLength(1);
+    expect(txState.updates[0].nextPaymentDate).toEqual(new Date("2026-05-01"));
+    expect(txState.updates[0].pendingCheckoutSessionId).toBeNull();
   });
 
   // ── Task #77, rewritten 2026-09-06 (DEFECT-0081) ──────────────────────────
@@ -419,6 +433,8 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       status: "active",
     });
 
+    txState.lockedNote = { pendingCheckoutSessionId: "cs_borrower_newer", status: "active" };
+
     const payload = Buffer.from("{}");
     await WebhookHandlers.processWebhook(payload, "sig");
 
@@ -429,7 +445,9 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
 
     // …and completing the older session must not wipe the pointer to the newer
     // one, which is still open.
-    const notePatch = (storageMock.updateNote as any).mock.calls.at(-1)?.[1] ?? {};
+    // (2026-12-21: read from the locked write that now carries it.)
+    expect(txState.updates).toHaveLength(1);
+    const notePatch = txState.updates[0];
     expect(
       Object.prototype.hasOwnProperty.call(notePatch, "pendingCheckoutSessionId"),
       "clearing the slot here would drop the still-open newer session",
@@ -464,6 +482,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
     expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_dup")).toHaveLength(0);
     // The loser touches nothing else: no schedule/due-date write, no receipt.
     expect(storageMock.updateNote).not.toHaveBeenCalled();
+    expect(txState.updates).toHaveLength(0);
     const { emailService } = await import("../../server/services/emailService");
     expect(emailService.sendEmail).not.toHaveBeenCalled();
   });
@@ -495,6 +514,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
       expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_own_account"), String(account)).toHaveLength(0);
     }
     expect(storageMock.updateNote).not.toHaveBeenCalled();
+    expect(txState.updates).toHaveLength(0);
 
     // Control: the same session on the lender's account posts.
     mockStripe.webhooks.constructEvent.mockReturnValue(onLenderAccount("checkout.session.completed", session, "evt_borrow_lender"));
@@ -523,6 +543,7 @@ describe("Stripe Webhook: checkout.session.completed — borrower portal (Task #
 
     expect(txState.inserts.filter((r) => r.transactionId === "cs_borrower_unpaid")).toHaveLength(0);
     expect(storageMock.updateNote).not.toHaveBeenCalled();
+    expect(txState.updates).toHaveLength(0);
   });
 });
 

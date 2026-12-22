@@ -11,8 +11,9 @@
  * What it actually does (2026-10-20): email only, on the org's own sending
  * identity; no SMS lane, no open tracking; responses are logged by hand.
  *
- * This is the dashboard. Composer dialog: pick property → subject + body
- * → minMatchScore + financingType filters → dry-run preview → send.
+ * This is the dashboard: the org's buyers and their buy boxes, matching them to
+ * a property (BuyersSection), then the blasts. Composer dialog: pick property
+ * → subject + body → minMatchScore + financingType filters → dry-run preview → send.
  * Detail view shows per-recipient status with response-logging buttons.
  */
 
@@ -31,6 +32,7 @@ import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PropertyCombobox } from "@/components/property-combobox";
+import { BuyersSection } from "@/components/wholesale/BuyersSection";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -82,7 +84,21 @@ interface Recipient {
   respondedAt: string | null;
   responseNotes: string | null;
   failureReason: string | null;
-  buyerName: string;
+  buyerFirstName: string | null;
+  buyerLastName: string | null;
+}
+
+/** What a finished blast really did, from the server's own counts. */
+function blastOutcome(blast: Pick<Blast, "sentCount" | "failedCount">): { title: string; description: string; failed: boolean } {
+  const n = (count: number) => `${count} buyer${count === 1 ? "" : "s"}`;
+  const why = "Open the blast for each reason.";
+  if (blast.sentCount === 0) {
+    return { title: "Blast failed. Nothing was sent", description: `The send to ${n(blast.failedCount)} failed. ${why}`, failed: true };
+  }
+  if (blast.failedCount > 0) {
+    return { title: "Blast partly sent", description: `Sent to ${n(blast.sentCount)}. The send to ${n(blast.failedCount)} failed. ${why}`, failed: true };
+  }
+  return { title: "Blast sent", description: `Sent to ${n(blast.sentCount)}.`, failed: false };
 }
 
 const STATUS_TONE: Record<Recipient["status"], string> = {
@@ -121,7 +137,9 @@ function BlastIndex() {
  */
 export function BuyerBlastsPanel() {
   const [, navigate] = useLocation();
-  const [composerOpen, setComposerOpen] = useState(false);
+  // The composer opens empty, or on the property just matched.
+  const [composer, setComposer] = useState<{ propertyId: number | null } | null>(null);
+  const openComposer = () => setComposer({ propertyId: null });
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ blasts: Blast[] }>({
     queryKey: ["/api/buyer-blasts"],
@@ -147,12 +165,15 @@ export function BuyerBlastsPanel() {
             receive it before you send, then log each recipient's response.
           </p>
         </div>
-        <Button onClick={() => setComposerOpen(true)} data-testid="new-blast-button">
+        <Button onClick={openComposer} data-testid="new-blast-button">
           <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
           Blast a property
         </Button>
       </div>
 
+      <BuyersSection onBlast={(propertyId) => setComposer({ propertyId })} />
+
+      <h2 className="text-lg font-semibold mb-3">Blasts</h2>
       {isError ? (
         <QueryErrorFor q={{ error, refetch, isRefetching }} what="buyer blasts" />
       ) : isLoading ? (
@@ -164,7 +185,7 @@ export function BuyerBlastsPanel() {
           subtitle="Pick a property, preview which buyers on file match it, then send one email from your own address. Log each buyer's response here."
           cta={{
             label: "Blast a property",
-            onClick: () => setComposerOpen(true),
+            onClick: openComposer,
             "data-testid": "buyer-blasts-compose",
           }}
           actionIcon={null}
@@ -206,7 +227,7 @@ export function BuyerBlastsPanel() {
         </Card>
       )}
 
-      <ComposerDialog open={composerOpen} onOpenChange={setComposerOpen} />
+      {composer && <ComposerDialog initialPropertyId={composer.propertyId} onClose={() => setComposer(null)} />}
     </>
   );
 }
@@ -214,7 +235,7 @@ export function BuyerBlastsPanel() {
 function BlastDetail({ blastId }: { blastId: string }) {
   useDocumentTitle("Buyer blast — AcreOS");
 
-  const { data, isLoading } = useQuery<{ blast: Blast; recipients: Recipient[] }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ blast: Blast; recipients: Recipient[] }>({
     queryKey: ["/api/buyer-blasts", blastId],
     queryFn: async () => {
       const res = await fetch(`/api/buyer-blasts/${blastId}`, { credentials: "include" });
@@ -225,6 +246,9 @@ function BlastDetail({ blastId }: { blastId: string }) {
 
   if (isLoading) {
     return <PageShell><Skeleton className="h-12 w-72 mb-4" /><Skeleton className="h-60" /></PageShell>;
+  }
+  if (isError) {
+    return <PageShell><QueryErrorFor q={{ error, refetch, isRefetching }} what="this blast" /></PageShell>;
   }
   if (!data) {
     return <PageShell><Card><div className="p-6">Blast not found.</div></Card></PageShell>;
@@ -241,7 +265,7 @@ function BlastDetail({ blastId }: { blastId: string }) {
 
       <h1 className="text-2xl font-semibold tracking-tight mb-1">{blast.subject}</h1>
       <p className="text-xs text-muted-foreground mb-6">
-        Property #{blast.propertyId} · {blast.recipientCount} recipients · {blast.sentCount} sent · {blast.repliedCount} replied
+        Property #{blast.propertyId} · {blast.recipientCount} recipients · {blast.sentCount} sent · {blast.failedCount} failed · {blast.repliedCount} replied
       </p>
 
       <Card className="mb-6">
@@ -261,13 +285,14 @@ function BlastDetail({ blastId }: { blastId: string }) {
             <tbody>
               {recipients.map((r) => (
                 <tr key={r.id} className="border-t border-border/40">
-                  <td className="px-2 py-2">{r.buyerName}</td>
+                  <td className="px-2 py-2">{[r.buyerFirstName, r.buyerLastName].filter(Boolean).join(" ") || `Buyer #${r.buyerProfileId}`}</td>
                   <td className="px-2 py-2 text-xs text-muted-foreground">{r.email}</td>
                   <td className="px-2 py-2 text-right text-xs font-mono">{r.matchScore ?? "—"}</td>
                   <td className="px-2 py-2">
                     <span className={`inline-block rounded-md px-2 py-0.5 text-xs ${STATUS_TONE[r.status]}`}>
                       {r.status.replace(/_/g, " ")}
                     </span>
+                    {r.failureReason && <div className="text-xs text-muted-foreground mt-0.5">{r.failureReason}</div>}
                   </td>
                   <td className="px-2 py-2 text-right">
                     {(r.status === "sent" || r.status === "delivered" || r.status === "opened") && (
@@ -326,10 +351,10 @@ function RecipientResponseButtons({ recipientId, blastId }: { recipientId: strin
   );
 }
 
-function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (b: boolean) => void }) {
+function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: number | null; onClose: () => void }) {
   const { toast } = useToast();
   const [, navigate] = useLocation();
-  const [propertyId, setPropertyId] = useState("");
+  const [propertyId, setPropertyId] = useState(initialPropertyId === null ? "" : String(initialPropertyId));
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [minScore, setMinScore] = useState("70");
@@ -346,6 +371,11 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
   // A state-rule WARN on a property under an assignable contract: the send
   // needs the operator's acknowledgement, which the server records (Leg 3).
   const [ack, setAck] = useState(false);
+
+  // Who gets the mail depends on the property, the score and the filter, so
+  // changing any of them retires the preview (and the acknowledgement given on
+  // it): Send stays off until the new audience has been seen.
+  const retirePreview = () => { setPreview(null); setAck(false); };
 
   // The wholesale disposition packet (Leg 4): drafted NOW from the deal and the
   // frozen decision — the price re-derived at this moment — and dropped into
@@ -368,13 +398,6 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
     },
     onError: (err: any) => toast({ title: err.message, variant: "destructive" }),
   });
-
-  const reset = () => {
-    setPropertyId(""); setSubject(""); setBody(""); setMinScore("70");
-    setFinancingType("cash"); setPreview(null);
-    setAck(false);
-    setPacketNote(null);
-  };
 
   // allow-no-invalidation: dry-run preview — nothing sent, results render from mutation.data
   const dryRun = useMutation({
@@ -430,26 +453,26 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
         const err = await res.json().catch(() => ({}));
         throw new Error(err.message || "Send failed");
       }
-      return res.json() as Promise<{ blast: Blast; recipientCount: number }>;
+      return res.json() as Promise<{ blast: Blast }>;
     },
-    onSuccess: ({ blast, recipientCount }) => {
-      // The blast's finalized status is the truth (W-DEF-1): an all-failed
-      // blast is not announced as sent.
-      if (blast.status === "failed") {
-        toast({ title: "Blast failed — nothing was sent", description: `All ${recipientCount} send${recipientCount === 1 ? "" : "s"} failed. Open the blast for the per-recipient reasons.`, variant: "destructive" });
-      } else {
-        toast({ title: "Blast sent", description: `${recipientCount} recipient${recipientCount === 1 ? "" : "s"}.` });
-      }
+    onSuccess: ({ blast }) => {
+      // The blast's own sent and failed counts are the truth (W-DEF-1), never
+      // the number attempted.
+      const outcome = blastOutcome(blast);
+      toast({ title: outcome.title, description: outcome.description, ...(outcome.failed ? { variant: "destructive" as const } : {}) });
       queryClient.invalidateQueries({ queryKey: ["/api/buyer-blasts"] });
-      reset();
-      onOpenChange(false);
+      // A blast that went out stamps each buyer's last contact.
+      queryClient.invalidateQueries({ queryKey: ["/api/buyer-profiles"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/buyer-profiles/freshness"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/wholesaler/dashboard"] });
+      onClose();
       navigate(`/buyer-blasts/${blast.id}`);
     },
     onError: (err: any) => toast({ title: "Send failed", description: err.message, variant: "destructive" }),
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}>
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Blast a property to matched cash buyers</DialogTitle>
@@ -462,11 +485,11 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="bb-property" className="text-xs">Property *</Label>
-              <PropertyCombobox id="bb-property" className="" value={propertyId ? Number(propertyId) : null} onChange={(id) => setPropertyId(String(id))} placeholder="Choose a property…" aria-label="Property" />
+              <PropertyCombobox id="bb-property" className="" value={propertyId ? Number(propertyId) : null} onChange={(id) => { setPropertyId(String(id)); retirePreview(); }} placeholder="Choose a property…" aria-label="Property" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="bb-finance" className="text-xs">Financing filter</Label>
-              <Select value={financingType} onValueChange={(v) => setFinancingType(v as "cash" | "any")}>
+              <Select value={financingType} onValueChange={(v) => { setFinancingType(v as "cash" | "any"); retirePreview(); }}>
                 <SelectTrigger id="bb-finance"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="cash">Cash buyers only</SelectItem>
@@ -489,7 +512,7 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="bb-score" className="text-xs">Minimum match score (0–100)</Label>
-            <Input id="bb-score" inputMode="numeric" value={minScore} onChange={(e) => setMinScore(e.target.value)} />
+            <Input id="bb-score" inputMode="numeric" value={minScore} onChange={(e) => { setMinScore(e.target.value); retirePreview(); }} />
           </div>
 
           {preview && (
@@ -502,6 +525,11 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
                     <span className="text-muted-foreground">{r.email} · {r.matchScore}</span>
                   </div>
                 ))}
+                {preview.count === 0 && (
+                  <div className="text-muted-foreground" data-testid="preview-none">
+                    Only buyers matched to this property can get a blast. Add buyers and run "Find matches for this property" on the Buyer blasts page, or lower the score or change the financing filter.
+                  </div>
+                )}
                 {preview.count > 5 && <div className="text-muted-foreground italic mt-1">…and {preview.count - 5} more</div>}
               </div>
               {preview.compliance && (
@@ -542,7 +570,7 @@ function ComposerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>{Verbs.CANCEL}</Button>
+          <Button variant="outline" onClick={onClose}>{Verbs.CANCEL}</Button>
           <Button variant="outline" onClick={() => dryRun.mutate()} disabled={!propertyId || dryRun.isPending}>
             <Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
             {dryRun.isPending ? "Previewing…" : "Preview"}

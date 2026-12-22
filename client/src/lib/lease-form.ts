@@ -51,6 +51,9 @@ const FIELD_WORDS: Record<string, string> = {
   endDate: "end date",
   monthlyRentCents: "monthly rent",
   securityDepositCents: "security deposit",
+  newStartDate: "new start date",
+  newEndDate: "new end date",
+  newMonthlyRentCents: "new monthly rent",
   hapPortionCents: "housing-voucher portion",
   tenantPortionCents: "tenant portion",
   state: "state",
@@ -103,4 +106,27 @@ export function refusalSentence(status: number, body: unknown): string {
 export async function refusalFrom(res: Response): Promise<Error> {
   const body = await res.json().catch(() => null);
   return new Error(refusalSentence(res.status, body));
+}
+
+function csrf(): Record<string, string> {
+  const m = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(m?.[1] ?? "") };
+}
+
+/**
+ * POST a lease request and return the parsed body. A refusal comes back as an
+ * Error whose message is a plain sentence (see `refusalSentence`), and a
+ * request that never reached the server says so — neither is left to a toast
+ * that would show a bare status code or a generic line.
+ */
+export async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method: "POST", credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => null);
+  if (!res) throw new Error("We couldn't reach AcreOS, so nothing was saved. Check your connection and try again.");
+  if (!res.ok) throw await refusalFrom(res);
+  return res.json() as Promise<T>;
+}
+
+/** A refusal's own sentence; anything else gets a safe plain line. */
+export function refusalText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "Something went wrong and nothing was saved. Try again.";
 }

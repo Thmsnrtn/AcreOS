@@ -66,10 +66,17 @@ vi.mock("../../server/storage", () => ({
     getWorkflowById: H.getWorkflowById,
     createTask: H.createTask,
     createNotification: H.createNotification,
+    getTeamMembers: async () => [{ userId: "u-1", email: null, isActive: true }],
     updateLead: H.updateLead,
     getLead: H.getLead,
     getActiveWorkflowsByTrigger: async () => [],
   },
+}));
+// 2026-12-21: a workflow notification goes to each active team member by their
+// own preferences (it used to be addressed to "system", which nobody reads), so
+// these fixtures have one member who accepts it.
+vi.mock("../../server/services/notificationPreferences", () => ({
+  notificationPrefsService: { shouldNotify: async () => true },
 }));
 vi.mock("../../server/services/emailService", () => ({
   emailService: { sendEmail: H.sendEmail },

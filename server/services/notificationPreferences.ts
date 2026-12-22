@@ -266,6 +266,14 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         defaultChannels: { email: false, sms: false, push: true, inApp: true },
       },
       {
+        // The workflow engine's "Send Notification" step. In-app only: the
+        // step writes a notification and sends no email, text or push.
+        id: "system.workflow_notice",
+        label: "One of your workflows posts a notice",
+        description: "When a workflow in your account reaches a Send Notification step. It appears in AcreOS only",
+        defaultChannels: { email: false, sms: false, push: false, inApp: true },
+      },
+      {
         id: "system.integration_error",
         label: "Something you rely on breaks",
         description: "When a connected service fails — payments, texting — and needs attention",

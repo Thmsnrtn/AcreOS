@@ -2948,16 +2948,21 @@ class WorkflowEngine {
     return params;
   }
 
+  /**
+   * One notification per active team member, by their own preferences. The row
+   * used to be addressed to a user called "system"; every reader of
+   * `notifications` filters by the signed-in user, so the step reported success
+   * and nobody ever saw it.
+   */
   private async executeSendNotification(
     action: WorkflowAction,
     context: WorkflowExecutionContext
-  ): Promise<{ notificationSent: boolean }> {
+  ): Promise<{ notificationSent: boolean; notifiedMembers: number } | ActionUnavailableResult> {
     const config = action.config;
     const message = this.interpolateTemplate(config.message || "", context.variables);
 
-    await storage.createNotification({
-      organizationId: context.organizationId,
-      userId: "system",
+    const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
+    const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", {
       type: config.notificationType || "info",
       title: "Workflow Notification",
       message,
@@ -2965,8 +2970,21 @@ class WorkflowEngine {
       entityId: context.triggerData.entityId,
     });
 
-    logger.info(`[WorkflowEngine] Sent notification: ${message}`);
-    return { notificationSent: true };
+    if (sent.inApp === 0) {
+      // An attempt that errored is a failure, not a missing recipient.
+      if (sent.failed > 0) throw new Error("The notification could not be saved for any team member");
+      return {
+        status: ACTION_STATUS_UNAVAILABLE,
+        notificationSent: false,
+        reason:
+          sent.members.length === 0
+            ? "No notification was posted: this account has no active team member to receive it."
+            : "No notification was posted: every team member has workflow notices turned off in Settings → Notifications.",
+      };
+    }
+
+    logger.info(`[WorkflowEngine] Notified ${sent.inApp} team member(s): ${message}`);
+    return { notificationSent: true, notifiedMembers: sent.inApp };
   }
 
   // NOTE: `delay` is deliberately NOT handled in executeAction. It is the one
