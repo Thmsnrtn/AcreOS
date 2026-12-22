@@ -2733,7 +2733,7 @@ export function registerAdminRoutes(app: Express): void {
         queueNames.map(async (name) => {
           const q = new Queue(name, { connection });
           const counts = await q.getJobCounts(
-            "waiting", "active", "completed", "failed", "delayed", "paused"
+            "waiting", "active", "completed", "failed", "delayed"
           );
           const emptyJobs: Awaited<ReturnType<typeof q.getJobs>> = [];
           const [waiting, active, completed, failed, delayed] = await Promise.all([
