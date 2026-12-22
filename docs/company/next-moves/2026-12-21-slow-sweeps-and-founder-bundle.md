@@ -6,7 +6,7 @@
 - **The founder bundle sat exactly at its limit** (2,155 KB of 2,155). Any change to a file both apps share failed the build, as #1610 did.
 
 ### What changed
-- The gate now follows imports into `tests/helpers/`. A test that imports a helper which walks the tree is a sweep. That found eight tests with no declared limit; all eight now declare it.
+- The gate now follows imports into `tests/helpers/`. A test that imports a helper which walks the tree is a sweep. That found eight tests with no declared limit; all eight now declare it. A ninth, `noFabricatedCampaignOrPaxMetrics.test.ts`, landed on main with #1603 while this was open. The widened gate caught it in CI, and it declares the limit too.
 - The founder console no longer carries the plan-limit banner and its price table. The founder account has no limits, so it could never show. It also drops the customer "feature hints" wrapper, which nothing in the founder app reads and which fetched leads, campaigns and notes on every load.
 - Founder bundle: 2,155 KB to 2,150 KB, measured with `scripts/check-bundle-size.js --output founder`. The limit is not raised.
 
