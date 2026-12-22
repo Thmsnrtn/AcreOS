@@ -80,7 +80,10 @@ describe("the one exception: duplicate checks that guard lead creation SEE delet
   // (audit of the fourth follow-up caught exactly that change).
   it("the CSV import's parcel dedupe reads deleted leads", () => {
     const src = stripComments(readFileSync(resolve(__dirname, "../../server/services/importExport.ts"), "utf8"));
-    const at = src.indexOf("select({ apn: leads.apn, state: leads.state, county: leads.county })");
+    // Re-anchored 2026-12-21: the read now also selects the deleted and
+    // opted-out columns (a deleted lead blocks only if it opted out; see
+    // reimportAfterUndo.realdb.test.ts). It must still SEE deleted rows.
+    const at = src.indexOf("select({ apn: leads.apn, state: leads.state, county: leads.county, ...IMPORT_BLOCK_COLUMNS })");
     expect(at, "the parcel dedupe read moved — re-anchor this pin").toBeGreaterThan(-1);
     const stmt = src.slice(at, src.indexOf(";", at));
     expect(stmt).toMatch(/eq\(leads\.organizationId, organizationId\)/); // vacuity
@@ -150,7 +153,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/ai/wholesaleTools.ts", owner: "paxGetWholesaleBuyerMatches", shape: "builder", n: 1, cls: "by-id", why: "buyer profiles joined to their lead for the name" },
   { file: "server/ai/wholesaleTools.ts", owner: "paxGetWholesaleBuyers", shape: "builder", n: 1, cls: "by-id", why: "buyer profiles joined to their lead for the name" },
   { file: "server/middleware/assignedLeadScopeGate.ts", owner: "assignedLeadScopeGate", shape: "builder", n: 1, cls: "by-id", why: "authorization gate over requested ids; denies nothing extra by seeing a deleted row" },
-  { file: "server/routes-admin.ts", owner: "GET /api/campaigns/:id/mail-attribution", shape: "builder", n: 1, cls: "deliberate", why: "historical attribution of mailed pieces: the outcome happened" },
   { file: "server/routes-ai-draft.ts", owner: "POST /draft-reply", shape: "builder", n: 1, cls: "by-id", why: "one lead by id for a draft the operator asked for" },
   { file: "server/routes-buyer-analytics.ts", owner: "GET /api/buyer-profiles/freshness", shape: "builder", n: 1, cls: "by-id", why: "buyer profile list, joined to its lead for the name only" },
   { file: "server/routes-buyer-blasts.ts", owner: "GET /api/buyer-blasts/:id", shape: "builder", n: 1, cls: "by-id", why: "recipients of a blast already sent, joined for the name" },

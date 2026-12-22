@@ -42,6 +42,13 @@ The `acr-render-rescue` rule in `index.css` forces anything stuck at opacity 0
 visible after 1.6 seconds; those two layers rest there on purpose and are now
 marked `data-rests-hidden`, which the rule skips.
 
+### Switching organizations checks the page's token
+
+`POST /api/auth/switch-organization` is registered before the app-wide CSRF
+check, so it never had one. The switch still required a signed-in member of the
+organization. The route now carries the check itself, and a test sends the
+request without the token and is refused.
+
 ### Proof
 
 - New tests: `orgSwitcherNamesTheActiveOrg.realdb` (2),

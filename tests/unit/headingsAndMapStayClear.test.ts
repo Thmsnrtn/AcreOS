@@ -16,7 +16,7 @@ const read = (p: string) => stripComments(readFileSync(resolve(__dirname, "../..
 
 describe("dark page background", () => {
   const css = read("client/src/index.css");
-  const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/\./g, "\\.")}\\s*\\{([^}]*)\\}`))?.[1];
+  const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`))?.[1];
 
   it("the light theme keeps its bloom and the dark theme has none behind the headings", () => {
     expect(rule(".desert-gradient")).toContain("--acr-brand");

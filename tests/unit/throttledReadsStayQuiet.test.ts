@@ -96,7 +96,7 @@ describe("an action the rate limiter refused", () => {
       server(1, body);
       const onSuccess = vi.fn();
       const m = new MutationObserver(queryClient, { mutationFn: () => apiRequest("POST", "/api/leads", { a: 1 }), onSuccess });
-      const result = m.mutate().then(() => "succeeded", (e: unknown) => e);
+      const result = m.mutate(undefined).then(() => "succeeded", (e: unknown) => e);
       await vi.advanceTimersByTimeAsync(60_000);
       const error = await result;
       expect(error).toBeInstanceOf(Error);

@@ -5,6 +5,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 export async function registerEnhancementRoutes(app: Express) {
@@ -55,7 +56,7 @@ export async function registerEnhancementRoutes(app: Express) {
     try {
       const org = (req as AuthenticatedRequest).organization;
       const { findDuplicateLeads } = await import("./services/crmEnhancements");
-      const duplicates = await findDuplicateLeads(org.id);
+      const duplicates = await findDuplicateLeads(org.id, await assignedLeadScopeForRequest(req as AuthenticatedRequest));
       res.json(duplicates);
     } catch (err) {
       Errors.internal(res, err);
@@ -68,7 +69,7 @@ export async function registerEnhancementRoutes(app: Express) {
       const org = (req as AuthenticatedRequest).organization;
       const days = parseInt(req.query.days as string) || 14;
       const { getAgingLeads } = await import("./services/crmEnhancements");
-      const leads = await getAgingLeads(org.id, days);
+      const leads = await getAgingLeads(org.id, days, await assignedLeadScopeForRequest(req as AuthenticatedRequest));
       res.json(leads);
     } catch (err) {
       Errors.internal(res, err);

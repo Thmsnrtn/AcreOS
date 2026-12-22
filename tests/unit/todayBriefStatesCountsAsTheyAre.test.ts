@@ -64,4 +64,10 @@ describe("Today brief states counts as they are", () => {
   it("a landlord's brief never shows seller-finance note lateness as rent", () => {
     expect(composeBrief("landlord" as any, inputs)).not.toMatch(/\b33\b/);
   });
+
+  it("bought notes with no due date are named, not folded into \"0 past due\" (2026-12-22)", () => {
+    const acquired = { book: "acquired" as never, activeNotes: 3, lateCount: 0, undeterminableCount: 2, pendingPayments30: 501, pendingPayments90: 501 };
+    expect(composeBrief("note_investor", { ...inputs, acquired })).toContain("Notes you bought: 0 past due, 2 with no due date to judge by");
+    expect(composeBrief("note_investor", { ...inputs, acquired: { ...acquired, undeterminableCount: 0 } })).not.toContain("no due date");
+  });
 });

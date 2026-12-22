@@ -7,7 +7,6 @@
  * The real routes and the real middleware, on a real database.
  */
 import { randomUUID } from "node:crypto";
-import cookieParser from "cookie-parser";
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -19,6 +18,7 @@ vi.mock("../../server/auth/clerkAuth", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAuthenticated: (req: any, _res: unknown, next: () => void) => {
     req.user = { id: h.userId, email: `${h.userId}@example.test` };
+    req.cookies = Object.fromEntries(String(req.headers.cookie ?? "").split(/; */).filter(Boolean).map((c) => c.split("=", 2)));
     next();
   },
 }));
@@ -43,7 +43,7 @@ describe.runIf(realDbAvailable)("GET /api/auth/organizations names the active or
     await db.insert(teamMembers).values({ organizationId: ids.client, userId: h.userId, role: "va", isActive: true, displayName: "VA" } as never);
     const { registerAuthRoutes } = await import("../../server/auth/routes");
     app = express();
-    app.use(express.json(), cookieParser());
+    app.use(express.json());
     registerAuthRoutes(app);
   });
   afterAll(async () => {
@@ -63,7 +63,13 @@ describe.runIf(realDbAvailable)("GET /api/auth/organizations names the active or
     expect(before.body.organizations.map((o: { id: number }) => o.id).sort()).toEqual([ids.own, ids.client].sort());
     expect(before.body.activeOrganizationId).toBe(ids.own);
 
-    expect((await agent.post("/api/auth/switch-organization").send({ organizationId: ids.client })).status).toBe(200);
+    const body = { organizationId: ids.client };
+    const forged = await agent.post("/api/auth/switch-organization").send(body);
+    expect(forged.status, "a write without the page's token is refused").toBe(403);
+    expect((await agent.get("/api/auth/organizations")).body.activeOrganizationId).toBe(ids.own);
+
+    const switched = await agent.post("/api/auth/switch-organization").set("Cookie", "csrf_token=t1").set("x-csrf-token", "t1").send(body);
+    expect(switched.status).toBe(200);
     expect((await agent.get("/api/auth/organizations")).body.activeOrganizationId).toBe(ids.client);
   });
 
