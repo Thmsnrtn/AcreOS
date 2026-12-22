@@ -60,6 +60,16 @@ const JOB_LOCK_TTL_SECONDS = 55; // Slightly less than interval
  */
 const MIN_DEFER_MS = 15 * 60 * 1000;
 
+/**
+ * How long one run may keep starting new enrollments. Shorter than the job
+ * lock's TTL: a run that outlives its lock lets a second machine pick up the
+ * same due rows and send every one of them twice. What is left stays due and
+ * the next run takes it.
+ */
+const RUN_BUDGET_MS = 40 * 1000;
+
+const LEAD_RESPONDED = "Lead responded";
+
 // Instance identifier for job locking
 const instanceId = crypto.randomUUID();
 
@@ -120,14 +130,20 @@ export class SequenceProcessorService {
       const unprocessedEnrollments = enrollmentsDue.filter(e => e.id > lastProcessedId);
       
       if (unprocessedEnrollments.length === 0) {
+        // Every due enrollment sits at or below the cursor a crashed run left
+        // behind. Reset it here too, or those enrollments wait until some
+        // higher id happens to come due.
+        if (lastProcessedId > 0) await storage.updateJobCursor(JOB_TYPE, 0, 'idle');
         await storage.setJobStatus(JOB_TYPE, 'idle');
         return;
       }
 
       logger.info("[sequence-processor] Processing enrollments due", { metadata: { count: unprocessedEnrollments.length, skipped: enrollmentsDue.length - unprocessedEnrollments.length } });
 
+      const startedAtMs = clock.nowMs();
       let maxProcessedId = lastProcessedId;
       for (const enrollment of unprocessedEnrollments) {
+        if (clock.nowMs() - startedAtMs > RUN_BUDGET_MS) break;
         try {
           await this.processEnrollment(enrollment);
         } catch (enrollErr) {
@@ -199,6 +215,15 @@ export class SequenceProcessorService {
       const shouldSend = await this.evaluateCondition(enrollment, nextStep);
 
       if (shouldSend) {
+        // A step whose words cannot be filled for this lead waits for a person
+        // instead of going out with a hole or literal braces in it.
+        const unfillable = this.unfillableReason(nextStep, enrollment.lead);
+        if (unfillable) {
+          await storage.pauseEnrollment(orgId, enrollment.id, unfillable);
+          logger.info("[sequence-processor] Pausing enrollment", { metadata: { enrollmentId: enrollment.id, reason: unfillable } });
+          return;
+        }
+
         const outcome = await this.sendStep(enrollment, nextStep);
 
         // DEFERRED (contact-frequency cap, quiet hours): the step is NOT
@@ -222,6 +247,20 @@ export class SequenceProcessorService {
           return;
         }
 
+        // FAILED (no connected identity, provider rejection): the step is not
+        // consumed either. Advancing would walk the lead through the whole
+        // sequence and mark it "completed" with nothing ever sent, and nobody
+        // would be told. Pausing puts the reason where the customer can read
+        // it, and Resume retries this same step.
+        if (outcome.status === "failed") {
+          await storage.pauseEnrollment(
+            orgId,
+            enrollment.id,
+            `Step ${nextStep.stepNumber} did not send: ${outcome.reason ?? "the send failed"}`,
+          );
+          return;
+        }
+
         const furtherStep = steps.find(s => s.stepNumber === nextStepNumber + 1);
         if (furtherStep) {
           const nextScheduledAt = clock.now();
@@ -234,6 +273,11 @@ export class SequenceProcessorService {
             ...(outcome.status === "sent" ? { lastStepSentAt: clock.now() } : {}),
             nextStepScheduledAt: nextScheduledAt,
           });
+          // An "if responded" step only runs for a lead who has replied, so
+          // what follows it is subject to stop-on-reply again.
+          if (nextStep.conditionType === "responded") {
+            await this.settleAfterReply(orgId, { ...enrollment, currentStep: nextStepNumber }, steps);
+          }
         } else {
           await storage.completeEnrollment(orgId, enrollment.id);
           logger.info("[sequence-processor] Enrollment completed", { metadata: { enrollmentId: enrollment.id } });
@@ -271,18 +315,14 @@ export class SequenceProcessorService {
         return !hasResponded;
       }
 
-      case "responded": {
-        const hasResponded = await this.checkLeadResponded(
-          enrollment.lead.id,
-          enrollment.sequence.organizationId,
-          step.conditionDays || 3
-        );
-        if (hasResponded) {
-          await storage.pauseEnrollment(enrollment.sequence.organizationId, enrollment.id, "Lead responded - pausing sequence");
-          return false;
-        }
-        return hasResponded;
-      }
+      // The step the customer wrote FOR a lead who replied: it sends when there
+      // is a reply on file since the lead was enrolled, and is passed over when
+      // there is none. (It used to pause and answer "no" on a reply and "no"
+      // without one, so it could never send.)
+      case "responded":
+        return enrollment.enrolledAt
+          ? this.leadRespondedSince(enrollment.lead.id, enrollment.sequence.organizationId, new Date(enrollment.enrolledAt))
+          : this.checkLeadResponded(enrollment.lead.id, enrollment.sequence.organizationId, step.conditionDays || 3);
 
       default:
         return true;
@@ -290,10 +330,13 @@ export class SequenceProcessorService {
   }
 
   async checkLeadResponded(leadId: number, orgId: number, withinDays: number): Promise<boolean> {
+    const cutoffDate = clock.now();
+    cutoffDate.setDate(cutoffDate.getDate() - withinDays);
+    return this.leadRespondedSince(leadId, orgId, cutoffDate);
+  }
+
+  private async leadRespondedSince(leadId: number, orgId: number, cutoffDate: Date): Promise<boolean> {
     try {
-      const cutoffDate = clock.now();
-      cutoffDate.setDate(cutoffDate.getDate() - withinDays);
-      
       const activities = await storage.getLeadActivities(orgId, leadId);
       const responseActivities = activities.filter(
         a => 
@@ -543,9 +586,26 @@ export class SequenceProcessorService {
       .replace(/\{\{email\}\}/g, lead.email || "")
       .replace(/\{\{phone\}\}/g, lead.phone || "")
       .replace(/\{\{address\}\}/g, lead.address || "")
-      .replace(/\{\{propertyAddress\}\}/g, lead.address || "")
+      // The PROPERTY's address. `lead.address` is where the owner gets mail.
+      .replace(/\{\{propertyAddress\}\}/g, lead.propertyAddress || "")
       .replace(/\{\{city\}\}/g, lead.city || "")
       .replace(/\{\{state\}\}/g, lead.state || "");
+  }
+
+  /**
+   * Why this step cannot be written for this lead, or null when it can. A
+   * missing property address would read "your land at ." and a token sequences
+   * do not fill would arrive as literal braces, on mail nobody can recall.
+   */
+  unfillableReason(step: SequenceStep, lead: Lead): string | null {
+    const text = `${step.subject ?? ""}\n${step.content}`;
+    if (text.includes("{{propertyAddress}}") && !lead.propertyAddress?.trim()) {
+      return `Step ${step.stepNumber} uses {{propertyAddress}} and this lead has no property address. Add it to the lead, then resume.`;
+    }
+    const left = this.personalizeContent(text, lead).match(/\{\{[^{}]*\}\}/);
+    return left
+      ? `Step ${step.stepNumber} contains ${left[0]}, which AcreOS cannot fill. Edit the step, then resume.`
+      : null;
   }
 
   async sendEmail(lead: Lead, subject: string, content: string): Promise<StepSendResult> {
@@ -580,7 +640,12 @@ export class SequenceProcessorService {
           logger.warn("[sequence-processor] Email refused/failed", {
             metadata: { leadId: lead.id, error: sendResult.error },
           });
-          return { status: "failed", reason: sendResult.error ?? "email send failed" };
+          // A daily sending limit clears on its own: wait for it, as the SMS
+          // rate limit below does. Every other refusal needs a person.
+          return {
+            status: sendResult.errorType === "quota_exceeded" ? "deferred" : "failed",
+            reason: sendResult.error ?? "email send failed",
+          };
         }
         return { status: "sent" };
       }
@@ -746,12 +811,50 @@ export class SequenceProcessorService {
       const activeEnrollments = enrollments.filter(e => e.status === "active");
       
       for (const enrollment of activeEnrollments) {
-        await storage.pauseEnrollment(orgId, enrollment.id, "Lead responded");
-        logger.info("[sequence-processor] Paused enrollment due to lead response", { metadata: { enrollmentId: enrollment.id } });
+        await this.settleAfterReply(orgId, enrollment);
       }
     } catch (error) {
       logger.error("[sequence-processor] Error pausing enrollments for lead", error, { metadata: { leadId } });
     }
+  }
+
+  /**
+   * Stop-on-reply, for one enrollment. A lead who has replied gets nothing more
+   * from the sequence EXCEPT a step the customer wrote for exactly that case:
+   * when the next step that could apply is "if responded", the enrollment moves
+   * to it (past any "if no response" steps, which no longer apply) and stays
+   * active. Anything else, including a failed read of the steps, pauses.
+   */
+  private async settleAfterReply(orgId: number, enrollment: SequenceEnrollment, known?: SequenceStep[]): Promise<void> {
+    let next: SequenceStep | undefined;
+    try {
+      const steps = known ?? (await storage.getSequenceSteps(orgId, enrollment.sequenceId));
+      next = steps
+        .filter((s) => s.stepNumber > enrollment.currentStep && s.conditionType !== "no_response")
+        .sort((a, b) => a.stepNumber - b.stepNumber)[0];
+    } catch (error) {
+      logger.warn("[sequence-processor] Could not read the steps after a reply; pausing", {
+        metadata: { enrollmentId: enrollment.id, error: String(error) },
+      });
+    }
+
+    if (next?.conditionType !== "responded") {
+      await storage.pauseEnrollment(orgId, enrollment.id, LEAD_RESPONDED);
+      logger.info("[sequence-processor] Paused enrollment due to lead response", { metadata: { enrollmentId: enrollment.id } });
+      return;
+    }
+
+    if (next.stepNumber > enrollment.currentStep + 1) {
+      const nextScheduledAt = clock.now();
+      nextScheduledAt.setDate(nextScheduledAt.getDate() + next.delayDays);
+      await storage.updateSequenceEnrollment(orgId, enrollment.id, {
+        currentStep: next.stepNumber - 1,
+        nextStepScheduledAt: nextScheduledAt,
+      });
+    }
+    logger.info("[sequence-processor] Lead responded; moving to the 'if responded' step", {
+      metadata: { enrollmentId: enrollment.id, stepNumber: next.stepNumber },
+    });
   }
 }
 

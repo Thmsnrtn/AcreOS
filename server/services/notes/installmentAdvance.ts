@@ -19,7 +19,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const utcDayStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 
 interface InstallmentAdvanceInput {
-  /** Money applied toward installments: the payment less any late fee it collected. */
+  /**
+   * Money toward installments: the payment less any late fee it collected,
+   * plus what earlier part payments put toward the note's current installment
+   * (`openInstallmentCredit`), so halves add up to a whole.
+   */
   appliedCents: number;
   /** The note's scheduled installment; null on legacy rows with none. */
   scheduledCents: number | null;

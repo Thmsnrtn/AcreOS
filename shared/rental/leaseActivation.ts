@@ -75,7 +75,7 @@ export function evaluateLeaseActivation(args: {
         status === LEASE_ACTIVATION_TARGET
           ? "This lease is already active — its rent charges and clocks are already running."
           : `A lease in status "${status}" cannot be activated. Only a draft or pending-signature lease can; ` +
-            "an ended, terminated or renewed lease is a closed record, and a renewal is the way forward from one.",
+            "an ended, terminated or renewed lease is a closed record. Create a new lease for a new tenancy.",
     };
   }
   if (!Number.isFinite(tenantCount) || tenantCount < 1) {

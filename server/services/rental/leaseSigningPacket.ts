@@ -547,6 +547,10 @@ export async function executeSignedLease(args: {
   if (args.lease.executedAt) {
     return { executed: true, alreadyExecuted: true, status };
   }
+  // A lease the operator ended while its packet was out stays ended.
+  if (["ended", "terminated", "renewed"].includes(args.lease.status)) {
+    throw new LeasePacketBlockedError([`This lease is '${args.lease.status}', so it cannot be made active again.`]);
+  }
   if (!status.readyToExecute) {
     throw new LeasePacketBlockedError(status.blockers);
   }
