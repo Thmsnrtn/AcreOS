@@ -4,10 +4,10 @@
 import { and, asc, count, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
-import { db, type PrimaryDb } from "../db";
+import { db, withTransaction, type PrimaryDb } from "../db";
 import {
-  deals, properties,
-  type Deal, type InsertDeal,
+  activityEvents, deals, properties,
+  type Deal, type DealChecklistItem, type InsertDeal,
 } from "@shared/schema";
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
 import { logger } from "../utils/logger";
@@ -49,6 +49,65 @@ export class DealVersionConflictError extends Error {
     super("This deal was changed by someone else after you opened it. Reload it and make your change again.");
     this.name = "DealVersionConflictError";
   }
+}
+
+/** One deal the closing gate stopped, with the required items still open on it. */
+interface DealClosingBlock {
+  dealId: number;
+  openItems: string[];
+}
+
+/**
+ * A close refused because required closing items are still open. The message
+ * is the whole answer a customer reads, so it names what is missing and where
+ * to finish it. Routes answer it 400 (`server/utils/dealWriteRefusal.ts`).
+ */
+export class DealClosingItemsOpenError extends Error {
+  constructor(readonly blocked: DealClosingBlock[]) {
+    super(closingBlockedSentence(blocked));
+    this.name = "DealClosingItemsOpenError";
+  }
+}
+
+/** Titles shown before the list is cut to "and N more" — it has to fit a toast. */
+const NAMED_OPEN_ITEMS = 3;
+
+export function closingBlockedSentence(blocked: DealClosingBlock[]): string {
+  const [first] = blocked;
+  const named = first.openItems.slice(0, NAMED_OPEN_ITEMS).join("; ");
+  const more = first.openItems.length - NAMED_OPEN_ITEMS;
+  const missing = `${named}${more > 0 ? `; and ${more} more` : ""}`;
+  if (blocked.length === 1) {
+    const it = first.openItems.length === 1 ? "it" : "them";
+    return `Deal #${first.dealId} can't be closed yet. Still to do: ${missing}. Finish ${it} on the Tasks tab, or open the deal to close with ${it} open.`;
+  }
+  return `${blocked.length} of these deals can't be closed yet, so none were moved. Deal #${first.dealId} still needs: ${missing}. Finish the items on each deal's Tasks tab, or open a deal to close it with items open.`;
+}
+
+/**
+ * THE closing gate: which of these deals still have required closing items
+ * open. Every write that closes a deal passes it, because it runs inside the
+ * repository's two status writers rather than in each caller. It used to run
+ * only in PATCH /api/deals/:id/stage and on the deal page, so dragging a card
+ * to Closed, swiping it, a bulk move, a workflow and Pax all closed a deal
+ * with its wire check still open. What counts as open is `checkStageGate`'s
+ * answer, the same one the deal page asks for.
+ *
+ * `voiceCallAI` asks it before writing (a call's other updates must still
+ * land); everyone else lets the repository throw.
+ */
+export async function dealsBlockedFromClosing(
+  storage: DatabaseStorage,
+  organizationId: number,
+  dealIds: number[],
+): Promise<DealClosingBlock[]> {
+  const blocked: DealClosingBlock[] = [];
+  for (const dealId of dealIds) {
+    const gate = await storage.checkStageGate(organizationId, dealId, "closed");
+    if (gate.canAdvance) continue;
+    blocked.push({ dealId, openItems: gate.incompleteItems.map((item: DealChecklistItem) => item.title) });
+  }
+  return blocked;
 }
 
 /** The row's stage is still the one this write's check read (null-safe). */
@@ -145,6 +204,76 @@ async function markPropertyOwnedOnAcquisitionClose(organizationId: number, prope
   return true;
 }
 
+/**
+ * A closed acquisition says what the parcel cost and when it was bought, and
+ * the property's own purchase price and date stayed blank, so profit had no
+ * cost to subtract. Fill each one from the deal ONLY where it is blank: a
+ * figure somebody entered is never overwritten. The price is the agreed price,
+ * never the offer, and a closing date still ahead is a plan, not a purchase.
+ */
+async function fillBlankPurchaseFromDeal(
+  organizationId: number,
+  deal: { id: number; propertyId: number; acceptedAmount: string | null; closingDate: Date | null },
+): Promise<void> {
+  const price = deal.acceptedAmount && Number(deal.acceptedAmount) > 0 ? deal.acceptedAmount : null;
+  const boughtOn = deal.closingDate && deal.closingDate.getTime() <= clock.now().getTime() ? deal.closingDate : null;
+  try {
+    if (price) {
+      await db.update(properties).set({ purchasePrice: price, updatedAt: clock.now() })
+        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchasePrice)));
+    }
+    if (boughtOn) {
+      await db.update(properties).set({ purchaseDate: boughtOn, updatedAt: clock.now() })
+        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchaseDate)));
+    }
+  } catch (err) {
+    // The deal's own write already succeeded and must stand.
+    logger.warn(`[dealRepo] could not fill the purchase price or date of property ${deal.propertyId} from deal ${deal.id}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** What one deal in a bulk stage move was agreed at, written with the move. */
+export interface BulkDealDetails {
+  id: number;
+  acceptedAmount?: string | null;
+  closingDate?: Date | null;
+}
+
+/**
+ * The record of a deal closed with required closing items open: who closed it
+ * and which items. Written on the closing write's own transaction, so the
+ * override cannot happen without it. The items themselves are not touched —
+ * nobody did them. The audit row is the record; the activity row is the same
+ * fact where the customer reads it, on the deal's timeline.
+ */
+async function recordClosedWithOpenItems(
+  storage: DatabaseStorage,
+  tx: PrimaryDb,
+  close: { organizationId: number; dealId: number; previousStage: string | null; userId: string; openItems: string[] },
+): Promise<void> {
+  const { organizationId, dealId, previousStage, userId, openItems } = close;
+  await storage.createAuditLogEntry({
+    organizationId,
+    userId,
+    action: "update",
+    entityType: "deal",
+    entityId: dealId,
+    changes: { before: { status: previousStage }, after: { status: "closed" }, fields: ["status"] },
+    metadata: { closedWithOpenItems: openItems },
+  }, tx);
+  const member = await storage.getTeamMember(organizationId, userId);
+  const who = member?.displayName || member?.email || "A team member";
+  await tx.insert(activityEvents).values({
+    organizationId,
+    entityType: "deal",
+    entityId: dealId,
+    eventType: "stage_changed",
+    description: `${who} closed this deal with ${openItems.length} required closing ${openItems.length === 1 ? "item" : "items"} still open: ${openItems.join("; ")}.`,
+    metadata: { ...(previousStage ? { previousStage } : {}), newStage: "closed" },
+    userId,
+  });
+}
+
 export const dealRepo = {
   async getDeals(this: DatabaseStorage, orgId: number): Promise<Deal[]> {
     // Task 223: exclude soft-deleted deals from list queries
@@ -235,7 +364,7 @@ export const dealRepo = {
     updates: Partial<InsertDeal>,
     expectedUpdatedAt?: Date,
     organizationId?: number,
-    opts: { backwardUndo?: boolean; actorUserId?: string | null; contractSignedAttestedBy?: string | null } = {},
+    opts: { backwardUndo?: boolean; actorUserId?: string | null; contractSignedAttestedBy?: string | null; closeWithOpenItems?: boolean } = {},
   ): Promise<Deal> {
     // Task 219: Optimistic locking — if the caller provides an expectedUpdatedAt timestamp,
     // only apply the update when the row still has that timestamp (prevents lost-update
@@ -253,17 +382,40 @@ export const dealRepo = {
     // Re-pointing a deal at a property: only its own organization's (TEN-3).
     if (before) await assertOwnedReferences(before.organizationId, dealReferences(updates));
 
+    let openAtClose: string[] = [];
     if (updates.status !== undefined && before) {
       const refusal = dealStatusRefusal(before.status, String(updates.status), opts);
       if (refusal) throw new DealTransitionRefusedError(id, refusal);
+      // `closeWithOpenItems` is PATCH /stage's explicit `force`, nothing else,
+      // and it needs a person to put on the record.
+      if (updates.status === "closed" && before.status !== "closed") {
+        const blocked = await dealsBlockedFromClosing(this, before.organizationId, [id]);
+        if (blocked.length > 0 && !(opts.closeWithOpenItems && opts.actorUserId)) throw new DealClosingItemsOpenError(blocked);
+        openAtClose = blocked[0]?.openItems ?? [];
+      }
       // The check above read `before.status`; write only if it still holds.
       conditions.push(stageStillIs(before.status));
     }
 
-    const [updated] = await db.update(deals)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(...conditions))
-      .returning();
+    const write = async (tx: PrimaryDb) => {
+      const [row] = await tx.update(deals)
+        .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+        .where(and(...conditions))
+        .returning();
+      return row;
+    };
+    const actor = opts.actorUserId;
+    const updated = before && actor && openAtClose.length > 0
+      ? await withTransaction(async (tx) => {
+          const row = await write(tx);
+          if (row) {
+            await recordClosedWithOpenItems(this, tx, {
+              organizationId: before.organizationId, dealId: id, previousStage: before.status, userId: actor, openItems: openAtClose,
+            });
+          }
+          return row;
+        })
+      : await write(db);
 
     // The row was there when read and the write matched nothing: it moved on
     // (DEFECT-0276 (2)). A row that was never there still returns undefined.
@@ -314,6 +466,14 @@ export const dealRepo = {
           logger.warn(`[storage.updateDeal] auto-checklist skipped: ${err?.message}`);
         });
       }
+    }
+
+    // Closed now, or closed earlier and only now given its price or date.
+    if (
+      updated?.status === "closed" && updated.type === "acquisition" && updated.propertyId &&
+      (before?.status !== updated.status || updates.acceptedAmount !== undefined || updates.closingDate !== undefined)
+    ) {
+      await fillBlankPurchaseFromDeal(updated.organizationId, updated);
     }
 
     return updated;
@@ -388,7 +548,7 @@ export const dealRepo = {
     orgId: number,
     ids: number[],
     updates: Partial<InsertDeal>,
-    opts: { actorUserId?: string | null } = {},
+    opts: { actorUserId?: string | null; details?: readonly BulkDealDetails[] } = {},
   ): Promise<number> {
     if (ids.length === 0) return 0;
 
@@ -397,10 +557,10 @@ export const dealRepo = {
     // The pre-image is also what the state machine checks, so a failed read
     // fails the write — it used to degrade to "no events", which would now
     // mean "no check" (audit of 9ed61f4).
-    let beforeRows: Array<{ id: number; status: string | null; acceptedAmount: string | null; offerAmount: string | null; propertyId: number | null; type: string | null }> = [];
+    let beforeRows: Array<{ id: number; status: string | null; acceptedAmount: string | null; offerAmount: string | null; closingDate: Date | null; propertyId: number | null; type: string | null }> = [];
     if (updates.status !== undefined) {
       beforeRows = await db
-        .select({ id: deals.id, status: deals.status, acceptedAmount: deals.acceptedAmount, offerAmount: deals.offerAmount, propertyId: deals.propertyId, type: deals.type })
+        .select({ id: deals.id, status: deals.status, acceptedAmount: deals.acceptedAmount, offerAmount: deals.offerAmount, closingDate: deals.closingDate, propertyId: deals.propertyId, type: deals.type })
         .from(deals)
         .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids)));
     }
@@ -410,7 +570,20 @@ export const dealRepo = {
         const refusal = dealStatusRefusal(before.status, String(updates.status), {});
         if (refusal) throw new DealTransitionRefusedError(before.id, refusal);
       }
+      if (updates.status === "closed") {
+        const closing = beforeRows.filter((b) => b.status !== "closed").map((b) => b.id);
+        const blocked = await dealsBlockedFromClosing(this, orgId, closing);
+        if (blocked.length > 0) throw new DealClosingItemsOpenError(blocked);
+      }
     }
+
+    const agreedFor = (id: number): Omit<BulkDealDetails, "id"> => {
+      const { acceptedAmount, closingDate } = opts.details?.find((d) => d.id === id) ?? {};
+      return {
+        ...(acceptedAmount !== undefined ? { acceptedAmount } : {}),
+        ...(closingDate !== undefined ? { closingDate } : {}),
+      };
+    };
 
     // What was written: under a stage move, the rows the compare-and-set
     // matched (it used to report every id asked for, found or not).
@@ -434,6 +607,12 @@ export const dealRepo = {
           const moved = beforeRows.find((b) => !seen.has(b.id));
           throw new DealVersionConflictError(moved?.id ?? beforeRows[0].id);
         }
+        // Each deal's own price and date, in the same transaction as its move.
+        for (const row of written) {
+          const agreed = agreedFor(row.id);
+          if (Object.keys(agreed).length === 0) continue;
+          await tx.update(deals).set(agreed).where(and(eq(deals.organizationId, orgId), eq(deals.id, row.id)));
+        }
         return written.length;
       });
     } else {
@@ -444,8 +623,8 @@ export const dealRepo = {
 
     for (const before of beforeRows) {
       if (before.status === updates.status) continue; // no transition
-      publishDealLifecycle(orgId, before, { ...before, ...updates, id: before.id });
-      recordDealTransitionEvidence(orgId, before, { ...before, ...updates, id: before.id }, opts.actorUserId ?? null);
+      publishDealLifecycle(orgId, before, { ...before, ...updates, ...agreedFor(before.id), id: before.id });
+      recordDealTransitionEvidence(orgId, before, { ...before, ...updates, ...agreedFor(before.id), id: before.id }, opts.actorUserId ?? null);
     }
 
     // L-DEF-2: a bulk move can close deals too — an acquisition closed here
@@ -458,6 +637,13 @@ export const dealRepo = {
         } catch (err) {
           logger.warn(`[storage.bulkUpdateDeals] L-DEF-2 property-owned transition failed for deal ${before.id} (property ${before.propertyId}): ${err instanceof Error ? err.message : String(err)}`);
         }
+        await fillBlankPurchaseFromDeal(orgId, {
+          id: before.id,
+          propertyId: before.propertyId,
+          acceptedAmount: before.acceptedAmount,
+          closingDate: before.closingDate,
+          ...agreedFor(before.id),
+        });
       }
     }
 

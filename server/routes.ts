@@ -1599,6 +1599,17 @@ export async function registerRoutes(
       if (!newStage || typeof newStage !== "string") {
         return Errors.badRequest(res, "newStage is required");
       }
+
+      // The agreed price and closing date the screen asked for, per deal.
+      const { bulkStageDetailsSchema } = await import("@shared/lifecycle/dealStageDetails");
+      const parsedDetails = bulkStageDetailsSchema.safeParse({ details: req.body.details });
+      if (!parsedDetails.success) {
+        return Errors.badRequest(res, parsedDetails.error.issues[0].message, parsedDetails.error.issues);
+      }
+      const { details } = parsedDetails.data;
+      if (details.some((d) => !ids.includes(d.id))) {
+        return Errors.badRequest(res, "A price or closing date was sent for a deal that is not in this move");
+      }
       
       // Validate stage against the shared vocabulary (W3.4 — this route
       // used to carry its own duplicated list and NO transition check,
@@ -1664,7 +1675,7 @@ export async function registerRoutes(
       
       // Perform the bulk update
       const idsToUpdate = dealsToUpdate.map(d => d.id);
-      const updatedCount = await storage.bulkUpdateDeals(org.id, idsToUpdate, { status: newStage }, { actorUserId: req.user?.id ?? null });
+      const updatedCount = await storage.bulkUpdateDeals(org.id, idsToUpdate, { status: newStage }, { actorUserId: req.user?.id ?? null, details });
 
       // A bulk stage move is N real transitions. This route emitted no
       // deal.stage_changed for workflows (audit of e3debe0); `dealsToUpdate`
@@ -1672,7 +1683,7 @@ export async function registerRoutes(
       // recorded by the repository's bulkUpdateDeals.)
       const { emitDealStageChanged } = await import("./services/dealEvents");
       for (const before of dealsToUpdate) {
-        emitDealStageChanged(org.id, before, { ...before, status: newStage });
+        emitDealStageChanged(org.id, before, { ...before, ...details.find((d) => d.id === before.id), status: newStage });
       }
       
       // Save previous states for undo capability
@@ -1690,7 +1701,7 @@ export async function registerRoutes(
         action: "bulk_stage_update",
         entityType: "deal",
         entityId: 0,
-        changes: { after: { ids: idsToUpdate, newStage, previousStates, count: updatedCount } } as any,
+        changes: { after: { ids: idsToUpdate, newStage, previousStates, count: updatedCount, details } } as any,
         ipAddress: req.ip || req.socket?.remoteAddress,
         userAgent: req.headers["user-agent"],
       });

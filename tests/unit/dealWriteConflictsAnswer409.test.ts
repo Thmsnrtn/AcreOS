@@ -12,9 +12,10 @@
  * Population: every call of `storage.updateDeal(` or
  * `storage.bulkUpdateDeals(` anywhere under `server/`, parsed with the
  * TypeScript compiler (a parse never reads a comment). A call lexically
- * inside an Express route registration (`app|api|router.<verb>("/api/…",
- * …)`) is IN the rule: its nearest enclosing `try` inside that handler must
- * have a catch whose FIRST statement is
+ * inside an Express route registration (`app|api|router.<verb>("/…", …)`) is
+ * IN the rule (2026-12-21: any path, not only "/api/…", which missed the
+ * mounted router's `/deals/update` and its 500): its nearest enclosing `try`
+ * inside that handler must have a catch whose FIRST statement is
  * `if (answerDealWriteRefusal(res, <catch var>)) return;`. A call outside
  * a route (services, workflows, Pax tools) answers no HTTP request and is
  * counted, not judged; the count is pinned so a new caller is seen.
@@ -62,7 +63,7 @@ function routeOf(node: ts.Node): { route: string; handler: ts.Node } | null {
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && VERBS.has(n.expression.name.text)) {
       const target = n.expression.expression;
       const first = n.arguments[0];
-      if (ts.isIdentifier(target) && /^(app|api|router)$/.test(target.text) && first && ts.isStringLiteralLike(first) && first.text.startsWith("/api/")) {
+      if (ts.isIdentifier(target) && /^(app|api|router)$/.test(target.text) && first && ts.isStringLiteralLike(first) && first.text.startsWith("/")) {
         return { route: `${n.expression.name.text.toUpperCase()} ${first.text}`, handler: lastFn ?? n };
       }
     }
@@ -136,7 +137,7 @@ describe("every route that writes a deal answers a lost race 409 (DEFECT-0276 (2
     // PUT, enrich (2), stage, advance-stage, bulk update, dual-agency,
     // assignment, bulk stage, bulk undo. A drop means the parse stopped
     // seeing one.
-    expect(routeSites.length).toBeGreaterThanOrEqual(10);
+    expect(routeSites.length).toBeGreaterThanOrEqual(11);
     const routes = new Set(routeSites.map((s) => `${s.file} ${s.route}`));
     for (const r of [
       "server/routes-deals.ts PUT /api/deals/:id",
@@ -148,6 +149,7 @@ describe("every route that writes a deal answers a lost race 409 (DEFECT-0276 (2
       "server/routes-deals.ts PUT /api/deals/:id/assignment",
       "server/routes.ts POST /api/deals/bulk-stage-update",
       "server/routes.ts POST /api/deals/bulk-stage-undo",
+      "server/routes-bulk.ts POST /deals/update",
     ]) {
       expect(routes, r).toContain(r);
     }
@@ -156,7 +158,8 @@ describe("every route that writes a deal answers a lost race 409 (DEFECT-0276 (2
   it("counts the callers that answer no request, so a new one is seen", () => {
     // Services, workflows, Pax tools and voice-call updates. Raise only with
     // the new caller named in the commit; a route caller never counts here.
-    expect(sites.filter((s) => s.route === null).length).toBe(9);
+    // 9 -> 8 on 2026-12-21: routes-bulk's `/deals/update` was miscounted here.
+    expect(sites.filter((s) => s.route === null).length).toBe(8);
   });
 
   it("every route writer opens its catch with answerDealWriteRefusal(res, err)", () => {

@@ -33,6 +33,7 @@ import type { Deal, Property, DealChecklistItem, DocumentPackage } from "@shared
 import { z } from "zod";
 import { DealCalculator, type AnalysisResults } from "@/components/deal-calculator";
 import { useToast } from "@/hooks/use-toast";
+import { refusalMessage } from "@/lib/error-utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 import {
@@ -53,7 +54,11 @@ import { FirstHelloEmpty } from "@/components/empty-state";
 import { SavedViewsSelector } from "@/components/saved-views-selector";
 import type { SavedView } from "@shared/schema";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { format, differenceInDays } from "date-fns";
+import { differenceInDays } from "date-fns";
+import { calendarDateToInput } from "@/lib/calendar-date";
+import { parseCalendarDate } from "@shared/dates/calendar";
+import { DEAL_STATUS_TRANSITIONS, isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
+import { StageDetailsDialog, stageAsksForDetails, type StageDetails } from "@/components/deals/StageDetailsDialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -209,7 +214,9 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typeFilter]);
-  const { mutate: updateDealStage } = useUpdateDeal();
+  const { mutate: updateDealStage, isPending: isMovingDeal } = useUpdateDeal();
+  // A drop on Accepted or Closed waits here while its price is asked for.
+  const [pendingMove, setPendingMove] = useState<{ dealId: number; stage: "accepted" | "closed" } | null>(null);
 
   // ── BD-2: in-house drag layer for the board (replaces @dnd-kit) ──
   // Pointer parity with the old PointerSensor: drag starts from the card's
@@ -241,27 +248,41 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
     return d?.property ? `${d.property.county}, ${d.property.state}` : `${dealLabel} ${dealId}`;
   };
 
-  const moveDealToStage = (dealId: number, newStage: string) => {
+  const stageDetailsFor = (dealId: number) => {
+    const d = enrichedDeals.find(x => x.id === dealId);
+    return { ...d, id: dealId, label: `${dragLabelFor(dealId)}${d?.property ? ` (#${dealId})` : ""}` };
+  };
+
+  const moveDealToStage = (dealId: number, newStage: string, details?: StageDetails) => {
     const stageDef = dealStages.find(s => s.value === newStage);
     if (!stageDef) return;
     const previousDeal = enrichedDeals.find(d => d.id === dealId);
     if (previousDeal && previousDeal.status === newStage) return;
+    // A move the stages do not allow goes straight on, to be refused in words.
+    if (!details && stageAsksForDetails(newStage) && !validateDealTransition(previousDeal?.status, newStage)) {
+      setDragAnnouncement(`Add the agreed price to move ${dragLabelFor(dealId)} to ${stageDef.label}.`);
+      setPendingMove({ dealId, stage: newStage });
+      return;
+    }
     const locationLabel = previousDeal?.property
       ? `${previousDeal.property.county}, ${previousDeal.property.state}`
       : `${dealLabel} #${dealId}`;
     updateDealStage(
-      { id: dealId, status: newStage },
+      { ...details, id: dealId, status: newStage },
       {
         onSuccess: () => {
+          setPendingMove(null);
           toast({
             title: "Stage updated",
             description: `${locationLabel} moved to ${stageDef.label}.`,
           });
         },
-        onError: (err: any) => {
+        // The hook has already put the card back; this says why, in the
+        // server's words (a refused close names the items still open).
+        onError: (err) => {
           toast({
             title: `Couldn't move ${dealLower}`,
-            description: err?.message || "Your change didn't save. Try again in a moment.",
+            description: refusalMessage(err),
             variant: "destructive",
           });
         },
@@ -585,11 +606,11 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
     });
   };
   
-  const handleBulkStageUpdate = () => {
+  const handleBulkStageUpdate = (details?: StageDetails[]) => {
     if (!bulkTargetStage || selectedDealIds.size === 0) return;
     
     bulkStageUpdate(
-      { ids: Array.from(selectedDealIds), newStage: bulkTargetStage, confirmed: true },
+      { ids: Array.from(selectedDealIds), newStage: bulkTargetStage, confirmed: true, details },
       {
         onSuccess: (data) => {
           if ('success' in data && data.success) {
@@ -629,10 +650,10 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
             });
           }
         },
-        onError: (err: any) => {
+        onError: (err) => {
           toast({
             title: "Couldn't update stage",
-            description: err?.message || "Your changes didn't save. Try again in a moment.",
+            description: refusalMessage(err),
             variant: "destructive",
           });
         },
@@ -803,6 +824,11 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                     ) : (
                       <p className="text-lg md:text-2xl font-bold tabular-nums text-acr-pos truncate" data-testid="text-closed-value">
                         {usd(closedValue, { noCents: true })}
+                      </p>
+                    )}
+                    {!aggregatesFailed && !!aggTotals?.closedWithoutPriceCount && (
+                      <p className="text-xs text-muted-foreground" data-testid="text-closed-without-price">
+                        {plural(aggTotals.closedWithoutPriceCount, dealLower, dealsLower)} with no price, not counted
                       </p>
                     )}
                   </div>
@@ -1261,13 +1287,36 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
         variant="destructive"
       />
 
+      {pendingMove && (
+        <StageDetailsDialog
+          key={`${pendingMove.dealId}-${pendingMove.stage}`}
+          deals={[stageDetailsFor(pendingMove.dealId)]}
+          stage={pendingMove.stage}
+          stageLabel={dealStages.find(s => s.value === pendingMove.stage)?.label ?? pendingMove.stage}
+          isPending={isMovingDeal}
+          onConfirm={([details]) => moveDealToStage(pendingMove.dealId, pendingMove.stage, details)}
+          onClose={() => setPendingMove(null)}
+        />
+      )}
+
+      {bulkStageDialogOpen && stageAsksForDetails(bulkTargetStage) && (
+        <StageDetailsDialog
+          deals={Array.from(selectedDealIds).map(stageDetailsFor).filter(d => d.status !== bulkTargetStage)}
+          stage={bulkTargetStage}
+          stageLabel={dealStages.find(s => s.value === bulkTargetStage)?.label ?? bulkTargetStage}
+          isPending={isBulkStageUpdating}
+          onConfirm={handleBulkStageUpdate}
+          onClose={() => setBulkStageDialogOpen(false)}
+        />
+      )}
+
       <ConfirmDialog
-        open={bulkStageDialogOpen}
+        open={bulkStageDialogOpen && !stageAsksForDetails(bulkTargetStage)}
         onOpenChange={setBulkStageDialogOpen}
         title={`Update ${dealLower} stages`}
         description={`Move ${plural(selectedDealIds.size, dealLower, dealsLower)} to "${dealStages.find(s => s.value === bulkTargetStage)?.label || bulkTargetStage}"? You can undo this action.`}
         confirmLabel="Update Stages"
-        onConfirm={handleBulkStageUpdate}
+        onConfirm={() => handleBulkStageUpdate()}
         isLoading={isBulkStageUpdating}
       />
 
@@ -1411,6 +1460,10 @@ function DealCard({ deal, onSelect, isDragging = false, isSelected, onToggleSele
   const isActiveStage = !isClosed;
   const { isMobile } = useIsMobile();
   const { mutate: advanceStage, isPending: isAdvancing } = useAdvanceDealStage();
+  const { mutate: moveWithDetails, isPending: isMoving } = useUpdateDeal();
+  const [swipeStage, setSwipeStage] = useState<"accepted" | "closed" | null>(null);
+  // The stage the server's own table advances this deal to.
+  const nextStage = isDealStatus(deal.status) ? DEAL_STATUS_TRANSITIONS[deal.status].find((s) => s !== "cancelled") : undefined;
 
   // Snooze: hide deal card for 24 h using localStorage (mirrors Decision Queue pattern)
   const snoozeKey = `deal-snooze-${deal.id}`;
@@ -1600,12 +1653,23 @@ function DealCard({ deal, onSelect, isDragging = false, isSelected, onToggleSele
   // On desktop, render the card directly (DnD handles repositioning).
   if (isMobile && isActiveStage) {
     return (
+      <>
+      {swipeStage && (
+        <StageDetailsDialog
+          deals={[{ ...deal, label: `${cardDealLabel} #${deal.id}` }]}
+          stage={swipeStage}
+          stageLabel={dealStageLabel(swipeStage, persona)}
+          isPending={isMoving}
+          onConfirm={([details]) => moveWithDetails({ ...details, id: deal.id, status: swipeStage }, { onSuccess: () => setSwipeStage(null) })}
+          onClose={() => setSwipeStage(null)}
+        />
+      )}
       <SwipeableCard
         leftAction={{
           icon: ChevronsRight,
           label: "Advance",
           tone: "pos",
-          onAction: () => advanceStage(deal.id),
+          onAction: () => (nextStage && stageAsksForDetails(nextStage) ? setSwipeStage(nextStage) : advanceStage(deal.id)),
         }}
         rightAction={{
           icon: Archive,
@@ -1617,6 +1681,7 @@ function DealCard({ deal, onSelect, isDragging = false, isSelected, onToggleSele
       >
         {cardInner}
       </SwipeableCard>
+      </>
     );
   }
 
@@ -1757,8 +1822,8 @@ function DealForm({ onSuccess }: { onSuccess: () => void }) {
                   <Input
                     type="date"
                     className="min-h-[44px]"
-                    value={field.value instanceof Date && !isNaN(field.value.getTime()) ? format(field.value, 'yyyy-MM-dd') : ''}
-                    onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value) : undefined)}
+                    value={calendarDateToInput(field.value)}
+                    onChange={(e) => field.onChange(parseCalendarDate(e.target.value) ?? undefined)}
                     data-testid="input-offer-date"
                   />
                 </FormControl>
@@ -1779,8 +1844,8 @@ function DealForm({ onSuccess }: { onSuccess: () => void }) {
                   <Input
                     type="date"
                     className="min-h-[44px]"
-                    value={field.value instanceof Date && !isNaN(field.value.getTime()) ? format(field.value, 'yyyy-MM-dd') : ''}
-                    onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value) : undefined)}
+                    value={calendarDateToInput(field.value)}
+                    onChange={(e) => field.onChange(parseCalendarDate(e.target.value) ?? undefined)}
                     data-testid="input-closing-date"
                   />
                 </FormControl>

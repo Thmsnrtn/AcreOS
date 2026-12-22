@@ -922,7 +922,7 @@ export const toolDefinitions = {
         deal_id: { type: "number", description: "The deal ID to update" },
         status: { type: "string", description: "New deal status" },
         offerAmount: { type: "number", description: "Updated offer amount" },
-        notes: { type: "string", description: "Updated notes" }
+        notes: { type: "string", description: "A note to add. It goes after the deal's existing notes, so send only the new text." }
       },
       required: ["deal_id"]
     }
@@ -3403,16 +3403,19 @@ export async function executeTool(
         const dealUpdates: Record<string, any> = {};
         if (args.status) dealUpdates.status = args.status;
         if (args.offerAmount !== undefined) dealUpdates.offerAmount = String(args.offerAmount);
-        if (args.notes) dealUpdates.notes = args.notes;
 
         // The real pre-image, by id (DEFECT-0171): `find` over the 5000-row
         // capped list missed older deals, so the receipt's "before" values
         // were undefined and the stage-change event was dropped.
         const dealBeforeUpdate = await storage.getDeal(org.id, args.deal_id);
+        // Checked for every change: an amount or a note on a deal that is not
+        // here used to answer "Deal updated successfully".
+        if (!dealBeforeUpdate || dealBeforeUpdate.status === "deleted") return toolRefusal({ what: "No deal with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Open Deals to find the one you mean" });
+        // Notes are added to, never replaced: the customer's own are in there.
+        if (args.notes) dealUpdates.notes = [dealBeforeUpdate.notes, args.notes].filter(Boolean).join("\n\n");
         // The state machine, as every other writer (audit of 9ed61f4: this
         // wrote any string the model supplied).
         if (dealUpdates.status !== undefined) {
-          if (!dealBeforeUpdate) return toolRefusal({ what: "No deal with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Open Deals to find the one you mean" });
           const refusal = validateDealTransition(dealBeforeUpdate.status, String(dealUpdates.status));
           if (refusal) return toolRefusal({ what: "The deal's stage was not changed", why: `${plainStageWords(refusal)}`, unlock: `Pick one of these stages: ${DEAL_STATUSES.map(plainStageWords).join(", ")}` });
         }

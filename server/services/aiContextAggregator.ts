@@ -1,6 +1,7 @@
 import { storage } from "../storage";
 import { paxBookContext } from "../storage/paxBookContext";
 import { clock } from "../utils/clock";
+import { calendarDayIn } from "@shared/dates/calendar";
 import {
   listAcquiredNotesForPax,
   summarizeAcquiredBook,
@@ -90,7 +91,7 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
   const totalOutstanding = book.servicedNotes.totalOutstanding;
 
   const pendingTasks = tasks.filter(t => t.status === "pending" || t.status === "in_progress");
-  const overdueTasks = pendingTasks.filter(t => t.dueDate && new Date(t.dueDate) < now);
+  const overdueTasks = pendingTasks.filter(t => t.dueDate && new Date(t.dueDate) < calendarDayIn(now, org?.timezone));
 
   const newLeadsCount = book.leads.byStatus["new"] ?? 0;
   const leadsByStatus = book.leads.byStatus;

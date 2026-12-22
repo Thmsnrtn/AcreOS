@@ -17,6 +17,7 @@ import { refuseUnpermittedAssignment } from "./utils/leadAssignmentGate";
 import { refuseBulkLeadWrite } from "./utils/assignedLeadGate";
 import { db } from "./db";
 import { storage } from "./storage";
+import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 import { leads, properties, tasks, type InsertDeal } from "@shared/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { filterOutHeldIds } from "./services/legalHold";
@@ -224,6 +225,7 @@ router.post("/deals/update", async (req: AuthenticatedRequest, res: Response) =>
 
     res.json({ success: true, updated: parsedIds.length });
   } catch (err) {
+    if (answerDealWriteRefusal(res, err)) return;
     logger.error("bulk.deals.update failed", err instanceof Error ? err : undefined);
     Errors.internal(res, err);
   }

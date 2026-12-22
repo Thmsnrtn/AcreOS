@@ -692,11 +692,19 @@ Respond in JSON format:
         // A status read out of a call transcript must be a real, legal next
         // stage — the same state machine every other writer is held to.
         const proposedStatus = updates.dealUpdates.status;
-        const statusRefusal = proposedStatus
+        let statusRefusal = proposedStatus
           ? (isDealStatus(proposedStatus) && isDealStatus(deal.status ?? "")
               ? validateDealTransition(deal.status as string, proposedStatus)
               : `not a deal stage: ${proposedStatus}`)
           : null;
+        // Asked before the write, because the repository would refuse the whole
+        // update and the call's notes would be lost with the stage.
+        if (proposedStatus === "closed" && deal.status !== "closed" && !statusRefusal) {
+          const { storage } = await import("../storage");
+          const { dealsBlockedFromClosing } = await import("../storage/dealRepo");
+          const blocked = await dealsBlockedFromClosing(storage, transcript.organizationId, [deal.id]);
+          if (blocked.length > 0) statusRefusal = `${blocked[0].openItems.length} required closing item(s) still open`;
+        }
         if (proposedStatus && statusRefusal) {
           logger.warn("[voice-call-ai] deal status from call not applied", { dealId: deal.id, reason: statusRefusal });
         }

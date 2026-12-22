@@ -48,11 +48,13 @@ export interface DealAggregateRow {
   stalledCount: number;
   /** Deals whose days-in-stage >= ceil(benchmark * 1.25) — includes stalled. */
   warnAtLeastCount: number;
+  /** Deals with no accepted amount recorded. */
+  noAcceptedAmountCount: number;
 }
 
 export interface DealAggregatesResponse {
   totals: {
-    /** All deals in scope, every status (incl. cancelled). */
+    /** All deals in scope, every status incl. cancelled; the route leaves deleted deals out. */
     totalDeals: number;
     /** type=acquisition, status != cancelled. */
     acquisitions: number;
@@ -62,6 +64,8 @@ export interface DealAggregatesResponse {
     totalPipelineValue: number;
     /** Sum of accepted amount over closed deals. */
     closedValue: number;
+    /** Closed deals with no accepted amount: they are NOT in closedValue, so the figure says so. */
+    closedWithoutPriceCount: number;
     /** Active deals at >= 2x their stage benchmark. */
     stalledCount: number;
     /** Active deals at >= 1.25x benchmark but below the stalled threshold. */
@@ -88,6 +92,7 @@ export function foldDealAggregates(rows: DealAggregateRow[]): DealAggregatesResp
     dispositions: 0,
     totalPipelineValue: 0,
     closedValue: 0,
+    closedWithoutPriceCount: 0,
     stalledCount: 0,
     warningCount: 0,
   };
@@ -116,7 +121,10 @@ export function foldDealAggregates(rows: DealAggregateRow[]): DealAggregatesResp
       // positive benchmarks), so the strictly-warning band is the difference.
       totals.warningCount += Math.max(0, warnAtLeast - stalled);
     }
-    if (row.status === "closed") closedValueCents += acceptedCents;
+    if (row.status === "closed") {
+      closedValueCents += acceptedCents;
+      totals.closedWithoutPriceCount += Number(row.noAcceptedAmountCount) || 0;
+    }
 
     const stage = stageMap.get(row.status) ?? { count: 0, valueCents: 0 };
     stage.count += count;

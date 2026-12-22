@@ -66,6 +66,7 @@ interface SubdivisionResponse {
     totalParentAcres: number | null;
     parentBasisCents: number | null;
     soldChildCount: number;
+    soldWithoutPriceCount: number;
     soldProceedsCents: number;
     remainingChildCount: number;
     remainingChildAcres: number;
@@ -172,6 +173,10 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
   const remainingPct = m.parentBasisCents
     ? Math.round((m.soldProceedsCents / m.parentBasisCents) * 100)
     : 0;
+  // Proceeds are unknown for these lots, so nothing derived from the total is
+  // stated as if it were complete.
+  const unpriced = m.soldWithoutPriceCount;
+  const unpricedNote = `Sold price not recorded on ${unpriced} lot${unpriced === 1 ? "" : "s"}`;
 
   return (
     <div className="space-y-4">
@@ -188,12 +193,18 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
         </CardHeader>
         <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <Tile label="Parent basis" value={fmtUsdCents(m.parentBasisCents)} />
-          <Tile label="Sold proceeds" value={fmtUsdCents(m.soldProceedsCents)} sub={`${m.soldChildCount} of ${m.childCount} sold (${remainingPct}% recovered)`} />
-          <Tile label="Cost / remaining acre" value={fmtUsdCents(m.blendedCostPerRemainingAcreCents)} sub={fmtAcres(m.remainingChildAcres) + " left"} />
+          <Tile
+            label="Sold proceeds"
+            value={unpriced > 0 && unpriced === m.soldChildCount ? "Not recorded" : fmtUsdCents(m.soldProceedsCents)}
+            sub={unpriced > 0
+              ? `${m.soldChildCount} of ${m.childCount} sold. ${unpricedNote}`
+              : `${m.soldChildCount} of ${m.childCount} sold (${remainingPct}% recovered)`}
+          />
+          <Tile label="Cost / remaining acre" value={fmtUsdCents(m.blendedCostPerRemainingAcreCents)} sub={fmtAcres(m.remainingChildAcres) + " left" + (unpriced > 0 ? `. ${unpricedNote}` : "")} />
           <Tile
             label="Breakeven gap"
             value={fmtUsdCents(m.breakevenAtCurrentAskingCents)}
-            sub={m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "above breakeven at asking" : "still below breakeven"}
+            sub={unpriced > 0 ? unpricedNote : m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "above breakeven at asking" : "still below breakeven"}
             tone={m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "pos" : "warn"}
           />
         </CardContent>
@@ -342,7 +353,7 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
                         <td className="px-2 py-2 text-right">{fmtAcres(c.sizeAcres)}</td>
                         <td className="px-2 py-2"><Badge variant={b.tone}>{b.label}</Badge></td>
                         <td className="px-2 py-2 text-right">{fmtUsdString(c.listPrice)}</td>
-                        <td className="px-2 py-2 text-right">{fmtUsdString(c.soldPrice)}</td>
+                        <td className="px-2 py-2 text-right">{c.status === "sold" && !c.soldPrice ? "Not recorded" : fmtUsdString(c.soldPrice)}</td>
                         <td className="px-2 py-2 text-right text-muted-foreground">{fmtUsdCents(c.allocatedBasisCents)}</td>
                         <td className="px-2 py-2 text-right text-muted-foreground">{c.daysOnMarket ?? "—"}</td>
                         <td className="px-2 py-2 text-right">

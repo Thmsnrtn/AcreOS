@@ -43,7 +43,7 @@ describe("autopilot publish gate — screenForPublish", () => {
 
     const good = screenForPublish({
       subject: "x",
-      htmlBody: `<p><a href="https://acreos.com/x">a</a> <a href="/y">b</a> <a href="mailto:hi@acreos.com">c</a></p>${DISCLOSURE}`,
+      htmlBody: `<p><a href="https://acreos.io/x">a</a> <a href="/y">b</a> <a href="mailto:hi@acreos.io">c</a></p>${DISCLOSURE}`,
     });
     expect(good.violations.find((v) => v.code === "external_link")).toBeUndefined();
   });

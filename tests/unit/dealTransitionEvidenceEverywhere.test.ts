@@ -239,7 +239,8 @@ describe("the repository records the evidence on a real transition", () => {
     // signed-in person, plus the two Pax tools that move a deal for one.
     const SITES: Array<[string, RegExp]> = [
       ["server/routes-deals.ts", /storage\.updateDeal\(dealId, validated,[^\n]*\)/],
-      ["server/routes-deals.ts", /storage\.updateDeal\(dealId, \{ status: stage \}[^\n]*\)/],
+      // 2026-12-22: the stage route saves the closing price and date in the same write.
+      ["server/routes-deals.ts", /storage\.updateDeal\(dealId, \{ \.\.\.details\.data, status: stage \}[^\n]*\)/],
       ["server/routes-deals.ts", /storage\.updateDeal\(dealId, \{ status: nextStatus \}[^\n]*\)/],
       ["server/routes-deals.ts", /storage\.bulkUpdateDeals\(org\.id, ids, updates[^\n]*\)/],
       ["server/routes.ts", /storage\.bulkUpdateDeals\(org\.id, idsToUpdate[^\n]*\)/],

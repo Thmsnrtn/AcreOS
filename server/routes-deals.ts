@@ -10,7 +10,8 @@ import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayloa
 import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawWireConfirmation } from "./services/closingEvidence";
 import { storage } from "./storage";
 import { z } from "zod";
-import { DEAL_STATUS_TRANSITIONS as SHARED_DEAL_TRANSITIONS, validateDealTransition } from "@shared/lifecycle/pipeline-status";
+import { ADMINISTRATIVE_DEAL_STATUSES, DEAL_STATUS_TRANSITIONS as SHARED_DEAL_TRANSITIONS, validateDealTransition } from "@shared/lifecycle/pipeline-status";
+import { stageDetailsSchema } from "@shared/lifecycle/dealStageDetails";
 import { insertDealSchema } from "@shared/schema";
 import type { DueDiligenceChecklistItem, InsertDeal } from "@shared/schema";
 import { isAuthenticated } from "./auth";
@@ -22,7 +23,7 @@ import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { db, withTransaction } from "./db";
 import { dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES } from "@shared/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import {
   STAGE_BENCHMARK_DAYS,
   DEFAULT_STAGE_BENCHMARK_DAYS,
@@ -308,10 +309,12 @@ export function registerDealRoutes(app: Express): void {
       // client. Deals with no updatedAt count as 0 days (healthy).
       const daysInStage = sql`floor(extract(epoch from (now() - coalesce(${deals.updatedAt}, now()))) / 86400)`;
 
-      const where =
-        type === "all"
-          ? eq(deals.organizationId, orgId)
-          : and(eq(deals.organizationId, orgId), eq(deals.type, type));
+      // A deleted deal keeps its row; the deals list leaves it out, so do these.
+      const where = and(
+        eq(deals.organizationId, orgId),
+        notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES]),
+        type === "all" ? undefined : eq(deals.type, type),
+      );
 
       const rows: DealAggregateRow[] = await db
         .select({
@@ -328,6 +331,7 @@ export function registerDealRoutes(app: Express): void {
           // ceil() because client day-counts are integers compared against a
           // fractional 1.25x threshold. Includes stalled; folded out later.
           warnAtLeastCount: sql<number>`(count(*) filter (where ${daysInStage} >= ceil(${benchmarkCase} * 1.25)))::int`,
+          noAcceptedAmountCount: sql<number>`(count(*) filter (where coalesce(${deals.acceptedAmount}, 0) = 0))::int`,
         })
         .from(deals)
         .where(where)
@@ -845,6 +849,22 @@ export function registerDealRoutes(app: Express): void {
   // view because existing rows may carry legacy statuses.
   const DEAL_STATUS_TRANSITIONS: Record<string, readonly string[]> = SHARED_DEAL_TRANSITIONS;
 
+  /** Answers 400 when the rate is over the property's state limit. True = refused. */
+  async function refuseUsuriousRate(res: Response, orgId: number, propertyId: number | null | undefined, rate: unknown): Promise<boolean> {
+    if (!rate || !propertyId) return false;
+    const property = await storage.getProperty(orgId, propertyId);
+    if (!property?.state) return false;
+    const usury = checkUsury(property.state, Number(rate));
+    if (usury.warningLevel !== "violation") return false;
+    Errors.badRequest(res, `Interest rate ${rate}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`, {
+      code: "USURY_VIOLATION",
+      limit: usury.maxAllowedRate,
+      rate,
+      state: property.state,
+    });
+    return true;
+  }
+
   api.put("/api/deals/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
@@ -877,20 +897,7 @@ export function registerDealRoutes(app: Express): void {
       // Usury hard block: check updated analysisResults.interestRate against state law before saving
       const updatedInterestRate = validated.analysisResults?.interestRate ?? existingDeal.analysisResults?.interestRate;
       const updatedPropertyId = validated.propertyId ?? existingDeal.propertyId;
-      if (updatedInterestRate && updatedPropertyId) {
-        const property = await storage.getProperty(org.id, updatedPropertyId);
-        if (property?.state) {
-          const usury = checkUsury(property.state, Number(updatedInterestRate));
-          if (usury.warningLevel === 'violation') {
-            return Errors.badRequest(res, `Interest rate ${updatedInterestRate}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`, {
-              code: 'USURY_VIOLATION',
-              limit: usury.maxAllowedRate,
-              rate: updatedInterestRate,
-              state: property.state,
-            });
-          }
-        }
-      }
+      if (await refuseUsuriousRate(res, org.id, updatedPropertyId, updatedInterestRate)) return;
 
       // The operator may attest on this request that the purchase agreement is
       // signed outside AcreOS (DEFECT-0232). The repository's transition hook
@@ -2383,6 +2390,9 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   api.patch("/api/deals/:id/stage", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const { stage, force } = req.body;
+      // The agreed price and closing date the deal page asked for.
+      const details = stageDetailsSchema.safeParse(req.body.details ?? {});
+      if (!details.success) return Errors.badRequest(res, details.error.issues[0].message, details.error.issues);
       const dealId = Number(routeParam(req.params.id));
       const org = req.organization;
 
@@ -2396,14 +2406,23 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       const stageRefusal = validateDealTransition(existingDeal.status, stage);
       if (stageRefusal) return Errors.badRequest(res, stageRefusal);
 
-      if (!force) {
+      // A close is held by the repository's closing gate, like every other
+      // close; this asks about the earlier stages, which only this route gates.
+      if (!force && stage !== "closed") {
         const stageGate = await storage.checkStageGate(org.id, dealId, stage);
         if (!stageGate.canAdvance) {
           return Errors.badRequest(res, "Cannot advance stage: incomplete required checklist items", { incompleteItems: stageGate.incompleteItems });
         }
       }
 
-      const deal = await storage.updateDeal(dealId, { status: stage }, undefined, org.id, { actorUserId: req.user?.id ?? null });
+      // The deal page closes here when items are open, instead of through PUT,
+      // so PUT's usury block has to hold here too.
+      if (stage === "closed" && await refuseUsuriousRate(res, org.id, existingDeal.propertyId, existingDeal.analysisResults?.interestRate)) return;
+
+      // `force` on a close is the deal page's "Close with these open". Viewers
+      // are refused by getOrCreateOrg's read-only gate, as on every write. The
+      // repository records who closed it and what was open.
+      const deal = await storage.updateDeal(dealId, { ...details.data, status: stage }, undefined, org.id, { actorUserId: req.user?.id ?? null, closeWithOpenItems: force === true });
       if (!deal) return Errors.notFound(res, "Deal");
 
       // Wave B — this is the Kanban drag / keyboard-move path (client

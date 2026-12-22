@@ -38,7 +38,6 @@ import {
   Brain,
   Sparkles,
   X,
-  Gift,
   Paperclip,
   Image as ImageIcon,
   Square
@@ -103,7 +102,6 @@ interface Suggestion {
 
 interface SuggestionsResponse {
   suggestions: Suggestion[];
-  trialTokens: number;
   tier: string;
 }
 
@@ -337,7 +335,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
   });
   
   const suggestions = suggestionsData?.suggestions || [];
-  const trialTokens = suggestionsData?.trialTokens || 0;
 
   const { data: conversations = [], isLoading: conversationsLoading } = useQuery<Conversation[]>({
     queryKey: ["/api/ai/conversations"],
@@ -674,12 +671,8 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
 
   const handleSuggestionClick = (suggestion: Suggestion) => {
     if (!suggestion.available && suggestion.category === "action") {
-      if (suggestion.canUseTrialToken && trialTokens > 0) {
-        toast({
-          title: "Trial token available",
-          description: `You have ${trialTokens} trial tokens. This action will use 1 token. Type your request to try it!`,
-          variant: "default",
-        });
+      // No token talk here: a chat message never spends a trial token.
+      if (suggestion.canUseTrialToken) {
         setInput(suggestion.label);
         textareaRef.current?.focus();
       } else {
@@ -844,17 +837,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                         <p className="text-sm text-acr-ink-2 max-w-md mb-4">
                           Ask about your pipeline, a specific deal, or anything across your portfolio.
                         </p>
-                        {trialTokens > 0 && (
-                          <div
-                            className="flex items-center gap-2 mb-8 px-3 py-2 rounded-md bg-acr-pos-soft border border-acr-pos/30"
-                            data-testid="trial-tokens-indicator"
-                          >
-                            <Gift className="w-4 h-4 text-acr-pos shrink-0" aria-hidden="true" />
-                            <span className="text-sm text-acr-pos">
-                              {trialTokens} trial token{trialTokens !== 1 ? 's' : ''} available
-                            </span>
-                          </div>
-                        )}
                         
                         {suggestions.length > 0 && (
                           <div className="w-full max-w-2xl">
@@ -878,14 +860,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                                       {suggestion.category === "insight" && (
                                         <Badge variant="secondary" className="text-xs ml-auto">
                                           Free
-                                        </Badge>
-                                      )}
-                                      {suggestion.category === "action" && !suggestion.available && suggestion.canUseTrialToken && (
-                                        <Badge
-                                          variant="outline"
-                                          className="text-xs ml-auto bg-acr-pos-soft text-acr-pos-soft-ink border-acr-pos/30"
-                                        >
-                                          Try Free
                                         </Badge>
                                       )}
                                       {suggestion.category === "action" && !suggestion.available && !suggestion.canUseTrialToken && (

@@ -22,6 +22,7 @@ import { recordPaxEffect } from "./paxReceipts";
 import type { PaxStance } from "@shared/pax-controls";
 import { isGapStepStatus } from "@shared/workflows/runGaps";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 
 // Re-export the live-trigger source of truth for server-side consumers and
 // tests. The list itself lives in shared/ so the client (builder + gallery
@@ -2823,8 +2824,9 @@ class WorkflowEngine {
     const title = this.interpolateTemplate(config.title || "", context.variables);
     const description = this.interpolateTemplate(config.description || "", context.variables);
 
+    // A due date is a calendar day, counted from today where the customer is.
     const dueDate = config.dueInDays
-      ? new Date(clock.nowMs() + config.dueInDays * 24 * 60 * 60 * 1000)
+      ? new Date((await orgToday(context.organizationId)).getTime() + config.dueInDays * 24 * 60 * 60 * 1000)
       : undefined;
 
     const task = await storage.createTask({

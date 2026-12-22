@@ -41,7 +41,7 @@ function serviceAccount(): ServiceAccount | null {
   return null;
 }
 
-/** The configured GSC property (e.g. "sc-domain:acreos.com" or "https://acreos.com/"). */
+/** The configured GSC property (e.g. "sc-domain:example.com" or "https://example.com/"). */
 export function gscSiteUrl(): string | null {
   return process.env.GSC_SITE_URL?.trim() || null;
 }
