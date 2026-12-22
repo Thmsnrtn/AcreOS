@@ -17,7 +17,7 @@
  * queued letter waits out its hold.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, Response as ExpressResponse } from "express";
 import request from "supertest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
 
@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 60_000 });
 
 vi.mock("../../server/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../server/auth")>()),
-  isAuthenticated: (req: Request, res: Response, next: NextFunction) => {
+  isAuthenticated: (req: Request, res: ExpressResponse, next: NextFunction) => {
     const id = req.header("x-test-user");
     if (!id) return res.status(401).json({ error: "unauthorized" });
     Object.assign(req, { user: { id, email: `${id}@trial-terms.test` } });
