@@ -10,7 +10,7 @@ We never pass a cron pattern to the queue, so the flaw was not reachable from ou
 
 - `bullmq` 5.79.2 to 6.7.14, which brings `cron-parser` 5.10.7, `msgpackr` 2.1.4 and `luxon` 3.7.2.
 - Version 6 expects the app to supply `ioredis`. We already do, at a fixed 5.10.1. It did not change.
-- No application code changed.
+- The admin queue route no longer asks for a count of "paused" jobs. Version 6 has no such state: jobs in a paused queue stay in "waiting". Nothing in the app pauses the queue and no page reads that count, which was always 0. The type check found this, after the first push of this branch.
 
 ### Proof
 
