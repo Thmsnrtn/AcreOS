@@ -31,6 +31,10 @@
  * guarded server-side — no tenant, no activation), and a banner says
  * plainly that a draft runs no charges and no clocks until then.
  *
+ * ENDING AND RENEWING. The way out of `active` is LeaseRowActions
+ * (components/rentals/lease-row-actions.tsx). Without it a moved-out tenant was
+ * charged every month and the deposit clock never started.
+ *
  * UNITS TAB. This page now has two tabs: Leases and Units. The units surface
  * (client/src/components/rentals/units-panel.tsx) is a TAB here rather than a
  * route of its own because "no new top-level nav entries EVER" is a standing
@@ -59,9 +63,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { LEASE_STATE_CODES, refusalFrom, showsBookingsTab, stateForProperty } from "@/lib/lease-form";
+import { LEASE_STATE_CODES, postJson, refusalText, showsBookingsTab, stateForProperty } from "@/lib/lease-form";
 import { PropertyCombobox, propertyLabel } from "@/components/property-combobox";
 import { usePropertiesByIds, usePropertySearch } from "@/hooks/use-properties";
+import { LeaseRowActions } from "@/components/rentals/lease-row-actions";
 import { UnitsPanel } from "@/components/rentals/units-panel";
 import { ExpensesPanel } from "@/components/rentals/expenses-panel";
 import { T12Workspace } from "@/components/rentals/t12-workspace";
@@ -113,29 +118,6 @@ const STATUSES = ["draft", "pending_signature", "active", "ended", "terminated",
 
 function fmtUsd(c: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(c / 100);
-}
-
-function csrf(): Record<string, string> {
-  const m = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
-  return { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(m?.[1] ?? "") };
-}
-
-/**
- * POST a lease request and return the parsed body. A refusal comes back as an
- * Error whose message is a plain sentence (see `refusalSentence`), and a
- * request that never reached the server says so — neither is left to a toast
- * that would show a bare status code or a generic line.
- */
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: "POST", credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => null);
-  if (!res) throw new Error("We couldn't reach AcreOS, so nothing was saved. Check your connection and try again.");
-  if (!res.ok) throw await refusalFrom(res);
-  return res.json() as Promise<T>;
-}
-
-/** A refusal's own sentence; anything else gets a safe plain line. */
-function refusalText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "Something went wrong and nothing was saved. Try again.";
 }
 
 function statusTone(s: string): "default" | "secondary" | "outline" | "destructive" {
@@ -516,7 +498,7 @@ export default function LeasesPage() {
                   <th className="px-3 py-2 text-left font-medium">End</th>
                   <th className="px-3 py-2 text-right font-medium">Rent</th>
                   <th className="px-3 py-2 text-left font-medium">Flags</th>
-                  <th className="px-3 py-2 text-left font-medium">Tenants / Activation</th>
+                  <th className="px-3 py-2 text-left font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -578,9 +560,16 @@ export default function LeasesPage() {
                             </span>
                           )}
                         </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
+                      ) : null}
+                      {/* Always mounted, so the result of ending or renewing
+                          stays on screen after the row's status changes. */}
+                      <LeaseRowActions
+                        lease={l}
+                        name={[
+                          leaseProperties.data?.get(l.propertyId) ? propertyLabel(leaseProperties.data.get(l.propertyId)!) : null,
+                          l.unitLabel ? `unit ${l.unitLabel}` : null,
+                        ].filter(Boolean).join(", ") || "this lease"}
+                      />
                     </td>
                   </tr>
                 ))}

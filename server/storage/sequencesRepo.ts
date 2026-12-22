@@ -182,7 +182,9 @@ export const sequencesRepo = {
       .innerJoin(leads, and(eq(sequenceEnrollments.leadId, leads.id), isNull(leads.deletedAt)))
       .where(and(
         eq(campaignSequences.organizationId, orgId),
-        eq(sequenceEnrollments.status, "active")
+        // Paused rows stay in the list: a reply, a refused send or a person
+        // pauses an enrollment, and this list is the only place to resume it.
+        inArray(sequenceEnrollments.status, ["active", "paused"])
       ))
       .orderBy(desc(sequenceEnrollments.enrolledAt));
 
