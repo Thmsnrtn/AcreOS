@@ -49,6 +49,7 @@ import type { Persona } from "@shared/models/auth";
 import { todayGuard } from "./middleware/expensiveEndpointGuard";
 import { db, storage } from "./storage";
 import { runPortfolioHealthJob, getActiveAlerts } from "./services/portfolioHealth";
+import { REDEMPTION_ALERT_TYPES } from "./services/tax/redemptionAlerts";
 import { routeAITask, TaskComplexity } from "./services/aiRouter";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
@@ -155,6 +156,7 @@ const alertHrefByType: Record<string, string> = {
   stale_leads: "/pipeline#leads",
   stuck_deals: "/pipeline#board",
   stale_avm: "/pipeline#properties",
+  ...Object.fromEntries(REDEMPTION_ALERT_TYPES.map((t) => [t, "/redemption-clock"])),
 };
 
 const alertLinkLabelByType: Record<string, string> = {
@@ -162,6 +164,7 @@ const alertLinkLabelByType: Record<string, string> = {
   stale_leads: "View leads",
   stuck_deals: "View deals",
   stale_avm: "View properties",
+  ...Object.fromEntries(REDEMPTION_ALERT_TYPES.map((t) => [t, "Open redemption clock"])),
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -1167,7 +1170,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     });
 
   // Portfolio alerts → portfolio-alert rows.
-  const alertItems: DecisionItem[] = activeAlerts.map((a: any) => {
+  const alertItems: DecisionItem[] = activeAlerts.map((a) => {
     const sev: "high" | "medium" | "low" =
       a.severity === "critical" ? "high" : a.severity === "warning" ? "medium" : "low";
     return {
@@ -1175,7 +1178,9 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       source: "portfolio-alert" as const,
       priority: sev,
       title: a.title,
-      description: a.message,
+      // The redemption alerts keep their dedupe key in `message` and the
+      // sentence for the customer in `metadata.summary`.
+      description: typeof a.metadata?.summary === "string" ? a.metadata.summary : a.message,
       actionLabel: alertLinkLabelByType[a.type] ?? "View",
       actionUrl: alertHrefByType[a.type] ?? "/",
       rank: 200 + priorityRank[sev],
