@@ -24,7 +24,7 @@ const router = Router();
 // condition + partner-split rules per parcel. Today this is paper."
 
 import { z } from "zod";
-import { and, asc, desc as descOrder, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc as descOrder, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db as drizzleDb } from "./db";
 import {
   taxSaleListings,
@@ -249,14 +249,18 @@ router.get('/auctions', async (req: AuthenticatedRequest, res: Response) => {
     const rows = await drizzleDb
       .select({
         auction: taxSaleAuctions,
-        lotCount: sql<number>`(
-          SELECT COUNT(*)::int FROM ${taxSaleListings}
-          WHERE ${taxSaleListings.auctionId} = ${taxSaleAuctions.id}
-            AND ${taxSaleListings.organizationId} = ${organizationId}
-        )`,
+        // A join, not a subquery in the select list: on a one-table select
+        // drizzle writes column names bare, so `auction_id = id` compared a lot
+        // with itself and every sale's count was wrong.
+        lotCount: sql<number>`COUNT(${taxSaleListings.id})::int`,
       })
       .from(taxSaleAuctions)
+      .leftJoin(
+        taxSaleListings,
+        and(eq(taxSaleListings.auctionId, taxSaleAuctions.id), eq(taxSaleListings.organizationId, organizationId)),
+      )
       .where(and(...conds))
+      .groupBy(taxSaleAuctions.id)
       .orderBy(asc(taxSaleAuctions.auctionDate));
 
     res.json({
@@ -337,7 +341,7 @@ async function runImportValidation(
   // by itself made a state-level list reject the second county's parcel
   // 123-45-678 as already present. Both columns are NOT NULL on this table, so
   // there was never a reason to leave them behind.
-  let existingParcels: { apn: string; county: string; state: string }[] = [];
+  let existingParcels: { apn: string; county: string; state: string; saleDate?: string | null; acquisitionSource?: string | null }[] = [];
   if (body.auctionId) {
     const rows = await drizzleDb
       .select({
@@ -353,6 +357,25 @@ async function runImportValidation(
         ),
       );
     existingParcels = rows;
+  } else {
+    // No sale selected: the list still may not double the worksheet. Compared
+    // with every lot the organization holds, but only as the same parcel AT THE
+    // SAME SALE (date + source), because a parcel that comes back in a later
+    // year's list, or over the counter after the auction, is a new lot.
+    existingParcels = await drizzleDb
+      .select({
+        apn: taxSaleListings.apn,
+        county: taxSaleListings.county,
+        state: taxSaleListings.state,
+        saleDate: sql<string | null>`to_char(COALESCE(${taxSaleListings.saleDate}, ${taxSaleAuctions.auctionDate}), 'YYYY-MM-DD')`,
+        acquisitionSource: taxSaleListings.acquisitionSource,
+      })
+      .from(taxSaleListings)
+      .leftJoin(
+        taxSaleAuctions,
+        and(eq(taxSaleAuctions.id, taxSaleListings.auctionId), eq(taxSaleAuctions.organizationId, organizationId)),
+      )
+      .where(eq(taxSaleListings.organizationId, organizationId));
   }
 
   const outcome = validateLotRows({
@@ -728,6 +751,8 @@ async function handoffWonLotToCertificate(params: {
   const saleDate =
     params.saleDate ??
     (auction?.auctionDate ? auction.auctionDate.toISOString().slice(0, 10) : null) ??
+    // Finished on a later day: the certificate starts on the day of the win.
+    (lot.status === "won" && lot.bidDate ? lot.bidDate.toISOString().slice(0, 10) : null) ??
     clock.now().toISOString().slice(0, 10);
 
   const wonAmountCents =
@@ -1002,6 +1027,9 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
       notes: z.string().max(2_000).optional(),
       // Required to log a bid or win above the listing's max (V-Tax-1 T3a).
       overMaxReason: z.string().trim().min(1).max(1_000).optional(),
+      // On a win: changes the redemption period in states that give an
+      // owner-occupier longer (TX), so it goes to the certificate.
+      ownerOccupiedAtSale: z.boolean().optional(),
     }).safeParse(req.body);
     if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
     const isBid = parsed.data.action === "bid" || parsed.data.action === "won";
@@ -1118,6 +1146,7 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
           organizationId: org.id,
           listingId: id,
           wonAmountCents: parsed.data.amountCents ?? null,
+          ownerOccupiedAtSale: parsed.data.ownerOccupiedAtSale,
         });
       } catch (certErr) {
         logger.error(
@@ -1450,7 +1479,37 @@ router.get('/auction-worksheet', async (req: Request, res: Response) => {
       .from(taxSaleListings)
       .where(and(...conds))
       .orderBy(asc(taxSaleListings.minimumBid));
-    res.json({ listings: rows });
+
+    // Which won lots have their certificate, so the worksheet can offer to
+    // finish the ones that don't. A certificate typed in by hand after the win
+    // carries no lot link, so it counts by parcel.
+    const wonIds = rows.filter((r) => r.status === "won").map((r) => r.id);
+    const certified = wonIds.length === 0
+      ? []
+      : await drizzleDb
+          .select({ id: taxSaleListings.id })
+          .from(taxSaleListings)
+          .innerJoin(
+            taxCertificates,
+            and(
+              eq(taxCertificates.organizationId, org.id),
+              or(
+                eq(taxCertificates.listingId, taxSaleListings.id),
+                and(
+                  isNull(taxCertificates.listingId),
+                  sql`lower(trim(${taxCertificates.state})) = lower(trim(${taxSaleListings.state}))`,
+                  sql`lower(trim(${taxCertificates.county})) = lower(trim(${taxSaleListings.county}))`,
+                  sql`lower(trim(${taxCertificates.apn})) = lower(trim(${taxSaleListings.apn}))`,
+                  gte(taxCertificates.createdAt, sql`${taxSaleListings.bidDate} AT TIME ZONE 'UTC'`),
+                ),
+              ),
+            ),
+          )
+          .where(and(eq(taxSaleListings.organizationId, org.id), inArray(taxSaleListings.id, wonIds)));
+    const certifiedIds = new Set(certified.map((c) => c.id));
+    res.json({
+      listings: rows.map((r) => (r.status === "won" ? { ...r, hasCertificate: certifiedIds.has(r.id) } : r)),
+    });
   } catch (err) {
     Errors.internal(res, err);
   }

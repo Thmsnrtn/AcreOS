@@ -385,7 +385,9 @@ describe("GET /api/borrower/payoff-quote — engine, session, recorded", () => {
     // fee could never be paid here — while the statement's amount due said
     // installment + fees.
     const portal = stripComments(readFileSync(resolve(__dirname, "../../client/src/pages/borrower-portal.tsx"), "utf8"));
-    expect(portal).toMatch(/const amountDueDollars = \(Math\.round\(Number\(note\.monthlyPayment \|\| 0\) \* 100\) \+ lateFeesOwedCents\) \/ 100;/);
+    // 2026-12-21: the installment part is the shared rule, capped at what is
+    // left on the loan (borrowerPortalAmountDue.test.tsx renders it).
+    expect(portal).toMatch(/const amountDueDollars = \(installmentDueCents\(note\) \+ lateFeesOwedCents\) \/ 100;/);
     expect(portal).toContain("JSON.stringify({ amount: amountDueDollars })");
     expect(portal).not.toContain("JSON.stringify({ amount: Number(note.monthlyPayment) })");
   });

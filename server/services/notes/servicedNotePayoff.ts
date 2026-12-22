@@ -15,19 +15,21 @@
  * ledger; the row goes to `note_payoff_quotes`.
  */
 
-import { storage, db } from "../../storage";
+import { db } from "../../storage";
+import type { PrimaryDb } from "../../db";
 import { notePayoffQuotes, type Note, type NotePayoffQuote, type PayoffQuoteChannel } from "@shared/schema";
 import {
   computePayoffQuote,
   decimalDollarsToCents,
   payoffInputsFromServicedNote,
+  parseIsoDateUtc,
   isoDateUtc,
   PAYOFF_DAY_COUNT_CONVENTION,
   PAYOFF_ENGINE_VERSION,
   type PayoffQuote,
   type PayoffQuoteInput,
 } from "../notePaymentMath";
-import { dayInZone } from "../form1098Batch";
+import { dayInZone, resolveOrgTimeZone } from "../form1098Batch";
 import { readNotePayments } from "../../storage/wholeBookReads";
 import {
   assessRecentlyMissedInstallments,
@@ -42,6 +44,64 @@ export interface ServicedNotePayoffInputs {
   ledgerRowsConsidered: number;
   /** SUM(late_fee_amount) over the completed ledger rows, in cents — fees already collected. */
   lateFeesCollectedToDateCents: number;
+}
+
+type PayoffLedgerRow = { status: string; paymentDate: Date; interestAmount: string };
+
+/**
+ * The engine input from a note and its ledger rows. The quote and the posting
+ * both build it here, so what is quoted and what is posted cannot drift.
+ */
+function payoffInputFromLedger(args: {
+  note: Pick<Note, "currentBalance" | "interestRate" | "startDate">;
+  ledger: PayoffLedgerRow[];
+  payoffDate: Date;
+  lenderTimeZone: string;
+  lateFeesOutstandingCents: number;
+}): PayoffQuoteInput {
+  const { note, lenderTimeZone } = args;
+  return payoffInputsFromServicedNote({
+    note: {
+      currentBalance: note.currentBalance,
+      interestRate: note.interestRate,
+      startDate: dayInZone(note.startDate, lenderTimeZone) ?? note.startDate,
+    },
+    ledgerRows: args.ledger
+      .filter((p) => p.status === "completed")
+      .map((p) => ({
+        paymentDate: dayInZone(p.paymentDate, lenderTimeZone) ?? p.paymentDate,
+        interestAmount: p.interestAmount,
+      })),
+    payoffDate: args.payoffDate,
+    // The servicing book has no unapplied-funds column (an overpayment's
+    // residue is recorded as an activity, not a balance — DEFECT-0098); 0
+    // there is the absence of a tracked term, and callers say so.
+    unappliedCreditCents: 0,
+    // Owed (assessed minus collected) plus any fee due by the good-through date.
+    lateFeesOutstandingCents: args.lateFeesOutstandingCents,
+    // No org-configured payoff fee exists for serviced notes.
+    payoffFeeCents: 0,
+  });
+}
+
+/**
+ * The payoff interest for money received at `receivedAt`, for a posting that
+ * holds the note's row lock: the number a quote for that day gives, from the
+ * locked row and the ledger rows the posting read under the lock. Takes no
+ * lock and writes nothing.
+ */
+export async function payoffAsOfReceipt(
+  tx: PrimaryDb,
+  note: Pick<Note, "organizationId" | "currentBalance" | "interestRate" | "startDate">,
+  ledger: PayoffLedgerRow[],
+  receivedAt: Date,
+): Promise<{ payoffDate: Date; interestCents: number }> {
+  const lenderTimeZone = await resolveOrgTimeZone(note.organizationId, tx);
+  const payoffDate = parseIsoDateUtc(dayInZone(receivedAt, lenderTimeZone) ?? isoDateUtc(receivedAt));
+  const quote = computePayoffQuote(
+    payoffInputFromLedger({ note, ledger, payoffDate, lenderTimeZone, lateFeesOutstandingCents: 0 }),
+  );
+  return { payoffDate, interestCents: quote.accruedInterestCents };
 }
 
 /**
@@ -93,25 +153,12 @@ export async function deriveServicedNotePayoffInput(args: {
   const lateFeesOwedCents =
     (await outstandingServicedLateFeesCents(note.organizationId, note.id)) +
     (payoffDate.getTime() > now.getTime() ? await lateFeeDueByCents(note, payoffDate, now) : 0);
-  const input = payoffInputsFromServicedNote({
-    note: {
-      currentBalance: note.currentBalance,
-      interestRate: note.interestRate,
-      startDate: dayInZone(note.startDate, lenderTimeZone) ?? note.startDate,
-    },
-    ledgerRows: ledger.map((p) => ({
-      paymentDate: dayInZone(p.paymentDate, lenderTimeZone) ?? p.paymentDate,
-      interestAmount: p.interestAmount,
-    })),
+  const input = payoffInputFromLedger({
+    note,
+    ledger,
     payoffDate,
-    // The servicing book has no unapplied-funds column (an overpayment's
-    // residue is recorded as an activity, not a balance — DEFECT-0098); 0
-    // there is the absence of a tracked term, and callers say so.
-    unappliedCreditCents: 0,
-    // Owed (assessed minus collected) plus any fee due by the good-through date.
+    lenderTimeZone,
     lateFeesOutstandingCents: lateFeesOwedCents,
-    // No org-configured payoff fee exists for serviced notes.
-    payoffFeeCents: 0,
   });
   return {
     input,
