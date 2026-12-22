@@ -1374,24 +1374,15 @@ router.get('/county-summary', async (req: Request, res: Response) => {
     const today = clock.now().toISOString().slice(0, 10);
     const in90 = new Date(clock.nowMs() + 90 * 86_400_000).toISOString().slice(0, 10);
 
-    // We need: leads (drizzle), tax_certificates, tax_sale_listings,
-    // tax_sale_auctions counts. Use sql tagged for COUNT readability.
+    // Use sql tagged for COUNT readability.
     const { sql: sqlTag } = await import("drizzle-orm");
-    const { leads: leadsTbl, taxCertificates, taxSaleListings, taxSaleAuctions } = await import("@shared/schema");
+    const { taxCertificates, taxSaleAuctions } = await import("@shared/schema");
+    const { countDelinquentLeadsInCounty, getCountyDistressSignals, isCounty } = await import("./services/countyDistressSignals");
 
-    // Scope the count to this org's leads in the requested county (leads.county
-    // is populated from parcel data / tax-delinquent imports). Falls back to
-    // including leads with no county recorded so it degrades gracefully during
-    // the backfill window.
-    const { or: orFn, isNull: isNullFn } = await import("drizzle-orm");
-    const [{ leadsCount = 0 } = {}] = await drizzleDb
-      .select({ leadsCount: sqlTag<number>`COUNT(*)::int` })
-      .from(leadsTbl)
-      .where(and(
-        eq(leadsTbl.organizationId, org.id),
-        eq(leadsTbl.state, state),
-        orFn(isNullFn(leadsTbl.county), eq(leadsTbl.county, county)),
-      ));
+    // The leads on the tax-delinquent list this tile opens. It used to count
+    // every lead in the county, deleted ones too, and every lead in the state
+    // with no county recorded.
+    const leadsCount = await countDelinquentLeadsInCounty(org.id, state, county);
 
     const [{ activeCerts = 0 } = {}] = await drizzleDb
       .select({ activeCerts: sqlTag<number>`COUNT(*)::int` })
@@ -1400,7 +1391,7 @@ router.get('/county-summary', async (req: Request, res: Response) => {
         eq(taxCertificates.organizationId, org.id),
         eq(taxCertificates.status, "active"),
         eq(taxCertificates.state, state),
-        eq(taxCertificates.county, county),
+        isCounty(taxCertificates.county, county),
       ));
 
     const [{ overdueCerts = 0 } = {}] = await drizzleDb
@@ -1410,7 +1401,7 @@ router.get('/county-summary', async (req: Request, res: Response) => {
         eq(taxCertificates.organizationId, org.id),
         eq(taxCertificates.status, "active"),
         eq(taxCertificates.state, state),
-        eq(taxCertificates.county, county),
+        isCounty(taxCertificates.county, county),
         sqlTag`${taxCertificates.redemptionDeadline} < ${today}`,
       ));
 
@@ -1420,24 +1411,13 @@ router.get('/county-summary', async (req: Request, res: Response) => {
       .where(and(
         eq(taxSaleAuctions.organizationId, org.id),
         eq(taxSaleAuctions.state, state),
-        eq(taxSaleAuctions.county, county),
+        isCounty(taxSaleAuctions.county, county),
         sqlTag`${taxSaleAuctions.auctionDate} >= ${today}::timestamp`,
         sqlTag`${taxSaleAuctions.auctionDate} <= ${in90}::timestamp`,
       ));
 
-    const [{ worksheetCount = 0 } = {}] = await drizzleDb
-      .select({ worksheetCount: sqlTag<number>`COUNT(*)::int` })
-      .from(taxSaleListings)
-      .where(and(
-        eq(taxSaleListings.organizationId, org.id),
-        eq(taxSaleListings.state, state),
-        eq(taxSaleListings.county, county),
-        sqlTag`${taxSaleListings.bidAmount} IS NOT NULL`,
-      ));
-
     // What this org's own tax-sale lists say about the county (counts, stated
     // amounts owed, upcoming list sale dates). Org-scoped, imported lists only.
-    const { getCountyDistressSignals } = await import("./services/countyDistressSignals");
     const distressSignals = await getCountyDistressSignals(org.id, state, county, clock.now());
 
     res.json({
@@ -1445,11 +1425,13 @@ router.get('/county-summary', async (req: Request, res: Response) => {
       county,
       asOf: today,
       distressSignals,
-      delinquentLeadsCount: Number(leadsCount),
+      delinquentLeadsCount: leadsCount,
       activeCertsCount: Number(activeCerts),
       overdueCertsCount: Number(overdueCerts),
       upcomingAuctions90dCount: Number(upcomingAuctions),
-      worksheetItemsCount: Number(worksheetCount),
+      // Every lot the worksheet lists for the county. It used to count only lots
+      // with a bid amount, which is written when a lot is won.
+      worksheetItemsCount: distressSignals.parcelsListed,
     });
   } catch (err) {
     Errors.internal(res, err);

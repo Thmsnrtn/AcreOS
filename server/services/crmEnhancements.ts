@@ -7,15 +7,17 @@ import { db } from "../db";
 import { leads, activityLog } from "@shared/schema";
 import { eq, and, sql, gte, desc, count, isNull } from "drizzle-orm";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 
 // Item 51: Lead deduplication
-export async function findDuplicateLeads(orgId: number): Promise<Array<{ ids: number[]; matchField: string; matchValue: string }>> {
+export async function findDuplicateLeads(orgId: number, scope?: AssignedLeadScope): Promise<Array<{ ids: number[]; matchField: string; matchValue: string }>> {
   const results: Array<{ ids: number[]; matchField: string; matchValue: string }> = [];
+  const mine = scope ? sql`AND ${inLeadScope(scope)}` : sql``;
 
   // By email
   const emailDups = await db.execute(sql`
     SELECT email, array_agg(id) as ids FROM leads
-    WHERE organization_id = ${orgId} AND deleted_at IS NULL AND email IS NOT NULL AND email != ''
+    WHERE organization_id = ${orgId} AND deleted_at IS NULL ${mine} AND email IS NOT NULL AND email != ''
     GROUP BY email HAVING COUNT(*) > 1 LIMIT 20
   `);
   for (const row of (emailDups.rows || []) as any[]) {
@@ -25,7 +27,7 @@ export async function findDuplicateLeads(orgId: number): Promise<Array<{ ids: nu
   // By phone
   const phoneDups = await db.execute(sql`
     SELECT phone, array_agg(id) as ids FROM leads
-    WHERE organization_id = ${orgId} AND deleted_at IS NULL AND phone IS NOT NULL AND phone != ''
+    WHERE organization_id = ${orgId} AND deleted_at IS NULL ${mine} AND phone IS NOT NULL AND phone != ''
     GROUP BY phone HAVING COUNT(*) > 1 LIMIT 20
   `);
   for (const row of (phoneDups.rows || []) as any[]) {
@@ -85,7 +87,7 @@ export async function calculateAvgResponseTime(orgId: number): Promise<{ avgHour
 }
 
 // Item 55: Lead aging detection
-export async function getAgingLeads(orgId: number, daysThreshold: number = 14): Promise<any[]> {
+export async function getAgingLeads(orgId: number, daysThreshold: number = 14, scope?: AssignedLeadScope): Promise<any[]> {
   const cutoff = new Date(clock.nowMs() - daysThreshold * 24 * 60 * 60 * 1000);
   return db.select()
     .from(leads)
@@ -94,6 +96,7 @@ export async function getAgingLeads(orgId: number, daysThreshold: number = 14): 
       sql`${leads.deletedAt} IS NULL`,
       sql`${leads.status} IN ('new', 'contacted')`,
       sql`${leads.updatedAt} < ${cutoff}`,
+      inLeadScope(scope),
     ))
     .orderBy(leads.updatedAt)
     .limit(50);

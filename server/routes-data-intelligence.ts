@@ -61,6 +61,7 @@ import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatu
 import { Errors, sendErrorWithFields } from "./utils/errors";
 import type { AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
 import { openNote } from "./storage/openNotes";
@@ -753,7 +754,7 @@ router.get("/lead-intelligence/batch", async (req: Request, res: Response) => {
     const { batchScoreLeadsForOrg } = await import("./services/leadIntelligenceEngine");
     const org = req.organization;
     const limit = Math.min(100, parseInt(String(req.query.limit || "100"), 10));
-    const result = await batchScoreLeadsForOrg(org?.id ?? "demo", limit);
+    const result = await batchScoreLeadsForOrg(org?.id ?? "demo", limit, await assignedLeadScopeForRequest(req as AuthenticatedRequest));
     res.json(result);
   } catch (err) {
     Errors.internal(res, err);

@@ -201,7 +201,7 @@ export default function CountyDetailPage() {
             icon={Gavel}
             label="Auctions ≤ 90d"
             value={s.upcomingAuctions90dCount}
-            onClick={() => navigate(`/tax-researcher`)}
+            onClick={() => navigate(`/auction-worksheet`)}
           />
           <SummaryTile
             icon={Target}
@@ -242,7 +242,7 @@ function DistressSignalsCard({ d }: { d: NonNullable<Summary["distressSignals"]>
       <Card className="mb-6 p-4 text-sm">
         <p className="font-semibold">No tax-sale list on record for this county</p>
         <p className="text-muted-foreground mt-1">Import the county's delinquent or lot list to see what it says here.</p>
-        <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate("/tax-researcher")}>
+        <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate("/auction-worksheet")}>
           Import a list
         </Button>
       </Card>

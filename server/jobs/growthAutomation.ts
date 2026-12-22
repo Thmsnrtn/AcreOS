@@ -70,6 +70,8 @@ import {
 import { logger } from "../utils/logger";
 import { orgMayActFilter } from "../services/orgOperating";
 import { clock } from "../utils/clock";
+import { tierDisplayName } from "@shared/billing/plan-limit-copy";
+import { closestPlanLimit, planAllowance } from "../services/planLimits";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Config
@@ -182,47 +184,37 @@ async function runUpsellEngine(): Promise<{ sent: number }> {
     const limits = PLAN_LIMITS[org.tier as string];
     if (!limits) continue;
 
-    // Count actual usage
-    const [leadCount, dealCount] = await Promise.all([
-      db.select({ c: count() }).from(leads).where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt))),
-      db.select({ c: count() }).from(deals).where(eq(deals.organizationId, org.id)),
-    ]);
-
-    const leadUsage = Number(leadCount[0]?.c || 0) / limits.leads;
-    const dealUsage = Number(dealCount[0]?.c || 0) / limits.deals;
-    const maxUsage = Math.max(leadUsage, dealUsage);
-
-    if (maxUsage < CONFIG.UPSELL_TRIGGER_PCT) continue;
+    // The cap and the count the product itself refuses the next record on.
+    const closest = await closestPlanLimit(org.id);
+    if (!closest || closest.usage < CONFIG.UPSELL_TRIGGER_PCT) continue;
 
     const contact = await getOwnerEmail(org.id);
     if (!contact) continue;
 
-    const hitResource = leadUsage >= dealUsage ? "leads" : "deals";
-    const usagePct = Math.round(maxUsage * 100);
-    const nextTier = limits.nextTier.charAt(0).toUpperCase() + limits.nextTier.slice(1);
+    const hitResource = closest.resource;
+    const usagePct = Math.round(closest.usage * 100);
+    const nextTier = tierDisplayName(limits.nextTier);
+    // /settings/billing is not a page; billing is a section of Settings.
+    const billingUrl = `${CONFIG.APP_URL}/settings#billing`;
 
     try {
       await emailService.sendEmail({
         to: contact.email,
         organizationId: org.id,
-        subject: `You've used ${usagePct}% of your ${limits.name} plan — here's what's next`,
+        subject: `You've used ${usagePct}% of your ${limits.name} plan's ${hitResource} — here's what's next`,
         html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#1a1a1a;">
           <h2 style="color:#1e3a5f;">You're scaling fast, ${contact.name}</h2>
-          <p>Your AcreOS account is at <strong>${usagePct}%</strong> of your ${limits.name} plan limit for ${hitResource}.</p>
-          <p>When you reach 100%, new ${hitResource} won't sync until you upgrade — which means missed opportunities in your pipeline.</p>
+          <p>Your AcreOS account has ${closest.current.toLocaleString("en-US")} of the ${closest.limit.toLocaleString("en-US")} ${hitResource} your ${limits.name} plan allows (<strong>${usagePct}%</strong>).</p>
+          <p>At the limit, you can't add new ${hitResource} until you upgrade or delete some.</p>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:20px 0;">
-            <h3 style="margin:0 0 8px;font-size:16px;color:#374151;">Upgrade to ${nextTier} and get:</h3>
-            <ul style="color:#374151;font-size:14px;line-height:1.8;margin:0;padding-left:20px;">
-              <li>${limits.nextTier === "pro" ? "500 leads (10× more)" : "Unlimited leads & deals"}</li>
-              <li>Advanced AI deal analysis</li>
-            </ul>
+            <p style="margin:0;font-size:14px;color:#374151;">${nextTier} allows ${planAllowance(limits.nextTier)}.</p>
           </div>
           <div style="text-align:center;margin:24px 0;">
-            <a href="${CONFIG.APP_URL}/settings/billing" style="background:#1e3a5f;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Upgrade to ${nextTier} →</a>
+            <a href="${billingUrl}" style="background:#1e3a5f;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Upgrade to ${nextTier} →</a>
           </div>
           <p style="color:#9ca3af;font-size:12px;">Questions? Just reply to this email — we're here to help.</p>
         </div>`,
-        text: `You've used ${usagePct}% of your ${limits.name} plan. Upgrade to ${nextTier} to keep growing. ${CONFIG.APP_URL}/settings/billing`,
+        text: `You have ${closest.current.toLocaleString("en-US")} of the ${closest.limit.toLocaleString("en-US")} ${hitResource} your ${limits.name} plan allows (${usagePct}%). ${nextTier} allows ${planAllowance(limits.nextTier)}. ${billingUrl}`,
       });
 
       await logGrowthEmail(org.id, `growth_upsell_${limits.nextTier}`, `Sent upsell email at ${usagePct}% ${hitResource} usage`);

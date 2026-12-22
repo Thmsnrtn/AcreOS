@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { leads, type Lead, type NurturingStage, type InsertLeadActivity } from "@shared/schema";
 import { storage } from "../storage";
 import { leadInsightFigures } from "../storage/bookAggregates";
+import type { AssignedLeadScope } from "../storage/leadScope";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn } from "./paxTurnFunding";
 import { alertingService } from "./alerting";
 import { getOpenAIClient } from "../utils/openaiClient";
@@ -499,7 +500,7 @@ Respond in JSON format:
     return result;
   }
 
-  async getLeadInsights(organizationId: number): Promise<{
+  async getLeadInsights(organizationId: number, scope?: AssignedLeadScope): Promise<{
     totalLeads: number;
     byStage: Record<NurturingStage, number>;
     averageScore: number;
@@ -509,7 +510,7 @@ Respond in JSON format:
     // Every live lead (DEFECT-0171): this tallied the capped getLeads list,
     // so past 5000 leads `totalLeads` read 5000 and the rest described only
     // the newest leads.
-    const f = await leadInsightFigures(organizationId, clock.now());
+    const f = await leadInsightFigures(organizationId, clock.now(), scope);
 
     const byStage: Record<NurturingStage, number> = {
       hot: 0,

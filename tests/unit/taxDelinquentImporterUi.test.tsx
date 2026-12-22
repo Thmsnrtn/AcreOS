@@ -35,6 +35,8 @@ vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit
   return json({});
 }));
 vi.mock("wouter", () => ({
+  // 2026-12-22: the page now reads ?state= (countyPageTilesLeadSomewhere.test.tsx covers it).
+  useSearch: () => "",
   Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => React.createElement("a", { href, ...rest }, children),
 }));
 vi.mock("../../client/src/components/page-shell", () => ({
