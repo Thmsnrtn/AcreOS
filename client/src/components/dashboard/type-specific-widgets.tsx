@@ -1059,9 +1059,9 @@ function NoteOriginatorWidgets() {
         <EmptyState
           icon={FileSignature}
           headline="Originate your first note"
-          subtitle="Your job is creating paper, not buying it. Set your default rate and term, then turn a deal into a seller-financed note. The pipeline lives on Deals."
+          subtitle="Your job is creating paper, not buying it. Turn a deal into a seller-financed note, with the rate and term you set on it. The pipeline lives on Deals."
           cta={{ label: "Start an origination", href: "/deals?action=new", "data-testid": "note-orig-start" }}
-          secondaryCta={{ label: "Set terms", href: "/settings?tab=tax-compliance", "data-testid": "note-orig-terms" }}
+          secondaryCta={{ label: "Create a note", href: "/finance?action=new", "data-testid": "note-orig-create-note" }}
           actionIcon={FileSignature}
         />
         <NoteSampleCaption book={book} />
