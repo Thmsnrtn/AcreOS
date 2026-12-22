@@ -11,6 +11,7 @@
  *  - it is always READ back by its UTC calendar parts, which also renders the
  *    rows already stored at UTC midnight on the day the customer picked.
  */
+import { parseCalendarDate } from "@shared/dates/calendar";
 
 const CALENDAR_DATE_FMT = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -75,14 +76,19 @@ export function viewerCalendarDay(now: Date = new Date()): Date {
   return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 }
 
+/** The viewer's own calendar day at `now`, as the "yyyy-MM-dd" a date input expects. */
+export function todayForInput(now: Date = new Date()): string {
+  return calendarDateToInput(viewerCalendarDay(now));
+}
+
 /**
- * Whole calendar days from the viewer's today to a stored calendar date: 0 on
- * the day itself, negative after it, null when there is no date. Counting from
- * the clock instead made a payment due today "1 day past due" by the evening.
+ * Whole calendar days from the viewer's today to a stored calendar date:
+ * 0 today, 1 tomorrow, -1 yesterday; null when the value is not a real day.
+ * Never a difference of instants: a date column parses as UTC midnight, so
+ * subtracting the clock from it read a day early every US evening.
  */
 export function calendarDaysUntil(value: Date | string | null | undefined, now: Date = new Date()): number | null {
-  const d = toValidDate(value);
-  if (!d) return null;
-  const day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  return Math.round((day - viewerCalendarDay(now).getTime()) / DAY_MS);
+  const day = parseCalendarDate(value);
+  if (!day) return null;
+  return (day.getTime() - viewerCalendarDay(now).getTime()) / DAY_MS;
 }

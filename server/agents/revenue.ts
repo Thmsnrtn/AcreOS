@@ -6,6 +6,7 @@ import { BaseAgent, type AgentDecision } from "./base-agent";
 import { db } from "../storage";
 import { sql } from "drizzle-orm";
 import { TIER_LIMITS } from "../services/usageLimits";
+import { effectiveTierFor } from "../services/effectiveTier";
 import { limitsTierFor } from "@shared/billing/tier-limits";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
 import { liveMrrDetail } from "../services/finance/runwayModel";
@@ -37,7 +38,7 @@ export class RevenueAgent extends BaseAgent {
   private async checkUsageLimits(): Promise<void> {
     // Find users at >80% of any tier limit
     const orgs = await db.execute(sql`
-      SELECT o.id, o.name, o.owner_id, o.subscription_tier,
+      SELECT o.id, o.name, o.owner_id, o.subscription_tier, o.trial_ends_at,
         (SELECT COUNT(*) FROM leads l WHERE l.organization_id = o.id AND l.deleted_at IS NULL) as lead_count,
         (SELECT COUNT(*) FROM properties p WHERE p.organization_id = o.id) as property_count,
         (SELECT COUNT(*) FROM notes n WHERE n.organization_id = o.id AND n.deleted_at IS NULL) as note_count
@@ -50,7 +51,8 @@ export class RevenueAgent extends BaseAgent {
     for (const org of (orgs as any).rows ?? []) {
       // Stored tier names include legacy ones (solo/operator/empire): fold
       // them through THE limits fold, never index TIER_LIMITS raw.
-      const tier = limitsTierFor(org.subscription_tier);
+      // A trial org is measured against Pro's limits, the ones that apply to it.
+      const tier = effectiveTierFor({ subscriptionTier: org.subscription_tier, trialEndsAt: org.trial_ends_at });
       if (!NUDGE_TIERS.has(tier)) continue;
       const limits = TIER_LIMITS[tier];
       if (!limits) continue;
