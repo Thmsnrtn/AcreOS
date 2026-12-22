@@ -69,6 +69,18 @@ is followed end to end. Each step had to be justified by measurement:
   credit-pool debit (they read a lead *count*) and grew to 669 readers;
 - following only one hop missed the export.
 
+**The storage facade is transparent** (founder ruling 2026-12-15, item 1(c)).
+- `server/storage.ts` assembles the repo modules into one `storage` object. A route calling
+  `storage.mergeLeads(…)` therefore reaches its reader in `server/storage/leadRepo.ts` in **two**
+  hops: route → `storage.ts` → `leadRepo.ts`.
+- Read one hop at a time, such a route was outside the population whenever the reader's name
+  matched no `DIRECT_READ` pattern.
+- Every importer of `storage.ts` is now read as importing what `storage.ts` imports. Measured on
+  2026-12-16, this took the census from 238 to 240 candidates:
+  - `POST /api/leads/merge`, now LEDGERED as `lead_contact_read`;
+  - `GET /api/ai/search-entities`, the Pax @-mention picker, which returns a lead's email.
+- A fixture canary (route → facade → repo reader, with a decoy that reads nothing) pins the shape.
+
 **A surface** is a unit that hands data to a caller or a model. Units are AST spans from the
 TypeScript parser, taken after comments are stripped with `tests/helpers/stripComments.ts`:
 
@@ -129,7 +141,8 @@ These are the population's known edges. None of them is a claim that no such sur
    lead contact data, and it is **outside the census**. Proposed code: `lead_contact_bulk`. The
    next widening should add a `job` unit kind.
 2. **Cross-file chains of two or more hops that never pass through the data-access layer**
-   (surface → service A → service B → `db.select().from(leads)`).
+   (surface → service A → service B → `db.select().from(leads)`). Chains through the
+   `storage.ts` facade are no longer in this class (see "The storage facade is transparent").
 3. **Reads the predicate cannot see:**
    - `storage` reached through an alias;
    - a `db.execute` string built dynamically;

@@ -18,6 +18,12 @@
  * storage.mergeLeads is driven separately so the class the route answers and
  * the class the repo throws cannot drift apart. 500 assertions run under
  * NODE_ENV=production, because Errors.internal echoes the message outside it.
+ *
+ * The merge is also LEDGERED (founder ruling 2026-12-15, 1(c)): it records who
+ * merged and why in the purpose ledger BEFORE anything is read, and refuses
+ * with nothing merged when the purpose is missing or unknown, or when the
+ * ledger write fails. Only the ledger's database write is replaced here;
+ * the purpose validation is the real one.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
@@ -49,7 +55,16 @@ vi.mock("../../server/services/legalHold", async (importOriginal) => ({
   assertNotUnderLegalHold: vi.fn(async () => undefined),
 }));
 
+// The ledger write is the only part replaced: assertPurpose and the error
+// class are real, so a missing or unknown code is refused by the real rule.
+const recordPurpose = vi.fn();
+vi.mock("../../server/services/purposeLedger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/purposeLedger")>()),
+  recordPurpose: (...a: unknown[]) => recordPurpose(...a),
+}));
+
 import { storage } from "../../server/storage";
+import { PURPOSE_CODES } from "../../server/services/purposeLedger";
 import { leadRepo } from "../../server/storage/leadRepo";
 import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "../../server/storage/leadMergeErrors";
 import { LegalHoldViolationError } from "../../server/services/legalHold";
@@ -70,6 +85,8 @@ beforeAll(async () => {
 const merge = vi.fn();
 beforeEach(() => {
   merge.mockReset();
+  recordPurpose.mockReset();
+  recordPurpose.mockResolvedValue({ ledgerId: 1, surface: "lead_contact_read", organizationId: 7 });
   vi.spyOn(storage, "mergeLeads").mockImplementation((...a: unknown[]) => merge(...a));
 });
 afterEach(() => {
@@ -78,12 +95,58 @@ afterEach(() => {
 });
 
 // A signed-in browser's double-submit pair, so the real CSRF guard passes.
-const post = () =>
+const post = (body: Record<string, unknown> = { primaryId: 1, duplicateId: 2, purposeCode: "account_review" }) =>
   request(app)
     .post("/api/leads/merge")
     .set("Cookie", "csrf_token=merge-test-token")
     .set("x-csrf-token", "merge-test-token")
-    .send({ primaryId: 1, duplicateId: 2 });
+    .send(body);
+
+describe("POST /api/leads/merge is ledgered (founder ruling 2026-12-15, 1(c))", () => {
+  it.each([
+    ["no purpose", { primaryId: 1, duplicateId: 2 }],
+    ["an empty purpose", { primaryId: 1, duplicateId: 2, purposeCode: "" }],
+    ["an unknown purpose", { primaryId: 1, duplicateId: 2, purposeCode: "curiosity" }],
+  ])("%s → 400 PURPOSE_REQUIRED; nothing is recorded and nothing is merged", async (_label, body) => {
+    const r = await post(body);
+    expect(r.status).toBe(400);
+    expect(r.body.details).toEqual({ code: "PURPOSE_REQUIRED", purposes: [...PURPOSE_CODES] });
+    expect(r.body.message).toContain("Nothing was merged.");
+    expect(recordPurpose).not.toHaveBeenCalled();
+    expect(merge).not.toHaveBeenCalled();
+  });
+
+  it("a known purpose → one ledger row on lead_contact_read, written BEFORE the merge reads anything", async () => {
+    merge.mockResolvedValue({ id: 1 });
+    const r = await post();
+    expect(r.status).toBe(200);
+    expect(recordPurpose).toHaveBeenCalledTimes(1);
+    expect(recordPurpose).toHaveBeenCalledWith({
+      organizationId: 7,
+      actorUserId: "u-1",
+      surface: "lead_contact_read",
+      purposeCode: "account_review",
+      leadId: 1,
+      metadata: { action: "lead_merge", duplicateId: 2 },
+    });
+    expect(recordPurpose.mock.invocationCallOrder[0]).toBeLessThan(merge.mock.invocationCallOrder[0]);
+  });
+
+  it("a ledger write that fails → 500 and nothing is merged (no row, no read)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    recordPurpose.mockRejectedValue(new Error('insert into "purpose_ledger" failed'));
+    const r = await post();
+    expect(r.status).toBe(500);
+    expect(JSON.stringify(r.body)).not.toContain("purpose_ledger");
+    expect(merge).not.toHaveBeenCalled();
+  });
+
+  it("a malformed id is still a 422, and no ledger row is written for it", async () => {
+    const r = await post({ primaryId: "1", duplicateId: 2, purposeCode: "account_review" });
+    expect(r.status).toBe(422);
+    expect(recordPurpose).not.toHaveBeenCalled();
+  });
+});
 
 describe("POST /api/leads/merge through the real route graph", () => {
   it("distinct parcels → 400 with the route's copy", async () => {

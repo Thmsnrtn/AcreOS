@@ -27,7 +27,9 @@ function daysAgo(n: number): Date {
 
 function checkOverdueNotes(notes: Array<{ id: number; status: string; maturityDate: Date }>): SystemAlert | null {
   const now = new Date();
-  const overdue = notes.filter(n => n.status === "active" && n.maturityDate < now);
+  // 2026-12-20, founder ruling 5: the product reads OPEN notes ("active" or
+  // "delinquent") and says "open note"; this mirror follows it.
+  const overdue = notes.filter(n => (n.status === "active" || n.status === "delinquent") && n.maturityDate < now);
   if (overdue.length === 0) return null;
 
   return {
@@ -35,7 +37,7 @@ function checkOverdueNotes(notes: Array<{ id: number; status: string; maturityDa
     alertType: "revenue_at_risk",
     severity: "critical",
     title: `${overdue.length} Note${overdue.length > 1 ? "s" : ""} Past Maturity`,
-    message: `${overdue.length} active note${overdue.length > 1 ? "s are" : " is"} past their maturity date.`,
+    message: `${overdue.length} open note${overdue.length > 1 ? "s are" : " is"} past their maturity date.`,
   };
 }
 
@@ -119,7 +121,7 @@ describe("checkOverdueNotes", () => {
     const notes = [{ id: 1, status: "active", maturityDate: daysAgo(1) }];
     const alert = checkOverdueNotes(notes)!;
     expect(alert.title).toBe("1 Note Past Maturity");
-    expect(alert.message).toContain("1 active note is");
+    expect(alert.message).toContain("1 open note is");
   });
 
   it("uses plural form for multiple notes", () => {
@@ -130,7 +132,7 @@ describe("checkOverdueNotes", () => {
     ];
     const alert = checkOverdueNotes(notes)!;
     expect(alert.title).toContain("3 Notes");
-    expect(alert.message).toContain("3 active notes are");
+    expect(alert.message).toContain("3 open notes are");
   });
 });
 

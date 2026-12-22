@@ -23,6 +23,7 @@ import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
+import { liveProperty } from "../../storage/liveBook";
 
 const CLOSED_NOTE_STATUSES = ["paid_off", "sold", "cancelled", "charged_off"];
 
@@ -70,7 +71,7 @@ async function collateralFor(organizationId: number): Promise<Collateral[]> {
   const props = await db
     .select({ id: properties.id, apn: properties.apn, state: properties.state, county: properties.county })
     .from(properties)
-    .where(and(eq(properties.organizationId, organizationId), inArray(properties.id, Array.from(byProperty.keys())), isNull(properties.deletedAt)));
+    .where(and(eq(properties.organizationId, organizationId), inArray(properties.id, Array.from(byProperty.keys())), liveProperty()));
   return props.map((p) => ({ noteLabel: byProperty.get(p.id)!, propertyId: p.id, apn: p.apn, state: p.state, county: p.county }));
 }
 

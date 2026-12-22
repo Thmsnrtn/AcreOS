@@ -19,6 +19,7 @@ import { getToolsForRoleFromRegistry } from "../services/appIntents";
 // read to decide whether the tool is exposed.
 import { isLandKnowledgeEnabled } from "../services/pax/landKnowledge/corpus";
 import { loadLeadScoreCalibrationContext } from "../services/pax/calibrationContext";
+import { buildPreferencePromptBlock } from "../services/pax/memoryRecall";
 import { aiConversations, aiMessages, agentMemory, type Organization, type AiConversation, type AiMessage } from "@shared/schema";
 import {
   selectProviderAndModel,
@@ -1091,23 +1092,10 @@ async function createMessage(data: { conversationId: number; role: string; conte
   return msg;
 }
 
-/**
- * Load user preference memories from agentMemory and format them for system prompt injection.
- * Preferences teach the AI about the user's communication style, deal criteria, and workflow habits.
- */
-async function loadUserPreferenceContext(orgId: number): Promise<string> {
-  try {
-    const memories = await storage.getAgentMemories(orgId, undefined, 50);
-    const preferences = memories.filter(m => m.memoryType === "preference");
-    if (preferences.length === 0) return "";
-
-    const lines = preferences.map(m => `- ${m.key}: ${JSON.stringify(m.value)}`).join("\n");
-    return `\n\n--- USER PREFERENCES (learned from past interactions) ---\n${lines}\n--- END USER PREFERENCES ---`;
-  } catch {
-    return ""; // Non-blocking — never fail a chat request over a missing preference
-  }
-}
-
+// User preferences reach the prompt through ONE reader,
+// buildPreferencePromptBlock (services/pax/memoryRecall.ts): the acting user's
+// pax_memory preferences plus the org-level agent_memory ones, read by type, so
+// they are no longer filtered out of a 50-row first page of every memory kind.
 async function loadOrgKnowledgeContext(orgId: number): Promise<string> {
   try {
     const files = await storage.getActiveKnowledgeFiles(orgId);
@@ -1327,7 +1315,7 @@ export async function processChat(
   } catch (_memErr) { /* non-blocking */ }
 
   // Inject learned user preferences into the system prompt (non-blocking)
-  const _prefCtx = await loadUserPreferenceContext(org.id);
+  const _prefCtx = await buildPreferencePromptBlock({ organizationId: org.id, userId });
   const _knowledgeCtx = await loadOrgKnowledgeContext(org.id);
   const _projectCtx = options.activeProjectId ? await loadProjectContext(org.id, options.activeProjectId) : "";
   // Unit 111: `mentionedEntities[].name` arrives as a bare `z.string()` on the
@@ -1865,7 +1853,7 @@ export async function* processChatStream(
   } catch (_memErr) { /* non-blocking */ }
 
   // Inject learned user preferences into the system prompt (non-blocking)
-  const _prefCtx = await loadUserPreferenceContext(org.id);
+  const _prefCtx = await buildPreferencePromptBlock({ organizationId: org.id, userId });
   const _knowledgeCtx = await loadOrgKnowledgeContext(org.id);
   const _projectCtx = options.activeProjectId ? await loadProjectContext(org.id, options.activeProjectId) : "";
   // Unit 111: `mentionedEntities[].name` arrives as a bare `z.string()` on the

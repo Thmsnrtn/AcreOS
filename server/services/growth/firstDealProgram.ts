@@ -20,6 +20,7 @@ import { CLOSED_DEAL_STATUSES, ENGAGED_LEAD_STATUSES } from "@shared/lifecycle/p
 import { nextFirstDealStep, type FirstDealState, type FirstDealStep } from "@shared/growth/firstDeal";
 import { realDeal, realLead } from "../onboarding/sampleFilters";
 import { clock } from "../../utils/clock";
+import { liveDeal } from "../../storage/liveBook";
 
 const n = (v: unknown) => Number(v ?? 0) || 0;
 
@@ -66,7 +67,7 @@ async function firstDealStateForOrg(organizationId: number): Promise<FirstDealSt
     db
       .select({ c: sql<number>`count(*)::int` })
       .from(deals)
-      .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, [...CLOSED_DEAL_STATUSES]), isNull(deals.deletedAt), realDeal())),
+      .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, [...CLOSED_DEAL_STATUSES]), liveDeal(), realDeal())),
     db
       .select({
         id: deals.id,
@@ -77,7 +78,7 @@ async function firstDealStateForOrg(organizationId: number): Promise<FirstDealSt
         propertyId: deals.propertyId,
       })
       .from(deals)
-      .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, ["accepted", "in_escrow"]), isNull(deals.deletedAt), realDeal()))
+      .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, ["accepted", "in_escrow"]), liveDeal(), realDeal()))
       .orderBy(asc(deals.id))
       .limit(1),
   ]);
