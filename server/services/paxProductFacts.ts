@@ -142,7 +142,9 @@ async function sequenceFacts() {
     whatItIs:
       "A sequence is a list of steps; each step is an email, a text or a direct-mail piece, sent some days after the previous step, with a condition (always, only if the lead has not responded, or only if it has).",
     enrolling:
-      "A lead is enrolled in a sequence one at a time (the enroll action on the lead or sequence). The sequence form also offers 'when a new lead is created' and 'when a lead's stage changes' as triggers, but nothing in the product reads that setting to enroll leads automatically, and nothing starts a sequence when a postcard is sent. So a follow-up after a postcard means enrolling the leads you mailed yourself; do not promise it happens on its own.",
+      "Leads are enrolled by a person: on the Sequences tab, press Enroll leads on the sequence, choose the leads and confirm (owners and admins). Nothing enrolls a lead automatically. The form no longer offers 'when a new lead is created' or 'when a lead's stage changes'; a sequence saved earlier with one of those shows it as not automatic, and it enrolls nobody. Also, nothing starts a sequence when a postcard is sent. So a follow-up after a postcard means enrolling the leads you mailed yourself; do not promise it happens on its own.",
+    pausedEnrollments:
+      "An enrollment pauses when the lead replies, when the lead has opted out, when a step's send is refused (for example, no email identity is connected), when a step needs a property address the lead does not have, or when someone pauses it. Paused enrollments stay in the Enrollments tab with the reason, and an owner or admin can resume them there. After a reply only an 'if responded' step still sends.",
     consent: {
       stepsThatNeedConsentOnFile: needConsent,
       stepsAllowedWithoutConsent: noConsentOk,

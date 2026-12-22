@@ -951,9 +951,11 @@ export function registerPlatformFeatureRoutes(app: Express): void {
   app.post("/api/calibration/radar", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const { acquisitionRadar } = await import("./services/acquisitionRadar");
-      await acquisitionRadar.calibrateRadarWeights(org.id);
-      res.json({ ok: true, message: "Radar weights calibrated." });
+      // Answer what happened (2026-12-21): this used to say "calibrated" when
+      // calibration returned early for lack of outcomes, or failed inside a
+      // swallowed catch.
+      const { acquisitionRadar, describeRadarCalibration } = await import("./services/acquisitionRadar");
+      res.json(describeRadarCalibration(await acquisitionRadar.calibrateRadarWeights(org.id)));
     } catch (error) {
       Errors.internal(res, error);
     }

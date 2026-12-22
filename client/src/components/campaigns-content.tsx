@@ -17,6 +17,8 @@ import { CampaignAnalytics } from "@/components/campaign-analytics";
 import { AbTestManager } from "@/components/ab-test-manager";
 import { CampaignVariantsPanel } from "@/components/campaign-variants-panel";
 
+import { SendCampaignDialog } from "@/components/send-campaign-dialog";
+import { useUserPermissions } from "@/hooks/use-organization";
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -856,6 +858,10 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
   const { data: mailStatus } = useDirectMailStatus();
   const { data: mailAttribution } = useMailAttribution(campaign.id);
   const [showSendDialog, setShowSendDialog] = useState(false);
+  const [showMessageSend, setShowMessageSend] = useState(false);
+  // Sending needs the role that may create a campaign; the server checks it on
+  // every request. Unknown (loading, or a failed read) leaves the button live.
+  const canSend = useUserPermissions().data?.permissions.canCreateCampaign !== false;
   const { toast } = useToast();
   const testSend = useTestSendCampaign();
 
@@ -866,11 +872,11 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
   const titleId = `campaign-detail-title-${campaign.id}`;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !showSendDialog) onClose();
+      if (e.key === "Escape" && !showSendDialog && !showMessageSend) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, showSendDialog]);
+  }, [onClose, showSendDialog, showMessageSend]);
 
   const toggleStatus = () => {
     const newStatus = campaign.status === 'active' ? 'paused' : 'active';
@@ -880,6 +886,8 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
         onSuccess: () => {
           toast({
             title: newStatus === 'paused' ? 'Campaign paused' : 'Campaign activated',
+            // Nothing sends an active campaign on its own, on any channel.
+            description: newStatus === 'active' ? 'Nothing has been sent. Use the Send button when you are ready.' : undefined,
           });
         },
         onError: (err: any) => {
@@ -906,6 +914,7 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
 
   const isDirectMail = campaign.type === 'direct_mail';
   const isEmail = campaign.type === 'email';
+  const messageChannel = isEmail ? 'email' as const : campaign.type === 'sms' ? 'sms' as const : null;
   const availableLeads = leads?.filter((l: any) => l.address && l.city && l.state && l.zip) || [];
 
   return (
@@ -938,6 +947,15 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
                   ) : (
                     <><TestTube className="w-4 h-4 mr-2" aria-hidden="true" /> Send test email</>
                   )}
+                </Button>
+              )}
+              {messageChannel && (
+                <Button
+                  onClick={() => setShowMessageSend(true)}
+                  disabled={!canSend}
+                  data-testid="button-send-campaign"
+                >
+                  <Send className="w-4 h-4 mr-2" aria-hidden="true" /> {isEmail ? 'Send email' : 'Send texts'}
                 </Button>
               )}
               {isDirectMail && mailStatus?.isConfigured && (
@@ -981,7 +999,16 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
           />
         )}
 
+        {showMessageSend && messageChannel && (
+          <SendCampaignDialog campaign={campaign} channel={messageChannel} onClose={() => setShowMessageSend(false)} />
+        )}
+
         <div className="p-6 space-y-6">
+          {messageChannel && !canSend && (
+            <p className="text-sm text-muted-foreground" data-testid="text-send-needs-role">
+              Sending a campaign needs an owner or admin.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <Card className="glass-panel">
               <CardContent className="p-4 text-center">

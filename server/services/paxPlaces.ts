@@ -179,7 +179,7 @@ export const OTHER_PLACES = {
     evidence: [
       { file: "client/src/pages/campaigns.tsx", marker: 'value="sequences"' },
       { file: "client/src/pages/campaigns.tsx", marker: "Sequences\n" },
-      { file: "client/src/components/sequences-content.tsx", marker: 'data-testid="select-enrollment-trigger"' },
+      { file: "client/src/components/sequences-content.tsx", marker: "Enroll leads\n" },
     ],
   },
 } as const satisfies Record<string, { text: string; evidence: PlaceEvidence[] }>;

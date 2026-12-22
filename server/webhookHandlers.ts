@@ -17,6 +17,7 @@ import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPay
 import { recordSense } from './services/autopilot/perception';
 import { subscriptionEndedPatch, subscriptionHasEnded } from './services/borrower/servicingPhase';
 import { clock } from "./utils/clock";
+import { ORG_ERASURE_CANCELLATION_COMMENT } from "./services/orgErasureBilling";
 
 // ─── Refund reversal derivation (PURE) ──────────────────────────────────────
 //
@@ -427,18 +428,23 @@ export class WebhookHandlers {
         // refuses it: only the lender's own connected account can post one.
         return WebhookHandlers.processBorrowerPortalPayment(session, event.account ?? null);
       }
-      if (session.metadata?.type === 'credit_purchase') {
-        return WebhookHandlers.processCreditPurchase(session);
-      }
-      if (session.metadata?.type === 'mail_credit_recharge') {
-        return WebhookHandlers.processMailCreditRecharge(session);
-      }
+      try {
+        if (session.metadata?.type === 'credit_purchase') {
+          return await WebhookHandlers.processCreditPurchase(session);
+        }
+        if (session.metadata?.type === 'mail_credit_recharge') {
+          return await WebhookHandlers.processMailCreditRecharge(session);
+        }
 
-      // Subscription checkout — eagerly record the subscription ID so the org
-      // is updated even if customer.subscription.updated fires before we process it.
-      if (session.mode === 'subscription' && session.subscription) {
-        await WebhookHandlers.processSubscriptionCheckoutCompleted(session);
-        return;
+        // Subscription checkout — eagerly record the subscription ID so the org
+        // is updated even if customer.subscription.updated fires before we process it.
+        if (session.mode === 'subscription' && session.subscription) {
+          await WebhookHandlers.processSubscriptionCheckoutCompleted(session);
+        }
+      } catch (err) {
+        // A failed write is retried by Stripe, unless it failed because the
+        // organization was erased: no retry can ever succeed then.
+        if (!(await WebhookHandlers.raiseCheckoutForErasedOrg(session))) throw err;
       }
       return;
     }
@@ -520,6 +526,39 @@ export class WebhookHandlers {
 
     // Unhandled event type — log and acknowledge
     logger.info(`[webhook] Unhandled Stripe event type: ${event.type}`);
+  }
+
+  /**
+   * A completed checkout whose writes failed: if the organization it names no
+   * longer exists (erased while the customer was paying), raise it to the
+   * founder and return true, so the event is acknowledged. Otherwise Stripe
+   * would retry for days and nothing would say that someone was charged. It
+   * cancels nothing: the Stripe account is shared with other products, whose
+   * sessions can carry an organizationId of their own. An organization that
+   * could not be looked up is not a missing one: false, and Stripe retries.
+   */
+  private static async raiseCheckoutForErasedOrg(session: Stripe.Checkout.Session): Promise<boolean> {
+    const orgId = Number(session.metadata?.organizationId);
+    if (!Number.isInteger(orgId) || orgId <= 0) return false;
+    try {
+      if (await storage.getOrganization(orgId)) return false;
+    } catch (err) {
+      logger.warn(`[webhook] could not check whether org ${orgId} still exists`, err instanceof Error ? err : undefined);
+      return false;
+    }
+    const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id ?? null;
+    logger.error(`[webhook] checkout ${session.id} completed for org ${orgId}, which no longer exists — nothing written, founder alerted`);
+    await storage.createSystemAlert({
+      organizationId: null,
+      type: 'erased_org_charged',
+      severity: 'critical',
+      title: `Checkout completed for an organization that no longer exists (#${orgId})`,
+      message: subscriptionId
+        ? `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${orgId}, which is not in AcreOS. If it is an erased customer, cancel the subscription in Stripe now or it will keep charging, and decide on a refund.`
+        : `Checkout ${session.id} took a payment for organization #${orgId}, which is not in AcreOS. If it is an erased customer, decide on a refund in Stripe.`,
+      metadata: { organizationId: orgId, checkoutSessionId: session.id, subscriptionId },
+    });
+    return true;
   }
 
   /**
@@ -890,6 +929,15 @@ export class WebhookHandlers {
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // An erasure cancelled this one (founder ruling 17) and is deleting the
+      // org right now. Writing history rows into it would block the last
+      // delete, and the email below tells its owner their data is preserved.
+      // orgDeletion.ts records the end on the org row itself.
+      if (subscription.cancellation_details?.comment === ORG_ERASURE_CANCELLATION_COMMENT) {
+        logger.info(`[webhook] subscription ${subscription.id} was cancelled by the erasure of org ${org.id} — nothing to apply`);
+        return;
+      }
 
       // The org is found by CUSTOMER, and a customer can hold more than one
       // subscription (risk-money audit M1). When the org names a different

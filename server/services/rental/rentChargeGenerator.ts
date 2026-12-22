@@ -23,9 +23,9 @@
  * file (founder ruling "be the rail, not the provider").
  */
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db";
-import { rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
+import { properties, rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
 import { realLease } from "../onboarding/sampleFilters";
 import {
   planRentCharges,
@@ -45,6 +45,29 @@ import { applyHeldRentCredit } from "./paymentPosting";
  */
 export { GENERATABLE_LEASE_STATUSES } from "@shared/rental/leaseActivation";
 import { GENERATABLE_LEASE_STATUSES } from "@shared/rental/leaseActivation";
+
+/**
+ * A lease on a property the operator has NOT deleted. Deleting a property sets
+ * `status = 'deleted'` and never touched its leases, so rent kept posting for a
+ * building that was gone. New deletes are refused while a lease is running
+ * (routes-properties.ts); this covers the rows already in that state.
+ */
+export const leaseOnLiveProperty = (): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${properties} WHERE ${properties.id} = ${rentalLeases.propertyId} AND ${properties.status} = 'deleted')`;
+
+/**
+ * A lease the generator may post for: a running one, or one that was renewed
+ * and still owes rent up to the day before its new term starts. A `renewed`
+ * lease must carry an end date, because the planner stops only at one.
+ */
+export const generatableLease = (): SQL =>
+  and(
+    or(
+      inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
+      and(eq(rentalLeases.status, "renewed"), isNotNull(rentalLeases.endDate)),
+    ),
+    leaseOnLiveProperty(),
+  )!;
 
 export interface LeaseChargePlanView {
   leaseId: string;
@@ -77,7 +100,7 @@ export async function previewScheduledCharges(args: {
 }): Promise<{ leases: LeaseChargePlanView[]; totalToPostCents: number; chargeCount: number }> {
   const conditions = [
     eq(rentalLeases.organizationId, args.organizationId),
-    inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
+    generatableLease(),
   ];
   if (args.realLeasesOnly) conditions.push(realLease());
   if (args.leaseId) conditions.push(eq(rentalLeases.id, args.leaseId));
