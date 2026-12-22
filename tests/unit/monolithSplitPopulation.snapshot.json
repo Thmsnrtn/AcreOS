@@ -1470,6 +1470,7 @@
       "ingestDoctrineCorpus",
       "isNotNull",
       "isNull",
+      "isOnTrial",
       "isSfhaCode",
       "jobLog",
       "lateFeeAssessable",
