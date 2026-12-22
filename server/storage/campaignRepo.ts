@@ -41,6 +41,31 @@ export const campaignRepo = {
     return updated;
   },
 
+  /**
+   * Record pieces that went out on a campaign send: add them to `totalSent`
+   * and set the status, in one statement. The add happens in SQL, so two
+   * sends that finish together both count (a read-then-write loses one).
+   * Every send channel records here: direct mail, email and SMS.
+   */
+  async recordCampaignSends(
+    this: DatabaseStorage,
+    organizationId: number,
+    campaignId: number,
+    sent: number,
+    status: string,
+  ): Promise<Campaign | undefined> {
+    if (!Number.isInteger(sent) || sent <= 0) return undefined;
+    const [updated] = await db.update(campaigns)
+      .set({
+        totalSent: sql`coalesce(${campaigns.totalSent}, 0) + ${sent}`,
+        status,
+        updatedAt: clock.now(),
+      })
+      .where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.id, campaignId)))
+      .returning();
+    return updated;
+  },
+
   // Campaign Optimizations
   async getCampaignOptimizations(this: DatabaseStorage, campaignId: number): Promise<CampaignOptimization[]> {
     return await db.select().from(campaignOptimizations)

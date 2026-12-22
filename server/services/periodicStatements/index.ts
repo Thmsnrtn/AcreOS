@@ -46,6 +46,7 @@ import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
+import { openNote } from "../../storage/openNotes";
 
 // HUD-approved housing counsellor hotline — §1026.41(d)(8) mandates
 // disclosure when the borrower is 45+ days delinquent. The hotline
@@ -187,18 +188,25 @@ export async function generateStatementsForCycle(
   // loan whose schedule cannot be resolved is skipped with a logged
   // NO_DERIVABLE_DUE_DATE reason (refuse, never fabricate).
 
-  // Pull active loans for the org. §1026.41 covers closed-end
-  // consumer-purpose dwelling loans. We filter on status='active' as
-  // the AcreOS-side proxy. Notes with the seller-financed-land
-  // configuration are the customer-facing analog. Beatrice's audit
-  // (2026-05-31) confirmed the ATR gate covers entry into this set.
+  // Pull the org's OPEN loans. §1026.41 covers closed-end
+  // consumer-purpose dwelling loans. We filter on the open-note
+  // population (stored "active" OR "delinquent") as the AcreOS-side
+  // proxy. Notes with the seller-financed-land configuration are the
+  // customer-facing analog. Beatrice's audit (2026-05-31) confirmed the
+  // ATR gate covers entry into this set.
+  //
+  // Founder ruling 2026-12-20 (#1043, comment 7898071254): periodic
+  // statements DO go to stored-delinquent borrowers — statement duties do
+  // not pause when a borrower falls behind. This read used to narrow to
+  // status = 'active', so a borrower the servicer had marked delinquent
+  // silently stopped receiving statements.
   const activeLoans = await db
     .select()
     .from(notes)
     .where(
       and(
         eq(notes.organizationId, organizationId),
-        eq(notes.status, "active"),
+        openNote(),
         liveNote(),
       ),
     );

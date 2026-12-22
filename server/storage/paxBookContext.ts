@@ -23,6 +23,7 @@ import { db } from "../db";
 import { deals, leads, notes, properties } from "@shared/schema";
 import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { liveNote } from "./liveNotes";
+import { openNote } from "./openNotes";
 
 const RECENT = 5;
 
@@ -122,16 +123,16 @@ export async function paxBookContext(orgId: number, since: Date) {
     .select({
       n: count(),
       principal: sql<string>`coalesce(sum(${notes.originalPrincipal}), 0)`,
-      active: sql<number>`count(*) filter (where ${notes.status} = 'active')`,
-      monthly: sql<string>`coalesce(sum(${notes.monthlyPayment}) filter (where ${notes.status} = 'active'), 0)`,
-      balance: sql<string>`coalesce(sum(${notes.currentBalance}) filter (where ${notes.status} = 'active'), 0)`,
+      active: sql<number>`count(*) filter (where ${openNote()})`,
+      monthly: sql<string>`coalesce(sum(${notes.monthlyPayment}) filter (where ${openNote()}), 0)`,
+      balance: sql<string>`coalesce(sum(${notes.currentBalance}) filter (where ${openNote()}), 0)`,
     })
     .from(notes)
     .where(and(eq(notes.organizationId, orgId), liveNote()));
   const recentActiveNotes = await db
     .select({ id: notes.id, balance: notes.currentBalance, payment: notes.monthlyPayment, status: notes.status })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()))
+    .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()))
     .orderBy(desc(notes.createdAt), desc(notes.id))
     .limit(RECENT);
 

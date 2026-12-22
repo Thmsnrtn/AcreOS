@@ -196,6 +196,9 @@ export interface AcquiredDelinquency {
     current: { count: number; value: number };
     days30: { count: number; value: number };
     days60: { count: number; value: number };
+    /** 61–90 days. */
+    days90: { count: number; value: number };
+    /** More than 90 days (until 2026-12-20 it held everything past 60). */
     days90Plus: { count: number; value: number };
   };
   totalPrincipalCollected: number;
@@ -212,6 +215,7 @@ export function acquiredDelinquency(
     current: [] as AcquiredBookNote[],
     days30: [] as AcquiredBookNote[],
     days60: [] as AcquiredBookNote[],
+    days90: [] as AcquiredBookNote[],
     days90Plus: [] as AcquiredBookNote[],
   };
   let undeterminableCount = 0;
@@ -225,11 +229,13 @@ export function acquiredDelinquency(
       buckets.days30.push(n);
     } else if (days <= 60) {
       buckets.days60.push(n);
+    } else if (days <= 90) {
+      buckets.days90.push(n);
     } else {
       buckets.days90Plus.push(n);
     }
   }
-  const delinquent = [...buckets.days30, ...buckets.days60, ...buckets.days90Plus];
+  const delinquent = [...buckets.days30, ...buckets.days60, ...buckets.days90, ...buckets.days90Plus];
   const bucketView = (list: AcquiredBookNote[]) => ({
     count: list.length,
     value: dollars(list.reduce((s, n) => s + Number(n.currentBalanceCents || 0), 0)),
@@ -244,6 +250,7 @@ export function acquiredDelinquency(
       current: bucketView(buckets.current),
       days30: bucketView(buckets.days30),
       days60: bucketView(buckets.days60),
+      days90: bucketView(buckets.days90),
       days90Plus: bucketView(buckets.days90Plus),
     },
     totalPrincipalCollected: dollars(payments.reduce((s, p) => s + Number(p.principalCents || 0), 0)),

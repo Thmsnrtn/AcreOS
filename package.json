@@ -318,6 +318,10 @@
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.10"
+    },
+    "plist": {
+      ".": "^5.2.2",
+      "@xmldom/xmldom": "^0.9.10"
     }
   },
   "engines": {

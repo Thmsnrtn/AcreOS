@@ -1,7 +1,7 @@
 import type { Express, Response } from "express";
 // Book-wide figures read the WHOLE book, not the 5000-row capped lists
 // (DEFECT-0170): old notes are the ones most likely to be late.
-import { agingReport, lateNotes, openNotes, portfolioDelinquency } from "@shared/notes/noteBookReports";
+import { agingReport, lateNotes, mostLateNote, openNotes, portfolioDelinquency } from "@shared/notes/noteBookReports";
 import { dashboardNoteFigures, type DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
 import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
@@ -310,9 +310,11 @@ export function registerFinanceRoutes(app: Express): void {
         readAllNotes(org.id, { realOnly: true }),
         countSampleBook(org.id),
       ]);
+      const asOf = clock.now();
       const body: DashboardNoteFiguresResponse = {
-        ...dashboardNoteFigures(book, clock.now()),
+        ...dashboardNoteFigures(book, asOf),
         sampleNotesExcluded: sample.notes,
+        mostLate: mostLateNote(book, asOf),
       };
       res.json(body);
     } catch (error) {
@@ -1356,6 +1358,8 @@ export function registerFinanceRoutes(app: Express): void {
         current: { count: agingBuckets.current.length, value: agingBuckets.current.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days30: { count: agingBuckets.days30.length, value: agingBuckets.days30.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days60: { count: agingBuckets.days60.length, value: agingBuckets.days60.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
+        // 61–90 days. days90Plus below is now truly past 90 (it used to hold 61+).
+        days90: { count: agingBuckets.days90.length, value: agingBuckets.days90.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         days90Plus: { count: agingBuckets.days90Plus.length, value: agingBuckets.days90Plus.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
         // Additive: open notes with no due date — they used to be counted "current".
         unknown: { count: agingBuckets.unknown.length, value: agingBuckets.unknown.reduce((s, n) => s + Number(n.currentBalance || 0), 0) },
@@ -1401,7 +1405,8 @@ export function registerFinanceRoutes(app: Express): void {
       const allNotes = await readAllNotes(org.id, { realOnly: true });
       const allPayments = await readAllPayments(org.id, { realOnly: true });
 
-      const activeNotes = allNotes.filter(n => n.status === 'active');
+      // Founder ruling 2026-12-20, item 5: the open notes, as portfolio-summary.
+      const activeNotes = openNotes(allNotes, clock.now());
       const completedPayments = allPayments.filter(p => p.status === 'completed');
 
       const totalInvested = allNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);

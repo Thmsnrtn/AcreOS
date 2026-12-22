@@ -298,6 +298,8 @@ const PAUSE_DEFINITION = "server/services/paxPause.ts";
  *     acting; the state is read for attribution only.
  *   - paxAskExecutors.ts: stance attribution on the ask receipt (seam 5).
  *   - pendingActionExpiryJob.ts: stance attribution on the ask_expired receipt.
+ *   - approvalKernel.ts: stance attribution on the ask_withdrawn receipt
+ *     (RW-P3 slice 1: an ask whose standing assignment was deleted).
  *   - routes-autonomy.ts: the pre-program surface, deleted by wave 1 C —
  *     dead entry the moment the file is gone; remove it then.
  */
@@ -306,6 +308,7 @@ const PAUSE_READ_ONLY_CONSUMERS = [
   "server/routes-pax-insights.ts",
   "server/services/paxAskExecutors.ts",
   "server/jobs/pendingActionExpiryJob.ts",
+  "server/services/approvalKernel.ts",
   "server/routes-autonomy.ts",
 ];
 /**

@@ -113,6 +113,8 @@ vi.mock("../../server/storage", () => {
       getCampaign: async () => S.campaign,
       getLead: async (_o: number, id: number) => S.leads.get(id),
       updateCampaign: async (_id: number, patch: Record<string, unknown>) => (S.campaignUpdates.push(patch), patch),
+      // The send's own record: what went out is ADDED to totalSent, with the status.
+      recordCampaignSends: async (_o: number, _id: number, sentAdded: number, status: string) => (S.campaignUpdates.push({ status, sentAdded }), { status }),
     },
     db,
   };

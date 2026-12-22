@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   updates: [] as Array<{ table: string; set: Record<string, unknown>; where: string }>,
   sent: [] as Array<Record<string, unknown>>,
   sendResult: { success: true } as { success: boolean; errorType?: string },
-  selects: [] as Array<{ table: string; where: string }>,
+  selects: [] as Array<{ table: string; where: string; params?: unknown[] }>,
   noteUpdates: [] as Array<{ noteId: number; patch: Record<string, unknown>; orgId: number }>,
   revokes: [] as Array<Record<string, unknown>>,
   stampReturns: true,
@@ -63,7 +63,7 @@ vi.mock("../../server/db", () => {
     };
     q.leftJoin = () => q;
     q.where = (w: unknown) => {
-      h.selects.push({ table, where: render(w) });
+      h.selects.push({ table, where: render(w), params: w ? dialect.sqlToQuery(w as SQL).params : [] });
       return q;
     };
     q.orderBy = () => q;
@@ -243,6 +243,25 @@ describe("the notices", () => {
     h.book = [];
     expect((await runServicingWindDownPass(NOW)).lenderNoticesSent).toBe(0);
     expect(h.sent).toEqual([]);
+  });
+
+  // Founder ruling 2026-12-20 (#1043 comment 7898071254): the wind-down
+  // notice DOES reach delinquent borrowers. The book used to be read with
+  // status = 'active', so a borrower the servicer had marked delinquent was
+  // never told servicing was ending (and their autopay was never stopped).
+  it("the book it notifies is the OPEN book — stored active OR delinquent, never active alone", async () => {
+    h.orgs = [{ id: 7, name: "Mesa Land", subscriptionStatus: "cancelled", subscriptionEndedAt: daysAgo(10) }];
+    h.book = [{ noteId: 1, autoPayEnabled: false, email: "b@x.test", firstName: "Bea" }];
+    await runServicingWindDownPass(NOW);
+    const bookReads = h.selects.filter((s) => s.table === "notes");
+    expect(bookReads).toHaveLength(1);
+    const [read] = bookReads;
+    expect(read.where).toMatch(/"notes"\."status" in \(\$\d+, \$\d+\)/);
+    expect(read.where).not.toMatch(/"notes"\."status" = \$\d+/);
+    expect(read.params).toContain("active");
+    expect(read.params).toContain("delinquent");
+    expect(read.where).toMatch(/"notes"\."organization_id" = \$\d+/);
+    expect(read.params).toContain(7);
   });
 
   it("borrower notices stop being attempted 30 days after the wind-down ends", async () => {

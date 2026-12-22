@@ -45,6 +45,7 @@ const FIGURES: DashboardNoteFiguresResponse = {
   monthlyServiceFees: 150,
   escrowCount: 3,
   sampleNotesExcluded: 0,
+  mostLate: null,
 };
 
 let requested: string[] = [];
