@@ -245,6 +245,8 @@ describe("population: writers that bypass the repository cannot store an arbitra
    */
   const DIRECT_WRITERS: Record<string, "names-no-land-status" | "folds-to-real-status"> = {
     "server/routes-subdivisions.ts": "folds-to-real-status",
+    // Pax's lot split (create_subdivision_lots, on a tap): copies the parent's status only when it is a real one, like the route.
+    "server/ai/lotCreateTools.ts": "folds-to-real-status",
     "server/jobs/featureEngineeringJob.ts": "names-no-land-status",
     "server/routes-lot-basis.ts": "names-no-land-status",
     "server/services/dueDiligence.ts": "names-no-land-status",

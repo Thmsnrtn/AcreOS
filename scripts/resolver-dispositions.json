@@ -238,6 +238,10 @@
       "disposition": "write-pinned-absent"
     },
     {
+      "tool": "create_subdivision_lots",
+      "disposition": "write-pinned-absent"
+    },
+    {
       "tool": "generate_offer_letter",
       "disposition": "write-pinned-absent"
     },

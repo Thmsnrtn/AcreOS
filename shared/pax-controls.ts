@@ -651,6 +651,10 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
       // not a send; it waits for a tap because it is in
       // APPROVAL_REQUIRED_TOOLS, and it sends nothing.
       "set_note_servicing_arrangement",
+      // A parcel's new child lots — not a send: it sits in the
+      // waits-for-a-tap group because it is in APPROVAL_REQUIRED_TOOLS —
+      // it never executes without the customer's tap, and it sends nothing.
+      "create_subdivision_lots",
       // A change to a recorded creative-finance decision — a new decision
       // through the terms-desk kit, not a send: it sits in the
       // waits-for-a-tap group because it is in APPROVAL_REQUIRED_TOOLS —

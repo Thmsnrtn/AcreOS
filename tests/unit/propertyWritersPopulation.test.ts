@@ -49,6 +49,7 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/services/onboarding/demoDataSeeder.ts": { kind: "via-repository", note: "static fixtures" },
   "server/services/onboarding/sampleSeeder.ts": { kind: "via-repository", note: "static fixtures" },
   "server/routes-subdivisions.ts": { kind: "direct", note: "lot creation takes the parent from the route, after resolving it in the organization; lot edit has no parent field; detach sets null" },
+  "server/ai/lotCreateTools.ts": { kind: "direct", note: "Pax's lot split (create_subdivision_lots, on a tap): the parent is the resolved, live, org-scoped parcel id, never a model-supplied row" },
   "server/routes-lot-basis.ts": { kind: "direct", note: "sold status and price only" },
   "server/routes-lot-pricing.ts": { kind: "direct", note: "list price only" },
   "server/routes-bulk.ts": { kind: "direct", note: "status and assignee allow-list" },
