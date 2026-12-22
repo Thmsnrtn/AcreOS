@@ -152,7 +152,7 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
       post: async (id) => {
         await import("../../server/services/autopilot/hands");
         const { getHand } = await import("../../server/services/autopilot/hands/registry");
-        const r = await getHand("reply_support_ticket")!.handler({ ticket_id: id, organization_id: orgId, message: "Hand reply." });
+        const r = await getHand("reply_support_ticket")!.handler({ ticket_id: id, organization_id: orgId, message: "Hand reply." }, {});
         expect(JSON.parse(r.output)).toMatchObject({ replied: true, emailed: true, emailNote: "emailed" });
       },
     },
