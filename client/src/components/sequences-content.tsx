@@ -7,22 +7,36 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Edit, Trash2, Users, Play, Pause, StopCircle, Eye, Loader2 } from "lucide-react";
+import { Plus, Edit, Trash2, Users, Play, Pause, StopCircle, Eye, Loader2, UserPlus } from "lucide-react";
 import { SequenceBuilder, type SequenceStepData } from "@/components/sequence-builder";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EnrollLeadsDialog } from "@/components/enroll-leads-dialog";
+import { QueryErrorState } from "@/components/query-error-state";
 import type { CampaignSequence, SequenceStep, SequenceEnrollment, Lead } from "@shared/schema";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { useUserPermissions } from "@/hooks/use-organization";
 
 type SequenceWithSteps = CampaignSequence & { steps: SequenceStep[] };
+/**
+ * What a saved enrollment trigger is called on screen. Nothing reads the two
+ * automatic ones, so they are no longer offered; a sequence already saved with
+ * one stays readable and says it is not automatic. Whether they should ever
+ * enroll leads is the founder's decision (hunt finding, 2026-12-21).
+ */
+const TRIGGER_LABELS: Record<string, string> = {
+  manual: "You enroll leads",
+  new_lead: "When new lead is created (not automatic)",
+  stage_change: "When lead stage changes (not automatic)",
+};
+const triggerLabel = (trigger: string) => TRIGGER_LABELS[trigger] ?? `${trigger} (not automatic)`;
+
 type EnrollmentWithDetails = SequenceEnrollment & { sequence: CampaignSequence; lead: Lead };
 
 export function SequencesContent() {
@@ -32,6 +46,7 @@ export function SequencesContent() {
   const [viewingSequence, setViewingSequence] = useState<SequenceWithSteps | null>(null);
   // Pending delete target — when set, a confirm dialog gates the destructive call.
   const [pendingDelete, setPendingDelete] = useState<CampaignSequence | null>(null);
+  const [enrolling, setEnrolling] = useState<CampaignSequence | null>(null);
   const [formData, setFormData] = useState({
     name: "",
     description: "",
@@ -40,7 +55,7 @@ export function SequencesContent() {
   });
   const [steps, setSteps] = useState<SequenceStepData[]>([]);
 
-  const { data: sequences, isLoading } = useQuery<CampaignSequence[]>({
+  const { data: sequences, isLoading, error: sequencesError, refetch: refetchSequences } = useQuery<CampaignSequence[]>({
     queryKey: ["/api/sequences"],
   });
 
@@ -60,7 +75,7 @@ export function SequencesContent() {
     queryKey: ["/api/sequences/stats"],
   });
 
-  const { data: activeEnrollments } = useQuery<EnrollmentWithDetails[]>({
+  const { data: enrollments, error: enrollmentsError, refetch: refetchEnrollments } = useQuery<EnrollmentWithDetails[]>({
     queryKey: ["/api/enrollments/active"],
   });
 
@@ -295,20 +310,15 @@ export function SequencesContent() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="trigger">Enrollment trigger</Label>
-                  <Select
-                    value={formData.enrollmentTrigger}
-                    onValueChange={(value) => setFormData({ ...formData, enrollmentTrigger: value as any })}
-                  >
-                    <SelectTrigger id="trigger" data-testid="select-enrollment-trigger">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="manual">Manual enrollment</SelectItem>
-                      <SelectItem value="new_lead">When new lead is created</SelectItem>
-                      <SelectItem value="stage_change">When lead stage changes</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <p className="text-sm font-medium">Who gets this sequence</p>
+                  <p className="text-sm text-muted-foreground" data-testid="text-enrollment-how">
+                    You choose. After saving, use Enroll leads on the sequence. AcreOS does not add leads on its own.
+                  </p>
+                  {formData.enrollmentTrigger !== "manual" && (
+                    <p className="text-sm text-acr-warn" data-testid="text-trigger-not-automatic">
+                      Saved as: {triggerLabel(formData.enrollmentTrigger)}. No lead has been added by it.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -331,7 +341,7 @@ export function SequencesContent() {
                   onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
                   data-testid="switch-is-active"
                 />
-                <Label htmlFor="is-active">Active (new enrollments allowed)</Label>
+                <Label htmlFor="is-active">Active (steps send, and leads can be enrolled)</Label>
               </div>
 
               <div className="border-t pt-6">
@@ -363,11 +373,13 @@ export function SequencesContent() {
       <Tabs defaultValue="sequences">
         <TabsList>
           <TabsTrigger value="sequences" data-testid="tab-sequences">Sequences</TabsTrigger>
-          <TabsTrigger value="enrollments" data-testid="tab-enrollments">Active Enrollments</TabsTrigger>
+          <TabsTrigger value="enrollments" data-testid="tab-enrollments">Enrollments</TabsTrigger>
         </TabsList>
 
         <TabsContent value="sequences" className="space-y-4">
-          {sequences?.length === 0 ? (
+          {sequencesError && !sequences ? (
+            <QueryErrorState error={sequencesError} onRetry={() => refetchSequences()} title="Couldn't load your sequences" />
+          ) : sequences?.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
                 <p className="mb-4">No sequences created yet</p>
@@ -402,10 +414,19 @@ export function SequencesContent() {
                           <Users className="w-4 h-4" />
                           <span>{sequenceStats?.totalEnrollments || 0} enrolled</span>
                         </div>
-                        <Badge variant="outline">{sequence.enrollmentTrigger}</Badge>
+                        <Badge variant="outline" data-testid={`badge-trigger-${sequence.id}`}>{triggerLabel(sequence.enrollmentTrigger)}</Badge>
                       </div>
                       
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => setEnrolling(sequence)}
+                          disabled={!canSend || !sequence.isActive}
+                          data-testid={`button-enroll-leads-${sequence.id}`}
+                        >
+                          <UserPlus className="w-4 h-4 mr-1" aria-hidden="true" />
+                          Enroll leads
+                        </Button>
                         <Button
                           variant="outline"
                           size="sm"
@@ -446,15 +467,17 @@ export function SequencesContent() {
         <TabsContent value="enrollments">
           <Card>
             <CardHeader>
-              <CardTitle>Active Enrollments</CardTitle>
+              <CardTitle>Enrollments</CardTitle>
               <CardDescription>
-                Leads currently going through sequences
+                Leads going through a sequence, and leads whose sequence is paused. Resume continues at the step shown.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {activeEnrollments?.length === 0 ? (
+              {enrollmentsError && !enrollments ? (
+                <QueryErrorState error={enrollmentsError} onRetry={() => refetchEnrollments()} title="Couldn't load enrollments" compact />
+              ) : enrollments?.length === 0 ? (
                 <p className="text-muted-foreground text-center py-8">
-                  No active enrollments
+                  No active or paused enrollments. Use Enroll leads on a sequence to start one.
                 </p>
               ) : (
                 <Table>
@@ -469,7 +492,7 @@ export function SequencesContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {activeEnrollments?.map((enrollment) => (
+                    {enrollments?.map((enrollment) => (
                       <TableRow key={enrollment.id} data-testid={`row-enrollment-${enrollment.id}`}>
                         <TableCell>
                           {enrollment.lead?.firstName} {enrollment.lead?.lastName}
@@ -482,6 +505,11 @@ export function SequencesContent() {
                           <Badge variant={enrollment.status === "active" ? "default" : "secondary"}>
                             {enrollment.status}
                           </Badge>
+                          {enrollment.status === "paused" && enrollment.pauseReason && (
+                            <p className="mt-1 max-w-xs text-xs text-muted-foreground" data-testid={`text-pause-reason-${enrollment.id}`}>
+                              {enrollment.pauseReason}
+                            </p>
+                          )}
                         </TableCell>
                         <TableCell>
                           {formatDate(enrollment.enrolledAt)}
@@ -560,6 +588,8 @@ export function SequencesContent() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {enrolling && <EnrollLeadsDialog sequence={enrolling} onClose={() => setEnrolling(null)} />}
 
       <ConfirmDialog
         open={pendingDelete !== null}
