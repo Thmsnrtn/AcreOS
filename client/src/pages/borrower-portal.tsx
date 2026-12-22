@@ -29,6 +29,7 @@ import { format, differenceInDays } from "date-fns";
 // /api/borrower/statements/generate?format=pdf and downloads the result.
 // jsPDF no longer ships to the browser at all.
 import type { Note, Payment, Property, BorrowerMessage } from "@shared/schema";
+import { installmentDueCents } from "@shared/notes/installmentDue";
 import { LegalDocReadAloud } from "@/components/LegalDocReadAloud";
 import { StatementsPanel } from "@/components/borrower/StatementsPanel";
 // The S-1 borrower letter (P2-6 S2) loads only when its tab is opened: a
@@ -478,8 +479,10 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
   // up front instead of failing on click (ruling #3).
   const paymentsClosed = data.servicing?.phase === "ended";
   const lateFeesOwedCents = data.lateFeesOwedCents ?? 0;
+  // The installment is capped at what is left on the loan: the same rule the
+  // autopay debit uses, so the borrower is never asked for more than they owe.
   // In cents, then back: 0.1 + 0.2 must not become a 30.000000000000004 charge.
-  const amountDueDollars = (Math.round(Number(note.monthlyPayment || 0) * 100) + lateFeesOwedCents) / 100;
+  const amountDueDollars = (installmentDueCents(note) + lateFeesOwedCents) / 100;
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [paymentStatusState, setPaymentStatusMessage] = useState<{ type: 'success' | 'error' | null; message: string }>({ type: null, message: '' });
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
@@ -624,6 +627,9 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
   };
   
   const handleMakePayment = async () => {
+    // Nothing owed is nothing to charge. The server reads an amount of 0 as
+    // "not given" and would charge the full monthly payment.
+    if (amountDueDollars <= 0) return;
     setIsProcessingPayment(true);
     try {
       const res = await fetch(`/api/borrower/payment`, {
@@ -1092,7 +1098,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                   size="lg"
                   className="w-full sm:w-auto text-lg px-8 py-6"
                   onClick={handleMakePayment}
-                  disabled={isProcessingPayment || paymentsClosed}
+                  disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
                   data-testid="button-make-payment"
                   variant={autopayEnabled && autopayArmed ? "outline" : "default"}
                 >
@@ -1948,7 +1954,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
             variant="ghost"
             className="flex flex-col items-center gap-1 h-auto py-2 min-h-14"
             onClick={handleMakePayment}
-            disabled={isProcessingPayment || paymentsClosed}
+            disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
             data-testid="mobile-button-pay"
           >
             <CreditCard className="w-5 h-5" aria-hidden="true" />

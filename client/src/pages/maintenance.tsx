@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PropertyCombobox } from "@/components/property-combobox";
+import { TicketInvoiceDialog } from "@/components/maintenance/ticket-invoice-dialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -81,6 +82,7 @@ export default function MaintenancePage() {
   const [description, setDescription] = useState("");
   const [severity, setSeverity] = useState<typeof SEVERITIES[number]>("standard");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [invoiceTicket, setInvoiceTicket] = useState<Ticket | null>(null);
 
   const tickets = useQuery<{ tickets: Ticket[] }>({
     queryKey: ["/api/maintenance-tickets", statusFilter],
@@ -139,22 +141,6 @@ export default function MaintenancePage() {
       toast({ title: "Dispatched" });
       queryClient.invalidateQueries({ queryKey: ["/api/maintenance-tickets"] });
     },
-    onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
-      toast({ title, description, variant: "destructive" });
-    },
-  });
-
-  const complete = useMutation({
-    mutationFn: async (ticketId: string) => {
-      const res = await fetch(`/api/maintenance-tickets/${ticketId}/complete`, {
-        method: "POST", credentials: "include", headers: csrf(), body: "{}",
-      });
-      if (!res.ok) throw new Error(`Failed (${res.status})`);
-      return res.json();
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/maintenance-tickets"] }),
     onError: (error) => {
       const title = getErrorTitle(error);
       const description = getErrorMessage(error);
@@ -257,9 +243,16 @@ export default function MaintenancePage() {
                             </SelectContent>
                           </Select>
                         ) : t.status === "completed" ? (
-                          <Badge variant="secondary" className="text-xs"><CheckCircle2 className="w-3 h-3 mr-1" /> done</Badge>
+                          <>
+                            <Badge variant="secondary" className="text-xs"><CheckCircle2 className="w-3 h-3 mr-1" /> done</Badge>
+                            {t.invoiceCents === null && (
+                              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setInvoiceTicket(t)}>
+                                Add invoice
+                              </Button>
+                            )}
+                          </>
                         ) : (
-                          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => complete.mutate(t.id)}>
+                          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setInvoiceTicket(t)}>
                             Mark done
                           </Button>
                         )}
@@ -276,6 +269,7 @@ export default function MaintenancePage() {
           )}
         </CardContent>
       </Card>
+      {invoiceTicket && <TicketInvoiceDialog ticket={invoiceTicket} onClose={() => setInvoiceTicket(null)} />}
     </PageShell>
   );
 }

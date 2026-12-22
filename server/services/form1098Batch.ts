@@ -47,7 +47,7 @@
  * the batch at most once even if the ledger is scanned repeatedly.
  */
 
-import { db } from "../db";
+import { db, type PrimaryDb } from "../db";
 import { notes, organizations, payments, properties, leads } from "@shared/schema";
 import { acquiredNotes, notePayments } from "@shared/schema/notes-vertical";
 import { and, eq, inArray } from "drizzle-orm";
@@ -450,8 +450,8 @@ export function dayInZone(
  * guessed US zone, because inventing a lender's locale on a filed tax figure is
  * the same class of mistake as inventing a note's grace period.
  */
-export async function resolveOrgTimeZone(orgId: number): Promise<string> {
-  const [row] = await db
+export async function resolveOrgTimeZone(orgId: number, tx: PrimaryDb = db): Promise<string> {
+  const [row] = await tx
     .select({ timezone: organizations.timezone })
     .from(organizations)
     .where(eq(organizations.id, orgId));

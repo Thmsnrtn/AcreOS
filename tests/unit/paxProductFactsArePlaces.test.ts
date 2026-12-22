@@ -259,6 +259,19 @@ describe("the payments / sequences / cancellation facts match what the code does
     ]);
   });
 
+  // 2026-12-21: the fact used to name an enroll action no screen had, and to
+  // say the form offers the two triggers. Both halves are pinned to the client.
+  it("the enroll action the fact names exists on the sequence, and the form offers no automatic trigger", async () => {
+    const seq = (await getPaxProductFacts("sequences")).sequences as { enrolling: string; pausedEnrollments: string };
+    expect(seq.enrolling).toContain("Enroll leads");
+    expect(seq.enrolling).toContain("Nothing enrolls a lead automatically");
+    expect(code("client/src/components/sequences-content.tsx")).toContain("<EnrollLeadsDialog");
+    expect(code("client/src/hooks/use-campaigns.ts")).toMatch(/\/api\/sequences\/\$\{v\.sequenceId\}\/enroll/);
+    expect(code("client/src/components/sequences-content.tsx")).not.toMatch(/<SelectItem value="(new_lead|stage_change)"/);
+    // The Enrollments tab the fact sends people to lists paused rows.
+    expect(code("server/storage/sequencesRepo.ts")).toMatch(/inArray\(sequenceEnrollments\.status, \["active", "paused"\]\)/);
+  });
+
   it("the sequence processor runs each step through canSendViaChannel (the consent the fact computes)", () => {
     expect(code("server/services/sequenceProcessor.ts")).toMatch(/canSendViaChannel\(lead, step\.channel as/);
   });
