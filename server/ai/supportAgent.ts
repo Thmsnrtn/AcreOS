@@ -756,6 +756,16 @@ export const supportToolDefinitions = {
     }
   },
 
+  preview_lot_pricing_view: {
+    name: "preview_lot_pricing_view",
+    description: "Preview the asking-price grid one parent parcel's stored lot-pricing ruleset would produce today in this account — the same grid the lot-pricing screen's preview shows. It writes nothing: nothing is locked and no lot's list price changes. Call the figures a preview, never the lots' prices. With no ruleset, or no way to derive the base price, the result says why. The result carries a coverage statement: state it when you summarize. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { parcel_id: { type: "number", description: "The parent parcel's number in this account" } },
+      required: ["parcel_id"]
+    }
+  },
+
   get_rental_underwriting_view: {
     name: "get_rental_underwriting_view",
     description: "Read the latest buy-and-hold or multifamily underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
@@ -2126,6 +2136,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_permit_gates_view",
   "get_subdivision_decision_view",
   "get_lot_pricing_view",
+  "preview_lot_pricing_view",
   "get_lease_rent_steps_view",
   "get_str_stays_view",
   "get_str_performance_view",
@@ -3506,6 +3517,13 @@ export async function executeSupportTool(
         // get_lot_pricing. Read-only; coverage-stated; nothing is filed or estimated.
         const { paxGetLotPricing, subdivisionOutcomeToResult } = await import("./subdivisionTools");
         return subdivisionOutcomeToResult(await paxGetLotPricing(org.id, args.parcel_id));
+      }
+
+      case "preview_lot_pricing_view": {
+        // The support path's preview — the SAME shared helper as the chat
+        // path's preview_lot_pricing. Writes nothing.
+        const { paxPreviewLotPricing, lotPricingPreviewOutcomeToResult } = await import("./lotPricingPreviewTools");
+        return lotPricingPreviewOutcomeToResult(await paxPreviewLotPricing(org.id, args.parcel_id));
       }
 
       case "get_lease_rent_steps_view": {
