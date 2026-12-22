@@ -85,6 +85,7 @@ const routes = new Map<string, Handler>();
 const requests: Array<{ url: string; key: string | null; leadIds: number[] }> = [];
 /** Answers the Nth send request in place of the server (1-based). */
 let mayCreate = true;
+let priceFails = false;
 let intercept: ((n: number) => Response | Error | null) | null = null;
 
 async function serve(path: string, params: Record<string, string>, body?: unknown): Promise<Response> {
@@ -103,6 +104,7 @@ async function fetchMock(input: RequestInfo | URL, init?: RequestInit): Promise<
     const data = S.leads;
     return new Response(JSON.stringify({ data, total: data.length, page: 1, pageSize: 50, totalPages: 1 }), { status: 200 });
   }
+  if (url === "/api/pricing/rates" && priceFails) return new Response(JSON.stringify({ message: "down" }), { status: 500 });
   if (url === "/api/pricing/rates") return serve("get /api/pricing/rates", {});
   const m = url.match(/^\/api\/campaigns\/9\/(send-email|send-sms)$/);
   if (m && init?.method === "POST") {
@@ -180,6 +182,7 @@ beforeEach(async () => {
   requests.length = 0;
   intercept = null;
   mayCreate = true;
+  priceFails = false;
   onClose.mockClear();
   queryClient.clear();
   container = document.createElement("div");
@@ -242,6 +245,21 @@ describe("email campaign", () => {
     expect(S.counted).toEqual([10, 2]);
     expect(text("text-send-sent")).toBe("12 emails sent.");
     expect(text("text-send-charged")).toBe("$0.12 of credits charged.");
+  });
+
+  it("a price that cannot be read says so and can be read again; no price is made up", async () => {
+    priceFails = true;
+    S.leads = [lead(1)];
+    await open("email");
+    await click("checkbox-recipient-all");
+    await settle(() => el("button-retry-send-cost") !== null);
+    expect(text("text-send-cost")).toContain("The price could not be read.");
+    expect(text("text-send-cost")).not.toContain("$");
+    priceFails = false;
+    await click("button-retry-send-cost");
+    await settle(() => (text("text-send-cost") ?? "").includes("$0.01"));
+    expect(el("button-retry-send-cost")).toBeNull();
+    expect(requests).toEqual([]);
   });
 
   it("names who was skipped and why, and what failed", async () => {

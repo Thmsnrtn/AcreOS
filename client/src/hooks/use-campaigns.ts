@@ -532,7 +532,7 @@ export function useSendCampaign() {
 /** What the server says a campaign email costs, in cents. */
 export function useEmailPriceCents() {
   const q = useQuery<{ actions?: { email_sent?: { costCents?: number } } }>({ queryKey: ["/api/pricing/rates"] });
-  return { cents: q.data?.actions?.email_sent?.costCents, isLoading: q.isLoading };
+  return { cents: q.data?.actions?.email_sent?.costCents, isLoading: q.isLoading, error: q.error, refetch: q.refetch };
 }
 
 // ─── Enrolling leads in a sequence ───────────────────────────────────────────

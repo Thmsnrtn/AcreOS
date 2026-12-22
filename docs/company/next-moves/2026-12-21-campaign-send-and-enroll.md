@@ -22,7 +22,7 @@
 - Paused enrollments stay in the Enrollments tab with the reason and a Resume button.
 
 ### Proof
-- 37 new tests in four files: the real send dialog wired to the real send handlers (12), the real processor (12), the real sequences screen (8), and the enroll route on a real database (5). The email and text senders are stubs. Nothing was sent.
+- 38 new tests in four files: the real send dialog wired to the real send handlers (13), the real processor (12), the real sequences screen (8), and the enroll route on a real database (5). The email and text senders are stubs. Nothing was sent.
 - 20 mutations, one per rule, each put the old behaviour back and turned a test red. All were restored.
 - Neighbour tests for campaigns, sequences, Pax facts, consent, forms and lead lists pass.
 - `npm run check`: every lint and ratchet step rc 0 on this tree, and the commit hook type-checked it. The full run, `check:tests` included, is CI's

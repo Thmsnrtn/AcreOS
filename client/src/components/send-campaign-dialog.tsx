@@ -31,9 +31,15 @@ function CostLine({ channel, count }: { channel: MessageChannel; count: number }
       `At most ${usd((count * price.cents) / 100)} of your AcreOS credits (${usd(price.cents / 100)} each). ` +
       "Nothing if it goes out on your own connected email account. Skipped and failed emails are not charged.";
   }
+  const failed = channel === "email" && price.cents === undefined && !!price.error;
   return (
     <p className="text-sm text-muted-foreground" data-testid="text-send-cost">
       {text}
+      {failed && (
+        <Button variant="ghost" size="sm" className="ml-1 h-auto px-1 py-0 underline" onClick={() => void price.refetch()} data-testid="button-retry-send-cost">
+          Read the price again
+        </Button>
+      )}
     </p>
   );
 }
