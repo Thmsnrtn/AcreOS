@@ -1,5 +1,6 @@
 import { storage } from "../storage";
-import { activeNotesPastDue, digestCounts } from "../storage/bookAggregates";
+import { lateOpenNotes, digestCounts } from "../storage/bookAggregates";
+import { classifyNote } from "@shared/notes/noteBook";
 import { dataSourceBroker, type LookupCategory } from "./data-source-broker";
 import { type InsertAgentMemory, type AgentMemory } from "@shared/schema";
 import { routeAITask, TaskComplexity, classifyTaskComplexity, MODEL_SIMPLE } from "./aiRouter";
@@ -904,25 +905,22 @@ export class OperationsAgent extends CoreAgent {
   }
 
   private async checkDelinquencies(context: AgentContext): Promise<AgentTaskResult> {
-    // Every past-due active note in the book (DEFECT-0171), not the newest 5000.
+    // Every late note in the book (DEFECT-0171), not the newest 5000, by the
+    // one rule (founder ruling 2026-12-20, item 5): `classifyNote` calls it
+    // late. A note stored "delinquent" is late even with no day count, and
+    // reports `daysPastDue: null` rather than an invented number.
     const today = clock.now();
-    const notes = await activeNotesPastDue(context.organizationId, today);
+    const notes = await lateOpenNotes(context.organizationId, today);
     const delinquent: any[] = [];
 
     for (const note of notes) {
-      if (note.status === "active" && note.nextPaymentDate) {
-        const nextPayment = new Date(note.nextPaymentDate);
-        const daysPastDue = Math.floor((today.getTime() - nextPayment.getTime()) / (1000 * 60 * 60 * 24));
-        
-        if (daysPastDue > 0) {
-          delinquent.push({
-            noteId: note.id,
-            daysPastDue,
-            buyerName: (note as any).buyerName || "Unknown",
-            propertyId: note.propertyId,
-          });
-        }
-      }
+      const { daysPastDue } = classifyNote(note, today);
+      delinquent.push({
+        noteId: note.id,
+        daysPastDue: daysPastDue != null && daysPastDue > 0 ? daysPastDue : null,
+        buyerName: (note as any).buyerName || "Unknown",
+        propertyId: note.propertyId,
+      });
     }
 
     return {

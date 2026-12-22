@@ -35,6 +35,7 @@ import { OFFLINE_AREA_MAX_PARCELS } from "@shared/map/offlineSources";
 import { IMPORT_FORMAT_PRESETS } from "@shared/leads/importFormats";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { liveProperty } from "./storage/liveBook";
 
 const PAX_LANGUAGES = ["auto", "en", "es"] as const;
 
@@ -289,7 +290,7 @@ export function registerGrowthRoutes(app: Express): void {
         .where(
           and(
             eq(properties.organizationId, orgId),
-            sql`${properties.deletedAt} IS NULL`,
+            liveProperty(),
             sql`${lat} BETWEEN ${south} AND ${north}`,
             sql`${lng} BETWEEN ${west} AND ${east}`,
           ),

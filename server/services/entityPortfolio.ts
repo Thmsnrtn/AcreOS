@@ -1,7 +1,8 @@
 import { db } from "../db";
 import { properties, deals, organizations } from "@shared/schema";
-import { eq, and, sql, count, desc } from "drizzle-orm";
+import { eq, and, count, desc } from "drizzle-orm";
 import { logger } from "../utils/logger";
+import { liveProperty } from "../storage/liveBook";
 
 /**
  * Entity Portfolio Service
@@ -121,7 +122,7 @@ export async function getEntities(orgId: number): Promise<OwningEntity[]> {
       and(
         eq(properties.organizationId, orgId),
         eq(properties.status, "owned"),
-        sql`${properties.deletedAt} IS NULL`,
+        liveProperty(),
       ),
     );
 
@@ -178,7 +179,7 @@ export async function getPortfolioByEntity(
       and(
         eq(properties.organizationId, orgId),
         eq(properties.status, "owned"),
-        sql`${properties.deletedAt} IS NULL`,
+        liveProperty(),
       ),
     );
 
@@ -295,7 +296,7 @@ export async function checkOpportunityZones(orgId: number): Promise<OzCheckResul
       and(
         eq(properties.organizationId, orgId),
         eq(properties.status, "owned"),
-        sql`${properties.deletedAt} IS NULL`,
+        liveProperty(),
       ),
     );
 

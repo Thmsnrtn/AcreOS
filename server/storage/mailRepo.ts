@@ -29,6 +29,28 @@ import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
 
+/**
+ * The inbox list filter. Every filter is applied in SQL, before any limit:
+ * until 2026-12-21 the inbox routes applied `isStarred` to the page of rows
+ * the limit had already chosen, so the Starred view showed only the starred
+ * messages among the newest 50.
+ */
+export interface InboxMessageFilter {
+  isRead?: boolean;
+  isArchived?: boolean;
+  isStarred?: boolean;
+  leadId?: number;
+}
+
+function inboxMessageConditions(orgId: number, options?: InboxMessageFilter) {
+  const conditions = [eq(inboxMessages.organizationId, orgId)];
+  if (options?.isRead !== undefined) conditions.push(eq(inboxMessages.isRead, options.isRead));
+  if (options?.isArchived !== undefined) conditions.push(eq(inboxMessages.isArchived, options.isArchived));
+  if (options?.isStarred !== undefined) conditions.push(eq(inboxMessages.isStarred, options.isStarred));
+  if (options?.leadId !== undefined) conditions.push(eq(inboxMessages.leadId, options.leadId));
+  return conditions;
+}
+
 export const mailRepo = {
   // ============================================
   // EMAIL SENDER IDENTITIES
@@ -108,24 +130,11 @@ export const mailRepo = {
     return created;
   },
 
-  async getInboxMessages(this: DatabaseStorage, orgId: number, options?: { 
-    isRead?: boolean; 
-    isArchived?: boolean;
-    leadId?: number;
+  async getInboxMessages(this: DatabaseStorage, orgId: number, options?: InboxMessageFilter & {
     limit?: number;
     offset?: number;
   }): Promise<InboxMessage[]> {
-    const conditions = [eq(inboxMessages.organizationId, orgId)];
-    
-    if (options?.isRead !== undefined) {
-      conditions.push(eq(inboxMessages.isRead, options.isRead));
-    }
-    if (options?.isArchived !== undefined) {
-      conditions.push(eq(inboxMessages.isArchived, options.isArchived));
-    }
-    if (options?.leadId !== undefined) {
-      conditions.push(eq(inboxMessages.leadId, options.leadId));
-    }
+    const conditions = inboxMessageConditions(orgId, options);
 
     let query = db.select()
       .from(inboxMessages)
@@ -145,6 +154,15 @@ export const mailRepo = {
   // Tier 1F: org-scoped by construction.
   async getInboxMessage(this: DatabaseStorage, organizationId: number, id: number): Promise<InboxMessage | undefined> {
     return await forOrg(organizationId).findById(inboxMessages, id);
+  },
+
+  /** How many messages match the filter, over the whole mailbox (no limit). */
+  async countInboxMessages(this: DatabaseStorage, orgId: number, options?: InboxMessageFilter): Promise<number> {
+    const result = await db
+      .select({ count: count() })
+      .from(inboxMessages)
+      .where(and(...inboxMessageConditions(orgId, options)));
+    return Number(result[0]?.count ?? 0);
   },
 
   async getUnreadInboxCount(this: DatabaseStorage, orgId: number): Promise<number> {

@@ -5,8 +5,10 @@
  * 10, so an org with more than ten remembered facts got its ten OLDEST back:
  * what Pax learned last week was never recalled while anything older existed.
  * Desk defect from the M-2 population gate (#1043 7902130998); its fix is
- * newest-first and nothing else. Which people's rows the read may return is a
- * separate question, carried to the founder, and deliberately not touched here.
+ * newest-first. Which people's rows the read may return was carried to the
+ * founder and ruled 2026-12-21: the asking person's own only. That is proven
+ * in paxRecallIsUserScoped.realdb.test.ts; here the twelve facts are one
+ * person's, and that person asks.
  *
  * Seeds twelve facts with explicit, increasing `updatedAt` values and drives
  * the real tool case through `executeTool`.
@@ -22,6 +24,7 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 const describeReal = realDbAvailable ? describe : describe.skip;
 const FACTS = 12;
+const PERSON = `recall-person-${suffix}`;
 
 describeReal("recall_facts returns the newest facts first (real DB)", () => {
   let db: any;
@@ -31,7 +34,7 @@ describeReal("recall_facts returns the newest facts first (real DB)", () => {
 
   const recall = async (args: Record<string, unknown> = {}) => {
     const { executeTool } = await import("../../server/ai/tools");
-    const result: any = await executeTool("recall_facts", args, org, { origin: "chat" } as never);
+    const result: any = await executeTool("recall_facts", args, org, { origin: "chat", userId: PERSON } as never);
     expect(result?.success, JSON.stringify(result)).toBe(true);
     return result.data.facts as Array<{ category: string; fact: string; remembered: unknown }>;
   };
@@ -48,7 +51,7 @@ describeReal("recall_facts returns the newest facts first (real DB)", () => {
       const at = new Date(Date.UTC(2026, 0, i));
       await db.insert(schema.paxMemory).values({
         organizationId: org.id,
-        userId: "pax",
+        userId: PERSON,
         memoryType: "insight",
         key: `fact ${String(i).padStart(2, "0")}`,
         value: { content: `fact ${String(i).padStart(2, "0")}` },

@@ -50,7 +50,12 @@
 
 import { purposeLedger } from "@shared/schema";
 
-export const PURPOSE_SURFACES = ["skip_trace_call", "skip_trace_result_read", "owner_contact_lookup"] as const;
+/**
+ * lead_contact_read joined 2026-12-16 with its first wired surface, POST
+ * /api/leads/merge (founder ruling 2026-12-15, 1(c)): a lead's contact fields
+ * read for, and returned to, the signed-in caller.
+ */
+export const PURPOSE_SURFACES = ["skip_trace_call", "skip_trace_result_read", "owner_contact_lookup", "lead_contact_read"] as const;
 export type PurposeSurface = (typeof PURPOSE_SURFACES)[number];
 
 /**

@@ -35,8 +35,10 @@ describe("the taxonomy and the surfaces", () => {
     expect([...PURPOSE_CODES].sort()).toEqual([...SKIP_TRACE_PURPOSES].sort());
   });
 
-  it("three surfaces are enumerated; entity-graph person edges have none because no entity graph exists", () => {
-    expect([...PURPOSE_SURFACES]).toEqual(["skip_trace_call", "skip_trace_result_read", "owner_contact_lookup"]);
+  it("four surfaces are enumerated; entity-graph person edges have none because no entity graph exists", () => {
+    // lead_contact_read joined with its first wired surface, POST /api/leads/merge
+    // (founder ruling 2026-12-15, 1(c)); the census LEDGERED register names it.
+    expect([...PURPOSE_SURFACES]).toEqual(["skip_trace_call", "skip_trace_result_read", "owner_contact_lookup", "lead_contact_read"]);
     // If a person-edge table ever lands, this fails and the surface must be enumerated.
     const schema = ["shared/schema.ts", ...["purpose-ledger", "deal-lifecycle", "parcel-data"].map((f) => `shared/schema/${f}.ts`)].map(read).join("\n");
     const tables = Array.from(stripComments(schema).matchAll(/pgTable\(\s*"([a-z_]+)"/g)).map((m) => m[1]);
