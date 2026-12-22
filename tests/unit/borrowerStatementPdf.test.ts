@@ -180,23 +180,23 @@ describe("Account statement rendering (server-side, BD-1)", () => {
     expect(empty).not.toContain("PAYMENT HISTORY");
   });
 
-  it("caps the payment history at 20 rows, as the client renderer did", () => {
+  // 2026-12-21: this pinned a cut at 20 rows. The totals above the list counted
+  // every payment, so a borrower's older payments were in the sum and nowhere
+  // on the page. Every payment is listed now, on as many pages as it takes.
+  it("lists every payment its totals count", () => {
     const many: BorrowerAccountStatementData = {
       ...statement,
-      payments: Array.from({ length: 25 }, (_, i) => ({
+      payments: Array.from({ length: 125 }, (_, i) => ({
         date: "2026-10-01T12:00:00.000Z",
         amount: 101 + i,
         principal: 1,
         interest: 1,
         method: "ACH",
       })),
-      summary: { totalPaid: 2825, totalPrincipal: 25, totalInterest: 25, paymentsCount: 25 },
+      summary: { totalPaid: 20375, totalPrincipal: 125, totalInterest: 125, paymentsCount: 125 },
     };
     const t = pdfText(renderBorrowerStatementPdf(many));
-    expect(t).toContain("$101.00"); // first row renders
-    expect(t).toContain("$120.00"); // 20th row renders
-    expect(t).not.toContain("$121.00"); // 21st row is cut, as before
-    expect(t).not.toContain("$125.00"); // 25th row is cut, as before
+    for (let i = 0; i < 125; i++) expect(t).toContain(`$${101 + i}.00`);
   });
 
   it("names the download statement_<generated date>.pdf", () => {
