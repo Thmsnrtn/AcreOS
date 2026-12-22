@@ -8,6 +8,7 @@ import { inArray, or } from "drizzle-orm";
 import { knowledgeBaseArticles, paxMemory, systemAlerts, organizations } from "@shared/schema";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { costClass } from "./utils/costClass";
 import { notifyFounderOfTicket } from "./services/supportNotifications";
 import type { AuthenticatedRequest } from "./types/request";
@@ -560,7 +561,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       const org = req.organization!;
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       
-      const alerts = await proactiveMonitor.getActiveAlerts(org.id);
+      const alerts = await proactiveMonitor.getActiveAlerts(org.id, await leadViewerForRequest(req));
       
       res.json({
         alerts: alerts.map(a => ({

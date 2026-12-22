@@ -284,7 +284,8 @@ vi.mock("../../server/utils/logger", () => ({
 vi.mock("../../server/websocket", () => ({
   wsServer: { broadcastToOrg: (...args: unknown[]) => mem.broadcastToOrg(...args) },
 }));
-vi.mock("../../server/storage", () => ({ storage: {} }));
+// No member is limited to their own leads here: every read below is the whole organization's.
+vi.mock("../../server/storage", () => ({ storage: { getTeamMember: async () => undefined, getTeamMembers: async () => [] } }));
 // The tool definition revisePendingAction validates against (send_email's
 // REAL parameter shape: lead_id | email, subject, message).
 vi.mock("../../server/ai/tools", () => ({

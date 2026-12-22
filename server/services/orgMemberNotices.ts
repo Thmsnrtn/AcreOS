@@ -16,6 +16,8 @@ import { logger } from "../utils/logger";
 import type { InsertNotification } from "@shared/schema";
 import type { NoticeSubject } from "./noticeLeadScope";
 
+type MemberNotice = Omit<InsertNotification, "organizationId" | "userId">;
+
 interface OrgMemberNoticeResult {
   /** Rows written. */
   inApp: number;
@@ -28,7 +30,7 @@ interface OrgMemberNoticeResult {
   /** False when the member list could not be read. */
   membersRead: boolean;
   /** The active members who may be told, for a caller with another channel to try. */
-  members: Array<{ userId: string; email: string | null }>;
+  members: Array<{ userId: string; email: string | null; limited: boolean }>;
 }
 
 export async function notifyActiveMembersInApp(
@@ -37,19 +39,24 @@ export async function notifyActiveMembersInApp(
   preferenceId: string,
   /** The record the notice is about: decides which limited members may be told. */
   about: NoticeSubject,
-  notice: Omit<InsertNotification, "organizationId" | "userId">,
+  /** A function when a member limited to their own leads must read something else. */
+  notice: MemberNotice | ((member: { limited: boolean }) => MemberNotice),
 ): Promise<OrgMemberNoticeResult> {
   const result: OrgMemberNoticeResult = { inApp: 0, skipped: 0, withheld: 0, failed: 0, membersRead: false, members: [] };
   // Lazy: both open the db module, and the dispatcher is imported at boot by
   // modules that must stay off the db graph.
   const { storage } = await import("../storage");
   const { notificationPrefsService } = await import("./notificationPreferences");
-  const { membersWhoMayBeTold } = await import("./noticeLeadScope");
+  const { isLimitedMember, membersWhoMayBeTold } = await import("./noticeLeadScope");
 
   try {
     const active = (await storage.getTeamMembers(orgId)).filter((m) => m.isActive && m.userId);
     const { told, withheld } = await membersWhoMayBeTold(orgId, active, about);
-    result.members = told.map((m) => ({ userId: m.userId, email: m.email ?? null }));
+    result.members = told.map((m) => ({
+      userId: m.userId,
+      email: m.email ?? null,
+      limited: isLimitedMember(m),
+    }));
     result.withheld = withheld;
     result.membersRead = true;
   } catch (err) {
@@ -67,7 +74,7 @@ export async function notifyActiveMembersInApp(
         result.skipped++;
         continue;
       }
-      await storage.createNotification({ ...notice, organizationId: orgId, userId: member.userId });
+      await storage.createNotification({ ...(typeof notice === "function" ? notice(member) : notice), organizationId: orgId, userId: member.userId });
       result.inApp++;
     } catch (err) {
       result.failed++;

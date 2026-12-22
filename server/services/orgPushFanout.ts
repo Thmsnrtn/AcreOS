@@ -20,6 +20,10 @@
  *    A preference read that fails counts as "no preference recorded" (the
  *    user keeps the event's default), never as a mute. In-app cards are
  *    unaffected — this door only governs the phone buzz.
+ *  - FOLLOWS THE ASSIGNED-LEADS RULE. `about` says what the push concerns; a
+ *    member limited to their own leads is skipped when it is someone else's
+ *    (noticeLeadScope.ts). When that cannot be worked out, a push about a
+ *    record reaches nobody.
  *  - UNCONFIGURED IS A NO-OP. With no VAPID keys / no `web-push` package the
  *    underlying sender returns without touching the network.
  *  - Carries only what the in-app card already says. Callers must not put
@@ -29,6 +33,7 @@
 import { logger } from "../utils/logger";
 import { sendPushToOrg, type PushPayload } from "./pushNotificationService";
 import { notificationPrefsService } from "./notificationPreferences";
+import type { NoticeSubject } from "./noticeLeadScope";
 
 export type OrgPushFamily = "pax_nudge" | "redemption_alert" | "ladder_ready" | "borrower_message" | "borrower_dispute" | "onboarding_stall";
 
@@ -100,6 +105,8 @@ export const ORG_PUSH_FAMILY_DEFAULT_ON: ReadonlySet<OrgPushFamily> = new Set(["
 
 export interface OrgPushEvent {
   family: OrgPushFamily;
+  /** What the push concerns: decides which limited members are skipped. */
+  about: NoticeSubject;
   title: string;
   body: string;
   /** In-app deep link opened by the notification click. Must be a same-origin path. */
@@ -109,6 +116,20 @@ export interface OrgPushEvent {
    * stable per-entity key.
    */
   tag: string;
+}
+
+/** The logins this push must not reach. All of them when it is about a record and that cannot be worked out. */
+async function whoMustNotKnow(organizationId: number, event: OrgPushEvent, userIds: string[]): Promise<ReadonlySet<string>> {
+  if (event.about.kind === "no_record") return new Set();
+  try {
+    const { usersToSkip } = await import("./noticeLeadScope");
+    return await usersToSkip(organizationId, event.about);
+  } catch (err) {
+    logger.warn("[OrgPushFanout] could not tell who may know, so nobody was pushed", {
+      metadata: { family: event.family, organizationId, error: err instanceof Error ? err.message : String(err) },
+    });
+    return new Set(userIds);
+  }
 }
 
 /**
@@ -134,10 +155,21 @@ export async function pushOrgEvent(
       // mute, or push off for the family's mapped preference event — drops
       // that user's devices. `undefined` (no stored row / unreadable prefs)
       // is NOT a refusal: the user keeps the mapped event's default.
-      mayPushToUser: async (userIds) =>
-        notificationPrefsService.getPushEligibility(userIds, ORG_PUSH_FAMILY_EVENT_ID[event.family], {
-          defaultWhenNoOverride: ORG_PUSH_FAMILY_DEFAULT_ON.has(event.family) ? true : undefined,
-        }),
+      mayPushToUser: async (userIds) => {
+        const skip = await whoMustNotKnow(organizationId, event, userIds);
+        const recipients = userIds.filter((id) => !skip.has(id));
+        const eligible = await notificationPrefsService
+          .getPushEligibility(recipients, ORG_PUSH_FAMILY_EVENT_ID[event.family], {
+            defaultWhenNoOverride: ORG_PUSH_FAMILY_DEFAULT_ON.has(event.family) ? true : undefined,
+          })
+          .catch((err: unknown) => {
+            // sendPushToOrg answers a failed gate by sending to everyone, which is right for a mute and wrong for `skip`.
+            if (skip.size === 0) throw err;
+            return new Map<string, boolean>();
+          });
+        for (const id of skip) eligible.set(id, false);
+        return eligible;
+      },
     });
     return result.sent > 0;
   } catch (err) {

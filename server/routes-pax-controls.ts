@@ -109,6 +109,8 @@ import { countPendingActions } from "./services/approvalKernel";
 import { recordPaxEffect } from "./services/paxReceipts";
 import { listPaxReceipts } from "./services/paxReceiptsReader";
 import { withoutOthersTickets } from "./services/support/ticketAccess";
+import { receiptsVisibleTo } from "./services/noticeLeadScope";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { REMINDER_STATUS } from "./services/financeAgent";
 import { clock } from "./utils/clock";
 
@@ -378,7 +380,7 @@ async function buildControls(
   const caller = await resolveCaller(req, org);
 
   const [waiting, changedTodayOnItsOwn, rulesRunning, runsOnItsOwn] = await Promise.all([
-    countPendingActions(orgId),
+    countPendingActions(orgId, await leadViewerForRequest(req)),
     readChangedTodayOnItsOwn(orgId, startOfToday),
     readRulesRunning(orgId),
     readRunsOnItsOwn(orgId, startOfToday, now),
@@ -546,8 +548,8 @@ router.post("/pause", async (req: AuthenticatedRequest, res: Response) => {
     const state = built.state;
     const rules = (built.payload?.rightNow as { rulesRunning?: RulesRunning } | undefined)?.rulesRunning
       ?? (await readRulesRunning(orgId));
-    const waiting = (built.payload?.rightNow as { waiting?: number } | undefined)?.waiting
-      ?? (await countPendingActions(orgId));
+    // The organization's count, whoever pressed pause: the receipt is on its record.
+    const waiting = await countPendingActions(orgId);
     const holderName = state.pausedBy?.name ?? null;
     await recordPaxEffect({
       orgId,
@@ -1050,6 +1052,17 @@ router.post("/controls/reset-rails", async (req: AuthenticatedRequest, res: Resp
   }
 });
 
+/** One page of receipts, less what this person may not see. A page left empty is not the end of their list. */
+async function receiptsPageFor(req: AuthenticatedRequest, orgId: number, limit: number | undefined, cursor: string | null) {
+  const viewer = await leadViewerForRequest(req);
+  for (let read = 1; ; read++) {
+    const page = await listPaxReceipts(orgId, { limit, cursor });
+    const items = await receiptsVisibleTo(orgId, viewer, await withoutOthersTickets(req, page.items));
+    if (items.length > 0 || !page.nextCursor || read > 10) return { ...page, items };
+    cursor = page.nextCursor;
+  }
+}
+
 // ── GET /receipts ──────────────────────────────────────────────────────────
 
 router.get("/receipts", async (req: AuthenticatedRequest, res: Response) => {
@@ -1057,11 +1070,8 @@ router.get("/receipts", async (req: AuthenticatedRequest, res: Response) => {
     const orgId = getOrganizationId(req);
     const rawLimit = Number.parseInt(String(req.query.limit ?? ""), 10);
     const cursor = typeof req.query.cursor === "string" ? req.query.cursor : null;
-    const page = await listPaxReceipts(orgId, {
-      limit: Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
-      cursor,
-    });
-    return res.json({ ...page, items: await withoutOthersTickets(req, page.items) });
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+    return res.json(await receiptsPageFor(req, orgId, limit, cursor));
   } catch (error) {
     logger.error("[pax-controls] GET /receipts failed", error as Error, { orgId: req.organization?.id });
     return Errors.internal(res, error);

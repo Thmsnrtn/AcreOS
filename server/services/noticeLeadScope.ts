@@ -1,6 +1,7 @@
 /**
  * Which team members may be told about a record, when some of them see only the
- * leads assigned to them (founder ruling 2026-12-22, issue #1043).
+ * leads assigned to them (founder ruling 2026-12-22, issue #1043). A notice, a
+ * live message, a push, the list of asks and the stored alerts all ask here.
  *
  * The rule for WHO is limited is not decided here: it is
  * `resolveViewOnlyAssignedLeads` in utils/permissions.ts, the one the lead list
@@ -14,16 +15,19 @@
  *   buyer                     the buyer profile's lead, else the property's
  *   note, payment             the borrower, else the property's
  *   parcel                    the watch's lead and property
- *   a Pax ask                 every record, and every address, the ask names
+ *   a Pax ask, an event       every record and address its payload names, and
+ *                             every lead its words name
  *
  * Read when the notice goes out, so a lead reassigned in the middle of a run
  * follows its new assignment. A limited member is told only when EVERY lead the
  * notice is about is theirs. A link that cannot be read withholds the notice
- * from limited members and from nobody else.
+ * from limited members and from nobody else. What came out of a support ticket is
+ * shown to a limited member only when they opened that ticket.
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   acquiredNotes,
+  buyerBlastRecipients,
   buyerProfiles,
   contractAssignments,
   deals,
@@ -33,10 +37,16 @@ import {
   payments,
   pendingActions,
   properties,
+  rehabs,
   rentalLeases,
+  supportTickets,
+  systemAlerts,
+  tasks,
+  taxCertificates,
 } from "@shared/schema";
 import { db } from "../db";
 import { logger } from "../utils/logger";
+import type { AssignedLeadScope } from "../storage/leadScope";
 import { liveNote } from "../storage/liveNotes";
 import { resolveViewOnlyAssignedLeads } from "../utils/permissions";
 
@@ -44,10 +54,23 @@ import { resolveViewOnlyAssignedLeads } from "../utils/permissions";
 export type NoticeSubject =
   | { kind: "record"; entityType?: string | null; entityId?: number | null; data?: Record<string, unknown> | null }
   | { kind: "pax_ask"; pendingActionId: number }
+  /** A stored or published object, read for whatever it names. `madeBy`: who asked for it. */
+  | { kind: "payload"; data: unknown; madeBy?: string | null }
   | { kind: "no_record" };
 
 /** Leads of which a member must hold at least one. A named record gives one lead; an address may match several. */
 type LeadGroup = number[];
+
+interface Concern {
+  groups: LeadGroup[];
+  /** Leads recognised only from the words. */
+  inWords: LeadGroup[];
+  /** A person is described and no lead matches them. */
+  unplaced: boolean;
+  /** Support tickets it came out of. */
+  tickets: number[];
+  madeBy: string | null;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -199,49 +222,209 @@ async function atAddress(orgId: number, to: { email?: unknown; phone?: unknown }
   return groups.filter((g) => g.length > 0);
 }
 
-/** Record names an ask uses for the things this file can follow; a task on anything else names no lead. */
-const ASK_RECORD_TYPES = new Set(["lead", "property", "deal", "note", "buyer"]);
+/** Record names a payload uses for the things this file can follow; a task on anything else names no lead. */
+const PAYLOAD_RECORD_TYPES = new Set(["lead", "property", "deal", "note", "buyer"]);
 
-async function ofPaxAsk(orgId: number, pendingActionId: number): Promise<LeadGroup[]> {
+async function ofNamed(orgId: number, type: unknown, id: unknown): Promise<LeadGroup[]> {
+  const named = typeof type === "string" ? type.trim().toLowerCase() : "";
+  return PAYLOAD_RECORD_TYPES.has(named) ? ofRecord(orgId, named, id, {}) : [];
+}
+
+async function ofTask(orgId: number, id: unknown): Promise<LeadGroup[]> {
   const [row] = await db
-    .select({ args: pendingActions.args, sourceRef: pendingActions.sourceRef })
-    .from(pendingActions)
-    .where(and(eq(pendingActions.organizationId, orgId), eq(pendingActions.id, pendingActionId)));
-  const ask = found(row, "ask");
-  const args: Record<string, unknown> = ask.args ?? {};
-  const ref = ask.sourceRef ?? {};
+    .select({ type: tasks.entityType, id: tasks.entityId })
+    .from(tasks)
+    .where(and(eq(tasks.organizationId, orgId), eq(tasks.id, positiveId(id) ?? 0)));
+  const task = found(row, "task");
+  return task.id === null ? [] : ofNamed(orgId, task.type, task.id);
+}
+
+async function ofBlastRecipient(orgId: number, id: unknown): Promise<LeadGroup[]> {
+  if (typeof id !== "string" || !UUID.test(id)) return [];
+  const [row] = await db
+    .select({ profileId: buyerBlastRecipients.buyerProfileId })
+    .from(buyerBlastRecipients)
+    .where(and(eq(buyerBlastRecipients.organizationId, orgId), eq(buyerBlastRecipients.id, id)));
+  return ofBuyer(orgId, found(row, "blast recipient").profileId, null);
+}
+
+async function ofItsProperty(orgId: number, table: typeof rehabs | typeof taxCertificates, id: unknown): Promise<LeadGroup[]> {
+  const [row] = await db
+    .select({ propertyId: table.propertyId })
+    .from(table)
+    .where(and(eq(table.organizationId, orgId), sql`${table.id}::text = ${String(id)}`));
+  const { propertyId } = found(row, "project or certificate");
+  return propertyId === null ? [] : ofProperty(orgId, propertyId);
+}
+
+type Follow = (orgId: number, id: unknown, beside: Record<string, unknown>) => Promise<LeadGroup[]>;
+const followLead: Follow = (orgId, id) => ofRecord(orgId, "lead", id, {});
+
+/** The payload fields that name a record: lower case, no underscores. */
+const BY_FIELD: Record<string, Follow> = {
+  leadid: followLead,
+  leadids: followLead,
+  relatedleadid: followLead,
+  borrowerid: followLead,
+  sellerid: followLead,
+  dealid: (orgId, id, beside) => ofDeal(orgId, id, beside.assignmentId ?? beside.assignment_id),
+  propertyid: ofProperty,
+  propertyids: ofProperty,
+  noteid: ofNote,
+  leaseid: (orgId, id) => ofPayment(orgId, null, { leaseId: id }),
+  buyerid: (orgId, id, beside) => ofBuyer(orgId, id, beside.propertyId ?? beside.property_id),
+  buyerprofileid: (orgId, id, beside) => ofBuyer(orgId, id, beside.propertyId ?? beside.property_id),
+  taskid: ofTask,
+  recipientid: ofBlastRecipient,
+  rehabid: (orgId, id) => ofItsProperty(orgId, rehabs, id),
+  certificateid: (orgId, id) => ofItsProperty(orgId, taxCertificates, id),
+};
+/** The payload fields that describe a person without saying which lead they are. */
+const PERSON_FIELDS = new Set(["firstname", "lastname", "leadname", "sellername", "buyername", "borrowername", "ownername", "contactname"]);
+
+/** The live leads these words name: by "lead #12", by address, or by first and last name together. */
+async function namedInWords(orgId: number, words: string): Promise<LeadGroup[]> {
+  if (!words.trim()) return [];
+  const groups: LeadGroup[] = [...words.matchAll(/\blead\s*#\s*(\d{1,10})\b/gi)].map((m) => [Number(m[1])]);
+  groups.push(...(await atAddress(orgId, { email: words.replace(/[()[\]{}!?]|\.(?=\s|$)/g, " ") })));
+  const phones = (words.match(/\d[\d ().-]{8,16}\d/g) ?? []).filter((p) => p.replace(/\D/g, "").length >= 10);
+  for (const phone of new Set(phones)) groups.push(...(await atAddress(orgId, { phone })));
+
+  // Both sides are folded by the database, so an accent or a case it treats its own way still compares equal.
+  const folded = (text: unknown) => sql<string>`btrim(regexp_replace(lower(${text}), '[^[:alnum:]]+', ' ', 'g'))`;
+  const name = folded(sql`${leads.firstName} || ' ' || ${leads.lastName}`);
+  const rows = await db
+    .select({ id: leads.id, name })
+    .from(leads)
+    .where(and(
+      eq(leads.organizationId, orgId),
+      isNull(leads.deletedAt),
+      sql`${folded(leads.firstName)} <> '' and ${folded(leads.lastName)} <> ''`,
+      sql`position(' ' || ${name} || ' ' in ' ' || ${folded(sql`${words}::text`)} || ' ') > 0`,
+    ));
+  const byName = new Map<string, number[]>();
+  for (const r of rows) byName.set(r.name, [...(byName.get(r.name) ?? []), r.id]);
+  return [...groups, ...byName.values()];
+}
+
+async function ofPayload(orgId: number, data: unknown, madeBy: string | null): Promise<Concern> {
   const groups: LeadGroup[] = [];
+  const tickets: number[] = [];
+  const words: string[] = [];
+  let describesAPerson = false;
 
-  const leadId = args.lead_id ?? args.leadId ?? ref.leadId ?? ref.borrowerId;
-  if (leadId) groups.push(...(await ofRecord(orgId, "lead", leadId, {})));
-  const dealId = args.deal_id ?? args.dealId ?? ref.dealId;
-  if (dealId) groups.push(...(await ofDeal(orgId, dealId, null)));
-  const propertyId = args.property_id ?? args.propertyId ?? ref.propertyId;
-  if (propertyId) groups.push(...(await ofProperty(orgId, propertyId)));
-  const noteId = args.note_id ?? args.noteId ?? ref.noteId;
-  if (noteId) groups.push(...(await ofNote(orgId, noteId)));
+  const read = async (value: unknown): Promise<void> => {
+    if (typeof value === "string") words.push(value);
+    if (Array.isArray(value)) for (const item of value) await read(item);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const o = value as Record<string, unknown>;
+    const first = o.first_name ?? o.firstName;
+    const last = o.last_name ?? o.lastName;
+    if (first && last) words.push(`${String(first)} ${String(last)}`);
+    groups.push(...(await ofNamed(orgId, o.entity_type ?? o.entityType, o.entity_id ?? o.entityId)));
+    if (o.kind && o.id) groups.push(...(await ofNamed(orgId, o.kind, o.id)));
+    for (const [key, v] of Object.entries(o)) {
+      if (v === null || v === undefined || v === "") continue;
+      const field = key.replace(/_/g, "").toLowerCase();
+      if (field === "ticketid") tickets.push(positiveId(v) ?? 0);
+      if (PERSON_FIELDS.has(field)) describesAPerson = true;
+      const follow = BY_FIELD[field];
+      if (follow) for (const id of Array.isArray(v) ? v : [v]) groups.push(...(await follow(orgId, id, o)));
+      else await read(v);
+      // A lead carried whole: `lead: { id, … }` or `leads: [{ id, … }]`.
+      if (field === "lead" || field === "leads") {
+        for (const one of Array.isArray(v) ? v : [v]) {
+          if (one && typeof one === "object") groups.push(...(await followLead(orgId, (one as { id?: unknown }).id, o)));
+        }
+      }
+    }
+  };
+  await read(data);
+  const inWords = await namedInWords(orgId, words.join("\n"));
+  return { groups, inWords, tickets, madeBy, unplaced: describesAPerson && groups.length + inWords.length === 0 };
+}
 
-  const attached = args.attach_to as { kind?: unknown; id?: unknown } | null | undefined;
-  for (const [type, id] of [[args.entity_type ?? args.entityType, args.entity_id ?? args.entityId], [attached?.kind, attached?.id]]) {
-    const named = typeof type === "string" ? type.trim().toLowerCase() : "";
-    if (ASK_RECORD_TYPES.has(named)) groups.push(...(await ofRecord(orgId, named, id, {})));
+/** The columns of a waiting ask that say what it is about. */
+interface AskAbout {
+  args: unknown;
+  sourceRef: unknown;
+  reason: string | null;
+  createdByUserId: string | null;
+}
+
+/** An ask, as a subject. A send by bare address is held to that address like a named lead. */
+async function ofAsk(orgId: number, ask: AskAbout): Promise<Concern> {
+  const args = (ask.args ?? {}) as Record<string, unknown>;
+  const about = await ofPayload(orgId, [args, ask.sourceRef, ask.reason], ask.createdByUserId);
+  if (!(args.lead_id ?? args.leadId)) {
+    about.groups.push(...(await atAddress(orgId, { email: args.email ?? args.to, phone: args.phone_number })));
   }
-  // A send by bare address. With a lead named, that lead is the answer.
-  if (!leadId) groups.push(...(await atAddress(orgId, { email: args.email ?? args.to, phone: args.phone_number })));
-  return groups;
+  return about;
 }
 
-async function leadsConcerned(orgId: number, subject: NoticeSubject): Promise<LeadGroup[]> {
-  if (subject.kind === "no_record") return [];
-  if (subject.kind === "pax_ask") return ofPaxAsk(orgId, subject.pendingActionId);
-  return ofRecord(orgId, subject.entityType, subject.entityId, subject.data ?? {});
+async function concernOf(orgId: number, subject: NoticeSubject): Promise<Concern> {
+  if (subject.kind === "payload") return ofPayload(orgId, subject.data, subject.madeBy ?? null);
+  if (subject.kind === "pax_ask") {
+    const [row] = await db
+      .select({
+        args: pendingActions.args,
+        sourceRef: pendingActions.sourceRef,
+        reason: pendingActions.reason,
+        createdByUserId: pendingActions.createdByUserId,
+      })
+      .from(pendingActions)
+      .where(and(eq(pendingActions.organizationId, orgId), eq(pendingActions.id, subject.pendingActionId)));
+    return ofAsk(orgId, found(row, "ask"));
+  }
+  const groups = subject.kind === "no_record" ? [] : await ofRecord(orgId, subject.entityType, subject.entityId, subject.data ?? {});
+  return { groups, inWords: [], unplaced: false, tickets: [], madeBy: null };
 }
 
-interface MemberRow {
+/** A limited member, by team_members.id and by login. */
+interface LimitedPerson {
   id: number;
+  userId?: string | null;
+}
+
+async function mayKnow(orgId: number, c: Concern): Promise<(m: LimitedPerson) => boolean> {
+  const ids = [...new Set([...c.groups, ...c.inWords].flat())];
+  const rows = ids.length
+    ? await db
+        .select({ id: leads.id, assignedTo: leads.assignedTo })
+        .from(leads)
+        .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inArray(leads.id, ids)))
+    : [];
+  const opened = c.tickets.length
+    ? await db
+        .select({ id: supportTickets.id, userId: supportTickets.userId })
+        .from(supportTickets)
+        .where(and(eq(supportTickets.organizationId, orgId), inArray(supportTickets.id, c.tickets)))
+    : [];
+  // `leads.assigned_to` holds a team_members.id. An unassigned or deleted lead is nobody's.
+  const assignee = new Map(rows.map((r) => [r.id, r.assignedTo]));
+  const opener = new Map(opened.map((t) => [t.id, t.userId]));
+  return (m) => {
+    const theirs = (group: LeadGroup) => group.some((id) => assignee.get(id) === m.id);
+    if (!c.groups.every(theirs)) return false;
+    if (!c.tickets.every((t) => !!m.userId && opener.get(t) === m.userId)) return false;
+    // Someone may read back the words of an ask they made themselves.
+    return (!!m.userId && c.madeBy === m.userId) || (!c.unplaced && c.inWords.every(theirs));
+  };
+}
+
+const couldNotTell = (orgId: number, err: unknown) =>
+  logger.warn(
+    `[notice-lead-scope] could not tell which leads something in org ${orgId} is about; members limited to their own leads were left out`,
+    err instanceof Error ? err : undefined,
+  );
+
+interface MemberRow extends LimitedPerson {
   role: string;
   viewOnlyAssignedLeads?: boolean | null;
 }
+
+/** Whether this member sees only the leads assigned to them, by the one resolver. */
+export const isLimitedMember = (m: Omit<MemberRow, "id">) => resolveViewOnlyAssignedLeads(m.role, m.viewOnlyAssignedLeads);
 
 /**
  * The members who may be told, and how many were left out because the notice is
@@ -253,29 +436,89 @@ export async function membersWhoMayBeTold<M extends MemberRow>(
   members: M[],
   subject: NoticeSubject,
 ): Promise<{ told: M[]; withheld: number }> {
-  const isLimited = (m: M) => resolveViewOnlyAssignedLeads(m.role, m.viewOnlyAssignedLeads);
-  if (!members.some(isLimited)) return { told: members, withheld: 0 };
+  if (!members.some(isLimitedMember)) return { told: members, withheld: 0 };
 
   let mayBeTold: (m: M) => boolean;
   try {
-    const groups = await leadsConcerned(orgId, subject);
-    const ids = [...new Set(groups.flat())];
-    const rows = ids.length
-      ? await db
-          .select({ id: leads.id, assignedTo: leads.assignedTo })
-          .from(leads)
-          .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inArray(leads.id, ids)))
-      : [];
-    const assignee = new Map(rows.map((r) => [r.id, r.assignedTo]));
-    // `leads.assigned_to` holds a team_members.id. An unassigned or deleted lead is nobody's.
-    mayBeTold = (m) => groups.every((group) => group.some((id) => assignee.get(id) === m.id));
+    mayBeTold = await mayKnow(orgId, await concernOf(orgId, subject));
   } catch (err) {
-    logger.warn(
-      `[notice-lead-scope] could not tell which leads a notice in org ${orgId} is about; members limited to their own leads were left out`,
-      err instanceof Error ? err : undefined,
-    );
+    couldNotTell(orgId, err);
     mayBeTold = () => false;
   }
-  const told = members.filter((m) => !isLimited(m) || mayBeTold(m));
+  const told = members.filter((m) => !isLimitedMember(m) || mayBeTold(m));
   return { told, withheld: members.length - told.length };
+}
+
+/**
+ * The logins an org-wide send must skip: the limited members who may not know
+ * about `subject`, or every limited member when there is no subject. Throws when
+ * the member list cannot be read, because then nobody can say who is limited.
+ */
+export async function usersToSkip(orgId: number, subject: NoticeSubject | null): Promise<ReadonlySet<string>> {
+  const { storage } = await import("../storage");
+  const members = await storage.getTeamMembers(orgId);
+  const told = subject
+    ? (await membersWhoMayBeTold(orgId, members, subject)).told
+    : members.filter((m) => !isLimitedMember(m));
+  const may = new Set(told.map((m) => m.userId));
+  return new Set(members.map((m) => m.userId).filter((id) => !!id && !may.has(id)));
+}
+
+/** The person reading a list. No scope: they may see the whole organization's leads. */
+export type LeadViewer = { scope?: undefined } | { scope: AssignedLeadScope; userId: string };
+
+async function visibleTo<T>(orgId: number, viewer: LeadViewer, rows: T[], concern: (row: T) => Promise<Concern>): Promise<T[]> {
+  if (!viewer.scope) return rows;
+  const me = { id: viewer.scope.assignedTo, userId: viewer.userId };
+  const visible: T[] = [];
+  for (const row of rows) {
+    try {
+      if ((await mayKnow(orgId, await concern(row)))(me)) visible.push(row);
+    } catch (err) {
+      couldNotTell(orgId, err);
+    }
+  }
+  return visible;
+}
+
+/** Of these asks, the ones this person may see, count and act on. Not limited: all of them, with no read. */
+export function asksVisibleTo<T extends AskAbout>(orgId: number, viewer: LeadViewer, asks: T[]): Promise<T[]> {
+  return visibleTo(orgId, viewer, asks, (ask) => ofAsk(orgId, ask));
+}
+
+/** Of these receipts of what Pax did, the ones this person may see. One made by a tap is about what its ask was about. */
+export function receiptsVisibleTo<T extends { entityType: string; entityId: number; pendingActionId?: number }>(
+  orgId: number,
+  viewer: LeadViewer,
+  receipts: T[],
+): Promise<T[]> {
+  return visibleTo(orgId, viewer, receipts, async (receipt) => {
+    const own = await ofPayload(orgId, receipt, null);
+    const askId = receipt.pendingActionId ?? (receipt.entityType === "pending_action" ? receipt.entityId : undefined);
+    if (askId === undefined) return own;
+    const ask = await concernOf(orgId, { kind: "pax_ask", pendingActionId: askId });
+    return {
+      groups: [...own.groups, ...ask.groups],
+      inWords: [...own.inWords, ...ask.inWords],
+      unplaced: ask.unplaced,
+      tickets: ask.tickets,
+      madeBy: ask.madeBy,
+    };
+  });
+}
+
+/** Of these stored alerts, the ones this person may see, dismiss or resolve. */
+export function alertsVisibleTo(
+  orgId: number,
+  viewer: LeadViewer,
+  alerts: Array<typeof systemAlerts.$inferSelect>,
+): Promise<Array<typeof systemAlerts.$inferSelect>> {
+  return visibleTo(orgId, viewer, alerts, async (alert) => {
+    const leadId = /^lead_aging_(\d+)$/.exec(alert.type)?.[1];
+    const named = alert.relatedEntityId === null ? {} : { entityType: alert.relatedEntityType, entityId: alert.relatedEntityId };
+    const about = await ofPayload(orgId, [{ leadId }, named, alert.metadata, alert.title, alert.message], null);
+    // A total over the organization's leads is not one limited member's figure.
+    if (alert.relatedEntityType === "lead" && alert.relatedEntityId === null) about.unplaced = true;
+    return about;
+  });
 }
