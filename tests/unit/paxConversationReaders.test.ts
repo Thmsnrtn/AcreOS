@@ -61,7 +61,7 @@ export function conversationReads(raw: string): number {
   for (const t of Object.keys(TABLES)) {
     for (const m of src.matchAll(new RegExp(`\\b${t}\\s*(?:\\bas\\b|:)\\s*([A-Za-z_$][\\w$]*)`, "g"))) names.add(m[1]);
   }
-  const any = `(?:[\\w$]+\\s*\\.\\s*)?(?:${[...names].map((n) => n.replace(/\$/g, "\\$")).join("|")})`;
+  const any = `(?:[\\w$]+\\s*\\.\\s*)?(?:${[...names].map((n) => n.replace(/[\\$]/g, "\\$&")).join("|")})`;
   const count = (re: RegExp) => [...src.matchAll(re)].length;
   return (
     count(new RegExp(`\\.(?:from|leftJoin|innerJoin|rightJoin|fullJoin)\\(\\s*${any}\\s*[,)]`, "g")) +
