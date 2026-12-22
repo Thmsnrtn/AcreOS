@@ -46,6 +46,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import {
   organizations,
   teamMembers,
@@ -99,7 +100,7 @@ const CONFIG = {
   // Re-engagement: days of inactivity before re-engagement email
   REENGAGEMENT_DAYS: 14,
 
-  APP_URL: process.env.APP_URL || "https://app.acreos.io",
+  APP_URL: appOrigin(),
 };
 
 // Plan limits for upsell detection — now imported rather than declared here,

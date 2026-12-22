@@ -56,6 +56,7 @@
  */
 
 import { db } from "../../db";
+import { appOrigin } from "../../utils/appOrigin";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   periodicStatements,
@@ -81,12 +82,11 @@ import { liveNote } from "../../storage/liveNotes";
 
 
 /**
- * The app-facing URL the email points at. We resolve from APP_URL with
- * a localhost fallback so dev environments don't crash if the env var
- * isn't set. Production reads `https://app.acreos.io` from Fly secrets.
+ * The app-facing URL the email points at: APP_URL, or the main address
+ * (shared/brand.ts) when it is unset.
  */
 function resolveAppUrl(): string {
-  return process.env.APP_URL ?? "https://app.acreos.io";
+  return appOrigin();
 }
 
 /**

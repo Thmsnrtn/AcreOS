@@ -574,7 +574,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "note was stale: emailPurposeEnforcement.test.ts (founder decision " +
         "2026-07-17) already pins the two-lane contract — purpose " +
         "'counterparty' with no org identity refuses honestly and the SES " +
-        "client is NEVER constructed, no silent @acreos.io fallback, while " +
+        "client is NEVER constructed, no silent platform-sender fallback, while " +
         "BYO creds and a verified sending domain both pass. The enforcement " +
         "existed and the registry did not know it. Nothing was downgraded and " +
         "no debt counter moved; the pointer was corrected to name the test " +

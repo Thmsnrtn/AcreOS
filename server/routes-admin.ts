@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction, RequestHandler } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { limitsTierFor } from "@shared/billing/tier-limits";
 import { monthlyRevenueCentsFor, type BillingInterval } from "@shared/billing/tier-pricing";
 import { maskAdAccountSecret } from "./services/founderAdAccountSecrets";
@@ -2963,7 +2964,7 @@ export function registerAdminRoutes(app: Express): void {
           priority: "critical",
           status: hasEnv("APP_URL") && !process.env.APP_URL?.includes("localhost") ? "complete" : "incomplete",
           section: "section-config",
-          helpText: "Set APP_URL environment variable to your production domain (e.g. https://app.acreos.io)",
+          helpText: `Set APP_URL environment variable to your production domain (e.g. ${APP_ORIGIN})`,
         },
         {
           key: "founder_email",

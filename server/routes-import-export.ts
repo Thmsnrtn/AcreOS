@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { BRAND_EMAIL } from "@shared/brand";
 import { requireRole } from "./middleware/roleGuard";
 import { storage, db } from "./storage";
 import { z } from "zod";
@@ -75,7 +76,7 @@ const bulkExportLimiter = rateLimit({
     const userId = req.user?.id ?? getClientIp(req);
     return `bulk-export:${orgId}:${userId}`;
   },
-  message: { message: `Bulk-export rate limit exceeded. The daily cap is ${BULK_EXPORT_DAILY_CAP} per person. Email support@acreos.io for one-off lifts.` },
+  message: { message: `Bulk-export rate limit exceeded. The daily cap is ${BULK_EXPORT_DAILY_CAP} per person. Email ${BRAND_EMAIL.support} for one-off lifts.` },
 });
 
 /**

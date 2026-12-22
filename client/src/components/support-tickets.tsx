@@ -11,6 +11,7 @@
  * tickets, and the thread carries no internal notes (supportTicketView.ts).
  */
 import { useState, type ReactNode } from "react";
+import { BRAND_EMAIL } from "@shared/brand";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Bot, ChevronDown, ChevronRight, Headphones, Loader2, Send, Ticket, User } from "lucide-react";
@@ -230,7 +231,7 @@ export function SupportTickets() {
             isRetrying={isRefetching}
             compact
             title="Couldn't load your tickets"
-            description="Your tickets are safe. This is just a display issue. If it persists, email support@acreos.com."
+            description={`Your tickets are safe. This is just a display issue. If it persists, email ${BRAND_EMAIL.support}.`}
             testId="error-support-tickets"
           />
         ) : (

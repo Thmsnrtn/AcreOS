@@ -12,6 +12,7 @@
  */
 
 import { db } from "../db";
+import { BRAND_EMAIL } from "@shared/brand";
 import { sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { isFounderUserId } from "./founder";
@@ -69,7 +70,7 @@ async function getWebPush(): Promise<any> {
       webPush = null;
       throw new Error("web-push module has no setVapidDetails");
     }
-    const subject = process.env.VAPID_SUBJECT || `mailto:${process.env.SENDGRID_FROM_EMAIL || "noreply@acreos.io"}`;
+    const subject = process.env.VAPID_SUBJECT || `mailto:${process.env.SENDGRID_FROM_EMAIL || BRAND_EMAIL.noReply}`;
     const publicKey = process.env.VAPID_PUBLIC_KEY;
     const privateKey = process.env.VAPID_PRIVATE_KEY;
 

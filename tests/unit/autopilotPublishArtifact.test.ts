@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { APP_ORIGIN, BRAND_EMAIL } from "../../shared/brand";
 import { screenForPublish, parsePublishable, maybePublishFromDispatch } from "../../server/services/autopilot/publishArtifact";
 
 const DISCLOSURE = "<p>For informational purposes only; not legal or investment advice. Verify independently.</p>";
@@ -43,9 +44,12 @@ describe("autopilot publish gate — screenForPublish", () => {
 
     const good = screenForPublish({
       subject: "x",
-      htmlBody: `<p><a href="https://acreos.com/x">a</a> <a href="/y">b</a> <a href="mailto:hi@acreos.com">c</a></p>${DISCLOSURE}`,
+      htmlBody: `<p><a href="${APP_ORIGIN}/x">a</a> <a href="/y">b</a> <a href="mailto:${BRAND_EMAIL.support}">c</a></p>${DISCLOSURE}`,
     });
     expect(good.violations.find((v) => v.code === "external_link")).toBeUndefined();
+    // 2026-12-21: the list used to hold the wrong ending (acreos.com) and refused our own domain.
+    const notOurs = screenForPublish({ subject: "x", htmlBody: `<p><a href="https://acreos.com/x">a</a></p>${DISCLOSURE}` });
+    expect(notOurs.violations.some((v) => v.code === "external_link")).toBe(true);
   });
 
   it("BLOCKS banned land claims even in published HTML (composes the claims gate)", () => {

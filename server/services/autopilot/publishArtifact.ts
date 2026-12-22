@@ -22,6 +22,7 @@
  * publish switch and is best-effort (it never throws into the dispatch loop).
  */
 import DOMPurify from "isomorphic-dompurify";
+import { OWN_DOMAINS } from "@shared/brand";
 import { and, gte, isNull } from "drizzle-orm";
 import { db } from "../../db";
 import { communityLetters, marketingArtifacts } from "@shared/schema";
@@ -37,7 +38,7 @@ const ALLOWED_TAGS = ["p", "br", "strong", "em", "ul", "ol", "li", "h2", "h3", "
 const ALLOWED_ATTR = ["href"];
 
 /** Hosts an outbound link may point at. Relative + mailto are always allowed. */
-export const ALLOWED_LINK_HOSTS = new Set(["acreos.com", "www.acreos.com", "app.acreos.com"]);
+export const ALLOWED_LINK_HOSTS = new Set(OWN_DOMAINS.flatMap((d) => [d, `www.${d}`]));
 
 export interface PublishScreenResult {
   ok: boolean;

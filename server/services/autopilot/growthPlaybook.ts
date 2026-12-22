@@ -18,6 +18,7 @@
  * plays have already run), so it's trivially testable and never random.
  */
 import type { CraftSurface } from "./craftStandard";
+import { MAIN_DOMAIN } from "@shared/brand";
 
 export interface GrowthPlay {
   id: string;
@@ -109,7 +110,7 @@ export const PUBLISH_OUTPUT_CONTRACT = [
   "<<<PUBLISH",
   "SUBJECT: <a clear, specific, non-clickbait title>",
   "BODY:",
-  "<clean semantic HTML using only <p> <h2> <h3> <ul> <ol> <li> <strong> <em> <blockquote> <a>; links may point ONLY to acreos.com or relative paths>",
+  `<clean semantic HTML using only <p> <h2> <h3> <ul> <ol> <li> <strong> <em> <blockquote> <a>; links may point ONLY to ${MAIN_DOMAIN} or relative paths>`,
   "<close with a one-line disclosure footer: \"For informational purposes only — not legal, financial, or investment advice. Verify independently.\">",
   ">>>",
   "Hard rules for the body (it will be auto-rejected otherwise): never assert buildability/perc/septic/wetlands/flood/title/access/utilities as fact — attribute + hedge every land fact to its source (e.g. \"County GIS lists … as of 2024\"); no investment-return or guarantee language; no fair-housing/neighborhood-steering descriptors; no external links.",

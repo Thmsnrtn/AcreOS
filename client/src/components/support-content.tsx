@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { BRAND_EMAIL } from "@shared/brand";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -444,7 +445,7 @@ export function SupportContent() {
                     isRetrying={casesRefetching}
                     compact
                     title="Couldn't load your cases"
-                    description="Your cases are safe — this is just a display issue. If it persists, email support@acreos.io."
+                    description={`Your cases are safe — this is just a display issue. If it persists, email ${BRAND_EMAIL.support}.`}
                     testId="error-support-cases"
                   />
                 </div>

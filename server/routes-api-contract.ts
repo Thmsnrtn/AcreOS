@@ -29,6 +29,7 @@
  */
 
 import type { Express, Request, Response } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 
 export const ACREOS_API_VERSION = "1.0.0";
 
@@ -49,7 +50,7 @@ const OPENAPI_SKELETON = {
       "Customer-facing API for AcreOS. Generated lazily; coverage is incremental.",
   },
   servers: [
-    { url: "https://app.acreos.io", description: "production" },
+    { url: APP_ORIGIN, description: "production" },
   ],
   paths: {
     "/api/leads": {

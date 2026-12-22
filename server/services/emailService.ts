@@ -1,4 +1,6 @@
 import { SESClient, SendEmailCommand, SendRawEmailCommand, GetSendQuotaCommand } from '@aws-sdk/client-ses';
+import { MAIN_DOMAIN, BRAND_EMAIL, PRODUCT_NAME, EMAIL_SENDER_NAME } from "@shared/brand";
+import { appOrigin } from "../utils/appOrigin";
 import { storage } from '../storage';
 import { readIntegrationCredentials } from './integrationCredentials';
 import { emailCircuitBreaker } from '../utils/circuitBreaker';
@@ -35,7 +37,7 @@ import { isEmailShape } from "@shared/security/emailShape";
  * Per-org DKIM/SPF/DMARC identity (orgEmailIdentity) overrides the default
  * platform from-address when a verified identity exists for the org.
  */
-const UNSUBSCRIBE_MAILTO = process.env.UNSUBSCRIBE_MAILTO || 'unsubscribe@acreos.io';
+const UNSUBSCRIBE_MAILTO = process.env.UNSUBSCRIBE_MAILTO || BRAND_EMAIL.unsubscribe;
 
 // CAN-SPAM §5(a)(5) requires a valid physical postal address in every
 // commercial email. We read CAN_SPAM_MAILING_ADDRESS at module load. If it is
@@ -137,7 +139,7 @@ async function resolveCanSpamAddress(
 ): Promise<{ address: string; brandName: string | null } | null> {
   // The platform postal address belongs on AcreOS's OWN mail and nowhere else.
   if (lane !== 'counterparty' && CAN_SPAM_MAILING_ADDRESS) {
-    return { address: CAN_SPAM_MAILING_ADDRESS, brandName: 'AcreOS' };
+    return { address: CAN_SPAM_MAILING_ADDRESS, brandName: PRODUCT_NAME };
   }
   if (!orgId) return null;
   try {
@@ -158,7 +160,7 @@ async function resolveCanSpamAddress(
     // it were AcreOS's postal address (misleading and, for platform
     // lifecycle mail to that very customer, their own address labeled as
     // ours).
-    return { address, brandName: orgName || 'AcreOS' };
+    return { address, brandName: orgName || PRODUCT_NAME };
   } catch (error) {
     logger.error('[EmailService] Failed to resolve org mailing address for CAN-SPAM footer', error, {
       source: 'email-config',
@@ -341,7 +343,7 @@ function getPlatformCredentials(): AWSCredentials {
     // PLATFORM LANE ONLY. This display name is AcreOS's own, and the
     // counterparty branch in performSend never reads it — see the
     // `fromNameFinal` assignment there.
-    fromName: process.env.AWS_SES_FROM_NAME || 'AcreOS',
+    fromName: process.env.AWS_SES_FROM_NAME || EMAIL_SENDER_NAME,
     source: 'platform',
   };
 }
@@ -1251,7 +1253,7 @@ export class EmailService {
             error:
               `Undeclared send lane. The recipient (${refusal.address}) resolves to a counterparty record of ` +
               `THIS org — ${refusal.hit.kind} #${refusal.hit.recordId} in org ${refusal.hit.organizationId}. ` +
-              `Omitting \`purpose\` silently selects the platform @acreos.io sender, which is reserved for system ` +
+              `Omitting \`purpose\` silently selects the platform @${MAIN_DOMAIN} sender, which is reserved for system ` +
               `mail (founder decision, 2026-07-17), so an undeclared counterparty send refuses instead of ` +
               `defaulting (founder ruling, 2026-08-16). Fix the CALL SITE: set \`purpose: 'counterparty'\` if this ` +
               `is deal mail — and connect the org's own email identity (Settings → Connections) so it can go out ` +
@@ -1293,7 +1295,7 @@ export class EmailService {
         const fromNameFinal: string | null =
           lane === 'counterparty'
             ? counterpartyFromName
-            : (options.fromName || defaultFromName || 'AcreOS');
+            : (options.fromName || defaultFromName || EMAIL_SENDER_NAME);
         if (options.organizationId) {
           const orgIdentity = await getIdentityForSend(options.organizationId);
           if (orgIdentity) {
@@ -1404,7 +1406,7 @@ export class EmailService {
             ? (resolved.brandName ? `${resolved.brandName} &middot; ${resolved.address}` : resolved.address)
             : lane === 'counterparty'
               ? null
-              : 'AcreOS';
+              : PRODUCT_NAME;
           const brandParagraph = brandLine ? `\n  <p style="margin-top:12px;">${brandLine}</p>` : '';
           htmlBody = `${htmlBody}
 <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;text-align:center;">
@@ -1952,7 +1954,7 @@ export class EmailService {
         </div>
 
         <div style="text-align: center; margin: 32px 0;">
-          <a href="${process.env.APP_URL ?? 'https://app.acreos.io'}/founder" style="background: #18181b; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">Open Founder Dashboard</a>
+          <a href="${appOrigin()}/founder" style="background: #18181b; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">Open Founder Dashboard</a>
         </div>
 
         <p style="text-align: center; color: #9ca3af; font-size: 12px; margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb;">

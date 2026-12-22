@@ -7,6 +7,7 @@
  * /tools/calculator/embed.
  */
 import { Link } from "wouter";
+import { APP_ORIGIN } from "@shared/brand";
 import { ArrowLeft } from "lucide-react";
 import { usePageMeta } from "@/hooks/use-document-title";
 import { OpenGraph } from "@/components/seo/OpenGraph";
@@ -28,7 +29,7 @@ const JSON_LD = {
   description: DESCRIPTION,
   applicationCategory: "FinanceApplication",
   operatingSystem: "Any (web)",
-  url: "https://acreos.io/tools/calculator",
+  url: `${APP_ORIGIN}/tools/calculator`,
   offers: {
     "@type": "Offer",
     price: "0",
@@ -37,7 +38,7 @@ const JSON_LD = {
   publisher: {
     "@type": "Organization",
     name: "AcreOS",
-    url: "https://acreos.io",
+    url: APP_ORIGIN,
   },
 } as const;
 
@@ -47,7 +48,7 @@ export default function CalculatorPage() {
   return (
     <main className="min-h-screen bg-background pb-24 lg:pb-0">
       <OpenGraph
-        url="https://acreos.io/tools/calculator"
+        url={`${APP_ORIGIN}/tools/calculator`}
         title={`${TITLE} — AcreOS`}
         description={DESCRIPTION}
       />

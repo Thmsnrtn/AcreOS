@@ -1,4 +1,5 @@
 import { SignIn, SignUp, useClerk, useUser } from "@clerk/react";
+import { OWN_DOMAINS, BRAND_EMAIL } from "@shared/brand";
 import { Link, Redirect } from "wouter";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -59,7 +60,7 @@ function AuthPageProviderless() {
         <p className="text-sm text-muted-foreground">
           {isLoading
             ? "Checking your session…"
-            : "Our sign-in service didn't load. This is usually momentary — try again, and if it keeps happening, email support@acreos.io."}
+            : `Our sign-in service didn't load. This is usually momentary — try again, and if it keeps happening, email ${BRAND_EMAIL.support}.`}
         </p>
         <div className="flex justify-center gap-3">
           <button
@@ -156,7 +157,7 @@ function AuthPageClerk() {
         /* best effort */
       }
       for (const name of ["__session", "__client_uat", "__client"]) {
-        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.acreos.io`;
+        for (const d of OWN_DOMAINS) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.${d}`;
         document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
       }
       // Hard reload (not wouter navigate) so Clerk-JS reboots from scratch
