@@ -391,6 +391,24 @@ export const toolDefinitions = {
       properties: { year: { type: "number", description: "Calendar year to read (default: the current year)" } },
     },
   },
+  get_agent_own_book_decision: {
+    name: "get_agent_own_book_decision",
+    description: "Get the latest decision the agent-investor own-book desk recorded for one property in this account (acquire, offer or pass on the agent's OWN purchase), as frozen when it was made: the choice, the operator's rationale, the review date, the cited agent_own_book_valuation scenario's figures (estimated value and its range, max allowable offer, expected profit at the asking price) and every input the estimate rested on with its recorded origin. The figures are an estimate reconciled only from comps the operator selected and/or an AVM value the operator provided — not a licensed valuation; nothing was fetched. If no decision is recorded it says so: never reconstruct one. Reading it never records, signs or sends anything. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { property_id: { type: "integer", description: "The property's number from get_properties" } },
+      required: ["property_id"]
+    }
+  },
+  get_dual_agency_record: {
+    name: "get_dual_agency_record",
+    description: "Read what the operator recorded on one deal in this account about its book (the agent's own investment or a client deal; an untagged deal is a client deal) and the dual-agency disclosure tracker: the side the agent represented, the acknowledgement date the operator recorded, and the reference to a disclosure document the operator produced elsewhere. Record only: AcreOS does not generate, send or e-sign disclosures, an acknowledgement date is not a signature, and this makes no determination of whether a disclosure was required, given or sufficient. If nothing is recorded it says so. Reading it never records, signs or sends anything. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { deal_id: { type: "integer", description: "The deal's number from get_deals" } },
+      required: ["deal_id"]
+    }
+  },
   get_wholesale_decision: {
     name: "get_wholesale_decision",
     description: "Get the latest wholesale underwriting decision recorded on a deal's property (the max-allowable-offer scenario it cited, its review date) and any outcome recorded against it. Comps and ARV are the operator's own inputs. Reads only — a decision is the operator's act on the Underwrite screen. The result carries a coverage statement: state it.",
@@ -1767,6 +1785,9 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   "get_wholesale_buyer_matches",
   "get_wholesale_assignments",
   "get_commission_summary",
+  // Agent-investor own-book desk decision and dual-agency record (reads only).
+  "get_agent_own_book_decision",
+  "get_dual_agency_record",
   "get_wholesale_decision",
   "get_wholesale_disposition_packet",
   "get_wholesale_blasts",
@@ -2651,6 +2672,16 @@ export async function executeTool(
         const { paxGetCommissionSummary } = await import("./commissionTools");
         const { wholesaleOutcomeToResult } = await import("./wholesaleTools");
         return wholesaleOutcomeToResult(await paxGetCommissionSummary(org.id, { year: args.year }));
+      }
+
+      case "get_agent_own_book_decision": {
+        const { paxGetAgentOwnBookDecision, agentInvestorOutcomeToResult } = await import("./agentInvestorTools");
+        return agentInvestorOutcomeToResult(await paxGetAgentOwnBookDecision(org.id, { property_id: args.property_id }));
+      }
+
+      case "get_dual_agency_record": {
+        const { paxGetDualAgencyRecord, agentInvestorOutcomeToResult } = await import("./agentInvestorTools");
+        return agentInvestorOutcomeToResult(await paxGetDualAgencyRecord(org.id, { deal_id: args.deal_id }));
       }
 
       case "get_wholesale_decision": {

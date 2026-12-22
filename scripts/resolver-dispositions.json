@@ -153,6 +153,16 @@
       "variant": "get_commission_summary_view"
     },
     {
+      "tool": "get_agent_own_book_decision",
+      "disposition": "variant",
+      "variant": "get_agent_own_book_decision_view"
+    },
+    {
+      "tool": "get_dual_agency_record",
+      "disposition": "variant",
+      "variant": "get_dual_agency_record_view"
+    },
+    {
       "tool": "get_wholesale_decision",
       "disposition": "variant",
       "variant": "get_wholesale_decision_view"

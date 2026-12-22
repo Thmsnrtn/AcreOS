@@ -907,6 +907,30 @@ export const supportToolDefinitions = {
     },
   },
 
+  get_agent_own_book_decision_view: {
+    name: "get_agent_own_book_decision_view",
+    description: "Read the latest decision the agent-investor own-book desk recorded for ONE property in this account, as frozen: the choice, rationale, review date, the cited agent_own_book_valuation scenario's figures and every input with its recorded origin — the same read the chat path's get_agent_own_book_decision performs. The figures are an estimate from inputs the operator selected or provided, not a licensed valuation. If none is recorded it says so: never reconstruct one. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        property_id: { type: "integer", description: "The property's number from get_properties_view" }
+      },
+      required: ["property_id"]
+    }
+  },
+
+  get_dual_agency_record_view: {
+    name: "get_dual_agency_record_view",
+    description: "Read the book tag (own investment or client) and the dual-agency disclosure tracker the operator recorded on ONE deal in this account — the same read the chat path's get_dual_agency_record performs. Record only: AcreOS does not generate, send or e-sign disclosures, an acknowledgement date is not a signature, and this never says whether a disclosure was required, given or sufficient. If nothing is recorded it says so. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        deal_id: { type: "integer", description: "The deal's number from get_deals_view" }
+      },
+      required: ["deal_id"]
+    }
+  },
+
   get_wholesale_decision_view: {
     name: "get_wholesale_decision_view",
     description: "Read the latest wholesale underwriting decision recorded on a deal's property in this account (the max-allowable-offer scenario it cited, its review date) and any outcome recorded against it. Comps and ARV in it are the operator's own inputs. If none is recorded, the result says so — never reconstruct one. Read-only.",
@@ -2147,6 +2171,8 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_troubleshooting_steps",
   "get_user_activity",
   "get_commission_summary_view",
+  "get_agent_own_book_decision_view",
+  "get_dual_agency_record_view",
   "get_wholesale_assignments_view",
   "get_wholesale_blasts_view",
   "get_wholesale_buy_box_view",
@@ -3596,6 +3622,21 @@ export async function executeSupportTool(
         const { paxGetCommissionSummary } = await import("./commissionTools");
         const { wholesaleOutcomeToResult } = await import("./wholesaleTools");
         return wholesaleOutcomeToResult(await paxGetCommissionSummary(org.id, { year: args.year }));
+      }
+
+      case "get_agent_own_book_decision_view": {
+        // Agent-investor (c): the own-book desk's recorded decision for one
+        // property, same shared read as the chat path — as frozen, or an
+        // explicit statement that none is recorded. Read-only.
+        const { paxGetAgentOwnBookDecision, agentInvestorOutcomeToResult } = await import("./agentInvestorTools");
+        return agentInvestorOutcomeToResult(await paxGetAgentOwnBookDecision(org.id, { property_id: args.property_id }));
+      }
+
+      case "get_dual_agency_record_view": {
+        // Agent-investor (c): the book tag and dual-agency tracker recorded on
+        // one deal, same shared read as the chat path. Record only, read-only.
+        const { paxGetDualAgencyRecord, agentInvestorOutcomeToResult } = await import("./agentInvestorTools");
+        return agentInvestorOutcomeToResult(await paxGetDualAgencyRecord(org.id, { deal_id: args.deal_id }));
       }
 
       case "get_wholesale_decision_view": {
