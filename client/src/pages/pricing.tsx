@@ -198,8 +198,9 @@ export default function PricingPage() {
         <p className="text-muted-foreground mt-3 max-w-2xl mx-auto">
           The free tier runs flood, soil, elevation, and wetlands checks from
           government data on every parcel — no card. Reach for paid providers
-          only when your deal volume earns them. Every paid plan includes a{" "}
-          <span className="tabular-nums">14</span>-day free trial and a{" "}
+          only when your deal volume earns them. Every new account starts with{" "}
+          <span className="tabular-nums">14</span> days of Pro features and limits, free and with no
+          card. Every paid plan includes a{" "}
           <span className="tabular-nums">30</span>-day money-back guarantee.
         </p>
         {/* Founding-member pricing — 2026-07-08 founder decision: launch

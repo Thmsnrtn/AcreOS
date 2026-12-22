@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useOrganization, useUpdateOrganization } from "@/hooks/use-organization";
-import { planMayConnectProviders } from "@/lib/byok-plan";
+import { planMayConnectProviders, tierInEffect } from "@/lib/byok-plan";
 import { TIER_LIMITS, limitsTierFor } from "@shared/billing/tier-limits";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -134,13 +134,14 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
   // above can connect, so a free (or still-unknown) plan does not get it.
   const verticalItems = checklistData
     ? getChecklistItems(checklistData, businessType, {
-        includeConnectServices: planMayConnectProviders(organization?.subscriptionTier),
+        includeConnectServices: planMayConnectProviders(tierInEffect(organization)),
       })
     : [];
 
   // W2.1 (activation wedge, preserved): every tier can reach the mailer step.
   // Free-tier orgs see wedge-flavored copy for the campaign item — the server
-  // caps the pieces (FREE_TIER_LIFETIME_PIECES on the queue route).
+  // caps the pieces (FREE_TIER_LIFETIME_PIECES on the queue route). That cap is
+  // mail money, so it stays on the stored plan during a trial and so does this.
   const tier = limitsTierFor(organization?.subscriptionTier);
   const campaignsAllowed = TIER_LIMITS[tier]?.campaigns !== 0;
   const items = campaignsAllowed

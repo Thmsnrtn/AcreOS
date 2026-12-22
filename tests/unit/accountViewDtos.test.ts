@@ -129,6 +129,9 @@ const EXPECTED_ORG_KEYS: Record<ViewerRole, string[]> = Object.fromEntries(
   ROLES.map((r) => [
     r,
     [
+      // 2026-12-22 (founder ruling 16): computed, not a column. The tier whose
+      // features apply now ("pro" during a trial); feature gates in the client read it.
+      "effectiveTier",
       "id",
       "investorType",
       "isFounder",

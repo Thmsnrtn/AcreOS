@@ -59,6 +59,7 @@ import {
 } from "@shared/leads/csvImportMapping";
 import { leadParcelFactsFromRow } from "@shared/leads/parcelFacts";
 import { clock } from "./utils/clock";
+import { effectiveTierFor } from "./services/effectiveTier";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
 import { routeParam } from "./utils/routeParams";
 
@@ -1610,7 +1611,7 @@ export function registerLeadRoutes(app: Express): void {
         if (!reservation.ok) {
           return refusePaxCredits(res, {
             ...reservation.refusal,
-            subscriptionTier: org.subscriptionTier,
+            subscriptionTier: effectiveTierFor(org),
             byokAvailable: res.locals.aiTurnGate?.byokAvailable as boolean | undefined,
           });
         }

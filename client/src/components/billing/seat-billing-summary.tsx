@@ -20,6 +20,8 @@ import { useToast } from "@/hooks/use-toast";
 
 interface BillingSummary {
   tier: "starter" | "pro" | "scale" | null;
+  /** A free org inside its trial: Pro's included seats apply, nothing is billed. */
+  onTrial?: boolean;
   seatCount: number;
   interval: "monthly" | "yearly";
   description: string;
@@ -87,7 +89,9 @@ export function SeatBillingSummary() {
 
         {data.tier === null ? (
           <p className="text-xs text-muted-foreground">
-            Free tier — upgrade to invite teammates.
+            {data.onTrial
+              ? "Teammates you invite now keep their access after the trial. Inviting more then needs a plan."
+              : "Free tier — upgrade to invite teammates."}
           </p>
         ) : data.tier === "starter" ? (
           <p className="text-xs text-muted-foreground">

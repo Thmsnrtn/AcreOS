@@ -28,6 +28,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireAdminOrAbove } from "./utils/permissions";
 import { Errors } from "./utils/errors";
+import { effectiveTierFor, isOnTrial } from "./services/effectiveTier";
 import { logger } from "./utils/logger";
 import {
   TIER_PRICES_CENTS,
@@ -110,11 +111,18 @@ export function registerTeamReadinessRoutes(app: Express): void {
         const rule = seatRuleFor(org.subscriptionTier);
 
         if (!tier) {
+          // Nothing is billed on Free or during a trial. The trial's included
+          // seats (Pro's) are usable, so say so instead of "upgrade to add".
+          const onTrial = isOnTrial(org);
+          const trialTier = effectiveTierFor(org);
           return res.json({
             tier: null,
-            seatCount,
+            onTrial,
+            seatCount: onTrial ? effectiveSeatAllowance(trialTier, org.seatCount, org.additionalSeats) : seatCount,
             interval,
-            description: "Free tier — upgrade to add seats.",
+            description: onTrial
+              ? `Your trial includes ${seatRuleFor(trialTier).includedSeats} seats until it ends. Nothing is billed.`
+              : "Free tier — upgrade to add seats.",
             baseCents: 0,
             seatAddonCents: 0,
             totalCents: 0,
@@ -204,8 +212,10 @@ export function registerTeamReadinessRoutes(app: Express): void {
     async (req, res) => {
       try {
         const org = (req as AuthenticatedRequest).organization;
-        const tier = tierForSubscriptionTier(org.subscriptionTier);
-        const seatCount = effectiveSeatAllowance(org.subscriptionTier, org.seatCount, org.additionalSeats);
+        // Whether the next invite fits is a limit: the tier in effect answers.
+        const planTier = effectiveTierFor(org);
+        const tier = tierForSubscriptionTier(planTier);
+        const seatCount = effectiveSeatAllowance(planTier, org.seatCount, org.additionalSeats);
 
         // Count active members to know the next seat the invite will fill.
         const [{ count: activeCount }] = await db
@@ -219,7 +229,7 @@ export function registerTeamReadinessRoutes(app: Express): void {
           );
 
         const requestedSeat = activeCount + 1;
-        const admits = planAdmitsSeats(org.subscriptionTier, requestedSeat);
+        const admits = planAdmitsSeats(planTier, requestedSeat);
         const needsUpgrade = !admits;
         const needsSeatPurchase = admits && requestedSeat > seatCount;
 

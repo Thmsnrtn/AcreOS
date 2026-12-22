@@ -50,6 +50,7 @@ import type { TeamInviteDeliveryStatus } from "@shared/teamInviteDelivery";
 import { checkInviteCreateLimit, checkInviteAcceptLimit } from "./services/inviteRateLimit";
 import { refuseSeatInvite, refuseSeatPurchase } from "./utils/firstRunRefusals";
 import { seatRuleFor } from "@shared/billing/seats";
+import { effectiveTierFor } from "./services/effectiveTier";
 import { encrypt, decrypt, isEncrypted } from "./services/fieldEncryption";
 import {
   taxIdentitySchema,
@@ -517,7 +518,7 @@ export function registerOrganizationRoutes(app: Express): void {
     try {
       const authed = req as AuthenticatedRequest;
       const org = getOrganization(authed);
-      res.json(toOrganizationView(org, await viewerRoleFor(authed)));
+      res.json(toOrganizationView(org, await viewerRoleFor(authed), effectiveTierFor(org)));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -603,7 +604,7 @@ export function registerOrganizationRoutes(app: Express): void {
       });
     } catch (e) { /* non-fatal */ }
 
-    res.json(toOrganizationView(updated, await viewerRoleFor(req as AuthenticatedRequest)));
+    res.json(toOrganizationView(updated, await viewerRoleFor(req as AuthenticatedRequest), effectiveTierFor(updated)));
   });
   
   // ─── Tax Identity (1099 issuer fields) ───────────────────────────────────
@@ -923,7 +924,7 @@ export function registerOrganizationRoutes(app: Express): void {
   api.get("/api/organization/seats/pricing", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const org = getOrganization(req);
-      const { includedSeats } = seatRuleFor(org.subscriptionTier);
+      const { includedSeats } = seatRuleFor(effectiveTierFor(org));
       return res.json({
         canPurchaseSeats: false,
         message:
@@ -938,7 +939,7 @@ export function registerOrganizationRoutes(app: Express): void {
   api.post("/api/organization/seats/purchase", isAuthenticated, getOrCreateOrg, requirePermission("canManageBilling"), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const org = getOrganization(req);
-      return refuseSeatPurchase(res, org.subscriptionTier);
+      return refuseSeatPurchase(res, effectiveTierFor(org));
     } catch (error) {
       Errors.internal(res, error);
     }
@@ -1902,8 +1903,10 @@ export function registerOrganizationRoutes(app: Express): void {
       try {
         const { tierForSubscriptionTier } = await import("@shared/billing/tier-pricing");
         const { effectiveSeatAllowance, planAdmitsSeats } = await import("@shared/billing/seats");
-        const tier = tierForSubscriptionTier(org.subscriptionTier);
-        const seatAllowance = effectiveSeatAllowance(org.subscriptionTier, org.seatCount, org.additionalSeats);
+        // Seats are a limit, so the tier in effect answers (Pro during a trial).
+        const planTier = effectiveTierFor(org);
+        const tier = tierForSubscriptionTier(planTier);
+        const seatAllowance = effectiveSeatAllowance(planTier, org.seatCount, org.additionalSeats);
         const { teamMembers: tmTable, organizationInvitations: invTable } = await import("@shared/schema");
         const [activeRow] = await db
           .select({ count: sql<number>`count(*)::int` })
@@ -1914,9 +1917,9 @@ export function registerOrganizationRoutes(app: Express): void {
           .from(invTable)
           .where(and(eq(invTable.organizationId, org.id), eq(invTable.status, "pending")));
         const projected = (activeRow?.count ?? 0) + (pendingRow?.count ?? 0) + invites.length;
-        if (!planAdmitsSeats(org.subscriptionTier, projected) || projected > seatAllowance) {
+        if (!planAdmitsSeats(planTier, projected) || projected > seatAllowance) {
           return refuseSeatInvite(res, {
-            subscriptionTier: org.subscriptionTier,
+            subscriptionTier: planTier,
             tier,
             projected,
             seatAllowance,

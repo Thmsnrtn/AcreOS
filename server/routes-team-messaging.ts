@@ -1,4 +1,3 @@
-import { limitsTierFor } from "@shared/billing/tier-limits";
 import type { Express, Response, NextFunction } from "express";
 import { withdrawnTargets, OCCUPIED_TARGET_STATUSES, MANUAL_POSTING } from "./services/listingWithdrawal";
 import { offerabilityRefusal } from "./services/listability";
@@ -26,6 +25,7 @@ import * as listingSyndication from "./services/listingSyndication";
 import { inArray } from "drizzle-orm";
 import { wsServer } from "./websocket";
 import { clock } from "./utils/clock";
+import { effectiveTierFor } from "./services/effectiveTier";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 
@@ -46,7 +46,17 @@ export function registerTeamMessagingRoutes(app: Express): void {
     const hasAccess = await checkTeamMessagingAccess(org.id);
 
     if (!hasAccess) {
-      return Errors.forbidden(res, "Team messaging requires a plan with 2 or more seats. Upgrade to Starter or higher to access this feature.", { docsSlug: "feature-requires-team-plan" });
+      // After a trial or a downgrade the conversations an org already has stay
+      // readable; only writing needs the seats.
+      if (req.method === "GET") {
+        const [existing] = await db
+          .select({ id: teamConversations.id })
+          .from(teamConversations)
+          .where(eq(teamConversations.organizationId, org.id))
+          .limit(1);
+        if (existing) return next();
+      }
+      return Errors.forbidden(res, "Team messaging requires a plan with 2 or more seats. Upgrade to Pro or higher to access this feature.", { docsSlug: "feature-requires-team-plan" });
     }
     next();
   };
@@ -1135,7 +1145,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
 
         // ── Plan-tier gate: marketplace_syndication is Scale+ only.
         // Lower tiers can still preview (dryRun) but real fan-out is blocked.
-        const tier = limitsTierFor(org.subscriptionTier);
+        const tier = effectiveTierFor(org);
         const tierFeatures: readonly string[] =
           SUBSCRIPTION_TIERS[tier]?.features ?? [];
         const hasSyndicationFeature = tierFeatures.includes(
