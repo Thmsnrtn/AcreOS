@@ -44,7 +44,7 @@ const loan = (over: Partial<BorrowerPortalLoan> = {}, note: Partial<BorrowerPort
     autoPayEnabled: false, property: null, ...note,
   },
   payments: [], borrower: { firstName: "Ana", lastName: "Ruiz" }, lenderName: "Mesa Land", servicing: { phase: "full" },
-  lateFeesOwedCents: 0, signedInEmail: "ana@example.test", form1098Years: [], ...over,
+  lateFeesOwedCents: 0, amountDue: { paymentCents: 50_000, alreadyPaidCents: 0, catchUp: null }, signedInEmail: "ana@example.test", form1098Years: [], ...over,
 });
 
 beforeEach(() => {
@@ -103,7 +103,7 @@ async function open(search = "") {
 
 describe("a borrower who is still signed in is not asked again", () => {
   it("opens on the loan, with late fees in the amount due, and asks for the session by this link", async () => {
-    session = loan({ lateFeesOwedCents: 2_500 });
+    session = loan({ lateFeesOwedCents: 2_500, amountDue: { paymentCents: 52_500, alreadyPaidCents: 0, catchUp: null } });
     await open();
     expect(at("input-borrower-email")).toBeNull();
     expect(at("text-payment-amount")!.textContent).toBe("$525.00");

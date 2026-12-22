@@ -10,6 +10,7 @@ import {
   type InsertOpportunityScore,
   type InsertRadarConfig,
   type OpportunityType,
+  type RadarOpportunityStatus,
   OPPORTUNITY_TYPES,
   deals,
 } from "@shared/schema";
@@ -1002,7 +1003,7 @@ class AcquisitionRadarService {
       state?: string;
       opportunityType?: OpportunityType;
       minScore?: number;
-      status?: string;
+      status?: RadarOpportunityStatus;
     } = {}
   ): Promise<OpportunityScore[]> {
     const {
@@ -1063,7 +1064,7 @@ class AcquisitionRadarService {
   async updateOpportunityStatus(
     opportunityId: number,
     organizationId: number,
-    status: string,
+    status: RadarOpportunityStatus,
     reviewNotes?: string,
     reviewedBy?: string
   ): Promise<OpportunityScore | null> {

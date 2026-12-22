@@ -150,4 +150,37 @@ describeReal("a lump-sum payment moves the note past every installment it funds 
     const after = await post(note.id, 40000, "2099-03-20");
     expect(day(after.nextPaymentDate)).toBe("2099-01-15");
   }, 60_000);
+
+  it("the portal's catch-up amount, paid, leaves nothing due — part payment and fees included (2026-12-22)", async () => {
+    const fees = await import("../../server/services/notes/servicedLateFees");
+    const { buildBorrowerPortalLoan } = await import("../../server/services/borrower/portalView");
+    const { setSimulatedClockOffset } = await import("../../server/utils/clock");
+    const portal = async (id: number, when: string) => {
+      setSimulatedClockOffset(at(when).getTime() - Date.now());
+      try {
+        return await buildBorrowerPortalLoan(await reload(id), "b@example.test", { phase: "full" });
+      } finally {
+        setSimulatedClockOffset(0);
+      }
+    };
+    const note = await makeNote("2099-01-15");
+    await post(note.id, 30000, "2099-01-20");
+    // No daily pass has run. The page records the fees whose grace has passed,
+    // so the posting finds none it did not name.
+    const before = await portal(note.id, "2099-03-28");
+    const owed = before.lateFeesOwedCents;
+    expect(owed).toBeGreaterThan(0);
+    expect(await fees.outstandingServicedLateFeesCents(orgId, note.id)).toBe(owed);
+    expect(before.amountDue).toEqual({
+      paymentCents: 80000 - 30000 + owed,
+      alreadyPaidCents: 30000,
+      catchUp: { installments: 3, amountCents: 240000 - 30000 + owed },
+    });
+
+    await post(note.id, before.amountDue.catchUp!.amountCents, "2099-03-28");
+    const after = await portal(note.id, "2099-03-28");
+    expect(day(after.note.nextPaymentDate)).toBe("2099-04-15");
+    expect(after.lateFeesOwedCents).toBe(0);
+    expect(after.amountDue).toEqual({ paymentCents: 80000, alreadyPaidCents: 0, catchUp: null });
+  }, 60_000);
 });

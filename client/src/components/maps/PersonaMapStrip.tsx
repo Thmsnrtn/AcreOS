@@ -848,6 +848,7 @@ interface SubdividerStripData {
   parentCount?: number;
   totalChildLots?: number;
   soldChildLots?: number;
+  soldLotsWithoutPrice?: number;
   totalParentBasisCents?: number;
   totalSoldProceedsCents?: number;
   recoveredPct?: number;
@@ -939,6 +940,8 @@ function SubdividerStrip({ hasAnyProperties }: { hasAnyProperties: boolean }) {
               {live.recoveredPct ?? 0}%
             </span>{" "}
             basis recovered
+            {(live.soldLotsWithoutPrice ?? 0) > 0 &&
+              ` (sold price not recorded on ${live.soldLotsWithoutPrice} ${live.soldLotsWithoutPrice === 1 ? "lot" : "lots"})`}
           </span>
         )}
       </span>

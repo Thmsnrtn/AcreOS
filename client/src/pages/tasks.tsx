@@ -53,7 +53,7 @@ import {
   CalendarDays,
   UserCircle2
 } from "lucide-react";
-import { format } from "date-fns";
+import { calendarDateToInput, formatCalendarDate } from "@/lib/calendar-date";
 import type { Task } from "@shared/schema";
 
 
@@ -228,7 +228,7 @@ export default function TasksPage() {
     editForm.reset({
       title: task.title,
       description: task.description || "",
-      dueDate: task.dueDate ? format(new Date(task.dueDate), "yyyy-MM-dd") : "",
+      dueDate: task.dueDate ? calendarDateToInput(task.dueDate) : "",
       priority: task.priority as "low" | "medium" | "high" | "urgent",
       status: task.status as "pending" | "in_progress" | "completed" | "cancelled",
       assignedTo: task.assignedTo,
@@ -656,7 +656,7 @@ export default function TasksPage() {
                                 <dt className="sr-only">Due date</dt>
                                 <dd>
                                   <time dateTime={String(task.dueDate)}>
-                                    {format(new Date(task.dueDate), "MMM d, yyyy")}
+                                    {formatCalendarDate(task.dueDate)}
                                   </time>
                                 </dd>
                               </div>

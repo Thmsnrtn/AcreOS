@@ -21,7 +21,6 @@
  * stores the resulting tokens as secret fields on the same rows.
  */
 import { and, eq, isNull } from "drizzle-orm";
-import { APP_ORIGIN } from "@shared/brand";
 import { db } from "../../db";
 import { platformConnections } from "@shared/schema/platform-connections";
 import { integrationStatus } from "@shared/schema";
@@ -546,10 +545,10 @@ async function runVerify(provider: string): Promise<{ ok: boolean; detail: strin
       return res.ok ? { ok: true, detail: "credentials accepted" } : { ok: false, detail: `HTTP ${res.status}` };
     }
     case "indexnow": {
-      const { resolveIndexNowKey, publicBaseUrl } = await import("../autopilot/searchEngineSubmit");
+      const { resolveIndexNowKey, publicSiteUrl } = await import("../autopilot/searchEngineSubmit");
       const key = await resolveIndexNowKey();
       if (!key) return { ok: false, detail: "no key resolvable (auto-mint failed?) — check logs" };
-      const base = publicBaseUrl() ?? APP_ORIGIN;
+      const base = publicSiteUrl();
       const res = await timedFetch(`${base}/indexnow-key.txt`, {});
       if (!res.ok) return { ok: false, detail: `key file not served (HTTP ${res.status}) — pings would be rejected` };
       const served = (await res.text()).trim();

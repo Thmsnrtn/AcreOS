@@ -120,8 +120,18 @@ describe("moving to a new main domain", () => {
     expect(await allowed(`https://staging.${EARLIER}`, `https://${EARLIER}`)).toBe(false);
   });
 
-  it("published articles may link to either domain", async () => {
-    const { ALLOWED_LINK_HOSTS } = await import("../../server/services/autopilot/publishArtifact");
-    expect([...ALLOWED_LINK_HOSTS].sort()).toEqual([EARLIER, NEXT, `www.${EARLIER}`, `www.${NEXT}`].sort());
+  // 2026-12-22: the list is `publicSiteHosts` since #1644, which follows the configured address.
+  it("published articles may link to either domain, whichever one is configured, and to neither from another address", async () => {
+    const hosts = async (configured: string) => {
+      vi.stubEnv("PUBLIC_APP_URL", configured);
+      const { publicSiteHosts } = await import("../../server/services/autopilot/searchEngineSubmit");
+      return publicSiteHosts();
+    };
+    const of = (d: string) => [d, `www.${d}`, `app.${d}`];
+    expect(await hosts("")).toEqual([...of(NEXT), ...of(EARLIER)]);
+    expect(await hosts(`https://${NEXT}`)).toEqual([...of(NEXT), ...of(EARLIER)]);
+    expect(await hosts(`https://app.${EARLIER}`)).toEqual([...of(EARLIER), ...of(NEXT)]);
+    expect(await hosts("https://staging.example")).toEqual(of("staging.example"));
+    vi.unstubAllEnvs();
   });
 });

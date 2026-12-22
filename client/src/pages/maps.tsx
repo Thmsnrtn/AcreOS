@@ -1158,7 +1158,7 @@ export default function MapsPage() {
   // Whole-book deal figures for the header pills — the same server
   // aggregation the Deals door uses.
   const { data: dealAggregates } = useQuery<{
-    totals: { closedValue: number };
+    totals: { closedValue: number; closedWithoutPriceCount: number };
     stages: { status: string; count: number }[];
   }>({
     queryKey: ["/api/deals/aggregates"],
@@ -1249,7 +1249,7 @@ export default function MapsPage() {
     const active = dealAggregates.stages
       .filter((st) => !["closed", "dead", "cancelled"].includes(st.status))
       .reduce((n, st) => n + st.count, 0);
-    return { active, totalVolume: dealAggregates.totals.closedValue };
+    return { active, totalVolume: dealAggregates.totals.closedValue, withoutPrice: dealAggregates.totals.closedWithoutPriceCount };
   }, [dealAggregates]);
 
   // Portfolio summary stats
@@ -1308,7 +1308,7 @@ export default function MapsPage() {
                 />
                 <PortfolioStatPill
                   label="Closed"
-                  value={`$${(dealStats.totalVolume / 1000).toFixed(0)}K`}
+                  value={`$${(dealStats.totalVolume / 1000).toFixed(0)}K${dealStats.withoutPrice ? ` · ${dealStats.withoutPrice} with no price` : ""}`}
                   color="border-acr-pos-soft text-acr-pos dark:border-acr-pos-soft dark:text-acr-pos"
                 />
               </>

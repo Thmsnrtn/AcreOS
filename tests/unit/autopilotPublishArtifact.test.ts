@@ -1,8 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { APP_ORIGIN, BRAND_EMAIL } from "../../shared/brand";
 import { screenForPublish, parsePublishable, maybePublishFromDispatch } from "../../server/services/autopilot/publishArtifact";
 
 const DISCLOSURE = "<p>For informational purposes only; not legal or investment advice. Verify independently.</p>";
+
+// The gate reads the site's own hosts from the configured address, which CI sets
+// to localhost (2026-12-22). A test that names the site configures it.
+afterEach(() => vi.unstubAllEnvs());
 
 describe("autopilot publish gate — screenForPublish", () => {
   it("passes clean, sanitized, disclosed, internally-linked content", () => {
@@ -38,6 +42,7 @@ describe("autopilot publish gate — screenForPublish", () => {
   });
 
   it("BLOCKS outbound links to non-AcreOS hosts; allows relative + AcreOS + mailto", () => {
+    vi.stubEnv("PUBLIC_APP_URL", APP_ORIGIN);
     const bad = screenForPublish({ subject: "x", htmlBody: `<p><a href="https://evil.example.com">click</a></p>${DISCLOSURE}` });
     expect(bad.ok).toBe(false);
     expect(bad.violations.some((v) => v.code === "external_link")).toBe(true);
