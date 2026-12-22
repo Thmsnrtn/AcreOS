@@ -1180,6 +1180,14 @@ export class WebhookHandlers {
           : recurringInterval === 'month' ? 'monthly'
           : null;
 
+      // Nothing else writes the org's interval, and it defaults to 'monthly':
+      // without this a yearly subscriber never gets the annual renewal notice
+      // (annualRenewalNotice.ts reads this column). An interval we do not sell
+      // leaves the stored value alone.
+      if (billingIntervalLabel) {
+        updates.billingInterval = billingIntervalLabel;
+      }
+
       const previousTier = org.subscriptionTier;
       if (newTier) {
         updates.subscriptionTier = newTier;

@@ -19,7 +19,8 @@ import {
   useRemoveOrgCoOwner,
   getRoleLabel,
   getRoleBadgeStyle,
-  type Role
+  type Role,
+  type StripeProduct
 } from "@/hooks/use-organization";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -70,6 +71,7 @@ import { MembershipGivingPanel } from "@/components/settings/MembershipGivingPan
 import { StripeConnectSettings, SeatManagement } from "@/pages/settings/billing-sections";
 import { AvailablePlansError } from "@/components/billing/AvailablePlansError";
 import { CheckoutReturnHandler } from "@/components/billing/CheckoutReturnHandler";
+import { SubscriptionPanel } from "@/components/billing/SubscriptionPanel";
 import { ActivityLogPanel } from "@/pages/settings/developer-sections";
 import { ReferralSettings, PrivacyDataSettings } from "@/pages/settings/account-sections";
 import { GoalsSettings } from "@/pages/settings/organization-sections";
@@ -82,6 +84,7 @@ import { NotificationQuietHours } from "@/components/settings/notification-quiet
 import { PreferencesCard } from "@/components/preferences-card";
 import { PlanComparisonModal, type TierKey } from "@/components/tier-upgrade-panel";
 import { limitsTierFor } from "@shared/billing/tier-limits";
+import { TIER_PRICES_CENTS, type Tier } from "@shared/billing/tier-pricing";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState, useEffect } from "react";
 // R4: Clerk-native MFA management — replaces the deleted in-house TOTP flow.
@@ -91,18 +94,29 @@ import { useLocation } from "wouter";
 import { useSearch } from "wouter";
 import { Link } from "wouter";
 import { PAX_CONTROLS_PATH, PAX_SETTINGS_COPY } from "@shared/pax-glossary-core";
-import { XCircle } from "lucide-react";
 import { CancellationDialog } from "@/components/cancellation-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import "./today.css";
 import { formatDate } from "@/lib/format";
-import { Verbs } from "@/lib/labels";
 
 
 /** The plan picker's current tier: legacy stored names folded; enterprise shows as Scale's ladder top. */
 function currentTierKey(stored: string | null | undefined): TierKey {
   const t = limitsTierFor(stored);
   return t === "enterprise" ? "scale" : t;
+}
+
+/**
+ * The Stripe price a plan is bought at. Monthly is the first recurring price
+ * that is not yearly (or the only one there is). Annual is the yearly price at the plan's published
+ * amount, so a differently-priced yearly offer on the same product is never
+ * sold as the plan; undefined when Stripe has none.
+ */
+function planPrice(product: StripeProduct, annual: boolean) {
+  const recurring = product.prices.filter((p) => p.active && p.recurring);
+  if (!annual) return recurring.find((p) => p.recurring?.interval !== "year") ?? recurring[0];
+  const published = TIER_PRICES_CENTS[product.metadata.tier as Tier]?.priceYearlyCents;
+  return recurring.find((p) => p.recurring?.interval === "year" && p.unit_amount === published);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -226,6 +240,8 @@ export default function Settings() {
    */
   const getTabFromHash = (): TabValue => {
     const { hash } = getHashParts();
+    // Read now, not from this render: the listeners below keep the first one.
+    const searchParams = new URLSearchParams(window.location.search);
     return (
       toCanonicalTab(hash) ??
       toCanonicalTab(searchParams.get("tab")) ??
@@ -235,28 +251,25 @@ export default function Settings() {
 
   const [activeTab, setActiveTab] = useState<TabValue>(getTabFromHash);
 
-  // Auto-show plan comparison when arriving via #billing (from the upgrade
-  // toast or a dunning email), highlighting the suggested tier when the
-  // link carries one. Note: "billing" is now itself a canonical tab.
+  // A link that suggests a plan (`#billing?tier=pro`, from the upgrade toast or
+  // the usage-limit banner) opens the comparison on that plan. A bare #billing
+  // does not: that is the payment-failed email's link, and a dialog over the
+  // page hid the subscription it was sent to fix.
   const applyBillingIntent = () => {
-    const { hash, tier: hashTier } = getHashParts();
+    const { tier: hashTier } = getHashParts();
     // `?tier=` rides inside the hash on the upgrade-toast link and as a real
     // query param on the email links; accept either, or arriving at billing
     // through a query deep link shows the tab without the plan comparison the
     // link was sent to open.
-    const queryTierRaw = searchParams.get("tier");
+    const queryTierRaw = new URLSearchParams(window.location.search).get("tier");
     const queryTier: TierKey | null =
       queryTierRaw === "free" || queryTierRaw === "starter" ||
       queryTierRaw === "pro" || queryTierRaw === "scale"
         ? queryTierRaw
         : null;
     const tier = hashTier ?? queryTier;
-    const queryTab = searchParams.get("tab");
-    if (
-      hash === "billing" || hash === "payments" ||
-      queryTab === "billing" || queryTab === "payments"
-    ) {
-      if (tier) setPlanPickerHighlight(tier);
+    if (tier && getTabFromHash() === "billing") {
+      setPlanPickerHighlight(tier);
       setShowPlanComparison(true);
     }
   };
@@ -268,11 +281,18 @@ export default function Settings() {
 
   useEffect(() => {
     const handleHashChange = () => {
+      if (!window.location.pathname.startsWith("/settings")) return;
       setActiveTab(getTabFromHash());
       applyBillingIntent();
     };
     window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    // An in-app <Link> to /settings#… from this page is a pushState, which
+    // fires no hashchange; wouter announces it as a "pushState" event.
+    window.addEventListener("pushState", handleHashChange);
+    return () => {
+      window.removeEventListener("hashchange", handleHashChange);
+      window.removeEventListener("pushState", handleHashChange);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   
@@ -403,6 +423,48 @@ export default function Settings() {
     }
   };
 
+  // Only the 3 base tier cards (Starter / Pro / Scale). Seat add-ons come from
+  // the same /api/stripe/products endpoint but are managed via the seats UI.
+  // Tagging convention: metadata.tier is starter|pro|scale on base tiers;
+  // seat add-ons carry metadata.type=seat_addon.
+  const planProducts = (products ?? [])
+    .filter((p) => p.active && p.prices.length > 0)
+    .filter((p) => {
+      const tier = p.metadata?.tier;
+      return (tier === "starter" || tier === "pro" || tier === "scale") && !p.metadata?.type;
+    });
+  const subscription = subscriptionData?.subscription ?? null;
+  // Offered only when every plan shown can be bought annually.
+  const annualAvailable = planProducts.length > 0 && planProducts.every((p) => planPrice(p, true));
+  // Until the customer chooses, show the interval they already pay on.
+  const [annualChoice, setAnnualChoice] = useState<boolean | null>(null);
+  const annual =
+    annualAvailable &&
+    (annualChoice ?? subscription?.items?.data?.[0]?.price?.recurring?.interval === "year");
+
+  /** The comparison dialog's buttons: the plan cards' checkout, or the cancel flow for Free. */
+  const handleSelectTier = (tier: TierKey) => {
+    if (tier === "free") {
+      setShowPlanComparison(false);
+      setShowCancelDialog(true);
+      return;
+    }
+    const product = planProducts.find((p) => p.metadata.tier === tier);
+    const price = product && planPrice(product, annual);
+    if (price) {
+      void handleUpgrade(price.id);
+      return;
+    }
+    // No price to check out with: hand back to the page, whose plans section
+    // says why and offers the retry.
+    setShowPlanComparison(false);
+    toast({
+      title: "Couldn't start checkout",
+      description: "That plan can't be bought right now. Your plan wasn't changed.",
+      variant: "destructive",
+    });
+  };
+
   const handleManageSubscription = async () => {
     try {
       const result = await portalMutation.mutateAsync();
@@ -441,6 +503,28 @@ export default function Settings() {
     if (!organization) return false;
     return productName.toLowerCase().includes(organization.subscriptionTier.toLowerCase());
   };
+
+  // Shown on Account and on Billing; null when there is no subscription.
+  const subscriptionPanel = subLoading ? (
+    <Skeleton className="h-10 w-48" announceText="Loading subscription details" />
+  ) : subError ? (
+    <QueryErrorState
+      error={subErrorObj as Error}
+      onRetry={() => refetchSub()}
+      isRetrying={subRefetching}
+      compact
+      title="Couldn't load your subscription"
+      description="Your plan and billing are unchanged — this is just a display issue."
+      testId="error-subscription"
+    />
+  ) : subscription ? (
+    <SubscriptionPanel
+      subscription={subscription}
+      onManage={handleManageSubscription}
+      managePending={portalMutation.isPending}
+      onCancel={() => setShowCancelDialog(true)}
+    />
+  ) : null;
 
   return (
     <PageShell label="Settings" maxWidth="4xl">
@@ -579,71 +663,7 @@ export default function Settings() {
                         </div>
                       </div>
 
-                      {subLoading ? (
-                        <Skeleton className="h-10 w-48" announceText="Loading subscription details" />
-                      ) : subError ? (
-                        <QueryErrorState
-                          error={subErrorObj as Error}
-                          onRetry={() => refetchSub()}
-                          isRetrying={subRefetching}
-                          compact
-                          title="Couldn't load your subscription"
-                          description="Your plan and billing are unchanged — this is just a display issue."
-                          testId="error-subscription"
-                        />
-                      ) : subscriptionData?.subscription ? (
-                        <div className="flex flex-col gap-2 pt-2">
-                          <span className="text-sm text-muted-foreground">Current period</span>
-                          <span className="text-sm tabular-nums" data-testid="text-subscription-period">
-                            {formatDate(subscriptionData.subscription.current_period_start * 1000)} &ndash; {formatDate(subscriptionData.subscription.current_period_end * 1000)}
-                          </span>
-                          <div className="flex gap-2">
-                            <Button
-                              variant="outline"
-                              className="min-h-11 pointer-fine:sm:min-h-9"
-                              onClick={handleManageSubscription}
-                              disabled={portalMutation.isPending}
-                              data-testid="button-manage-subscription"
-                            >
-                              {portalMutation.isPending ? (
-                                <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                              ) : (
-                                <CreditCard className="w-4 h-4 mr-2" aria-hidden="true" />
-                              )}
-                              Manage subscription
-                              <ExternalLink className="w-3 h-3 ml-2" aria-hidden="true" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="min-h-11 pointer-fine:sm:min-h-9 text-muted-foreground hover:text-destructive active:text-destructive"
-                              onClick={() => setShowCancelDialog(true)}
-                              aria-label="Cancel subscription"
-                            >
-                              <XCircle className="w-4 h-4 mr-1" aria-hidden="true" />
-                              {Verbs.CANCEL}
-                            </Button>
-                          </div>
-                          <CancellationDialog
-                            open={showCancelDialog}
-                            onOpenChange={setShowCancelDialog}
-                            currentTier={organization.subscriptionTier || "free"}
-                            // Vesper §3 — wire "Downgrade instead" to the
-                            // plan picker preselected to a lower tier.
-                            // Canonical Tier (starter/pro/scale) maps to
-                            // the modal's TierKey (free/starter/pro/scale).
-                            onDowngrade={(suggested) => {
-                              const modalTier: TierKey =
-                                suggested === "scale" ? "scale"
-                                  : suggested === "pro" ? "pro"
-                                  : suggested === "starter" ? "starter"
-                                  : "starter";
-                              setPlanPickerHighlight(modalTier);
-                              setShowPlanComparison(true);
-                            }}
-                          />
-                        </div>
-                      ) : organization.subscriptionTier === "free" && (
+                      {subscriptionPanel ?? (organization.subscriptionTier === "free" && (
                         <div className="space-y-3">
                           {!organization.trialUsed && (
                             <div className="flex items-start gap-3 p-4 rounded-md bg-acr-pos/10 border border-acr-pos/20">
@@ -664,7 +684,7 @@ export default function Settings() {
                               : "Select a plan below to start your free trial."}
                           </p>
                         </div>
-                      )}
+                      ))}
                     </>
                   )}
                 </CardContent>
@@ -1364,13 +1384,36 @@ export default function Settings() {
             <TabsContent value="billing" className="space-y-8 mt-6" data-testid="tab-content-billing">
               {/* W5a — what the membership has given, receipts only. */}
               <MembershipGivingPanel />
+              {/* The payment-failed email links here. A teammate without billing
+                  permission is refused the read, so there is nothing to show. */}
+              {!subLoading && subscriptionPanel && userPermissions?.permissions.canManageBilling !== false && (
+                <Card data-testid="card-your-subscription">
+                  <CardHeader>
+                    <CardTitle>Your subscription</CardTitle>
+                  </CardHeader>
+                  <CardContent>{subscriptionPanel}</CardContent>
+                </Card>
+              )}
               {/* Plans + upgrade grid — moved here from the Account tab (WS1,
                   2026-07-07): every server upgradeUrl deep-links to
                   /settings#billing, but the tab named Billing only held
                   Stripe Connect, so customers looking to upgrade found no
                   plans. */}
               <div id="pricing-section" className="space-y-4">
-                <h2 className="text-section-h2">Available Plans</h2>
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <h2 className="text-section-h2">Available Plans</h2>
+                  {annualAvailable && (
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id="plans-annual"
+                        checked={annual}
+                        onCheckedChange={setAnnualChoice}
+                        data-testid="switch-plans-annual"
+                      />
+                      <Label htmlFor="plans-annual">Bill annually</Label>
+                    </div>
+                  )}
+                </div>
                 
                 {productsLoading ? (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1393,25 +1436,13 @@ export default function Settings() {
                   />
                 ) : products && products.length > 0 ? (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {products
-                      .filter(p => p.active && p.prices.length > 0)
-                      // Only the 3 base tier cards (Starter / Pro / Scale).
-                      // Seat add-ons come from the same /api/stripe/products
-                      // endpoint but are managed via the seats UI.
-                      // Tagging convention: metadata.tier is
-                      // starter|pro|scale on base tiers; seat-addons carry
-                      // metadata.type=seat_addon.
-                      .filter(p => {
-                        const tier = p.metadata?.tier;
-                        const type = p.metadata?.type;
-                        return (tier === "starter" || tier === "pro" || tier === "scale") && !type;
-                      })
+                    {planProducts
                       .sort((a, b) => {
                         const order: Record<string, number> = { starter: 0, pro: 1, scale: 2 };
                         return (order[a.metadata?.tier ?? ""] ?? 99) - (order[b.metadata?.tier ?? ""] ?? 99);
                       })
                       .map((product) => {
-                        const price = product.prices.find(p => p.active && p.recurring);
+                        const price = planPrice(product, annual);
                         const isCurrent = isCurrentTier(product.name);
                         // Label the CTA honestly: moving to a cheaper tier
                         // is a switch, not an upgrade.
@@ -1475,7 +1506,7 @@ export default function Settings() {
                                 </Button>
                               )}
                               
-                              {isCurrent && subscriptionData?.subscription && (
+                              {isCurrent && subscription && (
                                 <Button
                                   variant="outline"
                                   className="w-full min-h-11 pointer-fine:sm:min-h-9"
@@ -1881,7 +1912,30 @@ export default function Settings() {
         }}
         currentTier={currentTierKey(organization?.subscriptionTier)}
         highlightedTier={planPickerHighlight}
+        onSelectTier={handleSelectTier}
+        pending={checkoutMutation.isPending}
+        annual={annual}
+        onAnnualChange={setAnnualChoice}
+        annualAvailable={annualAvailable}
+        canCancel={!!subscription && !subscription.cancel_at_period_end && subscription.ends_at == null}
       />
+      {subscription && (
+        <CancellationDialog
+          open={showCancelDialog}
+          onOpenChange={(open) => {
+            setShowCancelDialog(open);
+            // The dialog cancels here, not in the portal: read the end date back.
+            if (!open) void refetchSub();
+          }}
+          currentTier={organization?.subscriptionTier || "free"}
+          // Vesper §3 — "Downgrade instead" opens the plan picker on the
+          // suggested (always paid) tier.
+          onDowngrade={(suggested) => {
+            setPlanPickerHighlight(suggested);
+            setShowPlanComparison(true);
+          }}
+        />
+      )}
     </PageShell>
   );
 }

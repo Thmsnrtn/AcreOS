@@ -93,7 +93,8 @@ const SETTINGS_SECTIONS = {
     tab: "account",
     section: "Cancel",
     evidence: [
-      { file: SETTINGS_PAGE, marker: 'aria-label="Cancel subscription"', withinSettingsTab: "account" },
+      { file: SETTINGS_PAGE, marker: "{subscriptionPanel ??", withinSettingsTab: "account" },
+      { file: "client/src/components/billing/SubscriptionPanel.tsx", marker: 'aria-label="Cancel subscription"' },
       { file: "client/src/lib/labels.ts", marker: 'CANCEL: "Cancel"' },
     ],
   },
