@@ -142,7 +142,14 @@ export interface AutopayAuthorizationTerms {
 export function buildAutopayAuthorizationTerms(
   note: Pick<
     AchSetupNote,
-    "id" | "monthlyPayment" | "serviceFee" | "taxEscrowEnabled" | "monthlyTaxEscrow" | "nextPaymentDate"
+    | "id"
+    | "monthlyPayment"
+    | "currentBalance"
+    | "interestRate"
+    | "serviceFee"
+    | "taxEscrowEnabled"
+    | "monthlyTaxEscrow"
+    | "nextPaymentDate"
   >,
   lenderName: string,
 ): AutopayAuthorizationTerms {
