@@ -326,12 +326,13 @@ describe("Today: a failed read is not the first-run card", () => {
     expect(text()).not.toContain("Ready to find your first deal?");
   });
 
-  it("429: says 'too many refreshes' with the server's wait, not 'can't reach our servers'", async () => {
+  it("429: says it has not loaded, with the server's wait, not 'can't reach our servers'", async () => {
     h.limited = { retryAfter: "17" };
     await mount(<TodayPage />);
     const banner = byId("today-query-error");
     expect(banner).not.toBeNull();
-    expect(byId("today-query-error-description")?.textContent).toContain("Too many refreshes — try again in 17 seconds");
+    // 2026-12-21: the wording scolded a person for opening pages ("Slow down", "Too many refreshes").
+    expect(byId("today-query-error-description")?.textContent).toContain("This hasn't loaded yet. Try again in 17 seconds");
     expect(text()).not.toContain("can't reach");
     expect(text()).not.toContain("Ready to find your first deal?");
     expect(byId("today-query-error-retry-button")).not.toBeNull();
@@ -343,7 +344,7 @@ describe("Today: a failed read is not the first-run card", () => {
     route(/\/api\/today/, today(false));
     h.limited = { retryAfter: "8", only: /\/api\/dashboard\/stats/ };
     await mount(<TodayPage />);
-    expect(byId("today-query-error-description")?.textContent).toContain("try again in 8 seconds");
+    expect(byId("today-query-error-description")?.textContent).toContain("Try again in 8 seconds");
     expect(text()).not.toContain("Ready to find your first deal?");
   });
 

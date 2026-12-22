@@ -76,10 +76,10 @@ describe("refusal toasts", () => {
     expect(T.toasts).toHaveLength(0);
   });
 
-  it("a mutation refusal toasts with its step, not the generic 'Slow down'", () => {
+  it("a mutation refusal toasts with its step, not the generic rate-limit copy", () => {
     onMutationError(new ApiError(429, PLAN_BODY.message, PLAN_BODY as never));
     expect(T.toasts).toHaveLength(1);
-    expect(T.toasts[0].title).not.toBe("Slow down");
+    expect(T.toasts[0].title).not.toBe("That didn't go through");
     expect(T.toasts[0].title).toBe("Lead limit reached on Free");
   });
 });

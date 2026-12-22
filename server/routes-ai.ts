@@ -106,8 +106,9 @@ export function registerAIRoutes(app: Express): void {
   // "$0.02 per task" price. The founder readers of agent_tasks stay (the
   // table has other live writers); nothing customer-facing writes it now.
 
-  // Get background agent statuses (for Agents tab in Command Center)
-  api.get("/api/agents/status", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  // Background agent statuses for the founder's agent console. FOUNDER-ONLY:
+  // agent_runs holds AcreOS's own background jobs, not one org's rows.
+  api.get("/api/agents/status", isAuthenticated, getOrCreateOrg, requireFounder, async (req, res) => {
     try {
       const statuses = await storage.getAgentStatuses();
       res.json(statuses);
