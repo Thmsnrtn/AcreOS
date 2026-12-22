@@ -39,6 +39,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
 import { alertingService } from "./services/alerting";
 import { isFounderIdentity } from "./services/founder";
+import { caseForCaller, casesForCaller, notFromSomeoneElsesTicket } from "./services/support/ticketAccess";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
 import { omitProtectedFields } from "./utils/updatePayload";
@@ -150,9 +151,8 @@ export function registerAdminRoutes(app: Express): void {
   // Get user's support cases
   api.get("/api/support/cases", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization;
       const { status } = req.query as { status?: string };
-      const cases = await storage.getSupportCases(org.id, status);
+      const cases = await casesForCaller(req, status);
       const casesWithSla = cases.map((c) => {
         const sla = computeSla(c.priority, c.createdAt!);
         return {
@@ -180,12 +180,11 @@ export function registerAdminRoutes(app: Express): void {
   api.get("/api/support/cases/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       const messages = await storage.getSupportMessages(org.id, caseId);
       const actions = await storage.getSupportActions(org.id, caseId);
@@ -201,15 +200,15 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/support/cases/:id/messages", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
       const parsed = supportCaseMessageSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { message } = parsed.data;
 
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       if (supportCase.status === "closed" || supportCase.status === "resolved") {
         return Errors.badRequest(res, "This case is already closed");
@@ -234,15 +233,15 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/support/cases/:id/rate", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
       const parsed = supportCaseRatingSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { rating } = parsed.data;
 
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       const { supportBrainService } = await import("./services/supportBrain");
       await supportBrainService.rateSatisfaction(org.id, caseId, rating);
@@ -258,12 +257,12 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/support/cases/:id/resolve", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
 
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       const { supportBrainService } = await import("./services/supportBrain");
       await supportBrainService.resolveCase(org.id, caseId, "Resolved by user", "user");
@@ -4294,7 +4293,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const memories = await db
         .select()
         .from(paxMemory)
-        .where(eq(paxMemory.organizationId, org.id))
+        // What Pax noted from a support ticket is for the person who opened it.
+        .where(and(eq(paxMemory.organizationId, org.id), notFromSomeoneElsesTicket(paxMemory.sourceTicketId, getUserId(req))))
         .orderBy(desc(paxMemory.createdAt))
         .limit(100);
       // The panel (pax-memory-panel.tsx) renders memory.content; pax_memory has
@@ -4323,7 +4323,11 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const memoryId = Number(routeParam(req.params.id));
       const { paxMemory } = await import("@shared/schema");
       await db.delete(paxMemory)
-        .where(and(eq(paxMemory.id, memoryId), eq(paxMemory.organizationId, org.id)));
+        .where(and(
+          eq(paxMemory.id, memoryId),
+          eq(paxMemory.organizationId, org.id),
+          notFromSomeoneElsesTicket(paxMemory.sourceTicketId, getUserId(req)),
+        ));
       res.json({ success: true });
     } catch (err) {
       Errors.internal(res, err);

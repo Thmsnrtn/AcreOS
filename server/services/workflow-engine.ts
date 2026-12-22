@@ -3036,6 +3036,9 @@ class WorkflowEngine {
    * used to be addressed to a user called "system"; every reader of
    * `notifications` filters by the signed-in user, so the step reported success
    * and nobody ever saw it.
+   *
+   * A member who sees only their own assigned leads gets the ones about those
+   * leads (noticeLeadScope.ts), by the assignment at the moment this step runs.
    */
   private async executeSendNotification(
     action: WorkflowAction,
@@ -3045,7 +3048,7 @@ class WorkflowEngine {
     const message = this.interpolateTemplate(omitAbsentReceiptFacts(config.message || "", context.variables), context.variables);
 
     const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
-    const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", {
+    const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", { kind: "record", ...context.triggerData }, {
       type: config.notificationType || "info",
       title: "Workflow Notification",
       message,
@@ -3061,8 +3064,12 @@ class WorkflowEngine {
         notificationSent: false,
         reason:
           sent.members.length === 0
-            ? "No notification was posted: this account has no active team member to receive it."
-            : "No notification was posted: every team member has workflow notices turned off in Settings → Notifications.",
+            ? sent.withheld > 0
+              ? "No notification was posted: the only active team members see just their own assigned leads, and this could not be shown to be about one of them."
+              : "No notification was posted: this account has no active team member to receive it."
+            : sent.withheld > 0
+              ? "No notification was posted: some team members have workflow notices turned off in Settings → Notifications, and the others see just their own assigned leads."
+              : "No notification was posted: every team member has workflow notices turned off in Settings → Notifications.",
       };
     }
 

@@ -22,6 +22,7 @@ import { usageMeteringService, creditService } from "./services/credits";
 import { workflowEngine, LAND_INVESTING_WORKFLOW_TEMPLATES } from "./services/workflow-engine";
 import { processMentions } from "./services/mentionService";
 import { clock } from "./utils/clock";
+import { withoutOthersTickets } from "./services/support/ticketAccess";
 import { routeParam } from "./utils/routeParams";
 import { getUserId, type AuthenticatedRequest } from "./types/request";
 import { taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
@@ -805,7 +806,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
 
       const activities = await storage.getActivityFeed(org.id, { entityType, limit, offset });
-      res.json(activities);
+      res.json(await withoutOthersTickets(req, activities));
     } catch (error: any) {
       logger.error("Get activity feed error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error(error.message || "Failed to fetch activity feed"));
