@@ -42,7 +42,7 @@ import { benchmarkFor, BENCHMARK_KEYS } from "./services/benchmarks";
  * when both the bar and the verdict read from the same uncited 2.5.
  */
 const CHURN_STATUS_THRESHOLDS = { healthyAtOrBelowPct: 2.5, watchAtOrBelowPct: 5 } as const;
-import { decisionsInboxService } from "./services/decisionsInbox";
+import { CMO_REVIEW_REQUIRED_MESSAGE, CmoReviewRequired, decisionsInboxService } from "./services/decisionsInbox";
 import {
   DEFAULT_APPLY_MAX_DAYS,
   DEFAULT_APPLY_MIN_DAYS,
@@ -1341,7 +1341,7 @@ router.post("/decisions-inbox/:id/approve", requireFounder, async (req: Authenti
 
     res.json({ success: true, ...result });
   } catch (err: any) {
-    if (err.code === "CMO_REVIEW_REQUIRED") return sendError(res, 409, "CMO_REVIEW_REQUIRED", err.message);
+    if (err instanceof CmoReviewRequired) return sendError(res, 409, "CMO_REVIEW_REQUIRED", CMO_REVIEW_REQUIRED_MESSAGE);
     Errors.internal(res, err);
   }
 });
@@ -1431,7 +1431,7 @@ router.post("/decisions-inbox/:id/reject", requireFounder, async (req: Authentic
 
     res.json({ success: true });
   } catch (err: any) {
-    if (err.code === "CMO_REVIEW_REQUIRED") return sendError(res, 409, "CMO_REVIEW_REQUIRED", err.message);
+    if (err instanceof CmoReviewRequired) return sendError(res, 409, "CMO_REVIEW_REQUIRED", CMO_REVIEW_REQUIRED_MESSAGE);
     Errors.internal(res, err);
   }
 });
@@ -1443,7 +1443,7 @@ router.post("/decisions-inbox/:id/defer", requireFounder, async (req: Request, r
     await decisionsInboxService.defer(id, hours ?? 24);
     res.json({ success: true });
   } catch (err: any) {
-    if (err.code === "CMO_REVIEW_REQUIRED") return sendError(res, 409, "CMO_REVIEW_REQUIRED", err.message);
+    if (err instanceof CmoReviewRequired) return sendError(res, 409, "CMO_REVIEW_REQUIRED", CMO_REVIEW_REQUIRED_MESSAGE);
     Errors.internal(res, err);
   }
 });
@@ -1547,7 +1547,7 @@ router.post("/decisions-inbox/:id/override", requireFounder, async (req: Authent
 
     res.json({ success: true });
   } catch (err: any) {
-    if (err.code === "CMO_REVIEW_REQUIRED") return sendError(res, 409, "CMO_REVIEW_REQUIRED", err.message);
+    if (err instanceof CmoReviewRequired) return sendError(res, 409, "CMO_REVIEW_REQUIRED", CMO_REVIEW_REQUIRED_MESSAGE);
     Errors.internal(res, err);
   }
 });
