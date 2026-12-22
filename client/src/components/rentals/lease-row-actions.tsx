@@ -1,0 +1,336 @@
+/**
+ * End or renew one lease — the row actions on /leases for a lease that is
+ * running. Neither sends anything: no letter, no notice, no signature request.
+ * After either one the dialog stays open on what changed, because the parts an
+ * operator must act on (rent posted past the move-out, the deposit deadline)
+ * do not fit a toast.
+ */
+import { useState, type ReactNode } from "react";
+import { useMutation } from "@tanstack/react-query";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { parseDollarsInput } from "@/lib/dollars-input";
+import { postJson, refusalText } from "@/lib/lease-form";
+import { queryClient } from "@/lib/queryClient";
+import { Verbs } from "@/lib/labels";
+import { formatCents } from "@shared/finance/cents";
+import { ENDABLE_LEASE_STATUSES, defaultRenewalStart, type LeaseEndOutcome } from "@shared/rental/leaseTransitions";
+
+interface RunningLease {
+  id: string;
+  status: string;
+  endDate: string | null;
+  isSection8: boolean;
+}
+
+interface PostedCharge {
+  id: string;
+  chargedForMonth: string;
+  chargeType: string;
+  amountCents: number;
+  paidCents: number;
+  balanceCents: number;
+}
+
+interface EndResult {
+  lease: { status: string; endDate: string };
+  chargesAfterEnd: PostedCharge[];
+  fullChargeForPartialMonth: PostedCharge | null;
+  deposit: {
+    /** false: no deposit on record to track. null: the deadline could not be stored. */
+    tracked: boolean | null;
+    recordedCents: number;
+    petDepositCents: number;
+    moveOutDate: string;
+    deadlineDate: string | null;
+    citation: string | null;
+    unknownReason: string | null;
+  };
+}
+
+interface RenewResult {
+  lease: { startDate: string; endDate: string; monthlyRentCents: number };
+  currentLeaseEndDate: string;
+  heldCreditCents: number;
+  voucherSplitCleared: boolean;
+  rentStepsNotCarried: number;
+  unpostedChangeoverMonth: string | null;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** The other reads that follow a lease: its tenants, units, occupancy and rent due. */
+function refreshLeaseFollowers() {
+  for (const key of ["/api/tenants", "/api/rentals/properties", "/api/rent-roll/occupancy", "/api/rent-charges/scheduled-preview"]) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
+export function LeaseRowActions({ lease, name }: { lease: RunningLease; name: string }) {
+  const [open, setOpen] = useState<"end" | "renew" | null>(null);
+  const endable = (ENDABLE_LEASE_STATUSES as readonly string[]).includes(lease.status);
+  const close = () => setOpen(null);
+
+  return (
+    <>
+      {endable ? (
+        <div className="mt-1 flex flex-wrap gap-2 first:mt-0">
+          {lease.status === "active" && (
+            <Button size="sm" variant="outline" data-testid={`renew-lease-${lease.id}`} onClick={() => setOpen("renew")}>
+              Renew
+            </Button>
+          )}
+          <Button size="sm" variant="outline" data-testid={`end-lease-${lease.id}`} onClick={() => setOpen("end")}>
+            End lease
+          </Button>
+        </div>
+      ) : lease.status === "draft" ? null : (
+        <span className="text-xs text-muted-foreground">—</span>
+      )}
+      {open === "end" && <EndLeaseDialog lease={lease} name={name} onClose={close} />}
+      {open === "renew" && <RenewLeaseDialog lease={lease} name={name} onClose={close} />}
+    </>
+  );
+}
+
+function Shell({ title, description, onClose, children, footer }: {
+  title: string; description: string; onClose: () => void; children: ReactNode; footer: ReactNode;
+}) {
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 text-sm">{children}</div>
+        <DialogFooter>{footer}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Refusal({ error }: { error: unknown }) {
+  return error ? (
+    <p role="alert" className="text-sm text-destructive" data-testid="lease-action-error">{refusalText(error)}</p>
+  ) : null;
+}
+
+const chargeLine = (c: PostedCharge) =>
+  `${c.chargedForMonth.slice(0, 7)}: ${formatCents(c.amountCents)}` +
+  (c.chargeType === "base_rent" ? "" : ` (${c.chargeType.replace(/_/g, " ")})`) +
+  (c.paidCents > 0 ? `, ${formatCents(c.paidCents)} paid` : "") +
+  `, ${formatCents(c.balanceCents)} still shown as owed`;
+
+function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: string; onClose: () => void }) {
+  const [endDate, setEndDate] = useState("");
+  const [outcome, setOutcome] = useState<LeaseEndOutcome>("ended");
+  const end = useMutation({
+    mutationFn: () => postJson<EndResult>(`/api/leases/${lease.id}/end`, { endDate, outcome }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
+      refreshLeaseFollowers();
+    },
+  });
+
+  if (end.data) {
+    const { chargesAfterEnd, fullChargeForPartialMonth: partial, deposit } = end.data;
+    return (
+      <Shell
+        title="Lease ended"
+        description={`${name}: ended ${end.data.lease.endDate}. No new rent will be charged on it, and it no longer counts as occupied.`}
+        onClose={onClose}
+        footer={<Button onClick={onClose}>Done</Button>}
+      >
+        <div data-testid="end-lease-result" className="space-y-3">
+          <section>
+            <h3 className="font-medium">Deposit</h3>
+            {deposit.recordedCents > 0 ? (
+              <p>{formatCents(deposit.recordedCents)} is recorded on this lease.</p>
+            ) : (
+              <p>No security deposit is recorded on this lease. If you hold one, this deadline still applies to it.</p>
+            )}
+            {deposit.petDepositCents > 0 && (
+              <p>A pet deposit of {formatCents(deposit.petDepositCents)} is recorded separately.</p>
+            )}
+            {deposit.deadlineDate ? (
+              <p>
+                Return it or send the itemized statement by <strong>{deposit.deadlineDate}</strong>
+                {deposit.citation ? ` (${deposit.citation})` : ""}, counted from {deposit.moveOutDate}. Preliminary, not
+                attorney-reviewed. AcreOS has not sent anything to the tenant.
+              </p>
+            ) : (
+              <p>{deposit.unknownReason}</p>
+            )}
+            {deposit.tracked === null && (
+              <p role="alert" className="text-destructive">The deadline could not be saved on the deposit record. The Rent roll still shows it.</p>
+            )}
+            {deposit.tracked === false && deposit.recordedCents > 0 && (
+              <p>No tenant is attached to this lease, so no deposit record was opened.</p>
+            )}
+          </section>
+          {(chargesAfterEnd.length > 0 || partial) && (
+            <section data-testid="end-lease-charges">
+              <h3 className="font-medium">Rent already posted</h3>
+              {chargesAfterEnd.length > 0 && (
+                <>
+                  <p>
+                    These charges are for months after the lease ended. They stay on the ledger and still count as owed,
+                    because AcreOS has no way to void a rent charge yet. Leave them out if the tenant does not owe them.
+                  </p>
+                  <ul className="list-disc pl-5">
+                    {chargesAfterEnd.map((c) => <li key={c.id}>{chargeLine(c)}</li>)}
+                  </ul>
+                </>
+              )}
+              {partial && (
+                <p>
+                  A full month was posted for {partial.chargedForMonth.slice(0, 7)}, the month the tenant left
+                  ({formatCents(partial.amountCents)}). AcreOS does not prorate it: what is owed for those days depends on your lease.
+                </p>
+              )}
+            </section>
+          )}
+        </div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell
+      title="End this lease"
+      description={`${name}. Do this once the tenant has moved out. Rent stops after the month they left, the unit shows as vacant, and the deposit deadline starts.`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>{Verbs.CANCEL}</Button>
+          <Button disabled={!endDate || end.isPending} onClick={() => end.mutate()} data-testid="button-end-lease-submit">
+            End lease
+          </Button>
+        </>
+      }
+    >
+      <div>
+        <Label htmlFor="end-lease-date">Move-out date</Label>
+        <Input id="end-lease-date" type="date" max={todayIso()} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+      </div>
+      <div>
+        <Label htmlFor="end-lease-outcome">How it ended</Label>
+        <select
+          id="end-lease-outcome"
+          value={outcome}
+          onChange={(e) => setOutcome(e.target.value as LeaseEndOutcome)}
+          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <option value="ended">The lease ran its course</option>
+          <option value="terminated">It ended early (broken lease or eviction)</option>
+        </select>
+      </div>
+      <Refusal error={end.error} />
+    </Shell>
+  );
+}
+
+function RenewLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: string; onClose: () => void }) {
+  const [startDate, setStartDate] = useState(() => defaultRenewalStart(lease.endDate, todayIso()));
+  const [endDate, setEndDate] = useState("");
+  const [rent, setRent] = useState("");
+  const parsedRent = parseDollarsInput(rent);
+  const renew = useMutation({
+    mutationFn: () => postJson<RenewResult>(`/api/leases/${lease.id}/renew`, {
+      newStartDate: startDate,
+      newEndDate: endDate,
+      newMonthlyRentCents: parsedRent.kind === "amount" ? parsedRent.cents : undefined,
+    }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
+      refreshLeaseFollowers();
+    },
+  });
+
+  if (renew.data) {
+    const r = renew.data;
+    return (
+      <Shell
+        title="Lease renewed"
+        description={`${name}: ${formatCents(r.lease.monthlyRentCents)} a month from ${r.lease.startDate} to ${r.lease.endDate}. The current lease keeps charging rent through ${r.currentLeaseEndDate}.`}
+        onClose={onClose}
+        footer={<Button onClick={onClose}>Done</Button>}
+      >
+        <div data-testid="renew-lease-result" className="space-y-2">
+          {r.unpostedChangeoverMonth && (
+            <p>
+              The new term starts part-way through {r.unpostedChangeoverMonth.slice(0, 7)}, so neither lease will post rent for
+              that month. Record it at the amount you agreed.
+            </p>
+          )}
+          {r.voucherSplitCleared && (
+            <p>The rent changed, so the housing-voucher and tenant portions were left blank on the new lease. The old split no longer adds up.</p>
+          )}
+          {r.rentStepsNotCarried > 0 && (
+            <p>{r.rentStepsNotCarried} later rent step(s) on the old lease were not copied. Add them to the new lease if they still apply.</p>
+          )}
+          {r.heldCreditCents > 0 && (
+            <p>
+              {formatCents(r.heldCreditCents)} the tenant paid ahead is held on the old lease. It covers rent still to come there;
+              AcreOS does not move what is left to the new lease.
+            </p>
+          )}
+        </div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell
+      title="Renew this lease"
+      description={`${name}. Records a renewal you have already agreed with your tenant. AcreOS sends and signs nothing. Tenants, deposit, late-fee and other terms carry over.`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>{Verbs.CANCEL}</Button>
+          <Button
+            disabled={!startDate || !endDate || parsedRent.kind === "invalid" || renew.isPending}
+            onClick={() => renew.mutate()}
+            data-testid="button-renew-lease-submit"
+          >
+            Renew lease
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="renew-lease-start">New term starts</Label>
+          <Input id="renew-lease-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        </div>
+        <div>
+          <Label htmlFor="renew-lease-end">New term ends</Label>
+          <Input id="renew-lease-end" type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        </div>
+      </div>
+      <div>
+        <Label htmlFor="renew-lease-rent">New monthly rent ($, optional)</Label>
+        <Input
+          id="renew-lease-rent"
+          inputMode="decimal"
+          value={rent}
+          onChange={(e) => setRent(e.target.value)}
+          aria-invalid={parsedRent.kind === "invalid"}
+          aria-describedby="renew-lease-rent-help"
+        />
+        <p id="renew-lease-rent-help" className="mt-1 text-xs text-muted-foreground">
+          {parsedRent.kind === "invalid" ? "Enter an amount like 1,450.00." : "Leave blank to keep the rent they pay now."}
+        </p>
+      </div>
+      <Refusal error={renew.error} />
+    </Shell>
+  );
+}

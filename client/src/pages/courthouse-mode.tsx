@@ -104,7 +104,7 @@ export default function CourthouseModePage() {
               <Skeleton className="h-24 rounded-2xl" />
             </div>
           </div>
-        ) : isError ? (
+        ) : isError && !data ? (
           <QueryErrorState
             error={error instanceof Error ? error : null}
             onRetry={() => refetch()}
@@ -127,12 +127,20 @@ export default function CourthouseModePage() {
             className="py-16"
           />
         ) : (
-          <CourthouseMode
-            listings={listings}
-            onAdvance={() => {
-              qc.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
-            }}
-          />
+          <>
+            {/* A failed refresh mid-auction keeps the lots already loaded. */}
+            {isError && (
+              <p className="text-xs text-acr-warning mb-3" role="status">
+                Couldn't refresh the worksheet — these are the lots loaded earlier.
+              </p>
+            )}
+            <CourthouseMode
+              listings={listings}
+              onAdvance={() => {
+                qc.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
+              }}
+            />
+          </>
         )}
       </main>
     </div>

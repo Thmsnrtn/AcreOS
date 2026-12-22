@@ -60,6 +60,8 @@ const updateSchema = z.object({
   severity: z.enum(TICKET_SEVERITIES).optional(),
   status: z.enum(TICKET_STATUSES).optional(),
   repairNotes: z.string().optional(),
+  // An invoice that arrives after the work was marked done.
+  invoiceCents: z.coerce.number().int().nonnegative().optional(),
 });
 
 const dispatchSchema = z.object({

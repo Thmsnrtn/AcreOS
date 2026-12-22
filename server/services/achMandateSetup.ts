@@ -106,6 +106,9 @@ export interface AchSetupNote {
   borrowerId: number | null;
   accessToken: string | null;
   monthlyPayment: string;
+  /** What is left on the note: the debit is never more than this plus a month's interest. */
+  currentBalance: string;
+  interestRate: string;
   serviceFee: string | null;
   taxEscrowEnabled: boolean | null;
   monthlyTaxEscrow: string | null;

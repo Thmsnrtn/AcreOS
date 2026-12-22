@@ -14,11 +14,18 @@
  * "letter to my own parcel" moments.
  */
 import { db } from "../db";
-import { leads, properties, mailingOrderPieces, mailingOrders } from "@shared/schema";
+import { leads, properties, mailingOrderPieces, mailingOrders, TEST_MAIL_PIECE_STATUS } from "@shared/schema";
 import { and, eq, inArray, gte, isNotNull, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { leadHasOptedOut } from "./leadContactability";
+
+/**
+ * Pieces that never reached a mailbox, so they are not a recent mailing.
+ * An UNCONFIRMED piece (the provider's answer was lost) is deliberately not
+ * here: it may have been printed, and a second letter cannot be recalled.
+ */
+const NOT_MAILED_PIECE_STATUSES: ReadonlySet<string> = new Set(["failed", TEST_MAIL_PIECE_STATUS]);
 
 export interface PreMailDedupeInput {
   organizationId: number;
@@ -167,7 +174,10 @@ export async function runPreMailDedupe(
         gte(mailingOrderPieces.createdAt, since),
       ));
     for (const p of recentPieces) {
-      if (p.leadId != null) recentMailedLeadIds.add(p.leadId);
+      // Only a piece that went out is a recent mailing. A rejected piece was
+      // never printed, and a test piece prints nothing: counting either
+      // refused the real mailing for the whole window.
+      if (p.leadId != null && !NOT_MAILED_PIECE_STATUSES.has(p.status)) recentMailedLeadIds.add(p.leadId);
     }
     // Returned-mail lookup — broader window (the address is bad regardless of
     // when it returned). One year is the right horizon for USPS DPV churn.
