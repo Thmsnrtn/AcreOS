@@ -40,6 +40,10 @@ export interface Borrower1098StatementData {
   principalBalance: number;
   refundOfOverpaidInterest?: number;
   loanOriginationDate: string;
+  /** Box 7: the mortgaged property is at the borrower's address. */
+  propertyIsBorrowerAddress: boolean;
+  /** Box 8: its address or description; empty when Box 7 is yes. */
+  propertyDescription: string;
 }
 
 export interface BorrowerAccountStatementPayment {
@@ -99,6 +103,11 @@ function usd(amount: number | string | null | undefined): string {
   }).format(Math.abs(n));
   if (n < 0) return `−${formatted}`;
   return formatted;
+}
+
+/** A due date is a calendar day stored at UTC midnight: print that day, not the server zone's. */
+function calendarDay(value: string | Date): string {
+  return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 /** The download filename the portal's `doc.save(...)` calls used. */
@@ -174,7 +183,18 @@ export function renderBorrowerStatementPdf(data: BorrowerStatementData): Buffer 
     doc.setFontSize(12);
     doc.text("Loan Origination Date:", 14, y);
     doc.text(format(parseISO(data.loanOriginationDate), "MMM d, yyyy"), 100, y);
-    y += 20;
+    y += 10;
+
+    doc.text("Box 7 - Property is at your address:", 14, y);
+    doc.text(data.propertyIsBorrowerAddress ? "Yes" : "No", 100, y);
+    y += 10;
+    if (!data.propertyIsBorrowerAddress) {
+      const described = doc.splitTextToSize(data.propertyDescription, pageWidth - 114) as string[];
+      doc.text("Box 8 - Property:", 14, y);
+      doc.text(described, 100, y);
+      y += 10 * Math.max(1, described.length);
+    }
+    y += 10;
 
     doc.setFontSize(8);
     doc.text("This is for informational purposes. Please consult your tax advisor.", 14, y);
@@ -202,7 +222,7 @@ export function renderBorrowerStatementPdf(data: BorrowerStatementData): Buffer 
       ["Current Balance:", usd(data.currentBalance)],
       ["Interest Rate:", `${data.interestRate}% APR`],
       ["Monthly Payment:", usd(data.monthlyPayment)],
-      ["Next Payment Due:", data.nextPaymentDate ? format(new Date(data.nextPaymentDate), "MMM d, yyyy") : "N/A"],
+      ["Next Payment Due:", data.nextPaymentDate ? calendarDay(data.nextPaymentDate) : "N/A"],
       ["Autopay Status:", data.autopayEnabled ? "Enabled" : "Disabled"],
     ];
 

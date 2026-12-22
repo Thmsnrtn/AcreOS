@@ -19,6 +19,15 @@ const CALENDAR_DATE_FMT = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+const CALENDAR_DATE_LONG_FMT = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function toValidDate(value: Date | string | null | undefined): Date | null {
   if (value == null || value === "") return null;
   const d = value instanceof Date ? value : new Date(value);
@@ -47,4 +56,33 @@ export function calendarDateToInput(value: Date | string | null | undefined): st
 export function formatCalendarDate(value: Date | string | null | undefined): string {
   const d = toValidDate(value);
   return d ? CALENDAR_DATE_FMT.format(d) : "—";
+}
+
+/** A stored calendar date written out: "November 1, 2026" ("—" if none). */
+export function formatCalendarDateLong(value: Date | string | null | undefined): string {
+  const d = toValidDate(value);
+  return d ? CALENDAR_DATE_LONG_FMT.format(d) : "—";
+}
+
+/** The month of a stored calendar date: "Nov 2026" ("—" if none). */
+export function formatCalendarMonth(value: Date | string | null | undefined): string {
+  const d = toValidDate(value);
+  return d ? d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : "—";
+}
+
+/** The day it is where the viewer is, in the form a calendar date is stored. */
+export function viewerCalendarDay(now: Date = new Date()): Date {
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+}
+
+/**
+ * Whole calendar days from the viewer's today to a stored calendar date: 0 on
+ * the day itself, negative after it, null when there is no date. Counting from
+ * the clock instead made a payment due today "1 day past due" by the evening.
+ */
+export function calendarDaysUntil(value: Date | string | null | undefined, now: Date = new Date()): number | null {
+  const d = toValidDate(value);
+  if (!d) return null;
+  const day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  return Math.round((day - viewerCalendarDay(now).getTime()) / DAY_MS);
 }
