@@ -58,11 +58,14 @@ vi.mock("../../server/utils/logger", async (orig) => {
 describe("runScheduledJobs is idempotent in one process", () => {
   let runScheduledJobs: () => Promise<void>;
 
-  // Many start*Job helpers register through a dynamic import, which needs real
-  // time to resolve: wait until the registration count has stopped moving.
+  // Many start*Job helpers register through a dynamic import. Wait for those
+  // imports themselves, then until the registration count has stopped moving.
+  // 2026-12-22: the count alone read a slow import (over 300ms on a busy
+  // machine) as "finished", and its late registration as the second call's.
   const settle = async () => {
     let last = -1;
     for (let i = 0; i < 100; i++) {
+      await vi.dynamicImportSettled();
       await new Promise((r) => setTimeout(r, 300));
       const now = reg.names.length + reg.intervals;
       if (now === last) return;

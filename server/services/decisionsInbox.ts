@@ -63,8 +63,26 @@ function supportDraftReply(text: string | null | undefined): string | null {
   return t;
 }
 
-function genericResolutionUnavailable(): Error {
-  return Object.assign(new Error("Decision unavailable or requires video review in /founder/cmo; this queue cannot resolve video bundles"), { code: "CMO_REVIEW_REQUIRED" });
+/**
+ * The generic queue's refusal of an item it cannot resolve (missing, or a CMO
+ * video bundle that only /founder/cmo may decide). A class with ONE authored
+ * message, so the routes answer it by type with that message, never with
+ * whatever text a caught error carries. The `code` stays for every caller
+ * that matched on it. (2026-12-21, census sendError raw-site slice.)
+ */
+export const CMO_REVIEW_REQUIRED_MESSAGE =
+  "Decision unavailable or requires video review in /founder/cmo; this queue cannot resolve video bundles";
+
+export class CmoReviewRequired extends Error {
+  readonly code = "CMO_REVIEW_REQUIRED" as const;
+  constructor() {
+    super(CMO_REVIEW_REQUIRED_MESSAGE);
+    this.name = "CmoReviewRequired";
+  }
+}
+
+function genericResolutionUnavailable(): CmoReviewRequired {
+  return new CmoReviewRequired();
 }
 
 /**

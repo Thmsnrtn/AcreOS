@@ -400,6 +400,11 @@ export const insertRadarConfigSchema = createInsertSchema(radarConfigs).omit({
 export type InsertRadarConfig = z.infer<typeof insertRadarConfigSchema>;
 export type RadarConfig = typeof radarConfigs.$inferSelect;
 
+// Where an opportunity stands. The alert job looks for "new", so a status
+// outside this list would drop the opportunity out of alerts and every filter.
+export const RADAR_OPPORTUNITY_STATUSES = ["new", "reviewed", "contacted", "in_progress", "acquired", "passed", "expired"] as const;
+export type RadarOpportunityStatus = (typeof RADAR_OPPORTUNITY_STATUSES)[number];
+
 // Opportunity scores - stored scored opportunities with explanation
 export const opportunityScores = pgTable("opportunity_scores", {
   id: serial("id").primaryKey(),
@@ -522,7 +527,7 @@ export const opportunityScores = pgTable("opportunity_scores", {
   }>(),
   
   // Action tracking
-  status: text("status").notNull().default("new"), // new, reviewed, contacted, in_progress, acquired, passed, expired
+  status: text("status").notNull().default("new"), // RADAR_OPPORTUNITY_STATUSES
   alertSent: boolean("alert_sent").default(false),
   alertSentAt: timestamp("alert_sent_at"),
   dueDiligenceTriggered: boolean("due_diligence_triggered").default(false),

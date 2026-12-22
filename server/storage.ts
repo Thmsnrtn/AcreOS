@@ -212,9 +212,9 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getDeal(orgId: number, id: number): Promise<Deal | undefined>;
   getDealsByIds(orgId: number, ids: number[]): Promise<Deal[]>;
   createDeal(deal: InsertDeal & { organizationId: number }, tx?: PrimaryDb, opts?: { source?: "historical_import" | "sample_fixture" }): Promise<Deal>;
-  updateDeal(id: number, updates: Partial<InsertDeal>, expectedUpdatedAt?: Date, organizationId?: number, opts?: { backwardUndo?: boolean; actorUserId?: string | null; contractSignedAttestedBy?: string | null }): Promise<Deal>;
+  updateDeal(id: number, updates: Partial<InsertDeal>, expectedUpdatedAt?: Date, organizationId?: number, opts?: { backwardUndo?: boolean; actorUserId?: string | null; contractSignedAttestedBy?: string | null; closeWithOpenItems?: boolean }): Promise<Deal>;
   bulkDeleteDeals(orgId: number, ids: number[]): Promise<number>;
-  bulkUpdateDeals(orgId: number, ids: number[], updates: Partial<InsertDeal>, opts?: { actorUserId?: string | null }): Promise<number>;
+  bulkUpdateDeals(orgId: number, ids: number[], updates: Partial<InsertDeal>, opts?: { actorUserId?: string | null; details?: readonly BulkDealDetails[] }): Promise<number>;
   
   // Paginated Deals
   getDealsPaginated(orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment"; type?: "acquisition" | "disposition" }): Promise<PaginatedResult<Deal>>;
@@ -1250,7 +1250,7 @@ import { orgRepo, type OrgRepo } from "./storage/orgRepo";
 import { teamRepo, type TeamRepo } from "./storage/teamRepo";
 import { leadRepo, type LeadRepo } from "./storage/leadRepo";
 import { propertyRepo, type PropertyRepo } from "./storage/propertyRepo";
-import { dealRepo, type DealRepo } from "./storage/dealRepo";
+import { dealRepo, type BulkDealDetails, type DealRepo } from "./storage/dealRepo";
 import { noteRepo, type NoteRepo } from "./storage/noteRepo";
 import { campaignRepo, type CampaignRepo } from "./storage/campaignRepo";
 import { auditRepo, type AuditRepo } from "./storage/auditRepo";

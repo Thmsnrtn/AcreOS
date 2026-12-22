@@ -252,7 +252,9 @@ export async function createStripePaymentLink(org: Organization, args: { amount:
   const price = await stripeFetch(creds.secretKey, "/v1/prices", "POST", {
     unit_amount: String(Math.round(args.amount * 100)),
     currency: args.currency ?? "usd",
-    product_data: JSON.stringify({ name: args.description }),
+    // Stripe reads nested fields from bracketed form keys; a JSON string here
+    // is refused as "Invalid object".
+    "product_data[name]": args.description,
   } as any);
 
   const link = await stripeFetch(creds.secretKey, "/v1/payment_links", "POST", {

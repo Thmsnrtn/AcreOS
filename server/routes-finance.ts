@@ -31,7 +31,7 @@ import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
-import { calculateAmortizationSchedule } from "./storage/noteRepo";
+import { ATR_CURE_REFUSAL_MESSAGE, AtrDeterminationRequired, calculateAmortizationSchedule } from "./storage/noteRepo";
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { markInstallmentsPaid } from "./services/notes/installmentAdvance";
 import { decimalDollarsToCents } from "./services/notePaymentMath";
@@ -58,7 +58,7 @@ import { liveNote } from "./storage/liveNotes";
  *    error = its code (ATR_DETERMINATION_REQUIRED when an ATR basis is
  *    missing, else ACTIVATION_REFUSED), details.refusals = every failed check
  *    with its element, message and curing fact.
- *  - The pre-Leg-3 coded error (a cure / reactivation without an ATR basis,
+ *  - AtrDeterminationRequired (a cure / reactivation without an ATR basis,
  *    still thrown by noteRepo.updateNote) → ATR_DETERMINATION_REQUIRED with
  *    an empty refusal list.
  * Returns false (and sends nothing) for any other error.
@@ -82,9 +82,8 @@ function sendActivationRefusal(res: Response, e: unknown, extra?: Record<string,
     });
     return true;
   }
-  const coded = e as { code?: unknown; message?: unknown } | null;
-  if (coded?.code === "ATR_DETERMINATION_REQUIRED") {
-    sendError(res, 422, "ATR_DETERMINATION_REQUIRED", String(coded.message ?? ""), { ...base, refusals: [] });
+  if (e instanceof AtrDeterminationRequired) {
+    sendError(res, 422, e.code, ATR_CURE_REFUSAL_MESSAGE, { ...base, refusals: [] });
     return true;
   }
   return false;

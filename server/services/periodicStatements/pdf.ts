@@ -94,6 +94,9 @@ export async function renderPeriodicStatementPdf(input: RenderStatementInput) {
   doc.fillColor(TEXT).moveDown(0.3);
   doc.fontSize(11).font("Helvetica-Bold").text("Account information");
   doc.font("Helvetica").fontSize(10).moveDown(0.3);
+  // The balance is the live one when the statement is made. A run that catches up
+  // days later can include a payment the cycle's list below does not.
+  doc.fillColor(MUTED).text(`Balances as of ${new Date(statement.generatedAt).toISOString().slice(0, 10)}`).fillColor(TEXT);
   doc.text(`Outstanding principal balance: ${fmtUsd(statement.principalBalanceCents)}`);
   doc.text(`Interest rate: ${fmtRate(statement.interestRateBps)}`);
   doc.text(`Amount required to pay off in full: ${fmtUsd(statement.payoffCents)}`);
@@ -110,6 +113,10 @@ export async function renderPeriodicStatementPdf(input: RenderStatementInput) {
   doc.fontSize(11).font("Helvetica-Bold").text("Past payment breakdown");
   doc.font("Helvetica").fontSize(9).fillColor(MUTED).moveDown(0.3);
   doc.text(`This cycle (${statement.cycleStart} – ${statement.cycleEnd})`);
+  const carried = statement.transactions.filter((t) => t.date < statement.cycleStart);
+  if (carried.length > 0) {
+    doc.text("These figures include payments dated before this cycle that were recorded after your last statement.");
+  }
   const past = statement.pastPaymentBreakdown;
   doc.text(`  Total received: ${fmtUsd(past.totalReceivedCents)}`);
   doc.text(`  Applied to principal: ${fmtUsd(past.principalCents)}`);
@@ -126,6 +133,10 @@ export async function renderPeriodicStatementPdf(input: RenderStatementInput) {
   doc.text(`  Interest paid YTD: ${fmtUsd(statement.ytdInterestCents)}`);
   doc.text(`  Escrow paid YTD: ${fmtUsd(statement.ytdEscrowCents)}`);
   doc.text(`  Fees paid YTD: ${fmtUsd(statement.ytdFeesCents)}`);
+  const year = statement.cycleStart.slice(0, 4);
+  if (carried.some((t) => t.date.slice(0, 4) < year)) {
+    doc.text(`Payments dated before ${year} count toward the year they were paid, not these totals.`);
+  }
   doc.fillColor(TEXT).moveDown(0.7);
 
   // ── Section 4: Transaction activity — §1026.41(d)(5) ─────────────

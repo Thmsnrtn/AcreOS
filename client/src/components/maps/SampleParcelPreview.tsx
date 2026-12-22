@@ -36,6 +36,7 @@ import {
   DEFAULT_SAMPLE_PARCEL,
   type CuratedSampleParcel,
 } from "@shared/curated-sample-parcels";
+import { sampleParcelAnswers } from "@/lib/sample-parcel-answers";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MapPin, Sparkles } from "lucide-react";
 
@@ -61,6 +62,7 @@ export function SampleParcelPreview({
   const {
     data: enrichment,
     isLoading,
+    isFetching,
     isError,
     error,
     refetch,
@@ -85,6 +87,8 @@ export function SampleParcelPreview({
     },
   });
 
+  const answers = enrichment ? sampleParcelAnswers(enrichment) : null;
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -104,8 +108,7 @@ export function SampleParcelPreview({
           <SheetDescription>
             A real lookup on a data-rich parcel — the same free public-records data
             (FEMA NFHL · USDA SSURGO · USFWS NWI · USGS 3DEP) AcreOS pulls for your
-            own properties. This is exactly what you'll see once your parcels are on
-            the map.
+            own properties, once your parcels are on the map.
           </SheetDescription>
         </SheetHeader>
 
@@ -159,8 +162,34 @@ export function SampleParcelPreview({
               description="Free public GIS servers occasionally hiccup. Try again or pick another sample parcel."
               onRetry={() => refetch()}
             />
-          ) : enrichment ? (
-            <PropertyEnrichmentWidget enrichmentData={enrichment} />
+          ) : answers && !answers.anything ? (
+            <QueryErrorState
+              error={null}
+              title="The public records didn't answer just now"
+              description="This is only a sample, and nothing is wrong with your account. Try again, or pick another sample parcel."
+              onRetry={() => refetch()}
+            />
+          ) : answers ? (
+            <div className="space-y-4">
+              {answers.silent > 0 && (
+                <p className="text-xs text-muted-foreground" role="status" data-testid="text-sample-partial">
+                  {answers.silent === 1 ? "One public source" : `${answers.silent} public sources`} didn't answer
+                  just now, so this sample shows only what came back.{" "}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-auto p-0 text-xs underline underline-offset-2"
+                    disabled={isFetching}
+                    onClick={() => refetch()}
+                    data-testid="button-sample-retry"
+                  >
+                    {isFetching ? "Checking…" : "Check again"}
+                  </Button>
+                </p>
+              )}
+              <PropertyEnrichmentWidget enrichmentData={answers.data} sample />
+            </div>
           ) : null}
         </div>
       </SheetContent>

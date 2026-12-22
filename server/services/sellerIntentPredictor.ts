@@ -9,10 +9,9 @@ import {
   agentEvents,
   type SellerIntentPrediction,
   type InsertSellerIntentPrediction,
-  type Lead,
   type Property,
 } from "@shared/schema";
-import { eq, and, desc, gte, sql, count, avg, inArray } from "drizzle-orm";
+import { eq, and, desc, sql, inArray } from "drizzle-orm";
 import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
