@@ -11,6 +11,9 @@ import { persistPhotoBytes, photoStorageAvailable, PHOTO_STORAGE_UNAVAILABLE_MES
 import { signedOrgObjectUrl } from "./services/documentStore";
 import { createHash } from "node:crypto";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { leadIdsInScope } from "./storage/leadScope";
+import type { AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 
 const fieldScoutRouter = Router();
@@ -431,7 +434,8 @@ fieldScoutRouter.get('/field-scout/visits', async (req: Request, res: Response) 
 
       try {
         const org = req.organization;
-        if (visit.leadId != null) {
+        // The visit is theirs; the lead may since have been assigned to someone else.
+        if (visit.leadId != null && (await leadIdsInScope(org.id, await assignedLeadScopeForRequest(req as AuthenticatedRequest), [visit.leadId])).has(visit.leadId)) {
           lead = await storage.getLead(org.id, visit.leadId);
         }
         if (visit.propertyId) {

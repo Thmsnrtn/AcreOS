@@ -24,9 +24,10 @@
  * A count is 0 when the org has listed nothing; an amount is null when no
  * list stated one — never a 0 standing in for "not stated".
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { db } from "../db";
-import { taxSaleListings } from "@shared/schema";
+import { leads, taxSaleListings } from "@shared/schema";
+import { taxDelinquentPipeline } from "./taxDelinquentPipeline";
 
 export interface CountyDistressSignals {
   state: string;
@@ -50,6 +51,40 @@ const DAY_MS = 86_400_000;
 function countyMatchKey(county: string): string {
   const t = county.trim().toLowerCase();
   return t.endsWith(" county") ? t.slice(0, -" county".length).trimEnd() : t;
+}
+
+/** A stored county that is this county, whatever its case, padding or " County" suffix. */
+export function isCounty(column: AnyColumn, county: string): SQL {
+  return sql`lower(regexp_replace(btrim(${column}), '\\s+county$', '', 'i')) = ${countyMatchKey(county)}`;
+}
+
+/**
+ * How many of the leads on this org's tax-delinquent list are in the county:
+ * the list the county page links to, so its tile and that page count the same
+ * leads (tagged by an import, not deleted, in the state the list reads).
+ */
+export async function countDelinquentLeadsInCounty(organizationId: number, state: string, county: string): Promise<number> {
+  const { leads: listed } = await taxDelinquentPipeline.listDelinquentLeads({
+    organizationId,
+    stateCode: state,
+    limit: Number.MAX_SAFE_INTEGER,
+  });
+  const key = countyMatchKey(county);
+  const named = listed.filter((l) => countyMatchKey(l.county) === key).length;
+  // A list row with no county may still have one in the lead's own column.
+  const unnamed = listed.filter((l) => !l.county.trim()).map((l) => l.id);
+  if (unnamed.length === 0) return named;
+  const stored = sql<number>`count(*)::int`;
+  const [row] = await db
+    .select({ stored })
+    .from(leads)
+    .where(and(
+      eq(leads.organizationId, organizationId),
+      isNull(leads.deletedAt),
+      sql`${leads.id} = ANY(${sql.param(unnamed)}::int[])`,
+      isCounty(leads.county, county),
+    ));
+  return named + Number(row?.stored ?? 0);
 }
 
 export async function getCountyDistressSignals(
@@ -76,7 +111,7 @@ export async function getCountyDistressSignals(
       and(
         eq(taxSaleListings.organizationId, organizationId),
         sql`upper(${taxSaleListings.state}) = ${state.toUpperCase()}`,
-        sql`lower(regexp_replace(btrim(${taxSaleListings.county}), '\\s+county$', '', 'i')) = ${countyMatchKey(county)}`,
+        isCounty(taxSaleListings.county, county),
       ),
     );
   const num = (v: unknown): number | null => (v === null || v === undefined ? null : Math.round(Number(v)));

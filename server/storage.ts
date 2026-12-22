@@ -50,7 +50,7 @@ import {
   type AiAgentProfile, type InsertAiAgentProfile,
   type AiToolDefinition, type InsertAiToolDefinition,
   type AiExecutionRun, type InsertAiExecutionRun,
-  type AiMemory, type InsertAiMemory,
+  type AiMemory, type InsertAiMemory, type AiConversation, type AiMessage,
   type VaAgent, type InsertVaAgent,
   type VaAction, type InsertVaAction,
   type VaBriefing, type InsertVaBriefing,
@@ -126,6 +126,7 @@ import {
   type FieldScoutVisit, type InsertFieldScoutVisit,
   type FieldScoutPhoto, type InsertFieldScoutPhoto,
 } from "@shared/schema";
+import type { AssignedLeadScope } from "./storage/leadScope";
 
 // Amortization helpers now live in server/storage/noteRepo.ts (co-located
 // with note creation, the only caller). Re-exported here so the public
@@ -167,9 +168,8 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getLeadCount(orgId: number): Promise<number>;
   bulkDeleteLeads(orgId: number, ids: number[], userId?: string): Promise<number>;
   bulkUpdateLeads(orgId: number, ids: number[], updates: Partial<InsertLead>): Promise<number>;
-  
   // Lead Soft-Delete & Recovery
-  getDeletedLeads(orgId: number): Promise<Lead[]>;
+  getDeletedLeads(orgId: number, scope?: AssignedLeadScope): Promise<Lead[]>;
   restoreLeads(orgId: number, ids: number[]): Promise<number>;
   permanentlyDeleteLeads(orgId: number, ids: number[]): Promise<number>;
   getLeadsByIds(orgId: number, ids: number[]): Promise<Lead[]>;
@@ -217,7 +217,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   bulkUpdateDeals(orgId: number, ids: number[], updates: Partial<InsertDeal>, opts?: { actorUserId?: string | null; details?: readonly BulkDealDetails[] }): Promise<number>;
   
   // Paginated Deals
-  getDealsPaginated(orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment" }): Promise<PaginatedResult<Deal>>;
+  getDealsPaginated(orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment"; type?: "acquisition" | "disposition" }): Promise<PaginatedResult<Deal>>;
 
   // Notes (Financing)
   getNotes(orgId: number): Promise<Note[]>;
@@ -265,7 +265,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   
   // Dashboard Stats
   /** Top-level note figures are the seller-finance book only; `byBook` labels each book (H-DEF-4). */
-  getDashboardStats(orgId: number): ReturnType<WorkspaceActivityRepo["getDashboardStats"]>;
+  getDashboardStats(orgId: number, leadScope?: AssignedLeadScope): ReturnType<WorkspaceActivityRepo["getDashboardStats"]>;
   
   // Activity Log
   logActivity(entry: {
@@ -303,12 +303,12 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteAiMemory(id: number, organizationId?: number): Promise<void>;
 
   // AI Conversations (Command Center)
-  getAiConversations(orgId: number): Promise<any[]>;
-  getAiConversation(organizationId: number, id: number): Promise<any | undefined>;
+  getAiConversations(orgId: number, userId: string, titleQuery?: string): Promise<AiConversation[]>;
+  getAiConversation(organizationId: number, userId: string, id: number): Promise<AiConversation | undefined>;
   createAiConversation(conv: any): Promise<any>;
-  updateAiConversation(id: number, updates: any, organizationId?: number): Promise<any>;
-  deleteAiConversation(id: number, organizationId?: number): Promise<void>;
-  getAiMessages(organizationId: number, conversationId: number): Promise<any[]>;
+  updateAiConversation(organizationId: number, userId: string, id: number, updates: { title?: string }): Promise<AiConversation | undefined>;
+  deleteAiConversation(organizationId: number, userId: string, id: number): Promise<boolean>;
+  getAiMessages(organizationId: number, userId: string, conversationId: number): Promise<AiMessage[]>;
   createAiMessage(message: any): Promise<any>;
 
   // VA (Virtual Assistants)
@@ -496,12 +496,12 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteCustomFieldValuesForEntity(entityType: string, entityId: number): Promise<void>;
 
   // Saved Views
-  getSavedViews(orgId: number, entityType?: string): Promise<SavedView[]>;
-  getSavedView(orgId: number, id: number): Promise<SavedView | undefined>;
+  getSavedViews(orgId: number, viewerId: string, entityType?: string): Promise<SavedView[]>;
+  getSavedView(orgId: number, viewerId: string, id: number): Promise<SavedView | undefined>;
   createSavedView(view: InsertSavedView): Promise<SavedView>;
   updateSavedView(id: number, updates: Partial<InsertSavedView>): Promise<SavedView>;
   deleteSavedView(id: number): Promise<void>;
-  setDefaultView(orgId: number, entityType: string, viewId: number): Promise<SavedView>;
+  setDefaultView(orgId: number, viewerId: string, view: SavedView): Promise<SavedView>;
 
   // Workspace Presets
   getWorkspacePresets(orgId: number, userId?: string): Promise<WorkspacePreset[]>;
@@ -559,8 +559,8 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   purgeOldCommunications(orgId: number, beforeDate: Date): Promise<number>;
 
   // TCPA Compliance (20.2)
-  getLeadsWithoutConsent(orgId: number): Promise<Lead[]>;
-  getLeadsOptedOut(orgId: number): Promise<Lead[]>;
+  getLeadsWithoutConsent(orgId: number, scope?: AssignedLeadScope): Promise<Lead[]>;
+  getLeadsOptedOut(orgId: number, scope?: AssignedLeadScope): Promise<Lead[]>;
   updateLeadConsent(leadId: number, consent: { 
     tcpaConsent: boolean; 
     consentSource?: string;

@@ -50,7 +50,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Plus, MapPin, DollarSign, Calendar, Building, TrendingUp, CheckCircle, X, GripVertical, FileText, Trash2, Loader2, Briefcase, Calculator, ClipboardCheck, Upload, AlertTriangle, AlertCircle, CheckSquare, Square, Clock, Download, Package, Play, Eye, FolderPlus, Sparkles, Flame, Snowflake, Minus, LayoutGrid, List, ChevronLeft, ChevronRight, Undo2, Send, Phone, ArrowRight, EllipsisVertical, ChevronsRight, Archive } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { FirstHelloEmpty } from "@/components/empty-state";
+import { EmptyState, FirstHelloEmpty } from "@/components/empty-state";
 import { SavedViewsSelector } from "@/components/saved-views-selector";
 import type { SavedView } from "@shared/schema";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -74,6 +74,12 @@ import { SwipeableCard } from "@/components/mobile/SwipeableCard";
 import { Verbs } from "@/lib/labels";
 
 type DealWithProperty = Deal & { property?: Property };
+
+/** The type scopes the deals list and its totals can be read by; anything else means all. */
+type DealTypeFilter = "all" | "acquisition" | "disposition";
+function dealTypeFilterOf(value: string | null): DealTypeFilter {
+  return value === "acquisition" || value === "disposition" ? value : "all";
+}
 
 const STAGE_COLOR: Record<(typeof DEAL_STAGE_ORDER)[number], string> = {
   negotiating: 'bg-muted',
@@ -152,7 +158,14 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
   useDocumentTitle(dealsLabel);
   const [dealCurrentPage, setDealCurrentPage] = useState(1);
   const [dealPageSize, setDealPageSize] = useState(25);
-  const { data: dealsResponse, isLoading, isError, error, refetch } = useDealsPaginated({ page: dealCurrentPage, pageSize: dealPageSize });
+  const searchString = useSearch();
+  const urlParams = new URLSearchParams(searchString);
+  const [typeFilter, setTypeFilterState] = useState<DealTypeFilter>(() => dealTypeFilterOf(urlParams.get("type")));
+  const setTypeFilter = (type: DealTypeFilter) => {
+    setTypeFilterState(type);
+    setDealCurrentPage(1);
+  };
+  const { data: dealsResponse, isLoading, isError, error, refetch } = useDealsPaginated({ page: dealCurrentPage, pageSize: dealPageSize, type: typeFilter });
 
   // W2-6: remember the board/list window-scroll offset per route so door
   // switches reopen at the prior position. Restores once per mount after
@@ -182,10 +195,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
     property: d.property ?? (d.propertyId != null ? propById.get(Number(d.propertyId)) : undefined),
   })) as typeof rawDeals;
   const [, setLocation] = useLocation();
-  const searchString = useSearch();
-  const urlParams = new URLSearchParams(searchString);
   const actionFromUrl = urlParams.get("action");
-  const typeFromUrl = urlParams.get("type") || "all";
   const { isMobile } = useIsMobile();
   const { toast } = useToast();
   
@@ -194,12 +204,13 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
   const { mutate: deleteDeal, isPending: isDeleting } = useDeleteDeal();
   const [isExporting, setIsExporting] = useState(false);
   const [selectedDealIds, setSelectedDealIds] = useState<Set<number>>(new Set());
+  // A link that already picks a type keeps it; otherwise the default view applies on open.
+  const openingFilterSettled = useRef(urlParams.has("type"));
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [mobileViewMode, setMobileViewMode] = useState<'kanban' | 'list'>('kanban');
   const [selectedStageIndex, setSelectedStageIndex] = useState(0);
   const [activeDragId, setActiveDragId] = useState<number | null>(null);
-  const [typeFilter, setTypeFilter] = useState<string>(typeFromUrl);
 
   // P1-28 — URL-sync deals filter so /deals?type=acquisition round-trips
   // back from /deals/:id without losing the active scope.
@@ -529,8 +540,8 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
   // T0-10 cleanup — property hydration happens exactly once upstream via
   // the propById Map (O(n+m)). The per-deal properties.find() that used to
   // live here duplicated that join at O(n×m) for zero benefit.
-  const enrichedDeals: DealWithProperty[] = (deals || [])
-    .filter(deal => typeFilter === "all" || deal.type === typeFilter);
+  // The type filter is applied by the server, over every page.
+  const enrichedDeals: DealWithProperty[] = deals || [];
 
   // Server-side pagination: data is already one page
   const paginatedDeals = enrichedDeals;
@@ -918,10 +929,11 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
             <SavedViewsSelector
               entityType="deal"
               currentFilters={{ type: typeFilter }}
+              openingFilterSettled={openingFilterSettled}
               onApplyView={(view: SavedView) => {
                 if (view.filters && Array.isArray(view.filters)) {
                   const typeDef = view.filters.find((f: any) => f.field === "type");
-                  setTypeFilter(typeDef ? String(typeDef.value) : "all");
+                  setTypeFilter(dealTypeFilterOf(typeDef ? String(typeDef.value) : null));
                 } else {
                   setTypeFilter("all");
                 }
@@ -974,7 +986,16 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
             </div>
           )}
 
-          {!isLoading && enrichedDeals.length === 0 ? (
+          {!isLoading && enrichedDeals.length === 0 && typeFilter !== "all" ? (
+            <EmptyState
+              icon={Briefcase}
+              headline={`No ${typeFilter} ${dealsLower}`}
+              subtitle={`This view only shows ${typeFilter} ${dealsLower}.`}
+              cta={{ label: `Show all ${dealsLower}`, onClick: () => setTypeFilter("all"), "data-testid": "button-show-all-deals" }}
+              actionIcon={null}
+              testId="empty-state-deals-filtered"
+            />
+          ) : !isLoading && enrichedDeals.length === 0 ? (
             <FirstHelloEmpty
               surface="deals"
               headline={`${dealsLabel} you're working show up here`}

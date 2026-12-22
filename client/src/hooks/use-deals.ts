@@ -18,16 +18,18 @@ export interface PaginatedDealsResponse {
  * Fetch deals with server-side pagination.
  * Returns { data, total, page, pageSize, totalPages }.
  */
-export function useDealsPaginated(params: { page: number; pageSize: number; sortBy?: string; sortOrder?: string }) {
+export function useDealsPaginated(params: { page: number; pageSize: number; sortBy?: string; sortOrder?: string; type?: string }) {
   const queryParams = new URLSearchParams();
   queryParams.set("page", String(params.page));
   queryParams.set("pageSize", String(params.pageSize));
   if (params.sortBy) queryParams.set("sortBy", params.sortBy);
   if (params.sortOrder) queryParams.set("sortOrder", params.sortOrder);
+  const type = params.type ?? "all";
+  if (type !== "all") queryParams.set("type", type);
   const url = `/api/deals?${queryParams.toString()}`;
 
   return useQuery<PaginatedDealsResponse>({
-    queryKey: ['/api/deals', "paginated", params.page, params.pageSize, params.sortBy, params.sortOrder],
+    queryKey: ['/api/deals', "paginated", params.page, params.pageSize, params.sortBy, params.sortOrder, type],
     queryFn: async () => {
       const res = await fetch(url, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch deals");

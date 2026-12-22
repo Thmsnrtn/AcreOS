@@ -95,6 +95,8 @@ const {
 }));
 
 // The ONE reader, controllable per stance. The refusal formatter stays real.
+// The caller here sees every lead; the assigned-only rule has its own suites (paxAssignedOnlyLeads and assignedOnlyLeadRoutes, realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/paxControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/paxControls")>();
   return { ...actual, getPaxControls };

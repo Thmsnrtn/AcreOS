@@ -52,6 +52,8 @@ const H = vi.hoisted(() => ({
   notifyFounderOfTicket: vi.fn(async () => undefined),
 }));
 
+// The caller here sees every lead; the assigned-only rule has its own suite (paxAssignedOnlyLeads.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/paxControls", async (orig) => ({
   ...(await orig<typeof import("../../server/services/paxControls")>()),
   getPaxControls: H.getPaxControls,

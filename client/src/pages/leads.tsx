@@ -31,6 +31,7 @@ import { useLocation, useSearch } from "wouter";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileLeadList } from "@/components/mobile/MobileLeadList";
 import { CsvImportSheet } from "@/components/leads/CsvImportSheet";
+import { IgnoredColumnsNote } from "@/components/leads/IgnoredColumnsNote";
 import { LeadQualityDistribution } from "@/components/leads/LeadQualityDistribution";
 import { leadQualityTierOf } from "@shared/leads/leadQualityTiers";
 
@@ -820,6 +821,8 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const [stageFilter, setStageFilter] = useState(stageFromUrl);
   const [assigneeFilter, setAssigneeFilter] = useState<string>(assigneeFromUrl);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc" | null>(null);
+  // A link that already narrows the list keeps its own filter, not the default view's.
+  const openingFilterSettled = useRef(stageFromUrl !== "all" || queryFromUrl !== "" || assigneeFromUrl !== "all");
   const [gisFilters, setGisFilters] = useState<GisFilterState>(defaultGisFilters);
   const { data: teamMembers } = useTeamMembers();
   const { data: userPermissions } = useUserPermissions();
@@ -843,6 +846,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
     totalRows: number;
     successCount: number;
     errorCount: number;
+    ignoredColumns?: string[];
     errors: Array<{ row: number; data: Record<string, string>; error: string }>;
   } | null>(null);
   const { mutate: deleteLead, isPending: isDeleting } = useDeleteLead();
@@ -1409,6 +1413,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                     entityType="lead"
                     currentFilters={{ stage: stageFilter }}
                     currentSort={sortOrder ? { field: "score", order: sortOrder } : undefined}
+                    openingFilterSettled={openingFilterSettled}
                     onApplyView={(view: SavedView) => {
                       if (view.filters && Array.isArray(view.filters)) {
                         const stageFilterDef = view.filters.find((f: any) => f.field === "stage");
@@ -1525,6 +1530,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                           entityType="lead"
                           currentFilters={{ stage: stageFilter }}
                           currentSort={sortOrder ? { field: "score", order: sortOrder } : undefined}
+                          openingFilterSettled={openingFilterSettled}
                           onApplyView={(view: SavedView) => {
                             if (view.filters && Array.isArray(view.filters)) {
                               const stageFilterDef = view.filters.find((f: any) => f.field === "stage");
@@ -2233,6 +2239,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                   <dt className="text-xs text-acr-neg dark:text-acr-neg">Failed</dt>
                 </div>
               </dl>
+              <IgnoredColumnsNote columns={importResult.ignoredColumns} />
 
               {importResult.errors.length > 0 && (
                 <div className="border border-acr-neg-soft dark:border-acr-neg-soft rounded-card overflow-hidden" role="alert">

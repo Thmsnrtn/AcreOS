@@ -43,6 +43,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Verbs } from "@/lib/labels";
 import { fillableMergeTokens, isCampaignChannel } from "@shared/outreach/campaignMergeTokens";
 import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
+import { NO_REPLIES_LOGGED, campaignRepliesCountedSentence, campaignReplyRate } from "@shared/outreach/campaignReplies";
 
 const campaignTypes = [
   { value: 'direct_mail', label: 'Direct Mail', icon: Mail },
@@ -147,7 +148,12 @@ function OptimizerSuggestionsPanel({ campaign }: { campaign: Campaign }) {
   const handleRunOptimizer = async () => {
     try {
       const result = await optimizeMutation.mutateAsync(campaign.id);
-      toast(result.source === "none"
+      toast(result.source === "no_replies"
+        ? {
+            title: "Nothing to analyze yet",
+            description: `No response is logged for this campaign, so there is no response rate to work from. ${campaignRepliesCountedSentence()}`,
+          }
+        : result.source === "none"
         ? {
             title: "No issues found",
             description: `This campaign meets every benchmark, so there was nothing to ask the AI. Campaign score: ${result.score}/100.`,
@@ -217,7 +223,8 @@ function OptimizerSuggestionsPanel({ campaign }: { campaign: Campaign }) {
             </Button>
           </div>
         </div>
-        {campaign.optimizationScore != null && (
+        {/* A score needs a logged response; older ones were set from a 0% nobody measured. */}
+        {campaign.optimizationScore != null && !!campaign.totalResponded && (
           <div className="flex items-center gap-2 mt-1">
             <span className="text-xs text-muted-foreground">Optimization score</span>
             <div className="flex-1 max-w-[120px]">
@@ -399,7 +406,7 @@ export function CampaignsContent() {
   const activeCampaigns = campaigns?.filter(c => c.status === 'active') || [];
   const totalSent = campaigns?.reduce((sum, c) => sum + (c.totalSent || 0), 0) || 0;
   const totalResponded = campaigns?.reduce((sum, c) => sum + (c.totalResponded || 0), 0) || 0;
-  const responseRate = totalSent > 0 ? ((totalResponded / totalSent) * 100).toFixed(1) : '0';
+  const responseRate = campaignReplyRate(totalResponded, totalSent);
 
   if (error) {
     return (
@@ -474,7 +481,11 @@ export function CampaignsContent() {
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Response rate</p>
-                <p className="text-2xl font-bold text-acr-pos tabular-nums" data-testid="text-response-rate">{responseRate}%</p>
+                {responseRate === null ? (
+                  <p className="text-base font-medium" data-testid="text-response-rate">{NO_REPLIES_LOGGED}</p>
+                ) : (
+                  <p className="text-2xl font-bold text-acr-pos tabular-nums" data-testid="text-response-rate">{responseRate.toFixed(1)}%</p>
+                )}
               </div>
             </div>
           </CardContent>
@@ -635,7 +646,9 @@ function CampaignList({ campaigns, isLoading, onSelect, onCreateNew }: {
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Responded</p>
-                  <p className="font-medium text-acr-pos tabular-nums">{campaign.totalResponded || 0}</p>
+                  <p className={campaign.totalResponded ? "font-medium text-acr-pos tabular-nums" : "font-medium text-muted-foreground"}>
+                    {campaign.totalResponded || NO_REPLIES_LOGGED}
+                  </p>
                 </div>
               </div>
 
@@ -853,6 +866,9 @@ function SendMailDialog({
 }
 
 function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
+  // Leads with a logged reply; 0 means none logged, not a measured 0%.
+  const replies = campaign.totalResponded || 0;
+  const replyRate = campaignReplyRate(replies, campaign.totalSent || 0);
   const { mutate: updateCampaign, isPending } = useUpdateCampaign();
   const { data: leads, total: leadTotal, isPartial: leadsPartial } = useLeads();
   const { data: mailStatus } = useDirectMailStatus();
@@ -1018,7 +1034,11 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
             </Card>
             <Card className="glass-panel">
               <CardContent className="p-4 text-center">
-                <p className="text-3xl font-bold text-acr-pos tabular-nums">{(campaign.totalResponded || 0).toLocaleString()}</p>
+                {replies > 0 ? (
+                  <p className="text-3xl font-bold text-acr-pos tabular-nums" data-testid="text-drawer-responses">{replies.toLocaleString()}</p>
+                ) : (
+                  <p className="text-xl font-medium text-muted-foreground" data-testid="text-drawer-responses">{NO_REPLIES_LOGGED}</p>
+                )}
                 <p className="text-sm text-muted-foreground">Responses</p>
               </CardContent>
             </Card>
@@ -1030,13 +1050,18 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span>Response rate</span>
-                    <span className="tabular-nums">{campaign.totalSent ? ((campaign.totalResponded || 0) / campaign.totalSent * 100).toFixed(1) : 0}%</span>
+                {replyRate !== null && (
+                  <div data-testid="drawer-response-rate">
+                    <div className="flex justify-between text-sm mb-1">
+                      <span>Response rate</span>
+                      <span className="tabular-nums">{replyRate.toFixed(1)}%</span>
+                    </div>
+                    <Progress value={replyRate} className="h-2" aria-label={`Response rate ${replyRate.toFixed(1)}%`} />
                   </div>
-                  <Progress value={campaign.totalSent ? ((campaign.totalResponded || 0) / campaign.totalSent * 100) : 0} className="h-2" />
-                </div>
+                )}
+                <p className="text-xs text-muted-foreground" data-testid="text-replies-counted">
+                  {campaignRepliesCountedSentence()}
+                </p>
                 <p className="text-xs text-muted-foreground" data-testid="text-engagement-not-tracked">
                   {campaignEngagementNotTrackedSentence()}
                 </p>
@@ -1059,8 +1084,12 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
                     <p className="text-xs text-muted-foreground">Pieces sent</p>
                   </div>
                   <div className="bg-muted/50 rounded-card p-3 text-center">
-                    <p className="text-2xl font-bold text-acr-pos tabular-nums">{mailAttribution.attributedResponses.toLocaleString()}</p>
-                    <p className="text-xs text-muted-foreground">Responses attributed</p>
+                    {mailAttribution.attributedResponses > 0 ? (
+                      <p className="text-2xl font-bold text-acr-pos tabular-nums" data-testid="text-mail-responses">{mailAttribution.attributedResponses.toLocaleString()}</p>
+                    ) : (
+                      <p className="text-base font-medium text-muted-foreground" data-testid="text-mail-responses">{NO_REPLIES_LOGGED}</p>
+                    )}
+                    <p className="text-xs text-muted-foreground">Responses</p>
                   </div>
                 </div>
 
@@ -1071,7 +1100,7 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
                   </div>
                 )}
 
-                <div>
+                {mailAttribution.responseRate !== null && <div data-testid="mail-response-rate">
                   <div className="flex justify-between text-sm mb-1">
                     <span>Response rate</span>
                     <span className="font-medium tabular-nums">{mailAttribution.responseRate.toFixed(1)}%</span>
@@ -1096,7 +1125,7 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
                       )}
                     </p>
                   )}
-                </div>
+                </div>}
 
                 {mailAttribution.costPerResponse !== null && (
                   <div className="flex items-center justify-between text-sm border-t pt-3">

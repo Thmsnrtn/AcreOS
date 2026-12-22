@@ -9,6 +9,8 @@
 import { and, count, eq, gte, inArray, lt, lte, notInArray, sql, sum, isNull } from "drizzle-orm";
 import { ACTIVE_DEAL_STATUSES, ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { db } from "../db";
+import { campaignReplyRate } from "@shared/outreach/campaignReplies";
+import { withLoggedReplies } from "./campaignReplies";
 import {
   campaigns,
   deals,
@@ -16,6 +18,8 @@ import {
   payments,
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
+
+const round1 = (rate: number | null): number | null => (rate === null ? null : Number(rate.toFixed(1)));
 
 export const analyticsRepo = {
   // Analytics & Reporting
@@ -316,30 +320,30 @@ export const analyticsRepo = {
   },
 
   async getCampaignMetrics(this: DatabaseStorage, orgId: number, dateRange: { startDate: Date; endDate: Date }) {
-    const allCampaigns = await db.select()
+    const stored = await db.select()
       .from(campaigns)
       .where(eq(campaigns.organizationId, orgId));
+    const allCampaigns = await withLoggedReplies(orgId, stored);
     
     const campaignData = allCampaigns.map(c => ({
       id: c.id,
       name: c.name,
       sent: c.totalSent || 0,
       responses: c.totalResponded || 0,
-      responseRate: (c.totalSent && c.totalSent > 0)
-        ? Number((((c.totalResponded || 0) / c.totalSent) * 100).toFixed(1))
-        : 0,
+      // Null when no reply is logged: that is not a measured 0%.
+      responseRate: round1(campaignReplyRate(c.totalResponded || 0, c.totalSent || 0)),
       roi: 0,
     }));
     
     const totalSent = campaignData.reduce((sum, c) => sum + c.sent, 0);
     const totalResponses = campaignData.reduce((sum, c) => sum + c.responses, 0);
-    const avgResponseRate = totalSent > 0 ? (totalResponses / totalSent) * 100 : 0;
+    const avgResponseRate = campaignReplyRate(totalResponses, totalSent);
     
     return {
       campaigns: campaignData,
       totalSent,
       totalResponses,
-      avgResponseRate: Number(avgResponseRate.toFixed(1)),
+      avgResponseRate: round1(avgResponseRate),
     };
   },
 

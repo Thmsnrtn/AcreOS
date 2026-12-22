@@ -56,6 +56,8 @@ import type { PaxSearchRefusalReason, PaxSearchStep } from "../services/paxBrows
 // `appIntents/catalog` would be (catalog imports executeTool from this file).
 import { userHasScope } from "../middleware/roleScope";
 import { scopeForIntent, PII_SCOPES } from "../services/appIntents/intentScopes";
+import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
+import { PAX_LEAD_RULES, paxToolReachesLeads, refuseLeadOutsideScope } from "./paxLeadScope";
 // Wave B "Wire the engine" — a lead Pax creates is a lead like any other, and
 // a status Pax moves is a status change like any other. Both fire the same
 // workflow events the human routes fire. Fire-and-forget: never throws.
@@ -2072,7 +2074,7 @@ export async function executeTool(
   args: Record<string, any>,
   org: Organization,
   options?: ExecuteToolOptions
-): Promise<{ success: boolean; data?: any; error?: string; refusal?: RefusalParts; requiredScope?: string }> {
+): Promise<{ success: boolean; data?: any; error?: string; refusal?: RefusalParts; requiredScope?: string; coverage?: string }> {
   try {
     // ── Witnessed-send kernel gate (2026-06-10, T0-1 elevation blueprint) ──
     // `_approved` used to be an ordinary tool arg, which meant (a) the MODEL
@@ -2097,6 +2099,21 @@ export async function executeTool(
     // allowance (aiOriginDeclarations.test.ts).
     const aiOrigin: AiCallOrigin = aiOriginForTool(origin);
     const pauseSafe = PAUSE_SAFE_TOOLS.has(toolName);
+
+    // ── Assigned leads only (2026-12-21) ──────────────────────────────────
+    // A person limited to the leads assigned to them is limited here too, by
+    // the rule the REST routes read. FIRST, before the kernel can park an ask
+    // about someone else's lead, and again on the approved replay, where the
+    // person is whoever tapped. A call that names a lead outside the scope is
+    // answered as a lead that does not exist; the cases that read leads pass
+    // `leadScope` into their query. Which tool does which is paxLeadScope.ts.
+    const leadScope = paxToolReachesLeads(toolName)
+      ? await assignedLeadScopeForUser(org, options?.userId)
+      : undefined;
+    if (leadScope) {
+      const outside = await refuseLeadOutsideScope(toolName, args, org.id, leadScope);
+      if (outside) return outside;
+    }
 
     // ── The org's Pax controls — ONE read per invocation (spec §4.2, §4.3) ─
     // Stance + switches + pause in one call, failing CLOSED. Skipped for the
@@ -2351,7 +2368,7 @@ export async function executeTool(
           status: args.status || undefined,
           type: args.type || undefined,
           countyNormalized: countyWanted || undefined,
-        });
+        }, leadScope);
         if (countyWanted !== null) {
           matching = matching.filter(l => normalizeCountyName(l.county) === countyWanted);
         }
@@ -2638,12 +2655,12 @@ export async function executeTool(
 
       case "get_wholesale_buyers": {
         const { paxGetWholesaleBuyers, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        return wholesaleOutcomeToResult(await paxGetWholesaleBuyers(org.id, { include_inactive: args.include_inactive }));
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyers(org.id, { include_inactive: args.include_inactive }, leadScope));
       }
 
       case "get_wholesale_buyer_matches": {
         const { paxGetWholesaleBuyerMatches, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        return wholesaleOutcomeToResult(await paxGetWholesaleBuyerMatches(org.id, options?.userId ?? null, { deal_id: args.deal_id }));
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyerMatches(org.id, options?.userId ?? null, { deal_id: args.deal_id }, leadScope));
       }
 
       case "get_wholesale_assignments": {
@@ -2670,14 +2687,14 @@ export async function executeTool(
 
       case "get_wholesale_blasts": {
         const { paxGetWholesaleBlasts, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        return wholesaleOutcomeToResult(await paxGetWholesaleBlasts(org.id, { deal_id: args.deal_id }));
+        return wholesaleOutcomeToResult(await paxGetWholesaleBlasts(org.id, { deal_id: args.deal_id }, leadScope));
       }
 
       case "record_buyer_blast_response": {
         // A record, not a send (FD5): what the customer says a buyer replied. The receipt names the
         // before → after of the recipient's status and notes.
         const { paxRecordBuyerBlastResponse, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        const out = await paxRecordBuyerBlastResponse(org.id, args);
+        const out = await paxRecordBuyerBlastResponse(org.id, args, leadScope);
         if (out.ok && out.receipt && !trustedApproval) {
           await recordPaxEffect({
             orgId: org.id,
@@ -3003,7 +3020,7 @@ export async function executeTool(
         const leadById = await borrowerLeadsById(org.id, [
           ...notes.map(n => n.borrowerId),
           ...acquiredRows.map(r => r.borrowerId),
-        ]);
+        ], leadScope);
         // N9-DEF-2: the rows and the statement about them come from one
         // slice. A filtered answer says it is filtered and how many of each
         // book it lists; a status word neither book uses is refused.
@@ -3018,6 +3035,8 @@ export async function executeTool(
         const { serviced, acquired } = slice;
         return { success: true, data: {
           coverage: slice.coverage,
+          // A withheld contact must not read as "none on file".
+          ...(leadScope ? { notCovered: "Borrower contact details on leads that are not assigned to the person asking. A missing contact here does not mean there is none." } : {}),
           serviced: serviced.map(n => ({
             id: n.id,
             book: "serviced",
@@ -3128,7 +3147,7 @@ export async function executeTool(
       }
       
       case "get_dashboard_stats": {
-        const stats = await storage.getDashboardStats(org.id);
+        const stats = await storage.getDashboardStats(org.id, leadScope);
         return { success: true, data: stats };
       }
       
@@ -3136,12 +3155,12 @@ export async function executeTool(
         // Counted in SQL over every lead (DEFECT-0171): `totalLeads` was the
         // length of the 5000-row capped list.
         const { leadCountsByStatusAndType } = await import("../storage/bookAggregates");
-        return { success: true, data: await leadCountsByStatusAndType(org.id) };
+        return { success: true, data: await leadCountsByStatusAndType(org.id, leadScope) };
       }
 
       // System Context
       case "get_system_context": {
-        const context = await getSystemContext(org.id);
+        const context = await getSystemContext(org.id, leadScope);
         const formatted = formatContextForAI(context);
         return { success: true, data: { summary: formatted, raw: context } };
       }
@@ -3176,14 +3195,14 @@ export async function executeTool(
 
       case "get_inbox_replies": {
         const { readInboxRepliesForPax } = await import("../services/paxAccountReads");
-        return { success: true, data: await readInboxRepliesForPax(org.id, { days: args.days, limit: args.limit }) };
+        return { success: true, data: await readInboxRepliesForPax(org.id, { days: args.days, limit: args.limit, leadScope }) };
       }
 
       case "get_team_activity": {
         const { readTeamActivityForPax } = await import("../services/paxAccountReads");
         return {
           success: true,
-          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null }),
+          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null, leadScope }),
         };
       }
 
@@ -4711,7 +4730,7 @@ export async function executeTool(
         // the 5000-row capped list dropped. Counted over the whole book; the
         // list is the longest-waiting, at most the cap.
         const { staleLeadsForPax } = await import("../storage/paxToolReads");
-        const { count: staleCount, rows: staleLeads } = await staleLeadsForPax(org.id, cutoffDate);
+        const { count: staleCount, rows: staleLeads } = await staleLeadsForPax(org.id, cutoffDate, leadScope);
 
         return {
           success: true,
@@ -4997,6 +5016,13 @@ export async function executeTool(
       }
     }
 
+    // Say what a narrowed answer covers, so "20 leads" is not relayed as the
+    // whole account's number.
+    const leadRule = PAX_LEAD_RULES[toolName];
+    if (leadScope && outcome.success && leadRule?.kind === "scoped" && leadRule.narrowsRead) {
+      const covers = "Covers only the leads assigned to the person asking, not the whole account.";
+      return { ...outcome, coverage: outcome.coverage ? `${outcome.coverage} ${covers}` : covers };
+    }
     return outcome;
   } catch (error: any) {
     logger.warn("[executeTool] tool threw", { metadata: { toolName, err: error instanceof Error ? error.message : String(error) } });

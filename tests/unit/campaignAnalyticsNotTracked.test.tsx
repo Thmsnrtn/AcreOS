@@ -73,3 +73,17 @@ it("says what is not tracked even when an older server omits the sentence", asyn
   await mount();
   expect(container.querySelector('[data-testid="text-engagement-not-tracked"]')?.textContent).toBe(campaignEngagementNotTrackedSentence());
 });
+
+// 2026-12-21: with no reply logged this printed "0.00%" and "$0.00 per response".
+it("says none are logged, instead of a 0% rate at a $0.00 cost", async () => {
+  qc.setQueryData(["/api/campaigns", CAMPAIGN_ID, "analytics"], payload({
+    metrics: { sent: 200, responded: 0, responsesCount: 0, dealCount: 0, responseRate: null, costPerResponse: null, costPerAcquisition: null, spent: 0 },
+    funnel: [{ stage: "Sent", count: 200 }, { stage: "Responded", count: 0 }, { stage: "Deal", count: 0 }],
+  }));
+  await mount();
+  for (const id of ["text-response-rate", "text-cost-per-response", "text-cost-per-acquisition"]) {
+    expect(container.querySelector(`[data-testid="${id}"]`)?.textContent, id).toBe("—");
+  }
+  expect(container.textContent).toContain("None logged, 200 sent");
+  expect(container.textContent).toContain("Responses are counted only when they are logged");
+});

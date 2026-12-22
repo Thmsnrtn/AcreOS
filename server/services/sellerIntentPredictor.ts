@@ -11,7 +11,7 @@ import {
   type InsertSellerIntentPrediction,
   type Property,
 } from "@shared/schema";
-import { eq, and, desc, sql, count, inArray } from "drizzle-orm";
+import { eq, and, desc, sql, inArray } from "drizzle-orm";
 import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";

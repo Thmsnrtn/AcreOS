@@ -59,6 +59,7 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 import { emitAssignmentPending } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
 
@@ -213,6 +214,9 @@ const paginationQuerySchema = z.object({
   // AND legacy-null deals (a null book was always a client deal); 'own_investment'
   // matches only the explicitly tagged own-book deals. Omitted = no book filter.
   book: z.enum(["client", "own_investment"]).optional(),
+  // The same values /api/deals/aggregates takes, so the list and the totals
+  // above it cover the same deals.
+  type: z.enum(["all", "acquisition", "disposition"]).default("all"),
 });
 
 /**
@@ -245,9 +249,9 @@ export function registerDealRoutes(app: Express): void {
     if (!pagination.success) {
       return Errors.badRequest(res, "Invalid pagination parameters", pagination.error.issues);
     }
-    const { page, pageSize, sortBy, sortOrder, book } = pagination.data;
+    const { page, pageSize, sortBy, sortOrder, book, type } = pagination.data;
 
-    const result = await storage.getDealsPaginated(org.id, { page, pageSize, sortBy, sortOrder }, { book });
+    const result = await storage.getDealsPaginated(org.id, { page, pageSize, sortBy, sortOrder }, { book, type: type === "all" ? undefined : type });
 
     res.json({
       data: result.data,
@@ -276,7 +280,8 @@ export function registerDealRoutes(app: Express): void {
     // observable (Errors.internal previously masked the door behind a 500).
     try {
       const { getDealCoachForOrg } = await import("./services/autopilot/dealActions");
-      const items = await getDealCoachForOrg(req.organization.id);
+      // Each item is about a lead, so it is narrowed to the leads the caller may see.
+      const items = await getDealCoachForOrg(req.organization.id, undefined, await assignedLeadScopeForRequest(req));
       res.json({ items });
     } catch (err: any) {
       logger.error(

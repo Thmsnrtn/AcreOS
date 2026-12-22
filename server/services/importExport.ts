@@ -1,6 +1,13 @@
 import { neutraliseCsvFormula } from "@shared/csv/formulaSafe";
-import { parseDncFlag } from "@shared/leads/csvImportMapping";
-import { leadParcelFactsFromRow, parcelFactCellsFromRecord } from "@shared/leads/parcelFacts";
+import {
+  composePropertyAddress,
+  mapCsvRow,
+  parseDncFlag,
+  suggestMapping,
+  type CsvImportTargetField,
+} from "@shared/leads/csvImportMapping";
+import { classifyParcelFactHeader, leadParcelFactsFromRow, parcelFactCellsFromRecord } from "@shared/leads/parcelFacts";
+import { ownerNameFromSingleColumn, splitOwnerName } from "@shared/parcel/ownerName";
 import { z } from "zod";
 // Exports read the WHOLE book, never the 5000-row capped list (DEFECT-0170).
 import {
@@ -17,7 +24,7 @@ import { leadHasOptedOut } from "./leadContactability";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { storage } from "../storage";
 import { db } from "../db";
-import { apnMatchForm, createParcelDedupeIndex } from "./leads/parcelDedupe";
+import { apnMatchForm, createParcelDedupeIndex, existingLeadBlocksImport, IMPORT_BLOCK_COLUMNS } from "./leads/parcelDedupe";
 // Wave B "Wire the engine" — CSV/bulk imports are a lead-creation path, so
 // they must fire lead.created just like the single-create route does.
 import { emitLeadCreated, emitLeadCreatedDurably } from "./leadEvents";
@@ -100,6 +107,8 @@ export interface ImportResult {
   duplicatesSkipped: number;
   /** Rows skipped because the owner asked not to be contacted (suppression hook). */
   suppressedSkipped?: number;
+  /** Lead files: the columns that held values and went nowhere, by their header. */
+  ignoredColumns?: string[];
   errors: Array<{
     row: number;
     data: Record<string, string>;
@@ -118,6 +127,8 @@ export interface ImportPreview {
     errors: string[];
   }>;
   columns: string[];
+  /** Lead files: the columns that hold values and will not be imported, by their header. */
+  ignoredColumns?: string[];
 }
 
 export interface ExportFilters {
@@ -390,6 +401,69 @@ const leadImportSchema = insertLeadSchema.extend({
   firstName: z.string().min(1, "First name is required"),
   lastName: z.string().min(1, "Last name is required"),
 });
+/** An owner's whole name in one column has no first name to require (shared/parcel/ownerName.ts). */
+const leadImportOwnerNameSchema = leadImportSchema.extend({ firstName: z.string() });
+
+/**
+ * Reads a lead file's columns. A header LEAD_COLUMN_MAP (or the caller's field
+ * map) names goes where it says. Any other header is read by its words, through
+ * the mapper the Smart CSV sheet uses (suggestMapping), so "Owner Name" and
+ * "Mailing Address" from a county list land instead of being dropped without a
+ * word. What neither can place, and is not a parcel fact, is `ignoredColumns`.
+ */
+function leadColumnReader(
+  csvData: Array<Record<string, string>>,
+  fieldMap?: Record<string, string> | null,
+): { read: (raw: Record<string, string>) => Record<string, string>; ignoredColumns: string[] } {
+  const columnMap = fieldMap ? { ...LEAD_COLUMN_MAP, ...fieldMap } : LEAD_COLUMN_MAP;
+  const headers = Object.keys(csvData[0] ?? {});
+  const suggested = suggestMapping(headers);
+  const chosenByCaller = (h: string) => !!fieldMap && resolveImportHeader(fieldMap, h) !== undefined;
+  const NAMES = new Set(["firstName", "lastName", "ownerName"]);
+  // ("Owner 2" beside "Owner" is a co-owner, not the name column.)
+  const namesSomeone = headers.some(
+    (h) => NAMES.has(resolveImportHeader(columnMap, h) ?? suggested[h]) && !/^owner\s*[2-9]$/i.test(h.trim()),
+  );
+
+  const byWords: Record<string, CsvImportTargetField> = {};
+  const ignoredColumns: string[] = [];
+  for (const h of headers) {
+    const named = resolveImportHeader(columnMap, h);
+    const words = suggested[h];
+    if (named !== undefined) {
+      if (chosenByCaller(h)) continue;
+      // "City" beside "Mailing City" is the property's city, not where mail goes.
+      if (words.startsWith("property")) byWords[h] = words;
+      // "Owner" is a team member's email in a CRM export. In a file with no
+      // other name column it is the owner's name, as on a county list.
+      else if (named === "assignedTo" && words === "ownerName" && !namesSomeone) byWords[h] = words;
+    } else if (words !== "skip") {
+      byWords[h] = words;
+    } else if (classifyParcelFactHeader(h) === null && csvData.some((r) => (r[h] ?? "").trim() !== "")) {
+      ignoredColumns.push(h.trim() || "(a column with no header)");
+    }
+  }
+
+  const wordHeaders = Object.keys(byWords);
+  const read = (raw: Record<string, string>): Record<string, string> => {
+    const byName = Object.fromEntries(Object.entries(raw).filter(([h]) => !(h in byWords)));
+    const row = normalizeRow<Record<string, string>>(byName, columnMap);
+    const filled = mapCsvRow(wordHeaders, wordHeaders.map((h) => raw[h] ?? ""), byWords);
+    for (const [field, value] of Object.entries(filled)) if (!row[field]?.trim()) row[field] = value;
+    // One flagged phone among several is a do-not-contact flag.
+    const flag = wordHeaders.find((h) => byWords[h] === "doNotContact" && parseDncFlag(raw[h]));
+    if (flag) row.doNotContact = raw[flag];
+
+    if (row.ownerName?.trim() && !(row.firstName?.trim() && row.lastName?.trim())) {
+      // The rule POST /api/leads/csv-import applies to the same column.
+      if (!row.firstName?.trim() && !row.lastName?.trim()) Object.assign(row, ownerNameFromSingleColumn(row.ownerName));
+      else if (!row.lastName?.trim()) row.lastName = splitOwnerName(row.ownerName).lastName;
+      row.firstName ??= "";
+    }
+    return row;
+  };
+  return { read, ignoredColumns };
+}
 
 const propertyImportSchema = insertPropertySchema.extend({
   apn: z.string().min(1, "APN is required"),
@@ -422,11 +496,13 @@ export function previewImport(
       : dealImportSchema;
 
   const columns = csvData.length > 0 ? Object.keys(csvData[0]) : [];
+  // The preview reads a lead file exactly as the import will.
+  const leadColumns = entityType === "leads" ? leadColumnReader(csvData) : null;
   let validRows = 0;
   let invalidRows = 0;
 
   const rows = csvData.slice(0, 100).map((rawRow, i) => {
-    const row = normalizeRow<Record<string, string>>(rawRow, columnMap);
+    const row = leadColumns ? leadColumns.read(rawRow) : normalizeRow<Record<string, string>>(rawRow, columnMap);
     const parseResult = validateRow(row, entityType);
 
     if (parseResult.valid) {
@@ -449,6 +525,7 @@ export function previewImport(
     invalidRows,
     rows,
     columns,
+    ...(leadColumns ? { ignoredColumns: leadColumns.ignoredColumns } : {}),
   };
 }
 
@@ -459,7 +536,7 @@ function validateRow(
   const errors: string[] = [];
 
   if (entityType === "leads") {
-    if (!row.firstName) errors.push("First name is required");
+    if (!row.firstName && !row.ownerName?.trim()) errors.push("First name is required");
     if (!row.lastName) errors.push("Last name is required");
   } else if (entityType === "properties") {
     if (!row.apn) errors.push("APN is required");
@@ -507,6 +584,8 @@ export async function importLeads(
     index: number;
     data: any;
     dupCriteria: any;
+    /** The parcel's own state, where the file gives it apart from the mailing one. */
+    propertyState: string | undefined;
     extras: { tags?: string[]; assignedTo?: number; createdAt?: Date };
   }[] = [];
 
@@ -514,13 +593,16 @@ export async function importLeads(
   const effectiveMap = options.fieldMap
     ? { ...LEAD_COLUMN_MAP, ...options.fieldMap }
     : LEAD_COLUMN_MAP;
+  const columns = leadColumnReader(csvData, options.fieldMap);
+  result.ignoredColumns = columns.ignoredColumns;
 
   for (let i = 0; i < csvData.length; i++) {
     const rawRow = csvData[i];
-    const row = normalizeRow<Record<string, string>>(rawRow, effectiveMap);
+    const row = columns.read(rawRow);
+    const isWholeName = !!row.ownerName?.trim();
 
     try {
-      const parseResult = leadImportSchema.safeParse({
+      const parseResult = (isWholeName ? leadImportOwnerNameSchema : leadImportSchema).safeParse({
         type: row.type || "seller",
         firstName: row.firstName,
         lastName: row.lastName,
@@ -532,6 +614,7 @@ export async function importLeads(
         zip: row.zip || null,
         county: row.county || null,
         apn: row.apn || null,
+        propertyAddress: composePropertyAddress(row),
         status: row.status || "new",
         source: row.source || "import",
         notes: row.notes || null,
@@ -555,7 +638,7 @@ export async function importLeads(
       const dupCriteria: Parameters<typeof storage.findDuplicateLeads>[1] = {};
       if (parseResult.data.email) dupCriteria.email = parseResult.data.email;
       if (parseResult.data.phone) dupCriteria.phone = parseResult.data.phone;
-      if (parseResult.data.firstName && parseResult.data.lastName) {
+      if (parseResult.data.lastName && (parseResult.data.firstName || isWholeName)) {
         dupCriteria.firstName = parseResult.data.firstName;
         dupCriteria.lastName = parseResult.data.lastName;
       }
@@ -584,7 +667,7 @@ export async function importLeads(
         if (!isNaN(d.getTime())) extras.createdAt = d;
       }
 
-      validatedRows.push({ index: i, data: parseResult.data, dupCriteria, extras });
+      validatedRows.push({ index: i, data: parseResult.data, dupCriteria, propertyState: row.propertyState, extras });
     } catch (error) {
       result.errorCount++;
       result.errors.push({
@@ -607,15 +690,16 @@ export async function importLeads(
   const existingParcels = createParcelDedupeIndex();
   for (let i = 0; i < incomingApns.length; i += 1000) {
     const existing = await db
-      .select({ apn: leads.apn, state: leads.state, county: leads.county })
+      .select({ apn: leads.apn, state: leads.state, county: leads.county, ...IMPORT_BLOCK_COLUMNS })
       .from(leads)
-      // Deleted leads COUNT here, deliberately: a STOP writes doNotContact
+      // Deleted leads are READ here, deliberately: a STOP writes doNotContact
       // onto the row even after it is deleted, and re-importing the list must
       // not mint a fresh, contactable row for someone who revoked consent
-      // (audit of the fourth follow-up — DEFECT-0273's one exception).
+      // (audit of the fourth follow-up — DEFECT-0273's one exception). Which
+      // of them keep a row out is existingLeadBlocksImport's to say.
       .where(and(eq(leads.organizationId, organizationId), inArray(sql`upper(regexp_replace(trim(${leads.apn}), '\\s+', ' ', 'g'))`, incomingApns.slice(i, i + 1000).map(apnMatchForm))));
     for (const r of existing) {
-      if ((r.apn ?? "").trim()) existingParcels.add(r.state, r.county, r.apn ?? "");
+      if ((r.apn ?? "").trim() && existingLeadBlocksImport(r)) existingParcels.add(r.state, r.county, r.apn ?? "");
     }
   }
   const seenParcels = createParcelDedupeIndex();
@@ -633,14 +717,19 @@ export async function importLeads(
     }
     const apn = String(row.data.apn ?? "").trim();
     if (apn) {
-      if (existingParcels.has(row.data.state, row.data.county, apn) || seenParcels.has(row.data.state, row.data.county, apn)) {
+      // A lead imported before this file's mailing and property states were told
+      // apart is stored under the property's: it is still the same parcel.
+      const known =
+        existingParcels.has(row.data.state, row.data.county, apn) ||
+        (!!row.propertyState && existingParcels.has(row.propertyState, row.data.county, apn));
+      if (known || seenParcels.has(row.data.state, row.data.county, apn)) {
         result.duplicatesSkipped++;
         continue;
       }
       seenParcels.add(row.data.state, row.data.county, apn);
     } else if (Object.keys(row.dupCriteria).length > 0) {
       const duplicates = await storage.findDuplicateLeads(organizationId, row.dupCriteria);
-      if (duplicates.length > 0) {
+      if (duplicates.some(existingLeadBlocksImport)) {
         result.duplicatesSkipped++;
         continue;
       }
