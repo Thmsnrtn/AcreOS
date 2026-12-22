@@ -292,12 +292,12 @@ export const toolDefinitions = {
   },
   get_rental_underwriting_decision: {
     name: "get_rental_underwriting_decision",
-    description: "Get the latest rental underwriting decision recorded for one property — buy-and-hold or multifamily: the operator's call (acquire / offer / pass / hold), rationale, review date, and the engine's frozen predicted metrics as recorded at decision time (rental_acquisition for buy-and-hold; multifamily_noi for multifamily — measured NOI, cap rate, expense ratio; a null metric was not computable). With no strategy_pack it returns the most recent of either. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination.",
+    description: "Get the latest rental underwriting decision recorded for one property — buy-and-hold, multifamily or mobile-home park: the operator's call (acquire / offer / pass / hold), rationale, review date, and the engine's frozen predicted metrics as recorded at decision time (rental_acquisition for buy-and-hold; multifamily_noi for multifamily — measured NOI, cap rate, expense ratio; mobile_home_acquisition for a mobile-home park — recorded lot rent, occupancy and park-owned-home rent only, no comps; a null metric was not computable). With no strategy_pack it returns the most recent of any of them. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination.",
     parameters: {
       type: "object",
       properties: {
         property_id: { type: "number", description: "The property number" },
-        strategy_pack: { type: "string", enum: ["buy_and_hold", "multifamily"], description: "Optional: read only this strategy's decisions" }
+        strategy_pack: { type: "string", enum: ["buy_and_hold", "multifamily", "mobile_home"], description: "Optional: read only this strategy's decisions" }
       },
       required: ["property_id"]
     }
