@@ -78,12 +78,7 @@ import {
 import type { LateFeeRule, RentalLease, RentalUnitStatus } from "@shared/schema";
 import { windowNights } from "@shared/rental/strMetrics";
 import { readStrMetrics } from "./services/rental/strMetricsRead";
-import {
-  computeStayPnl,
-  allocateStayOperatingExpense,
-  stayNightsBetween,
-  type StayPnlReservationInput,
-} from "@shared/rental/stayPnl";
+import { readStayPnl } from "./services/rental/stayPnlRead";
 import {
   parseLateFeeRuleRow,
   proposeLateFee,
@@ -3660,54 +3655,16 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/reservations/:id/pnl", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [reservation] = await db.select().from(reservations)
-        .where(and(eq(reservations.id, routeParam(req.params.id)), eq(reservations.organizationId, orgId)));
-      if (!reservation) return Errors.notFound(res, "Reservation");
-
-      // The property's expense rows; the engine filters to OPERATING via noi.ts.
-      const expenseRows = await db
-        .select({
-          category: propertyExpenses.category,
-          amountCents: propertyExpenses.amountCents,
-          isOperating: propertyExpenses.isOperating,
-          incurredOn: propertyExpenses.incurredOn,
-        })
-        .from(propertyExpenses)
-        .where(and(
-          eq(propertyExpenses.organizationId, orgId),
-          eq(propertyExpenses.propertyId, reservation.propertyId),
-        ));
-
-      // A stay whose nights cannot be derived carries NO operating-expense share:
-      // the allocation is refused (null) — and the net with it — rather than
-      // computed over a substituted 0 nights, which would read as a recorded $0
-      // of overhead and overstate the stay's margin. The writers refuse a
-      // check-out on or before the check-in, so this guards a row no screen makes.
-      const stayNights = stayNightsBetween(String(reservation.checkIn), String(reservation.checkOut));
-      const allocation = stayNights == null
-        ? null
-        : allocateStayOperatingExpense({
-          expenseRows: expenseRows.map((r) => ({
-            category: r.category,
-            amountCents: Number(r.amountCents),
-            isOperating: r.isOperating,
-            incurredOn: String(r.incurredOn),
-          })),
-          stayNights,
-        });
-
-      const pnlReservation: StayPnlReservationInput = {
-        grossBookingCents: reservation.grossBookingCents ?? null,
-        channelFeeCents: reservation.channelFeeCents ?? null,
-        cleaningFeeCents: reservation.cleaningFeeCents ?? null,
-        taxesCents: reservation.taxesCents ?? null,
-      };
-      const pnl = computeStayPnl({
-        reservation: pnlReservation,
-        allocatedOperatingExpenseCents: allocation?.allocatedOperatingExpenseCents ?? null,
+      // The one shared read (server/services/rental/stayPnlRead.ts), so the
+      // Bookings tab and Pax's get_str_stay_pnl quote the same figures.
+      const read = await readStayPnl(orgId, routeParam(req.params.id));
+      if (!read) return Errors.notFound(res, "Reservation");
+      return res.json({
+        reservationId: read.reservation.id,
+        stayNights: read.stayNights,
+        pnl: read.pnl,
+        allocation: read.allocation,
       });
-
-      return res.json({ reservationId: reservation.id, stayNights, pnl, allocation });
     } catch (err) {
       return Errors.internal(res, err);
     }

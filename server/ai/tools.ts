@@ -756,6 +756,15 @@ export const toolDefinitions = {
       required: ["property_id"]
     }
   },
+  get_str_stay_pnl: {
+    name: "get_str_stay_pnl",
+    description: "Get one recorded short-term-rental stay's P&L, by the same calculation as the per-stay P&L on the Bookings tab: gross booking, channel fee, cleaning fee, taxes, the stay's share of the operating expenses recorded on its property (pro-rated by nights), and the net. An amount shown as null was not recorded — it is not zero — and the net is then null: say which amount is missing and never compute a net by treating it as zero. With no operating expense recorded on the property the share is unavailable and the net is null; never estimate an overhead ratio. Use the stayId from get_str_stays. Guest names are not returned. The result carries a coverage statement: state it.",
+    parameters: {
+      type: "object",
+      properties: { stay_id: { type: "string", description: "The stay's id (the stayId from get_str_stays)" } },
+      required: ["stay_id"]
+    }
+  },
   // Subdivision-family reads (subdivider + developer share the workspace).
   // They only read what is recorded for one parent parcel; nothing files with
   // a county and nothing is estimated. Coverage is stated on every result.
@@ -1800,6 +1809,7 @@ export const PAUSE_SAFE_TOOLS: ReadonlySet<string> = new Set([
   "get_str_stays",
   "get_str_performance",
   "get_str_underwriting_decision",
+  "get_str_stay_pnl",
   // Subdivision-family reads (they only read; no county filing, nothing estimated).
   "get_permit_gates",
   "get_subdivision_decision",
@@ -2883,6 +2893,12 @@ export async function executeTool(
       case "get_str_underwriting_decision": {
         const { paxGetStrUnderwritingDecision, strOutcomeToResult } = await import("./strTools");
         return strOutcomeToResult(await paxGetStrUnderwritingDecision(org.id, { property_id: args.property_id }));
+      }
+
+      case "get_str_stay_pnl": {
+        // The SAME shared read as GET /api/reservations/:id/pnl (stayPnlRead.ts).
+        const { paxGetStrStayPnl, stayPnlOutcomeToResult } = await import("./strStayPnlTools");
+        return stayPnlOutcomeToResult(await paxGetStrStayPnl(org.id, { stay_id: args.stay_id }));
       }
 
       case "get_permit_gates": {
@@ -5003,10 +5019,10 @@ export function getToolsForRole(role: string) {
   const roleToolMap: Record<string, string[]> = {
     executive: allTools,
     acquisitions: [...coreTools, ...memoryTools, "get_leads", "get_lead_details", "update_lead_status", "create_lead", "get_properties", "create_property", "get_deals", "create_deal", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "get_tasks", "create_task", "get_pipeline_summary", "generate_offer", "generate_offer_letter", "send_email", "send_sms", "run_comps_analysis", "schedule_followup", "draft_offer", "schedule_follow_up", "run_comps", "get_stale_leads", "draft_outreach_message"],
-    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "get_creative_finance_decision", "structure_creative_finance_terms", "record_creative_finance_decision_change", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
+    underwriting: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "update_property", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "get_creative_finance_decision", "structure_creative_finance_terms", "record_creative_finance_decision_change", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_str_stay_pnl", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "calculate_amortization", "get_cashflow_summary", "get_deals", "update_deal", "run_comps_analysis", "run_comps", "calculate_roi", "calculate_payment_schedule", "research_property", "draft_offer"],
     marketing: [...coreTools, ...memoryTools, "get_leads", "get_properties", "get_pipeline_summary", "create_task", "send_email", "send_sms", "get_stale_leads", "draft_outreach_message"],
     research: [...coreTools, ...memoryTools, "get_properties", "get_property_details", "get_leads", "create_property", "update_property", "run_comps_analysis", "run_comps", "research_property", "calculate_roi", "browse_web", "browse_search"],
-    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "get_creative_finance_decision", "structure_creative_finance_terms", "record_creative_finance_decision_change", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
+    documents: [...coreTools, "get_leads", "get_lead_details", "get_properties", "get_property_details", "get_notes", "get_note_acquisitions", "get_note_acquisition", "get_note_delinquency_ladder", "get_note_workout_analysis", "get_note_origination_records", "get_creative_finance_decision", "structure_creative_finance_terms", "record_creative_finance_decision_change", "move_note_acquisition_stage", "set_note_servicing_arrangement", "get_tax_certificates", "get_tax_certificate", "get_tax_certificate_clock", "get_tax_certificate_ledger", "record_tax_ledger_entry", "get_rent_roll", "get_rental_leases", "get_tenants", "get_lease_ledger", "get_rental_underwriting_decision", "get_property_performance", "record_rent_payment", "generate_scheduled_rent_charges", "get_rehab_projects", "get_rehab_detail", "get_flip_analysis", "append_holding_cost_entry", "record_exit_facts", "get_parcel_passport", "get_land_listings", "get_land_listing", "get_listing_paste_text", "get_land_payoff_quote", "mark_land_listing_listed", "get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status", "get_str_stays", "get_str_performance", "get_str_underwriting_decision", "get_str_stay_pnl", "get_permit_gates", "get_subdivision_decision", "get_lot_pricing", "record_tenant_sales_report", "get_deals", "get_wholesale_buy_box", "get_wholesale_triage", "get_wholesale_buyers", "get_wholesale_buyer_matches", "get_wholesale_assignments", "get_wholesale_decision", "get_wholesale_disposition_packet", "get_wholesale_blasts", "record_buyer_blast_response", "generate_offer_letter", "draft_offer"],
     assistant: allTools // Full access for the main assistant
   };
   
