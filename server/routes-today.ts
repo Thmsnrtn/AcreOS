@@ -61,6 +61,8 @@ import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./s
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
+import { acquiredBookToday, type AcquiredBookToday } from "./services/finance/acquiredBook";
+import { orgHoldsNotesCertificatesOrLeases } from "./storage/todayPropertyReads";
 import { routeParam } from "./utils/routeParams";
 const router = Router();
 
@@ -858,6 +860,8 @@ interface BriefInputs {
   noteIncomeDue30: number;   // scheduled payments on active notes due in the next 30 days
   leadsUncontacted14d: number; // open leads with no contact in 14+ days
   openDealsValue: number;    // value of open (not closed/cancelled) deals
+  openNotes?: number;        // open notes in the org's own seller-finance book
+  acquired?: AcquiredBookToday; // notes the org BOUGHT: a second book, always named, never added in
   firstClosePrefix?: string | null; // e.g. "Since the 4218 Cactus deal — "
 }
 
@@ -929,6 +933,8 @@ export function composeBrief(persona: Persona | undefined, inputs: BriefInputs):
     leadsUncontacted14d,
     openDealsValue,
     firstClosePrefix,
+    openNotes,
+    acquired,
   } = inputs;
   const money = (n: number) =>
     `$${Math.round(n).toLocaleString("en-US")}`;
@@ -941,7 +947,22 @@ export function composeBrief(persona: Persona | undefined, inputs: BriefInputs):
   // relabeled as something it does not measure; a persona whose own data
   // (e.g. rent) this route does not read gets the shared queue sentence.
   const queue = `Pax has ${plural(paxQueueItems, "item")} in your queue${counterInline}.`;
+  const boughtLate = acquired && acquired.lateCount > 0
+    ? `${plural(acquired.lateCount, "note")} you bought ${acquired.lateCount === 1 ? "is" : "are"} past due.`
+    : null;
+  const isNotePersona = persona === "note_investor" || persona === "note_originator" || persona === "note_servicer";
   const body = (() => {
+  // Two note books, each under its own name: "0 notes late" is untrue of an
+  // investor whose notes are all bought ones.
+  if (isNotePersona && acquired && acquired.activeNotes > 0) {
+    const posted = persona === "note_servicer" ? ` ${plural(postedLast24h, "payment")} posted in the last 24 hours,` : "";
+    const own = (openNotes ?? 0) > 0
+      ? ` Notes you originated: ${lateNotes} late or delinquent,${posted} ${money(noteIncomeDue30)} scheduled over the next 30 days.`
+      : "";
+    // A note with no due date is neither late nor current, so it is named.
+    const undated = acquired.undeterminableCount > 0 ? `, ${acquired.undeterminableCount} with no due date to judge by` : "";
+    return `Notes you bought: ${acquired.lateCount} past due${undated}${counterInline}, ${money(acquired.pendingPayments30)} scheduled over the next 30 days.${own}`;
+  }
   switch (persona) {
     case "note_investor":
     case "note_originator":
@@ -958,14 +979,14 @@ export function composeBrief(persona: Persona | undefined, inputs: BriefInputs):
     case "landlord":
       return `${queue} ${plural(openAlerts, "open alert")}.`;
     default:
-      if (paxQueueItems + openAlerts + lateNotes === 0) {
+      if (paxQueueItems + openAlerts + lateNotes === 0 && !boughtLate) {
         return "Quiet morning — nothing urgent from Pax. Good time to plan the next move.";
       }
       return `${queue} ${plural(openAlerts, "open alert")}.`;
   }
   })();
 
-  return `${prefix}${body}`;
+  return `${prefix}${body}${boughtLate && !isNotePersona ? ` ${boughtLate}` : ""}`;
 }
 
 // ── Pax-composed brief (Karpathy + Chesky upgrade) ──────────────────────────
@@ -1021,6 +1042,9 @@ async function composeBriefWithPax(
     openAlerts: inputs.openAlerts,
     lateOrDelinquentSellerFinanceNotes: inputs.lateNotes,
     notePaymentsScheduledNext30DaysUsd: inputs.noteIncomeDue30,
+    ...(inputs.acquired && inputs.acquired.activeNotes > 0
+      ? { lateNotesYouBought: inputs.acquired.lateCount, paymentsScheduledNext30DaysOnNotesYouBoughtUsd: inputs.acquired.pendingPayments30 }
+      : {}),
     leadsNotContactedIn14Days: inputs.leadsUncontacted14d,
     openDealsValueUsd: inputs.openDealsValue,
   });
@@ -1074,6 +1098,8 @@ interface BuiltQueue {
     staleListings: Property[];
     hasAnyProperty: boolean;
     allNotes: Awaited<ReturnType<typeof storage.getNotes>>;
+    /** The notes the org bought; null when that book could not be read. */
+    acquiredRows: AcquiredBookNote[] | null;
     taskItems: DecisionItem[];
     alertItems: DecisionItem[];
   };
@@ -1195,8 +1221,9 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
   // no items rather than breaking Today (the queue-state subtract below
   // follows the same honest-degradation pattern).
   let acquiredItems: DecisionItem[] = [];
+  let acquiredRows: AcquiredBookNote[] | null = null;
   try {
-    const acquiredRows = await db
+    acquiredRows = await db
       .select({
         id: acquiredNotesTable.id,
         noteNumber: acquiredNotesTable.noteNumber,
@@ -1275,6 +1302,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       staleListings,
       hasAnyProperty,
       allNotes,
+      acquiredRows,
       taskItems,
       alertItems,
     },
@@ -1304,6 +1332,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       allDeals,
       hasAnyProperty,
       allNotes,
+      acquiredRows,
       alertItems,
     } = gathered;
 
@@ -1444,6 +1473,9 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
 
     const projected30 = sumPayments(within(30));
     const projected90 = sumPayments(within(90));
+    // The notes they bought are a second book, reported beside this one and
+    // never added in. null: that book could not be read.
+    const acquired = acquiredRows ? acquiredBookToday(acquiredRows, now) : null;
 
     // ── Honest 90-day histories for KPI sparklines ─────────────────────────
     // We bucket by ~7-day windows over the last 90 days (≈ 13 buckets).
@@ -1543,7 +1575,10 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     }).length;
     const pendingDecisionCount = stalledLeads + waitingCounters + stuckDeals;
 
-    const hasAnyData = leadFigures.hasAnyLead || hasAnyProperty || allDeals.length > 0;
+    // Notes, tax certificates and leases are a book too: their owner may have
+    // no lead, property or deal, and is not a new customer.
+    const hasAnyData = leadFigures.hasAnyLead || hasAnyProperty || allDeals.length > 0 ||
+      allNotes.length > 0 || (await orgHoldsNotesCertificatesOrLeases(orgId));
 
     // ── MorningBrief: persona-typed one-liner above the queue ──────────────
     // Inputs come from the same gather we just did — no extra round-trips.
@@ -1567,16 +1602,20 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       leadsUncontacted14d: stalledLeads,
       firstClosePrefix,
       openDealsValue: pipelineValue,
+      openNotes: activeNotes.length,
+      acquired: acquired ?? undefined,
     };
     // Try Pax-composed first (feature-flagged); fall back to the static template.
     // composeBriefWithPax returns null when the flag is off, on error, or on
     // empty response — never throws, so the route is unconditionally safe.
     // The headline quotes money and the real book; without the book it is
-    // not written at all (the client renders no headline for null).
-    const composed = hasAnyData && bookKnown
+    // not written at all (the client renders no headline for null). Nor is it
+    // when the bought notes could not be read: "0 late" would be a guess.
+    const canWriteHeadline = hasAnyData && bookKnown && acquired !== null;
+    const composed = canWriteHeadline
       ? await composeBriefWithPax(persona, briefInputs, orgId)
       : null;
-    const brief: string | null = hasAnyData && bookKnown
+    const brief: string | null = canWriteHeadline
       ? (composed ?? composeBrief(persona, briefInputs))
       : null;
 
@@ -1595,6 +1634,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       realDeals,
       activeNotes,
       lateNotes: lateCount,
+      acquired,
       paymentsPosted24h: postedOvernight,
       paymentsReadFailed,
       openAlerts,
@@ -1615,6 +1655,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
         openDealsCount: activeDeals.length,
         pendingPayments30: projected30,
         lateCount,
+        acquired,
         // 90-day weekly history. Empty arrays where we can't derive honestly
         // (no snapshot table for pending-payments / late-count over time).
         cashHistory,
@@ -1668,6 +1709,8 @@ async function buildBriefCard(params: {
   realDeals: Array<{ updatedAt?: Date | string | null }>;
   activeNotes: Array<{ nextPaymentDate?: Date | string | null }>;
   lateNotes: number;
+  /** null: the bought notes could not be read. */
+  acquired: AcquiredBookToday | null;
   paymentsPosted24h: number;
   paymentsReadFailed: boolean;
   openAlerts: number;
@@ -1686,6 +1729,7 @@ async function buildBriefCard(params: {
   }).length;
 
   const unreadable: BriefSectionKey[] = params.paymentsReadFailed ? ["changed"] : [];
+  if (!params.acquired) unreadable.push("needsYou");
   let pendingAsksByTool: Record<string, number> = {};
   try {
     pendingAsksByTool = await countPendingActionsByTool(orgId);
@@ -1707,6 +1751,7 @@ async function buildBriefCard(params: {
     leadsCreated24h: params.leadsCreated24h,
     dealsUpdated24h: params.realDeals.filter((d) => within24h(d.updatedAt)).length,
     lateNotes: params.lateNotes,
+    acquiredNotesLate: params.acquired?.lateCount,
     notePaymentsDue7d,
     openAlerts: params.openAlerts,
     leadsUncontacted14d,

@@ -294,12 +294,17 @@ import { resolve } from "node:path";
 describe("DEFECT-0130 — the upload screens report what happened", () => {
   const read = (p: string) => readFileSync(resolve(__dirname, "../..", p), "utf8");
 
-  it("onboarding branches on 202 vs counts and never reads a shape the server does not send", () => {
+  // Rewritten 2026-12-21: the wizard no longer posts the file itself, so it has
+  // no 202-or-counts answer to branch on. It opens the Smart CSV importer and
+  // moves on only for leads that importer says are in
+  // (onboardingImportsTheirOwnFile.test.tsx renders it).
+  it("onboarding hands the file to the Leads page's importer and never reads a shape the server does not send", () => {
     const src = read("client/src/pages/onboarding-v2.tsx");
     expect(src).not.toMatch(/result\.imported \?\? result\.count/);
     expect(src).not.toMatch(/Leads imported successfully\./);
-    expect(src).toMatch(/status === 202 && body\?\.jobId/);
-    expect(src).toMatch(/body\?\.successCount/);
+    expect(src).not.toMatch(/fetch\("\/api\/import\/leads"/);
+    expect(src).toMatch(/<CsvImportSheet/);
+    expect(src).toMatch(/onLeadsChanged=/);
   });
 
   it("the data-import page only says 'queued' for a queued job", () => {

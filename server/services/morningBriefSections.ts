@@ -44,6 +44,8 @@ export interface BriefSectionInputs {
   // ── needs you ──
   /** Real seller-finance notes in status late / delinquent. */
   lateNotes: number;
+  /** Notes the org BOUGHT (acquired_notes) that are past due. A second book, never added into lateNotes. */
+  acquiredNotesLate?: number;
   /** Real active notes with a scheduled payment due in the next 7 days. */
   notePaymentsDue7d: number;
   /** Active portfolio alerts. */
@@ -160,6 +162,13 @@ export function composeBriefSections(inputs: BriefSectionInputs): BriefSections 
       `${plural(inputs.lateNotes, "note")} late or delinquent`,
       "/notes",
       "notes",
+    ),
+    item(
+      "acquired-notes-late",
+      inputs.acquiredNotesLate ?? 0,
+      `${plural(inputs.acquiredNotesLate ?? 0, "note")} you bought past due`,
+      "/notes",
+      "acquired_notes",
     ),
     item(
       "note-payments-due-7d",

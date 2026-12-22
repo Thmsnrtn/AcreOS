@@ -16,7 +16,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import { ContentReveal } from "@/components/ContentReveal";
 import { useFetchPropertyParcel, useFetchAllParcels } from "@/hooks/use-parcels";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useOrganization } from "@/hooks/use-organization";
 import { useSearch, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -196,6 +196,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const { filters: gisFilters, setFilters: setGisFilters, resetFilters: resetGisFilters, getShareableUrl } = usePersistedGisFilters();
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const openingFilterSettled = useRef(false);
   const [distressFilter, setDistressFilter] = useState<string>("any");
   const { toast } = useToast();
   const { mutate: fetchAllParcels, isPending: isFetchingAllParcels } = useFetchAllParcels();
@@ -583,6 +584,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
               <SavedViewsSelector
                 entityType="property"
                 currentFilters={{ status: statusFilter }}
+                openingFilterSettled={openingFilterSettled}
                 onApplyView={(view: SavedView) => {
                   if (view.filters && Array.isArray(view.filters)) {
                     const statusDef = view.filters.find((f: any) => f.field === "status");
