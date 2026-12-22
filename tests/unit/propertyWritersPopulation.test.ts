@@ -29,11 +29,15 @@
  * payload or spread that does not trace to a literal the file builds. One
  * canary fixture per shape pins that the walker still reads it.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { REPO_ROOT, listServerSources, parseSource, rel } from "../helpers/serverPopulation";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// Walks the server tree through a shared helper; the coverage run does not fit it in 30s.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 type Kind = "repository" | "via-repository" | "direct";
 
