@@ -109,9 +109,6 @@ const KNOWN_OFFENDERS = [
   "server/routes-ccr-templates.ts::createSchema",
   "server/routes-double-close.ts::createSchema",
   "server/routes-move-inspections.ts::inspectionSchema",
-  "server/routes-rentals.ts::leaseSchema",
-  "server/routes-rentals.ts::tenantBase",
-  "server/routes-rentals.ts::unitCreateSchema",
   "server/routes-tax-researcher.ts::auctionBodySchema",
 ];
 
