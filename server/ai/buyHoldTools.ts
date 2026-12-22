@@ -449,12 +449,13 @@ export async function paxGetRentalUnderwritingDecision(
 /**
  * One property's recorded occupancy (from the units and active leases entered
  * or imported into this account) and its trailing-12 cash-basis income /
- * operating expense / NOI (rent payments received and the expense ledger) —
+ * operating expense / NOI (rent payments received, recorded payouts of
+ * checked-out short-term stays, and the expense ledger) —
  * the SAME derivations the property analytics screen runs
  * (`computeOccupancySnapshot`, `t12ForProperty`), never a re-derivation here.
  * Read-only. Each half is reported only if its source rows exist: occupancy
- * needs modelled rentable units; the T-12 needs at least one rent payment or
- * operating expense in the window. When neither exists the tool refuses.
+ * needs modelled rentable units; the T-12 needs at least one rent payment, stay
+ * payout or operating expense in the window. When neither exists the tool refuses.
  */
 export async function paxGetPropertyPerformance(
   orgId: number,
@@ -520,13 +521,18 @@ export async function paxGetPropertyPerformance(
   const { t12ForProperty } = await import("../routes-investor-analytics");
   const t12 = await t12ForProperty(orgId, propertyId);
   const t12HasActivity = t12.months.some((m) => m.incomeCents !== 0 || m.operatingExpenseCents !== 0);
+  // Stays the income line leaves out. Said in words, so a $0 is not read as "no stays".
+  const staysLeftOut = [
+    t12.stays.withoutPayout > 0 && `${t12.stays.withoutPayout} checked-out stay(s) have no payout recorded, so they add nothing to income`,
+    t12.stays.notMarkedCheckedOut > 0 && `${t12.stays.notMarkedCheckedOut} stay(s) whose check-out date has passed are not marked checked out, so they are not counted`,
+  ].filter((line): line is string => line !== false);
 
-  if (!occupancy.measurable && !t12HasActivity) {
+  if (!occupancy.measurable && !t12HasActivity && staysLeftOut.length === 0) {
     return {
       ok: false,
       refusal: {
         what: "Nothing is recorded for this property that occupancy or a T-12 can be read from",
-        why: "It has no rentable units modelled, and no rent payments or operating expenses in the last twelve months",
+        why: "It has no rentable units modelled, and no rent payments, stay payouts or operating expenses in the last twelve months",
         unlock: "Add the units or import a rent roll, and record rent payments and expenses — then ask again",
       },
     };
@@ -536,7 +542,8 @@ export async function paxGetPropertyPerformance(
     data: {
       coverage: coverage(
         "this answer reads THIS property's recorded units, active leases, rent payments received and operating-expense ledger only. " +
-          "The T-12 is cash basis (rent received, expenses spent), not a seller's pro-forma, and carries no DSCR claim.",
+          "The T-12 is cash basis (rent received, expenses spent), not a seller's pro-forma, and carries no DSCR claim. " +
+          "Its income also includes the recorded payout of each checked-out short-term stay, by check-out date and shown apart from rent (stayIncomeCents).",
       ),
       propertyId,
       occupancy: occupancy.measurable
@@ -548,11 +555,13 @@ export async function paxGetPropertyPerformance(
             windowStartMonth: t12.windowStartMonth,
             totals: t12.totals,
             months: t12.months,
+            stays: t12.stays,
           }
         : null,
+      staysLeftOut: staysLeftOut.length > 0 ? staysLeftOut : undefined,
       statement: t12HasActivity
         ? undefined
-        : "No rent payments or operating expenses are recorded for this property in the last twelve months, so there is no T-12 to report. Say exactly that — never estimate one.",
+        : "No rent payments, stay payouts or operating expenses are recorded for this property in the last twelve months, so there is no T-12 to report. Say exactly that — never estimate one.",
     },
   };
 }
@@ -728,13 +737,16 @@ export async function paxGenerateScheduledRentCharges(
     throughDate,
     leaseId,
     userId: userId ?? undefined,
+    // One sentence in a chat must not post years of rent on a sitting tenant.
+    fromTrackedMonth: true,
   });
   return {
     ok: true,
     data: {
       message:
         "Generated the scheduled rent charges the lease schedule implies. These are ledger charges only — " +
-        "nothing was collected and no tenant was contacted." +
+        "nothing was collected and no tenant was contacted. Months from before AcreOS was tracking a lease are " +
+        "not posted this way; the landlord can post those under Rent due on the Rent roll." +
         (result.creditAppliedCents > 0
           ? " Money the tenant had already paid ahead was applied to the open charges."
           : ""),

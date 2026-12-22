@@ -26,6 +26,7 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 export const paxRepo = {
   // PAX KNOWLEDGE BASE
@@ -176,10 +177,15 @@ export const paxRepo = {
     return true;
   },
 
-  async setConversationProject(this: DatabaseStorage, organizationId: number, conversationId: number, projectId: number | null): Promise<void> {
+  /** This person's own conversation only — a Pax conversation is private (aiRepo.ts). */
+  async setConversationProject(this: DatabaseStorage, organizationId: number, userId: string, conversationId: number, projectId: number | null): Promise<void> {
     await db.update(aiConversations)
       .set({ activeProjectId: projectId, updatedAt: clock.now() } as any)
-      .where(and(eq(aiConversations.id, conversationId), eq(aiConversations.organizationId, organizationId)));
+      .where(and(
+        eq(aiConversations.id, conversationId),
+        eq(aiConversations.organizationId, organizationId),
+        eq(aiConversations.userId, userId),
+      ));
   },
 
   // (PAX SCHEDULED TASKS lived here until K8-2 / FQ-3 PR 2 retired the
@@ -187,7 +193,7 @@ export const paxRepo = {
   // type 'pax_prompt' — see getPaxPromptTaskViews in agentWorkflowsRepo.)
 
   // PAX ENTITY SEARCH (for @ mentions)
-  async searchPaxEntities(this: DatabaseStorage, orgId: number, query: string, type: string, limit: number): Promise<{ type: string; id: number; name: string; preview: string }[]> {
+  async searchPaxEntities(this: DatabaseStorage, orgId: number, query: string, type: string, limit: number, leadScope?: AssignedLeadScope): Promise<{ type: string; id: number; name: string; preview: string }[]> {
     const results: { type: string; id: number; name: string; preview: string }[] = [];
     const q = `%${query}%`;
 
@@ -198,6 +204,7 @@ export const paxRepo = {
           eq(leads.organizationId, orgId),
           or(ilike(leads.firstName, q), ilike(leads.lastName, q), ilike(leads.email, q)),
           isNull(leads.deletedAt),
+          inLeadScope(leadScope),
         ))
         .limit(limit);
       for (const r of leadRows) {

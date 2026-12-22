@@ -43,6 +43,8 @@ import { validateCompliance } from "./services/complianceValidator";
 import { recordAttemptIfDetected } from "./utils/injectionRateLimiter";
 import { poolDebit, refundPoolDebit, poolRefusalDetails } from "./services/creditPool";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { rowsInLeadScope } from "./storage/leadScope";
 
 const router = Router();
 
@@ -101,7 +103,11 @@ router.post("/draft-reply", async (req: AuthenticatedRequest, res: Response) => 
       .from(inboxMessages)
       .where(and(eq(inboxMessages.id, messageId), eq(inboxMessages.organizationId, orgId)))
       .limit(1);
-    if (!message) return Errors.notFound(res, "Inbox message");
+    // A message from a lead outside the caller's assigned leads would put that
+    // lead's name and notes in the draft.
+    if (!message || (await rowsInLeadScope(orgId, await assignedLeadScopeForRequest(req), [message], (m) => m.leadId)).length === 0) {
+      return Errors.notFound(res, "Inbox message");
+    }
 
     // P0-14: every interpolated value below is user-controlled. We build the
     // raw block, then wrap it in <<USER_DATA>>...<<END_USER_DATA>> so the
