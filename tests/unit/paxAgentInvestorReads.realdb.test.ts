@@ -44,7 +44,7 @@ let propA2 = 0; // org A: nothing recorded
 let propB = 0; // org B: its own own-book decision
 let dealOwn = 0; // org A: own_investment, full tracker
 let dealUntagged = 0; // org A: no tag, nothing recorded
-let dealRemoved = 0; // org A: soft-deleted
+let dealRemoved = 0; // org A: deleted the way bulkDeleteDeals deletes, by status
 let dealB = 0; // org B: client, tracker recorded
 
 const INPUTS_A = {
@@ -106,9 +106,9 @@ async function seedDeal(
 ): Promise<number> {
   const { sql } = await import("drizzle-orm");
   const rows = await q<{ id: number }>(sql`
-    INSERT INTO deals (organization_id, property_id, type, status, deal_book, dual_agency_side, disclosure_acknowledged_at, disclosure_doc_ref, deleted_at)
-    VALUES (${organizationId}, ${propertyId}, 'acquisition', 'negotiating', ${f.book ?? null}, ${f.side ?? null},
-            ${f.ack ? new Date(f.ack) : null}, ${f.doc ?? null}, ${f.deleted ? new Date() : null})
+    INSERT INTO deals (organization_id, property_id, type, status, deal_book, dual_agency_side, disclosure_acknowledged_at, disclosure_doc_ref)
+    VALUES (${organizationId}, ${propertyId}, 'acquisition', ${f.deleted ? "deleted" : "negotiating"}, ${f.book ?? null}, ${f.side ?? null},
+            ${f.ack ? new Date(f.ack) : null}, ${f.doc ?? null})
     RETURNING id`);
   return rows[0].id;
 }

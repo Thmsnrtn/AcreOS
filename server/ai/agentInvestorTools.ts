@@ -37,10 +37,11 @@
  * model-supplied argument; every lookup is filtered by it, so another
  * account's property or deal reads exactly like one that does not exist.
  */
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { deals, decisionSnapshots, scenarios } from "@shared/schema";
 import type { ScenarioAssumption, ScenarioMetric } from "@shared/economics/scenario";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
+import { liveDeal } from "../storage/liveBook";
 
 export type AgentInvestorToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -217,7 +218,7 @@ export async function paxGetDualAgencyRecord(
       disclosureDocRef: deals.disclosureDocRef,
     })
     .from(deals)
-    .where(and(eq(deals.id, dealId), eq(deals.organizationId, orgId), isNull(deals.deletedAt)))
+    .where(and(eq(deals.id, dealId), eq(deals.organizationId, orgId), liveDeal()))
     .limit(1);
 
   if (!deal) {
