@@ -20,13 +20,18 @@
  *   GET  /api/buyer-blasts                 — list, optional ?propertyId=
  *   GET  /api/buyer-blasts/:id             — detail with recipients
  *   PATCH /api/buyer-blasts/recipients/:id — mark response
+ *
+ *   GET   /api/buyer-profiles              — the org's own cash buyers + buy box
+ *   PATCH /api/buyer-profiles/:id          — edit one buyer's buy box
+ *     (a buyer is created by POST /api/ai/buyer-matching/profile and scored by
+ *     POST /api/ai/buyer-matching/match)
  */
 
 import { offerabilityRefusal } from "./services/listability";
-import { leadNotOptedOutSql } from "./services/leadContactability";
+import { leadHasOptedOut, leadNotOptedOutSql } from "./services/leadContactability";
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, asc, desc, eq, sql, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import {
   buyerBlasts,
@@ -62,6 +67,24 @@ const blastBodySchema = z.object({
   // operator's recorded acknowledgement before a real send (Leg 3).
   ackComplianceWarning: z.boolean().default(false),
 });
+
+// The same flat buy-box fields POST /api/ai/buyer-matching/profile takes, for
+// an edit: absent means unchanged, null clears the criterion.
+const buyBoxPatchSchema = z.object({
+  targetStates: z.array(z.string().trim().length(2)).max(60).nullable().optional(),
+  targetCounties: z.array(z.string().trim().min(1).max(120)).max(200).nullable().optional(),
+  priceRangeMin: z.number().nonnegative().nullable().optional(),
+  priceRangeMax: z.number().nonnegative().nullable().optional(),
+  acreageMin: z.number().nonnegative().nullable().optional(),
+  acreageMax: z.number().nonnegative().nullable().optional(),
+  financing: z.boolean().optional(),
+}).strict();
+
+type BuyerPreferences = NonNullable<typeof buyerProfiles.$inferSelect["preferences"]>;
+type BuyerFinancialInfo = NonNullable<typeof buyerProfiles.$inferSelect["financialInfo"]>;
+
+/** Buyers shown on the page; `total` says when there are more. */
+const BUYER_LIST_LIMIT = 500;
 
 export function registerBuyerBlastRoutes(app: Express): void {
   const ownerOrAdmin = requireRole(["owner", "admin"]);
@@ -124,11 +147,17 @@ export function registerBuyerBlastRoutes(app: Express): void {
           .orderBy(desc(buyerPropertyMatches.matchScore))
           .limit(500);
 
+        // One email per address: the same person can be on file twice (two
+        // buy boxes, or a match recorded twice). Highest score first, so the
+        // best match is the one kept.
+        const addressed = new Set<string>();
         const eligible = matches.filter((m) => {
           if (!m.buyerEmail) return false;
-          if (financingType === "any") return true;
-          const ft = (m.financialInfo as any)?.financingType;
-          return ft === financingType;
+          if (financingType !== "any" && m.financialInfo?.financingType !== financingType) return false;
+          const address = m.buyerEmail.trim().toLowerCase();
+          if (addressed.has(address)) return false;
+          addressed.add(address);
+          return true;
         });
 
         // ── Trey 2026-05-27: cadence guardrails ────────────────────────────
@@ -282,6 +311,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
         // summarize on the blast.
         let sentCount = 0;
         let failedCount = 0;
+        const reachedBuyerIds: number[] = [];
         await Promise.all(
           sendable.map(async (m) => {
             try {
@@ -299,6 +329,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
               // recipient row, and counted toward that buyer's cadence cap.
               if (result?.success === true) {
                 sentCount++;
+                reachedBuyerIds.push(m.buyerId);
                 await db
                   .update(buyerBlastRecipients)
                   .set({ status: "sent", sentAt: clock.now() })
@@ -319,6 +350,23 @@ export function registerBuyerBlastRoutes(app: Express): void {
             }
           }),
         );
+
+        // A blast that really went out IS a contact: stamp it on each buyer it
+        // reached, which is what Buyer List Health and the freshness buckets
+        // read. Mail has already left, so a failure here is logged and never
+        // turned into an error that would invite a second send.
+        if (reachedBuyerIds.length > 0) {
+          try {
+            await db
+              .update(buyerProfiles)
+              .set({
+                engagement: sql`CASE WHEN jsonb_typeof(${buyerProfiles.engagement}) = 'object' THEN ${buyerProfiles.engagement} ELSE '{}'::jsonb END || jsonb_build_object('lastContactDate', ${clock.now().toISOString()}::text)`,
+              })
+              .where(and(eq(buyerProfiles.organizationId, orgId), inArray(buyerProfiles.id, reachedBuyerIds)));
+          } catch (stampErr) {
+            logger.error("buyerBlast.lastContact stamp failed", stampErr instanceof Error ? stampErr : undefined);
+          }
+        }
 
         // Finalize blast counters. The status must tell the truth about
         // the outcome (W-DEF-1): a blast where every send failed and zero
@@ -360,6 +408,129 @@ export function registerBuyerBlastRoutes(app: Express): void {
         });
       } catch (err) {
         logger.error("buyerBlast.create failed", err instanceof Error ? err : undefined);
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
+  // ── GET /api/buyer-profiles ──────────────────────────────────────────────
+  // The org's own buyers. Name and contact come from the lead the profile
+  // points at — this org's, and not a deleted one (a blast skips it too).
+  app.get(
+    "/api/buyer-profiles",
+    isAuthenticated,
+    getOrCreateOrg,
+    ownerOrAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const [{ total }] = await db
+          .select({ total: count() })
+          .from(buyerProfiles)
+          .where(eq(buyerProfiles.organizationId, orgId));
+        const rows = await db
+          .select({
+            id: buyerProfiles.id,
+            isActive: buyerProfiles.isActive,
+            preferences: buyerProfiles.preferences,
+            financialInfo: buyerProfiles.financialInfo,
+            engagement: buyerProfiles.engagement,
+            leadId: leads.id,
+            firstName: leads.firstName,
+            lastName: leads.lastName,
+            email: leads.email,
+            doNotContact: leads.doNotContact,
+            optOutDate: leads.optOutDate,
+          })
+          .from(buyerProfiles)
+          .leftJoin(leads, and(eq(leads.id, buyerProfiles.leadId), eq(leads.organizationId, orgId), isNull(leads.deletedAt)))
+          .where(eq(buyerProfiles.organizationId, orgId))
+          .orderBy(desc(buyerProfiles.id))
+          .limit(BUYER_LIST_LIMIT);
+        return res.json({
+          total: Number(total),
+          buyers: rows.map((r) => ({
+            id: r.id,
+            leadId: r.leadId,
+            name: [r.firstName, r.lastName].filter(Boolean).join(" ").trim() || null,
+            email: r.email,
+            optedOut: leadHasOptedOut(r),
+            isActive: r.isActive !== false,
+            targetStates: r.preferences?.states ?? [],
+            targetCounties: r.preferences?.counties ?? [],
+            priceRangeMin: r.preferences?.minPrice ?? null,
+            priceRangeMax: r.preferences?.maxPrice ?? null,
+            acreageMin: r.preferences?.minAcreage ?? null,
+            acreageMax: r.preferences?.maxAcreage ?? null,
+            financingType: r.financialInfo?.financingType ?? null,
+            lastContactDate: r.engagement?.lastContactDate ?? null,
+          })),
+        });
+      } catch (err) {
+        logger.error("buyerProfiles.list failed", err instanceof Error ? err : undefined);
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
+  // ── PATCH /api/buyer-profiles/:id ────────────────────────────────────────
+  // Edit a buy box. Merged into what is stored, so a criterion this form does
+  // not show (zoning, terrain …) survives. Existing matches keep their score
+  // until the property is matched again.
+  app.patch(
+    "/api/buyer-profiles/:id",
+    isAuthenticated,
+    getOrCreateOrg,
+    ownerOrAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const id = parseInt(routeParam(req.params.id), 10);
+        if (Number.isNaN(id)) return Errors.badRequest(res, "Invalid buyer id");
+        const parsed = buyBoxPatchSchema.safeParse(req.body);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        const patch = parsed.data;
+        if (!hasWritableValues(patch)) return Errors.badRequest(res, "No fields to update");
+
+        const [existing] = await db
+          .select({ preferences: buyerProfiles.preferences, financialInfo: buyerProfiles.financialInfo })
+          .from(buyerProfiles)
+          .where(and(eq(buyerProfiles.id, id), eq(buyerProfiles.organizationId, orgId)))
+          .limit(1);
+        if (!existing) return Errors.notFound(res, "Buyer");
+
+        // `undefined` in a jsonb object is not written, so a cleared criterion
+        // leaves the stored object rather than lingering as null.
+        const preferences: BuyerPreferences = {
+          ...existing.preferences,
+          ...(patch.targetStates !== undefined ? { states: patch.targetStates?.map((s) => s.toUpperCase()) } : {}),
+          ...(patch.targetCounties !== undefined ? { counties: patch.targetCounties ?? undefined } : {}),
+          ...(patch.priceRangeMin !== undefined ? { minPrice: patch.priceRangeMin ?? undefined } : {}),
+          ...(patch.priceRangeMax !== undefined ? { maxPrice: patch.priceRangeMax ?? undefined } : {}),
+          ...(patch.acreageMin !== undefined ? { minAcreage: patch.acreageMin ?? undefined } : {}),
+          ...(patch.acreageMax !== undefined ? { maxAcreage: patch.acreageMax ?? undefined } : {}),
+        };
+        if (preferences.minPrice !== undefined && preferences.maxPrice !== undefined && preferences.minPrice > preferences.maxPrice) {
+          return Errors.badRequest(res, "The lowest price is above the highest price.");
+        }
+        if (preferences.minAcreage !== undefined && preferences.maxAcreage !== undefined && preferences.minAcreage > preferences.maxAcreage) {
+          return Errors.badRequest(res, "The smallest acreage is above the largest acreage.");
+        }
+        const wasCash = existing.financialInfo?.financingType === "cash";
+        const financialInfo: BuyerFinancialInfo = {
+          ...existing.financialInfo,
+          // As on create, the price ceiling is also the budget the matcher reads.
+          ...(patch.priceRangeMax !== undefined ? { budget: patch.priceRangeMax ?? undefined } : {}),
+          ...(patch.financing === true ? { financingType: "cash" } : {}),
+          // "Not cash" removes that claim and asserts nothing else in its place.
+          ...(patch.financing === false && wasCash ? { financingType: undefined } : {}),
+        };
+
+        const { buyerMatchingAIService } = await import("./services/buyerMatchingAI");
+        const row = await buyerMatchingAIService.updateBuyerProfile(orgId, id, { preferences, financialInfo });
+        return res.json({ buyer: { id: row.id } });
+      } catch (err) {
+        logger.error("buyerProfiles.patch failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
       }
     },
