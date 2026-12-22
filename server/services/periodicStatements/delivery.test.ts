@@ -26,6 +26,7 @@ type StatementRow = {
   organizationId: number;
   cycleStart: string;
   cycleEnd: string;
+  generatedAt: Date;
   dueDate: string;
   amountDueCents: number;
   deliveryStatus: string;
@@ -150,6 +151,7 @@ function seed(overrides: { deliveryStatus?: string; borrowerEmail?: string | nul
     organizationId: 7,
     cycleStart: "2026-06-01",
     cycleEnd: "2026-06-30",
+    generatedAt: new Date("2026-07-01T09:05:00.000Z"),
     dueDate: "2026-07-01",
     amountDueCents: 50_000,
     deliveryStatus: overrides.deliveryStatus ?? "pending",
