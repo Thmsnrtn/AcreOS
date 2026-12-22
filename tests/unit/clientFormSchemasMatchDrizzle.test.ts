@@ -97,13 +97,29 @@ describe("every client-safe form schema still matches its drizzle-zod original",
     ).toBe(PAIRS.length);
   });
 
-  it("entity-forms.ts stays client-safe: zod and its sibling form modules only — no drizzle, no @shared/schema", async () => {
+  it("entity-forms.ts stays client-safe: zod, its sibling form modules and import-free leaves only — no drizzle, no @shared/schema", async () => {
     const { readFileSync } = await import("node:fs");
     const { stripComments } = await import("../helpers/stripComments");
     const src = stripComments(readFileSync("shared/forms/entity-forms.ts", "utf8"));
     const from = [...src.matchAll(/\bfrom\s+"([^"]+)"/g)].map((m) => m[1]).sort();
     expect(from.length, "the import parse found imports").toBeGreaterThan(3);
-    expect(from.filter((m) => m !== "zod" && !/^\.\/[\w-]+$/.test(m))).toEqual([]);
+    // 2026-12-22: the parcel form refuses a date that does not exist (Feb 30)
+    // with the calendar helper the server uses. A leaf is allowed here only
+    // because it imports NOTHING, so no table can reach the client through it;
+    // that is asserted, not assumed.
+    const PURE_LEAVES: Record<string, string> = {
+      "../dates/calendar": "shared/dates/calendar.ts",
+    };
+    for (const [spec, file] of Object.entries(PURE_LEAVES)) {
+      expect(from, `${spec} is listed as a leaf but no longer imported`).toContain(spec);
+      const leaf = stripComments(readFileSync(file, "utf8"));
+      expect(leaf, `${file} was read`).toContain("export function isCalendarDate");
+      expect(
+        leaf.match(/\bfrom\s*["'][^"']+["']|\bimport\s*(?:\(\s*)?["'][^"']+["']|\brequire\s*\(/g) ?? [],
+        `${file} must import nothing to stay client-safe`,
+      ).toEqual([]);
+    }
+    expect(from.filter((m) => m !== "zod" && !/^\.\/[\w-]+$/.test(m) && !(m in PURE_LEAVES))).toEqual([]);
   });
 
   for (const { name, drizzle, plain } of PAIRS) {

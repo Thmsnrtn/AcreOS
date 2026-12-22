@@ -140,6 +140,8 @@ vi.mock("../../server/db", () => {
     from: () => step,
     where: () => step,
     limit: () => step,
+    // (2026-12-21) The portal session also asks which Form 1098s were issued.
+    orderBy: () => step,
     then: (ok: any, no: any) => Promise.resolve([{ timezone: LENDER_TZ }]).then(ok, no),
   };
   return {

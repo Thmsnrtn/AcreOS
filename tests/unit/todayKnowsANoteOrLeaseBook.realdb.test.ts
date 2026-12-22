@@ -156,6 +156,26 @@ describe.runIf(realDbAvailable)("Today and a book of notes, certificates or leas
     expect(body.brief).not.toContain("Quiet morning");
   });
 
+  it("a payment due today, where the lender is, is coming due and not late, in both books", async () => {
+    const orgId = await newOrg();
+    await pool.query("UPDATE organizations SET timezone = 'America/Chicago' WHERE id = $1", [orgId]);
+    await buyNote(orgId, "due-today", "performing", "2027-01-01");
+    await originateNote(orgId, { nextPaymentDate: new Date("2027-01-01T00:00:00Z") });
+    const { setSimulatedClockOffset } = await import("../../server/utils/clock");
+    const at = async (iso: string) => {
+      setSimulatedClockOffset(Date.parse(iso) - Date.now());
+      try { return (await today()).cash; } finally { setSimulatedClockOffset(0); }
+    };
+    // 9pm on January 1 in Chicago. UTC is already on the 2nd.
+    expect(await at("2027-01-02T03:00:00Z")).toMatchObject({
+      lateCount: 0, pendingPayments30: 20, acquired: { lateCount: 0, pendingPayments30: 250.5 },
+    });
+    // Past midnight there: both are late, and neither is still coming.
+    expect(await at("2027-01-02T07:00:00Z")).toMatchObject({
+      lateCount: 1, pendingPayments30: 0, acquired: { lateCount: 1, pendingPayments30: 0 },
+    });
+  });
+
   it("when the bought notes can't be read, Today says so instead of reporting none late", async () => {
     await buyNote(await newOrg(), "unread", "performing", day(-40));
     persona = "note_investor";

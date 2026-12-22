@@ -475,7 +475,9 @@ async function checkEnvironmental(lat: number, lng: number): Promise<Environment
         superfundSitesWithin5Miles: 0,
         nearestHazardName: null,
         nearestHazardDistanceMiles: null,
-        risk: "low",
+        // The Superfund source did not answer: a distant RCRA facility does
+        // not make that "low".
+        risk: "unknown",
       };
 
   // Fold in the nearest RCRA facility if it is closer than the nearest
@@ -483,7 +485,7 @@ async function checkEnvironmental(lat: number, lng: number): Promise<Environment
   if (rcraSite && (result.nearestHazardDistanceMiles === null || rcraSite.distanceMiles < result.nearestHazardDistanceMiles)) {
     result.nearestHazardName = rcraSite.name;
     result.nearestHazardDistanceMiles = Math.round(rcraSite.distanceMiles * 10) / 10;
-    if (rcraSite.distanceMiles <= 1 && result.risk === "low") result.risk = "medium";
+    if (rcraSite.distanceMiles <= 1 && (result.risk === "low" || result.risk === "unknown")) result.risk = "medium";
   }
 
   return result;
@@ -944,7 +946,7 @@ async function checkEndangeredSpecies(lat: number, lng: number): Promise<Endange
 
     return { status: "done", speciesCount: speciesList.length, hasListedSpecies: hasListed, speciesNames: speciesList.slice(0, 10), riskLevel };
   } catch {
-    return { status: "done", speciesCount: 0, hasListedSpecies: false, speciesNames: [], riskLevel: "none" };
+    return { status: "error", speciesCount: 0, hasListedSpecies: false, speciesNames: [], riskLevel: "none" };
   }
 }
 
@@ -1384,7 +1386,8 @@ function scoreChecks(checks: AutoDDReport["checks"]): { score: number; risk: Ris
   } else if (checks.wetlands.risk === "medium") {
     score -= 8; offerAdjustment -= 5;
     redFlags.push(`Minor wetlands presence — ${checks.wetlands.wetlandAcres.toFixed(1)} acres`);
-  } else {
+  } else if (checks.wetlands.status === "done" && checks.wetlands.risk === "low") {
+    // Only claim it when the wetlands service answered.
     greenFlags.push("No wetlands detected");
   }
 
@@ -1427,13 +1430,26 @@ function scoreChecks(checks: AutoDDReport["checks"]): { score: number; risk: Ris
   return { score, risk, redFlags, greenFlags, offerAdjustment };
 }
 
+/** The flood, wetlands and EPA checks that gave no reading. */
+export function unansweredCoreChecks(checks: AutoDDReport["checks"] | null | undefined): string[] {
+  const core: Array<[string, { status: string; risk: RiskLevel } | undefined]> = [
+    ["flood zone", checks?.floodZone],
+    ["wetlands", checks?.wetlands],
+    ["EPA sites", checks?.environmental],
+  ];
+  return core.filter(([, c]) => !c || c.status !== "done" || c.risk === "unknown").map(([name]) => name);
+}
+
 function buildAiSummary(report: Partial<AutoDDReport>): string {
   const { checks, overallScore, redFlags, greenFlags } = report;
   if (!checks) return "";
 
   const parts: string[] = [];
+  const unanswered = unansweredCoreChecks(checks);
 
-  if (overallScore && overallScore >= 80) {
+  if (unanswered.length > 0) {
+    parts.push(`Not checked, no answer from the source: ${unanswered.join(", ")}. The score of ${overallScore}/100 leaves these out, so it is not a clean result.`);
+  } else if (overallScore && overallScore >= 80) {
     parts.push(`This parcel scores ${overallScore}/100 — strong fundamentals with minimal risk factors.`);
   } else if (overallScore && overallScore >= 60) {
     parts.push(`This parcel scores ${overallScore}/100 — acceptable risk profile with some concerns to factor into pricing.`);
@@ -1577,7 +1593,7 @@ export async function runAutoDueDiligence(
     checks.wetlands.risk === "low",
     checks.environmental.risk === "low",
     checks.roadAccess.risk === "low",
-    !checks.endangeredSpecies?.hasListedSpecies,
+    checks.endangeredSpecies?.status === "done" && !checks.endangeredSpecies.hasListedSpecies,
   ].filter(Boolean).length;
 
   const partial: Partial<AutoDDReport> = {

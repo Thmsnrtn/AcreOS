@@ -14,6 +14,7 @@ Findings 1, 3, 4 and 5 of the data hunt, plus the held-back item on saved views.
 ## What changed
 
 - **Today** counts bought notes, originated notes, tax certificates and leases as a book. Deleted originated notes do not count. The other three tables have no deleted state. Showing the queue also shows the headline, the note card and the cash strip, and those read originated notes only, so an investor whose notes are all bought ones would have read "0 notes late". Bought notes are now reported beside them, under their own name, never added into one total. If they cannot be read, Today says so. A bought note with no due date is counted as such in the headline, not folded into "0 past due".
+- **Today's cash strip** measures late and coming-due payments, in both books, from the lender's own calendar day, as Finance does. Against the clock, an originated note due today was in neither figure, and a bought one read as late once UTC reached the next day.
 - **Importing again after undo or delete** brings the rows in. A deleted lead blocks its row only if that person opted out or is do-not-contact. One rule, `existingLeadBlocksImport` in `server/services/leads/parcelDedupe.ts`, is used by all four lead importers. The existing-lead reads still include deleted rows.
 - **The wizard** opens the Smart CSV importer from the Leads page and moves on only when at least one lead is in, after any undo.
 - **`importLeads`** reads an unknown header by its words, with the mapper Smart CSV uses, and lists the columns it did not import in the preview, the result and the background job.
@@ -24,6 +25,7 @@ Findings 1, 3, 4 and 5 of the data hunt, plus the held-back item on saved views.
 
 - New tests, all green: `todayKnowsANoteOrLeaseBook.realdb` (8), `todayNamesTheBoughtNotes` (9), `reimportAfterUndo.realdb` (16), `onboardingImportsTheirOwnFile` (4), `leadImportReadsUnknownHeaders.realdb` (7), `customFieldSaveKeepsTheValue` (4), `savedViewNameMatchesTheList` (7), `savedViewsAreYoursUntilShared.realdb` (3).
 - Every fix was put back to its old behaviour once, and its test went red: Today's question about a book (6 failed), the bought notes in the headline (1), the unread book (1), the bought notes on the card (2), the import rule (6), the import rule ignoring opt-outs (10), the wizard always moving on (3), the header mapper (5), the ignored columns (1), the custom field draft (3), the view name (4), the default view (2), private views (3).
+- The lender's day on the cash strip: one new test on a real database, red with the clock put back in either book.
 - Neighbour tests: 205 files, 3,434 tests, none skipped. One failed, because a new test had not declared the sweep budget. It does now, and the final run of 15 files (190 tests, none skipped), that gate included, passes.
 - `npm run check`: every lint and ratchet step rc 0 on this tree, and the commit hook type-checked it. The full run, `check:tests` included, is CI's
 

@@ -44,6 +44,7 @@ import { Router, type Response } from "express";
 import { and, desc, eq, gt, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, scheduledTasks, scheduledTaskRuns, paxMorningBriefs, type Property } from "@shared/schema";
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
+import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
 import { todayGuard } from "./middleware/expensiveEndpointGuard";
@@ -1242,7 +1243,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       })
       .from(acquiredNotesTable)
       .where(eq(acquiredNotesTable.organizationId, orgId));
-    acquiredItems = buildAcquiredDelinquencyQueueItems(acquiredRows, now);
+    acquiredItems = buildAcquiredDelinquencyQueueItems(acquiredRows, await lenderCalendarDay(orgId));
   } catch (e) {
     logger.warn("Today: acquired-book delinquency gather failed — queue without it", {
       error: e instanceof Error ? e.message : String(e),
@@ -1465,12 +1466,15 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // "delinquent"), and its late count is Finance's: stored "delinquent" OR a
     // calendar day or more past due. It used to count stored status alone, so
     // a note 40 days past due with status "active" was not late on Today.
-    const activeNotes = openNotes(realNotes, now);
-    const lateCount = summarizeNoteBook(realNotes, now).lateCount;
+    // Both books, late and coming due, are measured from the lender's own
+    // calendar day: against the clock, a payment due today was already past.
+    const today = await lenderCalendarDay(orgId);
+    const activeNotes = openNotes(realNotes, today);
+    const lateCount = summarizeNoteBook(realNotes, today).lateCount;
     const within = (days: number) =>
       activeNotes.filter((n) => {
         if (!n.nextPaymentDate) return false;
-        const diff = (new Date(n.nextPaymentDate).getTime() - now.getTime()) / DAY_MS;
+        const diff = (new Date(n.nextPaymentDate).getTime() - today.getTime()) / DAY_MS;
         return diff >= 0 && diff <= days;
       });
     const sumPayments = (arr: typeof activeNotes) =>
@@ -1480,7 +1484,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     const projected90 = sumPayments(within(90));
     // The notes they bought are a second book, reported beside this one and
     // never added in. null: that book could not be read.
-    const acquired = acquiredRows ? acquiredBookToday(acquiredRows, now) : null;
+    const acquired = acquiredRows ? acquiredBookToday(acquiredRows, today) : null;
 
     // ── Honest 90-day histories for KPI sparklines ─────────────────────────
     // We bucket by ~7-day windows over the last 90 days (≈ 13 buckets).

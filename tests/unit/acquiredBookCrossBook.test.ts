@@ -196,8 +196,9 @@ describe("route wiring — the surfaces actually serve the acquired book", () =>
   const today = readFileSync(join(__dirname, "../../server/routes-today.ts"), "utf8");
 
   it("portfolio-summary and delinquency attach a labelled byBook breakdown", () => {
-    expect(finance).toContain("summarizeAcquiredBook(acquiredRows, acquiredPayments, now)");
-    expect(finance).toContain("acquiredDelinquency(acquiredRowsD, acquiredPaymentsD, now)");
+    // (2026-12-21) Late is counted from the lender's calendar day, not the clock.
+    expect(finance).toContain("summarizeAcquiredBook(acquiredRows, acquiredPayments, now, asOf)");
+    expect(finance).toContain("acquiredDelinquency(acquiredRowsD, acquiredPaymentsD, asOf)");
     expect(finance).toContain("book: SELLER_FINANCE_BOOK_ID");
     // The acquired read is org-scoped on both endpoints.
     expect(finance).toContain("eq(acquiredNotesTable.organizationId, org.id)");
@@ -205,7 +206,7 @@ describe("route wiring — the surfaces actually serve the acquired book", () =>
   });
 
   it("Today merges the acquired delinquency items into the queue", () => {
-    expect(today).toContain("buildAcquiredDelinquencyQueueItems(acquiredRows, now)");
+    expect(today).toContain("buildAcquiredDelinquencyQueueItems(acquiredRows, await lenderCalendarDay(orgId))");
     expect(today).toContain("...acquiredItems,");
     expect(today).toContain("eq(acquiredNotesTable.organizationId, orgId)");
   });

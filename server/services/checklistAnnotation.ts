@@ -31,6 +31,8 @@
  * the corresponding checklist items.
  */
 
+import { epaFacilityCount, isUnansweredSource } from "@shared/diligence/checklistLookups";
+
 // ── Public types ─────────────────────────────────────────────────────────────
 
 /** Checklist item ids in the diligence panel that we annotate. */
@@ -73,17 +75,10 @@ export interface ChecklistAnnotation {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-/** A source string that signals the lookup didn't really resolve. */
-function isUnavailableSource(source: unknown): boolean {
-  if (typeof source !== "string") return true;
-  const s = source.toLowerCase();
-  return (
-    s === "" ||
-    s === "n/a" ||
-    s.includes("default") ||
-    s.includes("unavailable") ||
-    s.includes("api unavailable")
-  );
+/** The "no answer" annotation, with the lookup's own reason when it gave one. */
+function unansweredAnnotation(itemId: AnnotatableChecklistItemId, data: any): ChecklistAnnotation {
+  const said = data?.details?.message;
+  return typeof said === "string" && said !== "" ? unknownAnnotation(itemId, `Not checked: ${said}`) : unknownAnnotation(itemId);
 }
 
 /** Pull an ISO date from common lookup vintage fields, if present. */
@@ -142,8 +137,8 @@ function knownAnnotation(args: {
  */
 export function annotateFlood(data: any): ChecklistAnnotation {
   const id: AnnotatableChecklistItemId = "env-flood";
-  if (!data || isUnavailableSource(data.source)) {
-    return unknownAnnotation(id);
+  if (!data || isUnansweredSource(data.source)) {
+    return unansweredAnnotation(id, data);
   }
   const zone: string = typeof data.zone === "string" ? data.zone : "Unknown";
   const risk: string = (data.riskLevel ?? "unknown").toString().toLowerCase();
@@ -210,8 +205,8 @@ export function annotateFlood(data: any): ChecklistAnnotation {
  */
 export function annotateWetlands(data: any): ChecklistAnnotation {
   const id: AnnotatableChecklistItemId = "env-wetlands";
-  if (!data || isUnavailableSource(data.source)) {
-    return unknownAnnotation(id);
+  if (!data || isUnansweredSource(data.source)) {
+    return unansweredAnnotation(id, data);
   }
   const source: string = data.source;
   const asOf = extractAsOf(data);
@@ -239,7 +234,7 @@ export function annotateWetlands(data: any): ChecklistAnnotation {
       asOf,
     });
   }
-  return unknownAnnotation(id);
+  return unansweredAnnotation(id, data);
 }
 
 /**
@@ -248,8 +243,8 @@ export function annotateWetlands(data: any): ChecklistAnnotation {
  */
 export function annotateSoil(data: any): ChecklistAnnotation {
   const id: AnnotatableChecklistItemId = "env-soil";
-  if (!data || isUnavailableSource(data.source)) {
-    return unknownAnnotation(id);
+  if (!data || isUnansweredSource(data.source)) {
+    return unansweredAnnotation(id, data);
   }
   const source: string = data.source;
   const asOf = extractAsOf(data);
@@ -294,46 +289,30 @@ export function annotateSoil(data: any): ChecklistAnnotation {
 
 /**
  * Environmental / EPA — maps a `lookupEpaData(...)` result onto env-epa.
- * Expected: `{ superfundSites?, nearestSiteDistance?, riskLevel, source }`.
+ * Expected: `{ nearbySites, sitesWithinRadius, riskLevel, source }`. The source
+ * is EPA's Toxics Release Inventory, which does not list Superfund sites: it
+ * can raise a concern, it can never clear the item. (Until 2026-12-21 this
+ * read `superfundSites`, a key the lookup never writes, so 1 to 5 nearby
+ * facilities came out as "no EPA Superfund sites nearby, likely clears".)
  */
 export function annotateEnvironmental(data: any): ChecklistAnnotation {
   const id: AnnotatableChecklistItemId = "env-epa";
-  if (!data || isUnavailableSource(data.source)) {
-    return unknownAnnotation(id);
+  if (!data || isUnansweredSource(data.source)) {
+    return unansweredAnnotation(id, data);
   }
+  const count = epaFacilityCount(data);
+  if (count === null) return unansweredAnnotation(id, data);
   const source: string = data.source;
   const asOf = extractAsOf(data);
-  const risk: string = (data.riskLevel ?? "unknown").toString().toLowerCase();
-  const siteCount = Array.isArray(data.superfundSites) ? data.superfundSites.length : 0;
-  const nearest = data.nearestSiteDistance;
-
-  if (siteCount > 0 || risk === "high") {
-    const distText =
-      typeof nearest === "number" ? ` (nearest ${nearest} mi)` : "";
-    return knownAnnotation({
-      itemId: id,
-      lead: `${source}: ${siteCount} EPA site(s) nearby${distText}`,
-      verdict: "flagged",
-      confidence: "high",
-      source,
-      asOf,
-    });
-  }
-  if (risk === "low") {
-    return knownAnnotation({
-      itemId: id,
-      lead: `${source}: no EPA Superfund sites nearby — likely clears`,
-      verdict: "likely_clears",
-      confidence: "high",
-      source,
-      asOf,
-    });
-  }
+  const notSuperfund = "Superfund sites are a separate list, not checked here";
   return knownAnnotation({
     itemId: id,
-    lead: `${source}: environmental risk undetermined`,
+    lead:
+      count > 0
+        ? `${source} lists ${count} ${count === 1 ? "facility" : "facilities"} within 3 miles. ${notSuperfund}`
+        : `${source} lists no facility within 3 miles. ${notSuperfund}`,
     verdict: "needs_attention",
-    confidence: "low",
+    confidence: count > 0 ? "medium" : "low",
     source,
     asOf,
   });
