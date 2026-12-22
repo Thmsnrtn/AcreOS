@@ -31,6 +31,57 @@ export interface AlertFilterOptions {
   offset?: number;
 }
 
+interface AlertCounts {
+  total: number;
+  bySeverity: Record<string, number>;
+  byType: Record<string, number>;
+}
+
+const alertRowCount = sql<number>`count(*)::int`;
+
+/** The one filter `getActiveAlerts` lists and `countActiveAlerts` counts. */
+function activeAlertConditions(
+  organizationId: number,
+  options: Omit<AlertFilterOptions, "limit" | "offset">
+) {
+  const conditions = [eq(portfolioAlerts.organizationId, organizationId)];
+
+  if (options.status) {
+    conditions.push(eq(portfolioAlerts.status, options.status));
+  } else {
+    conditions.push(
+      or(
+        eq(portfolioAlerts.status, "active"),
+        eq(portfolioAlerts.status, "acknowledged")
+      )!
+    );
+  }
+
+  if (options.propertyId) {
+    conditions.push(eq(portfolioAlerts.propertyId, options.propertyId));
+  }
+
+  if (options.alertTypes && options.alertTypes.length > 0) {
+    conditions.push(
+      sql`${portfolioAlerts.alertType} IN (${sql.join(
+        options.alertTypes.map((t) => sql`${t}`),
+        sql`, `
+      )})`
+    );
+  }
+
+  if (options.severities && options.severities.length > 0) {
+    conditions.push(
+      sql`${portfolioAlerts.severity} IN (${sql.join(
+        options.severities.map((s) => sql`${s}`),
+        sql`, `
+      )})`
+    );
+  }
+
+  return conditions;
+}
+
 export interface MonitoringResult {
   propertyId: number;
   checksRun: string[];
@@ -533,45 +584,10 @@ class PortfolioSentinelService {
     organizationId: number,
     options: AlertFilterOptions = {}
   ): Promise<PortfolioAlert[]> {
-    const conditions = [eq(portfolioAlerts.organizationId, organizationId)];
-
-    if (options.status) {
-      conditions.push(eq(portfolioAlerts.status, options.status));
-    } else {
-      conditions.push(
-        or(
-          eq(portfolioAlerts.status, "active"),
-          eq(portfolioAlerts.status, "acknowledged")
-        )!
-      );
-    }
-
-    if (options.propertyId) {
-      conditions.push(eq(portfolioAlerts.propertyId, options.propertyId));
-    }
-
-    if (options.alertTypes && options.alertTypes.length > 0) {
-      conditions.push(
-        sql`${portfolioAlerts.alertType} IN (${sql.join(
-          options.alertTypes.map((t) => sql`${t}`),
-          sql`, `
-        )})`
-      );
-    }
-
-    if (options.severities && options.severities.length > 0) {
-      conditions.push(
-        sql`${portfolioAlerts.severity} IN (${sql.join(
-          options.severities.map((s) => sql`${s}`),
-          sql`, `
-        )})`
-      );
-    }
-
     const alerts = await db
       .select()
       .from(portfolioAlerts)
-      .where(and(...conditions))
+      .where(and(...activeAlertConditions(organizationId, options)))
       .orderBy(
         sql`CASE ${portfolioAlerts.severity} 
           WHEN 'critical' THEN 1 
@@ -585,6 +601,32 @@ class PortfolioSentinelService {
       .offset(options.offset || 0);
 
     return alerts;
+  }
+
+  /**
+   * How many alerts match the same filter as `getActiveAlerts`, counted
+   * over every row rather than the page that call returns (DEFECT-0171).
+   * Any figure stated about "your alerts" (a badge, a severity pill, a
+   * summary's totals) reads this, never the length of a capped list.
+   */
+  async countActiveAlerts(
+    organizationId: number,
+    options: Omit<AlertFilterOptions, "limit" | "offset"> = {}
+  ): Promise<AlertCounts> {
+    const rows = await db
+      .select({ severity: portfolioAlerts.severity, alertType: portfolioAlerts.alertType, n: alertRowCount })
+      .from(portfolioAlerts)
+      .where(and(...activeAlertConditions(organizationId, options)))
+      .groupBy(portfolioAlerts.severity, portfolioAlerts.alertType);
+
+    const counts: AlertCounts = { total: 0, bySeverity: {}, byType: {} };
+    for (const row of rows) {
+      const n = Number(row.n);
+      counts.total += n;
+      counts.bySeverity[row.severity] = (counts.bySeverity[row.severity] || 0) + n;
+      counts.byType[row.alertType] = (counts.byType[row.alertType] || 0) + n;
+    }
+    return counts;
   }
 
   async getPropertyAlerts(organizationId: number, propertyId: number): Promise<PortfolioAlert[]> {
@@ -603,26 +645,24 @@ class PortfolioSentinelService {
   }
 
   async generateAlertSummary(organizationId: number): Promise<string> {
-    const activeAlerts = await this.getActiveAlerts(organizationId);
+    // The totals are counted over every open alert; the page below is only
+    // the worst-first sample whose titles the summary quotes.
+    const counts = await this.countActiveAlerts(organizationId);
 
-    if (activeAlerts.length === 0) {
+    if (counts.total === 0) {
       return "Your portfolio is healthy with no active alerts. All properties are performing as expected.";
     }
 
-    const alertsByType: Record<string, number> = {};
-    const alertsBySeverity: Record<string, number> = {};
-
-    for (const alert of activeAlerts) {
-      alertsByType[alert.alertType] = (alertsByType[alert.alertType] || 0) + 1;
-      alertsBySeverity[alert.severity] = (alertsBySeverity[alert.severity] || 0) + 1;
-    }
+    const activeAlerts = await this.getActiveAlerts(organizationId);
+    const alertsByType = counts.byType;
+    const alertsBySeverity = counts.bySeverity;
 
     const criticalAlerts = activeAlerts.filter((a) => a.severity === "critical");
     const highAlerts = activeAlerts.filter((a) => a.severity === "high");
 
     const openai = getOpenAIClient();
     if (!openai) {
-      return this.generateFallbackSummary(activeAlerts);
+      return this.generateFallbackSummary(counts);
     }
 
     try {
@@ -637,7 +677,7 @@ class PortfolioSentinelService {
             role: "user",
             content: `Generate a portfolio health summary based on these active alerts:
 
-Total Active Alerts: ${activeAlerts.length}
+Total Active Alerts: ${counts.total}
 
 By Severity:
 - Critical: ${alertsBySeverity["critical"] || 0}
@@ -662,10 +702,10 @@ Provide a 2-3 paragraph summary with specific recommendations.`,
         max_completion_tokens: 500,
       }, { taskType: "portfolio", orgId: organizationId, origin: "customer" });
 
-      return response.choices[0]?.message?.content || this.generateFallbackSummary(activeAlerts);
+      return response.choices[0]?.message?.content || this.generateFallbackSummary(counts);
     } catch (error) {
       logger.error("[portfolio-sentinel] Error generating AI summary", error);
-      return this.generateFallbackSummary(activeAlerts);
+      return this.generateFallbackSummary(counts);
     }
   }
 
@@ -845,11 +885,11 @@ Provide 3-5 specific action items as a JSON array of strings.`,
     }
   }
 
-  private generateFallbackSummary(alerts: PortfolioAlert[]): string {
-    const criticalCount = alerts.filter((a) => a.severity === "critical").length;
-    const highCount = alerts.filter((a) => a.severity === "high").length;
+  private generateFallbackSummary(counts: AlertCounts): string {
+    const criticalCount = counts.bySeverity["critical"] || 0;
+    const highCount = counts.bySeverity["high"] || 0;
 
-    let summary = `Your portfolio has ${alerts.length} active alert(s). `;
+    let summary = `Your portfolio has ${counts.total} active alert(s). `;
 
     if (criticalCount > 0) {
       summary += `There are ${criticalCount} critical issue(s) requiring immediate attention. `;

@@ -37,10 +37,11 @@
 import type Stripe from "stripe";
 import { and, eq, inArray } from "drizzle-orm";
 import { achDebitAttempts, notes, payments, type Note, type Payment } from "@shared/schema";
+import { paymentApplications } from "@shared/schema/reg-z";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { storage } from "../../storage";
-import { db, withTransaction } from "../../db";
+import { db, withTransaction, type PrimaryDb } from "../../db";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { emitPaymentEvent } from "../workflow-engine";
@@ -49,16 +50,18 @@ import {
   periodLabelForDueDate,
 } from "../noteEvents";
 import {
-  splitPaymentCents,
   decimalDollarsToCents,
   percentStringToBps,
 } from "../notePaymentMath";
 import {
   ACH_IN_FLIGHT_STATUSES,
+  assessRecentlyMissedInstallments,
   assessServicedNoteLateFee,
-  feeFromExcessCents,
+  lateFeesAfterPayoffDateCents,
   outstandingServicedLateFeesCents,
 } from "../notes/servicedLateFees";
+import { allocateServicedPayment, openInstallmentCredit } from "../notes/servicedPaymentAllocation";
+import { splitDebitIntoParts } from "@shared/notes/installmentDue";
 import { clock } from "../../utils/clock";
 import { centsFromDecimal } from "@shared/finance/cents";
 import { hasWritableValues } from "../../utils/patch";
@@ -116,6 +119,12 @@ export interface PostedBorrowerPayment {
   remainingBalanceCents: number;
   paymentMethod: string;
   /**
+   * Did this payment settle the installment? Earlier part payments count, and
+   * a payment that closes the note settles it whatever its size. Absent, the
+   * event compares this payment alone with the scheduled amount.
+   */
+  installmentSettled?: boolean;
+  /**
    * Which entry point posted it: `borrower_portal` (browser return),
    * `stripe_webhook` (Connect `checkout.session.completed`), or the sunset
    * `borrower_portal_legacy_token` path.
@@ -137,6 +146,7 @@ export interface PostedBorrowerPayment {
 /** The `data` bag workflow conditions match on / templates interpolate. */
 export function buildBorrowerPaymentEventData(p: PostedBorrowerPayment): Record<string, any> {
   const scheduled = p.scheduledPaymentCents;
+  const settled = scheduled === null ? null : (p.installmentSettled ?? p.amountCents >= scheduled);
   return {
     source: p.source,
     // Identity
@@ -150,8 +160,8 @@ export function buildBorrowerPaymentEventData(p: PostedBorrowerPayment): Record<
     lateFeeCents: p.lateFeeCents,
     scheduledPaymentCents: scheduled,
     // Shape
-    isFullPayment: scheduled === null ? null : p.amountCents >= scheduled,
-    isPartial: scheduled === null ? null : p.amountCents < scheduled,
+    isFullPayment: settled,
+    isPartial: settled === null ? null : !settled,
     paymentMethod: p.paymentMethod,
     paymentDate: p.paymentDate.toISOString(),
     dueDate: p.dueDate ? p.dueDate.toISOString() : null,
@@ -248,10 +258,13 @@ export interface PostBorrowerPortalCheckoutPaymentInput {
 /**
  * What happened to the installment the payment was applied against.
  *
- *  - `applied`         — the amount covered the scheduled payment; the next
- *                        pending schedule row is `paid` and the due date moved
- *                        one month.
- *  - `partial`         — the amount was LESS than `notes.monthly_payment`. The
+ *  - `applied`         — this payment, with any earlier part payments toward
+ *                        the same installment, covered the scheduled payment
+ *                        (or paid the note off); the next pending schedule
+ *                        row is `paid` and the due date moved one month.
+ *  - `partial`         — the installment is still short of
+ *                        `notes.monthly_payment`, earlier part payments
+ *                        included. The
  *                        balance and ledger are updated (the money is real) but
  *                        the installment stays `pending` and the due date does
  *                        not move: a $50 payment against a $100 installment does
@@ -358,6 +371,26 @@ export interface PostServicedNotePaymentInput {
    * which ARE the debit or a card charge already made.
    */
   refuseIfAchDebitInFlight?: boolean;
+  /**
+   * Refuse, under the note's row lock, money the note cannot take: more than
+   * the balance, the interest and the late fees owed. The lender recording
+   * money by hand sets this, because they can record the right amount. A card
+   * charge has already happened, so its excess is posted and reported instead.
+   * Measured by the same allocation that posts, so the two cannot disagree.
+   */
+  refuseMoreThanPayoff?: boolean;
+}
+
+/** Thrown (rolling the posting back) when `refuseMoreThanPayoff` finds money beyond the payoff. */
+export class MoreThanPayoffError extends Error {
+  constructor(
+    /** What the note takes on the received date — the payoff quote's number for that day. */
+    readonly payoffCents: number,
+    readonly lateFeesIncludedCents: number,
+  ) {
+    super(`The payment is more than the note's payoff of ${payoffCents} cents`);
+    this.name = "MoreThanPayoffError";
+  }
 }
 
 /** Thrown (rolling the posting back) when `refuseIfAchDebitInFlight` finds a debit in flight. */
@@ -399,10 +432,15 @@ export async function postServicedNotePayment(
   // day-count fee as "collected" while the whole amount went to principal
   // and interest — a collection no money made.
   const paymentDate = now;
-  const dueDate = note.nextPaymentDate ?? now;
   const scheduledCents =
     note.monthlyPayment != null ? decimalDollarsToCents(note.monthlyPayment) : null;
   await assessServicedNoteLateFee(note, now);
+  if (amountCents >= decimalDollarsToCents(note.currentBalance)) {
+    // This may be a payoff, and the payoff quote brings the later missed
+    // installments' fees current before it adds them up. Same step here, so
+    // the quoted total and the posted one contain the same fees.
+    await assessRecentlyMissedInstallments(note, now);
+  }
   if (noteGracePeriodDays(note.gracePeriodDays) === null && decimalDollarsToCents(note.lateFee) > 0) {
     logger.info("note_late_fee_skipped_grace_unstated", {
       metadata: { noteId: note.id, organizationId: note.organizationId, configuredLateFeeCents: decimalDollarsToCents(note.lateFee) },
@@ -410,13 +448,12 @@ export async function postServicedNotePayment(
   }
   const annualRateBps = percentStringToBps(note.interestRate);
 
-  // ── Split — integer cents, exact decimal→cents conversion ───────────
-  // `decimalDollarsToCents` / `percentStringToBps` replace the earlier
-  // `Math.round(Number(x) * 100)`: identical for two-decimal balances and
-  // whole-bp rates, exact (rather than float-rounded) for anything finer.
-  // What went to fees is not split into principal and interest. The fee and
-  // the split are computed INSIDE the posting transaction, under the note's
-  // row lock (below) — see "Owed under the lock".
+  // ── Split — integer cents ───────────────────────────────────────────
+  // Decided by allocateServicedPayment (notes/servicedPaymentAllocation.ts):
+  // money that covers the payoff engine's number for the received date settles
+  // the note; anything else is an installment, whose monthly interest is taken
+  // once however many payments make it up. It runs INSIDE the posting
+  // transaction, under the note's row lock (below) — see "Owed under the lock".
   // `split.residueCents` is money the borrower sent beyond the payoff. It is
   // NOT invented into principal or interest, and it is not silently dropped
   // either (DEFECT-0098): the payment row keeps the full amount, and after
@@ -468,16 +505,45 @@ export async function postServicedNotePayment(
         .limit(1);
       if (inFlight) throw new AchDebitInFlightError(inFlight.id, inFlight.status);
     }
-    const lateFeeCents = feeFromExcessCents({
+    // The note's own ledger, as it stands under the lock: earlier payments
+    // toward this installment, and the last day interest was settled through.
+    const ledger = await tx
+      .select()
+      .from(payments)
+      .where(and(eq(payments.organizationId, note.organizationId), eq(payments.noteId, note.id)));
+    const alreadyPosted = ledger.find((row) => row.transactionId === transactionId);
+    if (alreadyPosted) {
+      // The other writer posted this one while we waited for the lock. Answer
+      // with its row before anything is measured: its own money is in the
+      // balance already.
+      return { row: alreadyPosted, created: false } as const;
+    }
+    const dueDate = lockedNote.nextPaymentDate ?? now;
+    const lockedBalanceCents = Math.max(0, decimalDollarsToCents(lockedNote.currentBalance));
+    const open = openInstallmentCredit(ledger, lockedNote.nextPaymentDate, scheduledCents);
+    const lateFeesOwedCents = await outstandingServicedLateFeesCents(note.organizationId, note.id, tx);
+    // Only money that covers the whole balance can be a payoff.
+    const payoff =
+      amountCents >= lockedBalanceCents
+        ? await (await import("../notes/servicedNotePayoff")).payoffAsOfReceipt(tx, lockedNote, ledger, now)
+        : null;
+    const split = allocateServicedPayment({
       amountCents,
-      scheduledCents,
-      outstandingFeeCents: await outstandingServicedLateFeesCents(note.organizationId, note.id, tx),
-    });
-    const split = splitPaymentCents({
-      paymentAmountCents: amountCents - lateFeeCents,
-      currentBalanceCents: decimalDollarsToCents(lockedNote.currentBalance),
+      balanceCents: lockedBalanceCents,
       annualRateBps,
+      scheduledCents,
+      open,
+      lateFeesOwedCents,
+      lateFeesInPayoffCents:
+        payoff && lateFeesOwedCents > 0
+          ? Math.max(0, lateFeesOwedCents - (await lateFeesAfterPayoffDateCents(lockedNote, payoff.payoffDate, tx)))
+          : lateFeesOwedCents,
+      payoffInterestCents: payoff?.interestCents ?? null,
     });
+    const { lateFeeCents } = split;
+    if (input.refuseMoreThanPayoff && split.residueCents > 0 && amountCents > split.mostPayableCents) {
+      throw new MoreThanPayoffError(amountCents - split.residueCents, lateFeeCents);
+    }
 
     const inserted = await tx
       .insert(payments)
@@ -526,14 +592,53 @@ export async function postServicedNotePayment(
     // The balance the borrower is told, and the event carries, is the one
     // the LOCKED row produced — not the caller's pre-lock snapshot, which a
     // concurrent posting may have moved.
-    const newBalanceCents = Math.max(
-      0,
-      decimalDollarsToCents(lockedNote.currentBalance) - split.principalCents,
-    );
+    const newBalanceCents = lockedBalanceCents - split.principalCents;
+
+    // ── Installment rule ──────────────────────────────────────────────
+    // Decided from the LOCKED row and written with the balance, in one
+    // statement. It used to be a second write after the commit, computed from
+    // the caller's snapshot: a payment that got the lock in between saw the
+    // new balance with the old due date, and two payments posting together
+    // could each move the note to the same month.
+    // `notes.monthly_payment` is NOT NULL in the schema; the null branch
+    // exists for fixtures and legacy rows and applies the pre-existing
+    // behaviour (the event's `isPartial` is null there — no verdict is
+    // invented).
+    const towardInstallmentCents = open.amountCents + amountCents - lateFeeCents;
+    const settled = scheduledCents === null || towardInstallmentCents >= scheduledCents || newBalanceCents === 0;
+    const schedule = lockedNote.amortizationSchedule ?? [];
+    let installment: InstallmentOutcome = "partial";
+    let nextPaymentDate: Date | null = lockedNote.nextPaymentDate ?? null;
+    const installmentPatch: { amortizationSchedule?: typeof schedule; nextPaymentDate?: Date } = {};
+    if (settled) {
+      // A catch-up moves the note past every installment it funds (DEFECT-0185,
+      // founder clarification 2026-12-12), up to those already due; a payment
+      // ahead of schedule still moves one (installmentAdvance.ts). The last
+      // payment on a note can be smaller than an installment; it moves one.
+      const advance = installmentAdvance({
+        appliedCents: Math.max(towardInstallmentCents, scheduledCents ?? 0),
+        scheduledCents,
+        nextPaymentDate: lockedNote.nextPaymentDate ? new Date(lockedNote.nextPaymentDate) : null,
+        paidAt: paymentDate,
+      });
+      if (schedule.some((s) => s.status === "pending")) {
+        installmentPatch.amortizationSchedule = markInstallmentsPaid(schedule, advance.installments);
+        installment = "applied";
+      } else {
+        installment = "no_schedule_row";
+      }
+      nextPaymentDate = advance.nextPaymentDate;
+      if (nextPaymentDate) installmentPatch.nextPaymentDate = nextPaymentDate;
+    }
     const updated = await tx
       .update(notes)
       .set({
         currentBalance: (newBalanceCents / 100).toString(),
+        ...installmentPatch,
+        // Clear the pending-checkout slot only if it still names THIS session.
+        // Clearing unconditionally would wipe the pointer to a newer session
+        // that is still open (the one-slot confusion in the other direction).
+        ...(lockedNote.pendingCheckoutSessionId === transactionId ? { pendingCheckoutSessionId: null } : {}),
         // Paid down to zero → paid off. Otherwise a DEFAULTED note stays
         // defaulted: a payment on it is money toward a cure, and whether the
         // loan is reinstated is the lender's decision — silently flipping it
@@ -578,36 +683,25 @@ export async function postServicedNotePayment(
       appliedToSuspenseCents: split.residueCents,
     });
 
-    return { row, created: true, remainingBalanceCents: newBalanceCents, lateFeeCents, split } as const;
+    return {
+      row,
+      created: true,
+      remainingBalanceCents: newBalanceCents,
+      lateFeeCents,
+      split,
+      installment,
+      nextPaymentDate,
+      paidForDueDate: lockedNote.nextPaymentDate ?? null,
+    } as const;
   });
 
   if (!idempotentResult.created) {
     return { outcome: "already_recorded", payment: idempotentResult.row };
   }
-  const { lateFeeCents, split } = idempotentResult;
-
+  const { lateFeeCents, split, installment, nextPaymentDate, remainingBalanceCents } = idempotentResult;
   const payment = idempotentResult.row;
-  const remainingBalanceCents = idempotentResult.remainingBalanceCents;
 
-  // ── Installment rule ────────────────────────────────────────────────
-  // `notes.monthly_payment` is NOT NULL in the schema; the null branch exists
-  // for fixtures and legacy rows and applies the pre-existing behaviour
-  // (the event's `isPartial` is null there — no verdict is invented).
-  const isPartial = scheduledCents !== null && amountCents < scheduledCents;
-
-  const schedule = note.amortizationSchedule || [];
-  const nextPendingPayment = schedule.find((s) => s.status === "pending");
-
-  let installment: InstallmentOutcome;
-  let nextPaymentDate: Date | null = note.nextPaymentDate ?? null;
-  const notePatch: {
-    amortizationSchedule?: typeof schedule;
-    nextPaymentDate?: Date;
-    pendingCheckoutSessionId?: null;
-  } = {};
-
-  if (isPartial) {
-    installment = "partial";
+  if (installment === "partial") {
     logger.info("borrower_portal_partial_payment_installment_left_pending", {
       metadata: {
         noteId: note.id,
@@ -617,37 +711,6 @@ export async function postServicedNotePayment(
         source,
       },
     });
-  } else {
-    // A catch-up moves the note past every installment it funds (DEFECT-0185,
-    // founder clarification 2026-12-12), up to those already due; a payment
-    // ahead of schedule still moves one (installmentAdvance.ts).
-    const advance = installmentAdvance({
-      appliedCents: amountCents - lateFeeCents,
-      scheduledCents,
-      nextPaymentDate: note.nextPaymentDate ? new Date(note.nextPaymentDate) : null,
-      paidAt: paymentDate,
-    });
-    if (nextPendingPayment) {
-      notePatch.amortizationSchedule = markInstallmentsPaid(schedule, advance.installments);
-      installment = "applied";
-    } else {
-      installment = "no_schedule_row";
-    }
-    nextPaymentDate = advance.nextPaymentDate;
-    if (nextPaymentDate) notePatch.nextPaymentDate = nextPaymentDate;
-  }
-
-  // Clear the pending-checkout slot only if it still names THIS session.
-  // Clearing unconditionally would wipe the pointer to a newer session that
-  // is still open (the one-slot confusion in the other direction).
-  if (note.pendingCheckoutSessionId === transactionId) {
-    notePatch.pendingCheckoutSessionId = null;
-  }
-
-  // Non-financial fields, safe outside the payment transaction. Skipped when
-  // there is nothing to write (a partial payment with no slot to clear).
-  if (Object.keys(notePatch).length > 0) {
-    await storage.updateNote(note.id, notePatch, note.organizationId);
   }
 
   // ── Post-commit effects — exactly once, on the winning writer ───────
@@ -698,10 +761,11 @@ export async function postServicedNotePayment(
     scheduledPaymentCents: scheduledCents,
     // The stored schedule date, NOT the `?? now` fallback used for the
     // late-fee math — a missing due date stays null in the event.
-    dueDate: note.nextPaymentDate ?? null,
+    dueDate: idempotentResult.paidForDueDate,
     paymentDate,
     remainingBalanceCents,
     paymentMethod,
+    installmentSettled: installment !== "partial",
     source,
     borrowerName,
     borrowerEmail,
@@ -711,34 +775,14 @@ export async function postServicedNotePayment(
   });
 
   if (split.residueCents > 0) {
-    const excess = (split.residueCents / 100).toFixed(2);
-    logger.warn("borrower_payment_unapplied_overpayment", {
-      metadata: {
-        organizationId: note.organizationId,
-        noteId: note.id,
-        paymentId: payment.id,
-        transactionId,
-        unappliedCents: split.residueCents,
-        source,
-      },
+    await reportUnappliedOverpayment({
+      organizationId: note.organizationId,
+      noteId: note.id,
+      paymentId: payment.id,
+      transactionId,
+      unappliedCents: split.residueCents,
+      source,
     });
-    try {
-      await storage.logActivity({
-        organizationId: note.organizationId,
-        action: "borrower_payment_unapplied_overpayment",
-        entityType: "note",
-        entityId: note.id,
-        description:
-          `Borrower payment ${transactionId} exceeded the payoff by $${excess}. ` +
-          `The excess is included in the recorded payment amount but was not applied to the note — refund it or apply it by hand.`,
-      });
-    } catch (err) {
-      logger.error(
-        "borrower_payment_unapplied_overpayment_not_logged",
-        err instanceof Error ? err : undefined,
-        { metadata: { organizationId: note.organizationId, noteId: note.id, unappliedCents: split.residueCents } },
-      );
-    }
   }
 
   // Activation telemetry. First borrower payment received. Idempotent
@@ -777,6 +821,40 @@ export async function postServicedNotePayment(
     nextPaymentDate,
     receiptEmailed,
   };
+}
+
+/**
+ * Tell the lender about money received beyond the payoff and applied to
+ * nothing (DEFECT-0098). One notice for every rail: card, hand-recorded and
+ * autopay. Never throws; the payment is already posted.
+ */
+async function reportUnappliedOverpayment(p: {
+  organizationId: number;
+  noteId: number;
+  paymentId: number;
+  transactionId: string;
+  unappliedCents: number;
+  source: ServicedPaymentSource | "ach_autopay";
+}): Promise<void> {
+  const excess = (p.unappliedCents / 100).toFixed(2);
+  logger.warn("borrower_payment_unapplied_overpayment", { metadata: { ...p } });
+  try {
+    await storage.logActivity({
+      organizationId: p.organizationId,
+      action: "borrower_payment_unapplied_overpayment",
+      entityType: "note",
+      entityId: p.noteId,
+      description:
+        `Borrower payment ${p.transactionId} exceeded the payoff by $${excess}. ` +
+        `The excess is included in the recorded payment amount but was not applied to the note — refund it or apply it by hand.`,
+    });
+  } catch (err) {
+    logger.error(
+      "borrower_payment_unapplied_overpayment_not_logged",
+      err instanceof Error ? err : undefined,
+      { metadata: { organizationId: p.organizationId, noteId: p.noteId, unappliedCents: p.unappliedCents } },
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -925,6 +1003,10 @@ export interface ServicedNoteSettlementNote {
   lateFee: string | null;
   gracePeriodDays: number | null;
   nextPaymentDate: Date | null;
+  /** What the debit carried besides the installment. The locked row's terms are used when it is there. */
+  serviceFee?: string | null;
+  taxEscrowEnabled?: boolean | null;
+  monthlyTaxEscrow?: string | null;
 }
 
 export interface ServicedNoteSettlementInput {
@@ -942,6 +1024,10 @@ export interface ServicedNoteSettlementResult {
   principalCents: number;
   interestCents: number;
   lateFeeCents: number;
+  /** The service fee and tax escrow the debit carried, and money applied to nothing. */
+  serviceFeeCents: number;
+  escrowCents: number;
+  unappliedCents: number;
   remainingBalanceCents: number;
   dueDate: Date | null;
   paymentDate: Date;
@@ -1105,7 +1191,7 @@ input: ServicedNoteSettlementInput,
 ): Promise<ServicedNoteSettlementResult> {
   const { note, attempt, paymentIntentId, settledAt } = input;
   const amountCents = attempt.amountCents;
-  const annualRateBps = Math.round(Number(note.interestRate || 0) * 100);
+  const annualRateBps = percentStringToBps(note.interestRate);
 
   const dueDate = attempt.dueDate;
   // Late fees (founder ruling 2026-09-29 #6, DEFECT-0099). A settlement
@@ -1143,10 +1229,28 @@ input: ServicedNoteSettlementInput,
       .from(notes)
       .where(and(eq(notes.id, note.id), eq(notes.organizationId, note.organizationId), liveNote()))
       .for("update");
-    const split = splitPaymentCents({
-      paymentAmountCents: amountCents,
-      currentBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
+    const terms = locked ?? note;
+    const scheduledCents = centsFromDecimal(terms.monthlyPayment);
+    // The debit is the installment plus escrow plus the service fee, and its
+    // amount was fixed when it was submitted. The escrow and the fee come out
+    // first and are recorded as what they are; the rest is the installment.
+    const parts = splitDebitIntoParts(amountCents, terms);
+    // Payments already on the ledger toward the installment this debit moves
+    // the note past: the month's interest is taken once.
+    const ledger = await tx
+      .select()
+      .from(payments)
+      .where(and(eq(payments.organizationId, note.organizationId), eq(payments.noteId, note.id)));
+    const split = allocateServicedPayment({
+      amountCents: parts.installmentCents,
+      balanceCents: Math.max(0, centsFromDecimal(terms.currentBalance)),
       annualRateBps,
+      scheduledCents,
+      open: openInstallmentCredit(ledger, locked?.nextPaymentDate ?? dueDate, scheduledCents),
+      // This rail collects no late fee (above), and a scheduled debit is an
+      // installment, never a payoff.
+      lateFeesOwedCents: 0,
+      payoffInterestCents: null,
     });
     const inserted = await tx
       .insert(payments)
@@ -1156,7 +1260,7 @@ input: ServicedNoteSettlementInput,
         amount: (amountCents / 100).toString(),
         principalAmount: (split.principalCents / 100).toString(),
         interestAmount: (split.interestCents / 100).toString(),
-        feeAmount: "0",
+        feeAmount: (parts.serviceFeeCents / 100).toString(),
         lateFeeAmount: (lateFeeCents / 100).toString(),
         paymentDate: settledAt,
         dueDate,
@@ -1193,7 +1297,10 @@ input: ServicedNoteSettlementInput,
         created: false,
         principalCents: centsFromDecimal(existing.principalAmount),
         interestCents: centsFromDecimal(existing.interestAmount),
+        ...(await bucketsOffThePaymentRow(tx, existing)),
         remainingBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
+        locked: undefined,
+        nextPaymentDate: null,
       };
     }
 
@@ -1201,6 +1308,7 @@ input: ServicedNoteSettlementInput,
 
     // Balance move under the same optimistic lock the card path uses.
     let remainingBalanceCents = Math.max(0, centsFromDecimal(note.currentBalance) - split.principalCents);
+    let nextPaymentDate: Date | null = null;
     if (locked) {
       const lockedBalanceCents = centsFromDecimal(locked.currentBalance);
       remainingBalanceCents = Math.max(0, lockedBalanceCents - split.principalCents);
@@ -1211,6 +1319,7 @@ input: ServicedNoteSettlementInput,
       const nextDue = locked.nextPaymentDate
         ? addMonths(new Date(locked.nextPaymentDate), 1)
         : addMonths(settledAt, 1);
+      nextPaymentDate = nextDue;
       const schedule = locked.amortizationSchedule ?? [];
       const updatedSchedule = markInstallmentsPaid(schedule, 1);
 
@@ -1226,6 +1335,11 @@ input: ServicedNoteSettlementInput,
           status: nextServicedStatus(locked.status, remainingBalanceCents),
           nextPaymentDate: nextDue,
           amortizationSchedule: updatedSchedule,
+          // Escrow collected is held for the property's taxes: it joins the
+          // balance the escrow analysis and the tax screens read.
+          ...(parts.escrowCents > 0
+            ? { taxEscrowBalance: ((centsFromDecimal(locked.taxEscrowBalance) + parts.escrowCents) / 100).toString() }
+            : {}),
           version: (locked.version ?? 1) + 1,
           updatedAt: clock.now(),
         })
@@ -1239,9 +1353,9 @@ input: ServicedNoteSettlementInput,
     // The Reg-Z application breakdown, in the SAME transaction (D4):
     // mirror the split this settlement just recorded on the payment row,
     // so the periodic-statement generator can describe the payment
-    // instead of refusing the borrower's statement for the cycle. This
-    // rail collects no fee (lateFeeCents is 0 by the rule above); the
-    // payoff residue is received-but-unapplied.
+    // instead of refusing the borrower's statement for the cycle. The fees
+    // bucket is the service fee (this rail collects no late fee, by the rule
+    // above); the residue is received-but-unapplied.
     await recordPostedPaymentApplication(tx, {
       organizationId: note.organizationId,
       loanId: String(note.id),
@@ -1251,8 +1365,8 @@ input: ServicedNoteSettlementInput,
       appliedAt: settledAt,
       appliedToPrincipalCents: split.principalCents,
       appliedToInterestCents: split.interestCents,
-      appliedToEscrowCents: 0,
-      appliedToFeesCents: lateFeeCents,
+      appliedToEscrowCents: parts.escrowCents,
+      appliedToFeesCents: parts.serviceFeeCents + lateFeeCents,
       appliedToSuspenseCents: split.residueCents,
     });
 
@@ -1261,9 +1375,38 @@ input: ServicedNoteSettlementInput,
       created: true,
       principalCents: split.principalCents,
       interestCents: split.interestCents,
+      serviceFeeCents: parts.serviceFeeCents,
+      escrowCents: parts.escrowCents,
+      unappliedCents: split.residueCents,
       remainingBalanceCents,
+      locked,
+      nextPaymentDate,
     };
   });
+
+  // Money the note could not take: tell the lender and the borrower, once, the
+  // way a card payment does (DEFECT-0098). The debit is capped at what is
+  // owed, so this is a note paid down while its debit was in flight.
+  if (outcome.created && outcome.unappliedCents > 0) {
+    await reportUnappliedOverpayment({
+      organizationId: note.organizationId,
+      noteId: note.id,
+      paymentId: outcome.paymentId,
+      transactionId: paymentIntentId,
+      unappliedCents: outcome.unappliedCents,
+      source: "ach_autopay",
+    });
+    if (outcome.locked) {
+      await sendBorrowerPaymentReceipt(outcome.locked, {
+        amountCents,
+        remainingBalanceCents: outcome.remainingBalanceCents,
+        nextPaymentDate: outcome.nextPaymentDate,
+        installment: "applied",
+        paymentDate: settledAt,
+        unappliedCents: outcome.unappliedCents,
+      });
+    }
+  }
 
   return {
     paymentId: outcome.paymentId,
@@ -1272,9 +1415,37 @@ input: ServicedNoteSettlementInput,
     principalCents: outcome.principalCents,
     interestCents: outcome.interestCents,
     lateFeeCents,
+    serviceFeeCents: outcome.serviceFeeCents,
+    escrowCents: outcome.escrowCents,
+    unappliedCents: outcome.unappliedCents,
     remainingBalanceCents: Math.max(0, outcome.remainingBalanceCents),
     dueDate,
     paymentDate: settledAt,
+  };
+}
+
+/**
+ * The parts of a posted payment that are not principal, interest or a late
+ * fee: the service fee from the payment row, the escrow and the unapplied
+ * residue from its application row (`payments` has no column for either).
+ */
+async function bucketsOffThePaymentRow(
+  tx: PrimaryDb,
+  payment: Payment,
+): Promise<{ serviceFeeCents: number; escrowCents: number; unappliedCents: number }> {
+  const [application] = await tx
+    .select()
+    .from(paymentApplications)
+    .where(
+      and(
+        eq(paymentApplications.organizationId, payment.organizationId),
+        eq(paymentApplications.paymentId, String(payment.id)),
+      ),
+    );
+  return {
+    serviceFeeCents: centsFromDecimal(payment.feeAmount),
+    escrowCents: application?.appliedToEscrowCents ?? 0,
+    unappliedCents: application?.appliedToSuspenseCents ?? 0,
   };
 }
 
@@ -1299,6 +1470,8 @@ input: ServicedNoteAchReversalInput,
     const interestCents = centsFromDecimal(original.interestAmount);
     const lateFeeCents = centsFromDecimal(original.lateFeeAmount);
     const amountCents = centsFromDecimal(original.amount);
+    // The whole debit came back, so every part of it is taken back out.
+    const { serviceFeeCents, escrowCents, unappliedCents } = await bucketsOffThePaymentRow(tx, original);
 
     const inserted = await tx
       .insert(payments)
@@ -1308,7 +1481,7 @@ input: ServicedNoteAchReversalInput,
         amount: (-amountCents / 100).toString(),
         principalAmount: (-principalCents / 100).toString(),
         interestAmount: (-interestCents / 100).toString(),
-        feeAmount: "0",
+        feeAmount: (-serviceFeeCents / 100).toString(),
         lateFeeAmount: (-lateFeeCents / 100).toString(),
         paymentDate: returnedAt,
         dueDate: original.dueDate,
@@ -1363,6 +1536,9 @@ input: ServicedNoteAchReversalInput,
         .set({
           currentBalance: (restoredCents / 100).toString(),
           status: restoredCents > 0 && locked.status === "paid_off" ? "active" : locked.status,
+          ...(escrowCents !== 0
+            ? { taxEscrowBalance: ((centsFromDecimal(locked.taxEscrowBalance) - escrowCents) / 100).toString() }
+            : {}),
           version: (locked.version ?? 1) + 1,
           updatedAt: clock.now(),
         })
@@ -1395,9 +1571,9 @@ input: ServicedNoteAchReversalInput,
       appliedAt: returnedAt,
       appliedToPrincipalCents: -principalCents,
       appliedToInterestCents: -interestCents,
-      appliedToEscrowCents: 0,
-      appliedToFeesCents: -lateFeeCents,
-      appliedToSuspenseCents: 0,
+      appliedToEscrowCents: -escrowCents,
+      appliedToFeesCents: -(serviceFeeCents + lateFeeCents),
+      appliedToSuspenseCents: -unappliedCents,
     });
 
     return { reversalPaymentId: reversal.id, created: true };

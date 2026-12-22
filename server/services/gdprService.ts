@@ -30,16 +30,28 @@ import {
   notes,
   teamMembers,
   pushSubscriptions,
+  organizations,
+  tenants,
+  tenantScreenings,
 } from "@shared/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import crypto from "crypto";
 import { getActiveHoldsForOrg, assertNotUnderLegalHold, LegalHoldViolationError } from "./legalHold";
 import { clock } from "../utils/clock";
+import { liveOrgBilling, OrgErasureBillingError } from "./orgErasureBilling";
 import { DSAR_DOMAINS, type DsarSubjectKind } from "@shared/privacy/dsarDomains";
 // Type-only: the gate is the only producer of a DsarSubject for the founder
 // routes, so erasure cannot be reached around it.
 import type { DsarSubject } from "./privacy/dsarActionGate";
 import { buildSubjectExport, type DsarSubjectExport } from "./privacy/dsarExporters";
+import {
+  tenantDepositRows,
+  tenantLeaseRows,
+  tenantLedgerRows,
+  tenantPropertyConditionRows,
+  tenantScreeningRows,
+} from "./privacy/tenantSubjectRecords";
+import { screeningRetainedUntil, tenantMirrorRetainedUntil, tenantScreeningRetentionDays } from "@shared/privacy/tenantScreeningRetention";
 
 /**
  * Safety limit per export domain. privacy/dsarExporters.ts holds a
@@ -89,7 +101,12 @@ export type LeadErasureReport = {
  */
 export class DsarErasureRefusedError extends Error {
   constructor(
-    public readonly reason: "SUBJECT_ALREADY_ERASED" | "RETENTION_REQUIRED_LOAN_RECORDS",
+    public readonly reason:
+      | "SUBJECT_ALREADY_ERASED"
+      | "RETENTION_REQUIRED_LOAN_RECORDS"
+      | "RETENTION_REQUIRED_SCREENING_RECORDS"
+      | "OWNS_ORG_WITH_LIVE_BILLING"
+      | "OWNED_ORG_BILLING_UNCONFIRMED",
     message: string,
     public readonly details: Record<string, unknown> = {},
   ) {
@@ -137,6 +154,50 @@ export async function exportUserData(userId: string): Promise<DsarSubjectExport>
   return buildSubjectExport(await resolveUserSubject(userId));
 }
 
+/** The organizations this user owns, with what identifies each one to Stripe. */
+async function ownedOrganizations(userId: string) {
+  return db
+    .select({
+      orgId: organizations.id,
+      stripeCustomerId: organizations.stripeCustomerId,
+      stripeSubscriptionId: organizations.stripeSubscriptionId,
+    })
+    .from(organizations)
+    .where(eq(organizations.ownerId, userId));
+}
+
+/**
+ * An owner erased while their organization's subscription is live would keep
+ * being charged with no account to sign in to and cancel from. Ruling 17
+ * settles that for erasing an ORGANIZATION; erasing its owner is a different
+ * request (the organization may have other members), so this does not cancel
+ * anything. It refuses, writing nothing, and says what to do first. Not being
+ * able to read Stripe refuses too.
+ */
+async function assertOwnsNoLiveBilling(owned: Awaited<ReturnType<typeof ownedOrganizations>>): Promise<void> {
+  const live: Array<{ organizationId: number; subscriptionIds: string[] }> = [];
+  for (const org of owned) {
+    try {
+      const subscriptionIds = await liveOrgBilling(org);
+      if (subscriptionIds.length > 0) live.push({ organizationId: org.orgId, subscriptionIds });
+    } catch (err) {
+      if (!(err instanceof OrgErasureBillingError)) throw err;
+      throw new DsarErasureRefusedError(
+        "OWNED_ORG_BILLING_UNCONFIRMED",
+        `This person owns organization #${org.orgId}, and Stripe could not confirm that its subscription has ended, so erasing them could leave it billing with nobody able to cancel. Nothing was changed. Try again when Stripe is reachable, or erase the organization first.`,
+        { organizationId: org.orgId, billingReason: err.reason },
+      );
+    }
+  }
+  if (live.length > 0) {
+    throw new DsarErasureRefusedError(
+      "OWNS_ORG_WITH_LIVE_BILLING",
+      `This person owns ${live.map((o) => `organization #${o.organizationId}`).join(", ")} with a live AcreOS subscription, which would keep charging with nobody able to cancel it. Nothing was changed. First erase the organization (that cancels its subscription), transfer it to another owner, or cancel the subscription in Stripe, effective immediately. Then run this erasure again.`,
+      { organizations: live },
+    );
+  }
+}
+
 /**
  * Anonymize a user's personal data (GDPR Article 17 — Right to Erasure).
  * Soft-deletion: replaces PII with hashed/placeholder values.
@@ -172,6 +233,8 @@ async function anonymizeUser(userId: string): Promise<DeletionReport> {
       });
     }
   }
+
+  await assertOwnsNoLiveBilling(await ownedOrganizations(userId));
 
   const hash = crypto.createHash("sha256").update(String(userId)).digest("hex").substring(0, 8);
   const anonEmail = `deleted-user-${hash}@gdpr-deleted.invalid`;
@@ -367,6 +430,175 @@ async function eraseLeadSubject(organizationId: number, leadId: number): Promise
   };
 }
 
+/** A tenant is erased when its email carries the per-id tenant erasure marker. */
+export function isTenantErased(tenant: { id: string; email: string | null }): boolean {
+  return tenant.email === `deleted-tenant-${tenant.id}@gdpr-deleted.invalid`;
+}
+
+/** Tenant columns erasure overwrites: identity, contact and the screening mirror. */
+const TENANT_ERASURE_FIELDS = [
+  "firstName",
+  "lastName",
+  "companyName",
+  "email",
+  "phone",
+  "smsConsent",
+  "smsConsentAt",
+  "dateOfBirth",
+  "governmentIdLast4",
+  "screeningCompletedAt",
+  "screeningCreditScore",
+  "screeningHasPriorEviction",
+  "screeningHasCriminalRecord",
+  "screeningIncomeMonthlyCents",
+  "screeningCriteriaMet",
+  "notes",
+] as const;
+
+/** What `eraseTenantSubject` did. Retained rows are named by id, per table. */
+export type TenantErasureReport = {
+  organizationId: number;
+  tenantId: string;
+  erasedAt: string;
+  fieldsAnonymized: string[];
+  tenantsAnonymized: number;
+  screeningsDeleted: number;
+  retainedRecords: Record<string, string[]>;
+};
+
+/**
+ * Erase a rental tenant subject in ONE organization (Cure 3; founder rulings
+ * 2026-12-21, desk comment 7912382250).
+ *
+ * Order — every refusal happens before the first write:
+ *   1. org-wide legal hold → LegalHoldViolationError naming the hold;
+ *   2. already erased → SUBJECT_ALREADY_ERASED;
+ *   3. any screening still inside its retention window (2 years from the
+ *      decision, configurable — shared/privacy/tenantScreeningRetention.ts)
+ *      → RETENTION_REQUIRED_SCREENING_RECORDS naming the screenings and the
+ *      date erasure opens. A screening result on the tenant row itself is
+ *      held the same way (tenantRowScreeningHeld). Nothing has to be lifted: once the last window
+ *      lapses the same request succeeds (ruling 3);
+ *   4. anonymize the tenant row, delete the lapsed screenings, and keep the
+ *      lease, rent ledger, deposit and property-condition rows, naming each
+ *      kept row by id (TENANT_LEDGER_RETAIN in shared/privacy/dsarDomains.ts).
+ *
+ * The write is one transaction: an anonymized tenant never coexists with
+ * screenings that erasure meant to delete.
+ */
+async function eraseTenantSubject(subject: Extract<DsarSubject, { kind: "tenant" }>): Promise<TenantErasureReport> {
+  const { organizationId, tenantId } = subject;
+  await assertNotUnderLegalHold(organizationId, "tenant", tenantId);
+
+  // The whole row: its screening result (the mirror columns) is held by the
+  // same retention window as the screening rows.
+  const [tenant] = await db
+    .select()
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)));
+  if (!tenant) throw new Error(`Tenant ${tenantId} not found in organization ${organizationId}`);
+  if (isTenantErased(tenant)) {
+    throw new DsarErasureRefusedError("SUBJECT_ALREADY_ERASED", "This subject was already erased; nothing was changed.");
+  }
+
+  const [org] = await db
+    .select({ settings: organizations.settings })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId));
+  const days = tenantScreeningRetentionDays(org?.settings);
+  const now = clock.now();
+  const screenings = await tenantScreeningRows(subject);
+  const held = screenings
+    .map((r) => ({ id: r.id, until: screeningRetainedUntil(r, days) }))
+    .filter((r) => r.until.getTime() > now.getTime());
+  // A screening result written onto the tenant row with no screening row
+  // behind it (POST /api/tenants) is held the same way.
+  const mirrorUntil = tenantMirrorRetainedUntil(tenant, days);
+  const mirrorHeld = mirrorUntil !== null && mirrorUntil.getTime() > now.getTime();
+  if (held.length > 0 || mirrorHeld) {
+    const untils = held.map((h) => h.until.getTime());
+    if (mirrorHeld) untils.push(mirrorUntil.getTime());
+    const opensAt = new Date(Math.max(...untils));
+    throw new DsarErasureRefusedError(
+      "RETENTION_REQUIRED_SCREENING_RECORDS",
+      `This applicant's screening record(s) must be kept for ${days} days from the screening decision (FCRA record retention). Erasure is refused until ${opensAt.toISOString().slice(0, 10)}, when it opens on its own; the export is available now.`,
+      { screeningIds: held.map((h) => h.id), tenantRowScreeningHeld: mirrorHeld, retentionDays: days, opensAt: opensAt.toISOString() },
+    );
+  }
+
+  const { leaseTenantRows, leaseRows } = await tenantLeaseRows(subject);
+  const { chargeRows, paymentRows } = await tenantLedgerRows(subject);
+  const deposits = await tenantDepositRows(subject);
+  const { ticketRows, inspectionRows } = await tenantPropertyConditionRows(subject);
+  const retainedRecords: Record<string, string[]> = {
+    lease_tenants: leaseTenantRows.map((r) => r.id),
+    rental_leases: leaseRows.map((r) => r.id),
+    rent_charges: chargeRows.map((r) => r.id),
+    rent_payments: paymentRows.map((r) => r.id),
+    security_deposits: deposits.map((r) => r.id),
+    maintenance_tickets: ticketRows.map((r) => r.id),
+    move_inspections: inspectionRows.map((r) => r.id),
+  };
+
+  const screeningIds = screenings.map((r) => r.id);
+  const { tenantsAnonymized, screeningsDeleted } = await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(tenants)
+      .set({
+        firstName: "[Deleted]",
+        lastName: "[Tenant]",
+        companyName: null,
+        email: `deleted-tenant-${tenantId}@gdpr-deleted.invalid`,
+        phone: null,
+        smsConsent: false,
+        smsConsentAt: null,
+        dateOfBirth: null,
+        governmentIdLast4: null,
+        screeningCompletedAt: null,
+        screeningCreditScore: null,
+        screeningHasPriorEviction: null,
+        screeningHasCriminalRecord: null,
+        screeningIncomeMonthlyCents: null,
+        screeningCriteriaMet: null,
+        notes: null,
+        updatedAt: now,
+      })
+      .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)))
+      .returning({ id: tenants.id });
+    const deleted =
+      screeningIds.length === 0
+        ? []
+        : await tx
+            .delete(tenantScreenings)
+            .where(and(eq(tenantScreenings.organizationId, organizationId), inArray(tenantScreenings.id, screeningIds)))
+            .returning({ id: tenantScreenings.id });
+    return { tenantsAnonymized: updated.length, screeningsDeleted: deleted.length };
+  });
+
+  return {
+    organizationId,
+    tenantId,
+    erasedAt: now.toISOString(),
+    fieldsAnonymized: [...TENANT_ERASURE_FIELDS],
+    tenantsAnonymized,
+    screeningsDeleted,
+    retainedRecords,
+  };
+}
+
+/**
+ * Erase one tenant subject: the tenant half of `eraseDsarSubject`, and the
+ * path DELETE /api/tenants/:id takes (founder ruling 14). Same refusals,
+ * same writes, same retained domains, whichever door asked.
+ */
+export async function eraseTenant(subject: Extract<DsarSubject, { kind: "tenant" }>): Promise<{
+  report: TenantErasureReport;
+  retained: Array<{ domain: string; reason: string }>;
+}> {
+  const report = await eraseTenantSubject(subject);
+  return { report, retained: retainedDomainsFor("tenant") };
+}
+
 /** Domains erasure RETAINS for a subject kind — derived from the registry, never hand-written. */
 function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reason: string }> {
   const retained: Array<{ domain: string; reason: string }> = [];
@@ -387,7 +619,7 @@ function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reas
  * is checked first: an already-erased subject is refused by name.
  */
 export async function eraseDsarSubject(subject: DsarSubject): Promise<{
-  report: DeletionReport | LeadErasureReport;
+  report: DeletionReport | LeadErasureReport | TenantErasureReport;
   retained: Array<{ domain: string; reason: string }>;
   operatorFollowUps: string[];
 }> {
@@ -399,6 +631,7 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
       );
     }
     const report = await anonymizeUser(subject.userId);
+    const keptCustomers = (await ownedOrganizations(subject.userId)).filter((o) => o.stripeCustomerId);
     return {
       report,
       retained: retainedDomainsFor("user"),
@@ -406,8 +639,16 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
       // external call. The founder deletes it out-of-band.
       operatorFollowUps: [
         `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the AcreOS users row only; the Clerk user was not deleted (S-3).`,
+        ...keptCustomers.map(
+          (o) => `Organization #${o.orgId}, which this person owned, still has Stripe customer ${o.stripeCustomerId}; it holds a billing name, email and payment method. Remove them in Stripe if they are this person's.`,
+        ),
       ],
     };
+  }
+
+  if (subject.kind === "tenant") {
+    const { report, retained } = await eraseTenant(subject);
+    return { report, retained, operatorFollowUps: [] };
   }
 
   const [lead] = await db

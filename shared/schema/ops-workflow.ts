@@ -906,7 +906,9 @@ export type LegalHoldScope = typeof LEGAL_HOLD_SCOPES[number];
 export const LEGAL_HOLD_STATUSES = ["active", "released"] as const;
 export type LegalHoldStatus = typeof LEGAL_HOLD_STATUSES[number];
 
-export const LEGAL_HOLD_RESOURCE_TYPES = ["lead", "property", "user", "deal", "audit_log", "communication"] as const;
+// "tenant": a rental tenant (DSAR erasure). No tenant-specific scope exists, so
+// only an org_wide hold covers one (server/services/legalHold.ts scopeForResourceType).
+export const LEGAL_HOLD_RESOURCE_TYPES = ["lead", "property", "user", "deal", "audit_log", "communication", "tenant"] as const;
 export type LegalHoldResourceType = typeof LEGAL_HOLD_RESOURCE_TYPES[number];
 
 // ─── Phase 3 Week 11: Data Processing Agreements (sub-processor registry) ──

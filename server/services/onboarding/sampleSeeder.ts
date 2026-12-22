@@ -79,18 +79,12 @@ import { buildSampleTaxFixtures, type SampleTaxFixtures } from "./sampleTaxFixtu
 import { isOperatingCategory, type PropertyExpenseCategory } from "@shared/rental/propertyExpense";
 import { ALLOCATION_ORDER_RULE } from "@shared/rental/paymentAllocation";
 import { QUIET_TITLE_STEP_KEYS, type PermitGateStatus, type RehabLineCategory, type RehabStatus } from "@shared/schema";
+import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY } from "./sampleMarkers";
 
-export const SAMPLE_LEAD_SOURCE = "sample_data" as const;
-export const SAMPLE_APN_PREFIX = "SAMPLE-" as const;
-// The recorded_by signature a sample seed writes on the note-origination
-// activation record (noteRepo.createNote's opts). The seller-finance
-// counter reads recorded_by to tell a deleted SAMPLE note's orphaned
-// activation record from a real deleted note's — an unsigned sample note
-// leaves a phantom seller-finance deal behind after the clear. Defined
-// here so every seed path signs identically (the phantom-deal fix,
-// PR #1114, introduces this constant and signs this file's createNote
-// call; the demo seeder's signing is the N1 fold-in in demoDataSeeder.ts).
-export const SAMPLE_SEEDER_RECORDED_BY = "system:sampleSeeder" as const;
+// The markers live in a leaf module (sampleMarkers.ts) so a reader inside
+// this file's import cycle never sees them undefined; re-exported here for
+// callers that already name the seeder.
+export { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY };
 
 // ── The recorded-ids contract (TAX-03 / LF-1 / FF-01 / HYB-1 / STR-1 /
 // COM-1) ──────────────────────────────────────────────────────────────────
@@ -2362,7 +2356,7 @@ export async function clearSampleDataForOrg(
       const touchesCleared = tenantLinks.some((lt) => sampleLeaseIds.has(String(lt.leaseId)));
       const touchesSurvivor = tenantLinks.some((lt) => !sampleLeaseIds.has(String(lt.leaseId)));
       if (touchesCleared && !touchesSurvivor) {
-        await storage.deleteTenant(tenantId, id);
+        await storage.deleteSampleTenant(tenantId, id);
       }
     }
     // `deleteProperty` below is a SOFT delete (status = 'deleted'): nothing

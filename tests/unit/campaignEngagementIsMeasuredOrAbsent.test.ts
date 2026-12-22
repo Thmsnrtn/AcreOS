@@ -362,7 +362,6 @@ const DECLARATION_FILES = ["shared/forms/campaign.ts"]; // + the schema file fou
 const KNOWN_RATE_DEFAULTS: Record<string, { count: number; reason: string }> = {
   "server/routes-campaigns.ts :: openRate": { count: 1, reason: "campaign_variants.openCount has no writer either (GET /api/campaigns/:id/variants) — follow-up slice" },
   "server/routes-campaigns.ts :: clickRate": { count: 1, reason: "campaign_variants.clickCount has no writer either — follow-up slice" },
-  "server/services/campaignEnhancements.ts :: avgOpenRate": { count: 1, reason: "getCampaignBenchmarks(): an uncited 31% constant with zero production callers — follow-up to delete" },
 };
 
 // ── Run the scan once over the real tree ────────────────────────────────────
@@ -396,7 +395,10 @@ describe("campaign engagement counters are measured or absent", () => {
     // If the writer detector stopped matching, every column would read as
     // unmeasured and the reader rule would fire on real columns — loudly. This
     // pins the detector to the writers it must keep seeing.
-    expect(writeScan.writes.get("totalSent")?.some((w) => w.startsWith("server/routes-campaigns.ts:"))).toBe(true);
+    // 2026-12-21: every send channel (direct mail, email, SMS) now records
+    // through one atomic add, `recordCampaignSends`, so the totalSent writer
+    // lives in the campaign repo, not in the route file.
+    expect(writeScan.writes.get("totalSent")?.some((w) => w.startsWith("server/storage/campaignRepo.ts:"))).toBe(true);
     expect(writeScan.writes.get("totalResponded")?.some((w) => w.startsWith("server/routes-campaigns.ts:"))).toBe(true);
   });
 

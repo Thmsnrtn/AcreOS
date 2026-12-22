@@ -111,6 +111,7 @@ import {
   type AchMandate,
 } from "@shared/schema/ach-autopay";
 import { centsFromDecimal } from "@shared/finance/cents";
+import { scheduledDebitParts, type ScheduledDebitTerms } from "@shared/notes/installmentDue";
 import { logger } from "../utils/logger";
 import {
   postServicedNoteAchReversal,
@@ -190,8 +191,11 @@ export function reversalTransactionId(paymentIntentId: string): string {
 }
 
 /**
- * What autopay actually collects: the scheduled payment plus the servicing
- * fee plus tax escrow when enabled.
+ * What autopay actually collects: the installment due plus the servicing fee
+ * plus tax escrow when enabled. The installment is the scheduled payment, but
+ * never more than the balance and the month's interest: the last debit used to
+ * take a full payment however little was left. The settlement takes the same
+ * parts back out (`splitDebitIntoParts`), from the same shared rule.
  *
  * Each component rounds at the cents boundary INDEPENDENTLY and then sums
  * exactly (the W3.3 money rule). Float-adding the decimals first can round
@@ -199,17 +203,9 @@ export function reversalTransactionId(paymentIntentId: string): string {
  * debit, which is exactly the kind of discrepancy an unauthorized-debit claim
  * is built from.
  */
-export function scheduledDebitAmountCents(note: {
-  monthlyPayment: string | number | null;
-  serviceFee: string | number | null;
-  taxEscrowEnabled: boolean | null;
-  monthlyTaxEscrow: string | number | null;
-}): number {
-  return (
-    centsFromDecimal(note.monthlyPayment) +
-    centsFromDecimal(note.serviceFee) +
-    (note.taxEscrowEnabled ? centsFromDecimal(note.monthlyTaxEscrow) : 0)
-  );
+export function scheduledDebitAmountCents(note: ScheduledDebitTerms): number {
+  const parts = scheduledDebitParts(note);
+  return parts.installmentCents + parts.serviceFeeCents + parts.escrowCents;
 }
 
 export interface AuthorizationTextInput {
@@ -1622,6 +1618,12 @@ export function buildAchPaymentReceivedEventData(
   const daysLate = p.dueDate
     ? Math.max(0, Math.floor((p.paymentDate.getTime() - p.dueDate.getTime()) / DAY_MS))
     : null;
+  // A debit that closes the note settles the installment whatever its size:
+  // the last one is capped at what is left.
+  const settled =
+    p.scheduledPaymentCents === null
+      ? null
+      : p.amountCents >= p.scheduledPaymentCents || p.remainingBalanceCents <= 0;
   return {
     source: "ach_autopay",
     noteId: p.noteId,
@@ -1632,8 +1634,8 @@ export function buildAchPaymentReceivedEventData(
     interestCents: p.interestCents,
     lateFeeCents: p.lateFeeCents,
     scheduledPaymentCents: p.scheduledPaymentCents,
-    isFullPayment: p.scheduledPaymentCents === null ? null : p.amountCents >= p.scheduledPaymentCents,
-    isPartial: p.scheduledPaymentCents === null ? null : p.amountCents < p.scheduledPaymentCents,
+    isFullPayment: settled,
+    isPartial: settled === null ? null : !settled,
     paymentMethod: "ach",
     paymentDate: p.paymentDate.toISOString(),
     dueDate: p.dueDate ? p.dueDate.toISOString() : null,

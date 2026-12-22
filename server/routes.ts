@@ -1,10 +1,11 @@
 import type { Express, Request, Response, NextFunction } from "express";
-import { type AuthenticatedRequest } from "./types/request";
+import { type AuthenticatedRequest, getUserId } from "./types/request";
 import express from "express";
 import type { Server } from "http";
 import crypto from "crypto";
 import { storage, db } from "./storage";
 import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./storage/leadMergeErrors";
+import { assertPurpose, PURPOSE_CODES, PurposeRequiredError, recordPurpose, type PurposeEntry } from "./services/purposeLedger";
 import { LegalHoldViolationError } from "./services/legalHold";
 
 // Auth imports
@@ -1049,6 +1050,9 @@ export async function registerRoutes(
         .object({
           primaryId: z.number().int().positive("primaryId must be a positive integer"),
           duplicateId: z.number().int().positive("duplicateId must be a positive integer"),
+          // Checked against PURPOSE_CODES below, so a missing or unknown code
+          // gets the purpose refusal rather than a schema error.
+          purposeCode: z.string().optional(),
         })
         .refine((d) => d.primaryId !== d.duplicateId, {
           message: "primaryId and duplicateId must be different",
@@ -1057,7 +1061,33 @@ export async function registerRoutes(
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { primaryId, duplicateId } = parsed.data;
+      const { primaryId, duplicateId, purposeCode } = parsed.data;
+
+      // LEDGERED (founder ruling 2026-12-15, 1(c)): the merge reads both
+      // leads' contact fields and returns the merged row, so it records who
+      // merged and why BEFORE anything is read. No purpose, no merge; a ledger
+      // write that fails throws to the outer catch, and nothing is merged.
+      const ledgerEntry: PurposeEntry = {
+        organizationId: org.id,
+        actorUserId: getUserId(req),
+        surface: "lead_contact_read",
+        purposeCode: purposeCode ?? null,
+        leadId: primaryId,
+        metadata: { action: "lead_merge", duplicateId },
+      };
+      try {
+        assertPurpose(ledgerEntry);
+      } catch (purposeErr) {
+        if (purposeErr instanceof PurposeRequiredError) {
+          return Errors.badRequest(
+            res,
+            "Choose the purpose for this merge. Merging reads both leads' contact details, so the purpose is recorded first. Nothing was merged.",
+            { code: "PURPOSE_REQUIRED", purposes: PURPOSE_CODES },
+          );
+        }
+        throw purposeErr;
+      }
+      await recordPurpose(ledgerEntry);
 
       let merged;
       try {
@@ -1554,12 +1584,6 @@ export async function registerRoutes(
 
   // Data Intelligence: USDA NASS, Census, Parcel Fusion, Blind Offer Calculator, Freedom Meter
   app.use('/api/data-intel', isAuthenticated, getOrCreateOrg, dataIntelligenceRouter);
-
-  // Epic A: Evening Review Dashboard
-  {
-    const nightCapRouter = (await import("./routes-night-cap")).default;
-    app.use('/api/night-cap', isAuthenticated, getOrCreateOrg, nightCapRouter);
-  }
 
     // Bulk stage update for deals with undo support
   app.post("/api/deals/bulk-stage-update", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {

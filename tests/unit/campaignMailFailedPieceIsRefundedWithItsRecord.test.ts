@@ -20,6 +20,7 @@ import { mailingOrderPieces } from "@shared/schema";
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 const S = vi.hoisted(() => ({
+  campaignSends: [] as Array<{ sentAdded: number; status: string }>,
   deducted: [] as number[],
   refunds: [] as Array<{ cents: number; key?: string }>,
   pieces: [] as Array<{ row: Record<string, unknown>; on: unknown }>,
@@ -32,6 +33,8 @@ const S = vi.hoisted(() => ({
   campaign: {} as Record<string, unknown>,
   txThrows: false,
   lobCalls: 0,
+  /** Status of each piece the route recorded as accepted. */
+  recordedStatuses: [] as unknown[],
   /** What Lob reports for an accepted letter: live, its test env, or a simulation. */
   lobEnv: "live" as "live" | "test" | "simulation",
 }));
@@ -143,10 +146,12 @@ vi.mock("../../server/storage", () => {
       },
       createMailingOrderPiece: async (row: Record<string, unknown>) => {
         S.pieces.push({ row, on: db });
+        S.recordedStatuses.push(row.status);
         return { id: S.pieces.length, ...row };
       },
       updateMailingOrderPiece: async () => ({}),
       updateCampaign: async () => ({}),
+      recordCampaignSends: async (_o: number, _id: number, sentAdded: number, status: string) => (S.campaignSends.push({ sentAdded, status }), {}),
     },
     db,
   };
@@ -182,6 +187,7 @@ beforeEach(() => {
   S.deducted = [];
   S.refunds = [];
   S.pieces = [];
+  S.campaignSends = [];
   S.failLob = new Set();
   S.unknownLob = new Set();
   S.genericCredits = 0;
@@ -190,6 +196,7 @@ beforeEach(() => {
   S.txThrows = false;
   S.lobCalls = 0;
   S.lobEnv = "live";
+  S.recordedStatuses = [];
 });
 
 describe("campaign direct mail: a refused piece is refunded with its failure record", () => {
@@ -205,16 +212,22 @@ describe("campaign direct mail: a refused piece is refunded with its failure rec
     expect(failed).toBeDefined();
     expect(failed!.on).not.toBe(S.rootDb);
     expect(r.body).toMatchObject({ piecesQueued: 1, piecesFailed: 1, refunded: 1.5 });
+    // The campaign counts the one piece that went out, not the refused one.
+    expect(S.campaignSends).toEqual([{ sentAdded: 1, status: "active" }]);
     expect(S.genericCredits).toBe(0);
   });
 
-  it("a piece whose outcome is UNKNOWN (5xx) is recorded failed but keeps its charge", async () => {
+  // Rewritten 2026-12-21: this pinned the unknown outcome as 'failed'. The
+  // dedupe scanner no longer counts a failed piece as mailed, so a piece that
+  // may have been printed needs its own status or the owner is mailed twice.
+  it("a piece whose outcome is UNKNOWN (5xx) is recorded unconfirmed and keeps its charge", async () => {
     S.unknownLob.add(12);
     const r = res();
     await (await handler())(req(), r);
     expect(S.deducted).toEqual([300]);
     expect(S.refunds).toEqual([]);
-    expect(S.pieces.find((p) => p.row.status === "failed")).toBeDefined();
+    expect(S.pieces.map((p) => p.row.status)).toContain("unconfirmed");
+    expect(S.pieces.map((p) => p.row.status)).not.toContain("failed");
   });
 
   it("a failure closing out the order does not keep the refused piece's charge", async () => {
@@ -305,6 +318,19 @@ describe("campaign direct mail: no placeholder is ever printed", () => {
     await (await handler())(req([11]), r);
     expect(r.statusCode).not.toBe(400);
     expect(S.lobCalls).toBe(1);
+  });
+});
+
+describe("campaign direct mail: a test piece is not recorded as mailed", () => {
+  // Recorded as 'sent' it held the lead out of REAL mail for the 90-day
+  // pre-mail dedupe window (preMailDedupeCountsOnlyMailedPieces.realdb.test.ts).
+  it.each([
+    ["test", "test"],
+    ["live", "sent"],
+  ] as const)("a piece Lob ran in its %s environment is recorded %s", async (env, status) => {
+    S.lobEnv = env;
+    await (await handler())(req([11, 12], "letter_1_page", env), res());
+    expect(S.recordedStatuses).toEqual([status, status]);
   });
 });
 

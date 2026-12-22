@@ -149,7 +149,11 @@ describe("the outcome service's queries", () => {
     expect(q.params).toContain(4242);
     expect(q.sql).toMatch(/"deals"\."status" in/);
     expect(q.params).toEqual(expect.arrayContaining(["closed"]));
-    expect(q.sql).toMatch(/"deals"\."deleted_at" is null/);
+    // A deleted deal is one whose status is 'deleted' (bulkDeleteDeals never
+    // writes deleted_at): the deal list's rule, liveDeal().
+    expect(q.sql).toMatch(/"deals"\."status" not in/);
+    expect(q.params).toContain("deleted");
+    expect(q.sql).not.toMatch(/deleted_at/);
     expect(q.sql).toMatch(/NOT EXISTS/);
     expect(q.params).toContain("SAMPLE-%");
   });

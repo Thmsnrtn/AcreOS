@@ -367,10 +367,32 @@ export const agentWorkflowsRepo = {
     return updated;
   },
 
-  async deleteScheduledTask(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
+  async deleteScheduledTask(
+    this: DatabaseStorage,
+    id: number,
+    organizationId?: number,
+    opts: { byUserId?: string | null } = {},
+  ): Promise<void> {
     const conditions = [eq(scheduledTasks.id, id)];
     if (organizationId) conditions.push(eq(scheduledTasks.organizationId, organizationId));
-    await db.delete(scheduledTasks).where(and(...conditions));
+    const deleted = await db
+      .delete(scheduledTasks)
+      .where(and(...conditions))
+      .returning({ id: scheduledTasks.id, organizationId: scheduledTasks.organizationId });
+    // Revocation kills queued work (RW-P3 slice 1): a deleted standing
+    // assignment's still-pending asks are withdrawn here, at the one delete
+    // every route goes through, so no caller can delete an assignment and
+    // leave its asks approvable. The approval kernel also refuses an ask whose
+    // assignment no longer exists, which covers a withdrawal that fails here.
+    for (const row of deleted) {
+      if (typeof row.organizationId !== "number") continue;
+      const { withdrawAsksForDeletedAssignment } = await import("../services/approvalKernel");
+      await withdrawAsksForDeletedAssignment({
+        organizationId: row.organizationId,
+        scheduledTaskId: row.id,
+        withdrawnByUserId: opts.byUserId ?? null,
+      });
+    }
   },
 
   // Scheduled Task Runs (K8-2 / FQ-3: canonical run history — the successor

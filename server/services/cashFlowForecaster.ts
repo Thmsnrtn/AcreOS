@@ -24,6 +24,7 @@ import {
   CashFlowNothingToForecastError,
 } from "./cashFlowRefusals";
 import { liveNote } from "../storage/liveNotes";
+import { openNote } from "../storage/openNotes";
 // The refusals live in a db-free module so the routes can answer by class
 // without loading this service; re-exported so existing importers keep working.
 export { CashFlowNotInOrgError, CashFlowNothingToForecastError } from "./cashFlowRefusals";
@@ -153,7 +154,7 @@ class CashFlowForecasterService {
     if (!noteId && !propertyId) {
       const [activeNotes, ownedProperties] = await Promise.all([
         db.select().from(notes)
-          .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote())),
+          .where(and(eq(notes.organizationId, organizationId), openNote(), liveNote())),
         db.select().from(properties)
           .where(and(eq(properties.organizationId, organizationId), eq(properties.status, "owned"))),
       ]);
@@ -905,7 +906,7 @@ Return valid JSON array with objects containing: type (string), message (string)
     const allNotes = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote()));
+      .where(and(eq(notes.organizationId, organizationId), openNote(), liveNote()));
 
     const highRiskNotes: Array<{ note: Note; riskScore: number; riskFactors: RiskFactor[] }> = [];
 
@@ -926,7 +927,7 @@ Return valid JSON array with objects containing: type (string), message (string)
     const activeNotes = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote()));
+      .where(and(eq(notes.organizationId, organizationId), openNote(), liveNote()));
 
     const ownedProperties = await db
       .select()
@@ -1125,7 +1126,7 @@ Return valid JSON array with objects containing: type (string), message (string)
     const activeNotes = await db
       .select()
       .from(notes)
-      .where(and(eq(notes.organizationId, organizationId), eq(notes.status, "active"), liveNote()));
+      .where(and(eq(notes.organizationId, organizationId), openNote(), liveNote()));
 
     const ownedProperties = await db
       .select()

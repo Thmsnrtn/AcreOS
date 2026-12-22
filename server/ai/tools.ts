@@ -1539,7 +1539,7 @@ export const toolDefinitions = {
 
   recall_facts: {
     name: "recall_facts",
-    description: "Recall previously remembered facts and preferences for this organization. Use before answering questions where context from past conversations might be relevant.",
+    description: "Recall the facts and preferences this person asked you to remember. Returns only their own memory, never another person's. Use before answering questions where context from past conversations might be relevant.",
     parameters: {
       type: "object",
       properties: {
@@ -4792,11 +4792,19 @@ export async function executeTool(
       // ── Memory tools ─────────────────────────────────────────────────────────
 
       case "remember_fact": {
+        // Memory is the person's own (founder ruling 2026-12-21): it is
+        // written under the person Pax is acting for, and recalled only by
+        // them. With no person, nothing could ever recall it, so it is not
+        // written and the tool says so.
+        const rememberFor = options?.userId ?? null;
+        if (!rememberFor) {
+          return toolRefusal({ what: "Nothing was remembered", why: "No person is signed in to this conversation, and a memory belongs to the person who gave it", unlock: "Ask me again from your own signed-in session" });
+        }
         const { paxMemory } = await import("@shared/schema");
         const { db } = await import("../db");
         await db.insert(paxMemory).values({
           organizationId: org.id,
-          userId: "pax",
+          userId: rememberFor,
           memoryType: args.category || "insight",
           key: args.fact?.slice(0, 100) || "remembered_fact",
           value: { content: args.fact },
@@ -4807,17 +4815,22 @@ export async function executeTool(
       }
 
       case "recall_facts": {
-        const { paxMemory: pm } = await import("@shared/schema");
-        const { db: _db } = await import("../db");
-        const { ilike, and: _and, eq: _eq } = await import("drizzle-orm");
-        const conditions: any[] = [_eq(pm.organizationId, org.id)];
-        if (args.category) conditions.push(_eq(pm.memoryType, args.category));
-        if (args.query) conditions.push(ilike(pm.key, `%${args.query}%`));
-        const facts = await _db.select().from(pm)
-          .where(_and(...conditions))
-          .limit(args.limit || 10)
-          .orderBy(pm.updatedAt);
-        return { success: true, data: { facts: facts.map(f => ({ category: f.memoryType, fact: (f.value as any)?.content || f.key, remembered: f.createdAt })) } };
+        // The asking person's own memory only (founder ruling 2026-12-21),
+        // read through the canonical reader. With no person (an MCP key, a
+        // helper with no one behind it) there is no memory to read, and an
+        // empty list would say "you have none", which nobody checked. Refuse.
+        if (!options?.userId) {
+          return toolRefusal({ what: "Nothing was recalled", why: "No person is signed in to this request, and a memory belongs to the person who gave it", unlock: "Ask me again from your own signed-in session" });
+        }
+        const { recallFacts } = await import("../services/pax/memoryRecall");
+        const facts = await recallFacts({
+          organizationId: org.id,
+          userId: options.userId,
+          category: typeof args.category === "string" ? args.category : undefined,
+          query: typeof args.query === "string" ? args.query : undefined,
+          limit: typeof args.limit === "number" ? args.limit : undefined,
+        });
+        return { success: true, data: { facts } };
       }
 
       // ── Sub-agent tool ────────────────────────────────────────────────────────

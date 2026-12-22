@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/empty-state";
 import { usePersona } from "@/hooks/use-persona";
 import { usd } from "@/lib/format";
 import type { DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
+import { useNoteBookFigures } from "@/hooks/use-note-book-figures";
 import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import {
   DollarSign,
@@ -804,25 +805,8 @@ const PERSONA_WIDGET_LABELS: Record<PersonaWidgetKind, { title: string; icon: Re
   note_service: { title: "Servicing", icon: <ClipboardCheck className="w-4 h-4" /> },
 };
 
-/**
- * The note widgets' figures over the WHOLE book, computed on the server
- * (DEFECT-0171). They used to sum `GET /api/notes`, the capped newest-first
- * table read, so past 5,000 notes every tile was short. The key sits under
- * "/api/notes", so every invalidation of the notes list refreshes it too.
- *
- * Founder ruling 2026-12-20, items 5 and 6: the figures are Finance's own rule
- * (`classifyNote` decides open and late) over the REAL book, so Today and
- * Finance give one answer. `sampleNotesExcluded` says what was left out.
- */
-function useNoteBookFigures() {
-  return useQuery<DashboardNoteFiguresResponse>({
-    queryKey: ["/api/notes", "book-summary"],
-    queryFn: async () => {
-      const res = await okOrThrow(await fetch("/api/notes/book-summary", { credentials: "include" }));
-      return (await res.json()) as DashboardNoteFiguresResponse;
-    },
-  });
-}
+// The note widgets' figures come from useNoteBookFigures (one hook, shared
+// with the Map door's note strips): the whole book, on the server.
 
 /** The sample notes the widget's figures leave out — or nothing. */
 function NoteSampleCaption({ book }: { book: DashboardNoteFiguresResponse | undefined }) {

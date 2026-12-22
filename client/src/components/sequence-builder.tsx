@@ -154,6 +154,12 @@ function StepCard({
               </Select>
             </div>
 
+            {step.conditionType === "responded" && (
+              <p className="self-end text-xs text-muted-foreground" data-testid={`text-responded-help-${index}`}>
+                Sends only if the lead has replied since they were enrolled. A reply pauses the other steps.
+              </p>
+            )}
+
             {step.conditionType === "no_response" && (
               <div className="space-y-2">
                 <Label htmlFor={`input-condition-days-${index}`}>Check after <span className="text-muted-foreground/70">(days)</span></Label>
@@ -199,7 +205,8 @@ function StepCard({
               data-testid={`textarea-content-${index}`}
             />
             <p className="text-xs text-muted-foreground">
-              Use placeholders: {"{{firstName}}"}, {"{{lastName}}"}, {"{{propertyAddress}}"}
+              Use placeholders: {"{{firstName}}"}, {"{{lastName}}"}, {"{{propertyAddress}}"}. A lead with no property
+              address is paused at a step that uses it.
             </p>
           </div>
         </CardContent>

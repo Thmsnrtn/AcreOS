@@ -33,6 +33,8 @@ export type AuditTargetType =
   | "route"
   | "billing"
   | "dsar"
+  // A rental tenant erased by its own organization (founder ruling 14).
+  | "tenant"
   | "subprocessor"
   | "settings"
   | "export"
@@ -149,6 +151,9 @@ export const AuditActions = {
   DSAR_COMPLETED: "dsar.completed",
   DSAR_DENIED: "dsar.denied",
   DSAR_ERASURE: "dsar.erasure",
+  // An organization deleted its own tenant: erased through the DSAR erasure
+  // path (founder ruling 14). Ids and outcome only, never the tenant's name.
+  TENANT_ERASURE: "tenant.erasure",
   // Data exports
   DATA_EXPORT: "data.export",
   // Settings

@@ -13,12 +13,13 @@ import {
   type Note, type InsertNote,
   type Payment,
 } from "@shared/schema";
-import { scheduledDueDate } from "../services/notes/scheduleAnchor";
+import { markRowsPaidBefore, scheduledDueDate } from "../services/notes/scheduleAnchor";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, noteReferences } from "./ownedReferences";
 import { liveNote } from "./liveNotes";
+import { openNote } from "./openNotes";
 
 // Amortization helpers — co-located with notes. createNote and the
 // finance regenerate route (routes-finance.ts) both build through here. Original implementations lived in server/storage.ts
@@ -219,6 +220,11 @@ export const noteRepo = {
         new Date(noteData.startDate),
         noteData.firstPaymentDate ? new Date(noteData.firstPaymentDate) : null,
       );
+      // A note that enters the book already seasoned: the installments due
+      // before its stated next payment were paid before it got here.
+      if (noteData.nextPaymentDate) {
+        amortization = markRowsPaidBefore(amortization, new Date(noteData.nextPaymentDate));
+      }
     }
 
     // Maturity is the due date of the LAST scheduled payment, on the same
@@ -264,7 +270,10 @@ export const noteRepo = {
       currentBalance: noteData.currentBalance || noteData.originalPrincipal,
       amortizationSchedule: amortization,
       maturityDate: maturityDate,
-      nextPaymentDate: noteData.firstPaymentDate,
+      // A stated next payment date is kept. This always wrote the first payment
+      // date, so a loan imported mid-life read as late since its first month.
+      // An explicit null (a paid-off note) stays null.
+      nextPaymentDate: noteData.nextPaymentDate === undefined ? noteData.firstPaymentDate : noteData.nextPaymentDate,
       accessToken,
       updatedAt: clock.now(),
     };
@@ -442,13 +451,13 @@ export const noteRepo = {
 
   async getNoteCount(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
+      .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
     return result?.count || 0;
   },
 
   async getActiveNotesValue(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ total: sum(notes.currentBalance) }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
+      .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
     return Number(result?.total) || 0;
   },
 

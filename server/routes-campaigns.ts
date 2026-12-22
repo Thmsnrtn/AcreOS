@@ -35,7 +35,7 @@ import { idempotencyMiddleware } from "./middleware/idempotency";
 import { storage, db } from "./storage";
 import { eq, sql, and, gte, desc, notInArray } from "drizzle-orm";
 import type { PrimaryDb } from "./db";
-import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, mailingOrders, mailingOrderPieces } from "@shared/schema";
+import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, mailingOrders, mailingOrderPieces, TEST_MAIL_PIECE_STATUS, UNCONFIRMED_MAIL_PIECE_STATUS } from "@shared/schema";
 import { shouldSimulate, recordSimulatedAction } from "./utils/simulationMode";
 import { sendOrgSMS, orgHasConnectedSmsIdentity } from "./services/smsService";
 import { salutationName } from "@shared/parcel/ownerName";
@@ -618,7 +618,7 @@ export function registerCampaignRoutes(app: Express): void {
     res.json(enrollments);
   });
 
-  // Get all active enrollments
+  // Get every enrollment still in play: active, and paused (resumable)
   api.get("/api/enrollments/active", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const enrollments = await storage.getActiveEnrollments(org.id);
@@ -647,16 +647,32 @@ export function registerCampaignRoutes(app: Express): void {
       // Check if lead is already enrolled in this sequence
       const existingEnrollments = await storage.getLeadEnrollments(org.id, leadId);
       const alreadyEnrolled = existingEnrollments.find(
-        e => e.sequenceId === sequence.id && e.status === "active"
+        e => e.sequenceId === sequence.id && (e.status === "active" || e.status === "paused")
       );
+      if (alreadyEnrolled?.status === "paused") {
+        // A second row would start the sequence over for someone it was
+        // stopped for, usually because they replied.
+        return Errors.badRequest(
+          res,
+          `Lead is already in this sequence and paused (${alreadyEnrolled.pauseReason || "no reason recorded"}). Resume it from the Enrollments tab.`,
+        );
+      }
       if (alreadyEnrolled) {
         return Errors.badRequest(res, "Lead is already enrolled in this sequence");
+      }
+      // The processor reads active sequences only, so an enrollment in one that
+      // is switched off would sit there and send nothing.
+      if (!sequence.isActive) {
+        return Errors.badRequest(res, "This sequence is switched off, so nothing would send. Edit it, turn it on, then enroll leads.");
       }
       
       // Get first step delay to schedule
       const steps = await storage.getSequenceSteps(org.id, sequence.id);
       const firstStep = steps.find(s => s.stepNumber === 1);
-      const delayDays = firstStep?.delayDays || 0;
+      if (!firstStep) {
+        return Errors.badRequest(res, "This sequence has no steps, so there is nothing to send. Add a step, then enroll leads.");
+      }
+      const delayDays = firstStep.delayDays;
       
       const nextStepScheduledAt = clock.now();
       nextStepScheduledAt.setDate(nextStepScheduledAt.getDate() + delayDays);
@@ -1195,7 +1211,9 @@ export function registerCampaignRoutes(app: Express): void {
             recipientCity: lead.city!,
             recipientState: lead.state!,
             recipientZipCode: lead.zip!,
-            status: 'sent',
+            // A test or simulated piece printed nothing. Recorded as 'sent' it
+            // held the lead out of real mail for the 90-day dedupe window.
+            status: sentLive ? 'sent' : TEST_MAIL_PIECE_STATUS,
             trackingCode,
           });
           // Update with Lob-specific fields after creation
@@ -1241,7 +1259,9 @@ export function registerCampaignRoutes(app: Express): void {
               recipientCity: lead.city!,
               recipientState: lead.state!,
               recipientZipCode: lead.zip!,
-              status: 'failed',
+              // A timeout or 5xx may be a printed piece, so it is not called
+              // failed: the dedupe scanner still counts it as mailed.
+              status: inFlightMayBeBilled ? UNCONFIRMED_MAIL_PIECE_STATUS : 'failed',
               errorMessage: err.message,
             });
           });
@@ -1310,10 +1330,7 @@ export function registerCampaignRoutes(app: Express): void {
         logger.info(`Skipping usage recording for org - using org Lob credentials (BYOK)`, { orgId: org.id });
       }
 
-      await storage.updateCampaign(campaignId, {
-        totalSent: (campaign.totalSent || 0) + successCount,
-        status: 'active',
-      }, org.id);
+      await storage.recordCampaignSends(org.id, campaignId, successCount, "active");
 
       // Honest test-mode aggregate: the org may have REQUESTED live mode,
       // but the live-send interlock can degrade the actual sends to Lob's
@@ -1687,6 +1704,11 @@ export function registerCampaignRoutes(app: Express): void {
   // Update mail mode (test/live)
   api.patch("/api/direct-mail/mode", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
+    // Test or live decides whether the whole org's mail prints and bills: the
+    // same setting, and the same gate, as PATCH /api/organization settings.
+    if (!req.permissionContext?.permissions.canAccessSettings) {
+      return Errors.forbidden(res, "Changing the mail mode requires settings access.");
+    }
     const modeSchema = z.object({ mode: z.enum(["test", "live"]) });
     const parsed = modeSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -2535,13 +2557,11 @@ export function registerCampaignRoutes(app: Express): void {
         logger.info(`[campaigns] Refunded ${refunded}¢ for ${results.failed} failed email sends in campaign ${campaignId}`);
       }
 
-      // Update campaign stats. Note: the campaigns table has no sentCount
-      // column (sent_count lives on campaign_variants), so only status is set.
-      // A batch where nothing went out is not "sent".
+      // Update campaign stats: add what went out to `totalSent` (the column
+      // the campaign list, response rate and optimizer read) and mark it
+      // sent. A batch where nothing went out is not "sent" and adds nothing.
       if (results.sent > 0) {
-        await storage.updateCampaign(campaignId, {
-          status: "sent",
-        }, org.id);
+        await storage.recordCampaignSends(org.id, campaignId, results.sent, "sent");
       }
 
       // Lenore §1 — value-event telemetry. First mailer sent via email
@@ -2858,11 +2878,10 @@ export function registerCampaignRoutes(app: Express): void {
         logger.info(`[campaigns] Refunded ${refundAmount}¢ for ${results.failed} failed ${hasMms ? "MMS" : "SMS"} sends in campaign ${campaignId}`);
       }
 
-      // Update campaign stats. A batch where nothing went out is not "sent".
+      // Update campaign stats: add what went out to `totalSent` and mark it
+      // sent. A batch where nothing went out is not "sent" and adds nothing.
       if (results.sent > 0) {
-        await storage.updateCampaign(campaignId, {
-          status: "sent",
-        }, org.id);
+        await storage.recordCampaignSends(org.id, campaignId, results.sent, "sent");
       }
 
       // Lenore §1 — value-event telemetry. First mailer sent via SMS

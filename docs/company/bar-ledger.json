@@ -1,14 +1,14 @@
 {
   "ledger": "AcreOS promised-bar ledger",
-  "basis": "Transcription of promised-scorecard-2026-11.md through Entry 47 (2026-12-04), the latest re-score. This is a transcription, not a re-score. Scope amendment 2026-12-08: queue placement added per item ('queue': 'launch' | 'parked') under the founder's launch-scope ruling of 2026-12-08. Placement only — no item's status was re-judged or changed. Re-grade 2026-12-16 (desk, coord issue #1043, graded at main 739bb4075; record bar-ledger-regrade-2026-12-16): 20 rows moved — the five launch (d) rows and the ten parked (d) rows BUILT-UNPROVEN -> PROVEN (PRs #1203 and #1205, landed with their audits and walks), and the five launch (g) rows OWED -> BUILT-UNPROVEN (PR #1234's claims pass, landed; the pass's own determination is that (g) does not yet pass). The transcription basis above is unchanged.",
+  "basis": "Transcription of promised-scorecard-2026-11.md through Entry 47 (2026-12-04), the latest re-score. This is a transcription, not a re-score. Scope amendment 2026-12-08: queue placement added per item ('queue': 'launch' | 'parked') under the founder's launch-scope ruling of 2026-12-08. Placement only — no item's status was re-judged or changed. Re-grade 2026-12-16 (desk, coord issue #1043, graded at main 739bb4075; record bar-ledger-regrade-2026-12-16): 20 rows moved — the five launch (d) rows and the ten parked (d) rows BUILT-UNPROVEN -> PROVEN (PRs #1203 and #1205, landed with their audits and walks), and the five launch (g) rows OWED -> BUILT-UNPROVEN (PR #1234's claims pass, landed; the pass's own determination is that (g) does not yet pass). The transcription basis above is unchanged. Ledger update 2026-12-20 (desk, coord issue #1043; founder authorization: Tom, main chat, 2026-12-20, 'Go ahead', renewed in plain words ~20:06 ET as 'you have my go ahead for 1' after the first build seat stopped on an execution-risk flag): applies the 2026-12-17 re-grade (record bar-ledger-regrade-2026-12-17, graded at main 8cf92e258 — P-13 OWED -> BUILT-UNPROVEN; the five launch (g) rows carry appended 2026-12-17 notes, statuses unchanged) together with four re-pass/audit flips: tax_lien_deed (g) -> PROVEN (re-pass claims-repass-tax-g-2026-12-18; sole condition the T-2 register line, landed as PR #1489, merge 5f8f97ec0); residential_wholesaler (f) -> PROVEN (re-pass claims-repass-wholesale-f-2026-12-18; sole condition the FI-3 rider, landed in PR #1459, merge c41bd2125, read back on main); residential_wholesaler (g) -> PROVEN (re-pass claims-repass-wholesale-g-2026-12-20, graded at main 8941be850 — all nine catalogued claims verified, no FAILs; W-2 trace leg discharged by desk determination w2-discharge-determination-2026-12-20); the six outstanding parked (b) rows -> PROVEN (PR #1516, merge ffcc797a5; audit-pr1516-2026-12-19). Totals after this update: launch 56 = 31 PROVEN / 17 BUILT-UNPROVEN / 1 OWED / 7 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10; full 136 = 65 / 19 / 35 / 17. Still 0 of 5 launch verticals at PROMISED (Tax and Wholesale each stand 7 of 8, (h) outstanding). The transcription basis above is unchanged. Follow-on ledger update 2026-12-20 (desk, coord issue #1043; the same founder authorization line as the ledger update above — Tom, main chat, 2026-12-20, 'you have my go ahead for 1'): three re-pass flips, each graded at main 003a48854, with the only intervening main advance being PR #1562 itself (ledger files only — verified against the merge's file list; nothing in it touches the claims these flips rest on): land_flipper (f) -> PROVEN (re-pass claims-repass-land-f-2026-12-20 — L-G1 closed in its graded cure form, W-G4 cured, the FI-6 Land Terms rider on main in PR #1459, ToS §17 rewritten by PR #1455; residuals L-G2 (LOW) and the founder-ruled W-E7 named non-blocking); land_flipper (g) -> PROVEN (re-pass claims-repass-land-g-2026-12-20 — every catalogued land claim verified; the original pass's five conditions discharged); note_investor (g) -> PROVEN (re-pass claims-repass-note-g-2026-12-20 — every catalogued note claim verified; N-8 graded on (a)/(b) proof plus the registered N-11 line under the desk's Brief 1 completion set, flagged openly in the record as its closest call; N-9 excluded by design; the (e)/(f) dependence discharged claim-by-claim, both rows unchanged). Totals after this update: launch 56 = 34 PROVEN / 14 BUILT-UNPROVEN / 1 OWED / 7 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10 (unchanged); full 136 = 68 / 16 / 35 / 17. Still 0 of 5 launch verticals at PROMISED (Tax, Wholesale and Land each stand 7 of 8, (h) outstanding; Note and Buy-and-Hold stand 5 of 8). The transcription basis above is unchanged. Graduation ledger update 2026-12-21 (desk, coord issue #1043; founder authorization: Tom, directly, main chat, 2026-12-21 ~07:43 ET, 'Clear the whole pile as recommended' — decision-pile item 13): three founder graduation calls taken: tax_lien_deed (h) FOUNDER-GATED -> PROVEN, residential_wholesaler (h) FOUNDER-GATED -> PROVEN, land_flipper (h) FOUNDER-GATED -> PROVEN. Each vertical's other seven rows already stood PROVEN (Tax and Wholesale completed by the 2026-12-20 ledger update, PR #1562; Land by the follow-on update, PR #1565), so each (h) act graduates its vertical to PROMISED. Totals after this update: launch 56 = 37 PROVEN / 14 BUILT-UNPROVEN / 1 OWED / 4 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10 (unchanged); full 136 = 71 / 16 / 35 / 14. 3 of 5 launch verticals now at PROMISED (Tax, Wholesale, Land); Note and Buy-and-Hold stand 5 of 8, their (h) rows still FOUNDER-GATED alongside P-6 and P-11. The prod deploy hold is unchanged — graduation is a bar determination, not a deployment. The transcription basis above is unchanged. Ledger update 2026-12-21 — Buy-and-Hold (f) closure (desk, coord issue #1043; founder authorization: Tom, directly, main chat, 2026-12-21 21:11 ET, 'Go ahead and' — the typed go-ahead for this ledger checkout, given in direct reply to the desk's request, alongside his standing direction the same evening, 'Please keep everything moving as productive as possible'): one re-pass-closure flip: buy_and_hold (f) BUILT-UNPROVEN -> PROVEN (re-pass claims-repass-buy-and-hold-f-2026-12-20 failed the row on exactly two items and closed it by read-back on their landings, no second re-pass: B-G4 cured by PR #1563, own Tier A audit MERGEABLE, landed in the #1604 landing train at 9e69c48004; tenant-erasure verification built as Cure 3 in PR #1593, full audit MERGEABLE, landed at 1aaea7765). Totals after this update: launch 56 = 38 PROVEN / 13 BUILT-UNPROVEN / 1 OWED / 4 FOUNDER-GATED; parked 80 = 34 / 2 / 34 / 10 (unchanged); full 136 = 72 / 15 / 35 / 14. Still 3 of 5 launch verticals at PROMISED (Tax, Wholesale, Land); Note stands 5 of 8 and Buy-and-Hold 6 of 8, their (h) rows still FOUNDER-GATED alongside P-6 and P-11. The transcription basis above is unchanged.",
   "bar_source": "promised-bar-2026-11.md (eight items per vertical: (a)-(h))",
   "scorecard_source": "promised-scorecard-2026-11.md",
   "totals": {
     "items": 136,
-    "PROVEN": 56,
-    "BUILT-UNPROVEN": 22,
-    "OWED": 41,
-    "FOUNDER-GATED": 17
+    "PROVEN": 72,
+    "BUILT-UNPROVEN": 15,
+    "OWED": 35,
+    "FOUNDER-GATED": 14
   },
   "status_key": {
     "PROVEN": "Bar item met with proof in hand.",
@@ -90,8 +90,8 @@
       "vertical_name": "Note investor",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
+      "status": "PROVEN",
+      "evidence": "RE-PASS 2026-12-20 — the successor claims re-pass for note_investor (g) (record: claims-repass-note-g-2026-12-20, graded at main 003a48854; live staging served copies of the onboarding, changelog and checklist JSONs identical to the repo copies at that main) determined every catalogued note claim verified: N-1 / N-2 substantiated and registered (register TRUST_LINES + ladder money.custody E1; the register line for the import claim in scripts/audit-public-claims.ts); N-7 / N-11 registered by PR #1466 on the in-repo (a) re-walk record (docs/evidence/2026-11-23/note-investor-a-rewalk.md, 14/14 PASS — the placement the 2026-12-17 note named as the owed act); N-4 cured by scoping and registered in its scoped form ('servicing on schedule, scoped (N-4)'); N-3, N-6, N-10, N-13, N-14 cured (scoping, the 'Illustrative example' label, narrowing) and re-verified verbatim at that main; N-5 cured in the original pass; N-12 re-scoped and spot-verified verbatim on the TX and FL /learn pages (CA/GA/OH rest on the PR #1433 re-scope build and the learn audit's Pass 2/3 pins — the record names this limitation); N-15 substantiated in code (the disclosure-refusal machinery re-verified at main); N-16 / N-17 not outward claims. N-9 is EXCLUDED BY DESIGN, named not graded: its copy is pulled from the surfaces and the servicing-for-others product is a founder-gated regulated-edge decision. N-8 is the record's one openly-flagged judgment call, carried here as the record states it: N-8 has no register line of its own and is graded VERIFIED on (a)/(b) proof (the re-walk carried an imported book through the delinquency ladder; noteRepo schedules; shared/notes/delinquency.ts), its ladder half tracing to the registered N-11 line and its only named dependence, (d), PROVEN — the desk's Brief 1 (g-reread-briefs-2026-12-17) defined this vertical's register-completion set as exactly N-7 / N-11 / N-4, and the re-pass graded against that determination rather than widening the set after the fact. The original pass's condition 3 is discharged by the record's claim-by-claim determination that no surviving note claim leans on (e) or (f); both rows stay BUILT-UNPROVEN, unchanged by this flip. G2-5's scoped lift makes Note's verified claims publishable on in-app surfaces; public marketing stays held to the founder's P-6 launch call. → PROVEN. Note stands 5 of 8 rows PROVEN; (h) remains the founder's graduation call.",
       "queue": "launch"
     },
     {
@@ -178,8 +178,8 @@
       "vertical_name": "Tax lien / deed",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
+      "status": "PROVEN",
+      "evidence": "RE-PASS 2026-12-18 — the successor claims re-pass for tax_lien_deed (g) (record: claims-repass-tax-g-2026-12-18, graded at main 3eabe6489, staging served-copy reads) determined every catalogued tax claim cured or registered: T-1 / T-3 registered with in-repo proof in batch E (#1426, merge 5bb0931ba); T-4 / T-5 / T-6 cured; T-7 / T-8 substantiated under the original pass's standard; the batch F help/glossary population PASS (#1467); (d) and (f) PROVEN for this vertical; the Dec-8 publication HOLD scoped-lifted in-app by founder ruling G2-5 (2026-12-17). Exactly one condition stayed open: the T-2 register line tracing 'bring in your certificates' (capability built in #1468, merge cf87fae54). That line landed as PR #1489 (merge 5f8f97ec0; pinned by tests/unit/taxCertificatesClaimRegistered.test.ts), discharging the re-pass's sole condition — on the re-pass record's own terms no second re-pass is needed. → PROVEN. Tax stands 7 of 8 rows PROVEN; (h) remains the founder's graduation call.",
       "queue": "launch"
     },
     {
@@ -189,8 +189,8 @@
       "vertical_name": "Tax lien / deed",
       "bar": "h",
       "bar_item": "Landing graduation eligibility",
-      "status": "FOUNDER-GATED",
-      "evidence": "promised-scorecard-2026-11.md §1 (tax_lien_deed gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADUATION 2026-12-21 — founder graduation call (Tom, directly, main chat, 2026-12-21 ~07:43 ET: 'Clear the whole pile as recommended', decision-pile item 13): tax_lien_deed is GRADUATED to PROMISED. The (h) row was this vertical's lone remaining row — the other seven stand PROVEN, (g) most recently (2026-12-20, PR #1562, on the successor claims re-pass). → PROVEN. Tax lien / deed stands 8 of 8 rows PROVEN and is at PROMISED.",
       "queue": "launch"
     },
     {
@@ -255,8 +255,8 @@
       "vertical_name": "Wholesale",
       "bar": "f",
       "bar_item": "Liability / paper pass",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-residential_wholesaler.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code, cures W-G4 (template legend, both writers + plain-text) and W-G2 (blast preliminary-rule warning) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts and tests/unit/blastComplianceAck.test.tsx. Not PROVEN: HIGH founder-first gaps W-G1 (unreviewed unrestricted state rules) and X-G1 (ToS §17 e-sign legal-effect claim) remain open, plus the Wholesale Terms rider (FI-3). Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent.",
+      "status": "PROVEN",
+      "evidence": "RE-PASS 2026-12-18 — the successor (f) re-pass for residential_wholesaler (record: claims-repass-wholesale-f-2026-12-18, graded at main 0ed3efe66) found every (f) condition met except one: W-G1 closed by founder ruling G2-2 + PR #1456 (merge 556fb3996 — unreviewed unrestricted rows warn + acknowledgement, TX reconciled); W-G4 cured; ToS §17 rewritten by #1455 (Terms v1.2, guarantee language gone). The sole blocker was the FI-3 Wholesale Terms rider, drafted to the founder-approved G2-4 spec inside PR #1459 but unlanded. PR #1459 has since landed (merge c41bd2125) and the rider is read back on main at docs/legal/riders/wholesale-terms-rider.md (DRAFT paper — publication remains the founder's P-6 launch call; landing is what the (f) condition requires). On the re-pass record's closure path, no second re-pass is needed. → PROVEN. Residual non-blocker: the W-E7 data-licence holder question (open founder item since 2026-10-20), recorded for a future founder pile.",
       "queue": "launch"
     },
     {
@@ -266,8 +266,8 @@
       "vertical_name": "Wholesale",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
+      "status": "PROVEN",
+      "evidence": "RE-PASS 2026-12-20 — the successor claims re-pass for residential_wholesaler (g) (record: claims-repass-wholesale-g-2026-12-20, graded at main 8941be850, staging served-copy reads) determined Wholesale (g) PASSES: every catalogued wholesale claim verified — W-T substantiated on (a)–(f) proof with the derived register source in place; W-1 / W-3 / W-4 / W-5 / W-7 cured (removal/narrowing cures, batch D #1425) and re-verified verbatim at main and, where the surface is served data, on staging; W-6 / W-8 determined not product claims; W-2 registered by PR #1527, its truth leg proven on the landed #1456 behaviour and its trace leg discharged by the desk determination of 2026-12-20 (w2-discharge-determination-2026-12-20, DISCHARGED WITH A NOTE — the one-line #1456 citation follow-up is specced to the lane on #1043 comment 7898208198, non-blocking). The original pass's four conditions are all discharged: (f) PROVEN (this update), (d) PROVEN, the W-3 / W-5 founder calls discharged in the dated-correction and singular-starter cures, and the revenue-loop register line in the register. No claim FAILS. → PROVEN. Wholesale stands 7 of 8 rows PROVEN; (h) remains the founder's graduation call. Residual non-blocker: the W-E7 data-licence holder question was ruled by the founder 2026-12-20 (the customer bears the permitted-use duty; the clause rides the wholesale rider at the publication pass).",
       "queue": "launch"
     },
     {
@@ -277,8 +277,8 @@
       "vertical_name": "Wholesale",
       "bar": "h",
       "bar_item": "Landing graduation eligibility",
-      "status": "FOUNDER-GATED",
-      "evidence": "promised-scorecard-2026-11.md §1 (residential_wholesaler gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADUATION 2026-12-21 — founder graduation call (Tom, directly, main chat, 2026-12-21 ~07:43 ET: 'Clear the whole pile as recommended', decision-pile item 13): residential_wholesaler is GRADUATED to PROMISED. The (h) row was this vertical's lone remaining row — the other seven stand PROVEN, (f) and (g) most recently (2026-12-20, PR #1562, on the successor re-passes). → PROVEN. Wholesale stands 8 of 8 rows PROVEN and is at PROMISED.",
       "queue": "launch"
     },
     {
@@ -343,8 +343,8 @@
       "vertical_name": "Buy-and-Hold",
       "bar": "f",
       "bar_item": "Liability / paper pass",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-buy_and_hold.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code (no platform money custody, FCRA records-only screening), cure B-G2 (lease packet ends with the document legend) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts. Not PROVEN: founder-first gaps B-G1 (ToS §8 FCRA vs the screening product), B-G3 (DPA omits tenants/applicants) and X-G1 (ToS §17) remain open, plus the Buy-and-Hold Terms rider (FI-5), DPA update (FI-8) and tenant-erasure verification. Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent.",
+      "status": "PROVEN",
+      "evidence": "RE-PASS CLOSURE 2026-12-21 — the successor (f) re-pass for buy_and_hold (record: claims-repass-buy-and-hold-f-2026-12-20, graded at main 003a48854) verified every paper condition in the (f) proof form first-hand — FI-5 Buy-and-Hold Terms rider on main in PR #1459 (the founder-approved G2-4 riders package); B-G1 ToS §8 FCRA reconciled with the records-only screening product and FI-8 DPA naming tenants and applicants, both by PR #1457; FI-2 / X-G1 ToS §17 e-sign rewrite by PR #1455 (Terms v1.2); B-G2 lease-packet legend cure standing — and failed the row on exactly two items, closing it by read-back on their landings with no second re-pass (the Tax T-2 / Wholesale FI-3 pattern): (1) B-G4 — the deposit disposition letter carried no document legend. Cured by PR #1563: server/services/rental/depositDisposition.ts imports DISCLAIMER_DOCUMENT_TEMPLATE from ../legalDisclaimers (L31) and appends it as the letter's closing line (L209 — read back at current main), the same constant the lease packet prints (B-G2), and tests/unit/acreosDocumentsCarryLegend.test.ts now pins the disposition-letter builder's output. Its own Tier A audit (audit-pr1563-2026-12-21) is MERGEABLE and closed the item by that read-back; #1563 landed in the #1604 landing train (merge 9e69c48004). (2) Tenant-erasure verification — never run at the re-pass; no tenant-subject DSAR/erasure path existed. Built as Cure 3 in PR #1593: the tenant is a DSAR subject — export of the tenant's own rental records only; erasure anonymizing tenant PII and deleting lapsed-window screenings while rent-ledger records are retained under the RETENTION_REQUIRED_SCREENING_RECORDS refusal (730 days from the screening decision, per-org configurable; legal hold answers 423; a second erasure answers already-erased), pinned by the tenantDsarDrill realdb family — landed at merge 1aaea7765 on its own full audit's MERGEABLE verdict (audit-pr1593-2026-12-21). Both closure conditions stand read back on main. → PROVEN. Buy-and-Hold stands 6 of 8 rows PROVEN; (g) remains BUILT-UNPROVEN and (h) the founder's graduation call.",
       "queue": "launch"
     },
     {
@@ -355,7 +355,7 @@
       "bar": "g",
       "bar_item": "Claims",
       "status": "BUILT-UNPROVEN",
-      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
+      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16. RE-GRADE NOTE 2026-12-17 — batches D (#1425, merge 3fcff802e) and E (#1426, merge 5bb0931ba) landed as cure batches: batch D cured the nine still-live copy rows (N-10, W-3, W-4, W-5, W-7/B-8, B-2, L-10, L-11, L-12) by removal or rewrite-to-true, each pinned with mutation proof; batch E cured the register-granularity blocker — scripts/audit-public-claims.ts now reads the in-app copy population (onboarding finish + checklist modules, customer changelog, persona vocabulary) with liveness / completeness / verification passes, vacuity floors and anchor locality; register state 52 verified / 0 unverified / 0 structural failures. Follow-ons #1432 (merge 4288756f5) and #1433 (merge ea3b5ba78) made L-18 true (usury hard blocks). Status unchanged: batches D/E are cure batches, not a successor pass — no re-pass determination has re-run the proof form since #1234, and the Dec-8 claims-publication HOLD stands (scoped-lifted in-app only by founder ruling G2-5, 2026-12-17). Remaining blockers for this vertical: B-6 (f)-dependent; B-1 rent-roll import path unwalked.. Re-grade record: bar-ledger-regrade-2026-12-17.",
       "queue": "launch"
     },
     {
@@ -431,8 +431,8 @@
       "vertical_name": "Land",
       "bar": "f",
       "bar_item": "Liability / paper pass",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "GRADED 2026-12-09 — bar-f evidence record docs/evidence/2026-12-08/bar-f/bar-f-land_flipper.md + bar-f-summary.md (read at main 55b5a9c1c): regulated edges named, TOOL rails met in code, cures L-G1 (land-contract generator refuses wherever the disclosure registry names a contract-for-deed requirement) and W-G4 (template legend) verified on main in tests/unit/acreosDocumentsCarryLegend.test.ts. Not PROVEN: founder-first gap X-G1 (ToS §17 e-sign legal-effect claim) remains open, plus the Land Terms rider (FI-6). Substantial built evidence exists but the bar's proof form is not met — BUILT-UNPROVEN, per the note_investor(f) precedent.",
+      "status": "PROVEN",
+      "evidence": "RE-PASS 2026-12-20 — the successor (f) re-pass for land_flipper (record: claims-repass-land-f-2026-12-20, graded at main 003a48854) determined every condition in the (f) proof form met, each verified first-hand at that main: L-G1 closed in its graded cure form — the land-contract generator consults the disclosure registry and refuses with DisclosureRequiredError wherever the registry names a contract-for-deed requirement (server/services/documents.ts, read in code; the PDF still carries DISCLAIMER_DOCUMENT_TEMPLATE); W-G4 cured and standing (withAcreosDocumentLegend on the shared template path, pinned by tests/unit/acreosDocumentsCarryLegend.test.ts; verified first-hand in the Wholesale (f) re-pass, 2026-12-18); FI-6 closed — the Land Terms rider is on main at docs/legal/riders/land-terms-rider.md (PR #1459, the founder-approved G2-4 riders package), carrying L1 creditor role, L2 land contracts + land-sale disclosures, L3 'a servicing tool, not a servicer of record' (also reconciling ToS §2), and L4 the house-mail lane (DRAFT paper — publication remains the founder's P-6 launch call; landing is what the (f) condition requires); FI-2 / X-G1 closed — ToS §17 rewritten by PR #1455 (Terms v1.2, checklist form; 'same legal effect' = 0 hits at main). Residuals named in the record, non-blocking under the pass's own form: L-G2 (LOW — the seller-facing offer-letter PDF prints the operator-addressed legend) and W-E7, the data-licence holder question — ruled by the founder 2026-12-20 (the customer bears the permitted-use duty for data they pull; the clause rides the rider at the publication pass). → PROVEN. (h) remains the founder's graduation call.",
       "queue": "launch"
     },
     {
@@ -442,8 +442,8 @@
       "vertical_name": "Land",
       "bar": "g",
       "bar_item": "Claims",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "RE-GRADED 2026-12-16 — PR #1234 landed (merge a70b823e, 2026-12-11; audit-pr1234-2026-12.md + delta): the bar-(g) claims pass is on record (140-file outward-copy walk; per-vertical determinations in docs/evidence/2026-12-08/claims-pass-*.md; four overclaims cured removal-only and pinned on rendered/served surfaces, mutations M1–M7 red on reintroduction). The pass's own determination is that (g) does NOT pass for this vertical — the proof form (every outward claim traces to a register line proven by (a)–(f)) is not met: register granularity, remaining catalogued overclaims, founder calls outstanding. OWED no longer describes the row → BUILT-UNPROVEN. Re-grade record: bar-ledger-regrade-2026-12-16.",
+      "status": "PROVEN",
+      "evidence": "RE-PASS 2026-12-20 — the successor claims re-pass for land_flipper (g) (record: claims-repass-land-g-2026-12-20, graded at main 003a48854; live staging served copies of the onboarding, changelog and checklist JSONs identical to the repo copies at that main) determined every catalogued land claim verified: L-R1 registered and substantiated (register lines in scripts/audit-public-claims.ts with their backing sources); L-18 VERIFIED — true in code (PR #1432 usury hard block + #1433) with the /learn copy property-scoped to the code; L-1 / L-2 cured in the original pass (removals pinned by tests/unit/launchVerticalClaimsCured.test.tsx); L-3–L-9, L-11–L-17 and L-19 cured — removal, narrowing, or dated correction (batches D/E, the G2-1 conformance, PR #1465) — and spot-verified verbatim at that main, on staging where the surface is served data; L-10 cured in both copy and product (the Map blind-offer composer pulls county comps and a failed pull throws rather than posting zero comps; pinned by tests/unit/mapBlindOfferComposer.test.ts); L-5 conformed to founder ruling G2-1 verbatim with its consent-sentence residual landed as PR #1465; the cross-cutting JSON-LD / landing-naming row cured. The original pass's five conditions are all discharged: (f) PROVEN (the same-day Land (f) re-pass), the /learn pages rewritten to what the code does with audit-learn-pages.ts extended (Pass 2/3), the changelog and landing overclaims decided and cured, the Map blind-offer path fixed in product, and (d) PROVEN. G2-5's scoped lift makes Land's verified claims publishable on in-app surfaces; the /learn and landing surfaces are public marketing and stay held to the founder's P-6 launch call. → PROVEN. Land stands 7 of 8 rows PROVEN; (h) remains the founder's graduation call.",
       "queue": "launch"
     },
     {
@@ -453,8 +453,8 @@
       "vertical_name": "Land",
       "bar": "h",
       "bar_item": "Landing graduation eligibility",
-      "status": "FOUNDER-GATED",
-      "evidence": "promised-scorecard-2026-11.md §1 (land_flipper gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADUATION 2026-12-21 — founder graduation call (Tom, directly, main chat, 2026-12-21 ~07:43 ET: 'Clear the whole pile as recommended', decision-pile item 13): land_flipper is GRADUATED to PROMISED. The (h) row was this vertical's lone remaining row — the other seven stand PROVEN, (f) and (g) most recently (2026-12-20, PR #1565, on the successor re-passes). → PROVEN. Land stands 8 of 8 rows PROVEN and is at PROMISED.",
       "queue": "launch"
     },
     {
@@ -739,8 +739,8 @@
       "vertical_name": "Multifamily",
       "bar": "b",
       "bar_item": "Code evidence at DECIDED (gradeable)",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (multifamily gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADED 2026-12-20 — PR #1516 (merge ffcc797a5) pins the six outstanding parked (b) desks as decided and gradeable for bar (b); its audit (audit-pr1516-2026-12-19.md, MERGEABLE WITH NOTES) determined the evidence supports PROVEN for this row: the vertical measures decided and gradeable through the bar's own specified measurement, credited through its own desk by the engine rule, with no FD1 reliance. → PROVEN (the flip rides this ledger-update PR, per the audit's own disposition).",
       "queue": "parked"
     },
     {
@@ -827,8 +827,8 @@
       "vertical_name": "Commercial",
       "bar": "b",
       "bar_item": "Code evidence at DECIDED (gradeable)",
-      "status": "BUILT-UNPROVEN",
-      "evidence": "promised-scorecard-2026-11.md §15 (PR #773 landed)",
+      "status": "PROVEN",
+      "evidence": "GRADED 2026-12-20 — PR #1516 (merge ffcc797a5) pins the six outstanding parked (b) desks as decided and gradeable for bar (b); its audit (audit-pr1516-2026-12-19.md, MERGEABLE WITH NOTES) determined the evidence supports PROVEN for this row: the vertical measures decided and gradeable through the bar's own specified measurement, credited through its own desk by the engine rule, with no FD1 reliance. → PROVEN (the flip rides this ledger-update PR, per the audit's own disposition).",
       "queue": "parked"
     },
     {
@@ -915,8 +915,8 @@
       "vertical_name": "Short-Term Rental",
       "bar": "b",
       "bar_item": "Code evidence at DECIDED (gradeable)",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (short_term_rental gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADED 2026-12-20 — PR #1516 (merge ffcc797a5) pins the six outstanding parked (b) desks as decided and gradeable for bar (b); its audit (audit-pr1516-2026-12-19.md, MERGEABLE WITH NOTES) determined the evidence supports PROVEN for this row: the vertical measures decided and gradeable through the bar's own specified measurement, credited through its own desk by the engine rule, with no FD1 reliance. → PROVEN (the flip rides this ledger-update PR, per the audit's own disposition).",
       "queue": "parked"
     },
     {
@@ -1003,8 +1003,8 @@
       "vertical_name": "Mobile Home / Parks",
       "bar": "b",
       "bar_item": "Code evidence at DECIDED (gradeable)",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (mobile_home gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADED 2026-12-20 — PR #1516 (merge ffcc797a5) pins the six outstanding parked (b) desks as decided and gradeable for bar (b); its audit (audit-pr1516-2026-12-19.md, MERGEABLE WITH NOTES) determined the evidence supports PROVEN for this row: the vertical measures decided and gradeable through the bar's own specified measurement, credited through its own desk by the engine rule, with no FD1 reliance. → PROVEN (the flip rides this ledger-update PR, per the audit's own disposition).",
       "queue": "parked"
     },
     {
@@ -1091,8 +1091,8 @@
       "vertical_name": "Creative Finance",
       "bar": "b",
       "bar_item": "Code evidence at DECIDED (gradeable)",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (creative_finance gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADED 2026-12-20 — PR #1516 (merge ffcc797a5) pins the six outstanding parked (b) desks as decided and gradeable for bar (b); its audit (audit-pr1516-2026-12-19.md, MERGEABLE WITH NOTES) determined the evidence supports PROVEN for this row: the vertical measures decided and gradeable through the bar's own specified measurement, credited through its own desk by the engine rule, with no FD1 reliance. → PROVEN (the flip rides this ledger-update PR, per the audit's own disposition).",
       "queue": "parked"
     },
     {
@@ -1179,8 +1179,8 @@
       "vertical_name": "Agent-Investor",
       "bar": "b",
       "bar_item": "Code evidence at DECIDED (gradeable)",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §1 (agent_investor gap-sheet verdict, Step 0 pass)",
+      "status": "PROVEN",
+      "evidence": "GRADED 2026-12-20 — PR #1516 (merge ffcc797a5) pins the six outstanding parked (b) desks as decided and gradeable for bar (b); its audit (audit-pr1516-2026-12-19.md, MERGEABLE WITH NOTES) determined the evidence supports PROVEN for this row: the vertical measures decided and gradeable through the bar's own specified measurement, credited through its own desk by the engine rule, with no FD1 reliance. → PROVEN (the flip rides this ledger-update PR, per the audit's own disposition).",
       "queue": "parked"
     },
     {
@@ -1437,8 +1437,8 @@
       "id": "P-13",
       "scope": "platform",
       "item": "Pax platform depth",
-      "status": "OWED",
-      "evidence": "promised-scorecard-2026-11.md §2 (platform gap-sheet verdict, Step 0 pass)",
+      "status": "BUILT-UNPROVEN",
+      "evidence": "RE-GRADED 2026-12-17 — PP-2, the named P-13 sub-leg, landed slices 1–3 as PR #1424 (merge 67a4ba2fc, 2026-12-16; audit MERGEABLE WITH NOTES, zero defects, + delta): Pax accuracy harness (fidelity / fences / provenance / coverage scorers, 27 fences, 80-case bank) with zero-cost calibration on the recorded set in hand; supporting landings #1427 (Pax tool scope enforced at dispatch) and #1428. Not PROVEN: RW-P3 and memory unification unbuilt; PP-2 slice 4 (the pax.answers evidence-ladder lift) awaits the founder-approved measured run; the #1322 FD5 live exercise is still owed. Re-grade record: bar-ledger-regrade-2026-12-17.",
       "queue": "launch"
     },
     {
@@ -1474,16 +1474,16 @@
   },
   "launch_totals": {
     "items": 56,
-    "PROVEN": 28,
-    "BUILT-UNPROVEN": 19,
-    "OWED": 2,
-    "FOUNDER-GATED": 7
+    "PROVEN": 38,
+    "BUILT-UNPROVEN": 13,
+    "OWED": 1,
+    "FOUNDER-GATED": 4
   },
   "parked_totals": {
     "items": 80,
-    "PROVEN": 28,
-    "BUILT-UNPROVEN": 3,
-    "OWED": 39,
+    "PROVEN": 34,
+    "BUILT-UNPROVEN": 2,
+    "OWED": 34,
     "FOUNDER-GATED": 10
   }
 }

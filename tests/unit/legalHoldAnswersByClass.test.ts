@@ -180,6 +180,9 @@ describe("population: every legalHoldActive answer in server/ (law 3)", () => {
     // Census train B (2026-12-20): slice 36 (#1405) added the lead-merge
     // refusal, recognised by class and answered in fixed copy.
     "server/routes.ts",
+    // Founder ruling 14 (2026-12-21): DELETE /api/tenants/:id erases through
+    // the DSAR erasure path and answers its hold refusal by class, fixed copy.
+    "server/routes-rentals.ts",
   ];
 
   it("the listed population is exactly the set of files that answer a hold", () => {

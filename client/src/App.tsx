@@ -405,8 +405,8 @@ const CourthouseModePage = React.lazy(() => import("@/pages/courthouse-mode"));
 const BlindOfferWizardPage = React.lazy(() => import("@/pages/blind-offer-wizard"));
 // /night-cap + /evening-review removed (Lens 4 Fix 4): both URLs
 // pointed at the same EveningReviewPage and neither was linked from
-// any nav surface. Server-side /api/night-cap/snapshot endpoint
-// remains for any Today-page consumer.
+// any nav surface. The server-side snapshot endpoint they read had no
+// caller left and was retired too (founder ruling, 2026-12-21).
 const StatusPage = React.lazy(() => import("@/pages/status"));
 const ChangelogPage = React.lazy(() => import("@/pages/changelog"));
 const SecurityPage = React.lazy(() => import("@/pages/security"));

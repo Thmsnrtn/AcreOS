@@ -2,10 +2,17 @@
  * The DSAR action gate (PKG-1 §2, docs/pkg1-dsar-design-2026-11.md).
  *
  * ONE place decides whether a founder export or erasure may run against a
- * DSAR record, and it is the ONLY producer of a `DsarSubject`.
- * `buildSubjectExport` (./dsarExporters) and `eraseDsarSubject` (../gdprService)
- * take a `DsarSubject`, not raw ids, so neither action can be reached around
- * this gate. Routes stay thin: call the gate, map the refusal, call the action.
+ * DSAR record. `buildSubjectExport` (./dsarExporters) and `eraseDsarSubject`
+ * (../gdprService) take a `DsarSubject`, not raw ids, so neither action can be
+ * reached around a producer. There are exactly two producers:
+ *   - `gateDsarAction`: an outside requester, identity verified on a DSAR
+ *     record (the steps below);
+ *   - `ownTenantErasureSubject`: an organization deleting its OWN tenant
+ *     (founder ruling 14, 2026-12-21). The authority is the signed-in
+ *     session's organization, so there is no requester to verify. It gives
+ *     only a tenant subject, only in that organization, and the erasure it
+ *     feeds applies the same legal-hold and screening-retention refusals.
+ * Routes stay thin: get the subject, map the refusal, call the action.
  *
  * Gate order — each step refuses, and nothing is written before it passes:
  *   1. load the record                 → 404 DSAR_NOT_FOUND
@@ -26,12 +33,13 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { dsarRequestsLifecycle, leads, notes, teamMembers, users } from "@shared/schema";
+import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
+import { dsarRequestsLifecycle, leads, leaseTenants, notes, teamMembers, tenants, users } from "@shared/schema";
 import {
   DSAR_IDENTITY_POSTURE,
   DSAR_RECORD_OF_RECORD,
 } from "@shared/privacy/dsarIdentityPosture";
-import { isLeadErased, isUserDeleted } from "../gdprService";
+import { isLeadErased, isTenantErased, isUserDeleted } from "../gdprService";
 
 export type DsarAction = "export" | "erasure";
 
@@ -50,7 +58,8 @@ export interface DsarRecordView {
 
 export type DsarSubjectSelector =
   | { kind: "user"; userId: string }
-  | { kind: "lead"; organizationId: number; leadId: number };
+  | { kind: "lead"; organizationId: number; leadId: number }
+  | { kind: "tenant"; organizationId: number; tenantId: string };
 
 export type DsarSubject =
   | { kind: "user"; userId: string; email: string; organizationIds: number[] }
@@ -61,6 +70,17 @@ export type DsarSubject =
       email: string;
       isBorrower: boolean;
       noteIds: number[];
+    }
+  | {
+      // A rental tenant or applicant, one organization at a time (tenants
+      // live in their own table, never as leads). `leaseIds` are the leases
+      // this tenant is on in that org — read from the tenant's OWN
+      // lease_tenants rows, so a co-tenant never widens the subject.
+      kind: "tenant";
+      organizationId: number;
+      tenantId: string;
+      email: string;
+      leaseIds: string[];
     };
 
 /**
@@ -131,9 +151,11 @@ function refuse(
 
 /** Ids only — the shape audit rows and refusal details carry (never an email). */
 function selectorRef(selector: DsarSubjectSelector): Record<string, unknown> {
-  return selector.kind === "user"
-    ? { subjectKind: "user", userId: selector.userId }
-    : { subjectKind: "lead", organizationId: selector.organizationId, leadId: selector.leadId };
+  if (selector.kind === "user") return { subjectKind: "user", userId: selector.userId };
+  if (selector.kind === "tenant") {
+    return { subjectKind: "tenant", organizationId: selector.organizationId, tenantId: selector.tenantId };
+  }
+  return { subjectKind: "lead", organizationId: selector.organizationId, leadId: selector.leadId };
 }
 
 /** Org-scoped: the notes on which this lead is the borrower, in that org only. */
@@ -166,6 +188,8 @@ async function resolveSubject(selector: DsarSubjectSelector): Promise<ResolvedSu
     };
   }
 
+  if (selector.kind === "tenant") return resolveTenantSubject(selector.organizationId, selector.tenantId);
+
   // Lead subjects are acted on one organization at a time
   // (DSAR_IDENTITY_POSTURE.leadSubjectsPerOrganization): the lead must live
   // in the selector's org and not be soft-deleted.
@@ -195,9 +219,49 @@ async function resolveSubject(selector: DsarSubjectSelector): Promise<ResolvedSu
   };
 }
 
+/** A tenant subject in one organization. Reads the tenant and its own lease links only. */
+async function resolveTenantSubject(organizationId: number, tenantId: string): Promise<ResolvedSubject | null> {
+  // Tenant subjects are acted on one organization at a time, like leads.
+  const [tenant] = await db
+    .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), eq(tenants.organizationId, organizationId)))
+    .limit(1);
+  if (!tenant) return null;
+  const leaseRows = await db
+    .select({ leaseId: leaseTenants.leaseId })
+    .from(leaseTenants)
+    .where(and(eq(leaseTenants.tenantId, tenant.id), eq(leaseTenants.organizationId, tenant.organizationId)));
+  return {
+    subject: {
+      kind: "tenant",
+      organizationId: tenant.organizationId,
+      tenantId: tenant.id,
+      email: tenant.email ?? "",
+      leaseIds: Array.from(new Set(leaseRows.map((r) => r.leaseId))),
+    },
+    erased: async () => isTenantErased({ id: tenant.id, email: tenant.email }),
+  };
+}
+
 /**
- * The gate. The ONLY path to a `DsarSubject`. See the module header for the
- * step order; each step returns a named refusal.
+ * The subject for an organization deleting its own tenant (founder ruling 14):
+ * `DELETE /api/tenants/:id` erases through `eraseDsarSubject`, never a raw
+ * delete. The tenant must be in `organizationId` (the session's org); null
+ * when it is not, so another org's tenant reads as not found.
+ */
+export async function ownTenantErasureSubject(
+  organizationId: number,
+  tenantId: string,
+): Promise<Extract<DsarSubject, { kind: "tenant" }> | null> {
+  const resolved = await resolveTenantSubject(organizationId, tenantId);
+  if (!resolved || resolved.subject.kind !== "tenant") return null;
+  return resolved.subject;
+}
+
+/**
+ * The gate. The path to a `DsarSubject` for an outside requester. See the
+ * module header for the step order; each step returns a named refusal.
  */
 export async function gateDsarAction(
   dsarId: string,
@@ -241,7 +305,9 @@ export async function gateDsarAction(
       "SUBJECT_NOT_FOUND",
       selector.kind === "user"
         ? "No AcreOS account matches that user id."
-        : "No lead matches that id in that organization (or it has been deleted).",
+        : selector.kind === "tenant"
+          ? "No tenant matches that id in that organization."
+          : "No lead matches that id in that organization (or it has been deleted).",
       { dsarId: record.id, ...selectorRef(selector) },
     );
   }
@@ -288,6 +354,13 @@ export type DsarLeadCandidate = {
   erased: boolean;
 };
 
+export type DsarTenantCandidate = {
+  kind: "tenant";
+  organizationId: number;
+  tenantId: string;
+  erased: boolean;
+};
+
 /**
  * The users and leads whose email equals the record's requester email, so the
  * founder PICKS a subject instead of typing ids (§3). Returns ids and flags
@@ -307,9 +380,9 @@ export type DsarLeadCandidate = {
  */
 export async function listDsarSubjectCandidates(
   email: string,
-): Promise<{ users: DsarUserCandidate[]; leads: DsarLeadCandidate[] }> {
+): Promise<{ users: DsarUserCandidate[]; leads: DsarLeadCandidate[]; tenants: DsarTenantCandidate[] }> {
   const target = email.trim().toLowerCase();
-  if (target === "") return { users: [], leads: [] };
+  if (target === "") return { users: [], leads: [], tenants: [] };
 
   const userRows = await db
     .select({ id: users.id, email: users.email })
@@ -349,5 +422,21 @@ export async function listDsarSubjectCandidates(
     erased: isLeadErased({ id: l.id, email: l.email }),
   }));
 
-  return { users: userCandidates, leads: leadCandidates };
+  // Cross-org founder-plane read, the same posture as the lead read above. It
+  // goes through the sanctioned hatch rather than a new RULE3_BASELINE entry:
+  // the hatch logs its reason on every call and `git grep` enumerates it.
+  const tenantRows = await unscopedForPlatformOps(
+    "DSAR subject candidates: founder-plane search of every organization's tenants by the record's exact requester email",
+  )
+    .select({ id: tenants.id, organizationId: tenants.organizationId, email: tenants.email })
+    .from(tenants)
+    .where(sql`lower(${tenants.email}) = ${target}`);
+  const tenantCandidates: DsarTenantCandidate[] = tenantRows.map((t) => ({
+    kind: "tenant",
+    organizationId: t.organizationId,
+    tenantId: t.id,
+    erased: isTenantErased({ id: t.id, email: t.email }),
+  }));
+
+  return { users: userCandidates, leads: leadCandidates, tenants: tenantCandidates };
 }

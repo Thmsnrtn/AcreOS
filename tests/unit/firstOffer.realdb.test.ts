@@ -60,7 +60,9 @@ describe.runIf(realDbAvailable)("first offer (real database)", () => {
     const p = await prop(o, `REAL-${tag}-1`);
     await deal(o, p, "negotiating");
     await deal(o, p, "cancelled");
-    await deal(o, p, "offer_sent", { deletedAt: new Date() });
+    // Deleted the way the product deletes: bulkDeleteDeals sets status 'deleted'.
+    const { storage } = await import("../../server/storage");
+    await storage.bulkDeleteDeals(o, [await deal(o, p, "offer_sent")]);
     expect(await made(o)).toBe(false);
     await deal(o, p, "offer_sent");
     expect(await made(o)).toBe(true);

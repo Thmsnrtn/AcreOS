@@ -69,6 +69,14 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { auditFromRequest, AuditActions } from "./utils/auditLog";
+import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
+import {
+  LegalHoldViolationError,
+  legalHoldRefusalCopy,
+  legalHoldRefusalDetails,
+} from "./services/legalHoldError";
+import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -935,14 +943,62 @@ export function registerRentalRoutes(app: Express): void {
     }
   });
 
+  // Fixed customer copy for each erasure refusal. The thrown message is the
+  // DSAR operator's wording (it names the export), so a customer route never
+  // relays it; the machine reason and its details (retention days, the date
+  // erasure opens) travel in `details`. Keyed by the reason union, so a new
+  // reason fails to compile until it has copy.
+  const TENANT_ERASURE_REFUSAL_COPY: Record<DsarErasureRefusedError["reason"], string> = {
+    SUBJECT_ALREADY_ERASED: "This tenant has already been deleted. Nothing was changed.",
+    RETENTION_REQUIRED_SCREENING_RECORDS:
+      "This tenant has screening records the law requires you to keep for a set period after the screening decision, so it can't be deleted yet. Deletion opens on its own when that period ends. Nothing was changed.",
+    RETENTION_REQUIRED_LOAN_RECORDS:
+      "This record is tied to loan records the law requires you to keep, so it can't be deleted yet. Nothing was changed.",
+    // Account-owner refusals (founder ruling 17); a tenant never raises them.
+    OWNS_ORG_WITH_LIVE_BILLING: "This record can't be deleted while a subscription is active. Nothing was changed.",
+    OWNED_ORG_BILLING_UNCONFIRMED: "This record can't be deleted right now. Nothing was changed.",
+  };
+
+  // Deleting a tenant ERASES it, through the same path a DSAR erasure takes
+  // (`eraseTenant`, the tenant half of `eraseDsarSubject`)
+  // (founder ruling 14, 2026-12-21): one deletion door for tenants, no bypass.
+  // A legal hold, or a screening still inside its retention window (2 years
+  // from the decision, configurable), refuses with that path's refusal, and
+  // nothing is written. Otherwise the tenant row is anonymized, its lapsed
+  // screenings are deleted, and the lease, rent ledger, deposit and
+  // property-condition rows are kept and named by id. The row itself stays:
+  // the kept leases and ledger point at it.
   app.delete("/api/tenants/:id", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [deleted] = await db.delete(tenants)
-        .where(and(eq(tenants.id, routeParam(req.params.id)), eq(tenants.organizationId, orgId)))
-        .returning({ id: tenants.id });
-      if (!deleted) return Errors.notFound(res, "Tenant");
-      return res.json({ deleted: true, id: deleted.id });
+      const subject = await ownTenantErasureSubject(orgId, routeParam(req.params.id));
+      if (!subject) return Errors.notFound(res, "Tenant");
+      // auditLog never throws; a failed audit write is logged there.
+      const audit = (outcome: string, extra: Record<string, unknown> = {}) =>
+        auditFromRequest(req, {
+          action: AuditActions.TENANT_ERASURE,
+          target: { type: "tenant", id: subject.tenantId },
+          metadata: { outcome, organizationId: orgId, ...extra },
+        });
+      try {
+        const result = await eraseTenant(subject);
+        await audit("erased", { report: result.report });
+        return res.json({ deleted: true, erased: true, id: subject.tenantId, ...result });
+      } catch (err) {
+        // The erasure path's refusals, answered the way a customer route
+        // answers them: a hold by its CLASS with fixed copy and the hold's
+        // structured fields (census slice 41), a refusal by name as 422 with
+        // its machine reason and details.
+        if (err instanceof LegalHoldViolationError) {
+          await audit("refused_legal_hold", { holdId: err.hold.id, caseRef: err.hold.caseRef });
+          return Errors.legalHoldActive(res, legalHoldRefusalCopy(err), legalHoldRefusalDetails(err));
+        }
+        if (err instanceof DsarErasureRefusedError) {
+          await audit(err.reason, { details: err.details });
+          return Errors.unprocessable(res, TENANT_ERASURE_REFUSAL_COPY[err.reason], { reason: err.reason, ...err.details });
+        }
+        throw err;
+      }
     } catch (err) {
       return Errors.internal(res, err);
     }
