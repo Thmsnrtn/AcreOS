@@ -91,7 +91,7 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-playwright.sh chromium
 
       # 🔑 FOUNDER INFRA REQUIRED — same live-URL gate as customer-journey-audit.
       # This walks a LIVE deployed URL and cannot run until TARGET_URL (and the
