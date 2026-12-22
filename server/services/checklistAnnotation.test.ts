@@ -120,23 +120,31 @@ describe("annotateSoil", () => {
 });
 
 describe("annotateEnvironmental", () => {
-  it("EPA sites nearby → flagged", () => {
+  // Rewritten 2026-12-21: these two cases fed a `superfundSites` list the lookup
+  // never returns, and pinned "no list = likely clears". They now feed what
+  // `lookupEpaData` returns (EPA's Toxics Release Inventory), which can raise a
+  // concern but does not list Superfund sites, so it never clears the item.
+  it("facilities nearby → needs attention, with the count", () => {
     const a = annotateEnvironmental({
-      superfundSites: [{ name: "Site A" }],
-      nearestSiteDistance: 2.3,
-      riskLevel: "high",
-      source: "EPA Envirofacts",
+      nearbySites: [{ name: "Site A" }],
+      sitesWithinRadius: 1,
+      riskLevel: "low",
+      source: "EPA TRI",
     });
     expect(a.itemId).toBe("env-epa");
-    expect(a.verdict).toBe("flagged");
-    expect(a.summary).toMatch(/EPA site/i);
-    expect(a.summary).toMatch(/2.3 mi/);
+    expect(a.verdict).toBe("needs_attention");
+    expect(a.summary).toMatch(/EPA TRI lists 1 facility within 3 miles/);
   });
 
-  it("no sites + low risk → likely_clears", () => {
-    const a = annotateEnvironmental({ superfundSites: [], riskLevel: "low", source: "EPA Envirofacts" });
-    expect(a.verdict).toBe("likely_clears");
-    expect(a.confidence).toBe("high");
+  it("no facility listed → still open, never likely_clears", () => {
+    const a = annotateEnvironmental({ nearbySites: [], sitesWithinRadius: 0, riskLevel: "none", source: "EPA TRI" });
+    expect(a.verdict).toBe("needs_attention");
+    expect(a.confidence).toBe("low");
+    expect(a.summary).toMatch(/Superfund sites are a separate list, not checked here/);
+  });
+
+  it("no answer → unknown", () => {
+    expect(annotateEnvironmental({ nearbySites: null, riskLevel: "unknown", source: "EPA Envirofacts (unavailable)" }).verdict).toBe("unknown");
   });
 });
 

@@ -83,6 +83,11 @@ export interface OptimisticUpdateConfig<TVariables, TData> {
    */
   extraInvalidateKeys?: ReadonlyArray<QueryKey>;
   /**
+   * Cached queries under those keys that must NOT be refetched on settle: a
+   * read the customer pays for that happens to share the key prefix.
+   */
+  skipInvalidate?: (queryKey: QueryKey) => boolean;
+  /**
    * Toast shown on success. Pass `false` to suppress.
    */
   successToast?: { title: string; description?: string } | false;
@@ -246,14 +251,10 @@ export function useOptimisticUpdate<
       extraOptions?.onSuccess?.(data, variables, onMutateResult, context);
     },
     onSettled: (_data, _error, variables) => {
-      const listKeys = resolveListKeys(variables);
-      for (const key of listKeys) {
-        queryClient.invalidateQueries({ queryKey: key });
-      }
-      if (config.extraInvalidateKeys) {
-        for (const key of config.extraInvalidateKeys) {
-          queryClient.invalidateQueries({ queryKey: key });
-        }
+      const { skipInvalidate } = config;
+      const predicate = skipInvalidate ? (q: { queryKey: QueryKey }) => !skipInvalidate(q.queryKey) : undefined;
+      for (const key of [...resolveListKeys(variables), ...(config.extraInvalidateKeys ?? [])]) {
+        queryClient.invalidateQueries({ queryKey: key, ...(predicate ? { predicate } : {}) });
       }
     },
   });
