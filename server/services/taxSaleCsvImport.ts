@@ -492,7 +492,17 @@ export interface ValidateOptions {
    * told a real parcel was a duplicate. `county` and `state` are REQUIRED
    * import fields, so the whole key was on the row the entire time.
    */
-  existingParcels?: readonly { apn: string; county: string; state: string }[];
+  existingParcels?: readonly {
+    apn: string;
+    county: string;
+    state: string;
+    /**
+     * Given when the list is not going into one auction: the row is the same
+     * lot only at the same sale date and source. Absent or null matches any.
+     */
+    saleDate?: string | null;
+    acquisitionSource?: string | null;
+  }[];
   /** Fallback when the sheet has no acquisition-source column. */
   defaultAcquisitionSource?: TaxSaleLotAcquisitionSource;
   /**
@@ -567,7 +577,13 @@ export function validateLotRows(opts: ValidateOptions): ValidationOutcome {
   const { headers, rows, mapping } = opts;
   const valid: PreparedLot[] = [];
   const rejected: RowRejection[] = [];
-  const seenApns = new Set((opts.existingParcels ?? []).map(lotDedupKey));
+  const onWorksheet = new Map<string, Array<{ saleDate?: string | null; acquisitionSource?: string | null }>>();
+  for (const p of opts.existingParcels ?? []) {
+    const key = lotDedupKey(p);
+    const held = onWorksheet.get(key);
+    if (held) held.push(p);
+    else onWorksheet.set(key, [p]);
+  }
   const seenInFile = new Map<string, number>();
 
   const colName = (key: LotFieldKey): string | null => {
@@ -718,7 +734,13 @@ export function validateLotRows(opts: ValidateOptions): ValidationOutcome {
     // Keyed on the whole parcel, not the APN: see `existingParcels`.
     if (apn) {
       const dupKey = lotDedupKey({ apn, county, state });
-      if (seenApns.has(dupKey)) {
+      const alreadyHeld = (onWorksheet.get(dupKey) ?? []).some(
+        (p) =>
+          (p.saleDate == null || p.saleDate === saleDate) &&
+          // A row that names no source is stored as "auction" (taxLotCommit.ts).
+          (p.acquisitionSource == null || p.acquisitionSource === (acquisitionSource ?? "auction")),
+      );
+      if (alreadyHeld) {
         errors.push({
           field: "apn",
           column: colName("apn"),
