@@ -189,13 +189,38 @@ function spawnsRepoSweep(rawSrc: string, testAbs: string): boolean {
   return [...named].some((abs) => scriptIsSweep(abs));
 }
 
+/**
+ * The fifth way to sweep: call a shared test helper that walks the tree.
+ *
+ * Missed until 2026-12-22. tests/unit/propertiesAndDealsAreDeletedByStatus.test.ts
+ * parses every server source through `listServerSources()` in
+ * tests/helpers/serverPopulation.ts. The helper calls readdirSync; the test
+ * never does, so nothing above saw it. It inherited the 30s default, passed
+ * when it landed, and then timed out in the coverage run of four pull requests
+ * at once.
+ *
+ * Derived from the helper's own source, so a new walking helper brings its
+ * importers with it. Static and dynamic imports both count.
+ */
+const HELPER_IMPORT = /\bfrom\s+["'](\.{1,2}\/[^"']*)["']|\bimport\(\s*["'](\.{1,2}\/[^"']*)["']\s*\)/g;
+function usesSweepingHelper(rawSrc: string, testAbs: string): boolean {
+  for (const m of stripComments(rawSrc).matchAll(HELPER_IMPORT)) {
+    const base = path.resolve(path.dirname(testAbs), m[1] ?? m[2]);
+    if (!base.startsWith(path.join(ROOT, "tests", "helpers") + path.sep)) continue;
+    if ([base, `${base}.ts`, `${base}.tsx`, `${base}.mjs`].some((c) => scriptIsSweep(c))) return true;
+  }
+  return false;
+}
+
 const DECLARATION = "vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS })";
 
 const testFiles = walkTests(ROOT);
 const spawnedSweeps = testFiles.filter((abs) => spawnsRepoSweep(readFileSync(abs, "utf8"), abs));
+const helperSweeps = testFiles.filter((abs) => usesSweepingHelper(readFileSync(abs, "utf8"), abs));
 const sweeps = [
   ...testFiles.filter((abs) => isRepoSweep(readFileSync(abs, "utf8"))),
   ...spawnedSweeps,
+  ...helperSweeps,
   ...DELEGATED_SWEEPS.map((rel) => path.join(ROOT, rel)),
 ].filter((abs, i, all) => all.indexOf(abs) === i);
 
@@ -242,6 +267,9 @@ describe("every repo-wide sweep declares its budget", () => {
       // Sweeps by spawning a gate script over the real repository — the shape
       // that timed out with no budget before the child-process predicate.
       "tests/unit/reachabilityGate.test.ts",
+      // Sweeps through tests/helpers/serverPopulation.ts and never names a
+      // directory walk itself.
+      "tests/unit/propertiesAndDealsAreDeletedByStatus.test.ts",
     ]) {
       expect(rel, `${known} sweeps the repo but fell out of the derived set`).toContain(known);
     }
@@ -283,6 +311,17 @@ describe("every repo-wide sweep declares its budget", () => {
     // Population floor for this shape, so a predicate that stops matching
     // fails here instead of shrinking the set to the readdirSync members.
     expect(spawnedSweeps.length, "the child-process predicate matched almost nothing").toBeGreaterThanOrEqual(8);
+  });
+
+  it("a test that calls a walking helper is a sweep; one that only names it is not", () => {
+    const at = path.join(ROOT, "tests/unit/fixture.test.ts");
+    expect(usesSweepingHelper('import { listServerSources } from "../helpers/serverPopulation";', at)).toBe(true);
+    expect(usesSweepingHelper('const { listServerSources } = await import("../helpers/serverPopulation");', at)).toBe(true);
+    expect(usesSweepingHelper('// import { listServerSources } from "../helpers/serverPopulation";', at)).toBe(false);
+    // A helper that walks nothing, and a module that is not a test helper.
+    expect(usesSweepingHelper('import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";', at)).toBe(false);
+    expect(usesSweepingHelper('import { x } from "../../server/utils/errors";', at)).toBe(false);
+    expect(helperSweeps.length, "the helper predicate matched almost nothing").toBeGreaterThanOrEqual(20);
   });
 
   it("each one declares REPO_SWEEP_TIMEOUT_MS", () => {
