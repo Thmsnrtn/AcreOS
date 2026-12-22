@@ -16,12 +16,12 @@
  * Unknown is not late: a note with no installment due, or one that is not
  * being serviced, derives `determinable: false` and zero - never a finding.
  */
+import { parseCalendarDate } from "@shared/dates/calendar";
+import { daysPastDue } from "@shared/notes/delinquency";
 import {
   NOTE_DELINQUENCY_THRESHOLDS,
   type NoteDelinquencyStatus,
 } from "./acquiredNoteSchedule";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Statuses in which no installment is owed any more. */
 const NOT_SERVICED = new Set(["paid_off", "closed", "cancelled", "sold", "pending"]);
@@ -60,14 +60,15 @@ export function deriveServicedDelinquency(note: ServicedDelinquencyInput, asOf: 
   if (!(asOf instanceof Date) || Number.isNaN(asOf.getTime())) return none;
   if (NOT_SERVICED.has(String(note.status ?? ""))) return none;
   if (!note.nextPaymentDate) return none;
-  const due = new Date(note.nextPaymentDate);
-  if (Number.isNaN(due.getTime())) return none;
-
-  const daysDelinquent = Math.max(0, Math.floor((asOf.getTime() - due.getTime()) / DAY_MS));
+  // Due dates are calendar days: compared by day, so an installment due today
+  // is not past due, whatever time of day either side was stored with.
+  const due = parseCalendarDate(note.nextPaymentDate);
+  const daysDelinquent = daysPastDue(note.nextPaymentDate, asOf);
+  if (!due || daysDelinquent === null) return none;
   const schedule = note.amortizationSchedule ?? [];
   const fromSchedule = schedule.filter((row) => {
-    const d = new Date(row.dueDate);
-    return !Number.isNaN(d.getTime()) && d.getTime() >= due.getTime() && d.getTime() <= asOf.getTime();
+    const d = parseCalendarDate(row.dueDate);
+    return d !== null && d >= due && (daysPastDue(d, asOf) ?? 0) > 0;
   }).length;
   // The installment due on nextPaymentDate counts even if the stored
   // schedule is empty or does not list it.

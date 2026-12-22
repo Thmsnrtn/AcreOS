@@ -213,6 +213,10 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Form 1098 reports mortgage interest RECEIVED in the tax year: a note deleted after receiving interest still owes the borrower their 1098.",
   },
+  "server/services/notes/borrowerTaxId.ts#recordBorrowerTaxId": {
+    sites: 1,
+    why: "The borrower's tax id for Form 1098: a deleted note that received interest is on the lender's 1098 list, so the tax id it is missing must be recordable.",
+  },
   "server/services/dataPortability.ts#generateFullExport": {
     sites: 1,
     why: "Full data export: the org's data includes rows it has soft-deleted; an export that hides them is not a full export.",

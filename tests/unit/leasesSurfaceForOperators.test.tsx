@@ -375,6 +375,7 @@ describe("plain words on the Leases surface", () => {
    */
   const KIT_FLOORS: Record<string, number> = {
     "client/src/components/rentals/commercial-form-kit.tsx": 1, // "Not recorded"
+    "client/src/components/rentals/lead-paint.tsx": 8, // the law itself is the server's refusal, shown as sent
   };
   const SURFACE_FLOOR = 15;
 

@@ -55,6 +55,7 @@ const EXPECTED_FORMS: Member[] = [
   { file: "components/document-generator.tsx", schema: "offerLetterDocFormSchema" },
   { file: "components/document-generator.tsx", schema: "propertyFlyerDocFormSchema" },
   { file: "components/mail-settings-content.tsx", schema: "mailIdentityFormSchema" },
+  { file: "components/properties/property-edit-dialog.tsx", schema: "propertyEditFormSchema" },
   { file: "components/template-editor.tsx", schema: "templateEditorFormSchema" },
   { file: "pages/counties.tsx", schema: "countyFormSchema" },
   { file: "pages/deals.tsx", schema: "dealCreateFormSchema" },

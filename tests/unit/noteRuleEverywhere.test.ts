@@ -156,13 +156,16 @@ interface Site {
   forbids: RegExp[];
 }
 
+// (2026-12-21) The rule is unchanged; the day it is asked about is now the
+// lender's calendar day (lenderCalendarDay) on every Finance and Today figure.
+// Measured against the clock, a payment was late on the evening it fell due.
 const SITES: Site[] = [
   {
     id: "today-cash",
     file: "server/routes-today.ts",
     start: "sampleParcels = await samplePropertyIds(orgId);",
     end: "const projected30",
-    adopts: [/const activeNotes = openNotes\(realNotes, now\)/, /const lateCount = summarizeNoteBook\(realNotes, now\)\.lateCount/],
+    adopts: [/const activeNotes = openNotes\(realNotes, now\)/, /const lateCount = summarizeNoteBook\(realNotes, await lenderCalendarDay\(orgId\)\)\.lateCount/],
     forbids: [/\.status === "late"/, /\.status === "delinquent"/, /\.status === "active"/, /delinquencyStatus/],
   },
   {
@@ -170,7 +173,7 @@ const SITES: Site[] = [
     file: "server/routes-finance.ts",
     start: 'api.get("/api/finance/portfolio-summary"',
     end: 'api.get("/api/finance/delinquency"',
-    adopts: [/const activeNotes = openNotes\(allNotes, now\)/, /portfolioDelinquency\(allNotes, now\)/],
+    adopts: [/const activeNotes = openNotes\(allNotes, now\)/, /const asOf = await lenderCalendarDay\(org\.id\)/, /portfolioDelinquency\(allNotes, asOf\)/],
     forbids: [/activeNotes\s*=\s*allNotes\.filter/, /daysPastDue\(/, /delinquencyStatus/],
   },
   {
@@ -178,7 +181,7 @@ const SITES: Site[] = [
     file: "server/routes-finance.ts",
     start: 'api.get("/api/finance/delinquency"',
     end: 'api.get("/api/finance/projections"',
-    adopts: [/agingReport\(allNotes, now\)/],
+    adopts: [/const asOf = await lenderCalendarDay\(org\.id\)/, /agingReport\(allNotes, asOf\)/],
     forbids: [/status === ['"]active['"]/, /Math\.floor\(\(now\.getTime\(\)/, /delinquencyStatus/],
   },
   {
@@ -194,7 +197,7 @@ const SITES: Site[] = [
     file: "server/routes-finance.ts",
     start: 'api.get("/api/notes/delinquent"',
     end: 'api.get("/api/notes/:id"',
-    adopts: [/lateNotes\(await readAllNotes\(org\.id\), clock\.now\(\)\)/, /withSampleFlag\(org\.id, late\)/],
+    adopts: [/lateNotes\(await readAllNotes\(org\.id\), await lenderCalendarDay\(org\.id\)\)/, /withSampleFlag\(org\.id, late\)/],
     forbids: [/getDelinquentNotes/, /status === ['"]active['"]/],
   },
   {

@@ -1590,6 +1590,16 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
     }
   });
 
+  // A parcel without coordinates was never looked up. The four lookups used to
+  // answer with empty results here (`hasWetlands: false`), and the checklist
+  // saved those as passes. `status: "unavailable"` is what every reader checks.
+  const noCoordinatesReading = (fields: Record<string, unknown>) => ({
+    ...fields,
+    status: "unavailable" as const,
+    source: null,
+    details: { message: "this parcel has no map coordinates. Add its latitude and longitude with Edit property, then run the lookup again." },
+  });
+
   api.post("/api/due-diligence/:propertyId/lookup/flood-zone", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
@@ -1611,12 +1621,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          zone: "Unknown (No coordinates)",
-          riskLevel: "unknown",
-          source: "N/A",
-          details: { message: "Property has no coordinates for flood zone lookup" },
-        });
+        res.json(noCoordinatesReading({ zone: null, riskLevel: "unknown" }));
       }
     } catch (error) {
       logger.error("Flood zone lookup error", error instanceof Error ? error : undefined);
@@ -1645,14 +1650,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          hasWetlands: false,
-          classification: null,
-          percentage: 0,
-          source: "N/A",
-          lastUpdated: clock.now().toISOString(),
-          details: { message: "Property has no coordinates for wetlands lookup" },
-        });
+        res.json(noCoordinatesReading({ hasWetlands: null, classification: null, percentage: null }));
       }
     } catch (error) {
       logger.error("Wetlands lookup error", error instanceof Error ? error : undefined);
@@ -1681,14 +1679,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          soilType: "Unknown",
-          drainage: "unknown",
-          suitability: "unknown",
-          source: "N/A",
-          lastUpdated: clock.now().toISOString(),
-          details: { message: "Property has no coordinates for soil data lookup" },
-        });
+        res.json(noCoordinatesReading({ soilType: null, suitability: null }));
       }
     } catch (error) {
       logger.error("Soil data lookup error", error instanceof Error ? error : undefined);
@@ -1717,14 +1708,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          superfundSites: [],
-          nearestSiteDistance: null,
-          riskLevel: "unknown",
-          source: "N/A",
-          lastUpdated: clock.now().toISOString(),
-          details: { message: "Property has no coordinates for EPA data lookup" },
-        });
+        res.json(noCoordinatesReading({ nearbySites: null, riskLevel: "unknown" }));
       }
     } catch (error) {
       logger.error("EPA environmental lookup error", error instanceof Error ? error : undefined);
@@ -1759,8 +1743,9 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         // Without coordinates we can't run coordinate-based open data; return
         // honest "unknown" annotations rather than fabricating anything.
         if (!property.latitude || !property.longitude) {
+          const none = noCoordinatesReading({});
           return res.json({
-            annotations: annotateEnvironmentalChecklist({}),
+            annotations: annotateEnvironmentalChecklist({ flood: none, wetlands: none, soil: none, environmental: none }),
             hasCoordinates: false,
           });
         }
@@ -2119,6 +2104,11 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       doc.setFontSize(10);
       doc.setFont("helvetica", "normal");
       
+      if (!report.risks.floodZone) {
+        doc.text("Flood zone, wetlands and EPA sites: not checked in this report.", margin, y);
+        y += lineHeight;
+      }
+
       if (report.risks.accessIssues.length > 0) {
         doc.text("Access Issues:", margin, y);
         y += lineHeight;
