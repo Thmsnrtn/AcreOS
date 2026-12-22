@@ -129,7 +129,7 @@ export const toolDefinitions = {
           enum: ["new", "mailed", "responded", "negotiating", "accepted", "closed", "dead", "interested", "qualified", "under_contract"],
           description: "New status"
         },
-        notes: { type: "string", description: "Optional notes about the status change" }
+        notes: { type: "string", description: "Optional note about the status change. It is added below the lead's existing notes with today's date; it never replaces them" }
       },
       required: ["lead_id", "status"]
     }
@@ -875,7 +875,7 @@ export const toolDefinitions = {
         },
         listPrice: { type: "number", description: "Updated list price" },
         marketValue: { type: "number", description: "Updated market value" },
-        notes: { type: "string", description: "Updated notes" }
+        notes: { type: "string", description: "A note to add to the property's Research Notes. It is added below the existing notes with today's date; it never replaces them" }
       },
       required: ["property_id"]
     }
@@ -2412,10 +2412,14 @@ export async function executeTool(
         if (!leadBeforeUpdate) return toolRefusal({ what: "No lead with that number is in this account", why: "It may have been deleted, merged, or the number came from another list", unlock: "Search your leads by name or address to find the one you mean" });
         const leadRefusal = validateLeadTransition(leadBeforeUpdate.status, String(args.status));
         if (leadRefusal) return toolRefusal({ what: "The lead's status was not changed", why: `${plainStageWords(leadRefusal)}`, unlock: `Pick one of these stages: ${LEAD_STATUSES.map(plainStageWords).join(", ")}` });
-        const updated = await storage.updateLead(args.lead_id, {
-          status: args.status,
-          notes: args.notes
-        }, org.id);
+        let updated = await storage.updateLead(args.lead_id, { status: args.status }, org.id);
+        // Added below what is there, never over it: this wrote args.notes
+        // straight over leads.notes, and nothing kept the old text.
+        const leadNote = typeof args.notes === "string" ? args.notes.trim() : "";
+        if (leadNote) {
+          const { appendLeadNote } = await import("../storage/paxNotes");
+          updated = (await appendLeadNote(org.id, args.lead_id, leadNote, controls?.timezone)) ?? updated;
+        }
         // Wave B — emits lead.status_changed ONLY when the status actually
         // moved (Pax re-asserting the current status changes nothing and
         // must not wake automations). `notes` alone yields lead.updated.
@@ -2423,7 +2427,7 @@ export async function executeTool(
           org.id,
           leadBeforeUpdate,
           updated,
-          args.notes !== undefined ? ["status", "notes"] : ["status"],
+          leadNote ? ["status", "notes"] : ["status"],
         );
         // The receipt, with the real before → after (spec §4.7). On the
         // human-approved replay the executor writes the witnessed receipt
@@ -3308,9 +3312,9 @@ export async function executeTool(
         if (args.status) updates.status = args.status;
         if (args.listPrice !== undefined) updates.listPrice = String(args.listPrice);
         if (args.marketValue !== undefined) updates.marketValue = String(args.marketValue);
-        if (args.notes) updates.notes = args.notes;
 
         const propertyBeforeUpdate = await storage.getProperty(org.id, args.property_id);
+        if (!propertyBeforeUpdate) return toolRefusal({ what: "No property with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Search your properties by APN or address to find the one you mean" });
         const before: Record<string, any> = {};
         const after: Record<string, any> = {};
         for (const key of Object.keys(updates)) {
@@ -3318,14 +3322,25 @@ export async function executeTool(
           after[key] = updates[key];
         }
 
-        const property = await storage.updateProperty(args.property_id, updates, org.id);
+        let property = await storage.updateProperty(args.property_id, updates, org.id);
 
         // Wave B — property.status_changed. `propertyBeforeUpdate` is the real
         // pre-image; when the tool didn't move `status` this emits nothing.
         emitPropertyStatusChanged(org.id, propertyBeforeUpdate, property);
 
+        // Properties have no `notes` column, so the note this took was dropped
+        // while the answer said it was saved. It goes in the Research Notes box.
+        const propertyNote = typeof args.notes === "string" ? args.notes.trim() : "";
+        if (propertyNote) {
+          const { appendPropertyResearchNote } = await import("../storage/paxNotes");
+          const noted = await appendPropertyResearchNote(org.id, args.property_id, propertyNote, controls?.timezone);
+          if (!noted) return toolFailure("The note was not saved to the property", "Add it under Research Notes on the property");
+          property = noted;
+          after.noteAdded = propertyNote;
+        }
+
         invalidateContextCache(org.id);
-        return { success: true, data: { message: "Property updated successfully", property, before, after } };
+        return { success: true, data: { message: propertyNote ? "Property updated. The note is under Research Notes on the property" : "Property updated successfully", property, before, after } };
       }
 
       // Deal CRUD
