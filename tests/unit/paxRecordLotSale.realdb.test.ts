@@ -148,12 +148,16 @@ describeReal("record_lot_sale — Pax records a lot's sale only on a tap (real D
   afterAll(async () => {
     const { sql } = drizzle;
     for (const id of [org, otherOrg].filter(Boolean)) {
-      for (const t of [
-        "pax_value_events", "pax_sends", "pending_actions", "activity_events", "activity_log", "team_members",
-        "property_listings", "lot_basis_allocations", "tax_certificates",
-      ]) {
-        await db.execute(sql`DELETE FROM ${sql.identifier(t)} WHERE organization_id = ${id}`).catch(() => undefined);
-      }
+      // One literal statement per table, so the raw-SQL column gate can read each.
+      await db.execute(sql`DELETE FROM notifications WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM pax_sends WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM pending_actions WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM activity_events WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM activity_log WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM team_members WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM property_listings WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM lot_basis_allocations WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM tax_certificates WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`UPDATE properties SET parent_parcel_id = NULL WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM properties WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM organizations WHERE id = ${id}`).catch(() => undefined);
