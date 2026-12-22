@@ -107,7 +107,6 @@ const UNRESOLVED_BASELINE = 15;
 const KNOWN_OFFENDERS = [
   "server/api-v1/leads.ts::createLeadSchema",
   "server/routes-ccr-templates.ts::createSchema",
-  "server/routes-double-close.ts::createSchema",
   "server/routes-move-inspections.ts::inspectionSchema",
   "server/routes-rentals.ts::leaseSchema",
   "server/routes-rentals.ts::tenantBase",
