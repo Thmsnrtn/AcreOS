@@ -66,9 +66,13 @@ vi.mock("../../server/services/aiRouter", () => ({
   },
 }));
 vi.mock("pdf-parse", () => ({
-  default: async () => {
-    if (h.pdfFault) throw h.pdfFault;
-    return { text: h.pdfText };
+  // pdf-parse 2.x's real shape: a PDFParse class, no default export.
+  PDFParse: class {
+    async getText() {
+      if (h.pdfFault) throw h.pdfFault;
+      return { text: h.pdfText };
+    }
+    async destroy() {}
   },
 }));
 
@@ -176,7 +180,7 @@ describe("the parser is loaded outside the parse's try", () => {
     const src = stripComments(readFileSync("server/routes-bid-estimates.ts", "utf8"));
     const load = src.indexOf('await import("pdf-parse")');
     const tryAt = src.indexOf("try {", load);
-    const parseAt = src.indexOf("await pdfParse(file.buffer)");
+    const parseAt = src.indexOf("await parser.getText(");
     expect(load).toBeGreaterThan(-1);
     expect(tryAt).toBeGreaterThan(load);
     expect(parseAt).toBeGreaterThan(tryAt);
