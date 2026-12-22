@@ -21,11 +21,10 @@ import { appOrigin } from "./utils/appOrigin";
 import { checkOutreachTemplate, refusesSend, type OutreachFinding } from "@shared/regulatory/ethicalOutreach";
 import { DELIVERABLE_MAIL_PIECE_TYPES, DELIVERABLE_MAIL_SPEEDS } from "@shared/outreach/mailOptions";
 import { OUTREACH_LANGUAGES, outreachLanguageForLead, type OutreachLanguage, type OutreachLanguageVerdict } from "@shared/outreach/outreachLanguage";
-import { limitsTierFor } from "@shared/billing/tier-limits";
 import type { Express, Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
@@ -43,8 +42,11 @@ import {
   mailShipments,
   mailShipmentPieces,
   type MailShipmentRow,
+  type Organization,
 } from "@shared/schema";
-import { TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
+import { TIER_LIMITS } from "./services/usageLimits";
+import { effectiveTierFor } from "./services/effectiveTier";
+import { trialStartOf } from "./services/trialAiAllowance";
 import { creditExamples, type CreditAction } from "@shared/billing/credit-weights";
 import { poolDebit, refundPoolDebit, poolRefusalDetails, poolSnapshot } from "./services/creditPool";
 import {
@@ -90,15 +92,23 @@ const PIECE_TYPES = DELIVERABLE_MAIL_PIECE_TYPES;
 // mail_shipments rows, so a cancel within the hold window gives the pieces
 // back. All witnessed-send / live-send interlocks are untouched — this only
 // widens WHO may queue, never HOW mail leaves the building.
+//
+// Founder ruling 20 (2026-12-22): the count does not apply during the 14-day
+// trial, and what was queued in the trial does not use up the five afterwards.
+// Only the COUNT is lifted: every piece is still paid by the org's own Lob or
+// PostGrid account or by purchased credits, never by the trial.
 export const FREE_TIER_LIFETIME_PIECES = 5;
 
 /**
  * Lifetime pieces a free org has used: pieces of non-cancelled shipments,
  * less those that were never mailed and were refunded (suppressed during the
  * hold, or failed at the provider) — those give the allowance back, as a
- * cancel does.
+ * cancel does. Shipments queued inside the org's trial are not counted
+ * (`queued_at` says which those are).
  */
-async function freeTierPiecesUsed(organizationId: number, exec: Pick<typeof db, "select"> = db): Promise<number> {
+async function freeTierPiecesUsed(org: Organization, exec: Pick<typeof db, "select"> = db): Promise<number> {
+  const organizationId = org.id;
+  const trialStart = trialStartOf(org);
   const [agg] = await exec
     .select({
       used: sql<number>`count(${mailShipmentPieces.id})::int`,
@@ -111,6 +121,9 @@ async function freeTierPiecesUsed(organizationId: number, exec: Pick<typeof db, 
         eq(mailShipmentPieces.organizationId, organizationId),
         sql`${mailShipments.status} != 'cancelled'`,
         sql`${mailShipmentPieces.status} not in ('suppressed', 'failed')`,
+        trialStart && org.trialEndsAt
+          ? or(lt(mailShipments.queuedAt, trialStart), gte(mailShipments.queuedAt, new Date(org.trialEndsAt)))
+          : undefined,
       ),
     );
   return agg?.used ?? 0;
@@ -768,9 +781,9 @@ export function registerOutreachMailRoutes(app: Express): void {
         // poolRefusalDetails' shape (one refusal component client-side) but
         // points at the plan comparison, not BYOK — the wedge's job is to
         // convert, not to dead-end.
-        const orgTier: SubscriptionTier = limitsTierFor(org.subscriptionTier);
-        if (!req.isFounder && orgTier === "free") {
-          const used = await freeTierPiecesUsed(org.id);
+        const lifetimeCapApplies = !req.isFounder && effectiveTierFor(org) === "free";
+        if (lifetimeCapApplies) {
+          const used = await freeTierPiecesUsed(org);
           const remainingPieces = Math.max(0, FREE_TIER_LIFETIME_PIECES - used);
           if (remainingPieces === 0) {
             return Errors.limitExceeded(res, {
@@ -837,8 +850,8 @@ export function registerOutreachMailRoutes(app: Express): void {
             await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`mail_queue:${org.id}`}))`);
             const concurrent = await findExisting(tx);
             if (concurrent) return { replay: concurrent };
-            if (!req.isFounder && orgTier === "free") {
-              const usedNow = await freeTierPiecesUsed(org.id, tx);
+            if (lifetimeCapApplies) {
+              const usedNow = await freeTierPiecesUsed(org, tx);
               if (usedNow + quote.pieceCount > FREE_TIER_LIFETIME_PIECES) {
                 throw new FreeTierRaceRefusal(Math.max(0, FREE_TIER_LIFETIME_PIECES - usedNow));
               }
