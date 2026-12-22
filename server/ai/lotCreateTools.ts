@@ -42,7 +42,7 @@ export type LotCreateOutcome =
 
 const NOTHING = "No lots were created";
 /** The route's own batch limit (createLotsBatchSchema). */
-export const MAX_LOTS_PER_ASK = 200;
+const MAX_LOTS_PER_ASK = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const refuse = (why: string, unlock: string): LotCreateOutcome => ({ ok: false, refusal: { what: NOTHING, why, unlock } });
