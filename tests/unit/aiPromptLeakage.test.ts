@@ -320,7 +320,7 @@ describe("AI Prompt Leakage — customer-visible prompts must not contain founde
     const abs = resolve(__dirname, "..", "..", "server/ai/supportAgent.ts");
     const text = readFileSync(abs, "utf-8");
     expect(text).toMatch(
-      /const PAX_SYSTEM_PROMPT = `You are Pax, the AcreOS Support Agent/,
+      /const PAX_SYSTEM_PROMPT = `You are Pax, the Eighty Chains Support Agent/,
     );
   });
 });
