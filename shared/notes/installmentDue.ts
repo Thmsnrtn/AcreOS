@@ -39,6 +39,26 @@ export function installmentDueCents(note: InstallmentTerms): number {
   return Math.min(centsFromDecimal(note.monthlyPayment), mostOwedCents);
 }
 
+/**
+ * What `count` installments in a row ask for, with none of them paid: the rule
+ * above applied `count` times, each against the balance the one before leaves.
+ * Three missed payments of $500 are $1,500, and a loan with less than that
+ * left to pay is asked for what is left.
+ */
+export function installmentsDueCents(note: InstallmentTerms, count: number): number {
+  const bps = percentToBps(note.interestRate);
+  const paymentCents = centsFromDecimal(note.monthlyPayment);
+  let balanceCents = Math.max(0, centsFromDecimal(note.currentBalance));
+  let totalCents = 0;
+  for (let i = 0; i < count && balanceCents > 0; i++) {
+    const interestCents = monthlyInterestCents(balanceCents, bps);
+    const dueCents = Math.min(paymentCents, balanceCents + interestCents);
+    totalCents += dueCents;
+    balanceCents -= dueCents - interestCents;
+  }
+  return totalCents;
+}
+
 export interface ScheduledDebitTerms extends InstallmentTerms {
   serviceFee?: Decimal;
   taxEscrowEnabled?: boolean | null;

@@ -51,6 +51,11 @@ vi.mock("../../server/storage", () => ({
   },
 }));
 
+// (2026-12-21) Late is counted from the lender's calendar day, which reads the org's zone.
+vi.mock("../../server/services/notes/lenderCalendarDay", () => ({
+  lenderCalendarDay: async () => new Date("2026-12-21T00:00:00.000Z"),
+}));
+
 type Handler = (req: unknown, res: unknown) => Promise<unknown>;
 async function summaryHandler(): Promise<Handler> {
   const { registerFinanceRoutes } = await import("../../server/routes-finance");

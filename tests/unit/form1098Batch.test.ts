@@ -181,14 +181,20 @@ describe("Form 1098 figures are derived from the ledger, to the cent", () => {
   });
 
   it("uses principal at origination when the mortgage originated in the tax year", () => {
+    // 2026-12-21: the fixture's ledger held a 2024 payment and did not add up
+    // to its principal, which is the imported loan the form now refuses. It is
+    // now a loan whose every payment is here.
+    const ledger = seededLedger().filter((e) => e.date >= "2025-04-01");
+    const originalPrincipalCents = CURRENT_BALANCE + ledger.reduce((s, e) => s + e.principalCents, 0);
     const form = expectForm(
       baseCandidate({
         originationDate: "2025-03-10",
         firstScheduledPaymentDate: "2025-04-01",
-        originalPrincipalCents: 3_275_000,
+        originalPrincipalCents,
+        ledger,
       }),
     );
-    expect(form.box2OutstandingMortgagePrincipalCents).toBe(3_275_000);
+    expect(form.box2OutstandingMortgagePrincipalCents).toBe(originalPrincipalCents);
     expect(form.box2Basis).toBe("origination_during_year");
     // Box 3 is the ORIGINATION date, never the acquisition date.
     expect(form.box3MortgageOriginationDate).toBe("2025-03-10");
@@ -226,16 +232,19 @@ describe("Form 1098 figures are derived from the ledger, to the cent", () => {
   });
 
   it("uses original principal when no payment was due before the tax year", () => {
+    // 2026-12-21: the principal is what this ledger adds up to; it was an
+    // unrelated round number, which is the imported loan the form now refuses.
+    const originalPrincipalCents = CURRENT_BALANCE + SEEDED_PRINCIPAL_IN_YEAR + 83_35;
     const form = expectForm(
       baseCandidate({
         originationDate: "2024-11-20",
         firstScheduledPaymentDate: "2025-01-01",
-        originalPrincipalCents: 2_100_000,
+        originalPrincipalCents,
         // No pre-2025 entry, but none could exist — nothing was due yet.
         ledger: seededLedger().filter((e) => e.date >= "2025-01-01"),
       }),
     );
-    expect(form.box2OutstandingMortgagePrincipalCents).toBe(2_100_000);
+    expect(form.box2OutstandingMortgagePrincipalCents).toBe(originalPrincipalCents);
     expect(form.box2Basis).toBe("no_principal_due_before_year");
   });
 
@@ -326,6 +335,90 @@ describe("Form 1098 refuses rather than approximating", () => {
     expect(r.reason).toMatch(/cannot be derived/);
     // It must NOT have quietly produced a partial-year figure.
     expect(r.derivedInterestCents).not.toBeNull();
+  });
+
+  // ── 2026-12-21, borrower portal hunt finding 6 ──────────────────────────
+
+  /** $100,000 at 10%, first payment March 1, imported after six payments. */
+  const importedInItsFirstYear = (over: Partial<Form1098Candidate> = {}) =>
+    baseCandidate({
+      originationDate: "2025-02-01",
+      firstScheduledPaymentDate: "2025-03-01",
+      originalPrincipalCents: 10_000_000,
+      currentBalanceCents: 9_700_924 - 206_813,
+      ledger: ["2025-09-01", "2025-10-01", "2025-11-01", "2025-12-01"].map((date, i) => ({
+        date, principalCents: [51_310, 51_738, 52_169, 51_596][i]!, interestCents: 80_196,
+      })),
+      ...over,
+    });
+
+  it("a loan imported during its first year leaves out interest already paid: refused", () => {
+    const r = expectRefusal(importedInItsFirstYear());
+    expect(r.codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+    expect(r.missing[0]).toMatch(/payments made before this loan was entered in AcreOS/);
+  });
+
+  it("the same when its first payment, not its origination, was this year", () => {
+    expect(expectRefusal(importedInItsFirstYear({ originationDate: "2024-12-20" })).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+  });
+
+  it("too little recorded interest is not 'below $600' when payments are missing", () => {
+    const c = importedInItsFirstYear();
+    expect(expectRefusal({ ...c, ledger: c.ledger.slice(0, 1).map((e) => ({ ...e, interestCents: 10_000 })) }).codes).toContain("LEDGER_COVERAGE_INCOMPLETE");
+  });
+
+  it("a loan entered here before January 1 has its whole year, with no earlier entry needed", () => {
+    const ledger = seededLedger().filter((e) => e.date >= "2025-01-01");
+    expect(expectForm(baseCandidate({ ledger, ledgerStartsOn: "2024-11-01" })).box1MortgageInterestReceivedCents).toBe(SEEDED_INTEREST_TOTAL);
+    expect(expectRefusal(baseCandidate({ ledger, ledgerStartsOn: "2025-02-01" })).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+  });
+
+  it("a loan bought this year must hold every installment it counts as paid since", () => {
+    // $750 on the 1st of each month; `nextDue` is the first one still unpaid.
+    const bought = (nextDue: string) =>
+      baseCandidate({
+        source: "acquired", originationDate: "2018-02-01", acquisitionDate: "2025-04-15", firstScheduledPaymentDate: null,
+        installments: { firstDue: "2018-03-01", dueDay: 1, nextDue, amountCents: 750_00, interestOnly: false },
+        ledger: [
+          { date: "2025-05-01", principalCents: 50_00, interestCents: 700_00 },
+          { date: "2025-06-01", principalCents: 50_00, interestCents: 700_00 },
+        ],
+      });
+    expect(expectForm(bought("2025-07-01")).box1MortgageInterestReceivedCents).toBe(1_400_00);
+    expect(expectRefusal(bought("2025-09-01")).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+  });
+
+  it("an interest-only loan entered mid-year is not whole because its balance never moved", () => {
+    // $10,000 at 12%: $100 a month, so balance plus principal is always the original.
+    const interestOnly = (paidMonths: string[]) =>
+      baseCandidate({
+        originationDate: "2024-12-01", firstScheduledPaymentDate: "2025-01-01",
+        originalPrincipalCents: 10_000_00, currentBalanceCents: 10_000_00, ledgerStartsOn: "2025-07-15",
+        installments: { firstDue: "2025-01-01", dueDay: 1, nextDue: "2026-01-01", amountCents: 100_00, interestOnly: true },
+        ledger: paidMonths.map((m) => ({ date: `2025-${m}-01`, principalCents: 0, interestCents: 100_00 })),
+      });
+    expect(expectRefusal(interestOnly(["08", "09", "10", "11", "12"])).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+    const all = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
+    expect(expectForm(interestOnly(all)).box1MortgageInterestReceivedCents).toBe(1_200_00);
+  });
+
+  it("no linked property is unknown, never the borrower's own address", () => {
+    const r = expectRefusal(baseCandidate({ propertyAddress: null }));
+    expect(r.codes).toEqual(["PROPERTY_SECURING_MORTGAGE_UNKNOWN"]);
+  });
+
+  it("a parcel with no street address is described by its number, county and state", () => {
+    const form = expectForm(
+      baseCandidate({
+        propertyAddress: { line1: "", city: "", state: "CO", zip: "" },
+        propertyParcel: { apn: "703-45-120", county: "Costilla", state: "CO" },
+      }),
+    );
+    expect(form.box7PropertyAddressSameAsBorrower).toBe(false);
+    expect(form.box8PropertyAddressOrDescription).toBe("APN 703-45-120, Costilla County, CO");
+    expect(
+      expectRefusal(baseCandidate({ propertyAddress: { line1: "", city: "", state: "CO", zip: "" }, propertyParcel: { apn: "", county: "Costilla", state: "CO" } })).codes,
+    ).toEqual(["PROPERTY_SECURING_MORTGAGE_UNKNOWN"]);
   });
 
   it("refuses when rolling the balance back yields a negative principal", () => {

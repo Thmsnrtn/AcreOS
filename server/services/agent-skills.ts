@@ -11,6 +11,7 @@ import { getPaxPauseState, paxPauseRefusalMessage } from "./paxPause";
 
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
+import { summarizeEnvironmentalRisk } from "./environmentalRiskSummary";
 import { meteredChatCompletion } from "./aiSpendGuard";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 import { thrownText, thrownMessageOr } from "../utils/thrownText";
@@ -167,8 +168,6 @@ const lookupEnvironmentalSkill: Skill = {
       const lookupCategories: LookupCategory[] = categories || ["flood_zone", "wetlands", "soil", "environmental"];
       
       const results: Record<string, any> = {};
-      const riskFactors: string[] = [];
-      let riskScore = 0;
 
       for (const category of lookupCategories) {
         try {
@@ -179,42 +178,23 @@ const lookupEnvironmentalSkill: Skill = {
             county,
           });
           results[category] = result;
-
-          if (result.success && result.data) {
-            if (category === "flood_zone" && result.data.riskLevel === "high") {
-              riskFactors.push("High flood risk zone");
-              riskScore += 3;
-            } else if (category === "flood_zone" && result.data.riskLevel === "medium") {
-              riskFactors.push("Moderate flood risk");
-              riskScore += 1;
-            }
-            if (category === "wetlands" && result.data.hasWetlands) {
-              riskFactors.push("Wetlands present on property");
-              riskScore += 2;
-            }
-            if (category === "environmental" && result.data.riskLevel === "high") {
-              riskFactors.push("EPA sites nearby");
-              riskScore += 2;
-            }
-          }
         } catch (error: unknown) {
           results[category] = { success: false, error: thrownText(error) };
         }
       }
 
-      const riskLevel = riskScore >= 4 ? "high" : riskScore >= 2 ? "medium" : "low";
+      const risk = summarizeEnvironmentalRisk(results, lookupCategories);
 
       return {
         success: true,
         data: {
           lookupResults: results,
-          riskAssessment: {
-            level: riskLevel,
-            score: riskScore,
-            factors: riskFactors.length > 0 ? riskFactors : ["No significant risk factors identified"],
-          },
+          riskAssessment: { level: risk.level, score: risk.score, factors: risk.factors },
         },
-        message: `Environmental analysis complete: ${riskLevel} risk`,
+        message:
+          risk.notChecked.length > 0
+            ? `Environmental lookups ran, but these gave no answer: ${risk.notChecked.join(", ")}`
+            : `Environmental analysis complete: ${risk.level} risk`,
       };
     } catch (error: unknown) {
       return {
@@ -1991,7 +1971,7 @@ const gisEnvironmentalLookupInputSchema = z.object({
 const gisEnvironmentalLookupSkill: Skill = {
   id: "gis_environmental_lookup",
   name: "GIS Environmental Lookup",
-  description: "Check EPA environmental data including Superfund sites, air quality, brownfields, and other environmental hazards near a location",
+  description: "Check EPA's Toxics Release Inventory for facilities near a location. It does not check Superfund sites, brownfields or air quality",
   agentTypes: ["research"],
   inputSchema: gisEnvironmentalLookupInputSchema,
   costEstimate: "free",
@@ -2018,23 +1998,26 @@ const gisEnvironmentalLookupSkill: Skill = {
         };
       }
       
-      const superfundCount = result.data.superfundSites?.length || 0;
-      const riskLevel = result.data.riskLevel || "unknown";
+      // The source is EPA's Toxics Release Inventory. It was reported here as
+      // "N Superfund site(s) nearby", a list this lookup never reads.
+      const facilities = Array.isArray(result.data.superfundSites) ? result.data.superfundSites : null;
+      const riskLevel = facilities ? result.data.riskLevel || "unknown" : "unknown";
       
       return {
         success: true,
         data: {
           riskLevel,
-          superfundSites: result.data.superfundSites || [],
-          superfundCount,
-          airQuality: result.data.airQuality,
-          brownfields: result.data.brownfields || [],
+          toxicReleaseFacilities: facilities,
+          toxicReleaseFacilityCount: facilities?.length ?? null,
+          superfundSitesChecked: false,
           source: result.source.title,
           fromCache: result.fromCache,
           lookupTimeMs: result.lookupTimeMs,
           rawData: result.data,
         },
-        message: `Environmental risk: ${riskLevel}, ${superfundCount} Superfund site(s) nearby`,
+        message: facilities
+          ? `EPA Toxics Release Inventory: ${facilities.length} facilities within 3 miles. Superfund sites were not checked`
+          : "EPA gave no facility answer for this location",
       };
     } catch (error: unknown) {
       return {

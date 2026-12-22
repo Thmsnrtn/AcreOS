@@ -506,14 +506,15 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     what: "Before a lease on target (pre-1978) housing is executed, the lessor must give the EPA lead-hazard pamphlet, disclose known lead-based paint, and attach the signed disclosure to the lease.",
     codeSites: [
       "server/routes-rentals.ts",
+      "shared/rental/leadPaint.ts",
       "shared/schema/rental.ts",
       "shared/schema.ts",
       "server/services/landlordCompliance.ts",
     ],
     enforcement: {
       kind: "refusal-path",
-      refs: ["server/routes-rentals.ts", "tests/unit/landlordCompliance.test.ts"],
-      note: "A HARD GATE at the lease routes: create, PATCH to an executing status, and renew in server/routes-rentals.ts, plus signing-packet build (server/services/rental/leaseSigningPacket.ts), all refuse without leadPaintDisclosureConfirmed=true and the lead_paint addendum. Corrected 2026-09-01, two overstatements in the previous note: (1) the gate's population is NOT every lease writer — server/routes-rent-roll-import.ts inserts active leases with no lead-paint check (pre-existing tenancies imported from a seller's rent roll at acquisition; a plausible exemption, but recorded nowhere and pinned by nothing), so 'cannot be created without' holds only at the gated doors; (2) the tested predicate is not the one the gate runs — coverage is of landlordCompliance.requiresLeadPaintDisclosure(yearBuilt), an unwired duplicate with zero production callers, while the gate's own inline propertyNeedsLeadPaintDisclosure (DB column authoritative, yearBuilt<1978 fallback) and its refusal doors have no test at all, so the two implementations can drift with the cited suite green.",
+      refs: ["server/routes-rentals.ts", "tests/unit/landlordCompliance.test.ts", "tests/unit/rentStartsWhenYouDo.realdb.test.ts"],
+      note: "A HARD GATE at the lease routes: create, PATCH to an executing status, and renew in server/routes-rentals.ts, plus signing-packet build (server/services/rental/leaseSigningPacket.ts), all refuse without leadPaintDisclosureConfirmed=true and the lead_paint addendum. Corrected 2026-09-01, two overstatements in the previous note: (1) the gate's population is NOT every lease writer — server/routes-rent-roll-import.ts inserts active leases with no lead-paint check (pre-existing tenancies imported from a seller's rent roll at acquisition; a plausible exemption, but recorded nowhere and pinned by nothing), so 'cannot be created without' holds only at the gated doors; (2) the tested predicate is not the one the gate runs — coverage is of landlordCompliance.requiresLeadPaintDisclosure(yearBuilt), an unwired duplicate with zero production callers, while the gate runs propertyNeedsLeadPaintDisclosure (DB column authoritative, yearBuilt<1978 fallback). Updated 2026-12-21: that predicate moved to shared/rental/leadPaint.ts, the activate and renew refusals are tested on the real routes, and the New lease form now asks for the year built. Before that no customer-reachable writer recorded one, so the gate had never fired for anybody. A lease on a property with no year built still goes ahead, and the page says the rule could not be checked.",
     },
     reviewStatus: "UNREVIEWED",
     failureMode:

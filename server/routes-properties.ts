@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
 import { insertPropertySchema, landStatusSchema, notes, properties, rentalLeases } from "@shared/schema";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { checkUsageLimit } from "./services/usageLimits";
@@ -538,6 +538,13 @@ export function registerPropertyRoutes(app: Express): void {
       }
       
       const validated = updatePropertySchema.parse(sanitizedBody);
+      // `dueDiligenceData` is one JSON column holding several things (research
+      // notes, the Pursue / Pass decision, tax-distress facts). A caller sends
+      // the keys it changed; the rest stay. Every other field not sent is
+      // already left alone by the partial schema.
+      if (validated.dueDiligenceData && typeof validated.dueDiligenceData === "object" && existingProperty.dueDiligenceData) {
+        validated.dueDiligenceData = { ...existingProperty.dueDiligenceData, ...validated.dueDiligenceData };
+      }
       const property = await storage.updateProperty(propertyId, validated, org.id);
 
       // Wave B — property.status_changed. `existingProperty` is the real

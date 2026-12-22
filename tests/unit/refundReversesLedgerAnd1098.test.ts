@@ -393,7 +393,9 @@ function candidate(ledger: Form1098LedgerEntry[]): Form1098Candidate {
     borrowerAddress: { line1: "1420 Pecan Hollow Rd", city: "Bastrop", state: "TX", zip: "78602" },
     borrowerEncryptedTin: "412-88-7635",
     borrowerTinType: "SSN",
+    // 2026-12-21: a loan with no linked property is refused now, so this one has its parcel.
     propertyAddress: null,
+    propertyParcel: { apn: "77-1", county: "Bastrop", state: "TX" },
     ledger,
   };
 }
