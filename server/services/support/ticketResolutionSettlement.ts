@@ -33,6 +33,7 @@ import { and, eq } from "drizzle-orm";
 import { supportTickets, supportTicketMessages } from "@shared/schema";
 import { db } from "../../db";
 import { clock } from "../../utils/clock";
+import { emailSupportReplyToCustomer } from "../customerComms/supportReply";
 
 /** What the customer reads when an earlier Pax answer is withdrawn. */
 const WITHDRAWAL_MESSAGE =
@@ -66,6 +67,21 @@ export async function settleResolutionPass(input: {
   attemptsAtStart: number | null | undefined;
   outcome: ResolutionPassOutcome;
 }): Promise<ResolutionSettlement> {
+  const settlement = await writeSettlement(input);
+  // The reply is committed; now the customer is told by email, once, through
+  // the shared step every agent reply uses. Never throws. Nothing is mailed
+  // for a pass that wrote nothing on the thread.
+  const reply =
+    settlement.settled === "answered" && input.outcome.kind === "answer"
+      ? { content: input.outcome.response, agentName: input.outcome.agentName ?? "Pax" }
+      : settlement.settled === "escalated" && settlement.withdrewAnswer
+        ? { content: WITHDRAWAL_MESSAGE, agentName: "Pax" }
+        : null;
+  if (reply) await emailSupportReplyToCustomer({ ticketId: input.ticketId, organizationId: input.organizationId, ...reply });
+  return settlement;
+}
+
+async function writeSettlement(input: Parameters<typeof settleResolutionPass>[0]): Promise<ResolutionSettlement> {
   const { ticketId, organizationId, outcome } = input;
   const scope = and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, organizationId));
   return db.transaction(async (tx) => {
