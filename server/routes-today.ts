@@ -44,11 +44,13 @@ import { Router, type Response } from "express";
 import { and, desc, eq, gt, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, scheduledTasks, scheduledTaskRuns, paxMorningBriefs, type Property } from "@shared/schema";
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
+import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
 import { todayGuard } from "./middleware/expensiveEndpointGuard";
 import { db, storage } from "./storage";
 import { runPortfolioHealthJob, getActiveAlerts } from "./services/portfolioHealth";
+import { REDEMPTION_ALERT_TYPES } from "./services/tax/redemptionAlerts";
 import { routeAITask, TaskComplexity } from "./services/aiRouter";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
@@ -56,6 +58,8 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
+import { inLeadScope, leadOfObservation, rowsInLeadScope, type AssignedLeadScope } from "./storage/leadScope";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
@@ -155,6 +159,7 @@ const alertHrefByType: Record<string, string> = {
   stale_leads: "/pipeline#leads",
   stuck_deals: "/pipeline#board",
   stale_avm: "/pipeline#properties",
+  ...Object.fromEntries(REDEMPTION_ALERT_TYPES.map((t) => [t, "/redemption-clock"])),
 };
 
 const alertLinkLabelByType: Record<string, string> = {
@@ -162,6 +167,7 @@ const alertLinkLabelByType: Record<string, string> = {
   stale_leads: "View leads",
   stuck_deals: "View deals",
   stale_avm: "View properties",
+  ...Object.fromEntries(REDEMPTION_ALERT_TYPES.map((t) => [t, "Open redemption clock"])),
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -399,7 +405,7 @@ function isTodayOrOverdue(due: Date, now: Date) {
 }
 
 // ── Pax priorities: mirrors /api/dashboard/today-priorities ────────────────
-async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionItem[]> {
+async function gatherPaxPriorities(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
   // A pure note book runs no land mail: /campaigns is hidden for it
   // (sidebar-hidden-routes.ts byOrgInvestorType.notes), so the queue must not
   // tell it to "send a direct mail campaign" and link the hidden page.
@@ -410,6 +416,7 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
       .from(leadsTable)
       .where(and(
         eq(leadsTable.organizationId, orgId),
+        inLeadScope(leadScope),
         // A deleted lead is `deletedAt` (DEFECT-0266), not a status.
         sql`${leadsTable.deletedAt} IS NULL`,
         // `converted` is not a lead status, so that term was inert; the
@@ -422,6 +429,7 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
       .from(leadsTable)
       .where(and(
         eq(leadsTable.organizationId, orgId),
+        inLeadScope(leadScope),
         // A deleted lead is `deletedAt` (DEFECT-0266), not a status.
         sql`${leadsTable.deletedAt} IS NULL`,
         // `converted` is not a lead status, so that term was inert; the
@@ -462,7 +470,7 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
 }
 
 // ── Pax noticed: mirrors /api/pax/insights (observations/stale/expiring) ───
-async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[]> {
+async function gatherPaxNoticed(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
   const items: DecisionItem[] = [];
 
   // Observations (status=detected), re-sorted by severity then recency, top 10.
@@ -472,6 +480,7 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
       severity: paxObservations.severity,
       title: paxObservations.title,
       description: paxObservations.description,
+      metadata: paxObservations.metadata,
       createdAt: paxObservations.createdAt,
     })
     .from(paxObservations)
@@ -483,7 +492,7 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
     .limit(50);
 
   const severityRank: Record<string, number> = { high: 3, medium: 2, low: 1, info: 0 };
-  rawObservations
+  (await rowsInLeadScope(orgId, leadScope, rawObservations, leadOfObservation))
     .sort((a, b) => {
       const rankDiff = (severityRank[b.severity] ?? 0) - (severityRank[a.severity] ?? 0);
       if (rankDiff !== 0) return rankDiff;
@@ -521,7 +530,7 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
       optOutDate: leadsTable.optOutDate,
     })
     .from(leadsTable)
-    .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`));
+    .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`, inLeadScope(leadScope)));
 
   allActiveLeads
     .filter((l) => {
@@ -610,10 +619,10 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
 }
 
 // ── Pax suggests: mirrors /api/pax/pax-suggestions ─────────────────────────
-async function gatherPaxSuggests(orgId: number, now: Date): Promise<DecisionItem[]> {
+async function gatherPaxSuggests(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
   const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
 
-  const recentObs = await db
+  const detectedObs = await db
     .select({
       id: paxObservations.id,
       type: paxObservations.type,
@@ -631,6 +640,8 @@ async function gatherPaxSuggests(orgId: number, now: Date): Promise<DecisionItem
     ))
     .orderBy(desc(paxObservations.confidenceScore), desc(paxObservations.detectedAt))
     .limit(20);
+
+  const recentObs = await rowsInLeadScope(orgId, leadScope, detectedObs, leadOfObservation);
 
   type Suggestion = {
     id: string; suggestion: string; rationale: string; actionLabel: string; actionUrl: string;
@@ -679,7 +690,7 @@ async function gatherPaxSuggests(orgId: number, now: Date): Promise<DecisionItem
         email: leadsTable.email,
       })
       .from(leadsTable)
-      .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`))
+      .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`, inLeadScope(leadScope)))
       .orderBy(leadsTable.lastContactedAt)
       .limit(50);
 
@@ -1108,7 +1119,8 @@ export function buildAcquiredDelinquencyQueueItems(
     }));
 }
 
-async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
+/** `leadScope` is the viewer's: the queue names and counts only leads they may see. */
+async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLeadScope | undefined): Promise<BuiltQueue> {
   const [
     paxPriorities,
     tasks,
@@ -1121,14 +1133,14 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     hasAnyProperty,
     allNotes,
   ] = await Promise.all([
-    gatherPaxPriorities(orgId, now),
+    gatherPaxPriorities(orgId, now, leadScope),
     storage.getTasks(orgId),
     getActiveAlerts(orgId),
-    gatherPaxNoticed(orgId, now),
-    gatherPaxSuggests(orgId, now),
+    gatherPaxNoticed(orgId, now, leadScope),
+    gatherPaxSuggests(orgId, now, leadScope),
     // Lead figures are SQL over the whole lead book (DEFECT-0171): the capped
     // list dropped the OLDEST leads, which are the ones waiting longest.
-    todayLeadFigures(orgId, now),
+    todayLeadFigures(orgId, now, leadScope),
     // Money figures (the cash strip, late notes, open-deal value) read the
     // WHOLE book (DEFECT-0170): the capped lists drop the OLDEST rows first —
     // exactly the late notes and stuck deals.
@@ -1167,7 +1179,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     });
 
   // Portfolio alerts → portfolio-alert rows.
-  const alertItems: DecisionItem[] = activeAlerts.map((a: any) => {
+  const alertItems: DecisionItem[] = activeAlerts.map((a) => {
     const sev: "high" | "medium" | "low" =
       a.severity === "critical" ? "high" : a.severity === "warning" ? "medium" : "low";
     return {
@@ -1175,7 +1187,9 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       source: "portfolio-alert" as const,
       priority: sev,
       title: a.title,
-      description: a.message,
+      // The redemption alerts keep their dedupe key in `message` and the
+      // sentence for the customer in `metadata.summary`.
+      description: typeof a.metadata?.summary === "string" ? a.metadata.summary : a.message,
       actionLabel: alertLinkLabelByType[a.type] ?? "View",
       actionUrl: alertHrefByType[a.type] ?? "/",
       rank: 200 + priorityRank[sev],
@@ -1210,7 +1224,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       })
       .from(acquiredNotesTable)
       .where(eq(acquiredNotesTable.organizationId, orgId));
-    acquiredItems = buildAcquiredDelinquencyQueueItems(acquiredRows, now);
+    acquiredItems = buildAcquiredDelinquencyQueueItems(acquiredRows, await lenderCalendarDay(orgId));
   } catch (e) {
     logger.warn("Today: acquired-book delinquency gather failed — queue without it", {
       error: e instanceof Error ? e.message : String(e),
@@ -1297,7 +1311,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // Single source of truth: the shared builder gathers, merges, ranks, and
     // subtracts resolved/snoozed rows. We reuse its raw gather outputs for the
     // cash strip + brief below, so this costs no extra round-trips.
-    const { items: queue, gathered } = await buildActiveQueue(orgId, now);
+    const { items: queue, gathered } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
     const {
       paxPriorities,
       leadFigures,
@@ -1432,7 +1446,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // calendar day or more past due. It used to count stored status alone, so
     // a note 40 days past due with status "active" was not late on Today.
     const activeNotes = openNotes(realNotes, now);
-    const lateCount = summarizeNoteBook(realNotes, now).lateCount;
+    const lateCount = summarizeNoteBook(realNotes, await lenderCalendarDay(orgId)).lateCount;
     const within = (days: number) =>
       activeNotes.filter((n) => {
         if (!n.nextPaymentDate) return false;
@@ -1829,7 +1843,7 @@ router.post("/queue/clear", async (req: AuthenticatedRequest, res: Response) => 
     const userId = getUserId(req);
     const now = clock.now();
 
-    const { items } = await buildActiveQueue(orgId, now);
+    const { items } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
     if (items.length === 0) {
       // Nothing surfaced — idempotent no-op.
       return res.json({ cleared: 0 });

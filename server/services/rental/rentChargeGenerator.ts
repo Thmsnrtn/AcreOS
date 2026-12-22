@@ -23,14 +23,15 @@
  * file (founder ruling "be the rail, not the provider").
  */
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, min, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db";
-import { rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
+import { properties, rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
 import { realLease } from "../onboarding/sampleFilters";
 import {
+  monthsBeforeLedger,
   planRentCharges,
+  type LeaseScheduleInput,
   type PlannedRentCharge,
-  type RentChargePlan,
   type SkippedRentPeriod,
 } from "@shared/rental/rentSchedule";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
@@ -46,6 +47,84 @@ import { applyHeldRentCredit } from "./paymentPosting";
 export { GENERATABLE_LEASE_STATUSES } from "@shared/rental/leaseActivation";
 import { GENERATABLE_LEASE_STATUSES } from "@shared/rental/leaseActivation";
 
+/**
+ * A lease on a property the operator has NOT deleted. Deleting a property sets
+ * `status = 'deleted'` and never touched its leases, so rent kept posting for a
+ * building that was gone. New deletes are refused while a lease is running
+ * (routes-properties.ts); this covers the rows already in that state.
+ */
+export const leaseOnLiveProperty = (): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${properties} WHERE ${properties.id} = ${rentalLeases.propertyId} AND ${properties.status} = 'deleted')`;
+
+/**
+ * A lease the generator may post for: a running one, or one that was renewed
+ * and still owes rent up to the day before its new term starts. A `renewed`
+ * lease must carry an end date, because the planner stops only at one.
+ */
+export const generatableLease = (): SQL =>
+  and(
+    or(
+      inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
+      and(eq(rentalLeases.status, "renewed"), isNotNull(rentalLeases.endDate)),
+    ),
+    leaseOnLiveProperty(),
+  )!;
+
+type TrackedLease = Pick<typeof rentalLeases.$inferSelect, "id" | "parentLeaseId" | "createdAt">;
+
+/**
+ * The month AcreOS started tracking each lease (YYYY-MM-01): the month its row
+ * was created. A renewal is a new row for the same tenancy, so it takes the
+ * earliest month of the leases it renewed, including the first month on their
+ * ledgers. Otherwise a renewal recorded a month or two late would lose them.
+ *
+ * The scheduled cycle posts nothing before this month. Without that floor,
+ * entering a sitting tenant with their real start date posted years of rent
+ * overnight, all of it called late.
+ */
+export async function trackedFromMonths(
+  organizationId: number,
+  leases: readonly TrackedLease[],
+): Promise<Map<string, string>> {
+  const createdMonth = (l: TrackedLease) => `${l.createdAt.toISOString().slice(0, 7)}-01`;
+  const renewed = new Map<string, TrackedLease>();
+  let wanted = leases.map((l) => l.parentLeaseId).filter((id): id is string => id !== null);
+  while (wanted.length > 0) {
+    // Only a `renewed` parent is the same tenancy; the column alone is not proof.
+    const parents = await db
+      .select({ id: rentalLeases.id, parentLeaseId: rentalLeases.parentLeaseId, createdAt: rentalLeases.createdAt })
+      .from(rentalLeases)
+      .where(and(
+        eq(rentalLeases.organizationId, organizationId),
+        eq(rentalLeases.status, "renewed"),
+        inArray(rentalLeases.id, [...new Set(wanted)]),
+      ));
+    for (const p of parents) renewed.set(p.id, p);
+    wanted = parents.map((p) => p.parentLeaseId).filter((id): id is string => id !== null && !renewed.has(id));
+  }
+  const ledgers = renewed.size === 0 ? [] : await db
+    .select({ leaseId: rentCharges.leaseId, first: min(rentCharges.chargedForMonth) })
+    .from(rentCharges)
+    .where(and(eq(rentCharges.organizationId, organizationId), inArray(rentCharges.leaseId, [...renewed.keys()])))
+    .groupBy(rentCharges.leaseId);
+  const firstPosted = new Map(ledgers.map((r) => [r.leaseId, r.first]));
+
+  return new Map(leases.map((lease) => {
+    const months = [createdMonth(lease)];
+    const seen = new Set<string>();
+    let parentId = lease.parentLeaseId;
+    while (parentId !== null && renewed.has(parentId) && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parent = renewed.get(parentId)!;
+      months.push(createdMonth(parent));
+      const first = firstPosted.get(parentId);
+      if (first) months.push(first);
+      parentId = parent.parentLeaseId;
+    }
+    return [lease.id, months.sort()[0]];
+  }));
+}
+
 export interface LeaseChargePlanView {
   leaseId: string;
   propertyId: number;
@@ -55,6 +134,11 @@ export interface LeaseChargePlanView {
   skipped: SkippedRentPeriod[];
   /** Total cents that would be posted if the operator confirms. */
   totalToPostCents: number;
+  /**
+   * Months from before the first one on the ledger. NOT in `create` and never
+   * posted by default: the operator posts them by naming a `fromMonth`.
+   */
+  earlier: PlannedRentCharge[];
 }
 
 /**
@@ -74,10 +158,18 @@ export async function previewScheduledCharges(args: {
    * by hand is the operator's explicit act.
    */
   realLeasesOnly?: boolean;
+  /**
+   * Post nothing from before AcreOS was tracking the lease (`trackedFromMonths`).
+   * Set wherever the operator is not looking at the months first: the scheduled
+   * cycle and Pax. The Rent due card leaves it unset, because it lists them.
+   */
+  fromTrackedMonth?: boolean;
+  /** YYYY-MM-01: the operator chose the first month to post. */
+  fromMonth?: string;
 }): Promise<{ leases: LeaseChargePlanView[]; totalToPostCents: number; chargeCount: number }> {
   const conditions = [
     eq(rentalLeases.organizationId, args.organizationId),
-    inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
+    generatableLease(),
   ];
   if (args.realLeasesOnly) conditions.push(realLease());
   if (args.leaseId) conditions.push(eq(rentalLeases.id, args.leaseId));
@@ -136,15 +228,23 @@ export async function previewScheduledCharges(args: {
     stepsByLease.set(row.leaseId, list);
   }
 
+  const trackedFrom = args.fromTrackedMonth ? await trackedFromMonths(args.organizationId, leases) : null;
+
   const views: LeaseChargePlanView[] = [];
   for (const lease of leases) {
-    const plan = planForLease(
-      lease,
-      existingByLease.get(lease.id) ?? [],
-      args.throughDate,
-      stepsByLease.get(lease.id) ?? [],
-    );
-    if (plan.create.length === 0 && plan.skipped.every((s) => s.code === "already_on_ledger")) continue;
+    const schedule = scheduleInput(lease, stepsByLease.get(lease.id) ?? []);
+    const existingMonths = existingByLease.get(lease.id) ?? [];
+    const plan = planRentCharges({
+      lease: schedule,
+      existingMonths,
+      throughDate: args.throughDate,
+      notBeforeMonth: trackedFrom?.get(lease.id),
+      fromMonth: args.fromMonth,
+    });
+    const earlier = args.fromTrackedMonth || args.fromMonth
+      ? []
+      : monthsBeforeLedger({ lease: schedule, existingMonths, notes: lease.notes, throughDate: args.throughDate });
+    if (earlier.length === 0 && plan.create.length === 0 && plan.skipped.every((s) => s.code === "already_on_ledger")) continue;
     views.push({
       leaseId: lease.id,
       propertyId: lease.propertyId,
@@ -153,6 +253,7 @@ export async function previewScheduledCharges(args: {
       create: plan.create,
       skipped: plan.skipped.filter((s) => s.code !== "already_on_ledger"),
       totalToPostCents: plan.create.reduce((s, c) => s + c.amountCents, 0),
+      earlier,
     });
   }
 
@@ -163,26 +264,21 @@ export async function previewScheduledCharges(args: {
   };
 }
 
-function planForLease(
+/** A lease row in the shape the planner reads. */
+export function scheduleInput(
   lease: typeof rentalLeases.$inferSelect,
-  existingMonths: string[],
-  throughDate: string,
   scheduleSteps: readonly RentScheduleStepInput[] = [],
-): RentChargePlan {
-  return planRentCharges({
-    lease: {
-      startDate: String(lease.startDate).slice(0, 10),
-      endDate: lease.endDate ? String(lease.endDate).slice(0, 10) : null,
-      rentDueDayOfMonth: lease.rentDueDayOfMonth,
-      monthlyRentCents: lease.monthlyRentCents,
-      scheduleSteps,
-      isSection8: lease.isSection8,
-      hapPortionCents: lease.hapPortionCents,
-      tenantPortionCents: lease.tenantPortionCents,
-    },
-    existingMonths,
-    throughDate,
-  });
+): LeaseScheduleInput {
+  return {
+    startDate: String(lease.startDate).slice(0, 10),
+    endDate: lease.endDate ? String(lease.endDate).slice(0, 10) : null,
+    rentDueDayOfMonth: lease.rentDueDayOfMonth,
+    monthlyRentCents: lease.monthlyRentCents,
+    scheduleSteps,
+    isSection8: lease.isSection8,
+    hapPortionCents: lease.hapPortionCents,
+    tenantPortionCents: lease.tenantPortionCents,
+  };
 }
 
 export interface GenerationResult {
@@ -207,6 +303,10 @@ export async function generateScheduledCharges(args: {
   userId?: string;
   /** See previewScheduledCharges — set by the scheduled cycle only. */
   realLeasesOnly?: boolean;
+  /** See previewScheduledCharges — set by the scheduled cycle and Pax. */
+  fromTrackedMonth?: boolean;
+  /** See previewScheduledCharges — the operator's own choice on Rent due. */
+  fromMonth?: string;
 }): Promise<GenerationResult> {
   const preview = await previewScheduledCharges(args);
   const result: GenerationResult = {

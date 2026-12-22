@@ -57,6 +57,8 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 // emitted by the deal repository's transition hook (dealContractEvidence.ts).
 import { emitAssignmentPending } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
+import { effectiveTierFor } from "./services/effectiveTier";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
 
@@ -211,6 +213,9 @@ const paginationQuerySchema = z.object({
   // AND legacy-null deals (a null book was always a client deal); 'own_investment'
   // matches only the explicitly tagged own-book deals. Omitted = no book filter.
   book: z.enum(["client", "own_investment"]).optional(),
+  // The same values /api/deals/aggregates takes, so the list and the totals
+  // above it cover the same deals.
+  type: z.enum(["all", "acquisition", "disposition"]).default("all"),
 });
 
 /**
@@ -243,9 +248,9 @@ export function registerDealRoutes(app: Express): void {
     if (!pagination.success) {
       return Errors.badRequest(res, "Invalid pagination parameters", pagination.error.issues);
     }
-    const { page, pageSize, sortBy, sortOrder, book } = pagination.data;
+    const { page, pageSize, sortBy, sortOrder, book, type } = pagination.data;
 
-    const result = await storage.getDealsPaginated(org.id, { page, pageSize, sortBy, sortOrder }, { book });
+    const result = await storage.getDealsPaginated(org.id, { page, pageSize, sortBy, sortOrder }, { book, type: type === "all" ? undefined : type });
 
     res.json({
       data: result.data,
@@ -274,7 +279,8 @@ export function registerDealRoutes(app: Express): void {
     // observable (Errors.internal previously masked the door behind a 500).
     try {
       const { getDealCoachForOrg } = await import("./services/autopilot/dealActions");
-      const items = await getDealCoachForOrg(req.organization.id);
+      // Each item is about a lead, so it is narrowed to the leads the caller may see.
+      const items = await getDealCoachForOrg(req.organization.id, undefined, await assignedLeadScopeForRequest(req));
       res.json({ items });
     } catch (err: any) {
       logger.error(
@@ -1377,7 +1383,7 @@ export function registerDealRoutes(app: Express): void {
       const paxLane = await paxTurnFunding(org.id, { usage: usageCheck });
       const reservation = await reservePaxTurn(org.id, paxLane, { description: 'Deal AI analysis', markTurn: true });
       if (!reservation.ok) {
-        return refusePaxCredits(res, { ...reservation.refusal, subscriptionTier: org.subscriptionTier, byokAvailable: undefined });
+        return refusePaxCredits(res, { ...reservation.refusal, subscriptionTier: effectiveTierFor(org), byokAvailable: undefined });
       }
       paxCharge = reservation.charge;
 
@@ -1582,6 +1588,16 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
     }
   });
 
+  // A parcel without coordinates was never looked up. The four lookups used to
+  // answer with empty results here (`hasWetlands: false`), and the checklist
+  // saved those as passes. `status: "unavailable"` is what every reader checks.
+  const noCoordinatesReading = (fields: Record<string, unknown>) => ({
+    ...fields,
+    status: "unavailable" as const,
+    source: null,
+    details: { message: "this parcel has no map coordinates. Add its latitude and longitude with Edit property, then run the lookup again." },
+  });
+
   api.post("/api/due-diligence/:propertyId/lookup/flood-zone", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
@@ -1603,12 +1619,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          zone: "Unknown (No coordinates)",
-          riskLevel: "unknown",
-          source: "N/A",
-          details: { message: "Property has no coordinates for flood zone lookup" },
-        });
+        res.json(noCoordinatesReading({ zone: null, riskLevel: "unknown" }));
       }
     } catch (error) {
       logger.error("Flood zone lookup error", error instanceof Error ? error : undefined);
@@ -1637,14 +1648,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          hasWetlands: false,
-          classification: null,
-          percentage: 0,
-          source: "N/A",
-          lastUpdated: clock.now().toISOString(),
-          details: { message: "Property has no coordinates for wetlands lookup" },
-        });
+        res.json(noCoordinatesReading({ hasWetlands: null, classification: null, percentage: null }));
       }
     } catch (error) {
       logger.error("Wetlands lookup error", error instanceof Error ? error : undefined);
@@ -1673,14 +1677,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          soilType: "Unknown",
-          drainage: "unknown",
-          suitability: "unknown",
-          source: "N/A",
-          lastUpdated: clock.now().toISOString(),
-          details: { message: "Property has no coordinates for soil data lookup" },
-        });
+        res.json(noCoordinatesReading({ soilType: null, suitability: null }));
       }
     } catch (error) {
       logger.error("Soil data lookup error", error instanceof Error ? error : undefined);
@@ -1709,14 +1706,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         });
         res.json(lookupResult.data);
       } else {
-        res.json({
-          superfundSites: [],
-          nearestSiteDistance: null,
-          riskLevel: "unknown",
-          source: "N/A",
-          lastUpdated: clock.now().toISOString(),
-          details: { message: "Property has no coordinates for EPA data lookup" },
-        });
+        res.json(noCoordinatesReading({ nearbySites: null, riskLevel: "unknown" }));
       }
     } catch (error) {
       logger.error("EPA environmental lookup error", error instanceof Error ? error : undefined);
@@ -1751,8 +1741,9 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         // Without coordinates we can't run coordinate-based open data; return
         // honest "unknown" annotations rather than fabricating anything.
         if (!property.latitude || !property.longitude) {
+          const none = noCoordinatesReading({});
           return res.json({
-            annotations: annotateEnvironmentalChecklist({}),
+            annotations: annotateEnvironmentalChecklist({ flood: none, wetlands: none, soil: none, environmental: none }),
             hasCoordinates: false,
           });
         }
@@ -2111,6 +2102,11 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       doc.setFontSize(10);
       doc.setFont("helvetica", "normal");
       
+      if (!report.risks.floodZone) {
+        doc.text("Flood zone, wetlands and EPA sites: not checked in this report.", margin, y);
+        y += lineHeight;
+      }
+
       if (report.risks.accessIssues.length > 0) {
         doc.text("Access Issues:", margin, y);
         y += lineHeight;

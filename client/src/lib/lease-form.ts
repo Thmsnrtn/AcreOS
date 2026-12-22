@@ -51,6 +51,9 @@ const FIELD_WORDS: Record<string, string> = {
   endDate: "end date",
   monthlyRentCents: "monthly rent",
   securityDepositCents: "security deposit",
+  newStartDate: "new start date",
+  newEndDate: "new end date",
+  newMonthlyRentCents: "new monthly rent",
   hapPortionCents: "housing-voucher portion",
   tenantPortionCents: "tenant portion",
   state: "state",
@@ -100,7 +103,57 @@ export function refusalSentence(status: number, body: unknown): string {
  * be shown as-is. (`getErrorMessage` would replace any message containing a
  * word like "invalid" or "not found" with a generic line, hiding the reason.)
  */
-export async function refusalFrom(res: Response): Promise<Error> {
+export async function refusalFrom(res: Response): Promise<LeaseRefusal> {
   const body = await res.json().catch(() => null);
-  return new Error(refusalSentence(res.status, body));
+  const code = body?.details?.code;
+  return new LeaseRefusal(refusalSentence(res.status, body), typeof code === "string" ? code : null);
+}
+
+/** A refused request: the plain sentence, plus the server's reason code when it sent one. */
+export class LeaseRefusal extends Error {
+  constructor(message: string, readonly code: string | null) {
+    super(message);
+    this.name = "LeaseRefusal";
+  }
+}
+
+function csrf(): Record<string, string> {
+  const m = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(m?.[1] ?? "") };
+}
+
+/**
+ * POST a lease request and return the parsed body. A refusal comes back as an
+ * Error whose message is a plain sentence (see `refusalSentence`), and a
+ * request that never reached the server says so — neither is left to a toast
+ * that would show a bare status code or a generic line.
+ */
+export function postJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson("POST", url, body);
+}
+
+async function sendJson<T>(method: "POST" | "PUT", url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method, credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => {
+    throw new Error("We couldn't reach AcreOS, so nothing was saved. Check your connection and try again.");
+  });
+  if (!res.ok) throw await refusalFrom(res);
+  return res.json() as Promise<T>;
+}
+
+/** Typed year → a four-digit year that has happened. Blank is "I don't know", never an error. */
+export function parseYearBuilt(text: string): { kind: "blank" } | { kind: "invalid" } | { kind: "year"; year: number } {
+  const t = text.trim();
+  if (t === "") return { kind: "blank" };
+  const year = Number(t);
+  return /^\d{4}$/.test(t) && year >= 1600 && year <= new Date().getFullYear() ? { kind: "year", year } : { kind: "invalid" };
+}
+
+/** Record the year built on the property, through the property's own update route. */
+export function saveYearBuilt(propertyId: number, year: number): Promise<unknown> {
+  return sendJson("PUT", `/api/properties/${propertyId}`, { yearBuilt: year });
+}
+
+/** A refusal's own sentence; anything else gets a safe plain line. */
+export function refusalText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "Something went wrong and nothing was saved. Try again.";
 }

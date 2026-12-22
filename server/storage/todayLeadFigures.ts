@@ -18,6 +18,7 @@ import { leads, type Lead } from "@shared/schema";
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { leadNotOptedOutSql } from "../services/leadContactability";
 import { realLead } from "../services/onboarding/sampleFilters";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -37,11 +38,13 @@ export interface TodayLeadFigures {
   hasAnyLead: boolean;
 }
 
-const live = (orgId: number) => and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`) as SQL;
+const live = (orgId: number, scope?: AssignedLeadScope) =>
+  and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`, inLeadScope(scope)) as SQL;
 /** Not a "Try with sample data" lead: the one sample-lineage rule (sampleFilters). */
 const realSource = realLead();
 
-export async function todayLeadFigures(orgId: number, now: Date): Promise<TodayLeadFigures> {
+/** `scope` narrows every figure to one team member's assigned leads. */
+export async function todayLeadFigures(orgId: number, now: Date, scope?: AssignedLeadScope): Promise<TodayLeadFigures> {
   const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
   const fortnightAgo = new Date(now.getTime() - 14 * DAY_MS);
   const dayAgo = new Date(now.getTime() - DAY_MS);
@@ -57,7 +60,7 @@ export async function todayLeadFigures(orgId: number, now: Date): Promise<TodayL
       .from(leads)
       .where(
         and(
-          live(orgId),
+          live(orgId, scope),
           notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
           leadNotOptedOutSql(),
           or(sql`${leads.lastContactedAt} IS NULL`, lte(leads.lastContactedAt, weekAgo)),
@@ -73,7 +76,7 @@ export async function todayLeadFigures(orgId: number, now: Date): Promise<TodayL
         realCreated: sql<string>`count(*) filter (where ${realSource} AND ${and(gte(leads.createdAt, dayAgo), lte(leads.createdAt, now))})`,
       })
       .from(leads)
-      .where(live(orgId)),
+      .where(live(orgId, scope)),
   ]);
 
   return {

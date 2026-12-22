@@ -72,6 +72,10 @@ import {
   resolveOrgTaxIdentity,
   usableOrgTcc,
 } from "./orgTaxIdentity";
+import { maskTaxId } from "@shared/taxIdentity";
+import { monthlyInterestCents } from "@shared/notes/installmentDue";
+import { clock } from "../utils/clock";
+import { onSampleParcel, realNote, samplePropertyIds } from "./onboarding/sampleFilters";
 import { logger } from "../utils/logger";
 
 // ─── Constants ────────────────────────────────────────────────────────────
@@ -277,6 +281,8 @@ export interface Form1098Refusal {
   noteRef: string;
   accountNumber: string;
   codes: Form1098RefusalCode[];
+  /** One plain phrase per code: what is missing. */
+  missing: string[];
   reason: string;
   /** Interest we did derive, if any — lets the UI rank refusals by impact. */
   derivedInterestCents: number | null;
@@ -302,6 +308,8 @@ export interface Form1098Exclusion {
  */
 export interface Form1098Candidate {
   source: Form1098Source;
+  /** `notes.id` or `acquired_notes.id`, as text: which record to open to fix it. */
+  loanId?: string;
   noteRef: string;
   accountNumber: string;
   /** ISO YYYY-MM-DD, the date the MORTGAGE was originated (never acquired). */
@@ -320,6 +328,19 @@ export interface Form1098Candidate {
   borrowerTinType: "SSN" | "EIN" | "ITIN" | null;
   /** Address of the property securing the mortgage, when a parcel is attached. */
   propertyAddress: PayerOrRecipientAddress | null;
+  /** The linked parcel's identifiers: what Box 8 describes when it has no address. */
+  propertyParcel?: { apn: string; county: string; state: string } | null;
+  /**
+   * ISO day this loan was entered in AcreOS. A loan that was here before the
+   * year began has its whole year in the ledger. Absent = not known.
+   */
+  ledgerStartsOn?: string | null;
+  /**
+   * The installments the note itself counts as paid: every one due before
+   * `nextDue`. Money for them that is not in the ledger was received before
+   * the loan was entered here. Absent = not known.
+   */
+  installments?: { firstDue: string | null; dueDay: number; nextDue: string | null; amountCents: number; interestOnly: boolean } | null;
   /**
    * EVERY posted ledger entry for this mortgage, in any order — not just
    * the tax year's. Full history is required because Box 2 is derived by
@@ -362,7 +383,28 @@ export interface Form1098LedgerEntry {
   reversal?: Form1098ReversalRef | null;
 }
 
+/** One loan's line on the lender's list: ready, missing something, or not needed. */
+export interface Form1098LoanStatus {
+  source: Form1098Source;
+  loanId: string | null;
+  noteRef: string;
+  accountNumber: string;
+  borrowerName: string;
+  /** Last four digits only. Null when none is on file. */
+  borrowerTaxIdMasked: string | null;
+  status: "ready" | "missing" | "not_required";
+  /** What is missing, one phrase each; empty unless status is "missing". */
+  missing: string[];
+  missingCodes: Form1098RefusalCode[];
+  /** Why no form is needed; null unless status is "not_required". */
+  notRequiredReason: string | null;
+  box1Cents: number | null;
+  box2Cents: number | null;
+}
+
 export interface Form1098BatchResult {
+  /** Every loan considered, in a stable order. Carries no full tax id. */
+  loans: Form1098LoanStatus[];
   taxYear: number;
   organizationId: number;
   formCount: number;
@@ -378,6 +420,8 @@ export interface Form1098BatchResult {
   fireFileBytes: number;
   fireRecordCounts: { T: number; A: number; B: number; C: number; F: number };
   fireValidationErrors: string[];
+  /** Why no FIRE file was built, when the organization has no TCC on file. */
+  fireUnavailableReason: string | null;
 }
 
 // ─── Date helpers ─────────────────────────────────────────────────────────
@@ -492,6 +536,24 @@ function yearEndDay(taxYear: number): string {
   return `${taxYear}-12-31`;
 }
 
+/** Thrown when a form is asked for a year that is still running. */
+/** What the lender reads when they ask for a year that is still running. */
+export const taxYearNotEndedCopy = (taxYear: number): string =>
+  `${taxYear} has not ended yet. A Form 1098 covers the whole year, so it can be prepared from January 1, ${taxYear + 1}.`;
+
+export class TaxYearNotEndedError extends Error {
+  constructor(readonly taxYear: number) {
+    super(taxYearNotEndedCopy(taxYear));
+    this.name = "TaxYearNotEndedError";
+  }
+}
+
+/** A year ends when the LENDER's calendar says so (dayInZone). */
+export async function assertTaxYearEnded(orgId: number, taxYear: number): Promise<void> {
+  const today = dayInZone(clock.now(), await resolveOrgTimeZone(orgId));
+  if (!today || today <= yearEndDay(taxYear)) throw new TaxYearNotEndedError(taxYear);
+}
+
 // ─── TIN helpers (never log, never surface) ───────────────────────────────
 
 // decryptTin / isPlaceholderTin live in ./orgTaxIdentity — the one TIN
@@ -505,6 +567,53 @@ interface PrincipalResolution {
 }
 
 /**
+ * Does the ledger hold every payment received on this loan during the tax year?
+ *
+ * A loan imported part-way through its life arrives with the balance its
+ * earlier payments left and no rows for them, so the year's interest and the
+ * January 1 principal both read too low. What proves the year is whole:
+ *   • the live balance plus every principal dollar recorded here is the
+ *     original principal, so nothing was paid that is not recorded (an
+ *     interest-only balance never moves, so there the money for its paid
+ *     installments must be here too);
+ *   • the loan was entered in AcreOS on or before January 1;
+ *   • it was entered later, its payments began in an earlier year, and the
+ *     ledger holds the money for every installment the note counts as paid
+ *     since January 1. The same test covers a loan bought this year, from the
+ *     day it was bought.
+ */
+function ledgerIsComplete(c: Form1098Candidate, taxYear: number): boolean {
+  const start = yearStartDay(taxYear);
+  const end = yearEndDay(taxYear);
+  /** Money for the installments counted as paid since `since`; null when that cannot be told. */
+  const holdsInstallmentsSince = (since: string | null): boolean | null => {
+    const terms = c.installments;
+    if (!terms || !terms.firstDue || !terms.nextDue) return null;
+    const from = since ?? terms.firstDue;
+    const expected = terms.amountCents * installmentsBetween({ ...terms, since: from });
+    const received = c.ledger
+      .filter((e) => !e.reversal && e.date >= from)
+      .reduce((sum, e) => sum + e.principalCents + e.interestCents, 0);
+    return received >= expected;
+  };
+
+  if (c.acquisitionDate && c.acquisitionDate >= start && c.acquisitionDate <= end) {
+    return holdsInstallmentsSince(c.acquisitionDate) ?? true;
+  }
+  const principalRecorded = c.ledger.reduce((sum, e) => sum + e.principalCents, 0);
+  const balanceAddsUp = c.currentBalanceCents + principalRecorded === c.originalPrincipalCents;
+  if (balanceAddsUp && (!c.installments?.interestOnly || holdsInstallmentsSince(null) !== false)) return true;
+  if (c.ledgerStartsOn && c.ledgerStartsOn <= start) return true;
+  const paymentsBeganThisYear =
+    (c.originationDate !== null && c.originationDate >= start) ||
+    (c.firstScheduledPaymentDate !== null && c.firstScheduledPaymentDate >= start);
+  if (paymentsBeganThisYear) return false;
+  if (c.ledgerStartsOn) return holdsInstallmentsSince(start) === true;
+  // Entry day unknown: an entry from before the year shows the ledger was running.
+  return c.ledger.some((e) => e.date < start);
+}
+
+/**
  * Derive Box 2 — outstanding mortgage principal — or refuse.
  *
  * Four cases, each anchored on a date the IRS instructions name explicitly:
@@ -513,13 +622,13 @@ interface PrincipalResolution {
  *  2. Acquired during the tax year    → balance on the acquisition date.
  *     The org's ledger begins at acquisition, so rolling the live balance
  *     back over every posted principal entry lands exactly there.
- *  3. Held all year, but no payment was scheduled before Jan 1 → no
- *     principal could have been paid, so the original principal is exact.
+ *  3. Held from before the year, but no payment was scheduled or recorded
+ *     before Jan 1 → the original principal is exact.
  *  4. Held all year with payments before Jan 1 → roll the live balance
- *     back over principal posted on/after Jan 1. This requires the ledger
- *     to actually cover the period before Jan 1; if there is no posted
- *     entry before the year started we cannot prove coverage and REFUSE
- *     rather than report a balance that may omit pre-import payments.
+ *     back over principal posted on/after Jan 1.
+ *
+ * All four are only true of a ledger that holds every payment they count, so
+ * `ledgerIsComplete` is asked first and an incomplete one is REFUSED.
  */
 function resolveOutstandingPrincipal(
   c: Form1098Candidate,
@@ -527,6 +636,8 @@ function resolveOutstandingPrincipal(
 ): PrincipalResolution | { refusal: Form1098RefusalCode } {
   const start = yearStartDay(taxYear);
   const end = yearEndDay(taxYear);
+  if (!ledgerIsComplete(c, taxYear)) return { refusal: "LEDGER_COVERAGE_INCOMPLETE" };
+  const hasEntryBeforeYear = c.ledger.some((e) => e.date < start);
 
   const origination = c.originationDate;
   const acquisition = c.acquisitionDate;
@@ -549,21 +660,28 @@ function resolveOutstandingPrincipal(
   }
 
   // Case 3 — held from before the year, but nothing was due yet.
-  if (c.firstScheduledPaymentDate && c.firstScheduledPaymentDate >= start) {
+  if (c.firstScheduledPaymentDate && c.firstScheduledPaymentDate >= start && !hasEntryBeforeYear) {
     return { cents: c.originalPrincipalCents, basis: "no_principal_due_before_year" };
   }
 
-  // Case 4 — held all year. Prove the ledger covers the pre-year period.
-  const hasEntryBeforeYear = c.ledger.some((e) => e.date < start);
-  if (!hasEntryBeforeYear) {
-    return { refusal: "LEDGER_COVERAGE_INCOMPLETE" };
-  }
+  // Case 4 — held all year.
   const principalSinceYearStart = c.ledger
     .filter((e) => e.date >= start)
     .reduce((s, e) => s + e.principalCents, 0);
   const cents = c.currentBalanceCents + principalSinceYearStart;
   if (cents < 0) return { refusal: "PRINCIPAL_DERIVATION_INCONSISTENT" };
   return { cents, basis: "rolled_back_from_current_balance" };
+}
+
+/**
+ * Box 8 for a parcel with no street address: the parcel number, county and
+ * state, which is how raw land is identified. Null when they are not on file.
+ */
+function parcelDescription(p: Form1098Candidate["propertyParcel"]): string | null {
+  const [apn, county, state] = [p?.apn, p?.county, p?.state].map((v) => (v ?? "").trim());
+  if (!apn || !county || !state) return null;
+  const where = /\b(county|parish|borough|city)\b/i.test(county) ? county : `${county} County`;
+  return `APN ${apn}, ${where}, ${state}`;
 }
 
 /** Is an address complete enough for the Pub 1220 payee fields? */
@@ -726,7 +844,12 @@ export function deriveForm1098(
   //
   // A reimbursement of $600+ is separately reportable (Instructions for Form
   // 1098, box 4), so it can require a form on its own.
-  if (interestCents <= 0 && reimbursementCents <= 0) {
+  //
+  // Not safe when the ledger is missing payments: the figure is then a LOWER
+  // bound, and "below $600" would be a guess. That is refused further down.
+  const originatedAfterYear = candidate.originationDate !== null && candidate.originationDate > end;
+  const figuresAreWhole = originatedAfterYear || ledgerIsComplete(candidate, taxYear);
+  if (figuresAreWhole && interestCents <= 0 && reimbursementCents <= 0) {
     return {
       kind: "excluded",
       exclusion: {
@@ -738,6 +861,7 @@ export function deriveForm1098(
     };
   }
   if (
+    figuresAreWhole &&
     interestCents < FORM_1098_THRESHOLD_CENTS &&
     reimbursementCents < FORM_1098_THRESHOLD_CENTS
   ) {
@@ -796,11 +920,15 @@ export function deriveForm1098(
 
   if (!candidate.originationDate) codes.push("MORTGAGE_ORIGINATION_DATE_MISSING");
 
-  // Box 7/8 — the property securing the mortgage must be identifiable
-  // either as "same as the borrower's address" or by its own address.
-  const propertyKnown =
-    addressIsComplete(candidate.propertyAddress) || addressIsComplete(candidate.borrowerAddress);
-  if (!propertyKnown) codes.push("PROPERTY_SECURING_MORTGAGE_UNKNOWN");
+  // Box 7/8 — the property securing the mortgage must be identified by its own
+  // record: a complete address, or the parcel's number, county and state. No
+  // linked property used to read as "same as the borrower's address", which
+  // reported raw land as the borrower's home.
+  const propertyAddress = candidate.propertyAddress;
+  const propertyHasAddress = propertyAddress !== null && addressIsComplete(propertyAddress);
+  const propertyDescription =
+    propertyHasAddress ? formatAddressOneLine(propertyAddress) : parcelDescription(candidate.propertyParcel);
+  if (!propertyDescription) codes.push("PROPERTY_SECURING_MORTGAGE_UNKNOWN");
 
   const refuse = (): Form1098Outcome => ({
     kind: "refusal",
@@ -809,6 +937,7 @@ export function deriveForm1098(
       noteRef: candidate.noteRef,
       accountNumber: candidate.accountNumber,
       codes,
+      missing: codes.map((c) => refusalExplanation(c, taxYear)),
       derivedInterestCents: interestCents,
       reason: refusalReason(candidate, codes, taxYear, interestCents),
     },
@@ -825,9 +954,7 @@ export function deriveForm1098(
   if (codes.length > 0) return refuse();
 
   const borrowerAddress = candidate.borrowerAddress;
-  const propertyAddress = candidate.propertyAddress;
-  const propertySameAsBorrower =
-    !propertyAddress || sameAddress(propertyAddress, borrowerAddress);
+  const propertySameAsBorrower = propertyHasAddress && sameAddress(propertyAddress, borrowerAddress);
 
   const acquisition = candidate.acquisitionDate;
   const acquiredThisYear = Boolean(acquisition && acquisition >= start && acquisition <= end);
@@ -865,9 +992,7 @@ export function deriveForm1098(
       box5MortgageInsurancePremiumCents: 0,
       box6PointsPaidCents: 0,
       box7PropertyAddressSameAsBorrower: propertySameAsBorrower,
-      box8PropertyAddressOrDescription: propertySameAsBorrower
-        ? ""
-        : formatAddressOneLine(propertyAddress),
+      box8PropertyAddressOrDescription: propertySameAsBorrower ? "" : (propertyDescription ?? ""),
       // AcreOS models exactly one parcel per note, so "more than one
       // property secures this mortgage" is never true. Pub 1220 requires
       // blanks (not zeros) when fewer than two.
@@ -878,12 +1003,7 @@ export function deriveForm1098(
   };
 }
 
-function refusalReason(
-  candidate: Form1098Candidate,
-  codes: Form1098RefusalCode[],
-  taxYear: number,
-  interestCents: number,
-): string {
+function refusalExplanation(code: Form1098RefusalCode, taxYear: number): string {
   const explain: Record<Form1098RefusalCode, string> = {
     BORROWER_NAME_MISSING: "the borrower's name is missing",
     BORROWER_TIN_MISSING: "the borrower has no taxpayer identification number on file (collect a Form W-9)",
@@ -894,9 +1014,9 @@ function refusalReason(
     MORTGAGE_ORIGINATION_DATE_MISSING:
       "the mortgage origination date required by Box 3 is not recorded",
     PROPERTY_SECURING_MORTGAGE_UNKNOWN:
-      "the property securing the mortgage cannot be identified for Box 7/8 — no parcel is attached and the borrower's address is unknown",
+      "the property securing the mortgage cannot be identified for Box 7/8 — link the loan to its parcel, and give the parcel a complete address or its APN, county and state",
     LEDGER_COVERAGE_INCOMPLETE:
-      `the payment ledger contains no entry before ${taxYear}-01-01, so the outstanding principal on January 1 required by Box 2 cannot be derived — it would understate any principal paid before AcreOS began servicing this note`,
+      `payments made before this loan was entered in AcreOS are not recorded here, so the interest received in ${taxYear} (Box 1) and the outstanding principal (Box 2) cannot be derived`,
     PRINCIPAL_DERIVATION_INCONSISTENT:
       "rolling the current balance back over posted principal produced a negative outstanding principal, so the ledger and the stored balance disagree",
     REVERSAL_ORIGIN_UNRESOLVED:
@@ -904,14 +1024,25 @@ function refusalReason(
     PRIOR_YEAR_NONPAYMENT_REVERSAL:
       `the ledger contains a returned/bounced payment posted in ${taxYear} that reverses a payment received in an EARLIER year — that interest was never actually received, so the earlier year's Form 1098 needs a CORRECTED filing rather than a silent reduction of this year's Box 1`,
   };
-  const reasons = codes.map((c) => explain[c]);
+  return explain[code];
+}
+
+function refusalReason(
+  candidate: Form1098Candidate,
+  codes: Form1098RefusalCode[],
+  taxYear: number,
+  interestCents: number,
+): string {
+  const reasons = codes.map((c) => refusalExplanation(c, taxYear));
   const joined =
     reasons.length === 1
       ? reasons[0]
       : `${reasons.slice(0, -1).join("; ")}; and ${reasons[reasons.length - 1]}`;
   return (
     `Form 1098 REFUSED for ${candidate.noteRef} (${taxYear}): ` +
-    `$${(interestCents / 100).toFixed(2)} of mortgage interest was received, so a form is required, ` +
+    (codes.includes("LEDGER_COVERAGE_INCOMPLETE")
+      ? `$${(interestCents / 100).toFixed(2)} of mortgage interest is recorded here, `
+      : `$${(interestCents / 100).toFixed(2)} of mortgage interest was received, so a form is required, `) +
     `but ${joined}. No form was produced — a wrong Form 1098 is worse than a missing one.`
   );
 }
@@ -1405,16 +1536,52 @@ export function toOriginatedLedgerEntries(
 }
 
 /**
+ * How many monthly installments fell due on or after `since` and before
+ * `nextDue`: the ones a note counts as paid. Zero when either end is unknown.
+ */
+function installmentsBetween(input: {
+  firstDue: string | null;
+  dueDay: number;
+  since: string | null;
+  nextDue: string | null;
+}): number {
+  const { firstDue, dueDay, since, nextDue } = input;
+  if (!firstDue || !since || !nextDue) return 0;
+  const from = firstDue > since ? firstDue : since;
+  let count = 0;
+  // Months counted from year 0, so December steps into January by itself.
+  for (let m = Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7)) - 1; ; m++) {
+    const [year, month] = [Math.floor(m / 12), (m % 12) + 1];
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const due = `${year}-${String(month).padStart(2, "0")}-${String(Math.min(dueDay, lastDay)).padStart(2, "0")}`;
+    if (due >= nextDue) return count;
+    if (due >= from) count++;
+  }
+}
+
+/** A payment no larger than the month's interest: the balance never moves. */
+function isInterestOnly(note: { originalPrincipal: string; interestRate: string; monthlyPayment: string }): boolean {
+  const monthInterest = monthlyInterestCents(
+    centsFromNumeric(note.originalPrincipal),
+    Math.round(Number(note.interestRate) * 100),
+  );
+  return centsFromNumeric(note.monthlyPayment) <= monthInterest;
+}
+
+/**
  * Candidates from ACQUIRED notes: `acquired_notes` + the `note_payments`
  * ledger (integer cents, with NSF reversals posting negative).
  */
 export async function collectAcquiredCandidates(
   orgId: number,
 ): Promise<Form1098Candidate[]> {
-  const rows = await db
-    .select()
-    .from(acquiredNotes)
-    .where(eq(acquiredNotes.organizationId, orgId));
+  const sampleParcels = await samplePropertyIds(orgId);
+  const rows = (
+    await db
+      .select()
+      .from(acquiredNotes)
+      .where(eq(acquiredNotes.organizationId, orgId))
+  ).filter((r) => !onSampleParcel(r, sampleParcels));
   if (rows.length === 0) return [];
 
   const noteIds = rows.map((r) => r.id);
@@ -1432,12 +1599,14 @@ export async function collectAcquiredCandidates(
     .where(inArray(notePayments.noteId, noteIds));
 
   const ledgerByNote = toAcquiredLedgerEntries(ledgerRows);
+  const orgTimeZone = await resolveOrgTimeZone(orgId);
 
   const propertyIds = rows.map((r) => r.propertyId).filter((id): id is number => id !== null);
   const propertyById = await loadProperties(propertyIds);
 
   return rows.map((r): Form1098Candidate => ({
     source: "acquired",
+    loanId: r.id,
     noteRef: `ANOTE-${r.noteNumber}`,
     accountNumber: `ANOTE-${r.noteNumber}`.slice(0, 20),
     originationDate: toIsoDay(r.originationDate),
@@ -1456,7 +1625,16 @@ export async function collectAcquiredCandidates(
     },
     borrowerEncryptedTin: r.payerEncryptedTin,
     borrowerTinType: normalizeTinType(r.payerTinType),
-    propertyAddress: r.propertyId ? (propertyById.get(r.propertyId) ?? null) : null,
+    propertyAddress: r.propertyId ? (propertyById.get(r.propertyId)?.address ?? null) : null,
+    propertyParcel: r.propertyId ? (propertyById.get(r.propertyId)?.parcel ?? null) : null,
+    ledgerStartsOn: dayInZone(r.createdAt, orgTimeZone),
+    installments: {
+      firstDue: toIsoDay(r.firstPaymentDate) ?? toIsoDay(r.originationDate),
+      dueDay: r.paymentDueDay,
+      nextDue: toIsoDay(r.nextPaymentDate),
+      amountCents: r.paymentAmountCents,
+      interestOnly: r.paymentAmountCents <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
+    },
     ledger: ledgerByNote.get(r.id) ?? [],
   }));
 }
@@ -1483,10 +1661,11 @@ export async function collectOriginatedCandidates(
   orgId: number,
   onlyNoteIds?: number[],
 ): Promise<Form1098Candidate[]> {
+  // Never the "Try with sample data" book: nobody paid interest on those loans.
   const rows = await db.select().from(notes).where(
     onlyNoteIds && onlyNoteIds.length > 0
-      ? and(eq(notes.organizationId, orgId), inArray(notes.id, onlyNoteIds))
-      : eq(notes.organizationId, orgId),
+      ? and(eq(notes.organizationId, orgId), inArray(notes.id, onlyNoteIds), realNote())
+      : and(eq(notes.organizationId, orgId), realNote()),
   );
   if (rows.length === 0) return [];
 
@@ -1520,6 +1699,7 @@ export async function collectOriginatedCandidates(
     const borrower = r.borrowerId ? borrowerById.get(r.borrowerId) : undefined;
     return {
       source: "originated",
+      loanId: String(r.id),
       noteRef: `NOTE-${r.id}`,
       accountNumber: `NOTE-${r.id}`.slice(0, 20),
       originationDate: toIsoDay(r.startDate),
@@ -1531,7 +1711,16 @@ export async function collectOriginatedCandidates(
       borrowerAddress: borrower?.address ?? { line1: "", city: "", state: "", zip: "" },
       borrowerEncryptedTin: borrower?.encryptedTin ?? null,
       borrowerTinType: borrower?.tinType ?? null,
-      propertyAddress: r.propertyId ? (propertyById.get(r.propertyId) ?? null) : null,
+      propertyAddress: r.propertyId ? (propertyById.get(r.propertyId)?.address ?? null) : null,
+      propertyParcel: r.propertyId ? (propertyById.get(r.propertyId)?.parcel ?? null) : null,
+      ledgerStartsOn: dayInZone(r.createdAt, orgTimeZone),
+      installments: {
+        firstDue: toIsoDay(r.firstPaymentDate),
+        dueDay: r.firstPaymentDate.getUTCDate(),
+        nextDue: toIsoDay(r.nextPaymentDate),
+        amountCents: centsFromNumeric(r.monthlyPayment),
+        interestOnly: isInterestOnly(r),
+      },
       ledger: ledgerByNote.get(r.id) ?? [],
     };
   });
@@ -1564,16 +1753,19 @@ async function loadBorrowers(ids: number[]): Promise<Map<number, BorrowerIdentit
   return out;
 }
 
-async function loadProperties(ids: number[]): Promise<Map<number, PayerOrRecipientAddress>> {
-  const out = new Map<number, PayerOrRecipientAddress>();
+interface SecuringProperty {
+  address: PayerOrRecipientAddress;
+  parcel: { apn: string; county: string; state: string };
+}
+
+async function loadProperties(ids: number[]): Promise<Map<number, SecuringProperty>> {
+  const out = new Map<number, SecuringProperty>();
   if (ids.length === 0) return out;
   const rows = await db.select().from(properties).where(inArray(properties.id, ids));
   for (const p of rows) {
     out.set(p.id, {
-      line1: p.address || "",
-      city: p.city || "",
-      state: p.state || "",
-      zip: p.zip || "",
+      address: { line1: p.address || "", city: p.city || "", state: p.state || "", zip: p.zip || "" },
+      parcel: { apn: p.apn || "", county: p.county || "", state: p.state || "" },
     });
   }
   return out;
@@ -1594,6 +1786,7 @@ export async function generate1098Batch(
   orgId: number,
   taxYear: number,
 ): Promise<Form1098BatchResult> {
+  await assertTaxYearEnded(orgId, taxYear);
   const lender = await resolveLenderIdentity(orgId);
 
   const [acquired, originated] = await Promise.all([
@@ -1601,11 +1794,8 @@ export async function generate1098Batch(
     collectOriginatedCandidates(orgId),
   ]);
 
-  const { forms, refusals, exclusions } = derive1098Batch(
-    [...originated, ...acquired],
-    lender,
-    taxYear,
-  );
+  const candidates = [...originated, ...acquired];
+  const { forms, refusals, exclusions } = derive1098Batch(candidates, lender, taxYear);
 
   const formPdfs = forms.map((f) => ({
     accountNumber: f.accountNumber,
@@ -1614,7 +1804,16 @@ export async function generate1098Batch(
   }));
   const transmittal = render1096For1098Pdf(forms, taxYear);
 
-  const fire = build1098FireFile(forms, taxYear, lender.tcc);
+  // Most lenders transmit nothing themselves and have no TCC. That withholds
+  // the e-file and nothing else: their borrowers' forms do not depend on it.
+  let fire: FireFileResult | null = null;
+  let fireUnavailableReason: string | null = null;
+  try {
+    fire = build1098FireFile(forms, taxYear, lender.tcc);
+  } catch (err) {
+    if (!(err instanceof TaxIdentityError) || err.code !== "TRANSMITTER_TCC_MISSING") throw err;
+    fireUnavailableReason = err.message;
+  }
   const fireValidationErrors = fire ? validateFireFile(fire.text) : [];
 
   const totalInterestReceivedCents = forms.reduce(
@@ -1643,6 +1842,7 @@ export async function generate1098Batch(
   }
 
   return {
+    loans: loanStatuses(candidates, { forms, refusals, exclusions }),
     taxYear,
     organizationId: orgId,
     formCount: forms.length,
@@ -1656,7 +1856,39 @@ export async function generate1098Batch(
     fireFileBytes: fire?.bytes ?? 0,
     fireRecordCounts: fire?.recordCounts ?? { T: 0, A: 0, B: 0, C: 0, F: 0 },
     fireValidationErrors,
+    fireUnavailableReason,
   };
+}
+
+function loanStatuses(
+  candidates: Form1098Candidate[],
+  derived: { forms: Form1098[]; refusals: Form1098Refusal[]; exclusions: Form1098Exclusion[] },
+): Form1098LoanStatus[] {
+  const keyOf = (r: { source: Form1098Source; noteRef: string }) => `${r.source}::${r.noteRef}`;
+  const forms = new Map(derived.forms.map((f) => [keyOf(f), f]));
+  const refusals = new Map(derived.refusals.map((r) => [keyOf(r), r]));
+  const exclusions = new Map(derived.exclusions.map((e) => [keyOf(e), e]));
+  return candidates
+    .map((c): Form1098LoanStatus => {
+      const form = forms.get(keyOf(c));
+      const refusal = refusals.get(keyOf(c));
+      const tin = c.borrowerEncryptedTin ? decryptTin(c.borrowerEncryptedTin) : "";
+      return {
+        source: c.source,
+        loanId: c.loanId ?? null,
+        noteRef: c.noteRef,
+        accountNumber: c.accountNumber,
+        borrowerName: c.borrowerName.trim(),
+        borrowerTaxIdMasked: tin ? maskTaxId(tin) : null,
+        status: form ? "ready" : refusal ? "missing" : "not_required",
+        missing: refusal?.missing ?? [],
+        missingCodes: refusal?.codes ?? [],
+        notRequiredReason: exclusions.get(keyOf(c))?.reason ?? null,
+        box1Cents: form?.box1MortgageInterestReceivedCents ?? null,
+        box2Cents: form?.box2OutstandingMortgagePrincipalCents ?? null,
+      };
+    })
+    .sort((a, b) => a.accountNumber.localeCompare(b.accountNumber, "en", { numeric: true }));
 }
 
 // ─── Borrower copy (portal) ───────────────────────────────────────────────
@@ -1664,18 +1896,19 @@ export async function generate1098Batch(
 /**
  * What the borrower portal may say about one note's Form 1098.
  *
- * The portal used to build its own "Form 1098" with Box 2 set to the note's
- * CURRENT balance — not the principal outstanding on January 1 of the tax
- * year that the IRS instructions require — and with none of the lender-side
- * generator's refusals (best-in-class audit 2026-10-20, §3 P0 #4). The
- * borrower now sees exactly what `deriveForm1098` would file, or the reason
- * no form can be issued. One derivation, one truth.
+ * One derivation, one truth: the portal renders what `deriveForm1098` gives
+ * the lender (it used to build its own, with today's balance in Box 2; audit
+ * 2026-10-20, §3 P0 #4). And only once the LENDER has issued it: the form is
+ * theirs, in their name, so until they act there is nothing to download
+ * (N-G6; chosen default 2026-12-21, the founder can change it).
  */
 export type BorrowerCopy1098 =
   | { kind: "form"; form: Form1098 }
   | { kind: "unavailable"; reason: string };
 
 export interface BorrowerCopy1098Deps {
+  /** What the lender issued for this loan and year; null when they have not. */
+  loadIssued: () => Promise<Issued1098Figures | null>;
   loadCandidate: () => Promise<Form1098Candidate | undefined>;
   loadLender: () => Promise<LenderIdentity>;
 }
@@ -1683,10 +1916,52 @@ export interface BorrowerCopy1098Deps {
 export const BORROWER_1098_NOT_ISSUABLE =
   "Your lender can't issue a Form 1098 for this loan and year from the records on hand yet. Contact your lender for your mortgage interest statement.";
 
+export const borrower1098NotIssued = (taxYear: number): string =>
+  `Your lender hasn't issued a Form 1098 for ${taxYear}. When they do, you can download it here. Contact your lender if you expected one.`;
+
+export const borrower1098Changed = (taxYear: number): string =>
+  `Your lender's records for ${taxYear} have changed since they issued your Form 1098, so this copy isn't available until they issue it again. Contact your lender.`;
+
+/** Everything the borrower's copy prints, and nothing it does not: no tax id. */
+export interface Issued1098Figures {
+  box1Cents: number;
+  box2Cents: number;
+  box3OriginationDate: string;
+  box4Cents: number;
+  box7SameAddress: boolean;
+  box8Property: string;
+  borrowerName: string;
+  borrowerAddress: string;
+  lenderName: string;
+  lenderAddress: string;
+}
+
+export function issuedFiguresOf(form: Form1098): Issued1098Figures {
+  return {
+    box1Cents: form.box1MortgageInterestReceivedCents,
+    box2Cents: form.box2OutstandingMortgagePrincipalCents,
+    box3OriginationDate: form.box3MortgageOriginationDate,
+    box4Cents: form.box4RefundOfOverpaidInterestCents,
+    box7SameAddress: form.box7PropertyAddressSameAsBorrower,
+    box8Property: form.box8PropertyAddressOrDescription,
+    borrowerName: form.borrowerName,
+    borrowerAddress: formatAddressOneLine(form.borrowerAddress),
+    lenderName: form.lenderName,
+    lenderAddress: formatAddressOneLine(form.lenderAddress),
+  };
+}
+
+/** Same figures, field by field (jsonb does not keep key order). */
+export function sameIssuedFigures(a: Issued1098Figures, b: Issued1098Figures): boolean {
+  return (Object.keys(a) as Array<keyof Issued1098Figures>).every((k) => a[k] === b[k]);
+}
+
 export async function borrowerCopy1098(
   deps: BorrowerCopy1098Deps,
   taxYear: number,
 ): Promise<BorrowerCopy1098> {
+  const issued = await deps.loadIssued();
+  if (!issued) return { kind: "unavailable", reason: borrower1098NotIssued(taxYear) };
   const candidate = await deps.loadCandidate();
   if (!candidate) return { kind: "unavailable", reason: BORROWER_1098_NOT_ISSUABLE };
   let lender: LenderIdentity;
@@ -1699,18 +1974,10 @@ export async function borrowerCopy1098(
     throw err;
   }
   const outcome = deriveForm1098(candidate, lender, taxYear);
-  if (outcome.kind === "form") return { kind: "form", form: outcome.form };
-  if (outcome.kind === "excluded") return { kind: "unavailable", reason: outcome.exclusion.reason };
-  return { kind: "unavailable", reason: BORROWER_1098_NOT_ISSUABLE };
-}
-
-/** Production wiring of `borrowerCopy1098` for one serviced note. */
-export function borrowerCopy1098ForNote(orgId: number, noteId: number, taxYear: number): Promise<BorrowerCopy1098> {
-  return borrowerCopy1098(
-    {
-      loadCandidate: async () => (await collectOriginatedCandidates(orgId, [noteId]))[0],
-      loadLender: () => resolveLenderIdentity(orgId),
-    },
-    taxYear,
-  );
+  // The borrower's copy is the form the lender issued. When the records have
+  // moved since, neither the old figures nor the new ones are that form.
+  if (outcome.kind !== "form" || !sameIssuedFigures(issuedFiguresOf(outcome.form), issued)) {
+    return { kind: "unavailable", reason: borrower1098Changed(taxYear) };
+  }
+  return { kind: "form", form: outcome.form };
 }

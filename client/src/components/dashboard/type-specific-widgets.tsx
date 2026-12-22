@@ -163,7 +163,8 @@ interface WholesalerDashboard {
   feePerCloseCents?: number | null;
   feePerCloseCount?: number;
   speedToCloseDays: number | null;
-  buyerListHealth: { total: number; active: number; stale: number };
+  // `unknown` = no contact with that buyer is on record; never counted stale.
+  buyerListHealth: { total: number; active: number; stale: number; unknown?: number };
   dealFunnel: Array<{ stage: string; count: number }>;
 }
 
@@ -214,9 +215,12 @@ export function WholesalerWidgets() {
     dealFunnel: live.dealFunnel,
   };
   const maxFunnel = data?.dealFunnel?.length ? Math.max(...data.dealFunnel.map((d) => d.count), 1) : 1;
-  const healthPct = data.buyerListHealth.total > 0
-    ? Math.round((data.buyerListHealth.active / data.buyerListHealth.total) * 100)
-    : 0;
+  // Share of the buyers whose last contact is known; null when none is.
+  const contactedBuyers = data.buyerListHealth.active + data.buyerListHealth.stale;
+  const unknownBuyers = data.buyerListHealth.unknown ?? 0;
+  const healthPct = contactedBuyers > 0
+    ? Math.round((data.buyerListHealth.active / contactedBuyers) * 100)
+    : null;
 
   return (
     <motion.div
@@ -297,8 +301,8 @@ export function WholesalerWidgets() {
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-3">
-              <p className="text-2xl font-bold">{healthPct}%</p>
-              <Badge
+              <p className="text-2xl font-bold" data-testid="buyer-list-health-pct">{healthPct === null ? "—" : `${healthPct}%`}</p>
+              {healthPct !== null && <Badge
                 variant="outline"
                 className={`text-xs ${
                   healthPct >= 75
@@ -307,10 +311,12 @@ export function WholesalerWidgets() {
                 }`}
               >
                 {data.buyerListHealth.active} active
-              </Badge>
+              </Badge>}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {data.buyerListHealth.stale} stale of {data.buyerListHealth.total} total
+            <p className="text-xs text-muted-foreground mt-1" data-testid="buyer-list-health-detail">
+              {data.buyerListHealth.stale} stale
+              {unknownBuyers > 0 && <> · {unknownBuyers} with no contact on record</>}
+              {" "}of {data.buyerListHealth.total} total
             </p>
           </CardContent>
         </Card>

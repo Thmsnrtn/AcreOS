@@ -15,6 +15,7 @@ import { publishDealLifecycle, recordDealTransitionEvidence } from "../services/
 import { LIST_READ_CAP, capListRead } from "./listCap";
 
 import { ADMINISTRATIVE_DEAL_STATUSES, OPENING_DEAL_STATUSES, isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
+import { BECOMES_OWNED_ON_CLOSE } from "@shared/lifecycle/property-statuses";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, dealReferences } from "./ownedReferences";
 
@@ -92,15 +93,6 @@ function dealStatusRefusal(current: string | null | undefined, next: string, opt
 }
 
 /**
- * Property statuses that mean "in the acquisition pipeline, not yet held".
- * When an acquisition closes, the org holds the parcel, so a property still
- * in one of these states becomes `owned`. A property already `owned`,
- * `listed` or `sold` is at or past held and is NEVER overwritten by a deal
- * close (same rule as the tax deed→land move in services/tax/landExit.ts).
- */
-const PRE_HELD_PROPERTY_STATUSES = ["prospect", "due_diligence", "offer_sent", "under_contract"] as const;
-
-/**
  * L-DEF-2 (Land journey walk 2026-11-18, Leg 6): closing an acquisition deal
  * never marked the parcel held — the property stayed `prospect`, and listing
  * create then refused it as "not held" (services/listability.ts) until the
@@ -111,7 +103,10 @@ const PRE_HELD_PROPERTY_STATUSES = ["prospect", "due_diligence", "offer_sent", "
  * through (PUT /api/deals/:id, PATCH stage moves, Pax tools, title-chain
  * close, bulk moves), so no caller can close an acquisition and leave the
  * parcel behind. The transition is ONE conditional UPDATE: org-scoped, and
- * restricted to the pre-held statuses above, so it is atomic — a property
+ * restricted to BECOMES_OWNED_ON_CLOSE (the pre-held statuses, plus the old
+ * "available"/"closing" values the Properties page used to write; until
+ * 2026-12-21 those rows stayed "available" after the purchase closed), so it
+ * is atomic — a property
  * that has already moved on (owned / listed / sold) or belongs to another
  * org matches no row and is left exactly as it is.
  *
@@ -125,7 +120,7 @@ async function markPropertyOwnedOnAcquisitionClose(organizationId: number, prope
       and(
         eq(properties.id, propertyId),
         eq(properties.organizationId, organizationId),
-        inArray(properties.status, [...PRE_HELD_PROPERTY_STATUSES]),
+        inArray(properties.status, [...BECOMES_OWNED_ON_CLOSE]),
       ),
     )
     .returning({ id: properties.id });
@@ -156,7 +151,7 @@ export const dealRepo = {
     return capListRead(rows, LIST_READ_CAP, "getDeals", orgId);
   },
 
-  async getDealsPaginated(this: DatabaseStorage, orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment" }): Promise<PaginatedResult<Deal>> {
+  async getDealsPaginated(this: DatabaseStorage, orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment"; type?: "acquisition" | "disposition" }): Promise<PaginatedResult<Deal>> {
     // agent_investor book filter (migration 0226). 'client' includes legacy-null
     // rows (a null book was always a client deal); 'own_investment' matches only
     // the explicitly tagged own-book deals.
@@ -166,7 +161,7 @@ export const dealRepo = {
         : filters?.book === "client"
         ? sql`(${deals.dealBook} = 'client' OR ${deals.dealBook} IS NULL)`
         : undefined;
-    const whereClause = and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES]), bookClause);
+    const whereClause = and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES]), bookClause, filters?.type ? eq(deals.type, filters.type) : undefined);
     const [{ count: total }] = await db.select({ count: count() }).from(deals).where(whereClause);
     const totalNum = Number(total);
     const totalPages = Math.max(1, Math.ceil(totalNum / options.pageSize));

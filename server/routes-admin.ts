@@ -21,7 +21,6 @@ import {
   systemActivity,
   computeSla,
   auditLog,
-  mailingOrderPieces,
   mailingOrders,
   agentTasks,
   evolutionHistory,
@@ -33,6 +32,8 @@ import {
 import { seedDemoDataForOrg } from "./services/onboarding/demoDataSeeder";
 import type { LookupCategory } from "./services/data-source-broker";
 import { benchmarkFor, BENCHMARK_KEYS } from "./services/benchmarks";
+import { campaignReplyRate } from "@shared/outreach/campaignReplies";
+import { withLoggedReplies } from "./storage/campaignReplies";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
@@ -3781,7 +3782,11 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
           .where(eq(supportTickets.id, ticketId));
       }
 
-      res.json({ ok: true, resolved: !!resolve });
+      // The shared email step; it never throws, and the reply stands either way.
+      const { emailSupportReplyToCustomer } = await import("./services/customerComms/supportReply");
+      const email = await emailSupportReplyToCustomer({ ticketId, fromFounderDesk: true, content: message, agentName: "Founder" });
+
+      res.json({ ok: true, resolved: !!resolve, emailed: email.emailed, emailNote: email.note });
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -4059,53 +4064,22 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
 
       // Get mailing orders for this campaign
       const orders = await db
-        .select({ id: mailingOrders.id, totalPieces: mailingOrders.totalPieces,
+        .select({ id: mailingOrders.id, sentPieces: mailingOrders.sentPieces,
                   totalCost: mailingOrders.totalCost, completedAt: mailingOrders.completedAt,
                   createdAt: mailingOrders.createdAt })
         .from(mailingOrders)
         .where(and(eq(mailingOrders.organizationId, org.id), eq(mailingOrders.campaignId, campaignId)));
 
-      const totalSent = orders.reduce((s, o) => s + (o.totalPieces || 0), 0);
+      // Pieces that went out, the same count as the campaign's "Total sent".
+      const totalSent = orders.reduce((s, o) => s + (o.sentPieces || 0), 0);
       const totalCostCents = orders.reduce((s, o) => s + (o.totalCost || 0), 0);
 
-      // Get all pieces for these orders
-      const orderIds = orders.map(o => o.id);
-      let attributedLeads = 0;
-
-      if (orderIds.length > 0) {
-        const pieces = await db
-          .select({
-            id: mailingOrderPieces.id,
-            leadId: mailingOrderPieces.leadId,
-            recipientAddressLine1: mailingOrderPieces.recipientAddressLine1,
-            recipientZipCode: mailingOrderPieces.recipientZipCode,
-            createdAt: mailingOrderPieces.createdAt,
-          })
-          .from(mailingOrderPieces)
-          .where(inArray(mailingOrderPieces.mailingOrderId, orderIds));
-
-        // Count leads that were updated/created within 30 days of a mail piece
-        const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-        const leadIds = pieces.map(p => p.leadId).filter(Boolean) as number[];
-        if (leadIds.length > 0) {
-          const matchedLeads = await db
-            .select({ id: leads.id, updatedAt: leads.updatedAt, status: leads.status })
-            .from(leads)
-            .where(and(eq(leads.organizationId, org.id), inArray(leads.id, leadIds)));
-
-          for (const lead of matchedLeads) {
-            const piece = pieces.find(p => p.leadId === lead.id);
-            if (piece && lead.updatedAt) {
-              const diff = new Date(lead.updatedAt).getTime() - new Date(piece.createdAt!).getTime();
-              if (diff >= 0 && diff <= thirtyDaysMs && lead.status !== 'new') {
-                attributedLeads++;
-              }
-            }
-          }
-        }
-      }
-
-      const responseRate = totalSent > 0 ? (attributedLeads / totalSent) * 100 : 0;
+      // Logged replies only (server/storage/campaignReplies.ts). This counted
+      // any mailed lead whose row was edited within 30 days, so a bulk tag or
+      // the scoring job read as responses.
+      const [{ totalResponded }] = await withLoggedReplies(org.id, [{ id: campaignId, totalResponded: null }]);
+      const attributedLeads = totalResponded ?? 0;
+      const responseRate = campaignReplyRate(attributedLeads, totalSent);
       const costPerResponse = attributedLeads > 0 ? totalCostCents / attributedLeads / 100 : null;
 
       // Estimated delivery: first order's createdAt + 7 days (midpoint 3-10)
@@ -4118,7 +4092,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         totalSent,
         totalCostCents,
         attributedResponses: attributedLeads,
-        responseRate: parseFloat(responseRate.toFixed(2)),
+        // Null when no reply is logged: that is not a measured 0%.
+        responseRate: responseRate === null ? null : parseFloat(responseRate.toFixed(2)),
         costPerResponse,
         estimatedDeliveryDate,
         // Was `industryBenchmarkMin: 1, industryBenchmarkMax: 3` — two uncited

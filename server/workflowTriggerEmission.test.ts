@@ -271,6 +271,9 @@ describe("dealEvents — pure emitters", () => {
       offerAmount: null,
       acceptedAmount: null,
       closingDate: null,
+      // 2026-12-22: the event now says whether the deal is seller-financed;
+      // with no analysis on the deal that is unknown, not false.
+      sellerFinanced: null,
     });
   });
 

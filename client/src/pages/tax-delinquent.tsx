@@ -1,6 +1,6 @@
 import { useState, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { PageShell } from "@/components/page-shell";
 import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd } from "@/lib/format";
+import { apiRequest } from "@/lib/queryClient";
 import { AlertTriangle, DollarSign, Calendar, TrendingUp, Filter, MapPin } from "lucide-react";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { TaxDelinquentImporter } from "@/components/tax-delinquent-importer";
@@ -18,6 +19,7 @@ import { TaxDelinquentImporter } from "@/components/tax-delinquent-importer";
 interface DelinquentLead {
   id: number;
   ownerName: string;
+  // The parcel's place. "" = the list did not say.
   propertyAddress: string;
   county: string;
   stateCode: string;
@@ -30,8 +32,10 @@ interface DelinquentLead {
   equityPercent: number | null;
   valueProvenance: "assessed" | "none";
   daysUntilTaxSale?: number;
-  risk: "critical" | "high" | "medium" | "low";
-  score: number;
+  /** null = neither years delinquent nor a sale date is on file. */
+  risk: "critical" | "high" | "medium" | "low" | null;
+  /** null = not scored yet. */
+  score: number | null;
 }
 
 interface DelinquentListSummary {
@@ -52,17 +56,21 @@ export default function TaxDelinquentPage() {
   useDocumentTitle("Tax-delinquent pipeline");
   const qc = useQueryClient();
   const [importerOpen, setImporterOpen] = useState(false);
-  const [stateFilter, setStateFilter] = useState("");
+  // The county page links here with ?state=TN.
+  const search = useSearch();
+  const [stateFilter, setStateFilter] = useState(() => new URLSearchParams(search).get("state") ?? "");
   const [riskFilter, setRiskFilter] = useState<string>("all");
   const stateFilterId = useId();
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ leads: DelinquentLead[]; total: number; summary: DelinquentListSummary }>({
     queryKey: ["/api/tax-delinquent", stateFilter, riskFilter],
-    queryFn: () => {
+    queryFn: async () => {
       const params = new URLSearchParams();
       if (stateFilter) params.set("state", stateFilter);
       if (riskFilter !== "all") params.set("risk", riskFilter);
-      return fetch(`/api/tax-delinquent?${params}`).then(r => r.json());
+      // Throws on a non-2xx answer: a failed read is not an empty list.
+      const res = await apiRequest("GET", `/api/tax-delinquent?${params}`);
+      return res.json();
     },
   });
 
@@ -81,7 +89,6 @@ export default function TaxDelinquentPage() {
   // Avg equity is over leads with a REAL (assessed-value-derived) equity figure
   // only; leads without one are excluded, never counted as 0%.
   const summary = data?.summary;
-  const critical = summary?.critical ?? 0;
   const avgEquity = summary?.avgEquityPercent ?? null;
   const total = data?.total ?? 0;
 
@@ -113,7 +120,7 @@ export default function TaxDelinquentPage() {
         <Card>
           <CardContent className="p-4">
             <dt className="text-xs text-muted-foreground mb-1">Total leads</dt>
-            <dd className="text-2xl font-bold tabular-nums">{data?.total ?? 0}</dd>
+            <dd className="text-2xl font-bold tabular-nums" data-testid="tile-total-leads">{summary?.total ?? "—"}</dd>
           </CardContent>
         </Card>
         <Card>
@@ -122,7 +129,7 @@ export default function TaxDelinquentPage() {
               <AlertTriangle className="w-4 h-4" aria-hidden="true" />
               <span className="text-xs">Critical</span>
             </dt>
-            <dd className="text-2xl font-bold tabular-nums">{critical}</dd>
+            <dd className="text-2xl font-bold tabular-nums" data-testid="tile-critical">{summary?.critical ?? "—"}</dd>
           </CardContent>
         </Card>
         <Card>
@@ -131,8 +138,10 @@ export default function TaxDelinquentPage() {
               <TrendingUp className="w-4 h-4" aria-hidden="true" />
               <span className="text-xs">Avg equity</span>
             </dt>
-            {avgEquity !== null ? (
-              <dd className="text-2xl font-bold tabular-nums">
+            {!summary ? (
+              <dd className="text-2xl font-bold" data-testid="tile-avg-equity">—</dd>
+            ) : avgEquity !== null ? (
+              <dd className="text-2xl font-bold tabular-nums" data-testid="tile-avg-equity">
                 {avgEquity}%
                 {summary && summary.withEquity < summary.total && (
                   <span className="block text-xs font-normal text-muted-foreground">
@@ -141,7 +150,7 @@ export default function TaxDelinquentPage() {
                 )}
               </dd>
             ) : (
-              <dd className="text-2xl font-bold" aria-label="Average equity unavailable: no assessed values on file">
+              <dd className="text-2xl font-bold" data-testid="tile-avg-equity" aria-label="Average equity unavailable: no assessed values on file">
                 —
                 <span className="block text-xs font-normal text-muted-foreground">no assessed values on file</span>
               </dd>
@@ -197,12 +206,12 @@ export default function TaxDelinquentPage() {
         <>
         {total > leads.length && (
           <p className="text-xs text-muted-foreground" data-testid="text-tax-delinquent-shown">
-            Showing the top {leads.length} of {total} by score.
+            Showing {leads.length} of {total}: highest score first, then highest risk.
           </p>
         )}
         <ul className="space-y-2" aria-label="Tax-delinquent leads">
           {leads.map(lead => {
-            const risk = RISK_CONFIG[lead.risk];
+            const place = [lead.county, lead.stateCode].filter(Boolean).join(", ");
             return (
               <li key={lead.id}>
                 <Card>
@@ -211,12 +220,22 @@ export default function TaxDelinquentPage() {
                       <div className="space-y-1 flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-medium text-sm">{lead.ownerName}</span>
-                          <Badge variant={risk.badge} className="text-xs capitalize">{lead.risk}</Badge>
-                          <span className="text-xs text-muted-foreground">Score: <span className="tabular-nums">{lead.score}</span></span>
+                          {lead.risk !== null ? (
+                            <Badge variant={RISK_CONFIG[lead.risk].badge} className="text-xs capitalize">{lead.risk}</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-xs">Risk not known</Badge>
+                          )}
+                          <span className="text-xs text-muted-foreground">
+                            {lead.score !== null ? <>Score: <span className="tabular-nums">{lead.score}</span></> : <>Not scored yet</>}
+                          </span>
                         </div>
                         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           <MapPin className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
-                          <span className="truncate">{lead.propertyAddress} · {lead.county}, {lead.stateCode}</span>
+                          <span className="truncate">
+                            {lead.propertyAddress || "No property address on file"}
+                            {" · "}
+                            {place || "county not on file"}
+                          </span>
                         </div>
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                           <span className={lead.taxOwedCents !== null ? "text-acr-neg" : "text-muted-foreground"}>

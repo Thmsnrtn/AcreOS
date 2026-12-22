@@ -1,5 +1,6 @@
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { clientLogger } from "@/lib/clientLogger";
 import {
   useDueDiligenceChecklist,
@@ -57,30 +58,39 @@ import {
 } from "lucide-react";
 import { Verbs } from "@/lib/labels";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
-import type { DueDiligenceDossier } from "@shared/schema";
+import type { DueDiligenceChecklist, DueDiligenceDossier } from "@shared/schema";
+import {
+  applyLookups,
+  checklistProgress,
+  readChecklistItem,
+  setItemNotes,
+  setItemStatus,
+  type DiligenceItem,
+  type DiligenceLookup,
+  type DiligenceStatus,
+  type LookupRun,
+  type ReadChecklistItem,
+} from "@shared/diligence/checklistLookups";
 
 interface DueDiligencePanelProps {
   propertyId: number;
 }
 
-type ItemStatus = "pending" | "passed" | "failed" | "warning" | "skipped";
-
-interface ChecklistItem {
-  id: string;
-  category: string;
-  name: string;
-  status: ItemStatus;
-  notes?: string;
-  dataSource?: string;
-  researchData?: any;
-}
-
-const statusIcons: Record<ItemStatus, { icon: typeof CheckCircle; className: string }> = {
+const statusIcons: Record<ReadChecklistItem["status"], { icon: typeof CheckCircle; className: string }> = {
   pending: { icon: Clock, className: "text-muted-foreground" },
   passed: { icon: CheckCircle, className: "text-acr-pos" },
   failed: { icon: XCircle, className: "text-acr-neg" },
   warning: { icon: AlertTriangle, className: "text-acr-warn" },
   skipped: { icon: SkipForward, className: "text-muted-foreground" },
+  not_verified: { icon: HelpCircle, className: "text-acr-warn" },
+};
+
+const lookupLabels: Record<DiligenceLookup, string> = {
+  flood: "Flood zone",
+  wetlands: "Wetlands",
+  soil: "Soil",
+  environmental: "EPA facilities",
+  tax: "Taxes",
 };
 
 const categoryIcons: Record<string, typeof Leaf> = {
@@ -158,6 +168,8 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
   const { mutateAsync: lookupSoil, isPending: isLookingUpSoil } = useLookupSoilData();
   const { mutateAsync: lookupEnvironmental, isPending: isLookingUpEnvironmental } = useLookupEnvironmental();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const lastWrite = useRef<Promise<unknown>>(Promise.resolve());
 
   // Maren #6: confidence-aware annotations. Lazy — only fetched once the user
   // opts in (the open-data lookups are slow), and rendered read-only. They
@@ -242,120 +254,74 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
 
   if (!checklist) return null;
 
-  const items = (checklist.items || []) as ChecklistItem[];
+  const items = (checklist.items || []) as DiligenceItem[];
+  const progress = checklistProgress(items);
   const itemsByCategory = items.reduce((acc, item) => {
     if (!acc[item.category]) acc[item.category] = [];
     acc[item.category].push(item);
     return acc;
-  }, {} as Record<string, ChecklistItem[]>);
+  }, {} as Record<string, DiligenceItem[]>);
 
-  const handleStatusChange = (itemId: string, newStatus: ItemStatus) => {
-    const updatedItems = items.map(item =>
-      item.id === itemId ? { ...item, status: newStatus } : item
-    );
-    updateChecklistAsync({ propertyId, updates: { items: updatedItems } });
+  // The server stores the whole list, so each write must start from the latest
+  // one: writes wait their turn and read the cached list when it comes. Five
+  // lookups writing from one stale render used to keep only the last.
+  const save = (change: (current: DiligenceItem[]) => DiligenceItem[]) => {
+    const write = lastWrite.current.then(() => {
+      const latest = queryClient.getQueryData<DueDiligenceChecklist>(["/api/due-diligence", propertyId]);
+      const current = (latest?.items ?? checklist.items ?? []) as DiligenceItem[];
+      return updateChecklistAsync({ propertyId, updates: { items: change(current) } });
+    });
+    // A refused write is already shown by the mutation; the next one still runs.
+    const settled = write.then(() => true, () => false);
+    lastWrite.current = settled;
+    return settled;
   };
+
+  const handleStatusChange = (itemId: string, newStatus: DiligenceStatus) =>
+    save((current) => setItemStatus(current, itemId, newStatus, new Date().toISOString()));
 
   const handleNotesChange = (itemId: string, notes: string) => {
     setEditingNotes(prev => ({ ...prev, [itemId]: notes }));
   };
 
-  const handleNotesSave = (itemId: string) => {
-    const updatedItems = items.map(item =>
-      item.id === itemId ? { ...item, notes: editingNotes[itemId] ?? item.notes } : item
-    );
-    updateChecklistAsync({ propertyId, updates: { items: updatedItems } });
+  const handleNotesSave = async (itemId: string) => {
+    const notes = editingNotes[itemId];
+    if (notes === undefined) return;
+    if (!(await save((current) => setItemNotes(current, itemId, notes)))) return;
     setEditingNotes(prev => {
+      if (prev[itemId] !== notes) return prev; // typed more while it saved
       const { [itemId]: _, ...rest } = prev;
       return rest;
     });
   };
 
-  const runLookup = async (type: "flood" | "wetlands" | "tax" | "soil" | "environmental") => {
-    const typeLabels: Record<typeof type, string> = {
-      flood: "Flood Zone",
-      wetlands: "Wetlands",
-      soil: "Soil",
-      environmental: "EPA Sites",
-      tax: "Tax History",
-    };
-    
-    try {
-      let result: any;
-      let itemId: string;
-      let newStatus: ItemStatus;
-      let notes: string;
-      
-      if (type === "flood") {
-        result = await lookupFlood(propertyId);
-        itemId = "env-flood";
-        // No reading (FEMA unreachable) leaves the item open; an unmapped
-        // point is a warning with its reason — neither says "retrieved".
-        newStatus =
-          result.status === "unavailable"
-            ? "pending"
-            : result.riskLevel === "low" ? "passed" : result.riskLevel === "high" ? "failed" : "warning";
-        notes =
-          result.zone ||
-          (result.status === "unmapped"
-            ? "No FEMA flood zone mapped here — check the county flood map"
-            : result.status === "unavailable"
-              ? "FEMA flood service unavailable — no reading taken"
-              : "No flood reading");
-      } else if (type === "wetlands") {
-        result = await lookupWetlands(propertyId);
-        itemId = "env-wetlands";
-        newStatus = result.hasWetlands ? "warning" : "passed";
-        notes = result.hasWetlands ? `Wetlands present (${result.percentage}%)` : "No wetlands detected";
-      } else if (type === "soil") {
-        result = await lookupSoil(propertyId);
-        itemId = "env-soil";
-        newStatus = result.suitability === "good" ? "passed" : result.suitability === "poor" ? "warning" : "pending";
-        notes = `Soil: ${result.soilType || "Unknown"}. Drainage: ${result.drainage || "Unknown"}. Suitability: ${result.suitability || "Unknown"}`;
-      } else if (type === "environmental") {
-        result = await lookupEnvironmental(propertyId);
-        itemId = "env-epa";
-        newStatus = result.riskLevel === "low" ? "passed" : result.riskLevel === "high" ? "failed" : "warning";
-        notes = result.superfundSites?.length > 0 
-          ? `${result.superfundSites.length} EPA sites nearby (${result.nearestSiteDistance} mi)` 
-          : "No EPA Superfund sites nearby";
-      } else {
-        result = await lookupTax(propertyId);
-        itemId = "tax-history";
-        newStatus = result.backTaxes > 0 ? "failed" : "passed";
-        notes = `Annual tax: $${result.annualTax}. Last paid: ${result.lastPaidDate}`;
-        
-        const taxBackId = "tax-back";
-        const taxSaleId = "tax-sale";
-        
-        const updatedItems = items.map(item => {
-          if (item.id === itemId) {
-            return { ...item, status: newStatus, researchData: result, notes };
-          }
-          if (item.id === taxBackId) {
-            return { ...item, status: result.backTaxes > 0 ? "failed" : "passed", notes: result.backTaxes > 0 ? `Back taxes: $${result.backTaxes}` : "No back taxes" };
-          }
-          if (item.id === taxSaleId) {
-            return { ...item, status: result.taxSaleStatus === "none" ? "passed" : "failed", notes: `Status: ${result.taxSaleStatus}` };
-          }
-          return item;
-        });
-        await updateChecklistAsync({ propertyId, updates: { items: updatedItems } });
-        return;
-      }
-      
-      const updatedItems = items.map(item =>
-        item.id === itemId
-          ? { ...item, status: newStatus, researchData: result, notes }
-          : item
-      );
-      await updateChecklistAsync({ propertyId, updates: { items: updatedItems } });
-    } catch (error: any) {
-      clientLogger.error(`Lookup ${type} failed:`, error);
+  const lookupFns: Record<DiligenceLookup, (id: number) => Promise<unknown>> = {
+    flood: lookupFlood,
+    wetlands: lookupWetlands,
+    soil: lookupSoil,
+    environmental: lookupEnvironmental,
+    tax: lookupTax,
+  };
+
+  /** Run the lookups, then write every result in one save. */
+  const runLookups = async (types: DiligenceLookup[]) => {
+    const runs = await Promise.all(
+      types.map(async (type): Promise<LookupRun> => {
+        try {
+          return { type, result: await lookupFns[type](propertyId) };
+        } catch (error: unknown) {
+          clientLogger.error(`Lookup ${type} failed:`, error);
+          return { type, error: "the lookup failed. Try again." };
+        }
+      }),
+    );
+    await save((current) => applyLookups(current, runs, new Date().toISOString()));
+    const failed = runs.filter((r) => "error" in r).map((r) => lookupLabels[r.type]);
+    if (failed.length > 0) {
       toast({
         variant: "destructive",
-        title: `${typeLabels[type]} lookup failed`,
-        description: error.message || "Could not retrieve data. Please try again.",
+        title: `${failed.join(", ")}: lookup failed`,
+        description: "Nothing was marked as checked for these. Try again.",
       });
     }
   };
@@ -363,29 +329,24 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
   const runAllLookups = async () => {
     setRunningAll(true);
     try {
-      await Promise.all([
-        runLookup("flood"),
-        runLookup("wetlands"),
-        runLookup("soil"),
-        runLookup("environmental"),
-        runLookup("tax"),
-      ]);
+      await runLookups(["flood", "wetlands", "soil", "environmental", "tax"]);
     } finally {
       setRunningAll(false);
     }
   };
 
-  const StatusButton = ({ status, itemId, itemName }: { status: ItemStatus; itemId: string; itemName: string }) => {
+  const StatusButton = ({ status, itemId, itemName }: { status: ReadChecklistItem["status"]; itemId: string; itemName: string }) => {
     const { icon: Icon, className } = statusIcons[status];
     return (
       <Button
         variant="ghost"
         size="icon"
         className="shrink-0"
-        aria-label={`${itemName} — status ${status}. Click to advance status.`}
+        aria-label={`${itemName} — status ${status.replace("_", " ")}. Click to advance status.`}
         onClick={() => {
-          const statusOrder: ItemStatus[] = ["pending", "passed", "warning", "failed", "skipped"];
-          const nextIndex = (statusOrder.indexOf(status) + 1) % statusOrder.length;
+          const statusOrder: DiligenceStatus[] = ["pending", "passed", "warning", "failed", "skipped"];
+          // "Not verified" is an open item, so it advances like one.
+          const nextIndex = (statusOrder.indexOf(status === "not_verified" ? "pending" : status) + 1) % statusOrder.length;
           handleStatusChange(itemId, statusOrder[nextIndex]);
         }}
         data-testid={`button-status-${itemId}`}
@@ -448,8 +409,8 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <CardTitle className="flex items-center gap-2 text-lg">
             Checklist
-            <Badge variant="outline" data-testid="text-progress-percent" aria-label={`Checklist ${checklist.completedPercent}% complete`}>
-              <span className="tabular-nums">{checklist.completedPercent}</span>% complete
+            <Badge variant="outline" data-testid="text-progress-percent" aria-label={`Checklist ${progress.percent}% complete`}>
+              <span className="tabular-nums">{progress.percent}</span>% complete
             </Badge>
           </CardTitle>
           <div className="flex items-center gap-2 flex-wrap">
@@ -505,11 +466,11 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
           </p>
         )}
         <Progress
-          value={checklist.completedPercent || 0}
+          value={progress.percent}
           className="h-2 mt-2"
           data-testid="progress-checklist"
           aria-label="Checklist completion"
-          aria-valuenow={checklist.completedPercent || 0}
+          aria-valuenow={progress.percent}
           aria-valuemin={0}
           aria-valuemax={100}
         />
@@ -929,7 +890,7 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
           {Object.entries(categoryLabels).map(([categoryKey, categoryLabel]) => {
             const categoryItems = itemsByCategory[categoryKey] || [];
             const CategoryIcon = categoryIcons[categoryKey] || Leaf;
-            const completedInCategory = categoryItems.filter(i => i.status === "passed" || i.status === "failed" || i.status === "skipped").length;
+            const completedInCategory = checklistProgress(items, categoryKey).done;
             
             return (
               <AccordionItem key={categoryKey} value={categoryKey} data-testid={`accordion-${categoryKey}`}>
@@ -944,25 +905,39 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                 </AccordionTrigger>
                 <AccordionContent>
                   <div className="space-y-3 pt-2">
-                    {categoryItems.map((item) => (
+                    {categoryItems.map((item) => {
+                      const read = readChecklistItem(item, items);
+                      return (
                       <div
                         key={item.id}
                         className="border rounded-md p-3 space-y-2"
                         data-testid={`checklist-item-${item.id}`}
                       >
                         <div className="flex items-start gap-2">
-                          <StatusButton status={item.status} itemId={item.id} itemName={item.name} />
+                          <StatusButton status={read.status} itemId={item.id} itemName={item.name} />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <span className="font-medium">{item.name}</span>
+                              <span className="font-medium flex items-center gap-2 flex-wrap">
+                                {item.name}
+                                {read.status === "not_verified" && (
+                                  <Badge variant="outline" className="text-xs text-acr-warn" data-testid={`not-verified-${item.id}`}>
+                                    Not verified
+                                  </Badge>
+                                )}
+                              </span>
                               {/* Bare named-source label (present even before a
                                   lookup runs), so no classification is claimed. */}
                               {item.dataSource && (
                                 <DataProvenanceChip source={item.dataSource} />
                               )}
                             </div>
-                            {item.notes && (
-                              <p className="text-sm text-muted-foreground mt-1">{item.notes}</p>
+                            {read.lookupNote && (
+                              <p className="text-sm text-muted-foreground mt-1" data-testid={`lookup-note-${item.id}`}>{read.lookupNote}</p>
+                            )}
+                            {read.status === "not_verified" && (
+                              <p className="text-xs text-muted-foreground mt-1">
+                                Saved earlier as checked, but no source answered. If you checked it yourself, set the status.
+                              </p>
                             )}
                             {annotations[item.id] && (
                               <AnnotationChip annotation={annotations[item.id]} />
@@ -980,11 +955,11 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
-                                  if (item.id === "env-flood") runLookup("flood");
-                                  else if (item.id === "env-wetlands") runLookup("wetlands");
-                                  else if (item.id === "env-soil") runLookup("soil");
-                                  else if (item.id === "env-epa") runLookup("environmental");
-                                  else runLookup("tax");
+                                  if (item.id === "env-flood") runLookups(["flood"]);
+                                  else if (item.id === "env-wetlands") runLookups(["wetlands"]);
+                                  else if (item.id === "env-soil") runLookups(["soil"]);
+                                  else if (item.id === "env-epa") runLookups(["environmental"]);
+                                  else runLookups(["tax"]);
                                 }}
                                 disabled={isBusy}
                                 data-testid={`button-lookup-${item.id}`}
@@ -1004,14 +979,15 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                             aria-label={`Notes for ${item.name}`}
                             placeholder="Add notes…"
                             className="min-h-[60px] text-sm"
-                            value={editingNotes[item.id] ?? item.notes ?? ""}
+                            value={editingNotes[item.id] ?? read.notes}
                             onChange={(e) => handleNotesChange(item.id, e.target.value)}
                             onBlur={() => handleNotesSave(item.id)}
                             data-testid={`textarea-notes-${item.id}`}
                           />
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </AccordionContent>
               </AccordionItem>

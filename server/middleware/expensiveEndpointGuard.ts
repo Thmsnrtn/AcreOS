@@ -45,6 +45,7 @@ import { Errors } from "../utils/errors";
 import { logger } from "../utils/logger";
 import { BoundedMap } from "../utils/boundedMap";
 import { clock } from "../utils/clock";
+import { isInTrialWindow } from "../services/trialWindow";
 
 /**
  * Per-tier default USD/day budget. Read once on first call; can be
@@ -67,18 +68,10 @@ const TIER_DAILY_USD_BUDGET: Record<string, number> = {
   founder: 0,
 };
 
-function isInTrial(org: { trialEndsAt?: Date | string | null; trialUsed?: boolean | null } | undefined): boolean {
-  if (!org) return false;
-  // A15-09: trialUsed means "a trial has been GRANTED" (the org-creation
-  // grant sets it, as does startTrial) — it is not an "already finished"
-  // marker, so it must not exclude an org whose trial window is still open.
-  // The window itself is the test, mirroring usageLimits' isTrialing window
-  // check: an expired trial has trialEndsAt in the past and fails here.
-  const ends = org.trialEndsAt;
-  if (!ends) return false;
-  const ms = typeof ends === "string" ? Date.parse(ends) : ends.getTime();
-  return Number.isFinite(ms) && ms > clock.nowMs();
-}
+// A15-09: trialUsed means "a trial has been GRANTED" (the org-creation grant
+// sets it, as does startTrial), so it is not an "already finished" marker and
+// must not exclude an org whose window is still open. The window itself is the
+// test (services/trialWindow.ts), the same one every other trial reader uses.
 
 /**
  * Resolve the effective daily USD cap for the org:
@@ -111,7 +104,7 @@ function resolveDailyBudgetUsd(req: AuthenticatedRequest): number {
     if (Number.isFinite(v) && v > 0 && Math.abs(v - 50.0) > 0.001) return v;
   }
 
-  if (tier === "free" && isInTrial(org)) {
+  if (tier === "free" && isInTrialWindow(org?.trialEndsAt)) {
     return TIER_DAILY_USD_BUDGET.trial;
   }
 

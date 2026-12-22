@@ -257,6 +257,8 @@ describe("population: writers that bypass the repository cannot store an arbitra
     "server/services/tax/landExit.ts": "names-no-land-status",
     // L-DEF-2: closing an acquisition deal marks its parcel owned (properties.status); land status is never named or carried.
     "server/storage/dealRepo.ts": "names-no-land-status",
+    // Pax notes: appends to dueDiligenceData.researchNotes only.
+    "server/storage/paxNotes.ts": "names-no-land-status",
     // server/services/import.ts was deleted as unreferenced (#328).
   };
 

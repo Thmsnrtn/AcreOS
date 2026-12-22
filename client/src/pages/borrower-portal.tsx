@@ -24,11 +24,12 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { motion } from "@/lib/motion-features";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Verbs } from "@/lib/labels";
-import { format, differenceInDays } from "date-fns";
+import { format } from "date-fns";
+import { calendarDaysUntil, formatCalendarDate, formatCalendarDateLong } from "@/lib/calendar-date";
 // Statement PDFs are rendered on the server (BD-1): the portal asks
 // /api/borrower/statements/generate?format=pdf and downloads the result.
 // jsPDF no longer ships to the browser at all.
-import type { Note, Payment, Property, BorrowerMessage } from "@shared/schema";
+import { BORROWER_LINK_HEADER, type BorrowerPortalLoan, type BorrowerPortalMessage } from "@shared/notes/borrowerPortalView";
 import { installmentDueCents } from "@shared/notes/installmentDue";
 import { LegalDocReadAloud } from "@/components/LegalDocReadAloud";
 import { StatementsPanel } from "@/components/borrower/StatementsPanel";
@@ -36,33 +37,6 @@ import { StatementsPanel } from "@/components/borrower/StatementsPanel";
 // borrower paying a bill never downloads it. Its skeleton lives here so the
 // portal chunk does not statically pull the letter module in.
 const DataRetentionLetter = lazy(() => import("@/components/borrower/DataRetentionLetter"));
-
-type BorrowerLoanData = {
-  note: Note & { property?: Property };
-  payments: Payment[];
-  borrower?: { firstName: string; lastName: string } | null;
-  /**
-   * Who actually collects this payment. The portal is AcreOS-branded, but the
-   * charge is a direct charge on the LENDER'S own processor — AcreOS holds
-   * none of it and takes no cut (founder ruling 2026-07-29, "be the rail, not
-   * the provider"). Null only when the org has no name on file; the copy
-   * degrades to "your lender" rather than inventing one.
-   */
-  lenderName?: string | null;
-  /**
-   * Whether AcreOS still takes payments for this loan (founder ruling
-   * 2026-09-29 #3). When the lender's subscription ends, the portal keeps
-   * working for 90 days ("wind_down"); after that ("ended") no new payment
-   * starts here and the borrower pays the lender directly.
-   */
-  servicing?: { phase: "full" } | { phase: "wind_down" | "ended"; paymentsThroughPortalUntil: string };
-  /**
-   * Late fees assessed and not yet paid (founder ruling 2026-09-29 #6). The
-   * portal payment covers the installment AND these, so paying "Amount due"
-   * pays the statement's amount due.
-   */
-  lateFeesOwedCents?: number;
-};
 
 /**
  * What the server will actually do about autopay — the whole point of this
@@ -136,7 +110,7 @@ export default function BorrowerPortal() {
   const [email, setEmail] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
   const [isVerified, setIsVerified] = useState(false);
-  const [loanData, setLoanData] = useState<BorrowerLoanData | null>(null);
+  const [loanData, setLoanData] = useState<BorrowerPortalLoan | null>(null);
   const [error, setError] = useState("");
   // Connection-level failures get a distinct, retryable treatment — a
   // borrower on a weak cell connection must never end up staring at a
@@ -145,12 +119,91 @@ export default function BorrowerPortal() {
 
   useDocumentTitle("Borrower portal");
 
+  // Back from the lender's payment page or from bank verification. The result
+  // is read from the address after sign-in, so it must survive the restore.
+  const [returnLeg, setReturnLeg] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("payment") ? "payment" : params.get("ach_setup") ? "bank" : null;
+  });
+  const [isRestoring, setIsRestoring] = useState(returnLeg !== null);
+  const [sessionReadError, setSessionReadError] = useState<Error | null>(null);
+  const [sessionReadAttempt, setSessionReadAttempt] = useState(0);
+  const [isRereading, setIsRereading] = useState(false);
+  const signInStartedRef = useRef(false);
+
+  /**
+   * The loan this browser is already signed in to, for THIS link. Null means
+   * the server said "not signed in". A read that failed throws instead: it says
+   * nothing about whether they are signed in.
+   */
+  const readSession = useCallback(async (): Promise<BorrowerPortalLoan | null> => {
+    const res = await fetch("/api/borrower/session", {
+      credentials: "include",
+      headers: { [BORROWER_LINK_HEADER]: accessToken ?? "" },
+    });
+    if (res.status === 401) return null;
+    if (!res.ok) throw new Error(`The portal session could not be read (${res.status}).`);
+    return res.json();
+  }, [accessToken]);
+
+  // A borrower who is still signed in is not asked to sign in again. The form
+  // stays usable while this is asked, so a slow answer never blocks anyone.
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    readSession()
+      .then((loan) => {
+        if (cancelled || !loan || signInStartedRef.current) return;
+        setLoanData(loan);
+        setIsVerified(true);
+      })
+      .catch((err: unknown) => {
+        if (cancelled || signInStartedRef.current) return;
+        setSessionReadError(err instanceof Error ? err : new Error("Failed to fetch"));
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setIsRestoring(false);
+        setIsRereading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, readSession, sessionReadAttempt]);
+
+  const retrySessionRead = () => {
+    setIsRereading(true);
+    setSessionReadError(null);
+    setSessionReadAttempt((n) => n + 1);
+  };
+
+  /** Read the loan again after a payment. False when it could not be read. */
+  const refreshLoan = useCallback(async (): Promise<boolean> => {
+    const loan = await readSession().catch(() => null);
+    if (loan) setLoanData(loan);
+    return loan !== null;
+  }, [readSession]);
+
+  const handleSignOut = useCallback(async () => {
+    const res = await fetch("/api/borrower/logout", { method: "POST", credentials: "include" }).catch(() => null);
+    // Not signed out is not hidden: the page stays, and says so.
+    if (!res?.ok) return false;
+    setIsVerified(false);
+    setLoanData(null);
+    setEmail("");
+    setReturnLeg(null);
+    signInStartedRef.current = false;
+    return true;
+  }, []);
+
   const handleVerify = async () => {
     const trimmed = email.trim();
     if (!trimmed || !trimmed.includes("@")) {
       setError("Enter the email address your lender has on file for you.");
       return;
     }
+    signInStartedRef.current = true;
+    setSessionReadError(null);
     setIsVerifying(true);
     setError("");
     setNetworkError(null);
@@ -187,6 +240,10 @@ export default function BorrowerPortal() {
     return <BorrowerLandingPage />;
   }
 
+  if (isRestoring) {
+    return <PortalLoadingSkeleton />;
+  }
+
   if (!isVerified) {
     return (
       <div className="min-h-[100dvh] bg-gradient-to-br from-acr-portal-from to-acr-portal-to flex items-center justify-center p-4">
@@ -198,7 +255,9 @@ export default function BorrowerPortal() {
             </div>
             <CardTitle>Borrower portal</CardTitle>
             <CardDescription>
-              Enter the email address your lender has on file to view your loan.
+              {returnLeg === "payment"
+                ? "Sign in again to see the result of your payment. Enter the email address your lender has on file."
+                : "Enter the email address your lender has on file to view your loan."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -238,6 +297,17 @@ export default function BorrowerPortal() {
                 >
                   {error}
                 </div>
+              )}
+
+              {sessionReadError && (
+                <QueryErrorState
+                  compact
+                  error={sessionReadError}
+                  onRetry={retrySessionRead}
+                  isRetrying={isRereading}
+                  description="We couldn't check whether you are still signed in. Try again, or sign in with your email address."
+                  testId="borrower-session-read-error"
+                />
               )}
 
               {networkError && (
@@ -281,9 +351,9 @@ export default function BorrowerPortal() {
     return <PortalLoadingSkeleton />;
   }
 
-  // The verified email is the borrower's own request context for the S-1
-  // letter (the address a data request is matched on); nothing else reads it.
-  return <BorrowerDashboard data={loanData} verifiedEmail={email.trim()} />;
+  return (
+    <BorrowerDashboard data={loanData} linkToken={accessToken} refreshLoan={refreshLoan} onSignOut={handleSignOut} />
+  );
 }
 
 /** Content-shaped fallback while the lazy letter chunk loads: heading, then letter lines. */
@@ -385,7 +455,7 @@ function LenderServicingNotice({
   servicing,
   lenderName,
 }: {
-  servicing: BorrowerLoanData["servicing"];
+  servicing: BorrowerPortalLoan["servicing"];
   lenderName: string;
 }) {
   if (!servicing || servicing.phase === "full") return null;
@@ -470,7 +540,17 @@ function BorrowerLandingPage() {
   );
 }
 
-function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; verifiedEmail?: string }) {
+function BorrowerDashboard({
+  data,
+  linkToken,
+  refreshLoan,
+  onSignOut,
+}: {
+  data: BorrowerPortalLoan;
+  linkToken: string;
+  refreshLoan: () => Promise<boolean>;
+  onSignOut: () => Promise<boolean>;
+}) {
   const { note, payments, borrower } = data;
   // Never fabricated: when the org has no name on file this stays generic
   // rather than naming a lender that isn't in the record.
@@ -478,7 +558,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
   // After the wind-down the server refuses new payments; the buttons say so
   // up front instead of failing on click (ruling #3).
   const paymentsClosed = data.servicing?.phase === "ended";
-  const lateFeesOwedCents = data.lateFeesOwedCents ?? 0;
+  const lateFeesOwedCents = data.lateFeesOwedCents;
   // The installment is capped at what is left on the loan: the same rule the
   // autopay debit uses, so the borrower is never asked for more than they owe.
   // In cents, then back: 0.1 + 0.2 must not become a 30.000000000000004 charge.
@@ -489,7 +569,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const portalDocRef = useRef<HTMLElement>(null);
   
-  const [autopayEnabled, setAutopayEnabled] = useState(note.autoPayEnabled || false);
+  const [autopayEnabled, setAutopayEnabled] = useState(note.autoPayEnabled);
   const [isTogglingAutopay, setIsTogglingAutopay] = useState(false);
   // ACH autopay (Wave C). Until this loads we know the flag but not whether a
   // debit could actually be created, so the switch stays disabled rather than
@@ -513,7 +593,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
   
   const [showStatementDialog, setShowStatementDialog] = useState(false);
   const [statementType, setStatementType] = useState<'statement' | '1098'>('statement');
-  const [statementYear, setStatementYear] = useState(new Date().getFullYear() - 1);
+  const [statementYear, setStatementYear] = useState(data.form1098Years[0] ?? 0);
   const [isGeneratingStatement, setIsGeneratingStatement] = useState(false);
   
   const [visiblePayments, setVisiblePayments] = useState(10);
@@ -521,7 +601,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
   const paymentListRef = useRef<HTMLDivElement>(null);
 
   // Messaging state
-  const [messages, setMessages] = useState<BorrowerMessage[]>([]);
+  const [messages, setMessages] = useState<BorrowerPortalMessage[]>([]);
   const [messagesLoaded, setMessagesLoaded] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [messagesError, setMessagesError] = useState<Error | null>(null);
@@ -535,7 +615,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
     setMessagesError(null);
     setIsLoadingMessages(true);
     try {
-      const res = await fetch("/api/borrower/messages", { credentials: "include" });
+      const res = await fetch("/api/borrower/messages", { credentials: "include", headers: { [BORROWER_LINK_HEADER]: linkToken } });
       if (!res.ok) {
         throw new Error("Couldn't load messages. Please try again.");
       }
@@ -562,7 +642,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
     try {
       const res = await fetch("/api/borrower/messages", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [BORROWER_LINK_HEADER]: linkToken },
         credentials: "include",
         body: JSON.stringify({ content: newMessage.trim() }),
       });
@@ -602,13 +682,20 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
       const res = await fetch(`/api/borrower/verify-payment`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
         body: JSON.stringify({ sessionId }),
       });
       
       if (res.ok) {
-        setPaymentStatusMessage({ type: 'success', message: 'Payment successful! Your payment has been recorded.' });
-        setTimeout(() => window.location.reload(), 2000);
+        // Read the loan again before saying so, so the balance and the amount
+        // due beside the message are the ones after this payment.
+        const refreshed = await refreshLoan();
+        setPaymentStatusMessage({
+          type: 'success',
+          message: refreshed
+            ? 'Payment successful! Your payment has been recorded.'
+            : "Payment successful! Your payment has been recorded. The amounts below are from before it and don't include it yet — you don't need to pay again.",
+        });
       } else {
         const data = await res.json();
         setPaymentStatusMessage({
@@ -635,7 +722,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
       const res = await fetch(`/api/borrower/payment`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
         body: JSON.stringify({ amount: amountDueDollars }),
       });
       
@@ -671,7 +758,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
   const loadAutopayStatus = useCallback(async (): Promise<AutopayStatus | null> => {
     setIsLoadingAutopayStatus(true);
     try {
-      const res = await fetch('/api/borrower/autopay', { credentials: 'include' });
+      const res = await fetch('/api/borrower/autopay', { credentials: 'include', headers: { [BORROWER_LINK_HEADER]: linkToken } });
       if (!res.ok) {
         // Leave autopayStatus null — the switch stays disabled and says so
         // rather than guessing that autopay is armed.
@@ -701,7 +788,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
       const res = await fetch(`/api/borrower/autopay`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
         body: JSON.stringify({ enabled }),
       });
 
@@ -774,7 +861,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
       const res = await fetch('/api/borrower/autopay/mandate', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
         body: JSON.stringify({
           authorizationAccepted: true,
           displayedAuthorizationText: authorization.authorizationText,
@@ -812,7 +899,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
       const res = await fetch('/api/borrower/autopay/mandate/confirm', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
         body: JSON.stringify({ setupReference }),
       });
       const data = await res.json().catch(() => ({}));
@@ -871,7 +958,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
     try {
       // Auth comes from the borrower_session cookie set during
       // /api/borrower/verify — never the note token or email in the URL.
-      const res = await fetch('/api/borrower/payoff-quote', { credentials: 'include' });
+      const res = await fetch('/api/borrower/payoff-quote', { credentials: 'include', headers: { [BORROWER_LINK_HEADER]: linkToken } });
 
       if (res.ok) {
         const data = await res.json();
@@ -959,7 +1046,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
     }
   }, [handleLoadMorePayments]);
   
-  const schedule = note.amortizationSchedule || [];
+  const schedule = note.amortizationSchedule;
   const paidPayments = schedule.filter(s => s.status === 'paid').length;
   const totalPayments = schedule.length;
   const progress = totalPayments > 0 ? (paidPayments / totalPayments) * 100 : 0;
@@ -969,10 +1056,11 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
     .reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
   const getPaymentStatusBadge = () => {
-    if (!note.nextPaymentDate) return { status: 'current', label: 'Current', color: 'bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink' };
-    const daysUntilDue = differenceInDays(new Date(note.nextPaymentDate), new Date());
-    if (daysUntilDue < 0) return { status: 'late', label: `${Math.abs(daysUntilDue)} days past due`, color: 'bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft/30 dark:text-acr-neg-soft-ink' };
-    if (daysUntilDue <= 5) return { status: 'due', label: `Due in ${daysUntilDue} days`, color: 'bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft/30 dark:text-acr-warn-soft-ink' };
+    // Calendar days: due today is not late, and "past due" starts tomorrow.
+    const daysUntilDue = calendarDaysUntil(note.nextPaymentDate);
+    if (daysUntilDue === null) return { status: 'current', label: 'Current', color: 'bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink' };
+    if (daysUntilDue < 0) return { status: 'late', label: `${-daysUntilDue} ${daysUntilDue === -1 ? 'day' : 'days'} past due`, color: 'bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft/30 dark:text-acr-neg-soft-ink' };
+    if (daysUntilDue <= 5) return { status: 'due', label: daysUntilDue === 0 ? 'Due today' : `Due in ${daysUntilDue} ${daysUntilDue === 1 ? 'day' : 'days'}`, color: 'bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft/30 dark:text-acr-warn-soft-ink' };
     return { status: 'current', label: 'Current', color: 'bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink' };
   };
 
@@ -999,6 +1087,21 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
               stopLabel="Stop reading portal"
               data-testid="borrower-portal-read-aloud"
             />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                if (!(await onSignOut())) {
+                  setPaymentStatusMessage({
+                    type: 'error',
+                    message: "We couldn't sign you out. Check your connection and try again — you are still signed in on this device.",
+                  });
+                }
+              }}
+              data-testid="button-sign-out"
+            >
+              Sign out
+            </Button>
             <Badge className={paymentStatusBadge.color} data-testid="badge-payment-status" aria-label={`Payment status: ${paymentStatusBadge.label}`}>
               <span className="tabular-nums">{paymentStatusBadge.label}</span>
             </Badge>
@@ -1074,7 +1177,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                 )}
                 {note.nextPaymentDate && (
                   <p className={`text-sm mt-1 tabular-nums ${paymentStatusBadge.status === 'late' ? 'text-acr-neg dark:text-acr-neg font-semibold' : 'text-muted-foreground'}`}>
-                    Due {format(new Date(note.nextPaymentDate), 'MMMM d, yyyy')}
+                    Due {formatCalendarDateLong(note.nextPaymentDate)}
                   </p>
                 )}
                 {/* Only claim automatic collection when a debit could really
@@ -1327,12 +1430,12 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
               <div className="space-y-3">
                 <div className="flex justify-between py-2 border-b">
                   <dt className="text-sm text-muted-foreground">Start date</dt>
-                  <dd className="font-medium tabular-nums">{format(new Date(note.startDate), 'MMM d, yyyy')}</dd>
+                  <dd className="font-medium tabular-nums">{formatCalendarDate(note.startDate)}</dd>
                 </div>
                 {note.maturityDate && (
                   <div className="flex justify-between py-2 border-b">
                     <dt className="text-sm text-muted-foreground">Maturity date</dt>
-                    <dd className="font-medium tabular-nums">{format(new Date(note.maturityDate), 'MMM d, yyyy')}</dd>
+                    <dd className="font-medium tabular-nums">{formatCalendarDate(note.maturityDate)}</dd>
                   </div>
                 )}
                 <div className="flex justify-between py-2 border-b">
@@ -1408,7 +1511,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                 borrowerFirstName={borrower?.firstName ?? null}
                 lenderName={data.lenderName ?? null}
                 loanNumber={note.id}
-                emailOnFile={verifiedEmail ?? null}
+                emailOnFile={data.signedInEmail}
               />
             </Suspense>
           </TabsContent>
@@ -1454,7 +1557,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                     <TableBody>
                           {payments.slice(0, visiblePayments).map((payment) => (
                             <TableRow key={payment.id} data-testid={`payment-row-${payment.id}`}>
-                              <TableCell className="text-xs sm:text-sm tabular-nums">{format(new Date(payment.paymentDate), 'MMM d, yyyy')}</TableCell>
+                              <TableCell className="text-xs sm:text-sm tabular-nums">{payment.paymentDate ? format(new Date(payment.paymentDate), 'MMM d, yyyy') : '—'}</TableCell>
                               <TableCell className="text-right font-medium text-xs sm:text-sm tabular-nums">
                                 ${Number(payment.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </TableCell>
@@ -1574,7 +1677,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                                 <p className="whitespace-pre-wrap">{msg.content}</p>
                                 <p className={`text-xs mt-1 opacity-70 tabular-nums ${isBorrower ? "text-right" : ""}`}>
                                   <span className="sr-only">{isBorrower ? "Sent" : "Received"} — </span>
-                                  {isBorrower ? "You" : "Your lender"} · {format(new Date(msg.createdAt!), "MMM d, h:mm a")}
+                                  {isBorrower ? "You" : "Your lender"}{msg.createdAt ? ` · ${format(new Date(msg.createdAt), "MMM d, h:mm a")}` : ""}
                                 </p>
                               </div>
                             </div>
@@ -1680,7 +1783,7 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                           <TableRow key={row.paymentNumber} data-testid={`schedule-row-${row.paymentNumber}`}>
                             <TableCell className="font-medium text-xs sm:text-sm tabular-nums">{row.paymentNumber}</TableCell>
                             <TableCell className="text-xs sm:text-sm tabular-nums">
-                              <time dateTime={new Date(row.dueDate).toISOString()}>{format(new Date(row.dueDate), 'MMM d, yyyy')}</time>
+                              <time dateTime={new Date(row.dueDate).toISOString()}>{formatCalendarDate(row.dueDate)}</time>
                             </TableCell>
                             <TableCell className="text-right text-xs sm:text-sm tabular-nums">${row.payment.toFixed(2)}</TableCell>
                             <TableCell className="text-right text-muted-foreground hidden sm:table-cell tabular-nums">
@@ -1837,9 +1940,17 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="statement">Account statement</SelectItem>
-                  <SelectItem value="1098">Form 1098 (mortgage interest — tax)</SelectItem>
+                  {/* Offered once the lender has issued one, never before. */}
+                  {data.form1098Years.length > 0 && (
+                    <SelectItem value="1098">Form 1098 (mortgage interest — tax)</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
+              {data.form1098Years.length === 0 && (
+                <p className="text-xs text-muted-foreground" data-testid="text-no-1098-issued">
+                  {collectorName === "your lender" ? "Your lender" : collectorName} hasn't issued a Form 1098 for this loan. If they do, you can download it here.
+                </p>
+              )}
             </div>
 
             {statementType === '1098' && (
@@ -1850,10 +1961,9 @@ function BorrowerDashboard({ data, verifiedEmail }: { data: BorrowerLoanData; ve
                     <SelectValue placeholder="Select year" />
                   </SelectTrigger>
                   <SelectContent>
-                    {[0, 1, 2, 3, 4].map(offset => {
-                      const year = new Date().getFullYear() - offset;
-                      return <SelectItem key={year} value={year.toString()}>{year}</SelectItem>;
-                    })}
+                    {data.form1098Years.map((year) => (
+                      <SelectItem key={year} value={year.toString()}>{year}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

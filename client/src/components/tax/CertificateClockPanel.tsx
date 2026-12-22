@@ -19,6 +19,7 @@ import { formatDate } from "@/lib/format";
 import type { Clock } from "@shared/tax/clock";
 import { CertificateLedgerPanel } from "./CertificateLedgerPanel";
 import { MoveToLandControl } from "./MoveToLandControl";
+import { UpdateCertificateStatus } from "./UpdateCertificateStatus";
 
 const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const PHASE_LABEL: Record<Clock["phase"], string> = {
@@ -47,6 +48,7 @@ export function CertificateClockPanel({ certificateId, label, onClose }: { certi
       ) : (
         <>
           <ClockBody c={q.data} />
+          <div className="mt-4"><UpdateCertificateStatus certificateId={certificateId} label={label} clock={q.data} /></div>
           {q.data.phase === "deed_held" && <div className="mt-4"><MoveToLandControl certificateId={certificateId} /></div>}
         </>
       )}

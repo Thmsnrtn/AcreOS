@@ -366,6 +366,7 @@ import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 // held by the jobRuntime path during graceful shutdown.
 import { secretEquals } from "./utils/secretEquals";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 // The job-locks janitor (clean_expired_job_locks) and the borrower-session
@@ -830,7 +831,7 @@ export async function registerRoutes(
       }
 
       const { fullTextSearch } = await import("./services/fullTextSearch");
-      const results = await fullTextSearch.search(org.id, query, limit);
+      const results = await fullTextSearch.search(org.id, query, limit, await assignedLeadScopeForRequest(req));
       res.json({ results, query, total: results.length });
     } catch (err) {
       Errors.internal(res, err);
@@ -950,6 +951,10 @@ export async function registerRoutes(
 
   api.get("/api/dashboard/stats", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     const org = req.organization;
+    // One cached answer per organization, so a person limited to their
+    // assigned leads is answered fresh, with their own lead count.
+    const leadScope = await assignedLeadScopeForRequest(req);
+    if (leadScope) return res.json(await storage.getDashboardStats(org.id, leadScope));
     const key = org.id as number;
     const now = clock.nowMs();
     const cached = statsCache.get(key);
@@ -971,7 +976,8 @@ export async function registerRoutes(
         return Errors.badRequest(res, "ids must be a non-empty array");
       }
       
-      const leadsToDelete = await storage.getLeadsByIds(org.id, ids);
+      const leadScope = await assignedLeadScopeForRequest(req);
+      const leadsToDelete = (await storage.getLeadsByIds(org.id, ids)).filter((l) => !leadScope || l.assignedTo === leadScope.assignedTo);
       
       res.json({
         count: leadsToDelete.length,
@@ -1196,7 +1202,7 @@ export async function registerRoutes(
   app.get("/api/leads/deleted", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const org = req.organization;
-      const deletedLeads = await storage.getDeletedLeads(org.id);
+      const deletedLeads = await storage.getDeletedLeads(org.id, await assignedLeadScopeForRequest(req));
       res.json(deletedLeads);
     } catch (error) {
       logger.error("Get deleted leads error", error instanceof Error ? error : undefined);

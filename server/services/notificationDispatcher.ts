@@ -639,59 +639,30 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
     );
   }
 
-  let members: Array<{ userId: string; email: string | null; isActive: boolean }> = [];
+  // Leg 2 — persisted in-app row per active member, by their own preference.
   // Lazy: the preferences service opens the db module; this dispatcher is
   // imported at boot by modules that must stay off the db graph.
   const { notificationPrefsService } = await import("./notificationPreferences");
-  try {
-    const { storage } = await import("../storage");
-    members = (await storage.getTeamMembers(event.orgId)).map((m) => ({
-      userId: m.userId,
-      email: m.email ?? null,
-      isActive: m.isActive,
-    }));
-  } catch (err) {
-    logger.error(
-      `[notification-dispatcher] could not list org ${event.orgId} members for ${event.type} — no tray rows written`,
-      err instanceof Error ? err : undefined,
-    );
-    delivery.failed++;
-    return delivery;
-  }
+  const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
+  const { members, ...inAppLeg } = await notifyActiveMembersInApp(event.orgId, preferenceId, {
+    type: preferenceId,
+    title,
+    message,
+    entityType: event.pendingActionId != null ? "pending_action" : null,
+    entityId: event.pendingActionId ?? null,
+    metadata: {
+      source: "pax_ask",
+      eventType: event.type,
+      actionUrl: PAX_ASK_ACTION_URL,
+      count: event.count ?? null,
+      pendingActionId: event.pendingActionId ?? null,
+    },
+  });
+  delivery.inApp += inAppLeg.inApp;
+  delivery.skipped += inAppLeg.skipped;
+  delivery.failed += inAppLeg.failed;
 
-  for (const member of members.filter((m) => m.isActive)) {
-    // Leg 2 — persisted in-app row, by the member's own preference.
-    try {
-      if (await notificationPrefsService.shouldNotify(member.userId, event.orgId, preferenceId, "inApp")) {
-        const { storage } = await import("../storage");
-        await storage.createNotification({
-          organizationId: event.orgId,
-          userId: member.userId,
-          type: preferenceId,
-          title,
-          message,
-          entityType: event.pendingActionId != null ? "pending_action" : null,
-          entityId: event.pendingActionId ?? null,
-          metadata: {
-            source: "pax_ask",
-            eventType: event.type,
-            actionUrl: PAX_ASK_ACTION_URL,
-            count: event.count ?? null,
-            pendingActionId: event.pendingActionId ?? null,
-          },
-        });
-        delivery.inApp++;
-      } else {
-        delivery.skipped++;
-      }
-    } catch (err) {
-      delivery.failed++;
-      logger.error(
-        `[notification-dispatcher] in-app row for ${event.type} failed for user ${member.userId}`,
-        err instanceof Error ? err : undefined,
-      );
-    }
-
+  for (const member of members) {
     // Leg 3 — system-lane email, by the member's own preference. Counted
     // ONLY when the provider accepted it; no address or no rail → skipped.
     try {

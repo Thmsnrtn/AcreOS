@@ -23,6 +23,7 @@ import {
 import { CartesianChart, PieChart as KitPieChart } from "@/components/ui/chart";
 import { chartColor, chartPalette } from "@/lib/chartPalette";
 import { CHART_MUTED } from "@/lib/chart-colors";
+import { NO_REPLIES_LOGGED } from "@shared/outreach/campaignReplies";
 // CVD-safe Wong palette (WCAG 2.2 SC 1.4.11). Pair with strokeDash/shape for grayscale.
 const COLORS = chartPalette;
 
@@ -260,10 +261,10 @@ export function AnalyticsContent() {
   });
 
   const { data: campaigns, isLoading: loadingCampaigns } = useQuery<{
-    campaigns: { id: number; name: string; sent: number; responses: number; responseRate: number; roi: number }[];
+    campaigns: { id: number; name: string; sent: number; responses: number; responseRate: number | null; roi: number }[];
     totalSent: number;
     totalResponses: number;
-    avgResponseRate: number;
+    avgResponseRate: number | null;
   }>({
     queryKey: [`/api/analytics/campaigns?range=${dateRange}`],
   });
@@ -716,11 +717,13 @@ export function AnalyticsContent() {
                     <tr key={campaign.id} className="border-b last:border-b-0">
                       <td className="py-2 px-3 font-medium">{campaign.name}</td>
                       <td className="text-right py-2 px-3">{campaign.sent.toLocaleString()}</td>
-                      <td className="text-right py-2 px-3">{campaign.responses.toLocaleString()}</td>
+                      <td className="text-right py-2 px-3">{campaign.responses > 0 ? campaign.responses.toLocaleString() : NO_REPLIES_LOGGED}</td>
                       <td className="text-right py-2 px-3">
-                        <Badge variant={campaign.responseRate > 10 ? "default" : "secondary"}>
-                          {formatPercent(campaign.responseRate)}
-                        </Badge>
+                        {campaign.responseRate === null ? "—" : (
+                          <Badge variant={campaign.responseRate > 10 ? "default" : "secondary"}>
+                            {formatPercent(campaign.responseRate)}
+                          </Badge>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -729,9 +732,9 @@ export function AnalyticsContent() {
                   <tr>
                     <td className="py-2 px-3 font-bold">Total</td>
                     <td className="text-right py-2 px-3 font-bold">{campaigns.totalSent.toLocaleString()}</td>
-                    <td className="text-right py-2 px-3 font-bold">{campaigns.totalResponses.toLocaleString()}</td>
+                    <td className="text-right py-2 px-3 font-bold">{campaigns.totalResponses > 0 ? campaigns.totalResponses.toLocaleString() : NO_REPLIES_LOGGED}</td>
                     <td className="text-right py-2 px-3">
-                      <Badge>{formatPercent(campaigns.avgResponseRate)}</Badge>
+                      {campaigns.avgResponseRate === null ? "—" : <Badge>{formatPercent(campaigns.avgResponseRate)}</Badge>}
                     </td>
                   </tr>
                 </tfoot>

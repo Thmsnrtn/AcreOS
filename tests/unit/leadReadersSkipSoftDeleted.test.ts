@@ -150,7 +150,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/ai/wholesaleTools.ts", owner: "paxGetWholesaleBuyerMatches", shape: "builder", n: 1, cls: "by-id", why: "buyer profiles joined to their lead for the name" },
   { file: "server/ai/wholesaleTools.ts", owner: "paxGetWholesaleBuyers", shape: "builder", n: 1, cls: "by-id", why: "buyer profiles joined to their lead for the name" },
   { file: "server/middleware/assignedLeadScopeGate.ts", owner: "assignedLeadScopeGate", shape: "builder", n: 1, cls: "by-id", why: "authorization gate over requested ids; denies nothing extra by seeing a deleted row" },
-  { file: "server/routes-admin.ts", owner: "GET /api/campaigns/:id/mail-attribution", shape: "builder", n: 1, cls: "deliberate", why: "historical attribution of mailed pieces: the outcome happened" },
   { file: "server/routes-ai-draft.ts", owner: "POST /draft-reply", shape: "builder", n: 1, cls: "by-id", why: "one lead by id for a draft the operator asked for" },
   { file: "server/routes-buyer-analytics.ts", owner: "GET /api/buyer-profiles/freshness", shape: "builder", n: 1, cls: "by-id", why: "buyer profile list, joined to its lead for the name only" },
   { file: "server/routes-buyer-blasts.ts", owner: "GET /api/buyer-blasts/:id", shape: "builder", n: 1, cls: "by-id", why: "recipients of a blast already sent, joined for the name" },

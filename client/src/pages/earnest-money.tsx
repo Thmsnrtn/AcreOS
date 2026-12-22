@@ -43,7 +43,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { formatDate } from "@/lib/format";
+import { calendarDaysUntil, formatCalendarDate, todayForInput } from "@/lib/calendar-date";
 import { Verbs } from "@/lib/labels";
 import { DealCombobox } from "@/components/record-pickers";
 import { dealIdFromSearch } from "@/lib/earnest-money-deal";
@@ -97,9 +97,21 @@ function fmtUsd(cents: number): string {
   }).format(Math.round(cents / 100));
 }
 
-function daysFromToday(iso: string): number {
-  const d = new Date(iso);
-  return Math.ceil((d.getTime() - Date.now()) / 86_400_000);
+/**
+ * The status to show. Nothing rewrites a stored "held" when its refundable-until
+ * date passes, so the page reads the date: once that day is over, a held deposit
+ * IS non-refundable, whatever the row still says.
+ */
+function shownStatus(h: Hold): Status {
+  const days = calendarDaysUntil(h.refundableUntilAt);
+  return h.status === "held" && days !== null && days < 0 ? "non_refundable" : h.status;
+}
+
+/** "5d left" / "today" / "ended 7d ago" for a deposit still held; null otherwise. */
+function refundWindow(h: Hold): { days: number; label: string } | null {
+  const days = h.status === "held" ? calendarDaysUntil(h.refundableUntilAt) : null;
+  if (days === null) return null;
+  return { days, label: days < 0 ? `ended ${-days}d ago` : days === 0 ? "today" : `${days}d left` };
 }
 
 export default function EarnestMoneyPage() {
@@ -121,7 +133,9 @@ export default function EarnestMoneyPage() {
     queryKey: ["/api/earnest-money", statusFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
-      if (statusFilter !== "all" && statusFilter !== "active") params.set("status", statusFilter);
+      // Held and non-refundable are told apart by date on this page (shownStatus),
+      // so those two filters read every hold and are applied below.
+      if (!["all", "active", "held", "non_refundable"].includes(statusFilter)) params.set("status", statusFilter);
       const res = await fetch(`/api/earnest-money?${params}`, { credentials: "include" });
       if (!res.ok) throw new Error(`Failed (${res.status})`);
       return res.json();
@@ -132,7 +146,17 @@ export default function EarnestMoneyPage() {
   if (statusFilter === "active") {
     holds = holds.filter((h) => h.status === "held" || h.status === "pending" || h.status === "non_refundable");
   }
+  if (statusFilter === "held" || statusFilter === "non_refundable") {
+    holds = holds.filter((h) => shownStatus(h) === statusFilter);
+  }
   if (forDealId !== null) holds = holds.filter((h) => h.dealId === forDealId);
+
+  // The at-risk read also returns deposits whose date has already passed. Those
+  // are no longer at risk, so the banner counts only the ones still refundable.
+  const closing = (atRisk.data?.holds ?? []).flatMap((h) => {
+    const period = refundWindow(h);
+    return period && period.days >= 0 && period.days <= 7 ? [{ h, period }] : [];
+  });
 
   return (
     <PageShell label="Earnest money">
@@ -160,9 +184,8 @@ export default function EarnestMoneyPage() {
               Call the title company at a phone number you looked up
               independently (their website — NEVER the email signature on
               the wire instructions). Confirm bank, routing, and account
-              verbally. Wire fraud at closing has lost AcreOS customers
-              $40K+ on a single deal. AcreOS will not unlock disbursement
-              until this is confirmed in the closing checklist.
+              verbally. AcreOS will not unlock disbursement until this is
+              confirmed in the closing checklist.
             </p>
           </div>
         </div>
@@ -194,31 +217,33 @@ export default function EarnestMoneyPage() {
       </div>
 
       {/* At-risk banner — Trey's specific request. */}
-      {atRisk.data && atRisk.data.holds.length > 0 && (
-        <Card className="mb-6 border-acr-warning/30 bg-acr-warning/5">
+      {atRisk.isError && (
+        <div className="mb-6" data-testid="emd-at-risk-error">
+          <QueryErrorFor q={atRisk} what="deposits about to become non-refundable" />
+        </div>
+      )}
+      {closing.length > 0 && (
+        <Card className="mb-6 border-acr-warning/30 bg-acr-warning/5" data-testid="emd-at-risk">
           <div className="p-5">
             <div className="flex items-center gap-2 mb-3">
               <AlertTriangle className="w-5 h-5 text-acr-warning" aria-hidden="true" />
               <h2 className="text-sm font-semibold">
-                {atRisk.data.holds.length} EMD{atRisk.data.holds.length === 1 ? "" : "s"} becoming non-refundable in ≤ 7 days
+                {closing.length} EMD{closing.length === 1 ? "" : "s"} becoming non-refundable in ≤ 7 days
               </h2>
-              <span className="ml-auto text-sm font-mono">{fmtUsd(atRisk.data.totalAtRiskCents)} at risk</span>
+              <span className="ml-auto text-sm font-mono">{fmtUsd(closing.reduce((sum, { h }) => sum + h.amountCents, 0))} at risk</span>
             </div>
             <ul className="space-y-1 text-sm">
-              {atRisk.data.holds.map((h) => {
-                const days = daysFromToday(h.refundableUntilAt);
-                return (
-                  <li key={h.id} className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-xs">
-                      {h.referenceNumber ?? h.id.slice(0, 8)} · {h.titleCompany ?? "—"}
-                    </span>
-                    <span className="text-xs text-muted-foreground">{fmtUsd(h.amountCents)}</span>
-                    <span className={`text-xs font-semibold ${days < 0 ? "text-acr-neg" : days <= 2 ? "text-acr-neg" : "text-acr-warning"}`}>
-                      {days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? "today" : `${days}d left`}
-                    </span>
-                  </li>
-                );
-              })}
+              {closing.map(({ h, period }) => (
+                <li key={h.id} className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-xs">
+                    {h.referenceNumber ?? h.id.slice(0, 8)} · {h.titleCompany ?? "—"}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{fmtUsd(h.amountCents)}</span>
+                  <span className={`text-xs font-semibold ${period.days <= 2 ? "text-acr-neg" : "text-acr-warning"}`}>
+                    {period.label}
+                  </span>
+                </li>
+              ))}
             </ul>
           </div>
         </Card>
@@ -246,7 +271,7 @@ export default function EarnestMoneyPage() {
         <EmptyState
           icon={Banknote}
           headline="No EMD holds"
-          subtitle="Record an earnest-money deposit when you wire to title. The inspection-period timer flips status to non-refundable on day N+1."
+          subtitle="Record an earnest-money deposit when you wire to title. Once its refundable-until date has passed, it shows here as non-refundable."
           cta={{
             label: "Record EMD",
             onClick: () => setCreateOpen(true),
@@ -260,7 +285,7 @@ export default function EarnestMoneyPage() {
               phone widths. md+ renders the full table below. */}
           <ul className="md:hidden divide-y divide-border/40" data-testid="list-emd-mobile">
             {holds.map((h) => {
-              const days = h.status === "held" ? daysFromToday(h.refundableUntilAt) : null;
+              const period = refundWindow(h);
               return (
                 <li key={h.id} className="px-4 py-3" data-testid={`card-emd-${h.id}`}>
                   <div className="flex items-start justify-between gap-3">
@@ -274,14 +299,14 @@ export default function EarnestMoneyPage() {
                   </div>
                   <div className="flex items-center justify-between gap-3 mt-2 text-xs">
                     <span className="text-muted-foreground">
-                      Deposited {formatDate(h.depositedAt)} · Refundable until {formatDate(h.refundableUntilAt)}
-                      {days !== null && (
-                        <span className={`ml-1 ${days < 0 ? "text-acr-neg font-semibold" : days <= 2 ? "text-acr-warning" : ""}`}>
-                          ({days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? "today" : `${days}d`})
+                      Deposited {formatCalendarDate(h.depositedAt)} · Refundable until {formatCalendarDate(h.refundableUntilAt)}
+                      {period && (
+                        <span className={`ml-1 ${period.days < 0 ? "text-acr-neg font-semibold" : period.days <= 2 ? "text-acr-warning" : ""}`}>
+                          ({period.label})
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0">{STATUS_LABELS[h.status]}</span>
+                    <span className="shrink-0">{STATUS_LABELS[shownStatus(h)]}</span>
                   </div>
                   {(h.status === "held" || h.status === "non_refundable" || h.status === "pending") && (
                     <div className="mt-2">
@@ -309,22 +334,22 @@ export default function EarnestMoneyPage() {
               </thead>
               <tbody>
                 {holds.map((h) => {
-                  const days = h.status === "held" ? daysFromToday(h.refundableUntilAt) : null;
+                  const period = refundWindow(h);
                   return (
                     <tr key={h.id} className="border-t border-border/40">
                       <td className="px-3 py-2.5 text-xs">{h.titleCompany ?? "—"}</td>
                       <td className="px-3 py-2.5 text-xs font-mono">{h.referenceNumber ?? h.id.slice(0, 8)}</td>
                       <td className="px-3 py-2.5 text-right font-mono">{fmtUsd(h.amountCents)}</td>
-                      <td className="px-3 py-2.5 text-xs">{formatDate(h.depositedAt)}</td>
+                      <td className="px-3 py-2.5 text-xs">{formatCalendarDate(h.depositedAt)}</td>
                       <td className="px-3 py-2.5 text-xs">
-                        {formatDate(h.refundableUntilAt)}
-                        {days !== null && (
-                          <span className={`ml-1.5 text-micro ${days < 0 ? "text-acr-neg font-semibold" : days <= 2 ? "text-acr-warning" : "text-muted-foreground"}`}>
-                            ({days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? "today" : `${days}d`})
+                        {formatCalendarDate(h.refundableUntilAt)}
+                        {period && (
+                          <span className={`ml-1.5 text-micro ${period.days < 0 ? "text-acr-neg font-semibold" : period.days <= 2 ? "text-acr-warning" : "text-muted-foreground"}`}>
+                            ({period.label})
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-xs">{STATUS_LABELS[h.status]}</td>
+                      <td className="px-3 py-2.5 text-xs">{STATUS_LABELS[shownStatus(h)]}</td>
                       <td className="px-3 py-2.5 text-right">
                         {(h.status === "held" || h.status === "non_refundable" || h.status === "pending") && (
                           <TerminalActions holdId={h.id} amountCents={h.amountCents} />
@@ -444,13 +469,13 @@ function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean;
   const [amount, setAmount] = useState("");
   const [titleCompany, setTitleCompany] = useState("");
   const [referenceNumber, setReferenceNumber] = useState("");
-  const [depositedAt, setDepositedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [depositedAt, setDepositedAt] = useState(() => todayForInput());
   const [inspectionDays, setInspectionDays] = useState("7");
   const [dealId, setDealId] = useState(defaultDealId !== null ? String(defaultDealId) : "");
 
   const reset = () => {
     setAmount(""); setTitleCompany(""); setReferenceNumber("");
-    setDepositedAt(new Date().toISOString().slice(0, 10));
+    setDepositedAt(todayForInput());
     setInspectionDays("7"); setDealId(defaultDealId !== null ? String(defaultDealId) : "");
   };
 
@@ -496,8 +521,9 @@ function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean;
         <DialogHeader>
           <DialogTitle>Record earnest-money deposit</DialogTitle>
           <DialogDescription>
-            Inspection-period clock starts on the deposit date. Refundable until
-            day N+1, non-refundable thereafter.
+            The inspection period is counted from the deposit date. A deposit
+            made on the 1st with 7 days is refundable through the 8th, and
+            non-refundable after that.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">

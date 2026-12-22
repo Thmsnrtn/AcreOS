@@ -8,7 +8,8 @@
  *      existed as an operator-triggered action: a landlord who never pressed
  *      "generate scheduled" had an EMPTY rent_charges table, so every arrears
  *      number computed over rent that was owed and never recorded. This cycle
- *      runs it for every org with a generatable lease, through today.
+ *      runs it for every org with a generatable lease, through today, and for
+ *      no month before AcreOS was tracking the lease (`trackedFromMonths`).
  *      Generation is idempotent twice over (the planner subtracts periods
  *      already on the ledger; the insert is ON CONFLICT DO NOTHING), so a
  *      rerun — or the operator ALSO pressing the button — posts nothing twice.
@@ -41,11 +42,10 @@
 import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { db } from "../db";
 import { eventMeshEvents, lateFeeRules, rentalLeases, rentCharges } from "@shared/schema";
-import { GENERATABLE_LEASE_STATUSES } from "@shared/rental/leaseActivation";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import { eventMeshPublisher } from "./eventMeshPublisher";
-import { generateScheduledCharges } from "./rental/rentChargeGenerator";
+import { generatableLease, generateScheduledCharges, leaseOnLiveProperty } from "./rental/rentChargeGenerator";
 import { outstandingCentsForCharge } from "./rental/rentCollection";
 import { clock } from "../utils/clock";
 import { realLease } from "./onboarding/sampleFilters";
@@ -174,12 +174,16 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
     )
       .selectDistinct({ organizationId: rentalLeases.organizationId })
       .from(rentalLeases)
-      .where(inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]));
+      .where(generatableLease());
     for (const { organizationId } of orgRows) {
       try {
         // A demonstration lease ("Try with sample data") is not rent anyone
-        // owes: the cycle posts nothing against it (realLeasesOnly).
-        const gen = await generateScheduledCharges({ organizationId, throughDate: todayIso, realLeasesOnly: true });
+        // owes: the cycle posts nothing against it (realLeasesOnly). Nor does it
+        // post months from before AcreOS was tracking a lease (fromTrackedMonth):
+        // nobody has looked at them, and they stay on the operator's Rent due list.
+        const gen = await generateScheduledCharges({
+          organizationId, throughDate: todayIso, realLeasesOnly: true, fromTrackedMonth: true,
+        });
         result.orgsGenerated += 1;
         result.chargesInserted += gen.inserted;
       } catch (err) {
@@ -223,7 +227,11 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
         and(
           gt(rentCharges.balanceCents, 0),
           lt(rentCharges.dueDate, todayIso),
-          eq(rentalLeases.status, "active"),
+          // `renewed` too: the old lease keeps charging until its new term
+          // starts, and unpaid rent on it is still late.
+          inArray(rentalLeases.status, ["active", "renewed"]),
+          // A property the operator has deleted is not collected for.
+          leaseOnLiveProperty(),
           // No "rent is late" signal about a demonstration lease.
           realLease(),
         ),

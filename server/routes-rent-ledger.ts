@@ -219,7 +219,14 @@ const scheduledPreviewSchema = z.object({
   leaseId: z.string().uuid().optional(),
 });
 
-const generateScheduledSchema = scheduledPreviewSchema;
+const generateScheduledSchema = scheduledPreviewSchema.extend({
+  /**
+   * The first month to post (YYYY-MM-01), picked on the Rent due card. The only
+   * way to post months from before the ledger's first one, and for one lease at
+   * a time, so a whole account is never back-filled in one call.
+   */
+  fromMonth: isoDate.regex(/-01$/, "Use the first day of the month.").optional(),
+}).refine((b) => !b.fromMonth || b.leaseId, { path: ["leaseId"], message: "Choose one lease to post earlier months for." });
 
 // P3-3 rent collection: create a card checkout for what the lease still owes.
 // Amount omitted ⇒ the full derived outstanding across every open charge.
@@ -1077,6 +1084,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         organizationId: orgId,
         throughDate,
         leaseId: parsed.data.leaseId,
+        fromMonth: parsed.data.fromMonth,
         userId,
       });
 
@@ -1372,7 +1380,9 @@ export function registerRentLedgerRoutes(app: Express): void {
       const [lease] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
       if (!lease) return Errors.notFound(res, "Lease");
-      if (lease.status !== "active" && lease.status !== "pending_signature") {
+      // Rent still owed on an ended or renewed lease is still owed; only a
+      // draft has no tenancy to collect for.
+      if (lease.status === "draft") {
         return Errors.badRequest(res, "This lease is not in a state that collects rent.", { reason: "lease_not_collectable" });
       }
 
