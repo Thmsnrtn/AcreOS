@@ -119,6 +119,10 @@ vi.mock("../../server/storage", () => ({
   },
   db: {},
 }));
+// 2026-12-21: the optimizer runs only on a campaign with a logged reply.
+vi.mock("../../server/storage/campaignReplies", () => ({
+  withLoggedReplies: async (_org: number, rows: object[]) => rows.map((c) => ({ ...c, totalResponded: 1 })),
+}));
 vi.mock("../../server/services/agentLlmTraces", () => ({ logAgentTrace: async () => undefined }));
 vi.mock("../../server/services/voiceLearning", () => ({ voiceLearningService: { getProfile: async () => null } }));
 vi.mock("../../server/services/paxModelTier", () => ({
@@ -516,7 +520,7 @@ describe("the allowance wall: credits fund Pax turns only, and refusals name onl
 describe("background AI jobs follow the rule and their spend counts", () => {
   beforeEach(async () => {
     resetState();
-    h.campaigns = [{ id: 1, organizationId: 7, name: "c", type: "email", totalSent: 100 }];
+    h.campaigns = [{ id: 1, organizationId: 7, name: "c", type: "email", totalSent: 1000 }];
     await resetAllowanceCache();
   });
 

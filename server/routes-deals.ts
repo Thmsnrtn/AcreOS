@@ -211,6 +211,9 @@ const paginationQuerySchema = z.object({
   // AND legacy-null deals (a null book was always a client deal); 'own_investment'
   // matches only the explicitly tagged own-book deals. Omitted = no book filter.
   book: z.enum(["client", "own_investment"]).optional(),
+  // The same values /api/deals/aggregates takes, so the list and the totals
+  // above it cover the same deals.
+  type: z.enum(["all", "acquisition", "disposition"]).default("all"),
 });
 
 /**
@@ -243,9 +246,9 @@ export function registerDealRoutes(app: Express): void {
     if (!pagination.success) {
       return Errors.badRequest(res, "Invalid pagination parameters", pagination.error.issues);
     }
-    const { page, pageSize, sortBy, sortOrder, book } = pagination.data;
+    const { page, pageSize, sortBy, sortOrder, book, type } = pagination.data;
 
-    const result = await storage.getDealsPaginated(org.id, { page, pageSize, sortBy, sortOrder }, { book });
+    const result = await storage.getDealsPaginated(org.id, { page, pageSize, sortBy, sortOrder }, { book, type: type === "all" ? undefined : type });
 
     res.json({
       data: result.data,

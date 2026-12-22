@@ -36,12 +36,14 @@
  */
 
 import { db } from "../db";
-import { organizations, leads, deals, userActivationEvents, supportCases } from "@shared/schema";
-import { count, sql, gte, and, eq, lt, inArray, isNull } from "drizzle-orm";
+import { organizations, leads, notes, properties, userActivationEvents, supportCases } from "@shared/schema";
+import { count, sql, gte, and, eq, lt, ne, inArray, isNull } from "drizzle-orm";
 import { METERED_TIERS, planLimitsFor } from "./planLimits";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { closestPlanLimit, type MeteredResource } from "./planLimits";
+import { liveNote } from "../storage/liveNotes";
 
 /**
  * The five customer doors (CLAUDE.md: "Today · Map · Deals · Finance · Pax"),
@@ -86,10 +88,10 @@ export interface SupportCategoryShift {
 export interface ExpansionSignal {
   orgId: number;
   orgName: string;
-  /** Whichever of leads/deals is closest to its limit, as a percentage. */
+  /** Whichever capped record type is closest to its limit, as a percentage. */
   usagePercent: number;
   /** Which resource that was. */
-  limitingResource: "leads" | "deals";
+  limitingResource: MeteredResource;
   /**
    * Days until the limiting resource reaches its limit, extrapolated from the
    * MEASURED add-rate over the last 30 days. Null when that rate is zero (the
@@ -309,33 +311,20 @@ export async function computeLeadingIndicators(): Promise<LeadingIndicators> {
       const limits = planLimitsFor(org.tier);
       if (!limits) continue;
 
-      const [[leadTotals], [dealTotals]] = await Promise.all([
-        db
-          .select({
-            total: count(),
-            added: sql<number>`count(*) FILTER (WHERE ${leads.createdAt} >= ${thirtyDaysAgo})::int`,
-          })
-          .from(leads)
-          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt))),
-        db
-          .select({
-            total: count(),
-            added: sql<number>`count(*) FILTER (WHERE ${deals.createdAt} >= ${thirtyDaysAgo})::int`,
-          })
-          .from(deals)
-          .where(eq(deals.organizationId, org.id)),
-      ]);
+      const closest = await closestPlanLimit(org.id);
+      if (!closest || closest.usage < 0.8) continue;
+      const { resource: limitingResource, current: used, limit, usage } = closest;
 
-      const leadUsage = Number(leadTotals?.total ?? 0) / limits.leads;
-      const dealUsage = Number(dealTotals?.total ?? 0) / limits.deals;
-      const limitingResource: "leads" | "deals" = leadUsage >= dealUsage ? "leads" : "deals";
-      const usage = Math.max(leadUsage, dealUsage);
-      if (usage < 0.8) continue;
-
-      const used = limitingResource === "leads" ? Number(leadTotals?.total ?? 0) : Number(dealTotals?.total ?? 0);
-      const addedIn30 =
-        limitingResource === "leads" ? Number(leadTotals?.added ?? 0) : Number(dealTotals?.added ?? 0);
-      const limit = limitingResource === "leads" ? limits.leads : limits.deals;
+      const addedOf = {
+        leads: () => db.select({ added: count() }).from(leads)
+          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt), gte(leads.createdAt, thirtyDaysAgo))),
+        properties: () => db.select({ added: count() }).from(properties)
+          .where(and(eq(properties.organizationId, org.id), ne(properties.status, "deleted"), gte(properties.createdAt, thirtyDaysAgo))),
+        notes: () => db.select({ added: count() }).from(notes)
+          .where(and(eq(notes.organizationId, org.id), liveNote(), gte(notes.createdAt, thirtyDaysAgo))),
+      };
+      const [added] = await addedOf[limitingResource]();
+      const addedIn30 = Number(added?.added ?? 0);
       const perDay = addedIn30 / 30;
       const remaining = limit - used;
       // A stated model over measured inputs: the last 30 days' add-rate, held

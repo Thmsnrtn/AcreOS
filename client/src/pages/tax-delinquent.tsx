@@ -1,6 +1,6 @@
 import { useState, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { PageShell } from "@/components/page-shell";
 import { QueryErrorFor } from "@/components/query-error-state";
 import { Card, CardContent } from "@/components/ui/card";
@@ -52,7 +52,9 @@ export default function TaxDelinquentPage() {
   useDocumentTitle("Tax-delinquent pipeline");
   const qc = useQueryClient();
   const [importerOpen, setImporterOpen] = useState(false);
-  const [stateFilter, setStateFilter] = useState("");
+  // The county page links here with ?state=TN.
+  const search = useSearch();
+  const [stateFilter, setStateFilter] = useState(() => new URLSearchParams(search).get("state") ?? "");
   const [riskFilter, setRiskFilter] = useState<string>("all");
   const stateFilterId = useId();
 
