@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { ApiError, apiRequest, generateIdempotencyKey } from "@/lib/queryClient";
+import { refusalMessage } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { Campaign, InsertCampaign, CampaignOptimization } from "@shared/schema";
 import { useOperationKey } from "./use-operation-key";
@@ -309,4 +311,275 @@ export function useTestSendCampaign() {
       return res.json() as Promise<{ success: boolean; to: string; result: any }>;
     },
   });
+}
+
+// ─── Sending an email or text campaign ───────────────────────────────────────
+
+export type MessageChannel = "email" | "sms";
+
+/**
+ * Recipients per request. A request is cut off at 30 seconds on both ends and
+ * the server texts one person a second, so a whole campaign cannot ride one
+ * request: it would keep sending after the customer was told it failed. These
+ * sizes also match what one answer can name (5 blocked texts, 10 failures), so
+ * nobody's reason is dropped.
+ */
+export const SEND_BATCH_SIZE: Record<MessageChannel, number> = { email: 10, sms: 5 };
+
+export interface SendStop {
+  message: string;
+  /** Leads whose request got no usable answer: they may or may not have been reached. */
+  unknown: number;
+  action?: { label: string; href: string };
+}
+
+export interface CampaignSendOutcome {
+  sent: number;
+  failed: number;
+  chargedCents: number;
+  /** Who was passed over, in the server's words where it gives any. */
+  skipped: Array<{ reason: string; count: number }>;
+  failures: string[];
+  /** Why the send ended early; null when every lead was tried. */
+  stopped: SendStop | null;
+  /** Leads not settled when it stopped, in order. */
+  remaining: number[];
+}
+
+interface SendCampaignAnswer {
+  sent: number;
+  failed: number;
+  chargedCents: number;
+  total: number;
+  skippedDuplicates: number;
+  errors: string[];
+  // email
+  skipped?: { noEmail: number; notContactable: Array<{ reason: string }>; suppressed: number; alreadySent: number };
+  // sms
+  tcpaBlocked?: number;
+  tcpaBlockedSamples?: Array<{ reason: string }>;
+  quietHoursBlocked?: number;
+  quietHoursBlockedSamples?: Array<{ reason: string }>;
+}
+
+type Skip = { reason: string; count: number };
+
+const NO_EMAIL = "No email address on the lead";
+const NO_PHONE = "No phone number on the lead";
+const SUPPRESSED = "On your suppression list (bounced, complained or unsubscribed)";
+const ALREADY_SENT = "Already sent this campaign";
+const NOT_FOUND = "Lead no longer in your account";
+
+function reasons(rows: Array<{ reason: string }> | undefined, total: number | undefined, unnamed: string): Skip[] {
+  const named = (rows ?? []).map((r) => ({ reason: r.reason, count: 1 }));
+  return [...named, { reason: unnamed, count: Math.max(0, (total ?? named.length) - named.length) }];
+}
+
+function skipsFromAnswer(channel: MessageChannel, asked: number, a: SendCampaignAnswer): Skip[] {
+  if (channel === "email") {
+    return [
+      { reason: NO_EMAIL, count: a.skipped?.noEmail ?? 0 },
+      ...reasons(a.skipped?.notContactable, undefined, ""),
+      { reason: SUPPRESSED, count: a.skipped?.suppressed ?? 0 },
+      { reason: ALREADY_SENT, count: a.skippedDuplicates },
+      { reason: NOT_FOUND, count: asked - a.total },
+    ];
+  }
+  return [
+    // The text answer counts only leads with a phone number.
+    { reason: NO_PHONE, count: asked - a.total },
+    ...reasons(a.tcpaBlockedSamples, a.tcpaBlocked, "No written consent to text"),
+    ...reasons(a.quietHoursBlockedSamples, a.quietHoursBlocked, "Quiet hours where the lead lives"),
+    { reason: ALREADY_SENT, count: a.skippedDuplicates },
+  ];
+}
+
+/**
+ * A 400 that means "nobody in THIS request can be sent to". It is an answer
+ * about these leads, not a reason to stop: the next ones may be fine. Null for
+ * every other refusal (no connected identity, empty content, no credits).
+ */
+function skipsFromRefusal(channel: MessageChannel, asked: number, err: ApiError): Skip[] | null {
+  if (err.status !== 400) return null;
+  const sentence = err.body?.message ?? "";
+  if (/already been sent this campaign/.test(sentence)) return [{ reason: ALREADY_SENT, count: asked }];
+  const details = (err.body?.details ?? {}) as {
+    skipped?: { noEmail: number; notContactable: Array<{ reason: string }>; suppressed: number };
+    tcpaBlocked?: Array<{ reason: string }>;
+    quietHoursBlocked?: Array<{ reason: string }>;
+  };
+  if (channel === "email") {
+    if (!details.skipped) return null;
+    const { noEmail, notContactable, suppressed } = details.skipped;
+    return [
+      { reason: NO_EMAIL, count: noEmail },
+      ...reasons(notContactable, undefined, ""),
+      { reason: SUPPRESSED, count: suppressed },
+      { reason: NOT_FOUND, count: asked - noEmail - notContactable.length - suppressed },
+    ];
+  }
+  if (sentence === "No recipients with valid phone numbers") return [{ reason: NO_PHONE, count: asked }];
+  if (!details.tcpaBlocked && !details.quietHoursBlocked) return null;
+  const consent = reasons(details.tcpaBlocked, undefined, "");
+  const quiet = reasons(details.quietHoursBlocked, undefined, "");
+  const named = (details.tcpaBlocked?.length ?? 0) + (details.quietHoursBlocked?.length ?? 0);
+  return [...consent, ...quiet, { reason: NO_PHONE, count: asked - named }];
+}
+
+function mergeSkips(into: Skip[], add: Skip[]): Skip[] {
+  const counts = new Map(into.map((s) => [s.reason, s.count]));
+  for (const s of add) if (s.count > 0) counts.set(s.reason, (counts.get(s.reason) ?? 0) + s.count);
+  return Array.from(counts, ([reason, count]) => ({ reason, count }));
+}
+
+/** An error that does not say whether the request took effect. */
+function outcomeUnknown(err: unknown): boolean {
+  return !(err instanceof ApiError) || err.status >= 500 || err.status === 409;
+}
+
+/**
+ * Send an email or text campaign to chosen leads through the campaign's own
+ * send endpoint, a few at a time, and add up what each answer says. It never
+ * throws: a refusal ends the send and is part of the outcome, beside whatever
+ * went out before it.
+ */
+export function useSendCampaign() {
+  const queryClient = useQueryClient();
+  // One key per batch, kept while the dialog is open: trying the same batch
+  // again after a lost connection is answered with what already happened.
+  const keys = useRef(new Map<string, string>());
+  const stopRequested = useRef(false);
+  const [settled, setSettled] = useState(0);
+  // Closing the page ends the send after the batch in flight.
+  useEffect(() => () => {
+    stopRequested.current = true;
+  }, []);
+
+  const mutation = useMutation({
+    mutationFn: async (v: {
+      campaignId: number;
+      channel: MessageChannel;
+      leadIds: number[];
+      /** The outcome so far, when finishing a send that stopped. */
+      previous?: CampaignSendOutcome;
+    }): Promise<CampaignSendOutcome> => {
+      stopRequested.current = false;
+      setSettled(0);
+      const out: CampaignSendOutcome = {
+        sent: v.previous?.sent ?? 0,
+        failed: v.previous?.failed ?? 0,
+        chargedCents: v.previous?.chargedCents ?? 0,
+        skipped: v.previous?.skipped ?? [],
+        failures: v.previous?.failures ?? [],
+        stopped: null,
+        remaining: [],
+      };
+      const size = SEND_BATCH_SIZE[v.channel];
+      for (let i = 0; i < v.leadIds.length; i += size) {
+        const batch = v.leadIds.slice(i, i + size);
+        const end = (stopped: SendStop) => ({ ...out, stopped, remaining: v.leadIds.slice(i) });
+        if (stopRequested.current) return end({ message: "You stopped the send.", unknown: 0 });
+
+        const body = JSON.stringify(batch);
+        const key = keys.current.get(body) ?? generateIdempotencyKey();
+        keys.current.set(body, key);
+        try {
+          const res = await apiRequest("POST", `/api/campaigns/${v.campaignId}/send-${v.channel}`, { leadIds: batch }, { idempotencyKey: key });
+          const answer = (await res.json()) as SendCampaignAnswer;
+          out.sent += answer.sent;
+          out.failed += answer.failed;
+          out.chargedCents += answer.chargedCents;
+          out.failures = [...out.failures, ...answer.errors];
+          out.skipped = mergeSkips(out.skipped, skipsFromAnswer(v.channel, batch.length, answer));
+        } catch (err) {
+          const skips = err instanceof ApiError ? skipsFromRefusal(v.channel, batch.length, err) : null;
+          if (!skips) {
+            return end(
+              outcomeUnknown(err)
+                ? {
+                    message:
+                      "AcreOS did not get an answer for the last group, so some of them may have been reached. " +
+                      "Wait a minute before trying again. Anyone already recorded as sent is skipped.",
+                    unknown: batch.length,
+                  }
+                : { message: refusalMessage(err), unknown: 0, action: err instanceof ApiError ? err.refusal?.action : undefined },
+            );
+          }
+          out.skipped = mergeSkips(out.skipped, skips);
+        }
+        setSettled(i + batch.length);
+      }
+      return out;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/organization"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/credits"] });
+    },
+  });
+
+  return {
+    ...mutation,
+    /** Leads answered for so far in the running send. */
+    settled,
+    /** End the send after the batch in flight. */
+    stop: () => {
+      stopRequested.current = true;
+    },
+  };
+}
+
+/** What the server says a campaign email costs, in cents. */
+export function useEmailPriceCents() {
+  const q = useQuery<{ actions?: { email_sent?: { costCents?: number } } }>({ queryKey: ["/api/pricing/rates"] });
+  return { cents: q.data?.actions?.email_sent?.costCents, isLoading: q.isLoading };
+}
+
+// ─── Enrolling leads in a sequence ───────────────────────────────────────────
+
+export interface EnrollOutcome {
+  enrolled: number;
+  refused: Array<{ leadId: number; message: string }>;
+  stopped: string | null;
+  remaining: number[];
+}
+
+/**
+ * Enroll chosen leads one by one through the enroll route. Trying a lead again
+ * is safe: the route refuses one who is already in the sequence.
+ */
+export function useEnrollLeads() {
+  const queryClient = useQueryClient();
+  const [settled, setSettled] = useState(0);
+  const mutation = useMutation({
+    mutationFn: async (v: { sequenceId: number; leadIds: number[]; previous?: EnrollOutcome }): Promise<EnrollOutcome> => {
+      setSettled(0);
+      const out: EnrollOutcome = {
+        enrolled: v.previous?.enrolled ?? 0,
+        refused: v.previous?.refused ?? [],
+        stopped: null,
+        remaining: [],
+      };
+      for (let i = 0; i < v.leadIds.length; i++) {
+        const leadId = v.leadIds[i];
+        try {
+          await apiRequest("POST", `/api/sequences/${v.sequenceId}/enroll`, { leadId });
+          out.enrolled++;
+        } catch (err) {
+          // About this lead: say so and go on. Anything else stops here.
+          if (!(err instanceof ApiError) || (err.status !== 400 && err.status !== 404)) {
+            return { ...out, stopped: refusalMessage(err), remaining: v.leadIds.slice(i) };
+          }
+          out.refused = [...out.refused, { leadId, message: refusalMessage(err) }];
+        }
+        setSettled(i + 1);
+      }
+      return out;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/enrollments/active"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sequences/stats"] });
+    },
+  });
+  return { ...mutation, settled };
 }
