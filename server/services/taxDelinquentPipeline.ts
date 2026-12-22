@@ -24,6 +24,7 @@ import { eq, and, sql, isNull } from "drizzle-orm";
 import { normalizeParcelRef, parcelKey } from "@shared/parcel/parcelRef";
 import { splitOwnerName } from "@shared/parcel/ownerName";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 import { stampOwnerSuppression } from "./trust/ownerSuppression";
 import { leadParcelFactsFromRow, parcelFactCellsFromRecord, type LeadParcelFactColumns } from "@shared/leads/parcelFacts";
 
@@ -442,6 +443,8 @@ interface GetLeadsOpts {
   risk?: string;
   limit?: number;
   page?: number;
+  /** Narrows the list and its summary to one team member's assigned leads. */
+  leadScope?: AssignedLeadScope;
 }
 
 /**
@@ -647,6 +650,7 @@ async function listDelinquentLeads(
     eq(leads.organizationId, organizationId),
     sql`${leads.tags} @> ${JSON.stringify([TAX_DELINQUENT_TAG])}::jsonb`,
     isNull(leads.deletedAt),
+    inLeadScope(opts.leadScope),
   ];
   if (stateCode) {
     conditions.push(eq(leads.state, stateCode.toUpperCase()));

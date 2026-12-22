@@ -60,6 +60,7 @@ import {
 import { leadParcelFactsFromRow } from "@shared/leads/parcelFacts";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
 import { routeParam } from "./utils/routeParams";
 
@@ -352,7 +353,7 @@ export function registerLeadRoutes(app: Express): void {
   // Lead Nurturing Endpoints - Must be before /api/leads/:id to avoid route conflict
   api.get("/api/leads/insights", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
-    const insights = await leadNurturerService.getLeadInsights(org.id);
+    const insights = await leadNurturerService.getLeadInsights(org.id, await assignedLeadScopeForRequest(req));
     res.json(insights);
   });
 
@@ -377,7 +378,7 @@ export function registerLeadRoutes(app: Express): void {
 
   api.get("/api/leads/aging", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
-    const agingLeads = await alertingService.getAgingLeads(org.id);
+    const agingLeads = await alertingService.getAgingLeads(org.id, await assignedLeadScopeForRequest(req));
     res.json(agingLeads);
   });
 
@@ -391,7 +392,7 @@ export function registerLeadRoutes(app: Express): void {
     try {
       const org = getOrganization(req);
       const { findDuplicateClusters } = await import("./services/leadDedupeScanner");
-      const all = await findDuplicateClusters(org.id);
+      const all = await findDuplicateClusters(org.id, await assignedLeadScopeForRequest(req));
       // The response carries the largest clusters; the totals count every
       // cluster, so the page never states the length of its page as the
       // book's (DEFECT-0171).
@@ -437,13 +438,14 @@ export function registerLeadRoutes(app: Express): void {
       }
       const { firstName, lastName, email, phone, address } = parsed.data;
 
-      const duplicates = await storage.findDuplicateLeads(org.id, {
+      const leadScope = await assignedLeadScopeForRequest(req);
+      const duplicates = (await storage.findDuplicateLeads(org.id, {
         firstName,
         lastName,
         email,
         phone,
         address,
-      });
+      })).filter((d) => !leadScope || d.assignedTo === leadScope.assignedTo);
       
       res.json({
         hasDuplicates: duplicates.length > 0,

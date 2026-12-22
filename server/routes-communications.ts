@@ -23,7 +23,8 @@ import { workflowEngine, LAND_INVESTING_WORKFLOW_TEMPLATES } from "./services/wo
 import { processMentions } from "./services/mentionService";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
-import type { AuthenticatedRequest } from "./types/request";
+import { getUserId, type AuthenticatedRequest } from "./types/request";
+import { taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
 
 /**
  * The inbox list page: `limit` 1–100 (default 50), `offset` ≥ 0 (default 0).
@@ -1367,7 +1368,8 @@ export function registerCommunicationRoutes(app: Express): void {
       const rawLimit = parseInt(String(req.query.limit ?? "20"));
       const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 20;
       const runs = await storage.getScheduledTaskRuns(id, org.id, limit);
-      res.json(runs);
+      // A scheduled Pax prompt's answer is private to the person who set it up.
+      res.json(taskRunsAsSeenBy(task, runs, getUserId(req)));
     } catch (error) {
       logger.error("Get scheduled task runs error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to fetch scheduled task runs"));

@@ -14,6 +14,7 @@ import { assertNotUnderLegalHold, filterOutHeldIds } from "../services/legalHold
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 import { stampOwnerSuppression } from "../services/trust/ownerSuppression";
 import { DEFAULT_GRANT_SOURCE, stampConsentForInsert, stampConsentForUpdate, stripConsentForImport } from "../services/consentStamp";
 import { leadHasOptedOut } from "../services/leadContactability";
@@ -431,11 +432,12 @@ export const leadRepo = {
   },
 
   // Lead Soft-Delete & Recovery methods
-  async getDeletedLeads(this: DatabaseStorage, orgId: number): Promise<Lead[]> {
+  async getDeletedLeads(this: DatabaseStorage, orgId: number, scope?: AssignedLeadScope): Promise<Lead[]> {
     return await db.select().from(leads)
       .where(and(
         eq(leads.organizationId, orgId),
-        sql`${leads.deletedAt} IS NOT NULL`
+        sql`${leads.deletedAt} IS NOT NULL`,
+        inLeadScope(scope)
       ))
       .orderBy(desc(leads.deletedAt))
       .limit(5000);
