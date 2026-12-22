@@ -13,6 +13,10 @@
  *   3. POST /api/documents/generate, the plain-text note / deed / offer bodies;
  *   4. the residential lease signing packet (buildLeasePacket).
  *
+ * A fifth was found by the bar (f) re-pass (gap B-G4, 2026-12-21): the
+ * itemised security-deposit disposition letter (buildDispositionLetter),
+ * which a tenant receives, ended only with "Prepared from the lease ledger …".
+ *
  * And POST /api/documents/land-contract rendered a Texas contract for deed
  * with none of the Tex. Prop. Code § 5.069 language the disclosure registry
  * says it must carry. The generator now refuses wherever the registry names a
@@ -115,6 +119,7 @@ import { registerDocSystemRoutes } from "../../server/routes-doc-system";
 import { registerDocumentRoutes } from "../../server/routes-documents";
 import { DISCLAIMER_DOCUMENT_TEMPLATE } from "../../server/services/legalDisclaimers";
 import { buildLeasePacket } from "../../server/services/rental/leaseSigningPacket";
+import { buildDispositionLetter } from "../../server/services/rental/depositDisposition";
 import { generateLandContract } from "../../server/services/documents";
 import { DisclosureRequiredError, DISCLOSURE_REQUIREMENTS } from "../../server/services/disclosureRegistry";
 
@@ -224,6 +229,33 @@ describe("the lease signing packet carries the legend", () => {
     });
     expect(packet.bodyMarkdown).toContain(DISCLAIMER_DOCUMENT_TEMPLATE);
     expect(packet.bodyMarkdown.trimEnd().endsWith(`${DISCLAIMER_DOCUMENT_TEMPLATE}_`)).toBe(true);
+  });
+});
+
+describe("the security-deposit disposition letter carries the legend (B-G4)", () => {
+  const base = {
+    landlordName: "Acre Holdings LLC",
+    landlordContact: "owner@example.com",
+    propertyAddress: "1 County Rd",
+    unitLabel: null,
+    tenantNames: ["Ada Tenant"],
+    forwardingAddress: "9 New St, Columbia TN",
+    heldCents: 150000,
+    moveOutDate: "2027-01-31",
+    deadline: { known: false, unknownReason: "No encoded deadline." } as any,
+    letterDate: "2027-02-05",
+    state: "TN",
+  };
+  it.each([
+    ["full refund, no deductions", []],
+    ["itemised deductions", [{ description: "Carpet cleaning, bedroom 2", amountCents: 20000 }]],
+    ["deductions beyond the deposit", [{ description: "Replace broken patio door", amountCents: 200000 }]],
+  ])("buildDispositionLetter ends with it exactly once: %s", (_label, deductions) => {
+    const letter = buildDispositionLetter({ ...base, deductions });
+    expect(letter.markdown.split(DISCLAIMER_DOCUMENT_TEMPLATE).length - 1).toBe(1);
+    expect(letter.markdown.trimEnd().endsWith(`_${DISCLAIMER_DOCUMENT_TEMPLATE}_`)).toBe(true);
+    // The provenance line stays; the legend follows it rather than replacing it.
+    expect(letter.markdown).toContain("Prepared from the lease ledger and the move-out inspection of record.");
   });
 });
 

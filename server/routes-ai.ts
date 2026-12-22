@@ -1108,7 +1108,8 @@ export function registerAIRoutes(app: Express): void {
       // F-D31 IDOR fix (org-scoped; only pax_prompt tasks delete here).
       const existing = await storage.getScheduledTaskByOrg(org.id, taskId);
       if (existing && existing.type === "pax_prompt") {
-        await storage.deleteScheduledTask(taskId, org.id);
+        // Also withdraws the assignment's still-pending asks (RW-P3 slice 1).
+        await storage.deleteScheduledTask(taskId, org.id, { byUserId: req.user?.id ?? null });
       }
       res.json({ success: true });
     } catch (err) {

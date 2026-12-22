@@ -44,6 +44,7 @@ import { useLead, useUpdateLead } from "@/hooks/use-leads";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import PostCallSheet, { setPendingContactEvent } from "@/components/mobile/PostCallSheet";
+import { OfferApprovalsLink } from "@/components/offer-approvals-link";
 
 /** Tiny one-shot speech-to-text. Same pattern as QuickAddSheet. */
 function useDictate(onResult: (text: string) => void) {
@@ -277,6 +278,10 @@ export function MobileLeadDetail({ leadId }: MobileLeadDetailProps) {
             </div>
           )}
         </section>
+
+        {/* Offers on this lead waiting for approval (founder ruling
+            2026-12-21: linked from the record, on the phone as well). */}
+        <OfferApprovalsLink leadId={lead.id} />
 
         {/* Action row */}
         <section className="grid grid-cols-4 gap-2" aria-label="Lead actions">

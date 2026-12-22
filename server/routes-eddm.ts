@@ -26,6 +26,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
 import { db } from "./db";
 import { properties } from "@shared/schema";
+import { liveProperty } from "./storage/liveBook";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -232,6 +233,8 @@ export function registerEddmRoutes(app: Express): void {
       try {
         const conditions = [
           eq(properties.organizationId, orgId),
+          // A deleted parcel (status 'deleted') is not one to mail around.
+          liveProperty(),
           sql`${properties.latitude} IS NOT NULL`,
           sql`${properties.longitude} IS NOT NULL`,
           sql`CAST(${properties.longitude} AS DOUBLE PRECISION) BETWEEN ${bbox.west} AND ${bbox.east}`,

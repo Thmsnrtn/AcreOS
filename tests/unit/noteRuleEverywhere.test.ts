@@ -71,6 +71,8 @@ const STATUSES = ["active", "delinquent", "paid_off", "defaulted", "pending", "f
 const DUES: Array<[string, string | Date | null]> = [
   ["none", null],
   ["impossible-day", "2026-02-30"],
+  ["-120d", at(-120)],
+  ["-91d", at(-91)],
   ["-90d", at(-90)],
   ["-61d", at(-61)],
   ["-45d", at(-45)],
@@ -200,7 +202,10 @@ const SITES: Site[] = [
     file: "server/storage/bookAggregates.ts",
     start: "export async function noteRiskFigures(",
     end: "export async function leadStageFigures(",
-    adopts: [/noteRiskFromBook\(rows, asOf\)/, /inArray\(notes\.status, \[\.\.\.OPEN_NOTE_STATUSES\]\)/],
+    // 2026-12-20: the open-status narrowing is now the shared `openNote()`
+    // (server/storage/openNotes.ts), itself pinned to OPEN_NOTE_STATUSES in
+    // noteFiguresReadOpenNotes.test.ts.
+    adopts: [/noteRiskFromBook\(rows, asOf\)/, /openNote\(\)/],
     forbids: [/delinquencyStatus/, /seriously_delinquent/, /default_candidate/, /= 'active'/],
   },
   {
@@ -252,7 +257,9 @@ describe("source: each site adopts the one rule and has dropped the old one (com
     expect(src).not.toMatch(/new Date\(\)/);
     // Every exported function body names the rule.
     const fns = [...src.matchAll(/export function (\w+)/g)].map((m) => m[1]);
-    expect(fns.sort()).toEqual(["agingReport", "lateNotes", "noteRiskFromBook", "openNotes", "portfolioDelinquency"]);
+    // 2026-12-20: + mostLateNote (the servicer Map strip's worst late note, built
+    // on lateNotes + classifyNote over the whole book).
+    expect(fns.sort()).toEqual(["agingReport", "lateNotes", "mostLateNote", "noteRiskFromBook", "openNotes", "portfolioDelinquency"]);
     for (const name of fns) {
       const at = src.indexOf(`export function ${name}`);
       const next = src.indexOf("export ", at + 10);
@@ -334,7 +341,17 @@ describe("behaviour: every surface agrees with classifyNote, note by note, over 
     const d = (n: MatrixNote) => classifyNote(n, AS_OF).daysPastDue ?? 0;
     expect(a.buckets.days30.every((n) => d(n) <= 30)).toBe(true);
     expect(a.buckets.days60.every((n) => d(n) > 30 && d(n) <= 60)).toBe(true);
-    expect(a.buckets.days90Plus.every((n) => d(n) > 60)).toBe(true);
+    // 2026-12-20: days90Plus used to hold everything past 60 days while every
+    // surface labelled it "90+". days90 now carries 61–90 and days90Plus is
+    // truly past 90. The old pin (`days90Plus.every(d > 60)`) is kept in its
+    // strict form below; each late bucket is also asserted non-empty, so the
+    // bounds cannot pass over an empty bucket.
+    expect(a.buckets.days90.every((n) => d(n) > 60 && d(n) <= 90)).toBe(true);
+    expect(a.buckets.days90Plus.every((n) => d(n) > 90)).toBe(true);
+    for (const b of ["days30", "days60", "days90", "days90Plus"] as const) {
+      expect(a.buckets[b].length, `${b} is empty: its bounds are unproven`).toBeGreaterThan(0);
+    }
+    expect(ids([...a.buckets.days30, ...a.buckets.days60, ...a.buckets.days90, ...a.buckets.days90Plus])).toEqual(LATE);
   });
 
   it("servicerBookMetrics (servicer hero) counts the open book: count, UPB and fees", () => {

@@ -39,6 +39,7 @@ import { logger } from "../utils/logger";
 import { sql } from "drizzle-orm";
 import { leads, properties, deals } from "@shared/schema";
 import { eq } from "drizzle-orm";
+import { liveDealAs, liveProperty } from "../storage/liveBook";
 
 export interface SearchResult {
   type: "lead" | "property" | "deal";
@@ -175,7 +176,7 @@ export const fullTextSearch = {
         FROM properties
         WHERE
           organization_id = ${orgId}
-          AND deleted_at IS NULL
+          AND ${liveProperty()}
           AND to_tsvector('simple', public.acreos_unaccent_immutable(
             coalesce(address,'') || ' ' ||
             coalesce(apn,'') || ' ' ||
@@ -223,7 +224,7 @@ export const fullTextSearch = {
         LEFT JOIN properties p ON p.id = d.property_id AND p.organization_id = d.organization_id
         WHERE
           d.organization_id = ${orgId}
-          AND d.deleted_at IS NULL
+          AND ${liveDealAs("d")}
           AND to_tsvector('simple', unaccent(
             coalesce(d.notes,'') || ' ' ||
             coalesce(d.title_company,'') || ' ' ||
@@ -303,7 +304,7 @@ export const fullTextSearch = {
       SELECT id, address, apn, city, state
       FROM properties
       WHERE organization_id = ${orgId}
-        AND deleted_at IS NULL
+        AND ${liveProperty()}
         AND (address ILIKE ${pattern} OR apn ILIKE ${pattern} OR city ILIKE ${pattern})
       LIMIT ${Math.ceil(limit / 3)}
     `);

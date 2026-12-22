@@ -143,6 +143,18 @@
  *      data left the bundle; the module's logic stays shared code.
  *      Regenerate: npx tsx -e 'import {A2P_STATUSES, A2P_SOURCE_LABELS, A2P_10DLC_STEPS} from "./shared/sms/a2p10dlc";
  *      import fs from "node:fs"; fs.writeFileSync("client/public/a2p-10dlc.json", JSON.stringify({statuses: A2P_STATUSES, sourceLabels: A2P_SOURCE_LABELS, steps: A2P_10DLC_STEPS}, null, 2)+"\n")'
+ *   14. (founder-bundle diet Slice 2 option B, founder ruling #1043
+ *      7889212889) the "Safety net outside the app" registry:
+ *      EXTERNAL_WATCHDOGS (client/src/data/external-watchdogs-data.ts,
+ *      source of truth) → /external-watchdogs.json; the founder Controls
+ *      page loads it via useExternalWatchdogs
+ *      (client/src/lib/external-watchdogs.ts) over the shared loader, the
+ *      shape is validated at the boundary (isExternalWatchdogs), and a
+ *      loader failure renders a visible error, never a silently empty
+ *      panel. tests/unit/breakGlassCard.test.ts reads this served copy for
+ *      the panel's honesty and completeness checks.
+ *      Regenerate: npx tsx -e 'import {EXTERNAL_WATCHDOGS} from "./client/src/data/external-watchdogs-data";
+ *      import fs from "node:fs"; fs.writeFileSync("client/public/external-watchdogs.json", JSON.stringify(EXTERNAL_WATCHDOGS, null, 2)+"\n")'
  */
 import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
@@ -205,6 +217,7 @@ import {
 import {
   A2P_10DLC_URL,
   DEPOSIT_RETURN_RULES_URL,
+  EXTERNAL_WATCHDOGS_URL,
   NOTE_TAPE_FIELDS_URL,
   SUB_PROCESSORS_URL,
   loadStaticData,
@@ -246,6 +259,8 @@ import {
   isA2p10dlcData,
   type A2p10dlcData,
 } from "../../client/src/lib/a2p-10dlc";
+import { EXTERNAL_WATCHDOGS } from "../../client/src/data/external-watchdogs-data";
+import { isExternalWatchdogs } from "../../client/src/lib/external-watchdogs";
 import {
   selectCampaignTemplates,
   type CampaignTemplatesData,
@@ -297,6 +312,7 @@ const NOTE_TAPE_ASSET = readJson(
   "client/public/note-tape-fields.json",
 ) as typeof NOTE_TAPE_FIELDS;
 const A2P_ASSET = readJson("client/public/a2p-10dlc.json") as A2p10dlcData;
+const WATCHDOGS_ASSET = readJson("client/public/external-watchdogs.json");
 const MODULE_A2P_DATA: A2p10dlcData = {
   statuses: A2P_STATUSES,
   sourceLabels: A2P_SOURCE_LABELS,
@@ -418,6 +434,16 @@ describe("served assets are verbatim the modules' data", () => {
   it("a2p-10dlc.json is the generator's exact output (regenerate with the header's command)", () => {
     expect(read("client/public/a2p-10dlc.json")).toBe(
       JSON.stringify(MODULE_A2P_DATA, null, 2) + "\n",
+    );
+  });
+
+  it("external-watchdogs.json deep-equals EXTERNAL_WATCHDOGS", () => {
+    expect(WATCHDOGS_ASSET).toEqual(EXTERNAL_WATCHDOGS);
+  });
+
+  it("external-watchdogs.json is the generator's exact output (regenerate with the header's command)", () => {
+    expect(read("client/public/external-watchdogs.json")).toBe(
+      JSON.stringify(EXTERNAL_WATCHDOGS, null, 2) + "\n",
     );
   });
 });
@@ -576,6 +602,38 @@ describe("isA2p10dlcData guards the loaded asset shape", () => {
     ],
   ])("rejects %s", (_label, payload) => {
     expect(isA2p10dlcData(payload)).toBe(false);
+  });
+});
+
+// ── 1k. Safety-net registry shape guard (the #716 D-2 mandate) ──────────
+
+describe("isExternalWatchdogs guards the loaded asset shape", () => {
+  const one = EXTERNAL_WATCHDOGS[0];
+
+  it("accepts the served asset and the module registry", () => {
+    expect(isExternalWatchdogs(WATCHDOGS_ASSET)).toBe(true);
+    expect(isExternalWatchdogs(EXTERNAL_WATCHDOGS)).toBe(true);
+  });
+
+  it("rejects the D-2 payload: a 200 with body {}", () => {
+    expect(isExternalWatchdogs({})).toBe(false);
+  });
+
+  it.each([
+    ["null", null],
+    // An empty panel would read as "nothing to arm", which is the one thing
+    // this panel must never say by accident.
+    ["an empty list", []],
+    ["a non-object entry", ["daily-pulse"]],
+    ["an entry missing its state line", [{ ...one, stateLine: undefined }]],
+    ["an entry with an empty title", [{ ...one, title: "" }]],
+    ["an entry with no secrets to set", [{ ...one, secrets: [] }]],
+    ["an entry with no steps", [{ ...one, how: [] }]],
+    ["a non-string step", [{ ...one, how: [...one.how, 42] }]],
+    ["a non-string secret", [{ ...one, secrets: [null] }]],
+    ["two entries sharing a key", [one, { ...one, title: "Again" }]],
+  ])("rejects %s", (_label, payload) => {
+    expect(isExternalWatchdogs(payload)).toBe(false);
   });
 });
 
@@ -1092,6 +1150,7 @@ describe("no client file value-imports the externalised registries", () => {
           from.endsWith("/data/onboarding-verticals-data") ||
           from.endsWith("/data/cmdk-verbs-data") ||
           from.endsWith("/data/onboarding-checklist-data") ||
+          from.endsWith("/data/external-watchdogs-data") ||
           from.endsWith("/pages/landing/copy") ||
           from === "@/lib/glossary" ||
           from.endsWith("/lib/glossary") ||
@@ -1323,6 +1382,33 @@ describe("no client file value-imports the externalised registries", () => {
     expect(guide).toMatch(/role="alert"/);
   });
 
+  it("the founder safety-net panel loads the registry through the validated loader", () => {
+    expect(EXTERNAL_WATCHDOGS_URL).toBe("/external-watchdogs.json");
+    expect(read("client/src/lib/static-data.ts")).toContain(
+      'export const EXTERNAL_WATCHDOGS_URL = "/external-watchdogs.json"',
+    );
+    expect(read("client/src/lib/external-watchdogs.ts")).toContain(
+      "isExternalWatchdogs(data)",
+    );
+    const page = stripComments(
+      read("client/src/pages/founder/autopilot-control.tsx"),
+    );
+    expect(page).toContain("useExternalWatchdogs()");
+    // The registry itself must NOT come back into the page — that is what
+    // carried it in the founder bundle.
+    expect(page).not.toContain("EXTERNAL_WATCHDOGS");
+  });
+
+  it("the founder safety-net panel renders a VISIBLE error on loader failure, never a silently empty panel", () => {
+    const page = stripComments(
+      read("client/src/pages/founder/autopilot-control.tsx"),
+    );
+    expect(page).toMatch(
+      /\{watchdogsError \? \(\s*<p className="[^"]*" role="alert" data-testid="external-watchdogs-load-error">/,
+    );
+    expect(page).toContain('data-testid="external-watchdogs-loading"');
+  });
+
   it("/trust renders a VISIBLE error on loader failure, never a blank page", () => {
     const page = stripComments(read("client/src/pages/trust.tsx"));
     expect(page).toContain("useStaticData<TrustSection[]>(TRUST_CONTENT_URL)");
@@ -1436,6 +1522,7 @@ describe("static server cache discipline", () => {
       "/sub-processors.json",
       "/note-tape-fields.json",
       "/a2p-10dlc.json",
+      "/external-watchdogs.json",
     ]) {
       expect(src).toContain(`"${url}"`);
     }

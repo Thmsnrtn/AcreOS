@@ -23,7 +23,7 @@ import { SYSTEM_ORG_ID } from "@shared/tenancy/systemOrg";
 import { eq, and, or, isNull, count, sql, type SQL } from "drizzle-orm";
 import { createHash } from "crypto";
 import { marketMetrics, agentMemory, properties, deals, organizations, notes } from "@shared/schema";
-import { SAMPLE_APN_PREFIX } from "./onboarding/sampleSeeder";
+import { SAMPLE_APN_PREFIX } from "./onboarding/sampleMarkers";
 import { consentingOrgIds, sophiePrivacyGuard } from "./sophiePrivacyGuard";
 import { MIN_DISTINCT_OPERATORS } from "./dataCoop/privacyRollup";
 import { logger } from "../utils/logger";

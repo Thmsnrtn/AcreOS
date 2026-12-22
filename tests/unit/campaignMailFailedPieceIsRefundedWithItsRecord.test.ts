@@ -20,6 +20,7 @@ import { mailingOrderPieces } from "@shared/schema";
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 const S = vi.hoisted(() => ({
+  campaignSends: [] as Array<{ sentAdded: number; status: string }>,
   deducted: [] as number[],
   refunds: [] as Array<{ cents: number; key?: string }>,
   pieces: [] as Array<{ row: Record<string, unknown>; on: unknown }>,
@@ -147,6 +148,7 @@ vi.mock("../../server/storage", () => {
       },
       updateMailingOrderPiece: async () => ({}),
       updateCampaign: async () => ({}),
+      recordCampaignSends: async (_o: number, _id: number, sentAdded: number, status: string) => (S.campaignSends.push({ sentAdded, status }), {}),
     },
     db,
   };
@@ -182,6 +184,7 @@ beforeEach(() => {
   S.deducted = [];
   S.refunds = [];
   S.pieces = [];
+  S.campaignSends = [];
   S.failLob = new Set();
   S.unknownLob = new Set();
   S.genericCredits = 0;
@@ -205,6 +208,8 @@ describe("campaign direct mail: a refused piece is refunded with its failure rec
     expect(failed).toBeDefined();
     expect(failed!.on).not.toBe(S.rootDb);
     expect(r.body).toMatchObject({ piecesQueued: 1, piecesFailed: 1, refunded: 1.5 });
+    // The campaign counts the one piece that went out, not the refused one.
+    expect(S.campaignSends).toEqual([{ sentAdded: 1, status: "active" }]);
     expect(S.genericCredits).toBe(0);
   });
 

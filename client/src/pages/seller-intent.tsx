@@ -16,49 +16,61 @@ import { usd, formatDate } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Flame, Thermometer, Wind, Snowflake, Loader2, TrendingUp, DollarSign, Clock } from "lucide-react";
 
+/**
+ * One prediction as the server stores it (`seller_intent_predictions`). Until
+ * 2026-12-21 this interface described fields the predictor never writes
+ * (`urgencyScore`, `offerRange`, boolean `has…` signals, levels hot/warm/
+ * cool/cold), so every card read "Cool" and showed no signals or range.
+ */
 interface SellerIntentPrediction {
   id: number;
   leadId: number;
   intentScore: number;
   intentLevel: string;
-  urgencyScore?: number;
   signals?: {
-    hasRecentEnquiry?: boolean;
-    hasCallBack?: boolean;
-    hasMultipleContacts?: boolean;
-    hasExpressedTimeframe?: boolean;
-    hasAskedForOffer?: boolean;
-    hasNegotiatedPrice?: boolean;
-  };
-  recommendedApproach?: string;
-  offerRange?: {
-    min: number;
-    max: number;
-  };
+    urgency?: { score: number; indicators?: string[] };
+    financial?: { score: number; indicators?: string[] };
+    emotional?: { score: number; indicators?: string[] };
+  } | null;
+  recommendedApproach?: string | null;
+  suggestedOfferRange?: { min: number; optimal: number; max: number } | null;
   createdAt: string;
 }
 
+/** GET /api/seller-intent/hot-leads — tiles over the whole book, cards capped. */
+interface SellerIntentBook {
+  minScore: number;
+  trackedLeads: number;
+  veryHigh: number;
+  high: number;
+  averageScore: number | null;
+  aboveMinScore: number;
+  predictions: SellerIntentPrediction[];
+}
+
+/** The five levels `determineIntentLevel` writes, highest first. */
 const INTENT_CONFIG: Record<string, { icon: React.ElementType; color: string; label: string }> = {
-  hot: { icon: Flame, color: "text-acr-neg", label: "Hot" },
-  warm: { icon: Thermometer, color: "text-acr-warn", label: "Warm" },
-  cool: { icon: Wind, color: "text-acr-accent", label: "Cool" },
-  cold: { icon: Snowflake, color: "text-acr-accent", label: "Cold" },
+  very_high: { icon: Flame, color: "text-acr-neg", label: "Very high" },
+  high: { icon: Thermometer, color: "text-acr-warn", label: "High" },
+  moderate: { icon: Wind, color: "text-acr-accent", label: "Moderate" },
+  low: { icon: Snowflake, color: "text-acr-accent", label: "Low" },
+  very_low: { icon: Snowflake, color: "text-muted-foreground", label: "Very low" },
 };
 
-const SIGNAL_LABELS: Record<string, string> = {
-  hasRecentEnquiry: "Recent enquiry",
-  hasCallBack: "Called back",
-  hasMultipleContacts: "Multiple contacts",
-  hasExpressedTimeframe: "Expressed timeframe",
-  hasAskedForOffer: "Asked for offer",
-  hasNegotiatedPrice: "Negotiated price",
-};
+/** The indicator strings the predictor records, most telling categories first. */
+function indicatorsOf(prediction: SellerIntentPrediction): string[] {
+  const s = prediction.signals ?? {};
+  return [s.urgency, s.financial, s.emotional]
+    .flatMap((group) => group?.indicators ?? [])
+    .slice(0, 4);
+}
 
 function IntentCard({ prediction }: { prediction: SellerIntentPrediction }) {
-  const config = INTENT_CONFIG[prediction.intentLevel] || INTENT_CONFIG.cool;
+  const config = INTENT_CONFIG[prediction.intentLevel] ?? { icon: Wind, color: "text-muted-foreground", label: prediction.intentLevel };
   const Icon = config.icon;
-  const signals = prediction.signals ?? {};
-  const activeSignals = Object.entries(signals).filter(([, v]) => v === true);
+  const indicators = indicatorsOf(prediction);
+  const urgencyScore = prediction.signals?.urgency?.score;
+  const range = prediction.suggestedOfferRange;
 
   return (
     <Card>
@@ -68,7 +80,7 @@ function IntentCard({ prediction }: { prediction: SellerIntentPrediction }) {
             <Icon className={`w-5 h-5 shrink-0 ${config.color}`} aria-label={`${config.label} intent`} />
             <CardTitle className="text-sm truncate">Lead #<span className="tabular-nums">{prediction.leadId}</span></CardTitle>
           </div>
-          <Badge variant={prediction.intentLevel === "hot" ? "destructive" : "outline"} className="capitalize">
+          <Badge variant={prediction.intentLevel === "very_high" ? "destructive" : "outline"}>
             {config.label}
           </Badge>
         </div>
@@ -86,26 +98,26 @@ function IntentCard({ prediction }: { prediction: SellerIntentPrediction }) {
           />
         </div>
 
-        {prediction.urgencyScore !== undefined && (
+        {typeof urgencyScore === "number" && (
           <div>
             <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
               <span>Urgency score</span>
-              <span className="font-medium tabular-nums">{prediction.urgencyScore}/100</span>
+              <span className="font-medium tabular-nums">{urgencyScore}/100</span>
             </div>
             <Progress
-              value={prediction.urgencyScore}
+              value={urgencyScore}
               className="h-1.5"
-              aria-label={`Urgency score ${prediction.urgencyScore} of 100`}
+              aria-label={`Urgency score ${urgencyScore} of 100`}
             />
           </div>
         )}
 
-        {activeSignals.length > 0 && (
-          <ul className="flex flex-wrap gap-1" aria-label="Active intent signals">
-            {activeSignals.map(([key]) => (
-              <li key={key}>
+        {indicators.length > 0 && (
+          <ul className="flex flex-wrap gap-1" aria-label="Intent signals">
+            {indicators.map((text, i) => (
+              <li key={i}>
                 <Badge variant="secondary" className="text-xs">
-                  {SIGNAL_LABELS[key] || key}
+                  {text}
                 </Badge>
               </li>
             ))}
@@ -118,11 +130,11 @@ function IntentCard({ prediction }: { prediction: SellerIntentPrediction }) {
           </p>
         )}
 
-        {prediction.offerRange && (
+        {range && (
           <div className="flex items-center gap-1 text-xs">
             <DollarSign className="w-3 h-3 text-acr-pos" aria-hidden="true" />
             <span className="text-muted-foreground">
-              Offer range: <span className="tabular-nums">{usd(prediction.offerRange.min)}</span> – <span className="tabular-nums">{usd(prediction.offerRange.max)}</span>
+              Offer range: <span className="tabular-nums">{usd(range.min)}</span> – <span className="tabular-nums">{usd(range.max)}</span>
             </span>
           </div>
         )}
@@ -140,7 +152,7 @@ export default function SellerIntentPage() {
   const leadIdInputId = useId();
   const [leadId, setLeadId] = useState("");
 
-  const { data: hotLeads, isLoading, isError, error, refetch, isRefetching } = useQuery<{ predictions: SellerIntentPrediction[] }>({
+  const { data: hotLeads, isLoading, isError, error, refetch, isRefetching } = useQuery<SellerIntentBook>({
     queryKey: ["/api/seller-intent/hot-leads"],
     queryFn: () => fetch("/api/seller-intent/hot-leads").then(r => { if (!r.ok) throw new Error(`Failed (${r.status})`); return r.json(); }),
   });
@@ -171,12 +183,10 @@ export default function SellerIntentPage() {
     if (leadId) predictMutation.mutate(leadId);
   };
 
+  // Every figure below is the server's count over the whole book; the cards
+  // are the highest-scoring leads, capped, and say so when they are short.
   const hotPredictions = hotLeads?.predictions ?? [];
-  const hotCount = hotPredictions.filter(p => p.intentLevel === "hot").length;
-  const warmCount = hotPredictions.filter(p => p.intentLevel === "warm").length;
-  const avgIntent = hotPredictions.length > 0
-    ? Math.round(hotPredictions.reduce((s, p) => s + p.intentScore, 0) / hotPredictions.length)
-    : null;
+  const tracked = hotLeads?.trackedLeads ?? 0;
 
   return (
     <PageShell>
@@ -194,27 +204,27 @@ export default function SellerIntentPage() {
           <CardContent className="p-4">
             <dt className="flex items-center gap-2 text-acr-neg mb-1">
               <Flame className="w-4 h-4" aria-hidden="true" />
-              <span className="text-xs">Hot leads</span>
+              <span className="text-xs">Very high intent</span>
             </dt>
-            <dd className="text-2xl font-bold tabular-nums">{hotCount}</dd>
+            <dd className="text-2xl font-bold tabular-nums" data-testid="seller-intent-very-high">{hotLeads ? hotLeads.veryHigh : "—"}</dd>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <dt className="flex items-center gap-2 text-acr-warn mb-1">
               <Thermometer className="w-4 h-4" aria-hidden="true" />
-              <span className="text-xs">Warm leads</span>
+              <span className="text-xs">High intent</span>
             </dt>
-            <dd className="text-2xl font-bold tabular-nums">{warmCount}</dd>
+            <dd className="text-2xl font-bold tabular-nums" data-testid="seller-intent-high">{hotLeads ? hotLeads.high : "—"}</dd>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <dt className="flex items-center gap-2 text-muted-foreground mb-1">
               <TrendingUp className="w-4 h-4" aria-hidden="true" />
-              <span className="text-xs">Total tracked</span>
+              <span className="text-xs">Leads analyzed</span>
             </dt>
-            <dd className="text-2xl font-bold tabular-nums">{hotPredictions.length}</dd>
+            <dd className="text-2xl font-bold tabular-nums" data-testid="seller-intent-tracked">{hotLeads ? tracked : "—"}</dd>
           </CardContent>
         </Card>
         <Card>
@@ -223,8 +233,8 @@ export default function SellerIntentPage() {
               <Clock className="w-4 h-4" aria-hidden="true" />
               <span className="text-xs">Avg intent score</span>
             </dt>
-            <dd className="text-2xl font-bold tabular-nums">
-              {avgIntent ?? "—"}
+            <dd className="text-2xl font-bold tabular-nums" data-testid="seller-intent-average">
+              {hotLeads?.averageScore ?? "—"}
             </dd>
           </CardContent>
         </Card>
@@ -287,8 +297,13 @@ export default function SellerIntentPage() {
         <QueryErrorFor q={{ error, refetch, isRefetching }} what="seller intent" />
       ) : hotPredictions.length > 0 ? (
         <section aria-labelledby="high-priority-heading">
-          <h2 id="high-priority-heading" className="text-lg font-semibold mb-3">High-priority sellers</h2>
-          <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="Hot and warm seller leads">
+          <h2 id="high-priority-heading" className="text-lg font-semibold mb-1">High-priority sellers</h2>
+          <p className="text-sm text-muted-foreground mb-3" data-testid="seller-intent-list-scope">
+            {hotLeads && hotLeads.aboveMinScore > hotPredictions.length
+              ? `The ${hotPredictions.length} highest of ${hotLeads.aboveMinScore} leads scoring ${hotLeads.minScore} or more.`
+              : `Leads scoring ${hotLeads?.minScore ?? 60} or more.`}
+          </p>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="High-intent seller leads">
             {hotPredictions.map(p => (
               <li key={p.id}>
                 <IntentCard prediction={p} />
@@ -296,6 +311,10 @@ export default function SellerIntentPage() {
             ))}
           </ul>
         </section>
+      ) : tracked > 0 ? (
+        <div className="text-center py-12 text-muted-foreground text-sm" data-testid="seller-intent-none-above">
+          No analyzed lead scores {hotLeads?.minScore ?? 60} or more yet.
+        </div>
       ) : (
         <div className="text-center py-12 text-muted-foreground text-sm">
           No seller intent data yet. Run an analysis on individual leads above.
