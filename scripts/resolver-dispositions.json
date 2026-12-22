@@ -119,6 +119,10 @@
       "disposition": "write-pinned-absent"
     },
     {
+      "tool": "record_property_expense",
+      "disposition": "write-pinned-absent"
+    },
+    {
       "tool": "generate_scheduled_rent_charges",
       "disposition": "write-pinned-absent"
     },
