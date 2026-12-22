@@ -332,14 +332,9 @@ export function registerPlatformFeatureRoutes(app: Express): void {
     } catch (error) { Errors.internal(res, error); }
   });
 
-  app.get("/api/evolution/pax-quality", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const { analyzePaxResponseQuality } = await import("./services/contentEvolution");
-      const metrics = await analyzePaxResponseQuality(org.id);
-      res.json(metrics);
-    } catch (error) { Errors.internal(res, error); }
-  });
+  // `GET /api/evolution/pax-quality` was here and is DELETED (2026-12-21): it
+  // served hard-coded Pax ratings as if measured, and no client called it. See
+  // the tombstone in server/services/contentEvolution.ts.
 
   app.get("/api/evolution/domain-whitelist", isAuthenticated, async (req, res) => {
     try {

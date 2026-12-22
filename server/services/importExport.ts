@@ -11,6 +11,8 @@ import {
 } from "../storage/wholeBookReads";
 import { insertLeadSchema, insertPropertySchema, insertDealSchema, leads, activityLog } from "@shared/schema";
 import { calculateMonthlyPayment } from "../storage/noteRepo";
+import { firstDueAfter } from "./notes/scheduleAnchor";
+import { daysPastDue } from "@shared/notes/delinquency";
 import { leadHasOptedOut } from "./leadContactability";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { storage } from "../storage";
@@ -871,12 +873,13 @@ const EXPORT_ONLY_HEADERS: Record<"leads" | "properties" | "deals" | "notes", re
   // Notes: Property ID / Borrower ID are keys in the source organization, and the
   // export deliberately carries no borrower name or contact (that is lead data,
   // exported with the leads), so a re-import refuses each row naming the borrower;
-  // Maturity Date and Next Payment Date are DERIVED by createNote from the start
-  // date, the term and the first payment date; payment method and auto-pay are
+  // Maturity Date is DERIVED by createNote from the start date, the term and the
+  // first payment date (Next Payment Date is read back in: without it a seasoned
+  // note would land late since its first month); payment method and auto-pay are
   // not carried because automation needs the destination's own connected
   // account ("be the rail").
   notes: [
-    "ID", "Property ID", "Borrower ID", "Maturity Date", "Next Payment Date", "Down Payment",
+    "ID", "Property ID", "Borrower ID", "Maturity Date", "Down Payment",
     "Down Payment Received", "Payment Method", "Auto Pay Enabled", "Created At", "Updated At",
   ],
 };
@@ -1445,6 +1448,28 @@ export const NOTE_COLUMN_MAP: Record<string, string> = {
   firstPaymentDate: "firstPaymentDate",
   first_payment_date: "firstPaymentDate",
 
+  // Where a loan already being paid stands today. Either one is enough.
+  "Next Payment Date": "nextPaymentDate",
+  "next payment date": "nextPaymentDate",
+  nextPaymentDate: "nextPaymentDate",
+  nextpaymentdate: "nextPaymentDate",
+  next_payment_date: "nextPaymentDate",
+  "next payment due": "nextPaymentDate",
+  "next due date": "nextPaymentDate",
+  next_due_date: "nextPaymentDate",
+  "next due": "nextPaymentDate",
+  "Paid Through Date": "paidThroughDate",
+  "paid through date": "paidThroughDate",
+  "paid through": "paidThroughDate",
+  "paid-through date": "paidThroughDate",
+  "paid thru": "paidThroughDate",
+  "paid thru date": "paidThroughDate",
+  "paid to date": "paidThroughDate",
+  paidThroughDate: "paidThroughDate",
+  paidthroughdate: "paidThroughDate",
+  paid_through_date: "paidThroughDate",
+  paid_through: "paidThroughDate",
+
   Status: "status",
   status: "status",
 
@@ -1512,15 +1537,42 @@ export const NOTE_COLUMN_MAP: Record<string, string> = {
   loan_number: "noteNumber",
 };
 
-// Note status mapping: normalize external status strings to AcreOS enum values
+/** Status words that say a borrower is behind. See `normalizeNoteStatus`. */
+const LATE_STATUS_WORDS = new Set(["late", "delinquent", "past due", "past_due"]);
+
+function saysLate(raw: string | undefined): boolean {
+  return LATE_STATUS_WORDS.has((raw || "").toLowerCase().trim());
+}
+
+// Note status mapping: normalize external status strings to AcreOS enum values.
+//
+// "Late" is stored as `active`. Lateness in the serviced book is a DATE, not a
+// status: `classifyNote` (shared/notes/noteBook.ts) derives it from
+// nextPaymentDate, and every servicing reader (reminders, autopay, periodic
+// statements, cash flow, Pax) selects `status = 'active'`. The old `late` was in
+// no population at all, so the balance left the portfolio tiles; `delinquent`
+// would keep the balance but silently stop the reminders and statements. The
+// importer refuses a "Late" row whose due date is not past, so the word is never
+// dropped without the date that carries it.
 function normalizeNoteStatus(raw: string): string {
   const lower = (raw || "").toLowerCase().trim();
   if (lower === "active" || lower === "current") return "active";
   if (lower === "paid off" || lower === "paid_off" || lower === "closed") return "paid_off";
   if (lower === "default" || lower === "defaulted") return "defaulted";
-  if (lower === "late") return "late";
+  if (LATE_STATUS_WORDS.has(lower)) return "active";
+  if (lower === "foreclosed") return "foreclosed";
   if (lower === "suspended" || lower === "paused") return "suspended";
   return "active"; // default
+}
+
+/** A fee cell in dollars: blank is no fee; anything that is not an amount names the column. */
+function noteFeeCell(label: string, raw: string | undefined): string {
+  const t = (raw ?? "").replace(/[$,\s]/g, "");
+  if (t === "") return "0";
+  if (!/^\d+(\.\d+)?$/.test(t)) {
+    throw new Error(`${label} "${(raw ?? "").trim()}" is not a dollar amount; use a number such as 25 or 25.50`);
+  }
+  return t;
 }
 
 export interface NoteImportFieldMap {
@@ -1590,6 +1642,18 @@ export async function importNotesFromCSV(
       }
       if (dateProblems.length > 0) throw new Error(dateProblems.join("; "));
 
+      const optionalDate = (label: string, raw: string | undefined): Date | null => {
+        if (!raw?.trim()) return null;
+        const iso = parseDate(raw);
+        if (!iso) throw new Error(`${label} "${raw.trim()}" is not a date; use a date such as 2026-02-01 or 2/1/2026`);
+        return new Date(`${iso}T00:00:00.000Z`);
+      };
+      const startDate = new Date(`${startIso}T00:00:00.000Z`);
+      const firstPaymentDate = new Date(`${firstPaymentIso}T00:00:00.000Z`);
+      const statedNext = optionalDate("Next Payment Date", row.nextPaymentDate);
+      const paidThrough = optionalDate("Paid Through Date", row.paidThroughDate);
+      const status = normalizeNoteStatus(row.status || "");
+
       const originalPrincipal = parseFloat(principalRaw);
       const currentBalance = row.currentBalance
         ? parseFloat(row.currentBalance.replace(/[$,\s]/g, ""))
@@ -1617,18 +1681,49 @@ export async function importNotesFromCSV(
         throw new Error("Monthly Payment is required; add a Monthly Payment column, or state both Interest Rate and Term (Months) so it can be calculated");
       }
 
-      const paymentDayOfMonth = row.paymentDayOfMonth
-        ? parseInt(row.paymentDayOfMonth, 10)
-        : 1;
-      const serviceFee = row.serviceFee
-        ? parseFloat(row.serviceFee.replace(/[$,\s]/g, ""))
-        : "0";
-      const lateFeeAmount = row.lateFeeAmount
-        ? parseFloat(row.lateFeeAmount.replace(/[$,\s]/g, ""))
-        : "0";
-      const gracePeriodDays = row.gracePeriodDays
+      const serviceFee = noteFeeCell("Service Fee", row.serviceFee);
+      const lateFee = noteFeeCell("Late Fee", row.lateFeeAmount);
+      const gracePeriodDays = row.gracePeriodDays?.trim()
         ? parseInt(row.gracePeriodDays, 10)
         : 10;
+      if (!Number.isInteger(gracePeriodDays) || gracePeriodDays < 0) {
+        throw new Error(`Grace Period (Days) "${row.gracePeriodDays?.trim()}" is not a number of days; use a whole number such as 10`);
+      }
+
+      // ── When is the next payment due? ───────────────────────────────────
+      // The file states it, or the first payment is still ahead. A past first
+      // payment with neither is refused: assuming nothing was ever paid put
+      // every seasoned loan years late, with a demand letter queued.
+      if (statedNext && paidThrough && statedNext < paidThrough) {
+        throw new Error(`Next Payment Date "${row.nextPaymentDate.trim()}" is before Paid Through Date "${row.paidThroughDate.trim()}"; correct one of them`);
+      }
+      const now = clock.now();
+      let nextPaymentDate: Date | null;
+      if (statedNext) {
+        nextPaymentDate = statedNext;
+      } else if (paidThrough) {
+        nextPaymentDate = firstDueAfter({ startDate, firstPaymentDate }, termMonths, paidThrough);
+        if (!nextPaymentDate) {
+          throw new Error(`Paid Through Date "${row.paidThroughDate.trim()}" is after this note's last payment; check it against First Payment Date and Term (Months), or set Status to Paid off`);
+        }
+      } else if (daysPastDue(firstPaymentDate, now) === 0) {
+        nextPaymentDate = firstPaymentDate;
+      } else if (status === "paid_off") {
+        nextPaymentDate = null; // nothing is due on it
+      } else {
+        throw new Error(`First Payment Date ${firstPaymentIso} has passed, so this row must also say where the loan stands; add a Next Payment Date column (the oldest payment not yet made) or a Paid Through Date column. If no payment has been made yet, use ${firstPaymentIso} as the Next Payment Date`);
+      }
+      if (nextPaymentDate && nextPaymentDate < firstPaymentDate) {
+        throw new Error(`Next Payment Date "${row.nextPaymentDate.trim()}" is before First Payment Date ${firstPaymentIso}; correct one of them`);
+      }
+      if (saysLate(row.status) && !daysPastDue(nextPaymentDate, now)) {
+        throw new Error(`Status says "${row.status.trim()}" but the next payment is not past due; put the oldest payment not yet made in Next Payment Date, or change the Status to Active`);
+      }
+      // Payments were made, so the balance is not the original principal and
+      // only the file can say what it is.
+      if (nextPaymentDate && nextPaymentDate > firstPaymentDate && !row.currentBalance?.trim()) {
+        throw new Error("Current Balance is required for a loan with payments already made; add a Current Balance column holding what the borrower still owes");
+      }
 
       // Create a borrower lead if none exists with this email/name combo
       let borrowerId: number | null = null;
@@ -1684,16 +1779,16 @@ export async function importNotesFromCSV(
           interestRate: String(interestRate),
           termMonths,
           monthlyPayment: String(monthlyPayment),
-          paymentDayOfMonth,
-          startDate: new Date(`${startIso}T00:00:00.000Z`),
-          firstPaymentDate: new Date(`${firstPaymentIso}T00:00:00.000Z`),
-          serviceFee: String(serviceFee),
-          lateFeeAmount: String(lateFeeAmount),
+          startDate,
+          firstPaymentDate,
+          nextPaymentDate,
+          serviceFee,
+          lateFee,
           gracePeriodDays,
-          status: normalizeNoteStatus(row.status || ""),
+          status,
           paymentMethod: "manual",
           autoPayEnabled: false,
-          internalNotes: row.internalNotes || null,
+          notes: row.internalNotes?.trim() || null,
           // Reg-Z §1026.43 hard gate (Workstream A). Imported notes were
           // originated before they entered AcreOS — flagged 'legacy' so the
           // ATR origination gate accepts them. Servicing surfaces flag
@@ -1701,7 +1796,7 @@ export async function importNotesFromCSV(
           atrExemptionCode: "legacy",
           // viaImport: this is the ONE entry allowed to land 'legacy' (ruling R1 —
           // grandfathering the pre-0099 book by construction, not a new claim).
-        } as any, { viaImport: true });
+        }, { viaImport: true });
       } catch (noteError) {
         if (createdLead) {
           await db.delete(activityLog).where(and(eq(activityLog.organizationId, organizationId), eq(activityLog.entityType, "lead"), eq(activityLog.entityId, createdLead.id)));

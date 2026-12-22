@@ -35,7 +35,7 @@ import { idempotencyMiddleware } from "./middleware/idempotency";
 import { storage, db } from "./storage";
 import { eq, sql, and, gte, desc, notInArray } from "drizzle-orm";
 import type { PrimaryDb } from "./db";
-import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, mailingOrders, mailingOrderPieces } from "@shared/schema";
+import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, mailingOrders, mailingOrderPieces, TEST_MAIL_PIECE_STATUS, UNCONFIRMED_MAIL_PIECE_STATUS } from "@shared/schema";
 import { shouldSimulate, recordSimulatedAction } from "./utils/simulationMode";
 import { sendOrgSMS, orgHasConnectedSmsIdentity } from "./services/smsService";
 import { salutationName } from "@shared/parcel/ownerName";
@@ -1195,7 +1195,9 @@ export function registerCampaignRoutes(app: Express): void {
             recipientCity: lead.city!,
             recipientState: lead.state!,
             recipientZipCode: lead.zip!,
-            status: 'sent',
+            // A test or simulated piece printed nothing. Recorded as 'sent' it
+            // held the lead out of real mail for the 90-day dedupe window.
+            status: sentLive ? 'sent' : TEST_MAIL_PIECE_STATUS,
             trackingCode,
           });
           // Update with Lob-specific fields after creation
@@ -1241,7 +1243,9 @@ export function registerCampaignRoutes(app: Express): void {
               recipientCity: lead.city!,
               recipientState: lead.state!,
               recipientZipCode: lead.zip!,
-              status: 'failed',
+              // A timeout or 5xx may be a printed piece, so it is not called
+              // failed: the dedupe scanner still counts it as mailed.
+              status: inFlightMayBeBilled ? UNCONFIRMED_MAIL_PIECE_STATUS : 'failed',
               errorMessage: err.message,
             });
           });
@@ -1684,6 +1688,11 @@ export function registerCampaignRoutes(app: Express): void {
   // Update mail mode (test/live)
   api.patch("/api/direct-mail/mode", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
+    // Test or live decides whether the whole org's mail prints and bills: the
+    // same setting, and the same gate, as PATCH /api/organization settings.
+    if (!req.permissionContext?.permissions.canAccessSettings) {
+      return Errors.forbidden(res, "Changing the mail mode requires settings access.");
+    }
     const modeSchema = z.object({ mode: z.enum(["test", "live"]) });
     const parsed = modeSchema.safeParse(req.body);
     if (!parsed.success) {
