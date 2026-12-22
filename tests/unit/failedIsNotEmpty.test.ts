@@ -196,7 +196,9 @@ const REGISTER: Row[] = [
   { file: "client/src/components/maps/LandCoveragePanel.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/maps/MarketHeatPanel.tsx", doors: ["Map"], uses: 2, violations: 0, blind: 0 },
   { file: "client/src/components/maps/ParcelFactsPanel.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
-  { file: "client/src/components/maps/PersonaMapStrip.tsx", doors: ["Map"], uses: 6, violations: 4, blind: 0 },
+  // 2026-12-20: 4 -> 1. The three note strips read useNoteBookFigures and
+  // render an error that is not the empty state (DEFECT-0171 client residue).
+  { file: "client/src/components/maps/PersonaMapStrip.tsx", doors: ["Map"], uses: 6, violations: 1, blind: 0 },
   { file: "client/src/components/maps/SampleParcelPreview.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/native-mail-panel.tsx", doors: ["Inbox"], uses: 4, violations: 2, blind: 0 },
   { file: "client/src/components/pax/pax-overflow-menu.tsx", doors: ["Pax"], uses: 1, violations: 0, blind: 1 },

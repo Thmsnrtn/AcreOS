@@ -19,6 +19,7 @@ import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, noteReferences } from "./ownedReferences";
 import { liveNote } from "./liveNotes";
+import { openNote } from "./openNotes";
 
 // Amortization helpers — co-located with notes. createNote and the
 // finance regenerate route (routes-finance.ts) both build through here. Original implementations lived in server/storage.ts
@@ -442,13 +443,13 @@ export const noteRepo = {
 
   async getNoteCount(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
+      .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
     return result?.count || 0;
   },
 
   async getActiveNotesValue(this: DatabaseStorage, orgId: number): Promise<number> {
     const [result] = await db.select({ total: sum(notes.currentBalance) }).from(notes)
-      .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
+      .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
     return Number(result?.total) || 0;
   },
 

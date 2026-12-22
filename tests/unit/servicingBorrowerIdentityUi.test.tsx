@@ -9,11 +9,23 @@ vi.mock("@/hooks/use-persona", () => ({ usePersona: () => "note_servicer", useTe
 import { PersonaMapStrip } from "../../client/src/components/maps/PersonaMapStrip";
 let root: Root; let container: HTMLDivElement; let qc: QueryClient;
 const lead = { id: 9001, firstName: "Older", lastName: "Borrower" };
-const note = { id: 77, status: "active", borrowerId: 9001, nextPaymentDate: "2026-01-01" };
+// 2026-12-20 (DEFECT-0171 client residue): the servicer strip no longer picks
+// its most-late note from the capped `/api/notes` list it found in the cache.
+// It reads the whole book's `mostLate` from `/api/notes/book-summary` through
+// useNoteBookFigures, so this suite seeds that query instead. Every borrower
+// identity assertion below is unchanged.
+const BOOK_KEY = ["/api/notes", "book-summary"];
+const figures = (over: Record<string, unknown> = {}) => ({
+  activeCount: 1, outstanding: 50000, monthlyIncome: 500, weightedRate: 8, financed: 60000,
+  averageTermMonths: 120, averageRate: 8, delinquentCount: 1, unknownCount: 0,
+  monthlyServiceFees: 0, escrowCount: 0, sampleNotesExcluded: 0,
+  mostLate: { noteId: 77, borrowerId: 9001, daysPastDue: 200 },
+  ...over,
+});
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubGlobal("fetch", h.fetch);
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  qc.setQueryData(["/api/notes"], [note]);
+  qc.setQueryData(BOOK_KEY, figures());
   h.book.mockResolvedValue([{ id: 1, firstName: "First", lastName: "Page" }]);
   h.fetch.mockResolvedValue(new Response(JSON.stringify(lead), { headers: { "Content-Type": "application/json" } }));
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
@@ -42,7 +54,7 @@ it("does not show a mismatched returned borrower identity", async () => {
   expect(container.textContent?.toLowerCase()).not.toContain("deleted");
 });
 it("does not fetch a lead book or borrower when all loaded notes are current", async () => {
-  qc.setQueryData(["/api/notes"], [{ ...note, nextPaymentDate: "2099-01-01" }]);
+  qc.setQueryData(BOOK_KEY, figures({ delinquentCount: 0, mostLate: null }));
   await mount(); expect(container.textContent).toContain("All current");
   expect(h.fetch).not.toHaveBeenCalled(); expect(h.book).not.toHaveBeenCalled();
 });

@@ -20,6 +20,7 @@
  */
 
 import { withdrawListingsForUnheldProperty } from "./services/listingWithdrawal";
+import { liveProperty } from "./storage/liveBook";
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { and, eq, sql, asc } from "drizzle-orm";
@@ -138,6 +139,8 @@ export function registerLotBasisRoutes(app: Express): void {
           .where(and(
             eq(properties.parentParcelId, parentId),
             eq(properties.organizationId, orgId),
+            // A deleted lot is not part of the project: it takes no share of the basis.
+            liveProperty(),
           ));
         if (children.length === 0) return Errors.badRequest(res, "Parent has no child lots to allocate to");
 
@@ -242,6 +245,14 @@ export function registerLotBasisRoutes(app: Express): void {
             eq(lotBasisAllocations.organizationId, orgId),
           ));
         if (!alloc) return Errors.notFound(res, "Basis allocation for this lot (run /basis-allocation first)");
+
+        // A deleted lot cannot be sold: recording a sale would flip it back to
+        // "sold" and bring a deleted parcel back into the book.
+        const [lot] = await db
+          .select({ id: properties.id })
+          .from(properties)
+          .where(and(eq(properties.id, childId), eq(properties.organizationId, orgId), liveProperty()));
+        if (!lot) return Errors.notFound(res, "Lot");
 
         // COGS = the lot's allocated basis (inventory, not depreciation); gain =
         // sale − COGS. The pure engine owns this so the tax-time identity is tested.
@@ -380,14 +391,18 @@ export function registerLotBasisRoutes(app: Express): void {
           ? Math.round(parseFloat(parent.purchasePrice) * 100)
           : null;
 
-        // Lot count — org-scoped children of this parent.
-        const [{ lotCount = 0 } = {}] = await db
-          .select({ lotCount: sql<number>`COUNT(*)::int` })
+        // The project's lots — org-scoped live children of this parent. A
+        // deleted lot is neither counted nor sold.
+        const lots = await db
+          .select({ id: properties.id })
           .from(properties)
           .where(and(
             eq(properties.organizationId, orgId),
             eq(properties.parentParcelId, parentId),
+            liveProperty(),
           ));
+        const lotCount = lots.length;
+        const liveLotIds = new Set(lots.map((l) => l.id));
 
         // The LOCKED pricing grid — org+parent scoped. Null until the operator locks.
         const [pricingRow] = await db
@@ -397,11 +412,14 @@ export function registerLotBasisRoutes(app: Express): void {
             eq(lotPricingRules.organizationId, orgId),
             eq(lotPricingRules.parentParcelId, parentId),
           ));
+        // A lot deleted after the grid was locked brings in no proceeds.
         const lockedGrid: ProFormaLockedGridRow[] | null = pricingRow?.lockedGrid
-          ? pricingRow.lockedGrid.map((r) => ({
-              childParcelId: r.childParcelId,
-              askingPriceCents: r.askingPriceCents,
-            }))
+          ? pricingRow.lockedGrid
+              .filter((r) => liveLotIds.has(r.childParcelId))
+              .map((r) => ({
+                childParcelId: r.childParcelId,
+                askingPriceCents: r.askingPriceCents,
+              }))
           : null;
 
         // County subdivision timeline — reference data keyed by (state, county),
@@ -434,7 +452,7 @@ export function registerLotBasisRoutes(app: Express): void {
 
         const proForma = computeProForma({
           parentPurchasePriceCents,
-          lotCount: Number(lotCount),
+          lotCount,
           lockedGrid,
           carry,
         });

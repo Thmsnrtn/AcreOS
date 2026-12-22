@@ -58,16 +58,18 @@ describe.runIf(realDbAvailable)("wholesale buy box — real database", () => {
     const [b] = await db.insert(organizations).values({ name: `${tag}-b`, slug: `${tag}-b`, ownerId: `${tag}-ob` } as never).returning();
     org = a.id;
     other = b.id;
-    const mk = async (o: number, key: string, state: string, status: string, deleted = false, updated = "now()") =>
-      (await q`INSERT INTO properties (organization_id, apn, county, state, size_acres, status, address, deleted_at, updated_at)
+    // A soft-deleted property is status 'deleted' -- the shape storage.deleteProperty
+    // writes. properties.deleted_at has no writer, so it is not a deletion fixture.
+    const mk = async (o: number, key: string, state: string, status: string, updated = "now()") =>
+      (await q`INSERT INTO properties (organization_id, apn, county, state, size_acres, status, address, updated_at)
                VALUES (${o}, ${`${tag}-${key}`}, 'Harris', ${state}, '0.2', ${status}, ${`1 ${key} St`},
-                       ${deleted ? new Date() : null}, ${updated === "now()" ? new Date() : new Date(updated)}) RETURNING id`)[0].id;
+                       ${updated === "now()" ? new Date() : new Date(updated)}) RETURNING id`)[0].id;
     ids.fitTx = await mk(org, "fittx", "TX", "prospect");
     ids.failFl = await mk(org, "failfl", "FL", "due_diligence");
-    ids.stale = await mk(org, "stale", "TX", "offer_sent", false, "2026-01-15T12:00:00Z");
+    ids.stale = await mk(org, "stale", "TX", "offer_sent", "2026-01-15T12:00:00Z");
     ids.owned = await mk(org, "owned", "TX", "owned");
     ids.contract = await mk(org, "contract", "TX", "under_contract");
-    ids.deleted = await mk(org, "deleted", "TX", "prospect", true);
+    ids.deleted = await mk(org, "deleted", "TX", "deleted");
     ids.otherOrg = await mk(other, "other", "TX", "prospect");
     await q`INSERT INTO deals (organization_id, property_id, type, status, offer_amount) VALUES (${org}, ${ids.fitTx}, 'acquisition', 'negotiating', '150000')`;
   });

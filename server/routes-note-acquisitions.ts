@@ -16,7 +16,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { acquiredNotes, noteAcquisitions, NOTE_ACQUISITION_STAGES, type NoteAcquisitionStage } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
@@ -28,6 +28,14 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+
+/**
+ * The most acquisition cards the pipeline list returns, newest first. The
+ * stage counts beside them are counted over the whole book: until 2026-12-21
+ * the page tallied the 200 cards it held, so an older acquisition's stage
+ * read short and a terminal stage could vanish as "empty".
+ */
+const NOTE_ACQUISITION_LIST_CAP = 200;
 
 const addressSchema = z
   .object({
@@ -114,8 +122,21 @@ export function registerNoteAcquisitionRoutes(app: Express): void {
             ),
           );
         }
-        const rows = await query.orderBy(desc(noteAcquisitions.updatedAt)).limit(200);
-        return res.json({ acquisitions: rows });
+        const rows = await query.orderBy(desc(noteAcquisitions.updatedAt)).limit(NOTE_ACQUISITION_LIST_CAP);
+
+        const stageCount = sql<number>`count(*)::int`;
+        const counted = await db
+          .select({ stage: noteAcquisitions.stage, n: stageCount })
+          .from(noteAcquisitions)
+          .where(eq(noteAcquisitions.organizationId, orgId))
+          .groupBy(noteAcquisitions.stage);
+        const stageCounts: Partial<Record<NoteAcquisitionStage, number>> = {};
+        let total = 0;
+        for (const c of counted) {
+          stageCounts[c.stage as NoteAcquisitionStage] = Number(c.n);
+          total += Number(c.n);
+        }
+        return res.json({ acquisitions: rows, stageCounts, total });
       } catch (err) {
         logger.error("noteAcquisitions.list failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);

@@ -40,6 +40,7 @@ import { formatCents } from "@shared/finance/cents";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { latestScenarioForSubject } from "./services/economics/scenarioStore";
+import { liveProperty } from "./storage/liveBook";
 
 /** The engine whose scenario the lock cites: the parent parcel's feasibility read. */
 const FEASIBILITY_ENGINE = "subdivision_feasibility";
@@ -110,6 +111,8 @@ async function loadChildFacts(orgId: number, parentId: number): Promise<ChildFac
     .where(and(
       eq(properties.organizationId, orgId),
       eq(properties.parentParcelId, parentId),
+      // A deleted lot is not priced, previewed or listed.
+      liveProperty(),
     ))
     .orderBy(asc(properties.childLotNumber));
 

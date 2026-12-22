@@ -1314,10 +1314,7 @@ export function registerCampaignRoutes(app: Express): void {
         logger.info(`Skipping usage recording for org - using org Lob credentials (BYOK)`, { orgId: org.id });
       }
 
-      await storage.updateCampaign(campaignId, {
-        totalSent: (campaign.totalSent || 0) + successCount,
-        status: 'active',
-      }, org.id);
+      await storage.recordCampaignSends(org.id, campaignId, successCount, "active");
 
       // Honest test-mode aggregate: the org may have REQUESTED live mode,
       // but the live-send interlock can degrade the actual sends to Lob's
@@ -2544,13 +2541,11 @@ export function registerCampaignRoutes(app: Express): void {
         logger.info(`[campaigns] Refunded ${refunded}¢ for ${results.failed} failed email sends in campaign ${campaignId}`);
       }
 
-      // Update campaign stats. Note: the campaigns table has no sentCount
-      // column (sent_count lives on campaign_variants), so only status is set.
-      // A batch where nothing went out is not "sent".
+      // Update campaign stats: add what went out to `totalSent` (the column
+      // the campaign list, response rate and optimizer read) and mark it
+      // sent. A batch where nothing went out is not "sent" and adds nothing.
       if (results.sent > 0) {
-        await storage.updateCampaign(campaignId, {
-          status: "sent",
-        }, org.id);
+        await storage.recordCampaignSends(org.id, campaignId, results.sent, "sent");
       }
 
       // Lenore §1 — value-event telemetry. First mailer sent via email
@@ -2867,11 +2862,10 @@ export function registerCampaignRoutes(app: Express): void {
         logger.info(`[campaigns] Refunded ${refundAmount}¢ for ${results.failed} failed ${hasMms ? "MMS" : "SMS"} sends in campaign ${campaignId}`);
       }
 
-      // Update campaign stats. A batch where nothing went out is not "sent".
+      // Update campaign stats: add what went out to `totalSent` and mark it
+      // sent. A batch where nothing went out is not "sent" and adds nothing.
       if (results.sent > 0) {
-        await storage.updateCampaign(campaignId, {
-          status: "sent",
-        }, org.id);
+        await storage.recordCampaignSends(org.id, campaignId, results.sent, "sent");
       }
 
       // Lenore §1 — value-event telemetry. First mailer sent via SMS

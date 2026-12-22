@@ -157,6 +157,20 @@ function evaluate(sql: string, params: unknown[], row: Record<string, unknown>):
   const comparison = (): boolean => {
     const left = operand();
     const op = take();
+    // `x in ($1, $2)` / `x not in (…)`. Added 2026-12-20 when the statement
+    // generator's loan read became `status in ('active', 'delinquent')`
+    // (founder ruling, #1043 comment 7898071254): the evaluator must read the
+    // open-note predicate, never skip it.
+    if (op === "in" || (op === "not" && peek() === "in")) {
+      const negate = op === "not";
+      if (negate) take();
+      if (take() !== "(") throw new Error(`tenancy fake db: expected ( after IN in ${sql}`);
+      const list: unknown[] = [scalar(operand())];
+      while (peek() === ",") { take(); list.push(scalar(operand())); }
+      if (take() !== ")") throw new Error(`tenancy fake db: expected ) closing IN in ${sql}`);
+      const hit = left !== null && left !== undefined && list.includes(scalar(left));
+      return negate ? !hit : hit;
+    }
     if (op === "is") {
       let negate = false;
       if (peek() === "not") { take(); negate = true; }

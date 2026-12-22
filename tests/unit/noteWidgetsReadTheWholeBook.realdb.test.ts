@@ -232,6 +232,58 @@ describe.runIf(realDbAvailable)("GET /api/notes/book-summary — the Today note 
     expect(listed.some((n) => Number(n.currentBalance) === 50000)).toBe(false);
   });
 
+  // (2026-12-20, the Map door's servicing strip) `mostLate` names the most
+  // delinquent real note. The three oldest notes are the only late ones in
+  // org A, and they are exactly the rows the capped list drops: picked from
+  // that list, the strip could never name any of them.
+  it("mostLate is one of the three oldest notes — rows the capped list does not hold — with its days past due", async () => {
+    const b = (await get(orgA)).body;
+    expect(b.mostLate).not.toBeNull();
+    const { pool } = await import("../../server/db");
+    const oldest = await pool.query(
+      `SELECT id FROM notes WHERE organization_id = $1 AND current_balance = 50000 AND deleted_at IS NULL`,
+      [orgA],
+    );
+    expect(oldest.rows.map((r: { id: number }) => Number(r.id))).toContain(b.mostLate.noteId);
+    // 20 calendar days by the seed; a run straddling midnight may read 19 or 21.
+    expect(b.mostLate.daysPastDue).toBeGreaterThanOrEqual(19);
+    expect(b.mostLate.daysPastDue).toBeLessThanOrEqual(21);
+    const { storage } = await import("../../server/storage");
+    const listed = await storage.getNotes(orgA);
+    expect(listed.some((n) => n.id === b.mostLate.noteId)).toBe(false);
+  });
+
+  it("mostLate: a note late only by its stored status reports no day count, and sample notes are never it (rulings 5, 6)", async () => {
+    // Org C's real book: one stored-"delinquent" note, due in ten days — late by
+    // status alone. The two sample notes are 20 days past due and must not win.
+    const b = (await get(orgC)).body;
+    expect(b.mostLate).not.toBeNull();
+    expect(b.mostLate.daysPastDue).toBeNull();
+    const { pool } = await import("../../server/db");
+    const r = await pool.query(`SELECT status FROM notes WHERE id = $1`, [b.mostLate.noteId]);
+    expect(r.rows[0].status).toBe("delinquent");
+  });
+
+  it("mostLate is the OLDEST-due late note, over a book whose late notes differ in due date", async () => {
+    // Org D's real late notes: D2 (1 day past due), D3 (stored "delinquent",
+    // due in ten days) and D6 (20 days past due). The sample D8 (5 days) is
+    // not in the real book. The worst is D6, and a pick of the newest late
+    // note, or of the status-only one, would name another.
+    const b = (await get(orgD)).body;
+    expect(b.mostLate).not.toBeNull();
+    const { pool } = await import("../../server/db");
+    const r = await pool.query(`SELECT current_balance FROM notes WHERE id = $1`, [b.mostLate.noteId]);
+    expect(Number(r.rows[0].current_balance)).toBe(106);
+    expect(b.mostLate.daysPastDue).toBeGreaterThanOrEqual(19);
+    expect(b.mostLate.daysPastDue).toBeLessThanOrEqual(21);
+  });
+
+  it("mostLate is null when nothing is late", async () => {
+    const b = (await get(orgB)).body;
+    expect(b.delinquentCount).toBe(0);
+    expect(b.mostLate).toBeNull();
+  });
+
   it("another org sees only its own two notes", async () => {
     const r = await get(orgB);
     expect(r.status).toBe(200);
@@ -303,6 +355,17 @@ describe.runIf(realDbAvailable)("the other note surfaces, one rule (2026-12-20, 
     expect(r.body.agingBuckets.days30).toEqual({ count: 3, value: 102 + 103 + 106 });
     expect(r.body.agingBuckets.unknown).toEqual({ count: 1, value: 104 });
     expect(r.body.atRiskAmount).toBe(102 + 103 + 106);
+    // Every bucket the route serves is agingReport's, key for key, over the
+    // same real book (the sample note, 108, is not in the aging). days90
+    // (61–90) is in this list, so a route that drops it fails here.
+    const { agingReport } = await import("../../shared/notes/noteBookReports");
+    const { clock } = await import("../../server/utils/clock");
+    const realRows = [...(await byBalance()).values()].filter((n) => Number(n.currentBalance) !== 108);
+    const a = agingReport(realRows, clock.now());
+    for (const k of ["current", "days30", "days60", "days90", "days90Plus", "unknown"] as const) {
+      expect(r.body.agingBuckets[k]?.count, k).toBe(a.buckets[k].length);
+      expect(r.body.byBook.sellerFinance.agingBuckets[k]?.count, `sellerFinance.${k}`).toBe(a.buckets[k].length);
+    }
     expect(r.body.delinquencyRate).toBe(50);
   });
 

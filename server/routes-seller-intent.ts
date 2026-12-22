@@ -65,9 +65,12 @@ router.get("/accuracy", isAuthenticated, getOrCreateOrg, async (req: Request, re
 router.get("/hot-leads", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const minScore = parseFloat((req.query.minScore as string) || "60");
-    const predictions = await sellerIntentPredictorService.getLeadPredictions(org.id, minScore);
-    res.json({ predictions });
+    const raw = req.query.minScore;
+    const minScore = raw === undefined ? 60 : Number(raw);
+    if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
+      return Errors.badRequest(res, "minScore must be a number from 0 to 100");
+    }
+    res.json(await sellerIntentPredictorService.getHotLeads(org.id, minScore));
   } catch (err) {
     Errors.internal(res, err);
   }
