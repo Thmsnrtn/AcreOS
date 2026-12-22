@@ -41,7 +41,7 @@
  *   4. routes-dispatch.ts: drop the `outcomeInWords` property.
  *   5. remove server/ai/supportAgent.ts from COVERED (discovery names it).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -52,6 +52,10 @@ import {
   dispatchOutcomeInWords,
   toolFailure,
 } from "../../shared/refusal/plainRefusal";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// Walks the server tree through a shared helper; the coverage run does not fit it in 30s.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const isPlainRefusal = (t: string) => judgeRefusal(t).plain;
 import { scanRefusals, countRefusalObjects } from "../helpers/refusalPopulation";

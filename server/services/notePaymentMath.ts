@@ -35,6 +35,7 @@
 // The repo's one calendar-date parser. This module had no imports and did its
 // own `new Date(...)`, which is precisely how the rollover survived here.
 import { parseCalendarDate } from "@shared/dates/calendar";
+import { monthlyInterestCents } from "@shared/notes/installmentDue";
 
 // ---------------------------------------------------------------------------
 // Principal / interest split — integer cents.
@@ -52,6 +53,12 @@ export interface SplitPaymentInput {
   paymentAmountCents: number;
   currentBalanceCents: number;
   annualRateBps: number;
+  /**
+   * Interest earlier payments toward the SAME installment already paid. A
+   * month's interest is taken once per installment, however many payments
+   * make it up.
+   */
+  interestAlreadyCollectedCents?: number;
 }
 
 export interface SplitPaymentResult {
@@ -78,12 +85,11 @@ export function splitPaymentCents(input: SplitPaymentInput): SplitPaymentResult 
     throw new Error("annualRateBps must be >= 0");
   }
 
-  // monthly interest accrual: balance * apr / 12, rounded to cent.
-  // We round HALF-UP via Math.round on integer cents — no float drift.
-  const monthlyRateNumerator = annualRateBps; // bps
-  const monthlyRateDenominator = 10_000 * 12; // 1.0 * 12
-  const interestCents = Math.round(
-    (currentBalanceCents * monthlyRateNumerator) / monthlyRateDenominator,
+  // monthly interest accrual: balance * apr / 12, rounded to cent, less what
+  // this installment has already paid.
+  const interestCents = Math.max(
+    0,
+    monthlyInterestCents(currentBalanceCents, annualRateBps) - (input.interestAlreadyCollectedCents ?? 0),
   );
 
   // Cap interest at the payment (you can't accrue more interest than

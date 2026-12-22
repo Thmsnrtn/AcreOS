@@ -44,6 +44,7 @@ import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
+import { installmentDueCents } from "@shared/notes/installmentDue";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
@@ -921,7 +922,9 @@ async function computeStatementFields(
   // Pay button charges installment + owed. Autopay debits only the authorized
   // installment, so an autopay borrower's fees stay owed until paid here.
   const lateFeesOwedCents = await outstandingServicedLateFeesCents(organizationId, loan.id);
-  const installmentCents = dollarsToCents(loan.monthlyPayment);
+  // The same rule the portal's Pay button and the autopay debit use: the last
+  // installment is what is left, not a full payment.
+  const installmentCents = installmentDueCents(loan);
   const amountDueCents = installmentCents + lateFeesOwedCents;
   const principalBalanceCents = dollarsToCents(loan.currentBalance);
   const interestRateBps = Math.round(parseFloat(loan.interestRate ?? "0") * 100);

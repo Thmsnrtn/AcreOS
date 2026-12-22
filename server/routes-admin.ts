@@ -55,6 +55,11 @@ import {
   legalHoldRefusalCopy,
   legalHoldRefusalDetails,
 } from "./services/legalHoldError";
+import {
+  OrgErasureBillingError,
+  orgErasureBillingRefusalCopy,
+  orgErasureBillingRefusalDetails,
+} from "./services/orgErasureBilling";
 // ── Zod validation schemas for admin endpoints ────────────────────────────────
 const createSupportCaseSchema = z.object({
   subject: z.string().min(1).max(500),
@@ -1097,6 +1102,11 @@ export function registerAdminRoutes(app: Express): void {
       // Recognised by class, answered with fixed copy (census slice 41).
       if (err instanceof LegalHoldViolationError) {
         return Errors.legalHoldActive(res, legalHoldRefusalCopy(err), legalHoldRefusalDetails(err));
+      }
+      // Its Stripe billing could not be shown to have ended, so nothing was
+      // erased (founder ruling 17). 409 with the reason and what to do next.
+      if (err instanceof OrgErasureBillingError) {
+        return Errors.conflict(res, orgErasureBillingRefusalCopy(err), orgErasureBillingRefusalDetails(err));
       }
       logger.error("Org deletion error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
