@@ -19,6 +19,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getUserId } from "./types/request";
 import {
   approvePendingAction,
+  ASSIGNMENT_DELETED_MESSAGE,
   rejectPendingAction,
   revisePendingAction,
   countPendingActions,
@@ -503,6 +504,8 @@ router.post("/pending-actions/:id/approve", async (req: AuthenticatedRequest, re
         );
       case "rejected":
         return Errors.badRequest(res, "This action was rejected and can no longer be executed.");
+      case "withdrawn":
+        return Errors.badRequest(res, ASSIGNMENT_DELETED_MESSAGE);
       case "hash_mismatch":
         return Errors.badRequest(
           res,

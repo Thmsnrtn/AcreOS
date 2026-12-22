@@ -7,6 +7,11 @@ PagerDuty rotation, a team, Grafana, a marketplace listing and a `fly releases r
 subcommand that flyctl does not have. Every step below names the file it was checked
 against, so the next rewrite can re-verify instead of re-trusting.
 
+**Updated 2026-12-20, after the afternoon landings:** #1540 (Sentry test event), #1541 (the
+uptime probe pages), #1542 (backup proof on the readiness page) and #1544 (env checks on the
+readiness page) each closed or narrowed a section 0 row. The rows, the Stripe and backup steps,
+the post-deploy Sentry step and the monitor table now describe what landed.
+
 **Who runs this:** the founder, with the desk (Muse) reading along. AcreOS has no
 on-call team. Every alert lands on the founder's phone or nowhere.
 
@@ -24,11 +29,11 @@ fixed by this document.
 | Gap | Where | Effect today | Who |
 |---|---|---|---|
 | `DEPLOY_ALERT_WEBHOOK` secret unset | `deploy.yml` step "Alert spine configured"; also `release-watchdog.yml` | Every deploy run goes RED at the last step even when the deploy is healthy, and a failed deploy pages no one | Founder sets the secret (ntfy topic or Slack/Discord webhook) |
-| Stripe mode is visible in one place only | `GET /api/founder/readiness` ("Stripe in live mode" check; a founder-only JSON endpoint that no page renders — open it in the browser while signed in); the founder setup wizard's "Test Stripe" also reports LIVE/TEST | Prod boots on `sk_test_…` without a log line. A boot-time refusal would break staging, which runs production mode on test keys, so the readiness check is the control: read it after every deploy | Founder (read it); no engineering change planned |
-| No Sentry test-event route | `server/` has no such route; client Sentry starts only after cookie consent and needs `VITE_SENTRY_DSN` at build time | "Is Sentry wired?" can only be proven by a real error | Engineering, or accept and verify from the first real event |
-| Prod backups need `DB_BACKUP_S3_BUCKET` | `server/jobs/dbBackup.ts`, `server/jobs/backupRestoreVerify.ts` | Without it the daily backup (~07:00 UTC) and the weekly restore verify silently do nothing; no GitHub workflow backs prod up | Founder sets bucket + credentials |
+| Stripe mode is not in the boot log | The `/founder/readiness` page has a critical "Stripe in live mode" item (`server/services/launchEnvChecks.ts`, since #1544); `GET /api/founder/readiness` returns the same row as JSON; the founder setup wizard's "Test Stripe" also reports LIVE/TEST | Prod boots on `sk_test_…` without a log line. A boot-time refusal would break staging, which runs production mode on test keys, so the readiness page is the control: read it after every deploy | Founder (read it); no engineering change planned |
+| ~~No Sentry test-event route~~ (server side closed by #1540) | Founder setup wizard, Launch step: "Send a test event to Sentry" (`POST /api/founder/setup/validate/sentry`, founder-only, `server/routes-setup.ts`). It sends one event tagged `acreos_sentry_check` and says it was sent, never that Sentry received it | Server: press the button, then find the event in Sentry. Client: still unproven by any check, because client Sentry starts only after cookie consent and needs `VITE_SENTRY_DSN` at build time | Founder (press it, look in Sentry); client side: verify from the first real browser error |
+| Prod backups need `DB_BACKUP_S3_BUCKET` | `server/jobs/dbBackup.ts`, `server/jobs/backupRestoreVerify.ts`; shown on `/founder/readiness` as the critical item "Backups restore (proven weekly)" (`server/services/backupReadiness.ts`, since #1542) | Without it the daily backup (~07:00 UTC) and the weekly restore verify do nothing, and no GitHub workflow backs prod up. The readiness item stays incomplete until a bucket exists and a Sunday restore proof has passed within the last 8 days | Founder sets bucket + credentials |
 | No signup gate in the repo | Signup is open whenever Clerk allows it; `EarlyAccessBanner` is cosmetic | "Open signups" is a Clerk dashboard setting, not a deploy | Founder, in Clerk |
-| Uptime probe does not page | `uptime-probe.yml` (every 5 min, `/api/healthz`) | It records samples and leaves a gap on downtime; it is dormant until `UPTIME_PROBE_URL`/`UPTIME_PROBE_TOKEN` exist | Founder sets the two; the hourly `release-watchdog.yml` is the paging path |
+| Uptime probe is dormant | `uptime-probe.yml` + `scripts/uptime-probe.sh` (every 5 min, `/api/healthz`) | Since #1541 it pages `DEPLOY_ALERT_WEBHOOK` once when prod goes down and once when it is back, and the run is red while prod is down. It does nothing until `UPTIME_PROBE_URL`/`UPTIME_PROBE_TOKEN` exist, and it cannot page without `DEPLOY_ALERT_WEBHOOK` (first row) | Founder sets the two (and the webhook) |
 | Staging deploy skips until a staging app exists | `staging.yml`, gated on the `FLY_STAGING_APP` repo variable | Staging health/rollback jobs are amber-by-design if unset | Founder |
 | ~~Stale comment says `min_machines 0`~~ | `deploy.yml` health-check step | Fixed in the PR that brought this checklist: the comment now matches `fly.toml` (`min_machines_running = 1` for app and worker) | Done |
 
@@ -62,10 +67,10 @@ Rotation history and procedure: `docs/runbooks/secret-rotation-history.md`.
 
 ### Stripe mode
 - [ ] Decide test or live for launch. This is a founder hard-stop (pricing and billing).
-- [ ] After the deploy, open `GET /api/founder/readiness` in the browser while signed in
-      as founder. It is JSON, not a page: no screen renders it. It reports
-      "Stripe in live mode" when the key is live and warns on a test key. The setup
-      wizard's "Test Stripe" button says LIVE or TEST too. No boot log line does.
+- [ ] After the deploy, open `/founder/readiness` signed in as founder. Its critical
+      "Stripe in live mode" item is complete only on a live key (the same row is in
+      `GET /api/founder/readiness` as JSON). The setup wizard's "Test Stripe" button
+      says LIVE or TEST too. No boot log line does.
 
 ### Main is green on EVERY workflow, not the three a branch runs
 A push to `main` triggers far more workflows than a branch push, and `Security Scanning`
@@ -79,7 +84,8 @@ gh api "repos/Thmsnrtn/AcreOS/commits/$sha/check-runs?per_page=100" --jq '[.chec
       red" has to be checked against the run list, not remembered.
 
 ### Backups proven, not assumed
-- [ ] The last daily backup exists in the bucket and the weekly restore verify last passed.
+- [ ] The last daily backup exists in the bucket, and `/founder/readiness` shows
+      "Backups restore (proven weekly)" complete (a restore proof passed in the last 8 days).
 - [ ] A restore drill within the quarter: `docs/runbooks/dr-drill-quarterly.md`,
       `scripts/db-restore-drill.sh`, results in `docs/runbooks/dr-drill-history.md`.
 - [ ] Off-provider copy: `docs/runbooks/09-off-provider-backup-and-restore.md`.
@@ -146,7 +152,10 @@ curl -fsS https://acreos.io/api/health/worker-heartbeat
 - [ ] Worker heartbeat is not stale. Both `app` and `worker` process groups run with min 1 machine (`fly.toml`).
 - [ ] `GET /api/founder/readiness` (JSON, signed in as founder) has no unexpected `fail`.
 - [ ] `/founder/readiness` (the launch checklist page, served by `/api/founder/launch-readiness`) has no critical item incomplete.
-- [ ] Sentry: the first real server error appears in the project (no test route exists, section 0).
+- [ ] Sentry (server): in the founder setup wizard's Launch step, press "Send a test event to Sentry",
+      then find the event (tag `acreos_sentry_check`) in the project. The button reports that it sent
+      the event; only Sentry can show it arrived.
+- [ ] Sentry (client): no check covers it (section 0). Confirm from the first real browser error.
 - [ ] Sign in as a fresh account and walk one path per core vertical, inside your own
       walkthrough org. Send nothing outward. The automated version of this is
       `nightly-vertical-self-test.yml` (08:47 UTC, staging); confirm its last run passed.
@@ -172,7 +181,7 @@ curl -fsS https://acreos.io/api/health/worker-heartbeat
 | Monitor | Schedule | Pages? |
 |---|---|---|
 | `release-watchdog.yml` — `main` SHA vs `/api/version` | Hourly at :17 | Yes, via `DEPLOY_ALERT_WEBHOOK` |
-| `uptime-probe.yml` — `/api/healthz` samples | Every 5 min | No; it records gaps (dormant until its two values exist) |
+| `uptime-probe.yml` — `/api/healthz`, rechecked once after 20 s | Every 5 min | Yes, on a change of state (down, then back up), via `DEPLOY_ALERT_WEBHOOK`; dormant until its two values exist |
 | `daily-pulse.yml` — the founder's daily summary | 11:07 UTC | ntfy |
 | `nightly-vertical-self-test.yml` — five core verticals | 08:47 UTC, staging | Yes |
 | `customer-surface-monitor.yml` — customer surfaces on CI Postgres | Every 6 hours | Yes |

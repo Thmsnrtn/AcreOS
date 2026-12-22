@@ -3,7 +3,7 @@
  * deals are excluded, every read is scoped to the org. See
  * shared/growth/firstOffer.ts for what counts and what deliberately does not.
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { deals, offers, properties } from "@shared/schema";
 import {
@@ -12,6 +12,7 @@ import {
   OFFER_MADE_PROPERTY_STATUSES,
 } from "@shared/growth/firstOffer";
 import { realDeal, realOffer, realProperty } from "../onboarding/sampleFilters";
+import { liveDeal } from "../../storage/liveBook";
 
 export async function orgHasMadeAnOffer(organizationId: number): Promise<boolean> {
   const [dealRows, offerRows, propertyRows] = await Promise.all([
@@ -22,7 +23,7 @@ export async function orgHasMadeAnOffer(organizationId: number): Promise<boolean
         and(
           eq(deals.organizationId, organizationId),
           inArray(deals.status, [...OFFER_MADE_DEAL_STATUSES]),
-          isNull(deals.deletedAt),
+          liveDeal(),
           realDeal(),
         ),
       )

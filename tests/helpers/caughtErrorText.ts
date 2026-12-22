@@ -79,6 +79,22 @@ export const DETAILS_ARG: Readonly<Record<string, number>> = {
   planLimitReached: 1,
 };
 
+/**
+ * The raw body writers in `server/utils/errors.ts` that every `Errors.*`
+ * helper is built on, and their argument indexes. A route that calls one
+ * directly hands the client whatever it puts in `message`, exactly as a 4xx
+ * `Errors.*` helper does, so the census reads these calls too (widened
+ * 2026-12-21, desk ruling #1043 comment 7897692674). Only a call to the name
+ * BOUND to that module's export counts: an import from `server/utils/errors`
+ * (under any local name), or the declaration inside that file itself.
+ */
+export const ERRORS_MODULE = "server/utils/errors.ts";
+export const SENDER_ARGS: Readonly<Record<string, { message: number; details: number }>> = {
+  sendError: { message: 3, details: 4 },
+  // `fields` are spread into the TOP level of the body; read as details.
+  sendErrorWithFields: { message: 3, details: 4 },
+};
+
 /** Helpers that take no caller text at all, or are the designed sink (`internal`). */
 export const NO_TEXT_HELPERS: ReadonlySet<string> = new Set(["unauthorized", "featureUnavailable", "internal"]);
 
@@ -239,6 +255,16 @@ export interface FileReport {
   errorParams: number;
   errorsCalls: number;
   errorsCallsInCatch: number;
+  /** Calls to a `SENDER_ARGS` writer bound to `server/utils/errors.ts`. */
+  senderCalls: number;
+  senderCallsInCatch: number;
+  /**
+   * Calls to an identifier NAMED like a sender that is not bound to
+   * `server/utils/errors.ts` — a local shadow, or an import the binder could
+   * not resolve. Counted, never silently skipped, so the test can require it
+   * to be empty.
+   */
+  unboundSenders: { line: number; name: string }[];
   /** `Errors.<helper>` calls whose helper is in none of the tables above — the gate cannot classify them. */
   unknownHelpers: { line: number; helper: string }[];
 }
@@ -566,6 +592,49 @@ function rejectionHandlerSource(fn: ts.Node): string | undefined {
   return undefined;
 }
 
+/**
+ * Local name → the `SENDER_ARGS` writer it is bound to in `sf`: a named import
+ * (aliases honoured) from a specifier resolving to `server/utils/errors.ts`, a
+ * `const { sendError } = await import(…)` of it, or — inside that file — the
+ * declarations themselves.
+ */
+export function boundSenders(sf: ts.SourceFile, file: string): Map<string, string> {
+  const out = new Map<string, string>();
+  if (file === ERRORS_MODULE) for (const name of Object.keys(SENDER_ARGS)) out.set(name, name);
+  const fromErrors = (spec: string) => resolveSpecifier(file, spec) === ERRORS_MODULE;
+  const walk = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && fromErrors(n.moduleSpecifier.text)) {
+      const nb = n.importClause?.namedBindings;
+      if (nb && ts.isNamedImports(nb)) {
+        for (const el of nb.elements) {
+          const imported = (el.propertyName ?? el.name).text;
+          if (imported in SENDER_ARGS) out.set(el.name.text, imported);
+        }
+      }
+    }
+    if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer) {
+      let init: ts.Expression = unwrap(n.initializer);
+      if (ts.isAwaitExpression(init)) init = unwrap(init.expression);
+      if (
+        ts.isCallExpression(init) &&
+        init.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        init.arguments.length === 1 &&
+        ts.isStringLiteral(init.arguments[0]) &&
+        fromErrors((init.arguments[0] as ts.StringLiteral).text)
+      ) {
+        for (const el of n.name.elements) {
+          if (!ts.isIdentifier(el.name)) continue;
+          const imported = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
+          if (imported in SENDER_ARGS) out.set(el.name.text, imported);
+        }
+      }
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(sf);
+  return out;
+}
+
 export function analyzeSource(
   sf: ts.SourceFile,
   file: string,
@@ -583,9 +652,28 @@ export function analyzeSource(
     errorParams: 0,
     errorsCalls: 0,
     errorsCallsInCatch: 0,
+    senderCalls: 0,
+    senderCallsInCatch: 0,
+    unboundSenders: [],
     unknownHelpers: [],
   };
+  const senders = boundSenders(sf, file);
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+
+  const pushSite = (node: ts.CallExpression, helper: string, role: Role, arg: ts.Expression, taint: Taint, source: string | undefined): void => {
+    const guarded = underTypedGuard(node, taint, guards);
+    const byParam = guarded ? undefined : typedByParam(node, arg, taint);
+    report.sites.push({
+      file,
+      line: lineOf(node),
+      helper,
+      role,
+      source: source ?? "uncaught-scope",
+      text: arg.getText(sf),
+      typed: guarded || !!byParam,
+      ...(byParam ? { typedBy: { kind: "param-class" as const, ...byParam } } : {}),
+    });
+  };
 
   // `taint` is the set of names currently meaning "the caught error, or its text";
   // `source` labels the innermost catch scope (undefined outside every catch).
@@ -652,24 +740,23 @@ export function analyzeSource(
         if (source) report.errorsCallsInCatch++;
         const known = helper in MESSAGE_ARG || helper in DETAILS_ARG || NO_TEXT_HELPERS.has(helper);
         if (!known) report.unknownHelpers.push({ line: lineOf(node), helper });
-        const push = (role: Role, arg: ts.Expression): void => {
-          const guarded = underTypedGuard(node, taint, guards);
-          const byParam = guarded ? undefined : typedByParam(node, arg, taint);
-          report.sites.push({
-            file,
-            line: lineOf(node),
-            helper,
-            role,
-            source: source ?? "uncaught-scope",
-            text: arg.getText(sf),
-            typed: guarded || !!byParam,
-            ...(byParam ? { typedBy: { kind: "param-class" as const, ...byParam } } : {}),
-          });
-        };
         const mi = MESSAGE_ARG[helper];
-        if (mi !== undefined && node.arguments[mi] && isErrorText(node.arguments[mi], taint, true)) push("message", node.arguments[mi]);
+        if (mi !== undefined && node.arguments[mi] && isErrorText(node.arguments[mi], taint, true)) pushSite(node, helper, "message", node.arguments[mi], taint, source);
         const di = DETAILS_ARG[helper];
-        if (di !== undefined && node.arguments[di] && detailsCarryErrorText(node.arguments[di], taint)) push("details", node.arguments[di]);
+        if (di !== undefined && node.arguments[di] && detailsCarryErrorText(node.arguments[di], taint)) pushSite(node, helper, "details", node.arguments[di], taint, source);
+      } else if (ts.isIdentifier(callee)) {
+        const sender = senders.get(callee.text);
+        if (sender) {
+          report.senderCalls++;
+          if (source) report.senderCallsInCatch++;
+          const at = SENDER_ARGS[sender];
+          const msg = node.arguments[at.message];
+          if (msg && isErrorText(msg, taint, true)) pushSite(node, sender, "message", msg, taint, source);
+          const det = node.arguments[at.details];
+          if (det && detailsCarryErrorText(det, taint)) pushSite(node, sender, "details", det, taint, source);
+        } else if (callee.text in SENDER_ARGS) {
+          report.unboundSenders.push({ line: lineOf(node), name: callee.text });
+        }
       }
     }
 

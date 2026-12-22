@@ -143,10 +143,14 @@ describe.runIf(realDbAvailable)("W5b growth (real database)", () => {
     await db.insert(deals).values([
       { organizationId: ids.a, propertyId: p1.id, type: "disposition", status: "closed", acceptedAmount: "15000", closingCosts: "500" },
       { organizationId: ids.a, propertyId: sample.id, type: "disposition", status: "closed", acceptedAmount: "999999" },
-      { organizationId: ids.a, propertyId: p1.id, type: "disposition", status: "closed", acceptedAmount: "777777", deletedAt: new Date() },
+      { organizationId: ids.a, propertyId: p1.id, type: "disposition", status: "closed", acceptedAmount: "777777", notes: `${tag}-to-delete` },
       { organizationId: ids.a, propertyId: p1.id, type: "acquisition", status: "negotiating", acceptedAmount: "1" },
       { organizationId: ids.b, propertyId: p3.id, type: "disposition", status: "closed", acceptedAmount: "8000" },
     ] as any);
+    // Deleted the way the product deletes: bulkDeleteDeals sets status 'deleted'.
+    const { eq: eqOp } = await import("drizzle-orm");
+    const [toDelete] = await db.select({ id: deals.id }).from(deals).where(eqOp(deals.notes, `${tag}-to-delete`));
+    await (await import("../../server/storage")).storage.bulkDeleteDeals(ids.a, [toDelete.id]);
     const { customerOutcomeForOrg } = await import("../../server/services/growth/customerOutcome");
     const a = await customerOutcomeForOrg(ids.a);
     expect(a.dealsClosed.total).toBe(1);

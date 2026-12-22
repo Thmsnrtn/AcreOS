@@ -1068,7 +1068,7 @@ function buildSources(): Source[] {
     },
     {
       name: "Bar (g) W-2 — the Deals door runs the assignment pipeline, earnest money and state rules a click away",
-      ref: "client/src/components/deal-detail-content.tsx (Docs tab renders AssignmentPanel) + client/src/components/deals/AssignmentPanel.tsx (end buyer + assignment fee via POST /api/deals/:id/assignments; Earnest money link to earnestMoneyHrefForDeal; AssignmentStateRuleBanner) + client/src/lib/earnest-money-deal.ts + client/src/pages/earnest-money.tsx (dealIdFromSearch: filtered to the deal, deal pre-filled) + client/src/pages/campaigns.tsx (Buyer blasts tab) + tests/unit/assignmentPanel.test.tsx + tests/unit/wholesaleEarnestMoneyClaimRegistered.test.ts",
+      ref: "client/src/components/deal-detail-content.tsx (Docs tab renders AssignmentPanel) + client/src/components/deals/AssignmentPanel.tsx (end buyer + assignment fee via POST /api/deals/:id/assignments; Earnest money link to earnestMoneyHrefForDeal; AssignmentStateRuleBanner) + client/src/lib/earnest-money-deal.ts + client/src/pages/earnest-money.tsx (dealIdFromSearch: filtered to the deal, deal pre-filled) + client/src/pages/campaigns.tsx (Buyer blasts tab) + tests/unit/assignmentPanel.test.tsx + tests/unit/wholesaleEarnestMoneyClaimRegistered.test.ts + shared/wholesalerRuleReview.ts + server/routes-wholesaler-rules.ts (checkAssignmentCompliance, G2-2/#1456) + scripts/migrate.mjs (TX seed) + tests/unit/unreviewedStateRuleRenders.test.tsx + tests/unit/blastComplianceAck.test.tsx",
       content: `
         The Deals door runs your assignment pipeline. On a deal, the Docs tab holds the assignment panel for a
         wholesaler: the assignment contract is drafted from the deal, and the end buyer and the assignment fee
@@ -1079,7 +1079,9 @@ function buildSources(): Source[] {
         that deal, with the deal pre-filled when you record a deposit, and recording an assignment shows the
         state rule for the property's state on the panel, with a warning when the state's row has not been
         reviewed. Scope, stated: the panel shows for wholesaler orgs, and for any org once the deal has
-        assignment records; the tracker itself is the existing /earnest-money page.
+        assignment records; the tracker itself is the existing /earnest-money page. The state rules are
+        preliminary until a row's attorney_reviewed_at is set: the surface warns and records the operator's
+        acknowledgement rather than certifying the law.
       `,
     },
     {
