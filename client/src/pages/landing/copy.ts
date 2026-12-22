@@ -242,7 +242,7 @@ export const LANDING_COPY = {
     eyebrow: "Ready when you are",
     title: "Try AcreOS for two weeks.",
     sub:
-      "No card, no calls, no pressure. Full feature access during the trial.",
+      "No card, no calls, no pressure. Every Pro feature during the trial.",
     cta1: "Start free trial",
     cta2: "Email us first",
   },

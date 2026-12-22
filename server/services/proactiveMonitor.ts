@@ -16,6 +16,7 @@ import { getAllUsageLimits, ResourceType } from "./usageLimits";
 import { paxObserver } from "./paxObserver";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { customerAlertOnly, toCustomerAlert } from "./customerAlerts";
 
 export type AlertType = 'api_error' | 'sync_failure' | 'quota_warning' | 'data_issue' | 'service_degraded' | 'activity_drop' | 'error_pattern' | 'anomaly_detected';
 export type AlertSeverity = 'info' | 'warning' | 'critical';
@@ -42,9 +43,12 @@ interface DataIntegrityIssue {
  * and the null case must become `IS NULL` rather than a dropped predicate. Kept
  * here so the only sweep that resolves rows it selected itself cannot express
  * "any org" by accident.
+ *
+ * `internalSweep` says the row was selected by the server, not named by a
+ * customer, so the customer-facing type filter does not apply.
  */
-function alertScopeOfRow(alert: Pick<SystemAlert, 'organizationId'>): { organizationId: number | null } {
-  return { organizationId: alert.organizationId ?? null };
+function alertScopeOfRow(alert: Pick<SystemAlert, 'organizationId'>): { organizationId: number | null; internalSweep: true } {
+  return { organizationId: alert.organizationId ?? null, internalSweep: true };
 }
 
 class ProactiveMonitorService {
@@ -264,20 +268,23 @@ class ProactiveMonitorService {
   }
 
   /**
-   * Get active (unresolved) alerts for an organization
+   * Get active (unresolved) alerts for an organization, as its CUSTOMER may see
+   * them: the callers are the customer's support page and their support chat.
    */
   async getActiveAlerts(orgId?: number): Promise<SystemAlert[]> {
     try {
       if (orgId) {
-        return await db
+        const rows = await db
           .select()
           .from(systemAlerts)
           .where(and(
             eq(systemAlerts.organizationId, orgId),
+            customerAlertOnly(),
             ne(systemAlerts.status, 'resolved'),
             ne(systemAlerts.status, 'dismissed')
           ))
           .orderBy(desc(systemAlerts.createdAt));
+        return rows.map(toCustomerAlert);
       } else {
         return await db
           .select()
@@ -295,16 +302,18 @@ class ProactiveMonitorService {
   }
 
   /**
-   * Get all alerts for an organization (including resolved)
+   * Get all alerts for an organization (including resolved), as its CUSTOMER
+   * may see them (GET /api/monitor/alerts)
    */
   async getAllAlerts(orgId: number, limit = 50): Promise<SystemAlert[]> {
     try {
-      return await db
+      const rows = await db
         .select()
         .from(systemAlerts)
-        .where(eq(systemAlerts.organizationId, orgId))
+        .where(and(eq(systemAlerts.organizationId, orgId), customerAlertOnly()))
         .orderBy(desc(systemAlerts.createdAt))
         .limit(limit);
+      return rows.map(toCustomerAlert);
     } catch (error) {
       logger.error('[proactiveMonitor] Error getting all alerts', error);
       return [];
@@ -330,12 +339,16 @@ class ProactiveMonitorService {
    * PLATFORM-GLOBAL lane (`createGlobalAlert` writes `organization_id NULL`),
    * which belongs to no tenant and therefore cannot reach one. A caller-supplied
    * id that names another org's alert now matches zero rows and returns false.
+   *
+   * The same holds for a founder-only alert stamped with the caller's own org:
+   * a customer cannot see it, so they cannot resolve it. Only the server's own
+   * sweep (`internalSweep`, set from a row it read) skips that filter.
    */
   async autoResolveAlert(
     alertId: number,
     details: string,
     resolvedBy: string = 'auto',
-    scope: { organizationId: number | null },
+    scope: { organizationId: number | null; internalSweep?: true },
   ): Promise<boolean> {
     try {
       // `false` now means "no such alert IN YOUR ORG" as well as "write failed",
@@ -353,6 +366,7 @@ class ProactiveMonitorService {
           scope.organizationId === null
             ? isNull(systemAlerts.organizationId)
             : eq(systemAlerts.organizationId, scope.organizationId),
+          scope.internalSweep ? undefined : customerAlertOnly(),
         ))
         .returning({ id: systemAlerts.id });
 

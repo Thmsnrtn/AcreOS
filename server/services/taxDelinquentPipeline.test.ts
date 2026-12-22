@@ -35,6 +35,15 @@ function leadRow(overrides: Partial<LeadRowInput> = {}, payload?: object): LeadR
     address: "1 County Rd",
     city: "Llano",
     state: "TX",
+    // 2026-12-21: the mapper reads the lead's own columns first. They are null
+    // here so these cases keep testing the old JSON payload; the columns are
+    // tested through the real import in taxDelinquentImportReachesTheList.
+    zip: null,
+    county: null,
+    propertyAddress: null,
+    assessedValue: null,
+    taxDelinquentAmount: null,
+    taxDelinquentYears: null,
     score: 70,
     notes: payload !== undefined ? JSON.stringify(payload) : null,
     ...overrides,

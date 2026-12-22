@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Verbs } from "@/lib/labels";
 import { classifyParcelFactHeader, type ParcelFactField } from "@shared/leads/parcelFacts";
+import { parseCsv, suggestMapping, type CsvImportTargetField } from "@shared/leads/csvImportMapping";
 import { 
   Upload, 
   FileText, 
@@ -24,8 +25,14 @@ import {
 const TAX_DELINQUENT_COLUMNS = [
   { key: 'parcel_id', label: 'Parcel ID', required: false },
   { key: 'owner_name', label: 'Owner name', required: true },
-  { key: 'mailing_address', label: 'Mailing address', required: false },
+  { key: 'mailing_address', label: "Owner's mailing address (where mail is sent)", required: false },
+  { key: 'mailing_city', label: 'Mailing city', required: false },
+  { key: 'mailing_state', label: 'Mailing state', required: false },
+  { key: 'mailing_zip', label: 'Mailing ZIP', required: false },
+  { key: 'mailing_city_state_zip', label: 'Mailing city + state + ZIP (one column)', required: false },
   { key: 'property_address', label: 'Property address', required: false },
+  { key: 'property_city', label: 'Property city', required: false },
+  { key: 'property_zip', label: 'Property ZIP', required: false },
   { key: 'acreage', label: 'Acreage (acres)', required: false },
   { key: 'assessed_value', label: 'Assessed value (county)', required: false },
   { key: 'market_value', label: 'Estimated / market value', required: false },
@@ -34,7 +41,7 @@ const TAX_DELINQUENT_COLUMNS = [
   { key: 'years_delinquent', label: 'Years delinquent', required: false },
   { key: 'tax_year', label: 'Tax year', required: false },
   { key: 'county', label: 'County', required: false },
-  { key: 'state', label: 'State', required: false },
+  { key: 'state', label: 'Property state', required: false },
 ];
 
 type ColumnMapping = Record<string, string>;
@@ -53,6 +60,72 @@ const FACT_KEY: Record<ParcelFactField, string> = {
 };
 const FACT_KEYS = new Set(Object.values(FACT_KEY));
 
+// Which place an address column describes is decided by the same shared rule
+// the Smart CSV sheet uses (the ADDRESS RULE in shared/leads/csvImportMapping.ts).
+const PLACE_KEY: Partial<Record<CsvImportTargetField, string>> = {
+  address: 'mailing_address',
+  city: 'mailing_city',
+  state: 'mailing_state',
+  zip: 'mailing_zip',
+  mailingCityStateZip: 'mailing_city_state_zip',
+  propertyAddress: 'property_address',
+  propertyCity: 'property_city',
+  propertyState: 'state',
+  propertyZip: 'property_zip',
+};
+const PLACE_KEYS = new Set(Object.values(PLACE_KEY));
+/** The header itself says whose address it is. */
+const NAMES_ITS_PLACE = /mail|owner|situs|prop|site|parcel|physical|location/i;
+/** A bare column → the property field it fills when it is not the owner's. */
+const BARE_AS_PROPERTY: Record<string, string | undefined> = {
+  mailing_city: 'property_city',
+  mailing_state: 'state',
+  mailing_zip: 'property_zip',
+};
+
+/**
+ * Header row → the address columns. The shared rule reads a bare "Address",
+ * "City", "State" or "ZIP" as the owner's. On a county tax list a wrong guess
+ * posts a letter to an empty lot, so here:
+ *   - a lone bare "Address" (no other street column) is left for the customer
+ *     to map;
+ *   - a bare city / state / ZIP belongs to the street column before it, and is
+ *     the owner's only when that street is the mailing one;
+ *   - a bare "State" with no mailing city or ZIP is the property's (it goes
+ *     with the county).
+ */
+function suggestPlaceColumns(headers: string[]): Record<string, string> {
+  const suggested = suggestMapping(headers);
+  const keyOf = (h: string) => PLACE_KEY[suggested[h]];
+  const hasPropertyStreet = headers.some(h => keyOf(h) === 'property_address');
+  const out: Record<string, string> = {};
+  let street: string | undefined;
+  for (const h of headers) {
+    let key = keyOf(h);
+    if (!key) continue;
+    const bare = !NAMES_ITS_PLACE.test(h);
+    if (key === 'mailing_address' && bare && !hasPropertyStreet) continue;
+    if (key === 'mailing_address' || key === 'property_address') street = key;
+    else if (bare && key.startsWith('mailing_') && street !== 'mailing_address') key = BARE_AS_PROPERTY[key];
+    if (key && !out[key]) out[key] = h;
+  }
+  const state = out.mailing_state;
+  if (state && !NAMES_ITS_PLACE.test(state) && !out.mailing_city && !out.mailing_zip && !out.state) {
+    delete out.mailing_state;
+    out.state = state;
+  }
+  return out;
+}
+
+interface TaxListImportResult {
+  successCount: number;
+  errorCount: number;
+  duplicatesSkipped: number;
+  suppressedSkipped: number;
+  withoutMailingAddress: number;
+  errors: { row: number; error: string }[];
+}
+
 interface TaxDelinquentImporterProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -66,16 +139,14 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
   const [csvData, setCsvData] = useState<Record<string, string>[]>([]);
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [columnMapping, setColumnMapping] = useState<ColumnMapping>({});
-  const [importResult, setImportResult] = useState<{ successCount: number; errorCount: number; errors: any[] } | null>(null);
+  const [importResult, setImportResult] = useState<TaxListImportResult | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const parseCSV = (text: string): Record<string, string>[] => {
-    const lines = text.trim().split('\n');
-    if (lines.length < 2) return [];
-    
-    const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-    return lines.slice(1).map(line => {
-      const values = line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(v => v.trim().replace(/^"|"$/g, ''));
+    // The shared reader: a quoted header with a comma in it ("City, State Zip")
+    // used to split in two and shift every later column.
+    const { headers, rows } = parseCsv(text);
+    return rows.map(values => {
       const row: Record<string, string> = {};
       headers.forEach((h, i) => {
         row[h] = values[i] || '';
@@ -120,8 +191,9 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
         else if (fact && !autoMapping[FACT_KEY[fact]]) autoMapping[FACT_KEY[fact]] = h;
       }
       if (!autoMapping.assessed_value && landValueHeader) autoMapping.assessed_value = landValueHeader;
+      Object.assign(autoMapping, suggestPlaceColumns(headers));
       TAX_DELINQUENT_COLUMNS.forEach(col => {
-        if (FACT_KEYS.has(col.key)) return;
+        if (FACT_KEYS.has(col.key) || PLACE_KEYS.has(col.key)) return;
         const match = headers.find(h => classifyParcelFactHeader(h) === null && (
           h.toLowerCase().includes(col.key.replace(/_/g, ' ')) ||
           h.toLowerCase().includes(col.key.replace('_', '')) ||
@@ -174,7 +246,7 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
   const importMutation = useMutation({
     mutationFn: async (mappedData: Record<string, string>[]) => {
       const res = await apiRequest('POST', '/api/leads/import/tax-delinquent', { mappedData, columnMapping });
-      return res.json() as Promise<{ successCount: number; errorCount: number; errors: any[] }>;
+      return res.json() as Promise<TaxListImportResult>;
     },
     onSuccess: (result) => {
       setImportResult(result);
@@ -320,6 +392,13 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
               ))}
             </div>
 
+            {!columnMapping.mailing_address && (
+              <p className="text-sm text-muted-foreground" role="status" data-testid="text-no-mailing-column">
+                No mailing address column is mapped. The leads will import, but they can't be mailed until you add each
+                owner's mailing address. The property address is never used as one, because it may be an empty lot.
+              </p>
+            )}
+
             <DialogFooter className="flex gap-2">
               <Button variant="outline" className="min-h-11" onClick={resetImporter}>
                 Back
@@ -401,7 +480,7 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
               )}
               <h3 className="text-lg font-semibold mb-2">Import complete</h3>
               <p className="text-sm text-muted-foreground">
-                Successfully imported <span className="tabular-nums">{importResult.successCount}</span> lead{importResult.successCount === 1 ? "" : "s"}
+                Imported <span className="tabular-nums">{importResult.successCount}</span> lead{importResult.successCount === 1 ? "" : "s"}
                 {importResult.errorCount > 0 && <> (<span className="tabular-nums">{importResult.errorCount}</span> error{importResult.errorCount === 1 ? "" : "s"})</>}.
               </p>
             </div>
@@ -419,7 +498,27 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
                 </dd>
                 <dt className="text-xs text-muted-foreground">Errors</dt>
               </div>
+              <div className="text-center">
+                <dd className="text-2xl font-bold tabular-nums" data-testid="text-import-duplicate-count">
+                  {importResult.duplicatesSkipped}
+                </dd>
+                <dt className="text-xs text-muted-foreground">Skipped: parcel already in your leads or repeated in this file</dt>
+              </div>
+              <div className="text-center">
+                <dd className="text-2xl font-bold tabular-nums" data-testid="text-import-suppressed-count">
+                  {importResult.suppressedSkipped}
+                </dd>
+                <dt className="text-xs text-muted-foreground">Skipped: owner asked not to be contacted</dt>
+              </div>
             </dl>
+
+            {importResult.withoutMailingAddress > 0 && (
+              <p className="text-sm text-muted-foreground" data-testid="text-import-not-mailable">
+                <span className="tabular-nums">{importResult.withoutMailingAddress}</span> imported lead{importResult.withoutMailingAddress === 1 ? " has" : "s have"} no
+                complete mailing address, so direct mail will leave {importResult.withoutMailingAddress === 1 ? "it" : "them"} out until you add the owner's
+                street, city, state and ZIP.
+              </p>
+            )}
 
             {importResult.errors && importResult.errors.length > 0 && (
               <div className="border rounded-card p-4 max-h-[150px] overflow-y-auto" role="alert">

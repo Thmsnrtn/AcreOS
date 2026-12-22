@@ -4,6 +4,7 @@ import { realtimeAlertsService } from './services/realtimeAlerts';
 import { wsServer } from './websocket';
 import { requireOpenAIClient } from './utils/openaiClient';
 import { logger } from './utils/logger';
+import { effectiveTierFor } from './services/effectiveTier';
 import { Errors } from './utils/errors';
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
@@ -47,7 +48,7 @@ router.post('/ask', paxTurnScope(), async (req: AuthenticatedRequest, res: Respo
       if (!reservation.ok) {
         return refusePaxCredits(res, {
           ...reservation.refusal,
-          subscriptionTier: org.subscriptionTier,
+          subscriptionTier: effectiveTierFor(org),
           byokAvailable: undefined,
         });
       }

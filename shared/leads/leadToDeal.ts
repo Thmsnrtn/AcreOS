@@ -9,6 +9,7 @@
  * any of them is refused with the list of what to add. Nothing is invented.
  */
 import { normalizeParcelRef, type ParcelRef } from "../parcel/parcelRef";
+import { parcelStateOfLead } from "./parcelState";
 
 /** A lead field the conversion needs and the lead does not carry (or carries unusably). */
 export type LeadDealMissingField = "apn" | "county" | "state" | "acreage";
@@ -27,6 +28,9 @@ export type LeadParcelFields = {
   county?: string | null;
   state?: string | null;
   acreage?: string | number | null;
+  /** With `notes`, where the PARCEL's state is kept when `state` is the owner's mailing state. */
+  propertyAddress?: string | null;
+  notes?: string | null;
 };
 
 export type LeadDealReadiness =
@@ -38,7 +42,7 @@ export type LeadDealReadiness =
 export function leadDealReadiness(lead: LeadParcelFields): LeadDealReadiness {
   if ((lead.type ?? "seller") !== "seller") return { ready: false, reason: "not_seller" };
   const missing: LeadDealMissingField[] = [];
-  const parsed = normalizeParcelRef({ apn: lead.apn, county: lead.county, state: lead.state });
+  const parsed = normalizeParcelRef({ apn: lead.apn, county: lead.county, state: parcelStateOfLead(lead) ?? lead.state });
   if (!parsed.ok) {
     for (const p of parsed.problems) {
       if (p === "apn-missing" || p === "apn-implausible") missing.push("apn");

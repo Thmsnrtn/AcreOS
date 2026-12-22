@@ -57,6 +57,7 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 // emitted by the deal repository's transition hook (dealContractEvidence.ts).
 import { emitAssignmentPending } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
+import { effectiveTierFor } from "./services/effectiveTier";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
 
@@ -1377,7 +1378,7 @@ export function registerDealRoutes(app: Express): void {
       const paxLane = await paxTurnFunding(org.id, { usage: usageCheck });
       const reservation = await reservePaxTurn(org.id, paxLane, { description: 'Deal AI analysis', markTurn: true });
       if (!reservation.ok) {
-        return refusePaxCredits(res, { ...reservation.refusal, subscriptionTier: org.subscriptionTier, byokAvailable: undefined });
+        return refusePaxCredits(res, { ...reservation.refusal, subscriptionTier: effectiveTierFor(org), byokAvailable: undefined });
       }
       paxCharge = reservation.charge;
 

@@ -4,11 +4,11 @@
  * Runs daily. For each org with a trial in the conversion window:
  *
  *   - 24h before trial end: send "trial ending tomorrow" nudge
- *   - At trial end (within last 6h):     send "trial ended" follow-up
+ *   - Within a day after trial end: send "trial ended" follow-up
  *
  * Each touch is idempotent via subscriptionHistory rows so we never
- * double-send. The actual email goes through the existing
- * subscriptionEmails service; this module is just the trigger + dedup
+ * double-send. The actual email goes through the existing email registry
+ * (services/emailRegistry.ts); this module is just the trigger + dedup
  * logic.
  *
  * Conversion-rate measurement: subscriptionHistory.eventType already
@@ -17,8 +17,8 @@
  */
 
 import { db } from "../db";
-import { organizations, subscriptionHistory } from "@shared/schema";
-import { and, eq, gte, inArray, isNotNull, isNull, lte, notInArray, or } from "drizzle-orm";
+import { organizations, subscriptionHistory, users } from "@shared/schema";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -68,29 +68,42 @@ async function recordTouch(
   });
 }
 
+/** The org owner's address (organizations.owner_id is the users.id of the owner). */
+async function ownerOf(ownerId: string | null): Promise<{ email: string; firstName: string | null } | null> {
+  if (!ownerId) return null;
+  const [owner] = await db
+    .select({ email: users.email, firstName: users.firstName })
+    .from(users)
+    .where(eq(users.id, ownerId))
+    .limit(1);
+  return owner?.email ? { email: owner.email, firstName: owner.firstName ?? null } : null;
+}
+
 /**
- * Pulls the email-render helper lazily — keeps the trial engine
- * independent of which mail provider is wired and prevents a circular
- * import with the growth-automation engine.
+ * Sends one trial notice through the typed email registry, the existing path
+ * for AcreOS's own lifecycle mail: it checks the suppression list, adds the
+ * unsubscribe footer, applies the send limits and logs the attempt. Imported
+ * lazily so the engine does not load the mail transport until it has a send.
+ *
+ * `sent` is what the registry reports, never assumed. This used to look for a
+ * `queueGrowthEmail` in jobs/growthAutomation that has never existed, so no
+ * trial notice was ever sent.
  */
 async function sendTrialEmail(
-  orgId: number,
-  kind: "ending_soon" | "ended",
-  ctx: { trialEndsAt: Date | null },
+  org: { id: number; ownerId: string | null },
+  kind: "trial_ending" | "trial_ended",
 ): Promise<{ sent: boolean; reason?: string }> {
   try {
-    const grow = (await import("../jobs/growthAutomation").catch(() => null)) as
-      | (Record<string, unknown> & { queueGrowthEmail?: (input: unknown) => Promise<unknown> })
-      | null;
-    if (grow && typeof grow.queueGrowthEmail === "function") {
-      await grow.queueGrowthEmail({
-        organizationId: orgId,
-        emailType: kind === "ending_soon" ? "trial_ending_soon" : "trial_ended",
-        context: { trialEndsAt: ctx.trialEndsAt?.toISOString() ?? null },
-      });
-      return { sent: true };
-    }
-    return { sent: false, reason: "no email backend available — trial engine logged the event only" };
+    const owner = await ownerOf(org.ownerId);
+    if (!owner) return { sent: false, reason: "no email on file for the org owner" };
+    const { sendRegisteredEmail } = await import("./emailRegistry");
+    const firstName = owner.firstName ?? undefined;
+    const options = { to: owner.email, organizationId: org.id, purpose: "system" as const };
+    const result =
+      kind === "trial_ending"
+        ? await sendRegisteredEmail("trial_ending", { firstName, daysLeft: 1 }, options)
+        : await sendRegisteredEmail("trial_ended", { firstName }, options);
+    return result.success ? { sent: true } : { sent: false, reason: result.error ?? "not sent" };
   } catch (err) {
     return { sent: false, reason: err instanceof Error ? err.message : String(err) };
   }
@@ -101,9 +114,11 @@ async function sendTrialEmail(
  * records each in subscriptionHistory.
  */
 /**
- * An org is "in a trial" when it is Stripe-trialing OR it is an in-app trial:
- * getOrCreateOrg grants those as subscription_status='active', tier 'free',
- * with trial_ends_at set and no Stripe subscription.
+ * An org is "in a trial" when it is an in-app trial: getOrCreateOrg grants
+ * those as subscription_status='active', tier 'free', with trial_ends_at set
+ * and no Stripe subscription. The 'trialing' rows are ones an older startTrial
+ * wrote. An org with a Stripe subscription is never in either cohort: these
+ * notices say "choose a plan" and "you are on Free now", and it has a plan.
  */
 // Built on call, not at module load: a module-level predicate reads
 // `organizations` during import, so any importer that receives the schema
@@ -116,25 +131,23 @@ function inAppTrial() {
     isNull(organizations.stripeSubscriptionId),
   );
 }
-function inTrialPredicate() {
+function trialWithoutAPlan() {
   return or(
-    isNull(organizations.subscriptionStatus),
-    inArray(organizations.subscriptionStatus, ["trialing", "trial", ""]),
     inAppTrial(),
-  );
-}
-function trialEndedPredicate() {
-  return or(
-    isNull(organizations.subscriptionStatus),
-    notInArray(organizations.subscriptionStatus, ["active", "past_due"]),
-    inAppTrial(),
+    and(
+      inArray(organizations.subscriptionStatus, ["trialing", "trial"]),
+      isNull(organizations.stripeSubscriptionId),
+    ),
   );
 }
 
 export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
   const now = clock.now();
   const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const sixHoursAgo = new Date(now.getTime() - 6 * 60 * 60 * 1000);
+  // The job runs once a day, so the look-back is a full day: a six-hour one
+  // missed every trial that ended in the other eighteen. alreadyTouched keeps
+  // it to one notice per org.
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
   let remindersSent = 0;
   let followupsSent = 0;
@@ -144,6 +157,7 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
   const reminderRows = await db
     .select({
       id: organizations.id,
+      ownerId: organizations.ownerId,
       trialEndsAt: organizations.trialEndsAt,
       subscriptionStatus: organizations.subscriptionStatus,
     })
@@ -153,7 +167,7 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
         isNotNull(organizations.trialEndsAt),
         gte(organizations.trialEndsAt, now),
         lte(organizations.trialEndsAt, in24h),
-        inTrialPredicate(),
+        trialWithoutAPlan(),
       ),
     );
 
@@ -162,7 +176,7 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
       skipped++;
       continue;
     }
-    const result = await sendTrialEmail(org.id, "ending_soon", { trialEndsAt: org.trialEndsAt });
+    const result = await sendTrialEmail(org, "trial_ending");
     await recordTouch(org.id, REMINDER_EVENT, {
       sent: result.sent,
       reason: result.reason ?? null,
@@ -182,10 +196,11 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
     }
   }
 
-  // ── Followup cohort: trial ended in last 6h ──────────────────────────────
+  // ── Followup cohort: trial ended in last 24h ─────────────────────────────
   const followupRows = await db
     .select({
       id: organizations.id,
+      ownerId: organizations.ownerId,
       trialEndsAt: organizations.trialEndsAt,
       subscriptionStatus: organizations.subscriptionStatus,
     })
@@ -194,8 +209,8 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
       and(
         isNotNull(organizations.trialEndsAt),
         lte(organizations.trialEndsAt, now),
-        gte(organizations.trialEndsAt, sixHoursAgo),
-        trialEndedPredicate(),
+        gte(organizations.trialEndsAt, dayAgo),
+        trialWithoutAPlan(),
       ),
     );
 
@@ -204,7 +219,7 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
       skipped++;
       continue;
     }
-    const result = await sendTrialEmail(org.id, "ended", { trialEndsAt: org.trialEndsAt });
+    const result = await sendTrialEmail(org, "trial_ended");
     await recordTouch(org.id, EXPIRED_EVENT, {
       sent: result.sent,
       reason: result.reason ?? null,
@@ -215,6 +230,11 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
       logger.info("[trial-engine] followup sent", {
         source: "trial-engine",
         metadata: { orgId: org.id, trialEndsAt: org.trialEndsAt?.toISOString() ?? null },
+      });
+    } else {
+      logger.warn("[trial-engine] followup send failed", {
+        source: "trial-engine",
+        metadata: { orgId: org.id, reason: result.reason ?? "unknown" },
       });
     }
   }

@@ -14,6 +14,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getUserId } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { toCustomerThread, toCustomerTicketView } from "./services/customerComms/supportTicketView";
 
 export function registerSupportTicketRoutes(app: Express): void {
   const api = app;
@@ -60,14 +61,14 @@ export function registerSupportTicketRoutes(app: Express): void {
         logger.warn("[support] ticket-created founder notification failed", { ticketId: ticket.id, err: String(notifyErr) });
       }
 
-      res.status(201).json(ticket);
+      res.status(201).json(toCustomerTicketView(ticket));
     } catch (error) {
       logger.error("[support] Error creating ticket", error);
       Errors.internal(res, error);
     }
   });
   
-  // Get user's support tickets
+  // Get the signed-in user's own support tickets
   api.get("/api/support/tickets", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization!;
@@ -80,7 +81,7 @@ export function registerSupportTicketRoutes(app: Express): void {
         userId: user.id
       });
       
-      res.json(tickets);
+      res.json(tickets.map(toCustomerTicketView));
     } catch (error) {
       logger.error("[support] Error fetching tickets", error);
       Errors.internal(res, error);
@@ -123,7 +124,13 @@ export function registerSupportTicketRoutes(app: Express): void {
         });
       } catch { /* SLA is best-effort metadata */ }
 
-      res.json({ ticket, messages, sla });
+      // The raw rows hold internal notes (see supportTicketView.ts); the SLA
+      // breach flags are AcreOS's own targets, not a promise to the customer.
+      res.json({
+        ticket: toCustomerTicketView(ticket),
+        messages: toCustomerThread(messages),
+        ...(org.isFounder ? { sla } : {}),
+      });
     } catch (error) {
       logger.error("[support] Error fetching ticket", error);
       Errors.internal(res, error);
@@ -138,7 +145,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       const ticketId = parseInt(routeParam(req.params.id));
       const { message } = req.body;
       
-      if (!message) {
+      if (typeof message !== "string" || !message.trim()) {
         return Errors.badRequest(res, "Message is required");
       }
 
@@ -146,7 +153,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       // Must run BEFORE any grading/mutation below so we never touch a
       // sibling org's ticket. 404 when the ticket doesn't exist at all.
       const [ticketForGuard] = await db
-        .select({ organizationId: supportTickets.organizationId })
+        .select()
         .from(supportTickets)
         .where(eq(supportTickets.id, ticketId));
       if (!ticketForGuard) {
@@ -195,11 +202,33 @@ export function registerSupportTicketRoutes(app: Express): void {
         content: message
       });
 
-      // Process with Pax
-      const { processSupportChat } = await import("./ai/supportAgent");
-      const response = await processSupportChat(message, org, user.id, ticketId);
-      
-      res.json(response);
+      const { whyNotPax, queueCustomerReplyForTeam, reopenForPax } = await import("./services/support/customerTicketReply");
+      const heldBecause = await whyNotPax(ticketForGuard, message);
+      if (heldBecause) {
+        await queueCustomerReplyForTeam(ticketForGuard, message, heldBecause);
+        return res.json({ response: null, inSupportQueue: true });
+      }
+
+      await reopenForPax(ticketForGuard);
+      let reply: string;
+      try {
+        // Process with Pax
+        const { processSupportChat } = await import("./ai/supportAgent");
+        reply = (await processSupportChat(message, org, user.id, ticketId)).response;
+      } catch (chatErr) {
+        // The message is already on the ticket, so a failed answer must not
+        // read as a failed send (the customer would post it twice).
+        logger.error("[support] Pax could not answer a ticket reply; handing the ticket to the support queue", chatErr);
+        await queueCustomerReplyForTeam({ ...ticketForGuard, status: "open" }, message, "Pax could not produce an answer");
+        return res.json({ response: null, inSupportQueue: true });
+      }
+
+      res.json({ response: reply, inSupportQueue: false });
+
+      // Same email step as every other agent reply; after the response so a
+      // slow provider never holds up the conversation. It never throws.
+      const { emailSupportReplyToCustomer } = await import("./services/customerComms/supportReply");
+      await emailSupportReplyToCustomer({ ticketId, organizationId: ticketForGuard.organizationId, content: reply, agentName: "Pax" });
     } catch (error) {
       logger.error("[support] Error processing message", error);
       Errors.internal(res, error);

@@ -34,6 +34,7 @@ import { emailService, type EmailResult } from "./emailService";
 import { isSuppressed } from "./emailSuppressions";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { TIER_LIMITS } from "@shared/billing/tier-limits";
 
 export type EmailCategory = "transactional" | "lifecycle";
 
@@ -88,6 +89,12 @@ function paragraphs(body: string): string {
     .join("");
 }
 
+/** What Free holds, in words, from the canonical limits table. */
+function freePlanAllows(): string {
+  const { leads, properties, notes } = TIER_LIMITS.free;
+  return `${leads} leads, ${properties} properties and ${notes} notes`;
+}
+
 // ---------------------------------------------------------------------------
 // Kind catalogue — props types + render + category.
 //
@@ -98,6 +105,7 @@ function paragraphs(body: string): string {
 export interface EmailKindProps {
   welcome: { firstName?: string; dashboardUrl?: string };
   trial_ending: { firstName?: string; daysLeft: number; upgradeUrl?: string };
+  trial_ended: { firstName?: string; upgradeUrl?: string };
   payment_failed: { firstName?: string; updatePaymentUrl?: string; amountDueCents?: number };
   churn_rescue: {
     headline: string;
@@ -290,18 +298,33 @@ export const EMAIL_KINDS: EmailKindRegistry = {
     render: (p) => ({
       subject:
         p.daysLeft <= 1
-          ? "Your AcreOS trial ends tomorrow"
+          ? "Your AcreOS trial ends within a day"
           : `Your AcreOS trial ends in ${p.daysLeft} days`,
       html: shell({
         heading:
           p.daysLeft <= 1
-            ? "Your trial ends tomorrow"
+            ? "Your trial ends within a day"
             : `${p.daysLeft} days left on your trial`,
         bodyHtml: paragraphs(
-          `Hi ${p.firstName ?? "there"},\n\nYour AcreOS trial is wrapping up. Upgrade now to keep your parcels, campaigns, and Pax replies running without interruption.\n\nNo pressure — your data stays put either way.`,
+          `Hi ${p.firstName ?? "there"},\n\nYour free Pro trial is about to end. After that your account is on the Free plan: everything you added stays and stays readable, and adding more is limited to what Free allows (${freePlanAllows()}).\n\nTo keep working at Pro's limits, choose a plan. No pressure either way.`,
         ),
         ctaText: "Choose a plan",
-        ctaUrl: p.upgradeUrl ?? `${APP_URL}/pricing`,
+        ctaUrl: p.upgradeUrl ?? `${APP_URL}/settings#billing`,
+      }),
+    }),
+  },
+
+  trial_ended: {
+    category: "lifecycle",
+    render: (p) => ({
+      subject: "Your AcreOS trial has ended",
+      html: shell({
+        heading: "Your trial has ended",
+        bodyHtml: paragraphs(
+          `Hi ${p.firstName ?? "there"},\n\nYour free Pro trial is over and your account is now on the Free plan. Nothing was removed: everything you added is still there to read, and teammates you invited still have access.\n\nFree allows ${freePlanAllows()}. If you have more than that, you keep it, but adding new ones waits until you choose a plan.`,
+        ),
+        ctaText: "Choose a plan",
+        ctaUrl: p.upgradeUrl ?? `${APP_URL}/settings#billing`,
       }),
     }),
   },
