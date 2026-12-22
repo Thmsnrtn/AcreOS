@@ -55,6 +55,7 @@ import { eq, desc } from "drizzle-orm";
 import { buildFcraDefenseFile, fcraDefenseFileToCsv } from "./services/fcraDefenseFile";
 import { clock } from "./utils/clock";
 import { skipTraceLeadCounts, untracedLeadsForSkipTrace } from "./storage/skipTraceBook";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -457,7 +458,7 @@ router.post("/batch", skipTraceLimiter, async (req: AuthenticatedRequest, res: R
     // created below drop those leads out of the next selection, so each
     // batch run advances instead of re-tracing (and re-charging) the same
     // first page.
-    const { batch, untracedTotal } = await untracedLeadsForSkipTrace(orgId, capped);
+    const { batch, untracedTotal } = await untracedLeadsForSkipTrace(orgId, capped, await assignedLeadScopeForRequest(req));
 
     if (batch.length === 0) {
       // Honest zero — nothing to trace, nothing debited.
@@ -594,7 +595,7 @@ router.post("/batch", skipTraceLimiter, async (req: AuthenticatedRequest, res: R
 router.get("/stats", async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orgId = getOrganizationId(req);
-    const counts = await skipTraceLeadCounts(orgId);
+    const counts = await skipTraceLeadCounts(orgId, await assignedLeadScopeForRequest(req));
     res.json(deriveSkipTraceStats(counts, skipTracingService.isConfigured()));
   } catch (err) {
     Errors.internal(res, err);

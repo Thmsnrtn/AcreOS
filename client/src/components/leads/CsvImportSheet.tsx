@@ -84,6 +84,12 @@ export interface CsvImportSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImported?: (result: ImportResult) => void;
+  /**
+   * How many leads this sheet has just added (or, after Undo, removed, as a
+   * negative number). Called per request, so rows that went in before a later
+   * request failed are counted too. Zero when a request added nothing.
+   */
+  onLeadsChanged?: (change: number) => void;
 }
 
 interface ImportResult {
@@ -110,7 +116,7 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(bin);
 }
 
-export function CsvImportSheet({ open, onOpenChange, onImported }: CsvImportSheetProps) {
+export function CsvImportSheet({ open, onOpenChange, onImported, onLeadsChanged }: CsvImportSheetProps) {
   const { toast } = useToast();
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
@@ -238,6 +244,7 @@ export function CsvImportSheet({ open, onOpenChange, onImported }: CsvImportShee
           );
         }
         total.imported += data.imported;
+        onLeadsChanged?.(data.imported);
         total.skippedExisting += data.skippedExisting;
         total.skippedInvalid += data.skippedInvalid;
         total.skippedDuplicateInFile += data.skippedDuplicateInFile;
@@ -271,6 +278,7 @@ export function CsvImportSheet({ open, onOpenChange, onImported }: CsvImportShee
     mutationFn: async (batchId: number) => (await (await apiRequest("POST", `/api/lead-imports/batches/${batchId}/undo`, {})).json()) as UndoResult,
     onSuccess: (data) => {
       setUndo(data);
+      onLeadsChanged?.(-data.removed);
       queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
       toast({ title: "Import undone", description: `${data.removed} lead${data.removed === 1 ? "" : "s"} removed${data.kept.length ? ` · ${data.kept.length} kept` : ""}` });
     },

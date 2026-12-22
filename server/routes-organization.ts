@@ -59,6 +59,8 @@ import {
   type TaxIdType,
 } from "@shared/taxIdentity";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { inLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 
 // Customer-safe slice of the organizations.settings jsonb blob. The Settings
@@ -1696,6 +1698,7 @@ export function registerOrganizationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const limit = 5;
+      const leadScope = await assignedLeadScopeForRequest(req);
       
       const [recentLeads, recentProperties, recentDeals] = await Promise.all([
         db.select({ 
@@ -1704,7 +1707,7 @@ export function registerOrganizationRoutes(app: Express): void {
           type: sql`'lead'` 
         })
           .from(leads)
-          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
+          .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt), inLeadScope(leadScope)))
           .orderBy(desc(leads.updatedAt))
           .limit(limit),
         db.select({ 

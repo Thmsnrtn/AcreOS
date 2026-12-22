@@ -7,6 +7,8 @@ import { addMonths } from "../utils/dateUtils";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import { countPaxEffects } from "./paxReceiptsReader";
 import { weeklyDigestFigures } from "../storage/weeklyDigestFigures";
+import { withLoggedReplies } from "../storage/campaignReplies";
+import { campaignReplyRate } from "@shared/outreach/campaignReplies";
 import { clock } from "../utils/clock";
 import { assertWritablePatch } from "../utils/patch";
 
@@ -29,8 +31,10 @@ export interface DigestData {
    */
   campaigns: {
     sent: number;
+    /** Leads with a logged reply (shared/outreach/campaignReplies.ts). */
     responded: number;
-    responseRate: number;
+    /** Null when no reply is logged: that is not a measured 0%. */
+    responseRate: number | null;
   };
   finance: {
     paymentsReceived: number;
@@ -167,7 +171,7 @@ export class DigestService {
     const segmentCounts = book.bySegment;
     const topSources = book.topSources;
 
-    const allCampaigns = await storage.getCampaigns(organizationId);
+    const allCampaigns = await withLoggedReplies(organizationId, await storage.getCampaigns(organizationId));
     const campaignStats = allCampaigns.reduce(
       (acc, c) => ({
         sent: acc.sent + (c.totalSent || 0),
@@ -221,7 +225,7 @@ export class DigestService {
       },
       campaigns: {
         ...campaignStats,
-        responseRate: campaignStats.sent > 0 ? (campaignStats.responded / campaignStats.sent) * 100 : 0,
+        responseRate: campaignReplyRate(campaignStats.responded, campaignStats.sent),
       },
       finance: {
         paymentsReceived: book.paymentsReceived,
@@ -297,7 +301,7 @@ export class DigestService {
       </div>
       <div class="stat">
         <div class="stat-value">${digest.campaigns.responded}</div>
-        <div class="stat-label">Responses</div>
+        <div class="stat-label">Responses logged</div>
       </div>
     </div>
     

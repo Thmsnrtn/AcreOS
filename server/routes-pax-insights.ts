@@ -31,6 +31,8 @@ import { getPaxControls } from "./services/paxControls";
 import { PARKED_STATES } from "@shared/pax-controls";
 import { z } from "zod";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { inLeadScope, leadOfObservation, rowsInLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -88,6 +90,7 @@ router.get("/insights", async (req, res) => {
   try {
     const org = req.organization;
     const now = clock.now();
+    const leadScope = await assignedLeadScopeForRequest(req);
 
     // ── 1. Pax observations (status = 'detected', ordered severity desc, createdAt desc, limit 10) ──
     const rawObservations = await db
@@ -119,7 +122,7 @@ router.get("/insights", async (req, res) => {
       .limit(50); // fetch more so we can re-sort by severity client-side
 
     const severityRank: Record<string, number> = { high: 3, medium: 2, low: 1, info: 0 };
-    const observations = rawObservations
+    const observations = (await rowsInLeadScope(org.id, leadScope, rawObservations, leadOfObservation))
       .sort((a, b) => {
         const rankDiff = (severityRank[b.severity] ?? 0) - (severityRank[a.severity] ?? 0);
         if (rankDiff !== 0) return rankDiff;
@@ -150,7 +153,7 @@ router.get("/insights", async (req, res) => {
         optOutDate: leads.optOutDate,
       })
       .from(leads)
-      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)));
+      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt), inLeadScope(leadScope)));
 
     const staleLeads = allActiveLeads
       .filter((l) => {
@@ -243,7 +246,7 @@ router.get("/insights", async (req, res) => {
         optOutDate: leads.optOutDate,
       })
       .from(leads)
-      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)));
+      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt), inLeadScope(leadScope)));
 
     const motivatedLeads = fullLeads
       .filter((l) => {
@@ -287,9 +290,10 @@ router.get("/pax-suggestions", async (req, res) => {
     const org = req.organization;
     const now = clock.now();
     const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
+    const leadScope = await assignedLeadScopeForRequest(req);
 
     // Fetch recent observations with confidence > 70 (stored as 0-100 integer)
-    const recentObs = await db
+    const detectedObs = await db
       .select({
         id: paxObservations.id,
         type: paxObservations.type,
@@ -312,6 +316,8 @@ router.get("/pax-suggestions", async (req, res) => {
       .orderBy(desc(paxObservations.confidenceScore), desc(paxObservations.detectedAt))
       .limit(20);
 
+    const recentObs = await rowsInLeadScope(org.id, leadScope, detectedObs, leadOfObservation);
+
     // Also pull stale leads (not contacted in > 21 days) as potential action items
     const twentyOneDaysAgo = new Date(now.getTime() - 21 * 24 * 60 * 60 * 1000);
     const staleLeads = await db
@@ -325,7 +331,7 @@ router.get("/pax-suggestions", async (req, res) => {
         phone: leads.phone,
       })
       .from(leads)
-      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt)))
+      .where(and(eq(leads.organizationId, org.id), isNull(leads.deletedAt), inLeadScope(leadScope)))
       .orderBy(leads.lastContactedAt)
       .limit(50);
 

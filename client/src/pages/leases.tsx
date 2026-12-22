@@ -63,9 +63,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { LEASE_STATE_CODES, postJson, refusalText, showsBookingsTab, stateForProperty } from "@/lib/lease-form";
+import { LEASE_STATE_CODES, type LeaseRefusal, parseYearBuilt, postJson, refusalText, saveYearBuilt, showsBookingsTab, stateForProperty } from "@/lib/lease-form";
 import { PropertyCombobox, propertyLabel } from "@/components/property-combobox";
-import { usePropertiesByIds, usePropertySearch } from "@/hooks/use-properties";
+import { usePropertiesByIds, useProperty, usePropertySearch } from "@/hooks/use-properties";
+import {
+  isLeadPaintRefusal, LEAD_PAINT_UNCHECKED, LeadPaintActivationDialog, MissingYearBuilt,
+} from "@/components/rentals/lead-paint";
+import { LEAD_PAINT_CUTOFF_YEAR, leadPaintRuleUnknown } from "@shared/rental/leadPaint";
+import { api } from "@shared/routes";
 import { LeaseRowActions } from "@/components/rentals/lease-row-actions";
 import { UnitsPanel } from "@/components/rentals/units-panel";
 import { ExpensesPanel } from "@/components/rentals/expenses-panel";
@@ -87,6 +92,12 @@ interface Lease {
   isSection8: boolean;
   state: string;
   versionNumber: number;
+}
+
+/** What the server says about a lease it just created or activated. */
+interface LeaseNotices {
+  earlierStartNotice?: string | null;
+  leadPaintUnchecked?: boolean;
 }
 
 interface RentalUnit {
@@ -158,6 +169,8 @@ export default function LeasesPage() {
   // unit | pad | suite for the slot this lease find-or-creates. Applied on
   // CREATE only server-side, so leasing an existing pad never resets it.
   const [unitKind, setUnitKind] = useState<RentalUnitKind>("unit");
+  // null: not touched, so the field shows what the property already records.
+  const [yearBuiltText, setYearBuiltText] = useState<string | null>(null);
   const [isSection8, setIsSection8] = useState(false);
   const [hapPortion, setHapPortion] = useState("");
   const [tenantPortion, setTenantPortion] = useState("");
@@ -198,9 +211,24 @@ export default function LeasesPage() {
   // reports the failure.
   const hasNoProperties = !propertyCount.isError && !!propertyCount.data && propertyCount.data.total === 0;
 
+  // The lead-paint rule is about homes, so a commercial book is not asked.
+  const chosenProperty = useProperty(showCreate ? propertyId : null);
+  const recordedYear = chosenProperty.data?.yearBuilt ?? null;
+  const yearBuiltShown = yearBuiltText ?? (recordedYear === null ? "" : String(recordedYear));
+  const yearBuilt = isCommercial ? { kind: "blank" as const } : parseYearBuilt(yearBuiltShown);
+
+  /** The lines a new or newly active lease comes back with, for its toast. */
+  const noticeLines = (n: LeaseNotices) =>
+    [n.earlierStartNotice, n.leadPaintUnchecked && !isCommercial ? LEAD_PAINT_UNCHECKED : null].filter(Boolean);
+
   const create = useMutation({
     mutationFn: async () => {
-      return postJson("/api/leases", {
+      // First, so a home built before 1978 is known to be one before its lease exists.
+      if (propertyId !== null && yearBuilt.kind === "year" && yearBuilt.year !== recordedYear) {
+        await saveYearBuilt(propertyId, yearBuilt.year);
+        void queryClient.invalidateQueries({ queryKey: [api.properties.list.path] });
+      }
+      const created: LeaseNotices = await postJson("/api/leases", {
           propertyId,
           startDate, endDate: endDate || undefined,
           unitLabel: unitLabel || undefined,
@@ -215,9 +243,10 @@ export default function LeasesPage() {
       // A refusal is turned into a plain sentence by postJson — the lease POST
       // can refuse for reasons the operator has to read (a property that is not
       // in this account, a field that needs a fix), and it is shown, not dropped.
+      return created;
     },
-    onSuccess: () => {
-      toast({ title: "Lease created" });
+    onSuccess: (created) => {
+      toast({ title: "Lease created", description: noticeLines(created).join(" ") || undefined });
       queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
       // A lease creates its unit when the label is new, so the suggestion list
       // and every occupancy read are now stale.
@@ -258,19 +287,28 @@ export default function LeasesPage() {
     },
   });
 
+  // The draft whose activation was refused for lead paint, and that refusal.
+  const [leadPaint, setLeadPaint] = useState<{ leaseId: string; refusal: LeaseRefusal } | null>(null);
   const activate = useMutation({
-    mutationFn: async (leaseId: string) => {
+    mutationFn: async ({ leaseId, leadPaintConfirmed }: { leaseId: string; leadPaintConfirmed?: boolean }) => {
       // The server's refusal IS the instruction (no tenant attached yet,
-      // lead-paint disclosure required, lease already closed) — postJson
-      // surfaces it as a sentence instead of a bare status code.
-      return postJson(`/api/leases/${leaseId}/activate`, {});
+      // lease already closed) — postJson surfaces it as a sentence instead of
+      // a bare status code. The lead-paint one opens its confirmation below.
+      return postJson<LeaseNotices>(
+        `/api/leases/${leaseId}/activate`,
+        leadPaintConfirmed ? { leadPaintDisclosureConfirmed: true } : {},
+      );
     },
-    onSuccess: () => {
-      toast({ title: "Lease activated", description: "Rent charges, expiry alerts and the deposit lifecycle now run on this lease." });
+    onSuccess: (activated) => {
+      toast({
+        title: "Lease activated",
+        description: ["Rent charges, expiry alerts and the deposit lifecycle now run on this lease.", ...noticeLines(activated)].join(" "),
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
       queryClient.invalidateQueries({ queryKey: ["/api/rent-roll/occupancy"] });
     },
-    onError: (error) => {
+    onError: (error, { leaseId }) => {
+      if (isLeadPaintRefusal(error)) { setLeadPaint({ leaseId, refusal: error }); return; }
       toast({ title: "Lease not activated", description: refusalText(error), variant: "destructive" });
     },
   });
@@ -370,6 +408,7 @@ export default function LeasesPage() {
                   value={propertyId}
                   onChange={(id, property) => {
                     setPropertyId(id);
+                    setYearBuiltText(null);
                     setState((cur) => stateForProperty(property.state, cur));
                   }}
                   placeholder="Choose a property…"
@@ -432,6 +471,26 @@ export default function LeasesPage() {
                 </SelectContent>
               </Select>
             </div>
+            {!isCommercial && (
+              <div>
+                <Label className="text-xs" htmlFor="lease-year-built">Year built (optional)</Label>
+                <Input
+                  id="lease-year-built" inputMode="numeric" className="h-9" placeholder="1964"
+                  value={yearBuiltShown} onChange={(e) => setYearBuiltText(e.target.value)}
+                  disabled={propertyId === null}
+                  aria-invalid={yearBuilt.kind === "invalid"} aria-describedby="lease-year-built-help"
+                />
+                <p id="lease-year-built-help" className="text-micro text-muted-foreground mt-1">
+                  {yearBuilt.kind === "invalid"
+                    ? "Enter a four-digit year, or leave it blank."
+                    : yearBuilt.kind === "blank"
+                      ? "Leave blank if you don't know. AcreOS then can't check the lead-paint rule for homes built before 1978."
+                      : yearBuilt.year < LEAD_PAINT_CUTOFF_YEAR
+                        ? "Built before 1978: you will confirm the lead-paint disclosure when you activate this lease. The year is saved to the property."
+                        : "The year is saved to the property."}
+                </p>
+              </div>
+            )}
             <div><Label className="text-xs" htmlFor="lease-start-date">Start date *</Label><Input id="lease-start-date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="h-9" /></div>
             <div><Label className="text-xs" htmlFor="lease-end-date">End date</Label><Input id="lease-end-date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="h-9" /></div>
             <div><Label className="text-xs" htmlFor="lease-rent">Monthly rent ($) *</Label><Input id="lease-rent" type="number" value={rent} onChange={(e) => setRent(e.target.value)} className="h-9" placeholder="1400" /></div>
@@ -455,7 +514,7 @@ export default function LeasesPage() {
               </>
             )}
             <div className="col-span-full">
-              <Button disabled={propertyId === null || !startDate || !rent || !state || create.isPending} onClick={() => create.mutate()}>Create lease</Button>
+              <Button disabled={propertyId === null || !startDate || !rent || !state || yearBuilt.kind === "invalid" || chosenProperty.isLoading || create.isPending} onClick={() => create.mutate()}>Create lease</Button>
             </div>
           </CardContent>
         </Card>
@@ -550,7 +609,7 @@ export default function LeasesPage() {
                             size="sm"
                             data-testid={`activate-lease-${l.id}`}
                             disabled={activate.isPending}
-                            onClick={() => activate.mutate(l.id)}
+                            onClick={() => activate.mutate({ leaseId: l.id })}
                           >
                             Activate lease
                           </Button>
@@ -559,12 +618,16 @@ export default function LeasesPage() {
                               {(attachedByLease[l.id] ?? []).length} tenant(s) attached — activation unlocks charges &amp; clocks.
                             </span>
                           )}
+                          {!isCommercial && leaseProperties.data?.get(l.propertyId) && leadPaintRuleUnknown(leaseProperties.data.get(l.propertyId)!) && (
+                            <MissingYearBuilt propertyId={l.propertyId} />
+                          )}
                         </div>
                       ) : null}
                       {/* Always mounted, so the result of ending or renewing
                           stays on screen after the row's status changes. */}
                       <LeaseRowActions
                         lease={l}
+                        isCommercial={isCommercial}
                         name={[
                           leaseProperties.data?.get(l.propertyId) ? propertyLabel(leaseProperties.data.get(l.propertyId)!) : null,
                           l.unitLabel ? `unit ${l.unitLabel}` : null,
@@ -585,6 +648,19 @@ export default function LeasesPage() {
       </Card>
         </TabsContent>
       </Tabs>
+
+      {leadPaint && (
+        <LeadPaintActivationDialog
+          refusal={leadPaint.refusal}
+          isPending={activate.isPending}
+          error={activate.error}
+          onConfirm={() => activate.mutate(
+            { leaseId: leadPaint.leaseId, leadPaintConfirmed: true },
+            { onSuccess: () => setLeadPaint(null) },
+          )}
+          onClose={() => setLeadPaint(null)}
+        />
+      )}
     </PageShell>
   );
 }

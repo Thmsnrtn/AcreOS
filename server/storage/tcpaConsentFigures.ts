@@ -16,6 +16,7 @@ import { and, count, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { leads } from "@shared/schema";
 import { leadNotOptedOutSql } from "../services/leadContactability";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 export interface TcpaConsentFigures {
   /** Live leads in the org. */
@@ -28,7 +29,8 @@ export interface TcpaConsentFigures {
   optedOut: number;
 }
 
-export async function tcpaConsentFigures(orgId: number): Promise<TcpaConsentFigures> {
+/** `scope` narrows the population to one team member's assigned leads, as the two lists are. */
+export async function tcpaConsentFigures(orgId: number, scope?: AssignedLeadScope): Promise<TcpaConsentFigures> {
   const [row] = await db
     .select({
       total: count(),
@@ -37,7 +39,7 @@ export async function tcpaConsentFigures(orgId: number): Promise<TcpaConsentFigu
       optedOut: sql<number>`count(*) filter (where not ${leadNotOptedOutSql()})`.mapWith(Number),
     })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`));
+    .where(and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`, inLeadScope(scope)));
   return {
     total: Number(row?.total ?? 0),
     withConsent: Number(row?.withConsent ?? 0),

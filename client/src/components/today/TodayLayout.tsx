@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import type { Persona } from "@shared/models/auth";
 import { usd, plural } from "@/lib/format";
+import type { AcquiredBookToday } from "./CashStrip";
 
 // The aggregates Today already has in hand (from /api/today). Every lede reads
 // these — none of them triggers its own fetch.
@@ -53,6 +54,8 @@ import { usd, plural } from "@/lib/format";
 export interface TodayLedeData {
   pendingPayments30: number;
   lateCount: number;
+  /** The notes they bought, a second book. null = it could not be read. */
+  acquired?: AcquiredBookToday | null;
   openDealsCount: number;
   openDealsValue: number;
 }
@@ -170,25 +173,48 @@ function LandInvestorLede({ data }: { data: TodayLedeData }) {
   );
 }
 
+/** What a note lede may say once the bought notes are counted, or can't be. */
+function noteLedeBooks(data: TodayLedeData) {
+  const bought = data.acquired && data.acquired.activeNotes > 0 ? data.acquired : null;
+  const own = usd(data.pendingPayments30, { noCents: true });
+  return {
+    late: data.lateCount + (bought?.lateCount ?? 0),
+    /** Each book's money under its own name, never one total; null = the old single-book line is right. */
+    due: bought
+      ? `${usd(bought.pendingPayments30, { noCents: true })} due on notes you bought` +
+        (data.pendingPayments30 > 0 ? `, ${own} on notes you originated` : "")
+      : data.acquired === null
+        ? `${own} due on notes you originated`
+        : null,
+    /** Why "every note is current" can't be said; null when it can. */
+    unknown: data.acquired === null
+      ? "The notes you bought couldn't be read just now, so they aren't counted here."
+      : bought && bought.undeterminableCount > 0
+        ? `${plural(bought.undeterminableCount, "note")} you bought ${bought.undeterminableCount === 1 ? "has" : "have"} no next due date, so we can't tell if ${bought.undeterminableCount === 1 ? "it is" : "they are"} late.`
+        : null,
+  };
+}
+
 // ── note_investor: the performing / at-risk tape ─────────────────────────────
 // Note investors BUY existing seller-financed notes for yield. Today leads with
 // the tape on the book they OWN: payments due this month + any notes behind.
 function NoteInvestorLede({ data }: { data: TodayLedeData }) {
-  const hasLate = data.lateCount > 0;
+  const books = noteLedeBooks(data);
+  const hasLate = books.late > 0;
   return (
     <LedeShell
       testId="today-lede-note_investor"
       accent={hasLate ? "neg" : "pos"}
       icon={<Coins className="w-4 h-4 text-acr-pos" aria-hidden="true" />}
-      title={<>{usd(data.pendingPayments30, { noCents: true })} due across your book this month</>}
+      title={books.due ? <>{books.due} this month</> : <>{usd(data.pendingPayments30, { noCents: true })} due across your book this month</>}
       detail={
         hasLate ? (
           <span className="inline-flex items-center gap-1 text-acr-neg">
             <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-            {plural(data.lateCount, "note")} behind — work the tape first.
+            {plural(books.late, "note")} behind — work the tape first.
           </span>
         ) : (
-          "Every note current. Collect, then hunt the secondary market."
+          books.unknown ?? "Every note current. Collect, then hunt the secondary market."
         )
       }
       cta={{
@@ -242,15 +268,18 @@ function NoteOriginatorLede({ data }: { data: TodayLedeData }) {
 // frame fee income honestly ("fee income tracks the book you service") rather
 // than invent a dollar figure.
 function NoteServicerLede({ data }: { data: TodayLedeData }) {
-  const hasLate = data.lateCount > 0;
-  const hasBook = data.pendingPayments30 > 0 || data.lateCount > 0;
+  const books = noteLedeBooks(data);
+  const hasLate = books.late > 0;
+  const hasBook = data.pendingPayments30 > 0 || hasLate || books.due !== null;
   return (
     <LedeShell
       testId="today-lede-note_servicer"
       accent={hasLate ? "neg" : "pos"}
       icon={<ClipboardList className="w-4 h-4 text-acr-pos" aria-hidden="true" />}
       title={
-        hasBook ? (
+        books.due ? (
+          <>{books.due} this month</>
+        ) : hasBook ? (
           <>{usd(data.pendingPayments30, { noCents: true })} in payments to post this month</>
         ) : (
           "Servicing queue is clear"
@@ -260,8 +289,10 @@ function NoteServicerLede({ data }: { data: TodayLedeData }) {
         hasLate ? (
           <span className="inline-flex items-center gap-1 text-acr-neg">
             <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-            {plural(data.lateCount, "delinquency")} to work — fee income tracks the book you service.
+            {plural(books.late, "delinquency")} to work — fee income tracks the book you service.
           </span>
+        ) : books.unknown ? (
+          books.unknown
         ) : hasBook ? (
           "Post payments and disbursements — fee income tracks the book you service."
         ) : (

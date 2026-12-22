@@ -71,6 +71,8 @@ import {
   monthKey,
 } from "@shared/rental/leaseTransitions";
 import { formatCents } from "@shared/finance/cents";
+import { earlierStartNotice } from "@shared/rental/rentSchedule";
+import { LEAD_PAINT_REFUSAL_CODE, leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { effectiveBaseRentForMonth } from "@shared/rental/rentEscalation";
 import {
   expandUnitLabels,
@@ -88,6 +90,7 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { startDepositClock } from "./services/rental/depositClock";
+import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
 import {
@@ -245,6 +248,8 @@ const renewSchema = z.object({
   newEndDate: isoDateSchema,
   /** Omitted: the rent the tenant is paying when the new term starts. */
   newMonthlyRentCents: z.number().int().nonnegative().optional(),
+  /** Pre-1978 only, when the current lease never confirmed it: see leaseSchema. */
+  leadPaintDisclosureConfirmed: z.boolean().optional(),
 });
 
 // ----------------------------------------------------------------------------
@@ -257,30 +262,48 @@ const renewSchema = z.object({
 /** Lease statuses that count as "executing" for the federal lead-paint gate. */
 const LEAD_PAINT_GATED_STATUSES: ReadonlySet<string> = new Set(["pending_signature", "active"]);
 
-/**
- * Whether the property is federally required to carry a lead-paint
- * disclosure. requiresLeadPaintDisclosure is authoritative when set;
- * when NULL (unbackfilled) we fall back to yearBuilt < 1978.
- */
-function propertyNeedsLeadPaintDisclosure(prop: {
-  yearBuilt: number | null;
-  requiresLeadPaintDisclosure: boolean | null;
-}): boolean {
-  if (prop.requiresLeadPaintDisclosure === true) return true;
-  if (prop.requiresLeadPaintDisclosure === false) return false;
-  return prop.yearBuilt !== null && prop.yearBuilt > 0 && prop.yearBuilt < 1978;
-}
-
 function leadPaintBlocked(res: Response, detail: Record<string, unknown>) {
   return Errors.badRequest(
     res,
     "Lead-based-paint disclosure required: this is pre-1978 housing. Federal law " +
       "(42 U.S.C. §4852d; 24 C.F.R. §35.92; 40 C.F.R. §745.113) requires the EPA disclosure " +
       "form and the 'Protect Your Family From Lead in Your Home' pamphlet before the lease is " +
-      "executed. Attach the lead_paint disclosure and confirm with leadPaintDisclosureConfirmed=true, " +
-      "or keep the lease in draft.",
-    { code: "LEAD_PAINT_DISCLOSURE_REQUIRED", ...detail },
+      "executed. Attach the lead-paint disclosure and confirm it before this lease goes ahead.",
+    { code: LEAD_PAINT_REFUSAL_CODE, ...detail },
   );
+}
+
+/**
+ * What a lease route tells the operator about a lease it just wrote: which
+ * months will and will not be posted when it started before AcreOS was tracking
+ * it, and whether the lead-paint rule could be checked at all.
+ */
+async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSelect) {
+  try {
+    const [tracked, posted, [prop]] = await Promise.all([
+      trackedFromMonths(orgId, [lease]),
+      db.select({ month: rentCharges.chargedForMonth }).from(rentCharges)
+        .where(and(eq(rentCharges.organizationId, orgId), eq(rentCharges.leaseId, lease.id))),
+      db.select({ yearBuilt: properties.yearBuilt, requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure })
+        .from(properties)
+        .where(and(eq(properties.id, lease.propertyId), eq(properties.organizationId, orgId))),
+    ]);
+    return {
+      earlierStartNotice: earlierStartNotice({
+        lease: scheduleInput(lease),
+        existingMonths: posted.map((p) => p.month),
+        trackedFromMonth: tracked.get(lease.id)!,
+        running: lease.status !== "draft",
+      }),
+      leadPaintUnchecked:
+        lease.leadPaintDisclosureAttachedAt === null && !!prop && leadPaintRuleUnknown(prop),
+    };
+  } catch (err) {
+    // The lease is already written. Failing here would tell the operator nothing
+    // was saved, and they would create it again.
+    logger.error("[BH-2] lease saved but its notices could not be read", err instanceof Error ? err : undefined);
+    return {};
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -1171,6 +1194,8 @@ export function registerRentalRoutes(app: Express): void {
           state: parsed.data.state.toUpperCase(),
           notes: parsed.data.notes ?? null,
           leadPaintDisclosureAttachedAt: parsed.data.leadPaintDisclosureConfirmed ? clock.now() : null,
+          // The daily job posts no month before this one (trackedFromMonths).
+          createdAt: clock.now(),
         }).returning();
 
         if (parsed.data.tenantIds && parsed.data.tenantIds.length > 0) {
@@ -1190,7 +1215,7 @@ export function registerRentalRoutes(app: Express): void {
       });
 
       logger.info("[BH-2] lease created", { orgId, userId, leaseId: created.id, propertyId: parsed.data.propertyId });
-      return res.status(201).json({ lease: created });
+      return res.status(201).json({ lease: created, ...(await leaseNotices(orgId, created)) });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -1314,8 +1339,11 @@ export function registerRentalRoutes(app: Express): void {
           inArray(tenants.status, ["applicant", "approved"]),
           inArray(tenants.id, links.map((l) => l.tenantId)),
         ));
-      logger.info("[BH-2] lease activated", { orgId, userId, leaseId: updated.id, fromStatus: decision.fromStatus });
-      return res.json({ lease: updated });
+      logger.info("[BH-2] lease activated", {
+        orgId, userId, leaseId: updated.id, fromStatus: decision.fromStatus,
+        leadPaintDisclosureConfirmed: parsed.data.leadPaintDisclosureConfirmed === true,
+      });
+      return res.json({ lease: updated, ...(await leaseNotices(orgId, updated)) });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -1642,9 +1670,9 @@ export function registerRentalRoutes(app: Express): void {
 
       // Lead-paint gate applies to renewals too — the renewal is created
       // ACTIVE. A pre-1978 property whose original lease never confirmed
-      // the disclosure must confirm it (PATCH the original lease with
-      // leadPaintDisclosureConfirmed=true) before renewing.
-      if (current.leadPaintDisclosureAttachedAt === null) {
+      // the disclosure must confirm it in this request. It is recorded on the
+      // renewal only: nobody has said the original lease carried one.
+      if (current.leadPaintDisclosureAttachedAt === null && parsed.data.leadPaintDisclosureConfirmed !== true) {
         const [prop] = await db.select({
           id: properties.id,
           yearBuilt: properties.yearBuilt,
@@ -1792,7 +1820,9 @@ export function registerRentalRoutes(app: Express): void {
           lateFeePerDayCents: parent.lateFeePerDayCents,
           // Carry the confirmed lead-paint disclosure forward — a renewal
           // of the same tenancy does not re-trigger the federal disclosure.
-          leadPaintDisclosureAttachedAt: parent.leadPaintDisclosureAttachedAt,
+          leadPaintDisclosureAttachedAt: parent.leadPaintDisclosureAttachedAt
+            ?? (parsed.data.leadPaintDisclosureConfirmed === true ? clock.now() : null),
+          createdAt: clock.now(),
         }).returning();
 
         // Carry tenants forward.
@@ -1848,8 +1878,9 @@ export function registerRentalRoutes(app: Express): void {
       if (!result.ok) return Errors.unprocessable(res, result.reason, { code: result.code });
       logger.info("[BH-2] lease renewed", {
         orgId, userId: getUserId(req), leaseId: current.id, renewalLeaseId: result.renewal.lease.id,
+        leadPaintDisclosureConfirmed: parsed.data.leadPaintDisclosureConfirmed === true,
       });
-      return res.status(201).json(result.renewal);
+      return res.status(201).json({ ...result.renewal, ...(await leaseNotices(orgId, result.renewal.lease)) });
     } catch (err) {
       return Errors.internal(res, err);
     }
