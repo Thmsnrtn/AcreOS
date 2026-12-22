@@ -45,6 +45,7 @@ const SURFACES = [
   "client/src/components/help/HelpPanel.tsx",
   "client/src/components/property-analysis-chat.tsx",
   "client/src/components/support-content.tsx",
+  "client/src/components/support-tickets.tsx",
   "client/src/components/pax-copilot-rail.tsx",
   "client/src/pages/agent-detail.tsx",
 ] as const;
