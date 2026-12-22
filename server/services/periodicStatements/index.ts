@@ -37,11 +37,11 @@ import {
   periodicStatementSkips,
   type InsertPeriodicStatement,
 } from "@shared/schema/reg-z";
-import { lateFeeAssessments, paymentApplications } from "@shared/schema/reg-z";
+import { lateFeeAssessments, paymentApplications, type PaymentApplication } from "@shared/schema/reg-z";
 import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
 import { openInstallmentCredit } from "../notes/servicedPaymentAllocation";
 import { acquiredNotes, notePayments, type AcquiredNote } from "@shared/schema/notes-vertical";
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
@@ -132,6 +132,12 @@ export interface GenerateStatementsOptions {
    * from a botched generation without manually nuking rows.
    */
   regenerate?: boolean;
+  /**
+   * Only loans on the books by this instant. The monthly job passes its
+   * scheduled time, so a run that catches up days later writes to the
+   * borrowers the on-time run would have, not to a loan added since.
+   */
+  loansAsOf?: Date;
 }
 
 /**
@@ -211,6 +217,8 @@ export async function generateStatementsForCycle(
         eq(notes.organizationId, organizationId),
         openNote(),
         liveNote(),
+        // created_at is nullable here; a row without one predates the column's default.
+        options.loansAsOf ? or(isNull(notes.createdAt), lte(notes.createdAt, options.loansAsOf)) : undefined,
       ),
     );
 
@@ -227,6 +235,7 @@ export async function generateStatementsForCycle(
       and(
         eq(acquiredNotes.organizationId, organizationId),
         sql`${acquiredNotes.status} NOT IN ('paid_off', 'sold')`,
+        options.loansAsOf ? lte(acquiredNotes.createdAt, options.loansAsOf) : undefined,
       ),
     );
 
@@ -636,7 +645,7 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
 
   // Idempotency: check whether a statement for (loan, cycleStart) already exists.
   const existing = await db
-    .select({ id: periodicStatements.id })
+    .select({ id: periodicStatements.id, deliveryStatus: periodicStatements.deliveryStatus })
     .from(periodicStatements)
     .where(
       and(
@@ -647,7 +656,10 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     .limit(1);
 
   if (existing.length > 0 && !regenerate) {
-    return false; // no-op: §1026.41 requires exactly one statement per cycle
+    // no-op: §1026.41 requires exactly one statement per cycle. The email is
+    // finished if a restart cut the run off between the two.
+    if (existing[0].deliveryStatus === "pending") await notifyBorrower(existing[0].id, organizationId, loanId, "note");
+    return false;
   }
 
   // Compute every required §1026.41(d) field.
@@ -690,23 +702,40 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     persistedId = existing[0].id;
     await db
       .update(periodicStatements)
-      .set(row)
+      .set({ ...row, generatedAt: sql`now()` })
       .where(eq(periodicStatements.id, persistedId));
   } else {
     const [inserted] = await db
       .insert(periodicStatements)
       .values(row)
+      .onConflictDoNothing({ target: [periodicStatements.loanId, periodicStatements.cycleStart] })
       .returning({ id: periodicStatements.id });
+    if (!inserted) return false; // another worker issued this cycle's statement; it sends the email
     persistedId = inserted.id;
   }
 
-  // Fire the borrower notification email. The notifier is idempotent —
-  // re-running for an already-delivered statement is a no-op (it reads
-  // delivery_status before sending). A send failure here MUST NOT abort
-  // the cron batch; we catch + log so the remaining loans keep generating.
+  await notifyBorrower(persistedId, organizationId, loanId, "note");
+
+  return true;
+}
+
+/**
+ * Send the borrower the "your statement is ready" email, for either book (the
+ * delivery module reads loanType off the persisted row). The notifier is
+ * idempotent: it reads delivery_status before sending. A send failure here
+ * MUST NOT abort the cron batch; we catch + log so the remaining loans keep
+ * generating.
+ */
+async function notifyBorrower(
+  statementId: string,
+  organizationId: number,
+  loanId: string,
+  loanType: "note" | "acquired_note",
+): Promise<void> {
+  const which = `${loanType} statement ${statementId} (loan ${loanId}, org ${organizationId})`;
   try {
     const { notifyStatementGenerated } = await import("./delivery");
-    const notifyResult = await notifyStatementGenerated(persistedId);
+    const notifyResult = await notifyStatementGenerated(statementId);
     // A BYO-identity block is not an error and not a success — the row is
     // generated and portal-readable, but the statutory email will never
     // go out until the org connects email. It is TERMINAL (never retried),
@@ -715,18 +744,16 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     // inside the notifier; this is the operator-facing breadcrumb.
     if (notifyResult.blockedNoOrgIdentity) {
       logger.warn(
-        `[periodicStatements] statement ${persistedId} (loan ${loanId}, org ${organizationId}) generated but email BLOCKED — org has no connected email identity; not retried`,
-        { metadata: { statementId: persistedId, organizationId, loanId } },
+        `[periodicStatements] ${which} generated but email BLOCKED — org has no connected email identity; not retried`,
+        { metadata: { statementId, organizationId, loanId } },
       );
     }
   } catch (notifyErr) {
     logger.warn(
-      `[periodicStatements] notify failed for statement ${persistedId} (loan ${loanId}) — generation succeeded, email did not`,
+      `[periodicStatements] notify failed for ${which} — generation succeeded, email did not`,
       { metadata: { detail: { error: notifyErr instanceof Error ? notifyErr.message : String(notifyErr) } } },
     );
   }
-
-  return true;
 }
 
 // ============================================================================
@@ -910,6 +937,63 @@ async function breakdownWouldBeFabricated(
   return hasPostedPaymentInCycle(noteTable, loanId, organizationId, cycleStart, cycleEnd);
 }
 
+/**
+ * The payments a statement shows: those dated in its cycle, and those dated
+ * earlier that no statement has shown because they were recorded after the last
+ * one was issued. §1026.41(d)(3)(i) asks for the payments received since the
+ * last statement; a December payment entered on January 5 fell in a cycle
+ * already issued, and issued statements are never rewritten.
+ *
+ * A loan with no earlier statement carries nothing back: what was paid before
+ * its first one is history, not news.
+ */
+async function paymentsForStatement(
+  organizationId: number,
+  loanId: string,
+  cycleStart: Date,
+  cycleEnd: Date,
+): Promise<PaymentApplication[]> {
+  const [last] = await db
+    .select({ id: periodicStatements.id, cycleEnd: periodicStatements.cycleEnd })
+    .from(periodicStatements)
+    .where(
+      and(
+        eq(periodicStatements.organizationId, organizationId),
+        eq(periodicStatements.loanId, loanId),
+        lt(periodicStatements.cycleStart, cycleStart.toISOString().slice(0, 10)),
+      ),
+    )
+    .orderBy(desc(periodicStatements.cycleStart))
+    .limit(1);
+
+  const inCycle = and(gte(paymentApplications.appliedAt, cycleStart), lte(paymentApplications.appliedAt, cycleEnd));
+  const notShownYet = last && and(
+    lt(paymentApplications.appliedAt, cycleStart),
+    or(
+      // Compared in the database: a JS Date would drop the microseconds.
+      gt(paymentApplications.createdAt, sql`(SELECT s.generated_at FROM periodic_statements s WHERE s.id = ${last.id})`),
+      // A month between the two got no statement at all.
+      gte(paymentApplications.appliedAt, new Date(Date.parse(`${last.cycleEnd}T00:00:00.000Z`) + DAY_MS)),
+    ),
+  );
+  return db
+    .select()
+    .from(paymentApplications)
+    .where(
+      and(
+        eq(paymentApplications.organizationId, organizationId),
+        eq(paymentApplications.loanId, loanId),
+        notShownYet ? or(inCycle, notShownYet) : inCycle,
+      ),
+    )
+    .orderBy(asc(paymentApplications.appliedAt));
+}
+
+function paymentLabel(p: PaymentApplication, cycleStart: Date): string {
+  const label = p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
+  return p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label;
+}
+
 async function computeStatementFields(
   input: ComputeFieldsInput,
 ): Promise<ComputedFields> {
@@ -954,17 +1038,7 @@ async function computeStatementFields(
 
   // Pull the cycle's payment_applications for the past-payment breakdown
   // + transactions array.
-  const cyclePayments = await db
-    .select()
-    .from(paymentApplications)
-    .where(
-      and(
-        eq(paymentApplications.organizationId, organizationId),
-        eq(paymentApplications.loanId, String(loan.id)),
-        gte(paymentApplications.appliedAt, cycleStart),
-        lte(paymentApplications.appliedAt, cycleEnd),
-      ),
-    );
+  const cyclePayments = await paymentsForStatement(organizationId, String(loan.id), cycleStart, cycleEnd);
 
   const pastPaymentBreakdown = {
     principalCents: 0,
@@ -991,7 +1065,7 @@ async function computeStatementFields(
 
     transactions.push({
       date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received",
+      label: paymentLabel(p, cycleStart),
       amountCents:
         p.appliedToPrincipalCents +
         p.appliedToInterestCents +
@@ -1243,7 +1317,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
   const loanId = note.id;
 
   const existing = await db
-    .select({ id: periodicStatements.id })
+    .select({ id: periodicStatements.id, deliveryStatus: periodicStatements.deliveryStatus })
     .from(periodicStatements)
     .where(
       and(
@@ -1254,22 +1328,14 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     .limit(1);
 
   if (existing.length > 0 && !regenerate) {
+    if (existing[0].deliveryStatus === "pending") await notifyBorrower(existing[0].id, organizationId, loanId, "acquired_note");
     return false;
   }
 
   // Pull the cycle's payment_applications for past-payment + transactions.
   // The unified payment_applications table holds rows for both note types,
   // distinguished by loan_type. Acquired-note rows write loanType='acquired_note'.
-  const cyclePayments = await db
-    .select()
-    .from(paymentApplications)
-    .where(
-      and(
-        eq(paymentApplications.loanId, loanId),
-        gte(paymentApplications.appliedAt, cycleStart),
-        lte(paymentApplications.appliedAt, cycleEnd),
-      ),
-    );
+  const cyclePayments = await paymentsForStatement(organizationId, loanId, cycleStart, cycleEnd);
 
   const pastPaymentBreakdown = {
     principalCents: 0,
@@ -1301,7 +1367,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
 
     transactions.push({
       date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received",
+      label: paymentLabel(p, cycleStart),
       amountCents:
         p.appliedToPrincipalCents +
         p.appliedToInterestCents +
@@ -1323,6 +1389,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     .from(paymentApplications)
     .where(
       and(
+        eq(paymentApplications.organizationId, organizationId),
         eq(paymentApplications.loanId, loanId),
         gte(paymentApplications.appliedAt, ytdStart),
         lte(paymentApplications.appliedAt, cycleEnd),
@@ -1392,38 +1459,21 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
   let persistedId: string;
   if (existing.length > 0 && regenerate) {
     persistedId = existing[0].id;
-    await db.update(periodicStatements).set(row).where(eq(periodicStatements.id, persistedId));
+    await db
+      .update(periodicStatements)
+      .set({ ...row, generatedAt: sql`now()` })
+      .where(eq(periodicStatements.id, persistedId));
   } else {
     const [inserted] = await db
       .insert(periodicStatements)
       .values(row)
+      .onConflictDoNothing({ target: [periodicStatements.loanId, periodicStatements.cycleStart] })
       .returning({ id: periodicStatements.id });
+    if (!inserted) return false; // another worker issued this cycle's statement; it sends the email
     persistedId = inserted.id;
   }
 
-  // Borrower notification: same delivery hook as originated notes. The
-  // delivery module reads loanType from the persisted row and renders
-  // accordingly.
-  try {
-    const { notifyStatementGenerated } = await import("./delivery");
-    const notifyResult = await notifyStatementGenerated(persistedId);
-    // Same breadcrumb as the originated path — see the comment there.
-    if (notifyResult.blockedNoOrgIdentity) {
-      logger.warn(
-        `[periodicStatements] acquired-note statement ${persistedId} (note ${loanId}, org ${organizationId}) generated but email BLOCKED — org has no connected email identity; not retried`,
-        { metadata: { statementId: persistedId, organizationId, loanId } },
-      );
-    }
-  } catch (notifyErr) {
-    logger.warn(
-      `[periodicStatements] notify failed for acquired-note statement ${persistedId} (note ${loanId}) — generation succeeded, email did not`,
-      {
-        metadata: {
-          detail: { error: notifyErr instanceof Error ? notifyErr.message : String(notifyErr) },
-        },
-      },
-    );
-  }
+  await notifyBorrower(persistedId, organizationId, loanId, "acquired_note");
 
   return true;
 }
