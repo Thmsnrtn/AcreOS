@@ -1372,6 +1372,14 @@
     radial-gradient(ellipse 60% 40% at 80% 80%, color-mix(in srgb, var(--acr-surface-2) 55%, transparent) 0%, transparent 55%),
     linear-gradient(160deg, var(--acr-bg-raised) 0%, var(--acr-bg) 50%, var(--acr-bg-sunken) 100%);
 }
+/* In dark mode the brand colour is pale, so the first bloom became a light
+   patch right behind every page heading (staging walk, 2026-12-21). Dark keeps
+   the base gradient and the low corner bloom, which sits behind no heading. */
+.dark .desert-gradient {
+  background:
+    radial-gradient(ellipse 60% 40% at 80% 80%, color-mix(in srgb, var(--acr-surface-2) 55%, transparent) 0%, transparent 55%),
+    linear-gradient(160deg, var(--acr-bg-raised) 0%, var(--acr-bg) 50%, var(--acr-bg-sunken) 100%);
+}
 
 /* Hover elevation utilities */
 .hover-elevate {
@@ -2030,7 +2038,8 @@ div[tabindex]:focus-visible,
 @keyframes acr-render-rescue {
   to { opacity: 1; }
 }
-main [style*="opacity: 0"]:not([style*="opacity: 0."]) {
+/* `data-rests-hidden`: a layer meant to stay at 0 until a gesture reveals it. */
+main [style*="opacity: 0"]:not([style*="opacity: 0."]):not([data-rests-hidden]) {
   animation: acr-render-rescue 1ms linear 1.6s forwards;
 }
 /* The whole-app route-transition wrapper (App.tsx PageWrapper). If an

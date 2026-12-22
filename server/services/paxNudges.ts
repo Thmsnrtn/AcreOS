@@ -13,6 +13,7 @@ import { logger } from "../utils/logger";
 import { orgMayActFilter } from "./orgOperating";
 import { getPaxControls } from "./paxControls";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { pushOrgEvent } from "./orgPushFanout";
 
 /**
@@ -131,7 +132,7 @@ async function generateNudgesForOrg(org: Organization): Promise<void> {
       .from(tasks)
       .where(and(
         eq(tasks.organizationId, orgId),
-        lt(tasks.dueDate as any, now),
+        lt(tasks.dueDate, await orgToday(orgId, now)),
         eq(tasks.status, "pending")
       ))
       .limit(5);

@@ -596,6 +596,7 @@ interface SubdividerDashboard {
   parentCount?: number;
   totalChildLots?: number;
   soldChildLots?: number;
+  soldLotsWithoutPrice?: number;
   totalParentBasisCents?: number;
   totalSoldProceedsCents?: number;
   recoveredPct?: number;
@@ -659,6 +660,11 @@ function SubdividerWidgets() {
             <p className="text-xs text-muted-foreground mt-1">
               {fmtUsdCentsCompact(live.totalSoldProceedsCents)} of {fmtUsdCentsCompact(live.totalParentBasisCents)}
             </p>
+            {(live.soldLotsWithoutPrice ?? 0) > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">
+                Sold price not recorded on {live.soldLotsWithoutPrice} {live.soldLotsWithoutPrice === 1 ? "lot" : "lots"}, so the real figure may be higher
+              </p>
+            )}
           </CardContent>
         </Card>
       </motion.div>

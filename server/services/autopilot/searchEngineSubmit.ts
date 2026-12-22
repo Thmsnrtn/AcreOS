@@ -66,6 +66,31 @@ export function publicBaseUrl(): string | null {
   return raw.replace(/\/+$/, "");
 }
 
+/** Where the site lives when no address is configured. */
+const PUBLIC_BASE_FALLBACK = "https://acreos.io";
+
+/** The public base URL to print in a link: the configured one, else the fallback. */
+export function publicSiteUrl(): string {
+  return publicBaseUrl() ?? PUBLIC_BASE_FALLBACK;
+}
+
+/**
+ * The hosts that are this site: the domain of `publicSiteUrl()` with its `www`
+ * and `app` names (the marketing pages and the app are served on either). A
+ * configured address that does not parse gives the fallback's hosts, never an
+ * open list.
+ */
+export function publicSiteHosts(): string[] {
+  let host: string;
+  try {
+    host = new URL(publicSiteUrl()).hostname.toLowerCase();
+  } catch {
+    host = new URL(PUBLIC_BASE_FALLBACK).hostname;
+  }
+  const domain = host.replace(/^(?:www|app)\./, "");
+  return [domain, `www.${domain}`, `app.${domain}`];
+}
+
 export interface IndexNowPayload {
   host: string;
   key: string;

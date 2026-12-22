@@ -6,7 +6,7 @@ vi.mock("../../server/services/customerSupportAutoResolver", () => ({ customerSu
 vi.mock("../../server/services/founderInterruptArbiter", () => ({ arbitrateFounderInterrupt: vi.fn() }));
 vi.mock("../../server/utils/openaiClient", () => ({ requireOpenAIClient: vi.fn() }));
 import { PgDialect } from "drizzle-orm/pg-core";
-import { decisionsInboxService } from "../../server/services/decisionsInbox";
+import { CMO_REVIEW_REQUIRED_MESSAGE, CmoReviewRequired, decisionsInboxService } from "../../server/services/decisionsInbox";
 
 const predicates: string[] = [];
 beforeEach(() => {
@@ -26,6 +26,10 @@ describe("all generic service callers hand video bundles to their review writer"
   ];
   it.each(calls)("refuses video resolution and never executes its action", async call => {
     await expect(call()).rejects.toMatchObject({ code: "CMO_REVIEW_REQUIRED" });
+    // 2026-12-21: the refusal is a CmoReviewRequired carrying the one authored
+    // message, which is what the founder routes answer it with, by type.
+    await expect(call()).rejects.toBeInstanceOf(CmoReviewRequired);
+    await expect(call()).rejects.toMatchObject({ message: CMO_REVIEW_REQUIRED_MESSAGE });
     for (const predicate of predicates) expect(predicate).toContain('"item_type" <>');
     expect(h.execute).not.toHaveBeenCalled();
   });

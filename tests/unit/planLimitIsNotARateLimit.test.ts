@@ -251,6 +251,9 @@ describe("the client renders the plan-limit refusal as one", () => {
       body: { error: "rate_limit_exceeded", message: "Rate limit exceeded." },
     });
     expect(refusalFromBody(err.body)).toBeNull();
-    expect(getErrorTitle(err)).toBe("Slow down");
+    // 2026-12-21: the wording scolded a person for opening pages ("Slow down", "Too many refreshes").
+    expect(getErrorTitle(err)).toBe("That didn't go through");
+    expect(getErrorMessage(err)).toMatch(/Try again in a moment/);
+    expect(isRetryableError(err)).toBe(true);
   });
 });

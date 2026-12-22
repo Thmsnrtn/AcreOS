@@ -141,7 +141,9 @@ export function SwipeableCard({
   });
   const x = drag.value;
 
-  // Action backgrounds — fade in as the user drags toward the action.
+  // Action backgrounds — fade in as the user drags toward the action. They rest
+  // at opacity 0, so `data-rests-hidden` keeps the render rescue (index.css) off
+  // them: it showed both labels through the card's text after 1.6 seconds.
   // bgLeftOpacity reveals the `leftAction` during a right-swipe (x > 0).
   // bgRightOpacity reveals the `rightAction` during a left-swipe (x < 0).
   const bgLeftOpacity = useTransform(x, [0, 80, 200], [0, 0.6, 1]);
@@ -167,6 +169,7 @@ export function SwipeableCard({
             "absolute inset-0 flex items-center justify-start pl-6 rounded-2xl",
             toneBg[leftAction.tone],
           )}
+          data-rests-hidden
           style={{ opacity: bgLeftOpacity }}
         >
           <LeftIcon className="h-6 w-6" />
@@ -180,6 +183,7 @@ export function SwipeableCard({
             "absolute inset-0 flex items-center justify-end pr-6 rounded-2xl",
             toneBg[rightAction.tone],
           )}
+          data-rests-hidden
           style={{ opacity: bgRightOpacity }}
         >
           <span className="mr-2 text-sm font-medium">{rightAction.label}</span>

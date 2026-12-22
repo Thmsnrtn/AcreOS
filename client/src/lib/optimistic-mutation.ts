@@ -91,6 +91,8 @@ export interface OptimisticUpdateConfig<TVariables, TData> {
    * Toast shown on success. Pass `false` to suppress.
    */
   successToast?: { title: string; description?: string } | false;
+  /** What a failure says. Defaults to the plain sentence for its kind. */
+  describeError?: (error: unknown) => string;
 }
 
 function defaultBuildPatch<TVariables>(variables: TVariables): Record<string, unknown> {
@@ -238,7 +240,7 @@ export function useOptimisticUpdate<
       }
       toast({
         title: getErrorTitle(error),
-        description: getErrorMessage(error),
+        description: (config.describeError ?? getErrorMessage)(error),
         variant: "destructive",
       });
     },

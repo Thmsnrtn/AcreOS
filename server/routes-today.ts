@@ -56,6 +56,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { ACCOUNT_ALERT_LINKS, accountItems, alertsForToday } from "./services/today/accountItems";
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
 import { inLeadScope, leadOfObservation, rowsInLeadScope, type AssignedLeadScope } from "./storage/leadScope";
@@ -64,6 +65,7 @@ import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./s
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
+import { orgToday } from "./utils/orgToday";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
 import { acquiredBookToday, type AcquiredBookToday } from "./services/finance/acquiredBook";
 import { orgHoldsNotesCertificatesOrLeases } from "./storage/todayPropertyReads";
@@ -157,6 +159,7 @@ export function compareQueueItems(
 const SNOOZE_DAYS = 3;
 
 const alertHrefByType: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(ACCOUNT_ALERT_LINKS).map(([t, l]) => [t, l.href])),
   note_overdue: "/money",
   stale_leads: "/pipeline#leads",
   stuck_deals: "/pipeline#board",
@@ -165,6 +168,7 @@ const alertHrefByType: Record<string, string> = {
 };
 
 const alertLinkLabelByType: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(ACCOUNT_ALERT_LINKS).map(([t, l]) => [t, l.label])),
   note_overdue: "View notes",
   stale_leads: "View leads",
   stuck_deals: "View deals",
@@ -396,14 +400,14 @@ export function startOfUserDay(now: Date, tzOffsetMin: number | undefined): Date
   return new Date(shifted.getTime() + offset * 60_000);
 }
 
-function isOverdue(due: Date, now: Date) {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return due < startOfToday;
+/** Due dates are calendar days: `today` is the customer's (`orgToday`), not the server's. */
+export function taskDueState(due: Date, today: Date): "overdue" | "today" | "later" {
+  if (due < today) return "overdue";
+  return due.getTime() < today.getTime() + DAY_MS ? "today" : "later";
 }
-function isTodayOrOverdue(due: Date, now: Date) {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfTomorrow = new Date(startOfToday.getTime() + DAY_MS);
-  return due < startOfTomorrow;
+/** A stored due date's own day, whatever zone the server runs in. */
+export function taskDueLabel(due: Date): string {
+  return due.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 // ── Pax priorities: mirrors /api/dashboard/today-priorities ────────────────
@@ -1150,7 +1154,7 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
   const [
     paxPriorities,
     tasks,
-    activeAlerts,
+    allAlerts,
     paxNoticed,
     paxSuggests,
     leadFigures,
@@ -1177,23 +1181,25 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
     orgHasLiveProperty(orgId),
     readAllNotes(orgId),
   ]);
+  const activeAlerts = alertsForToday(allAlerts);
 
   // Today's tasks → ai-queue rows (mirrors today.tsx todayActions block).
+  const today = await orgToday(orgId, now);
   const taskItems: DecisionItem[] = tasks
     .filter((t) => {
       if (t.status === "completed" || t.status === "done") return false;
       if (!t.dueDate) return false;
-      return isTodayOrOverdue(new Date(t.dueDate), now);
+      return taskDueState(new Date(t.dueDate), today) !== "later";
     })
     .map((t) => {
-      const overdue = t.dueDate ? isOverdue(new Date(t.dueDate), now) : false;
+      const overdue = t.dueDate ? taskDueState(new Date(t.dueDate), today) === "overdue" : false;
       return {
         id: `task-${t.id}`,
         source: "ai-queue" as const,
         priority: (t.priority as "high" | "medium" | "low") ?? "medium",
         title: t.title,
         description: t.dueDate
-          ? `${overdue ? "Overdue · " : ""}Due ${new Date(t.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+          ? `${overdue ? "Overdue · " : ""}Due ${taskDueLabel(new Date(t.dueDate))}`
           : (t.description ?? ""),
         actionLabel: "Open task",
         actionUrl: "/pipeline",
@@ -1262,6 +1268,7 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
   // time-sensitive → routine; see compareQueueItems for the full contract.
   const mergedQueue: DecisionItem[] = [
     ...paxPriorities,
+    ...(await accountItems(orgId)),
     ...taskItems,
     ...alertItems,
     ...acquiredItems,

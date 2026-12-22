@@ -89,6 +89,7 @@ const row = (over: Partial<DealAggregateRow>): DealAggregateRow => ({
   acceptedValueCents: 0,
   stalledCount: 0,
   warnAtLeastCount: 0,
+  noAcceptedAmountCount: 0,
   ...over,
 });
 
@@ -101,6 +102,7 @@ describe("foldDealAggregates", () => {
       dispositions: 0,
       totalPipelineValue: 0,
       closedValue: 0,
+      closedWithoutPriceCount: 0, // 2026-12-21: closes with no price are counted, not summed as $0
       stalledCount: 0,
       warningCount: 0,
     });

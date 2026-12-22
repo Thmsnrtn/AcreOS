@@ -1980,7 +1980,6 @@ const RULE3_BASELINE = new Set([
   "server/services/onboardingAutonomy.ts::listJourneys::onboardingJourneys",
   "server/services/outcomeLedger.ts::scoreDueCheckIns::decisionsInboxItems",
   "server/services/paymentApplication/index.ts::applyPayment::suspenseBalances",
-  "server/services/periodicStatements/index.ts::generateOneAcquiredStatement::paymentApplications",
   "server/services/periodicStatements/index.ts::generateOneAcquiredStatement::periodicStatements",
   "server/services/periodicStatements/index.ts::generateOneStatement::periodicStatements",
   "server/services/portfolioOptimizer.ts::analyzeDiversification::properties",

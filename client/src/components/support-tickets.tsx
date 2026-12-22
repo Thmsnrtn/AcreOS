@@ -230,7 +230,7 @@ export function SupportTickets() {
             isRetrying={isRefetching}
             compact
             title="Couldn't load your tickets"
-            description="Your tickets are safe. This is just a display issue. If it persists, email support@acreos.com."
+            description="Your tickets are safe. This is just a display issue. If it persists, email support@acreos.io."
             testId="error-support-tickets"
           />
         ) : (

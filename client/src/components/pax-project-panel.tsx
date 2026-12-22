@@ -10,6 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest } from "@/lib/queryClient";
 import { okOrThrow } from "@/lib/fetch-honesty";
 import { useToast } from "@/hooks/use-toast";
+import { checkPaxFiles, readAsDataURL } from "@/lib/pax-turn";
+import { PAX_DOCUMENT_ACCEPT } from "@shared/pax/attachments";
 import { Verbs } from "@/lib/labels";
 
 interface PaxProject {
@@ -28,19 +30,6 @@ interface PaxProjectFile {
   mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
-}
-
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_MIME = ["application/pdf", "text/plain", "text/csv", "application/json",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
-
-function readAsDataURL(file: File): Promise<string> {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result as string);
-    r.onerror = rej;
-    r.readAsDataURL(file);
-  });
 }
 
 function fmtBytes(b: number): string {
@@ -137,7 +126,6 @@ export function PaxProjectPanel({ open, onClose, activeProjectId, onSelectProjec
   });
 
   const uploadFile = async (projectId: number, file: File) => {
-    if (!ACCEPTED_MIME.includes(file.type) || file.size > MAX_FILE_BYTES) return;
     setUploadingFor(projectId);
     try {
       const content = await readAsDataURL(file);
@@ -153,6 +141,21 @@ export function PaxProjectPanel({ open, onClose, activeProjectId, onSelectProjec
       failed("Couldn't add that file")(err as Error);
     } finally {
       setUploadingFor(null);
+    }
+  };
+
+  /** Upload the files Pax can read; say in one message why the rest were not. */
+  const uploadFiles = (projectId: number, picked: File[]) => {
+    const accepted: File[] = [];
+    const refused: string[] = [];
+    for (const file of picked) {
+      const checked = checkPaxFiles([file], { maxFiles: 1, pictures: false });
+      accepted.push(...checked.accepted);
+      refused.push(...checked.refused);
+    }
+    accepted.forEach((file) => uploadFile(projectId, file));
+    if (refused.length > 0) {
+      toast({ title: "Not added", description: refused.join(" "), variant: "destructive" });
     }
   };
 
@@ -291,7 +294,7 @@ export function PaxProjectPanel({ open, onClose, activeProjectId, onSelectProjec
                 onDrop={(e) => {
                   e.preventDefault();
                   setIsDragOver(false);
-                  Array.from(e.dataTransfer.files).forEach((f) => uploadFile(currentProject.id, f));
+                  uploadFiles(currentProject.id, Array.from(e.dataTransfer.files));
                 }}
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={`Add files to ${currentProject.name ?? "project"}`}
@@ -310,9 +313,9 @@ export function PaxProjectPanel({ open, onClose, activeProjectId, onSelectProjec
                 type="file"
                 className="sr-only"
                 multiple
-                accept=".pdf,.docx,.csv,.txt,.json"
+                accept={PAX_DOCUMENT_ACCEPT}
                 onChange={(e) => {
-                  Array.from(e.target.files ?? []).forEach((f) => uploadFile(currentProject.id, f));
+                  uploadFiles(currentProject.id, Array.from(e.target.files ?? []));
                   e.target.value = "";
                 }}
                 aria-label="Project files"

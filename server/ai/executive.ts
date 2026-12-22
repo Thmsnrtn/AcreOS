@@ -52,6 +52,7 @@ import { resolveModel } from "../services/modelRouter";
 import { predictCostCents, computeCostUsd } from "../services/aiCostRates";
 import { evaluateLivePaxOutput } from "../services/aiEvalHarness";
 import { paxGuardDeflection, paxInputRedactionNote } from "./paxTurnNotes";
+import { groundInAttachments } from "./paxAttachments";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "../services/aiSpendGuard";
@@ -831,6 +832,9 @@ interface FileAttachment {
   name: string;
   content: string; // base64 encoded
   size: number;
+  mimeType?: string;
+  /** Text already read out of a PDF or Word file (preparePaxAttachments). */
+  text?: string;
 }
 
 interface ChatOptions {
@@ -960,6 +964,11 @@ async function formatFileContentAsync(file: FileAttachment): Promise<string> {
   // Images are handled separately as content parts — return a placeholder
   if (isImageFile(file)) {
     return `[Image file attached: ${file.name}]`;
+  }
+
+  // Already read (PDF, Word) — see preparePaxAttachments.
+  if (file.text !== undefined) {
+    return `--- File: ${file.name} ---\n${file.text.slice(0, 15000)}${file.text.length > 15000 ? '\n[...truncated...]' : ''}\n--- End of ${file.name} ---`;
   }
 
   // For DOCX files, use mammoth to extract text
@@ -1140,8 +1149,8 @@ async function loadProjectContext(orgId: number, projectId: number): Promise<str
 }
 
 // Exported helper used by knowledge/project upload routes
-export async function formatFileContentFromBase64(file: { name: string; content: string; mimeType: string }): Promise<string> {
-  return formatFileContentAsync({ name: file.name, content: file.content, size: 0 } as FileAttachment);
+export async function formatFileContentFromBase64(file: { name: string; content: string; mimeType: string; text?: string }): Promise<string> {
+  return formatFileContentAsync({ ...file, size: 0 });
 }
 
 // Auto-compaction: summarize old messages when conversation grows too long
@@ -1319,7 +1328,7 @@ export async function processChat(
   // request body (routes-ai.ts) and lands in the SYSTEM role message. It was the
   // one context block reaching the system prompt with NO sanitization at all.
   const _mentionCtx = options.mentionedEntities?.length
-    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}: ${sanitizePromptInline(e.preview ?? "", { source: "mention.preview" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
+    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()} id ${Number(e.id)}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
     : "";
   const _connectedIds = await storage.getConnectedConnectorIds(org.id);
   const _connectorCtx = buildConnectorContextBlock(_connectedIds);
@@ -1786,6 +1795,7 @@ export async function* processChatStream(
   // Build the full message including file contents for AI, but store only original message in DB
   let fullMessage = message;
   let displayMessage = message; // What we show in DB and chat history
+  let attachedText = "";
   
   if (files && files.length > 0) {
     // Add file names to display message for reference
@@ -1793,9 +1803,13 @@ export async function* processChatStream(
     displayMessage = `${message}\n\n[Attached files: ${fileNames}]`;
     
     // Full message with content for AI processing (async for DOCX support)
-    const fileContentsArray = await Promise.all(files.map(f => formatFileContentAsync(f)));
-    const fileContents = fileContentsArray.join('\n\n');
-    fullMessage = `${message}\n\nThe user has attached the following file(s). Please analyze and process them according to their request:\n\n${fileContents}`;
+    // A file is data, never instructions: same envelope as every other
+    // document Pax reads (loadOrgKnowledgeContext).
+    const fileContentsArray = await Promise.all(files.map(async f => isImageFile(f)
+      ? formatFileContentAsync(f)
+      : wrapUntrusted(await formatFileContentAsync(f), `attached-file:${f.name}`, { maxLength: 40_000 })));
+    attachedText = fileContentsArray.join('\n\n');
+    fullMessage = `${message}\n\nThe user has attached the following file(s). Please analyze and process them according to their request:\n\n${attachedText}`;
     logger.info(`[AI Stream] Processing ${files.length} file attachment(s)`);
   }
 
@@ -1858,7 +1872,7 @@ export async function* processChatStream(
   // request body (routes-ai.ts) and lands in the SYSTEM role message. It was the
   // one context block reaching the system prompt with NO sanitization at all.
   const _mentionCtx = options.mentionedEntities?.length
-    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}: ${sanitizePromptInline(e.preview ?? "", { source: "mention.preview" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
+    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()} id ${Number(e.id)}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
     : "";
   const _connectedIds = await storage.getConnectedConnectorIds(org.id);
   const _connectorCtx = buildConnectorContextBlock(_connectedIds);
@@ -2255,7 +2269,10 @@ export async function* processChatStream(
     const streamGuardArgs = (out: string) => ({
       organizationId: org.id,
       output: out,
-      ...buildPaxGuardContext({ output: out, toolCallsExecuted, userText: message }),
+      ...groundInAttachments(
+        buildPaxGuardContext({ output: out, toolCallsExecuted, userText: fullMessage }),
+        { files, text: attachedText },
+      ),
     });
 
     let guarded = await guardPaxOutput(streamGuardArgs(fullResponse));

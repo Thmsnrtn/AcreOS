@@ -42,6 +42,7 @@ interface DealCalculatorProps {
 
 export function DealCalculator({ deal, property, onSave, isSaving, showSaveButton = true }: DealCalculatorProps) {
   const [results, setResults] = useState<AnalysisResults | null>(null);
+  const selling = deal?.type === "disposition";
 
   const defaultValues = useMemo(() => {
     if (deal?.analysisResults) {
@@ -56,8 +57,11 @@ export function DealCalculator({ deal, property, onSave, isSaving, showSaveButto
       };
     }
     
-    const purchasePrice = deal?.acceptedAmount || deal?.offerAmount || property?.purchasePrice || 0;
-    const expectedSalePrice = property?.listPrice || property?.marketValue || 0;
+    // On a sale the deal's own price is what the buyer pays; what the land cost
+    // is on the property. On a purchase it is the other way round.
+    const dealPrice = deal?.acceptedAmount || deal?.offerAmount;
+    const purchasePrice = (selling ? property?.purchasePrice : dealPrice || property?.purchasePrice) || 0;
+    const expectedSalePrice = (selling ? dealPrice : null) || property?.listPrice || property?.marketValue || 0;
     
     return {
       purchasePrice: Number(purchasePrice) || 0,
@@ -68,7 +72,7 @@ export function DealCalculator({ deal, property, onSave, isSaving, showSaveButto
       improvementCosts: 0,
       expectedSalePrice: Number(expectedSalePrice) || 0,
     };
-  }, [deal, property]);
+  }, [deal, property, selling]);
 
   const form = useForm<CalculatorFormData>({
     resolver: zodResolver(dealCalculatorFormSchema) as unknown as import("react-hook-form").Resolver<CalculatorFormData>,
@@ -189,6 +193,11 @@ export function DealCalculator({ deal, property, onSave, isSaving, showSaveButto
                           />
                         </FormControl>
                       </div>
+                      {selling && !Number(property?.purchasePrice) && !deal?.analysisResults && (
+                        <p className="text-xs text-muted-foreground" data-testid="text-no-purchase-price">
+                          This property has no purchase price recorded. Enter what you paid.
+                        </p>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}
