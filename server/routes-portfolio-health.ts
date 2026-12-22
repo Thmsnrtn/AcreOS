@@ -46,7 +46,7 @@ router.delete("/alerts/:id", async (req: Request, res: Response) => {
     const alertId = parseInt(routeParam(req.params.id));
     if (isNaN(alertId)) return sendError(res, 400, "BAD_REQUEST", "Invalid alert id");
 
-    await dismissAlert(org.id, alertId);
+    if (!(await dismissAlert(org.id, alertId))) return Errors.notFound(res, "Alert");
     res.json({ success: true });
   } catch (err) {
     Errors.internal(res, err);

@@ -42,6 +42,7 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/storage/dealRepo.ts": { kind: "direct", note: "deal close marks the parcel owned — status only, org-scoped conditional update; never names a parent (writer landed via #625, after #500's base; classified at bring-current)" },
   "server/routes-properties.ts": { kind: "via-repository", note: "POST, PUT, bulk-update, land-status, fetch-parcel" },
   "server/ai/tools.ts": { kind: "via-repository", note: "create_property / update_property / batch create" },
+  "server/storage/paxNotes.ts": { kind: "direct", note: "appends one dated note to dueDiligenceData.researchNotes, org-scoped; never names a parent" },
   "server/services/importExport.ts": { kind: "via-repository", note: "CSV import builds an explicit field list" },
   "server/services/propertyEnrichment.ts": { kind: "via-repository", note: "enrichment fields only" },
   "server/services/parcelBoundaryBackfill.ts": { kind: "via-repository", note: "bulk parcel lookup (fetch-all-parcels): boundary, centroid, parcel data and lat/lng only; moved out of routes-properties (DEFECT-0171 slice 16)" },
