@@ -48,6 +48,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { MaxBidLine, OverMaxFlag, overMaxBlocks } from "@/components/tax/BidDiscipline";
 import { isDiscarded, type DiscardRecord, type MaxBidRecord } from "@shared/tax/maxBid";
 import { useToast } from "@/hooks/use-toast";
@@ -92,7 +93,6 @@ function fmtCentsUsd(cents: number | null | undefined): string {
 export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [index, setIndex] = useState(0);
   const [online, setOnline] = useState(
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
@@ -121,29 +121,59 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
     [listings],
   );
 
-  const current = actionable[index];
-  const [wonOpen, setWonOpen] = useState(false);
+  // The running order is fixed when a lot is first offered and only ever grows,
+  // and `position` points into it. It used to be an index into `actionable`,
+  // which shrinks when a recorded tap refetches: the list moved left while the
+  // index moved right, so every recorded tap hid the next lot (2026-12-21).
+  const [order, setOrder] = useState<number[]>(() => actionable.map((l) => l.id));
+  const [position, setPosition] = useState(0);
+  const added = useMemo(() => {
+    const seen = new Set(order);
+    return actionable.filter((l) => !seen.has(l.id)).map((l) => l.id);
+  }, [actionable, order]);
+  if (added.length > 0) setOrder([...order, ...added]);
+
+  const lotById = useMemo(() => new Map(actionable.map((l) => [l.id, l])), [actionable]);
+  // The lot on screen: the first one at or after `position` still open to act on.
+  let currentPosition = position;
+  while (currentPosition < order.length && !lotById.has(order[currentPosition])) currentPosition++;
+  const current = lotById.get(order[currentPosition]);
+  let previousPosition = currentPosition - 1;
+  while (previousPosition >= 0 && !lotById.has(order[previousPosition])) previousPosition--;
+
+  // The win sheet belongs to ONE lot: if the card changes under it, it closes
+  // rather than recording that amount against the next parcel.
+  const [wonLotId, setWonLotId] = useState<number | null>(null);
   const [paid, setPaid] = useState("");
   const [overMaxReason, setOverMaxReason] = useState("");
+  const [ownerOccupied, setOwnerOccupied] = useState(false);
   const paidCents = (() => {
     const t = paid.trim().replace(/[$,]/g, "");
     const n = Number(t);
     return t !== "" && Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null;
   })();
 
-  const advance = () => {
-    setWonOpen(false);
+  const goTo = (next: number) => {
+    setWonLotId(null);
     setPaid("");
     setOverMaxReason("");
-    setIndex((i) => Math.min(actionable.length, i + 1));
+    setOwnerOccupied(false);
+    setPosition(next);
   };
+  // Past the lot that was acted on, wherever the refetch has left the list.
+  const advancePast = (listingId: number) => goTo(order.indexOf(listingId) + 1);
 
   const mutation = useMutation({
-    mutationFn: async (vars: { listingId: number; action: "won" | "outbid" | "passed"; amountCents?: number; overMaxReason?: string }) => {
+    // The default mode PAUSES a mutation while the phone knows it is offline, so
+    // the request never reached the service worker that queues it and the
+    // screen stuck on the tapped lot. Send it; the worker keeps it.
+    networkMode: "always",
+    mutationFn: async (vars: { listingId: number; action: "won" | "outbid" | "passed"; amountCents?: number; overMaxReason?: string; ownerOccupiedAtSale?: true }) => {
       const res = await apiRequest("POST", `/api/tax-researcher/listings/${vars.listingId}/bid-log`, {
         action: vars.action,
         ...(vars.amountCents ? { amountCents: vars.amountCents } : {}),
         ...(vars.overMaxReason ? { overMaxReason: vars.overMaxReason } : {}),
+        ...(vars.ownerOccupiedAtSale ? { ownerOccupiedAtSale: true } : {}),
       });
       const body = (await res.json().catch(() => null)) as { queued?: boolean; certificate?: { status?: string } | null } | null;
       return { queued: res.status === 202 && body?.queued === true, certificate: body?.certificate ?? null };
@@ -152,11 +182,13 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
       if (r.queued) {
         toast({ title: "Kept on this phone — not recorded yet", description: "Reopen AcreOS with signal to send it. If it's refused then, you'll be told." });
       } else if (vars.action === "won" && r.certificate?.status === "blocked") {
-        toast({ title: "Win recorded", description: "The certificate needs one more detail — finish it on the worksheet." });
+        toast({ title: "Win recorded", description: "The certificate needs one more detail — tap Finish the certificate on the auction worksheet." });
       }
       qc.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
+      // The capital left in this session, shown above the card, moves with a win.
+      if (vars.action === "won") qc.invalidateQueries({ queryKey: ["/api/tax-researcher/auctions"] });
       onAdvance?.();
-      advance();
+      advancePast(vars.listingId);
     },
     onError: (err: unknown) => {
       // Not recorded, and not queued: say so and stay on this lot.
@@ -169,11 +201,11 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
     if (!current || mutation.isPending) return;
     if (action === "skip") {
       // Skipping is navigation: nothing is written for this lot.
-      advance();
+      advancePast(current.id);
       return;
     }
     if (action === "won") {
-      setWonOpen(true);
+      setWonLotId(current.id);
       return;
     }
     mutation.mutate({ listingId: current.id, action: action === "pass" ? "passed" : "outbid" });
@@ -193,7 +225,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
     );
   }
 
-  if (index >= actionable.length) {
+  if (!current) {
     return (
       <div className="flex flex-col items-center justify-center text-center py-20 px-6">
         <div className="rounded-full bg-acr-pos-soft text-acr-pos-soft-ink p-4 mb-4">
@@ -201,13 +233,16 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
         </div>
         <h2 className="text-base font-semibold mb-1">Worksheet cleared</h2>
         <p className="text-sm text-muted-foreground max-w-xs">
-          You've worked through all {actionable.length} listings (skipped ones have nothing recorded). {!online && "Actions kept on this phone are sent when you reconnect with AcreOS open."}
+          You've worked through all {order.length} listings (skipped ones have nothing recorded). {!online && "Actions kept on this phone are sent when you reconnect with AcreOS open."}
         </p>
         <Button
           variant="outline"
           size="sm"
           className="mt-6"
-          onClick={() => setIndex(0)}
+          onClick={() => {
+            setOrder(actionable.map((l) => l.id));
+            goTo(0);
+          }}
         >
           Review again
         </Button>
@@ -229,7 +264,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
           {online ? "Online" : "Offline — actions are kept on this phone until you reconnect"}
         </span>
         <span className="text-muted-foreground tabular-nums">
-          {index + 1} / {actionable.length}
+          {currentPosition + 1} / {order.length}
         </span>
       </div>
 
@@ -273,7 +308,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
         </motion.div>
       </AnimatePresence>
 
-      {wonOpen && (
+      {wonLotId === current.id && (
         <Card className="p-4 space-y-3" data-testid="courthouse-won-sheet">
           <Label htmlFor="courthouse-paid" className="text-base">What you paid ($)</Label>
           <Input id="courthouse-paid" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} className="h-12 text-lg" autoFocus />
@@ -283,8 +318,20 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
             reason={overMaxReason}
             onReason={setOverMaxReason}
           />
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="courthouse-owner-occupied"
+              checked={ownerOccupied}
+              onCheckedChange={(v) => setOwnerOccupied(v === true)}
+              className="mt-0.5"
+              data-testid="courthouse-owner-occupied"
+            />
+            <Label htmlFor="courthouse-owner-occupied" className="text-sm font-normal text-muted-foreground">
+              Owner-occupied at the sale (some states give those owners longer to redeem)
+            </Label>
+          </div>
           <div className="grid grid-cols-2 gap-3">
-            <Button variant="outline" className="h-12" onClick={() => setWonOpen(false)}>Back</Button>
+            <Button variant="outline" className="h-12" onClick={() => setWonLotId(null)}>Back</Button>
             <Button
               className="h-12"
               disabled={
@@ -292,7 +339,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
                 paidCents === null ||
                 overMaxBlocks({ id: current.id, apn: current.apn, marketValue: null, maxBidCents: current.maxBidCents ?? null, maxBidBasis: current.maxBidBasis ?? null }, paidCents, overMaxReason)
               }
-              onClick={() => mutation.mutate({ listingId: current.id, action: "won", amountCents: paidCents!, overMaxReason: overMaxReason.trim() || undefined })}
+              onClick={() => mutation.mutate({ listingId: current.id, action: "won", amountCents: paidCents!, overMaxReason: overMaxReason.trim() || undefined, ...(ownerOccupied ? { ownerOccupiedAtSale: true as const } : {}) })}
               data-testid="courthouse-confirm-won"
             >
               {mutation.isPending ? "Recording…" : "Record win"}
@@ -334,8 +381,8 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setIndex((i) => Math.max(0, i - 1))}
-          disabled={index === 0}
+          onClick={() => goTo(previousPosition)}
+          disabled={previousPosition < 0 || mutation.isPending}
           aria-label="Previous listing"
         >
           <ChevronLeft className="h-4 w-4" />
@@ -344,7 +391,8 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setIndex((i) => Math.min(actionable.length, i + 1))}
+          onClick={() => goTo(currentPosition + 1)}
+          disabled={mutation.isPending}
           aria-label="Next listing"
         >
           Next
