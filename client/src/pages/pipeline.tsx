@@ -86,6 +86,7 @@ function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: De
   const closedDeals = deals.filter(isClosedDeal);
   const totalPipelineValue = activeDeals.reduce((s, d) => s + Number(d.acceptedAmount || 0), 0);
   const closedValue = closedDeals.reduce((s, d) => s + Number(d.acceptedAmount || 0), 0);
+  const closedWithoutPrice = closedDeals.filter((d) => !Number(d.acceptedAmount)).length;
 
   // Stalled deals: not updated in 14+ days
   const now = new Date();
@@ -179,15 +180,16 @@ function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: De
             </div>
           </div>
         )}
-        {closedValue > 0 && (
+        {closedDeals.length > 0 && (
           <div className="flex items-center gap-2 rounded-card border border-acr-pos/30 bg-acr-pos-soft px-3 py-2">
             <TrendingUp className="w-4 h-4 text-acr-pos shrink-0" aria-hidden="true" />
             <div>
               <p className="text-xs font-semibold tabular-nums">
-                {dollarsCompact(closedValue * 100)}
+                {closedWithoutPrice === closedDeals.length ? "—" : dollarsCompact(closedValue * 100)}
               </p>
               <p className="text-micro text-muted-foreground">
                 <span className="tabular-nums">{closedDeals.length}</span> closed
+                {closedWithoutPrice > 0 && `, ${closedWithoutPrice} with no price`}
               </p>
             </div>
           </div>

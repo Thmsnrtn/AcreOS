@@ -11,7 +11,8 @@ import { useMailLane, type MailLaneSummary } from "@/hooks/use-outreach-mail";
 import { offerLetterQueueRefusal } from "@shared/outreach/offerLetterQueue";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-import { usd, formatDate } from "@/lib/format";
+import { usd } from "@/lib/format";
+import { formatCalendarDate } from "@/lib/calendar-date";
 import "./today.css";
 import { OfferPreflightChecklist } from "@/components/offer-preflight-checklist";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -214,7 +215,7 @@ export function ContractChainSection({
                     <div className="flex items-baseline justify-between gap-2">
                       <dt className="text-muted-foreground">Closing date</dt>
                       <dd className="tabular-nums">
-                        {deal.closingDate ? formatDate(deal.closingDate) : "Not recorded"}
+                        {deal.closingDate ? formatCalendarDate(deal.closingDate) : "Not recorded"}
                       </dd>
                     </div>
                   </dl>

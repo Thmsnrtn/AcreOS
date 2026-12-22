@@ -14,6 +14,7 @@ import { logger } from "./utils/logger";
 import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatus";
 import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
+import { calendarDayIn } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 
 export function registerCRMExtrasRoutes(app: Express): void {
@@ -202,10 +203,9 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const allTasks = await storage.getTasks(orgId);
       const activeTasks = allTasks.filter(t => t.status === "pending" || t.status === "in_progress");
       
-      const now = clock.now();
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const todayEnd = new Date(todayStart);
-      todayEnd.setDate(todayEnd.getDate() + 1);
+      // Today where the customer is, not where the server is.
+      const todayStart = calendarDayIn(clock.now(), req.organization!.timezone);
+      const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
       
       const overdue: typeof activeTasks = [];
       const dueToday: typeof activeTasks = [];

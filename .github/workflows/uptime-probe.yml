@@ -12,7 +12,7 @@ name: uptime-probe
 # names the missing secret.
 #
 # DORMANT until two repo secrets are set:
-#   UPTIME_PROBE_URL    — prod base URL, e.g. https://app.acreos.com  (no trailing slash)
+#   UPTIME_PROBE_URL    — prod base URL, e.g. https://app.acreos.io  (no trailing slash)
 #   UPTIME_PROBE_TOKEN  — same value set on the server as the UPTIME_PROBE_TOKEN env/secret
 # Until both exist the job runs but no-ops cleanly (so it's safe to ship off).
 #

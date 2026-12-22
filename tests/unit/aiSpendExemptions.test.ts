@@ -45,7 +45,9 @@ describe("aiSpendExemptions — the named R2 exemptions", () => {
       expect(gateway, `${site} is exempt but no longer baselined — remove the stale exemption`).toContain(`"${site}"`);
     }
     // And the converse: the baselined audio/image files are all exempt-named.
-    for (const f of ["server/services/voiceCallAI.ts", "server/routes-ai.ts", "server/routes-field-scout.ts", "server/services/adCreativeService.ts"]) {
+    // 2026-12-22: the three transcription call sites became one helper. Two of
+    // them had been sending audio to a provider that does not transcribe.
+    for (const f of ["server/services/audioTranscription.ts", "server/services/adCreativeService.ts"]) {
       expect(exemptSites.has(f), `${f} is baselined but NOT named in the exemption registry`).toBe(true);
     }
   });

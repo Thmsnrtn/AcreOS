@@ -196,11 +196,12 @@ export const mailRepo = {
     return updated;
   },
 
-  async archiveInboxMessage(this: DatabaseStorage, id: number, organizationId?: number): Promise<InboxMessage> {
+  /** `archived` false brings the message back to the inbox. */
+  async archiveInboxMessage(this: DatabaseStorage, id: number, organizationId?: number, archived = true): Promise<InboxMessage> {
     const conditions = [eq(inboxMessages.id, id)];
     if (organizationId) conditions.push(eq(inboxMessages.organizationId, organizationId));
     const [updated] = await db.update(inboxMessages)
-      .set({ isArchived: true })
+      .set({ isArchived: archived })
       .where(and(...conditions))
       .returning();
     return updated;

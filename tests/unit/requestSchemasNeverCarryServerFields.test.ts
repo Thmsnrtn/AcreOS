@@ -131,8 +131,6 @@ const REVIEWED_RAW_BODY_SITES: Record<string, string> = {
     "a pure scoring function; persists nothing",
   "server/routes-data-intelligence.ts post /opportunity-score :: calculateOpportunityScore":
     "a pure scoring function; persists nothing",
-  "server/routes-deal-underwriting.ts post /analyze :: analyzeScenarios":
-    "computes scenarios from named inputs; the org comes from the server",
   "server/routes-acquisition-radar.ts post /score :: saveOpportunityScore":
     "inserts named columns; organizationId is the server's argument",
   "server/routes-capital-markets.ts post /lenders :: addLender":

@@ -45,6 +45,23 @@ export class SettingsValidationError extends Error {
   }
 }
 
+/**
+ * Thrown by setSetting() and resetSetting() for a key that was never seeded
+ * via seedSetting(). The route answers it 404 with fixed copy, never with the
+ * error's text. (2026-12-21, census sendError raw-site slice.)
+ */
+export class UnknownSettingKey extends Error {
+  readonly key: string;
+  constructor(key: string) {
+    super(
+      `[settings] unknown key '${key}' — must be seeded via seedSetting() before it can be set. ` +
+        "This guard prevents typos from creating orphan rows that the studio UI can't render.",
+    );
+    this.name = "UnknownSettingKey";
+    this.key = key;
+  }
+}
+
 interface CachedSetting {
   value: unknown;
   expiresAt: number;
@@ -206,12 +223,7 @@ export async function setSetting(args: SetSettingArgs): Promise<PlatformSetting>
   const scopeRef = args.scope?.scopeRef ?? null;
 
   const globalRow = await getSettingRow(args.key, { scope: "global", scopeRef: null });
-  if (!globalRow) {
-    throw new Error(
-      `[settings] unknown key '${args.key}' — must be seeded via seedSetting() before it can be set. ` +
-        "This guard prevents typos from creating orphan rows that the studio UI can't render.",
-    );
-  }
+  if (!globalRow) throw new UnknownSettingKey(args.key);
 
   // F-D21: validate value against validRange before persisting. The studio
   // UI already constrains inputs but direct API callers (or buggy clients)
@@ -311,9 +323,17 @@ export async function resetSetting(
   key: string,
   founderId: string,
   scope: SettingScope = { scope: "global", scopeRef: null },
-): Promise<void> {
+): Promise<boolean> {
+  // Returns whether anything changed. An unseeded key is refused (the same
+  // guard setSetting applies); a scoped override that does not exist has
+  // nothing to clear, and says so — the caller is never told a reset happened
+  // when none did. (2026-12-21: this returned silently and the route said ok.)
   const row = await getSettingRow(key, scope);
-  if (!row) return;
+  if (!row) {
+    if ((scope.scope ?? "global") === "global") throw new UnknownSettingKey(key);
+    if (!(await getSettingRow(key, { scope: "global", scopeRef: null }))) throw new UnknownSettingKey(key);
+    return false;
+  }
 
   const scopeName = scope.scope ?? "global";
   const scopeRef = scope.scopeRef ?? null;
@@ -344,6 +364,7 @@ export async function resetSetting(
     after: row.defaultValue,
     note: "reset to default",
   });
+  return true;
 }
 
 export interface SeedSettingArgs {

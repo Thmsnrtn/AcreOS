@@ -1158,7 +1158,7 @@ export default function MapsPage() {
   // Whole-book deal figures for the header pills — the same server
   // aggregation the Deals door uses.
   const { data: dealAggregates } = useQuery<{
-    totals: { closedValue: number };
+    totals: { closedValue: number; closedWithoutPriceCount: number };
     stages: { status: string; count: number }[];
   }>({
     queryKey: ["/api/deals/aggregates"],
@@ -1249,7 +1249,7 @@ export default function MapsPage() {
     const active = dealAggregates.stages
       .filter((st) => !["closed", "dead", "cancelled"].includes(st.status))
       .reduce((n, st) => n + st.count, 0);
-    return { active, totalVolume: dealAggregates.totals.closedValue };
+    return { active, totalVolume: dealAggregates.totals.closedValue, withoutPrice: dealAggregates.totals.closedWithoutPriceCount };
   }, [dealAggregates]);
 
   // Portfolio summary stats
@@ -1308,7 +1308,7 @@ export default function MapsPage() {
                 />
                 <PortfolioStatPill
                   label="Closed"
-                  value={`$${(dealStats.totalVolume / 1000).toFixed(0)}K`}
+                  value={`$${(dealStats.totalVolume / 1000).toFixed(0)}K${dealStats.withoutPrice ? ` · ${dealStats.withoutPrice} with no price` : ""}`}
                   color="border-acr-pos-soft text-acr-pos dark:border-acr-pos-soft dark:text-acr-pos"
                 />
               </>
@@ -1676,8 +1676,19 @@ export default function MapsPage() {
             subtract the safe-area inset so the bottom of the map clears
             the home indicator. Surfaced by the 2026-06-05 Krieger audit. */}
         <div
-          className="flex"
-          style={{ height: "calc(100dvh - 125px - env(safe-area-inset-bottom, 0px))" }}
+          className={cn(
+            "flex md:h-[calc(100dvh-125px-env(safe-area-inset-bottom,0px))] md:min-h-0",
+            // Phones: the header stacks taller and the bottom bar is fixed on
+            // top, so 125px left the lowest part of the map (its cards and
+            // legend) under the bar, where a drag pans the map instead of
+            // scrolling the page (staging walk, 2026-12-21). 364px is that
+            // header plus the bar. The no-parcels message has no map to pan
+            // and needs the room, so it keeps the taller box and scrolls clear.
+            filteredProperties.length > 0
+              ? "h-[calc(100dvh-364px-env(safe-area-inset-bottom,0px))] min-h-[320px]"
+              : "h-[calc(100dvh-125px-env(safe-area-inset-bottom,0px))]",
+          )}
+          data-testid="map-canvas-row"
         >
           <div className="flex-1 relative min-w-0">
             {isLoading ? (
@@ -1719,7 +1730,7 @@ export default function MapsPage() {
                     floats over the live basemap, so it takes the bold
                     `backdrop-blur-lg` depth read (up from -sm) over the existing
                     `bg-surface-sheer` scrim. Visual-only. */}
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center p-8 bg-surface-sheer backdrop-blur-lg" role="status">
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-start md:justify-center text-center p-4 md:p-8 bg-surface-sheer backdrop-blur-lg" role="status">
                   <div className="pointer-events-auto flex flex-col items-center max-w-sm">
                     <MapPin className="w-12 h-12 text-muted-foreground mb-4" aria-hidden="true" />
                     {/* W2.3: note personas think in collateral, not parcels —

@@ -12,7 +12,7 @@
  */
 
 export interface IgnitionDraftInput {
-  /** Public base URL, e.g. https://acreos.com (no trailing slash). */
+  /** Public base URL, no trailing slash (`publicSiteUrl()`). */
   baseUrl: string;
   /** A representative buy-box county for the concrete example, if seeded. */
   exampleCounty?: { countyLabel: string; state: string } | null;

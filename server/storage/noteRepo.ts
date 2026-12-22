@@ -81,6 +81,28 @@ function gateNoteFromDraft(noteData: InsertNote): import("../services/notes/orig
 }
 
 /**
+ * The cure/reactivation refusal: a status → 'active' move with no ATR basis on
+ * file. A class, not a coded plain Error, so the route that answers it reads
+ * the one authored message (`ATR_CURE_REFUSAL_MESSAGE`) by type, never
+ * whatever text a caught error carries. The `code` stays, so every
+ * caller that matched on it keeps working. (2026-12-21, census sendError
+ * raw-site slice.)
+ */
+export const ATR_CURE_REFUSAL_MESSAGE =
+  "Cannot transition note.status to 'active' without an ATR determination or exemption code. " +
+  "Per Reg Z §1026.43(c), creditors must make an ATR determination at or before consummation. " +
+  "Call persistAtrDetermination first, or set atrExemptionCode to one of: " +
+  "raw_land, business_purpose, commercial_borrower.";
+
+export class AtrDeterminationRequired extends Error {
+  readonly code = "ATR_DETERMINATION_REQUIRED" as const;
+  constructor() {
+    super(ATR_CURE_REFUSAL_MESSAGE);
+    this.name = "AtrDeterminationRequired";
+  }
+}
+
+/**
  * The pre-Leg-3 check, kept for a status → 'active' move that is NOT a first
  * activation (a cure or reactivation from late / delinquent / defaulted /
  * paid_off …), and for a row that does not exist (fails closed). Unchanged
@@ -103,14 +125,7 @@ function assertCureHasAtrBasis(
     proposedExemption !== null &&
     ["raw_land", "business_purpose", "commercial_borrower", "legacy"].includes(proposedExemption);
   if (!willHaveAtr && !willHaveExemption) {
-    const err: Error & { code?: string } = new Error(
-      "Cannot transition note.status to 'active' without an ATR determination or exemption code. " +
-        "Per Reg Z §1026.43(c), creditors must make an ATR determination at or before consummation. " +
-        "Call persistAtrDetermination first, or set atrExemptionCode to one of: " +
-        "raw_land, business_purpose, commercial_borrower.",
-    );
-    err.code = "ATR_DETERMINATION_REQUIRED";
-    throw err;
+    throw new AtrDeterminationRequired();
   }
 }
 

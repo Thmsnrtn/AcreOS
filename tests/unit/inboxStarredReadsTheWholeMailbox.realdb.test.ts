@@ -134,4 +134,26 @@ describeReal("inbox starred view over the whole mailbox (real DB)", () => {
     expect(b.emails).toEqual([]);
     expect(b.emailTotal).toBe(0);
   });
+
+  // The archive dialog said an email could be brought back; no route did it.
+  it("an archived email goes back to the inbox, and only for its own organization", async () => {
+    org = bookOrg;
+    const [row] = await db
+      .insert(schema.inboxMessages)
+      .values({ organizationId: bookOrg, senderEmail: "s@example.test", recipientEmail: "inbox@example.test", subject: "undo-me", isRead: true, isStarred: true, isArchived: true, receivedAt: new Date(Date.now() - 20_000 * MIN) })
+      .returning();
+    const inInbox = async () => ((await get("/api/inbox/unified?channel=email&isStarred=true&isArchived=false")).emails as Email[]).some((e) => e.id === row.id);
+    expect(await inInbox()).toBe(false);
+
+    org = otherOrg;
+    expect((await request(app).post(`/api/inbox/${row.id}/unarchive`)).status).toBe(404);
+    org = bookOrg;
+    expect(await inInbox()).toBe(false);
+
+    expect((await request(app).post(`/api/inbox/${row.id}/unarchive`)).status).toBe(200);
+    expect(await inInbox()).toBe(true);
+    expect((await request(app).post(`/api/inbox/${row.id}/archive`)).status).toBe(200);
+    expect(await inInbox()).toBe(false);
+    expect((await request(app).post("/api/inbox/not-a-number/unarchive")).status).toBe(404);
+  });
 });
