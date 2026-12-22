@@ -7,7 +7,8 @@ import { teamMembers, organizations } from "@shared/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { Errors } from "../utils/errors";
-import { ACTIVE_ORG_COOKIE, ACTIVE_ORG_COOKIE_OPTS } from "../middleware/getOrCreateOrg";
+import { ACTIVE_ORG_COOKIE, ACTIVE_ORG_COOKIE_OPTS, getOrCreateOrg } from "../middleware/getOrCreateOrg";
+import { csrfProtection } from "../middleware/csrf";
 import { auditFromRequest, AuditActions } from "../utils/auditLog";
 import { recordSignupSignals, computeReqIpBucket } from "../middleware/botSignals";
 import { createRateLimiter } from "../middleware/rateLimit";
@@ -118,7 +119,10 @@ export function registerAuthRoutes(app: Express): void {
    *
    * Returns: [{ id, name, slug, role, isActive }]
    */
-  app.get("/api/auth/organizations", isAuthenticated, async (req: any, res) => {
+  // getOrCreateOrg is what resolves the active org (cookie, then membership).
+  // Without it `req.organizationId` was never set here, so this always answered
+  // activeOrganizationId: null and the switcher showed the first org in the list.
+  app.get("/api/auth/organizations", isAuthenticated, getOrCreateOrg, async (req: any, res) => {
     try {
       const user = req.user;
       const userId = user?.id as string | undefined;
@@ -181,7 +185,9 @@ export function registerAuthRoutes(app: Express): void {
    *
    * Body: { organizationId: number }
    */
-  app.post("/api/auth/switch-organization", isAuthenticated, async (req: any, res) => {
+  // This file registers before the app-wide CSRF mount in server/routes.ts, so
+  // the one signed-in write here carries the check itself.
+  app.post("/api/auth/switch-organization", isAuthenticated, csrfProtection, async (req: any, res) => {
     try {
       const user = req.user;
       const userId = user?.id as string | undefined;

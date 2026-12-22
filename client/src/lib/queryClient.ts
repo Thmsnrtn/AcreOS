@@ -1,9 +1,9 @@
-import { QueryClient, QueryCache, MutationCache, QueryFunction } from "@tanstack/react-query";
+import { QueryClient, QueryCache, MutationCache, QueryFunction, type Query } from "@tanstack/react-query";
 import { RequestFailedError } from "./fetch-honesty";
 import { toast } from "@/hooks/use-toast";
 import React from "react";
 import { ToastAction } from "@/components/ui/toast";
-import { getErrorMessage, getErrorTitle, shouldRetry, isAuthError } from "@/lib/error-utils";
+import { getErrorMessage, getErrorTitle, shouldRetry, isAuthError, isThrottleError, retryAfterSecondsOf, retryWhen } from "@/lib/error-utils";
 import { clientLogger } from "@/lib/clientLogger";
 // Canonical 401-recovery Clerk-session touch. Aliased as
 // `refreshSessionCookie` to preserve the historical call-site name in
@@ -269,20 +269,18 @@ export function burstCapRetryNotice(
       if (!Number.isNaN(at)) seconds = positive((at - Date.now()) / 1000);
     }
   }
-  const when =
-    seconds == null
-      ? "in a moment"
-      : seconds < 60
-        ? `in ${seconds} second${seconds === 1 ? "" : "s"}`
-        : `in about ${Math.ceil(seconds / 60)} minute${Math.ceil(seconds / 60) === 1 ? "" : "s"}`;
   return {
-    title: "Slow down a little",
-    description: `That was a lot of requests in a short time. Try again ${when}.`,
+    title: "That didn't go through",
+    description: `A lot was asked for at once, so this was held back. Try again ${retryWhen(seconds)}.`,
   };
 }
 
-/** Throws an ApiError (status, body, Retry-After) for a non-ok response. */
-export async function throwIfResNotOk(res: Response) {
+/**
+ * Throws an ApiError (status, body, Retry-After) for a non-ok response. Pass
+ * `read: true` for a GET: a throttled read is retried quietly
+ * (`retryThrottledRead`), so it does not toast.
+ */
+export async function throwIfResNotOk(res: Response, { read = false }: { read?: boolean } = {}) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
 
@@ -307,7 +305,7 @@ export async function throwIfResNotOk(res: Response) {
         const burst = burstCapRetryNotice(body, res.headers?.get?.("Retry-After"));
         if (burst) {
           // A burst cap is lifted by waiting, not by paying — no upgrade CTA.
-          toast({ title: burst.title, description: burst.description });
+          if (!read) toast({ title: burst.title, description: burst.description });
         } else if (body.error === "limit_exceeded" || body.error === "LIMIT_EXCEEDED") {
           const upsell = formatUpgradeUpsell(body);
           toast({
@@ -341,13 +339,64 @@ export async function throwIfResNotOk(res: Response) {
   }
 }
 
-function handleQueryError(error: unknown, query?: { meta?: Record<string, unknown> }): void {
+/** A 429 that waiting clears: not a plan cap, nor a refusal that names another step. */
+function isThrottled(err: Error): boolean {
+  if (!isThrottleError(err)) return false;
+  if (!(err instanceof ApiError)) return true;
+  if (err.refusal) return false;
+  const planCap = String(err.body?.error).toLowerCase() === "limit_exceeded";
+  return !planCap || burstCapRetryNotice(err.body, null) !== null;
+}
+
+interface ThrottledQuery {
+  state: Pick<Query["state"], "dataUpdateCount" | "errorUpdateCount" | "fetchStatus">;
+  fetch(): Promise<unknown>;
+  isActive(): boolean;
+}
+const MAX_THROTTLED_RETRIES = 3;
+/** Longer than this is a daily cap: the page's error state says when, and nothing waits on a timer. */
+const MAX_THROTTLE_WAIT_SECONDS = 300;
+/** The wait when the server named none. */
+const DEFAULT_THROTTLE_WAIT_SECONDS = 15;
+let throttledSpread = 0;
+const throttledTries = new WeakMap<ThrottledQuery, { tries: number; loads: number }>();
+
+/**
+ * A read the rate limiter turned away is asked for again once the server's wait
+ * is over, with no toast: opening pages is not something to be told off for.
+ * Until then the page shows what it already had, or its own error state. At
+ * most three times in a row, and never for a query nothing on screen is using.
+ */
+function retryThrottledRead(err: Error, query: ThrottledQuery): void {
+  const loads = query.state.dataUpdateCount;
+  const prior = throttledTries.get(query);
+  const tries = prior && prior.loads === loads ? prior.tries : 0;
+  const waitSeconds = retryAfterSecondsOf(err) ?? DEFAULT_THROTTLE_WAIT_SECONDS;
+  if (tries >= MAX_THROTTLED_RETRIES || waitSeconds > MAX_THROTTLE_WAIT_SECONDS) return;
+  throttledTries.set(query, { tries: tries + 1, loads });
+  const failures = query.state.errorUpdateCount;
+  // A quarter second apart, so a page's reads do not all come back at once.
+  const waitMs = waitSeconds * 1000 + (throttledSpread++ % 8) * 250;
+  setTimeout(() => {
+    const untouched =
+      query.state.dataUpdateCount === loads && query.state.errorUpdateCount === failures && query.state.fetchStatus === "idle";
+    // A failure comes back through handleQueryError; nothing to do with it here.
+    if (untouched && query.isActive()) query.fetch().catch(() => undefined);
+  }, waitMs);
+}
+
+function handleQueryError(error: unknown, query?: { meta?: Record<string, unknown> } & Partial<ThrottledQuery>): void {
   const err = error instanceof Error ? error : new Error(String(error));
 
   if (isAuthError(err)) {
     return;
   }
 
+  if (isThrottled(err)) {
+    clientLogger.warn("[Query Error — rate limited, will ask again]", err);
+    if (query?.state && query.fetch && query.isActive) retryThrottledRead(err, query as ThrottledQuery);
+    return;
+  }
 
   // A BACKGROUND read (a polled badge, an ambient panel) that fails is an
   // unknown, rendered as such where it lives — not an interruption. Without
@@ -618,7 +667,7 @@ export async function apiRequest(
     res = await doApiFetch(method, url, data, resolvedOptions);
   }
 
-  await throwIfResNotOk(res);
+  await throwIfResNotOk(res, { read: method.toUpperCase() === "GET" });
   return res;
 }
 
@@ -648,7 +697,7 @@ export const getQueryFn: <T>(options: {
       return null;
     }
 
-    await throwIfResNotOk(res);
+    await throwIfResNotOk(res, { read: true });
     return await res.json();
   };
 
@@ -695,7 +744,7 @@ export const queryClient = new QueryClient({
         }
         // A 429 is the server saying "wait". Retrying it spends more of the
         // same budget that just ran out, so the page stays loading instead of
-        // saying so.
+        // saying so. retryThrottledRead asks again once the wait is over.
         if ((err as { status?: number })?.status === 429) return false;
         return shouldRetry(err, failureCount);
       },
