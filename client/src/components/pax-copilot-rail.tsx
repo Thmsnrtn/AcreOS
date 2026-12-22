@@ -48,7 +48,15 @@ import { PAX_LABELS, PAX_STANDING_LINE } from "@shared/pax-glossary-core";
 import { useReadAloud } from "@/hooks/useReadAloud";
 import { useReadAloudPrefs } from "@/hooks/useReadAloud.prefs";
 import { apiRequest } from "@/lib/queryClient";
-import { refusalFromBody } from "@/lib/refusal";
+import { AttachedPicture } from "@/components/attached-picture";
+import { PAX_CONNECTION_FAILURE, checkPaxFiles, paxHttpFailure, readAsDataURL, readPaxTurn, type PaxFailure } from "@/lib/pax-turn";
+import {
+  PAX_ATTACHMENT_MAX_TOTAL_BYTES,
+  PAX_CHAT_ACCEPT,
+  PAX_CHAT_TYPES_LABEL,
+  formatAttachmentSize,
+  paxAttachmentOnlyMessage,
+} from "@shared/pax/attachments";
 import { PaxMessageText } from "@/components/pax/PaxMessageText";
 
 // ─── Page context awareness ─────────────────────────────────────────────────
@@ -218,23 +226,7 @@ interface PendingTaskResult {
 
 // ─── File helpers ────────────────────────────────────────────────────────────
 
-const ACCEPTED_MIME = [
-  "application/pdf",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "text/csv", "text/plain", "application/json",
-  "image/png", "image/jpeg", "image/webp", "image/gif",
-];
 const MAX_FILES = 3;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-
-function readAsDataURL(file: File): Promise<{ name: string; content: string; size: number }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ name: file.name, content: reader.result as string, size: file.size });
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
 
 // ─── Recent conversation shape ───────────────────────────────────────────────
 
@@ -425,6 +417,12 @@ export function PaxCopilotRail() {
       await apiRequest("POST", `/api/pax/observations/${id}/acknowledge`);
     },
     onSuccess: () => refetchObs(),
+  });
+
+  // No transcription on the server, no microphone here.
+  const { data: voiceInput } = useQuery<{ available: boolean }>({
+    queryKey: ["/api/ai/voice-input"],
+    enabled: isOpen,
   });
 
   // Recent conversations (for switcher)
@@ -649,17 +647,27 @@ export function PaxCopilotRail() {
   }, []);
 
   // ── Send message ─────────────────────────────────────────────────────────
-  const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || isStreaming) return;
+  // `typed`: the text came from the box, so a failure puts it back there. A
+  // quick action or the daily briefing is not something the customer wrote.
+  const sendMessage = useCallback(async (text: string, { typed = false }: { typed?: boolean } = {}) => {
+    if ((!text.trim() && attachedFiles.length === 0) || isStreaming) return;
 
     // Read attached files
-    let filePayload: { name: string; content: string; size: number }[] = [];
-    if (attachedFiles.length > 0) {
-      try {
-        filePayload = await Promise.all(attachedFiles.map(readAsDataURL));
-      } catch {}
-      setAttachedFiles([]);
+    const currentFiles = [...attachedFiles];
+    let filePayload: { name: string; content: string; mimeType: string }[];
+    try {
+      filePayload = await Promise.all(
+        currentFiles.map(async (f) => ({ name: f.name, content: await readAsDataURL(f), mimeType: f.type })),
+      );
+    } catch {
+      toast({
+        title: "Couldn't open that file",
+        description: "Nothing was sent. Remove the file or attach it again.",
+        variant: "destructive",
+      });
+      return;
     }
+    setAttachedFiles([]);
 
     const currentEntities = [...mentionedEntities];
     setMentionedEntities([]);
@@ -667,7 +675,7 @@ export function PaxCopilotRail() {
     const userMsg: RailMessage = {
       id: `u-${Date.now()}`,
       role: "user",
-      content: text.trim(),
+      content: text.trim() || paxAttachmentOnlyMessage(currentFiles.length),
       attachments: filePayload.length > 0 ? filePayload.map((f) => ({ name: f.name })) : undefined,
       mentionChips: currentEntities.length > 0 ? currentEntities.map((e) => ({ type: e.type, id: e.id, name: e.name })) : undefined,
     };
@@ -686,6 +694,20 @@ export function PaxCopilotRail() {
     setMessages((prev) => [...prev, { id: asstId, role: "assistant", content: "", isStreaming: true }]);
     setActiveToolEvents((prev) => ({ ...prev, [asstId]: [] }));
     setIsStreaming(true);
+
+    // No answer: say why, and put everything back so it can be sent again.
+    const showFailure = (failure: PaxFailure) => {
+      setMessages((prev) => prev.map((m) =>
+        m.id === asstId
+          ? { ...m, role: "error" as const, content: failure.message, isStreaming: false, isThinking: false, errorAction: failure.action }
+          : m
+      ));
+      if (typed) setInputValue((prev) => prev || text.trim());
+      setAttachedFiles((prev) => (prev.length > 0 ? prev : currentFiles));
+      setMentionedEntities((prev) => (prev.length > 0 ? prev : currentEntities));
+      // The turn may have counted against the month even though it failed.
+      queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
+    };
 
     try {
       abortRef.current = new AbortController();
@@ -708,48 +730,12 @@ export function PaxCopilotRail() {
       });
 
       if (!res.ok) {
-        // Tier 1I — parse the structured error body so the BYOK-required
-        // refusal renders as a recoverable state with a CTA, not a dead end.
-        let errBody: any = null;
-        try {
-          errBody = await res.json();
-        } catch {
-          errBody = null;
-        }
-        const details = errBody?.details;
-        // A plan cap or a credit/seat refusal names its own next step; it
-        // must not read as "Rate limit reached" (which advises waiting).
-        const refusal = refusalFromBody(errBody);
-        let err: string;
-        let errorAction: { label: string; href: string } | undefined;
-        if (refusal) {
-          err = refusal.description;
-          errorAction = refusal.action;
-        } else if (res.status === 429 && details?.reason === "byok_required") {
-          err = details.message
-            ?? "You've used this month's included AI. Add your own AI key to keep going without limits — your data and drafts stay fully accessible.";
-          errorAction = details.byokAvailable
-            ? { label: "Add your AI key", href: details.byokSettingsUrl || "/settings/byok" }
-            : { label: "Upgrade plan", href: details.upgradeUrl || "/pricing" };
-        } else if (res.status === 429) {
-          err = "Rate limit reached. Please try again shortly.";
-        } else if (res.status === 402) {
-          err = typeof errBody?.message === "string" ? errBody.message : "Insufficient credits.";
-        } else if (res.status === 503 && typeof errBody?.message === "string") {
-          // e.g. no AI provider configured — the server says exactly what.
-          err = errBody.message;
-        } else {
-          err = "Pax couldn't reach us. Try again, or reload the chat.";
-        }
-        setMessages((prev) => prev.map((m) =>
-          m.id === asstId ? { ...m, role: "error" as const, content: err, isStreaming: false, errorAction } : m
-        ));
-        setIsStreaming(false);
+        // Tier 1I — a refusal that names its next step renders with it; any
+        // other one shows the server's own sentence.
+        showFailure(paxHttpFailure(res.status, await res.json().catch(() => null)));
         return;
       }
 
-      const reader = res.body?.getReader();
-      const decoder = new TextDecoder();
       let accumulated = "";
       // Once the server's hallucination guard sends a `correction` event we lock
       // the message to the corrected text and ignore any further content deltas
@@ -757,134 +743,122 @@ export function PaxCopilotRail() {
       let corrected = false;
       const pendingToolIds: Record<string, string> = {};
 
-      if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const lines = decoder.decode(value, { stream: true }).split("\n");
+      // An ask or an artifact is an answer even with no words around it.
+      let shownSomething = false;
 
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            try {
-              const data = JSON.parse(line.slice(6));
-
-              if (data.type === "thinking_start") {
-                setMessages((prev) => prev.map((m) =>
-                  m.id === asstId ? { ...m, thinkingContent: "", isThinking: true } : m
-                ));
-              } else if (data.type === "thinking") {
-                setMessages((prev) => prev.map((m) =>
-                  m.id === asstId ? { ...m, thinkingContent: (m.thinkingContent ?? "") + (data.content ?? "") } : m
-                ));
-              } else if (data.type === "thinking_done") {
-                setMessages((prev) => prev.map((m) =>
-                  m.id === asstId ? { ...m, isThinking: false } : m
-                ));
-              } else if (data.type === "content" || data.type === "correction") {
-                const justCorrected = data.type === "correction" && !corrected;
-                const next = reducePaxTextEvent({ content: accumulated, corrected }, data);
-                // Only re-render if the reducer actually changed the text — a
-                // post-correction content delta is dropped silently.
-                if (next.content !== accumulated || next.corrected !== corrected) {
-                  accumulated = next.content;
-                  corrected = next.corrected;
-                  setMessages((prev) => prev.map((m) =>
-                    m.id === asstId
-                      ? { ...m, content: accumulated, ...(justCorrected ? { wasCorrected: true } : {}) }
-                      : m
-                  ));
-                }
-              } else if (data.type === "tool_start" && data.toolCall) {
-                const toolName = data.toolCall.name as string;
-                const evtId = `te-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-                let args: Record<string, any> | undefined;
-                try { args = JSON.parse(data.toolCall.arguments ?? "{}"); } catch {}
-                pendingToolIds[toolName] = evtId;
-                const newEvt: ToolEvent = { id: evtId, name: toolName, args, status: "running" };
-                setActiveToolEvents((prev) => ({
-                  ...prev,
-                  [asstId]: [...(prev[asstId] ?? []), newEvt],
-                }));
-              } else if (data.type === "tool_result" && data.toolCall) {
-                const toolName = data.toolCall.name as string;
-                const evtId = pendingToolIds[toolName];
-                if (evtId) {
-                  const summary = parseToolResultSummary(toolName, data.toolCall.result);
-                  let diffBefore: Record<string, any> | undefined;
-                  let diffAfter: Record<string, any> | undefined;
-                  try {
-                    const parsed = typeof data.toolCall.result === "string"
-                      ? JSON.parse(data.toolCall.result)
-                      : data.toolCall.result;
-                    if (parsed?.data?.before) diffBefore = parsed.data.before;
-                    if (parsed?.data?.after) diffAfter = parsed.data.after;
-                  } catch {}
-                  setActiveToolEvents((prev) => ({
-                    ...prev,
-                    [asstId]: (prev[asstId] ?? []).map((e) =>
-                      e.id === evtId
-                        ? { ...e, status: "done" as const, resultSummary: summary, refused: toolResultRefused(data.toolCall.result), diffBefore, diffAfter }
-                        : e
-                    ),
-                  }));
-                  delete pendingToolIds[toolName];
-                }
-              } else if (data.type === "artifact") {
-                const newArtifact: PaxArtifactData = {
-                  artifactType: data.artifactType,
-                  title: data.title,
-                  data: data.data,
-                };
-                setMessages((prev) => prev.map((m) =>
-                  m.id === asstId
-                    ? { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] }
-                    : m
-                ));
-              } else if (data.type === "done") {
-                setMessages((prev) => prev.map((m) =>
-                  m.id === asstId ? { ...m, isStreaming: false } : m
-                ));
-                queryClient.invalidateQueries({ queryKey: ["/api/ai/conversations"] });
-                // The turn just spent one of the month's messages server-side
-                // (trackUsage on /api/ai/chat/stream); without this the Pax
-                // page badge kept reading the pre-turn count ("0/5").
-                queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
-              } else if (data.type === "error") {
-                setMessages((prev) => prev.map((m) =>
-                  m.id === asstId ? { ...m, role: "error" as const, content: data.error ?? "An error occurred", isStreaming: false } : m
-                ));
-              } else if (data.type === "pending_action" && typeof data.pendingAction?.pendingActionId === "number") {
-                // The server froze the tool call as a pending_actions row.
-                // Remember the id on this message; PaxAskCard renders the
-                // server-formatted ask from the queue read. Refresh that read
-                // now so the card lands with the message (the org broadcast
-                // also arrives, but not necessarily first).
-                const pendingActionId: number = data.pendingAction.pendingActionId;
-                setMessages((prev) => prev.map((m) =>
-                  m.id === asstId ? { ...m, pendingAsk: { pendingActionId } } : m
-                ));
-                queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_KEY] });
-                queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_COUNT_KEY] });
-              }
-            } catch {}
+      const failure = await readPaxTurn(res, (data) => {
+        if (data.type === "thinking_start") {
+          setMessages((prev) => prev.map((m) =>
+            m.id === asstId ? { ...m, thinkingContent: "", isThinking: true } : m
+          ));
+        } else if (data.type === "thinking") {
+          setMessages((prev) => prev.map((m) =>
+            m.id === asstId ? { ...m, thinkingContent: (m.thinkingContent ?? "") + (data.content ?? "") } : m
+          ));
+        } else if (data.type === "thinking_done") {
+          setMessages((prev) => prev.map((m) =>
+            m.id === asstId ? { ...m, isThinking: false } : m
+          ));
+        } else if (data.type === "content" || data.type === "correction") {
+          const justCorrected = data.type === "correction" && !corrected;
+          const next = reducePaxTextEvent({ content: accumulated, corrected }, data);
+          // Only re-render if the reducer actually changed the text — a
+          // post-correction content delta is dropped silently.
+          if (next.content !== accumulated || next.corrected !== corrected) {
+            accumulated = next.content;
+            corrected = next.corrected;
+            setMessages((prev) => prev.map((m) =>
+              m.id === asstId
+                ? { ...m, content: accumulated, ...(justCorrected ? { wasCorrected: true } : {}) }
+                : m
+            ));
           }
+        } else if (data.type === "tool_start" && data.toolCall) {
+          const toolName = data.toolCall.name;
+          const evtId = `te-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          let args: Record<string, any> | undefined;
+          try { args = JSON.parse(data.toolCall.arguments ?? "{}"); } catch {}
+          pendingToolIds[toolName] = evtId;
+          const newEvt: ToolEvent = { id: evtId, name: toolName, args, status: "running" };
+          setActiveToolEvents((prev) => ({
+            ...prev,
+            [asstId]: [...(prev[asstId] ?? []), newEvt],
+          }));
+        } else if (data.type === "tool_result" && data.toolCall) {
+          const { name: toolName, result } = data.toolCall;
+          const evtId = pendingToolIds[toolName];
+          if (evtId) {
+            const summary = parseToolResultSummary(toolName, result);
+            let diffBefore: Record<string, any> | undefined;
+            let diffAfter: Record<string, any> | undefined;
+            try {
+              const parsed = typeof result === "string" ? JSON.parse(result) : result;
+              if (parsed?.data?.before) diffBefore = parsed.data.before;
+              if (parsed?.data?.after) diffAfter = parsed.data.after;
+            } catch {}
+            setActiveToolEvents((prev) => ({
+              ...prev,
+              [asstId]: (prev[asstId] ?? []).map((e) =>
+                e.id === evtId
+                  ? { ...e, status: "done" as const, resultSummary: summary, refused: toolResultRefused(result), diffBefore, diffAfter }
+                  : e
+              ),
+            }));
+            delete pendingToolIds[toolName];
+          }
+        } else if (data.type === "artifact") {
+          shownSomething = true;
+          const newArtifact: PaxArtifactData = {
+            artifactType: data.artifactType as PaxArtifactData["artifactType"],
+            title: data.title ?? "",
+            data: data.data,
+          };
+          setMessages((prev) => prev.map((m) =>
+            m.id === asstId
+              ? { ...m, artifacts: [...(m.artifacts ?? []), newArtifact] }
+              : m
+          ));
+        } else if (data.type === "done") {
+          setMessages((prev) => prev.map((m) =>
+            m.id === asstId ? { ...m, isStreaming: false } : m
+          ));
+          queryClient.invalidateQueries({ queryKey: ["/api/ai/conversations"] });
+          // The turn just spent one of the month's messages server-side
+          // (trackUsage on /api/ai/chat/stream); without this the Pax
+          // page badge kept reading the pre-turn count ("0/5").
+          queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
+        } else if (data.type === "pending_action" && typeof data.pendingAction?.pendingActionId === "number") {
+          // The server froze the tool call as a pending_actions row.
+          // Remember the id on this message; PaxAskCard renders the
+          // server-formatted ask from the queue read. Refresh that read
+          // now so the card lands with the message (the org broadcast
+          // also arrives, but not necessarily first).
+          shownSomething = true;
+          const pendingActionId: number = data.pendingAction.pendingActionId;
+          setMessages((prev) => prev.map((m) =>
+            m.id === asstId ? { ...m, pendingAsk: { pendingActionId } } : m
+          ));
+          queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_KEY] });
+          queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_COUNT_KEY] });
         }
-      }
+      });
 
-      if (!accumulated && !corrected) {
-        setMessages((prev) => prev.map((m) =>
-          m.id === asstId ? { ...m, content: "How can I help?", isStreaming: false } : m
-        ));
+      if (failure) {
+        showFailure(failure);
+      } else if (!accumulated && !corrected && !shownSomething) {
+        showFailure({ message: "Pax finished without an answer. Nothing you typed was lost, so you can send it again." });
       } else {
         setMessages((prev) => prev.map((m) =>
           m.id === asstId ? { ...m, isStreaming: false } : m
         ));
       }
-    } catch (err: any) {
-      if (err?.name !== "AbortError") {
+    } catch (err) {
+      if ((err as Error | undefined)?.name === "AbortError") {
         setMessages((prev) => prev.map((m) =>
-          m.id === asstId ? { ...m, role: "error" as const, content: "Connection failed. Please try again.", isStreaming: false } : m
+          m.id === asstId ? { ...m, content: m.content || "Stopped.", isStreaming: false, isThinking: false } : m
         ));
+      } else {
+        showFailure(PAX_CONNECTION_FAILURE);
       }
     } finally {
       setIsStreaming(false);
@@ -893,7 +867,7 @@ export function PaxCopilotRail() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isStreaming, activeConversationId, createConversation, pageMeta.label, attachedFiles, mentionedEntities, activeProjectId]);
 
-  const handleSubmit = () => { if (inputValue.trim()) sendMessage(inputValue); };
+  const handleSubmit = () => { sendMessage(inputValue, { typed: true }); };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -1036,9 +1010,11 @@ export function PaxCopilotRail() {
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         setMicState("transcribing");
-        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        // Safari records MP4; the transcriber goes by the file's extension.
+        const type = recorder.mimeType || "audio/webm";
+        const blob = new Blob(audioChunksRef.current, { type });
         const form = new FormData();
-        form.append("audio", blob, "recording.webm");
+        form.append("audio", blob, type.includes("mp4") ? "recording.mp4" : "recording.webm");
         try {
           const res = await fetch("/api/ai/voice/transcribe", {
             method: "POST",
@@ -1073,16 +1049,21 @@ export function PaxCopilotRail() {
   // RailAsk above): the human tap is the approval, the server re-verifies the
   // content hash, and a double tap is idempotent. No handler here.
 
+  const attachFiles = (picked: File[]) => {
+    const { accepted, refused } = checkPaxFiles(picked, { already: attachedFiles, maxFiles: MAX_FILES, pictures: true });
+    if (accepted.length > 0) setAttachedFiles((prev) => [...prev, ...accepted].slice(0, MAX_FILES));
+    if (refused.length > 0) {
+      toast({ title: "Not attached", description: refused.join(" "), variant: "destructive" });
+    }
+  };
+
   // File drag handlers
   const handleDragOver = (e: React.DragEvent) => { e.preventDefault(); setIsDragOver(true); };
   const handleDragLeave = () => setIsDragOver(false);
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    const dropped = Array.from(e.dataTransfer.files)
-      .filter((f) => ACCEPTED_MIME.includes(f.type) && f.size <= MAX_FILE_BYTES)
-      .slice(0, MAX_FILES - attachedFiles.length);
-    setAttachedFiles((prev) => [...prev, ...dropped].slice(0, MAX_FILES));
+    attachFiles(Array.from(e.dataTransfer.files));
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
@@ -1120,7 +1101,7 @@ export function PaxCopilotRail() {
           <div className="absolute inset-0 z-floating bg-primary/10 border-2 border-primary border-dashed rounded flex flex-col items-center justify-center gap-2 pointer-events-none">
             <Paperclip className="w-8 h-8 text-primary" />
             <p className="text-sm font-medium text-primary">Drop files here</p>
-            <p className="text-xs text-muted-foreground">PDF, DOCX, CSV, images · max 10 MB · up to 3 files</p>
+            <p className="text-xs text-muted-foreground">{PAX_CHAT_TYPES_LABEL} · up to {MAX_FILES} files, {formatAttachmentSize(PAX_ATTACHMENT_MAX_TOTAL_BYTES)} in all</p>
           </div>
         )}
 
@@ -1130,12 +1111,11 @@ export function PaxCopilotRail() {
           type="file"
           className="hidden"
           multiple
-          accept=".pdf,.docx,.csv,.txt,.json,.png,.jpg,.jpeg,.webp"
+          accept={PAX_CHAT_ACCEPT}
+          aria-label="Attach files"
+          data-testid="pax-rail-file-input"
           onChange={(e) => {
-            const files = Array.from(e.target.files ?? [])
-              .filter((f) => f.size <= MAX_FILE_BYTES)
-              .slice(0, MAX_FILES - attachedFiles.length);
-            setAttachedFiles((prev) => [...prev, ...files].slice(0, MAX_FILES));
+            attachFiles(Array.from(e.target.files ?? []));
             e.target.value = "";
           }}
         />
@@ -1701,24 +1681,18 @@ export function PaxCopilotRail() {
                 <div className="flex flex-wrap gap-1">
                   {attachedFiles.map((f, i) => {
                     const isImage = f.type.startsWith("image/");
-                    const previewUrl = isImage ? URL.createObjectURL(f) : null;
                     return (
                       <div
                         key={i}
                         className="flex items-center gap-1 text-caption bg-muted rounded px-2 py-0.5 border"
                       >
-                        {isImage && previewUrl ? (
-                          <img
-                            src={previewUrl}
-                            alt={f.name}
-                            className="w-6 h-6 object-cover rounded"
-                            onLoad={() => URL.revokeObjectURL(previewUrl)}
-                          />
+                        {isImage ? (
+                          <AttachedPicture file={f} />
                         ) : (
                           <Paperclip className="w-3 h-3 text-muted-foreground" />
                         )}
                         <span className="truncate max-w-[100px]">{f.name}</span>
-                        <button aria-label="Pax Slash Picker"
+                        <button aria-label={`Remove ${f.name}`}
                           onClick={() => setAttachedFiles((prev) => prev.filter((_, j) => j !== i))}
                           className="text-muted-foreground hover:text-foreground"
                         >
@@ -1778,35 +1752,37 @@ export function PaxCopilotRail() {
                         <Paperclip className="w-3.5 h-3.5" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent side="left">Attach file (PDF, CSV, image…)</TooltipContent>
+                    <TooltipContent side="left">Attach a file or picture</TooltipContent>
                   </Tooltip>
-                  {/* Voice mic button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        size="icon"
-                        variant={micState === "recording" ? "destructive" : "ghost"}
-                        className={cn(
-                          "h-8 w-8 flex-shrink-0",
-                          micState === "recording" && "animate-pulse"
-                        )}
-                        onClick={handleMicToggle}
-                        disabled={isStreaming || micState === "transcribing"}
-                        aria-label={micState === "recording" ? "Stop recording" : "Voice input"}
-                      >
-                        {micState === "recording" ? (
-                          <MicOff className="w-3.5 h-3.5" />
-                        ) : micState === "transcribing" ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Mic className="w-3.5 h-3.5" />
-                        )}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="left">
-                      {micState === "recording" ? "Stop recording" : micState === "transcribing" ? "Transcribing…" : "Voice input"}
-                    </TooltipContent>
-                  </Tooltip>
+                  {/* Voice mic button — only when the server can transcribe. */}
+                  {voiceInput?.available && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant={micState === "recording" ? "destructive" : "ghost"}
+                          className={cn(
+                            "h-8 w-8 flex-shrink-0",
+                            micState === "recording" && "animate-pulse"
+                          )}
+                          onClick={handleMicToggle}
+                          disabled={isStreaming || micState === "transcribing"}
+                          aria-label={micState === "recording" ? "Stop recording" : "Voice input"}
+                        >
+                          {micState === "recording" ? (
+                            <MicOff className="w-3.5 h-3.5" />
+                          ) : micState === "transcribing" ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Mic className="w-3.5 h-3.5" />
+                          )}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="left">
+                        {micState === "recording" ? "Stop recording" : micState === "transcribing" ? "Transcribing…" : "Voice input"}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
                   {isStreaming ? (
                     <Button size="icon" variant="destructive" className="h-8 w-8 flex-shrink-0" onClick={handleStop} aria-label="Stop generating">
                       <X className="w-3.5 h-3.5" />

@@ -11,6 +11,13 @@ import { apiRequest } from "@/lib/queryClient";
 import { okOrThrow } from "@/lib/fetch-honesty";
 import { Verbs } from "@/lib/labels";
 import { useToast } from "@/hooks/use-toast";
+import { checkPaxFiles, readAsDataURL } from "@/lib/pax-turn";
+import {
+  PAX_ATTACHMENT_MAX_TOTAL_BYTES,
+  PAX_DOCUMENT_ACCEPT,
+  PAX_DOCUMENT_TYPES_LABEL,
+  formatAttachmentSize,
+} from "@shared/pax/attachments";
 
 interface KnowledgeFile {
   id: number;
@@ -23,19 +30,6 @@ interface KnowledgeFile {
 }
 
 const MAX_KB_FILES = 8;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_MIME = ["application/pdf", "text/plain", "text/csv", "application/json",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
-
-function readAsDataURL(file: File): Promise<string> {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result as string);
-    r.onerror = rej;
-    r.readAsDataURL(file);
-  });
-}
-
 function fmtBytes(b: number): string {
   if (b < 1024) return `${b} B`;
   if (b < 1048576) return `${(b / 1024).toFixed(0)} KB`;
@@ -105,9 +99,6 @@ export function PaxKnowledgePanel({ open, onClose }: PaxKnowledgePanelProps) {
   });
 
   const uploadFile = async (file: File) => {
-    if (files.length >= MAX_KB_FILES) return;
-    if (!ACCEPTED_MIME.includes(file.type)) return;
-    if (file.size > MAX_FILE_BYTES) return;
     setUploading(true);
     try {
       const content = await readAsDataURL(file);
@@ -128,10 +119,27 @@ export function PaxKnowledgePanel({ open, onClose }: PaxKnowledgePanelProps) {
     }
   };
 
+  /** Upload the files Pax can read; say in one message why the rest were not. */
+  const uploadFiles = (picked: File[]) => {
+    const accepted: File[] = [];
+    const refused: string[] = [];
+    for (const file of picked) {
+      const checked = checkPaxFiles([file], { maxFiles: 1, pictures: false });
+      accepted.push(...checked.accepted);
+      refused.push(...checked.refused);
+    }
+    const room = MAX_KB_FILES - files.length;
+    if (accepted.length > room) refused.push(`Pax keeps up to ${MAX_KB_FILES} files. Remove one to add another.`);
+    accepted.slice(0, Math.max(0, room)).forEach(uploadFile);
+    if (refused.length > 0) {
+      toast({ title: "Not added", description: refused.join(" "), variant: "destructive" });
+    }
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    Array.from(e.dataTransfer.files).forEach(uploadFile);
+    uploadFiles(Array.from(e.dataTransfer.files));
   };
 
   return (
@@ -173,7 +181,7 @@ export function PaxKnowledgePanel({ open, onClose }: PaxKnowledgePanelProps) {
           <p className="text-xs text-muted-foreground">
             {uploading ? "Uploading…" : "Drop files or click to upload"}
           </p>
-          <p className="text-micro text-muted-foreground/60 mt-0.5">PDF, DOCX, CSV, TXT · max 10 MB</p>
+          <p className="text-micro text-muted-foreground/60 mt-0.5">{PAX_DOCUMENT_TYPES_LABEL} · up to {formatAttachmentSize(PAX_ATTACHMENT_MAX_TOTAL_BYTES)}</p>
           <p className="text-micro text-acr-warn/80 mt-1">Only upload templates and criteria, not personal data.</p>
         </button>
         <input
@@ -181,8 +189,8 @@ export function PaxKnowledgePanel({ open, onClose }: PaxKnowledgePanelProps) {
           type="file"
           className="sr-only"
           multiple
-          accept=".pdf,.docx,.csv,.txt,.json"
-          onChange={(e) => { Array.from(e.target.files ?? []).forEach(uploadFile); e.target.value = ""; }}
+          accept={PAX_DOCUMENT_ACCEPT}
+          onChange={(e) => { uploadFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }}
           aria-label="Knowledge base files"
         />
 
