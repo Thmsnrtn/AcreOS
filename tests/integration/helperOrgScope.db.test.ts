@@ -355,9 +355,9 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
     } as never).returning();
     try {
       // setDefaultView: as B, A's view is not flipped; as A, it is.
-      expect(await storage.setDefaultView(B, "lead", viewA.id)).toBeUndefined();
+      expect(await storage.setDefaultView(B, `${tag}-u`, viewA)).toBeUndefined();
       expect((await db.select().from(s.savedViews).where(eq(s.savedViews.id, viewA.id)))[0].isDefault).toBe(false);
-      expect((await storage.setDefaultView(A, "lead", viewA.id))?.isDefault).toBe(true);
+      expect((await storage.setDefaultView(A, `${tag}-u`, viewA))?.isDefault).toBe(true);
 
       // setConversationProject (2026-12-21: takes the person too): B cannot point A's conversation at a project.
       await storage.setConversationProject(B, `${tag}-u`, ids.conversation, ids.project);

@@ -48,7 +48,7 @@ import { createLeadContract } from "@shared/contracts";
 import { emitLeadCreated, emitLeadUpdated, safeEmitLeadEvent } from "./services/leadEvents";
 import { validateResponse } from "./utils/contractResponse";
 import { createUploadMiddleware, validateFileMiddleware } from "./middleware/fileUploadSecurity";
-import { apnMatchForm, createParcelDedupeIndex } from "./services/leads/parcelDedupe";
+import { apnMatchForm, createParcelDedupeIndex, existingLeadBlocksImport, IMPORT_BLOCK_COLUMNS } from "./services/leads/parcelDedupe";
 import { splitOwnerName, ownerNameFromSingleColumn } from "@shared/parcel/ownerName";
 import { CSV_IMPORT_MAX_ROWS_PER_FILE } from "@shared/product-limits";
 import {
@@ -1851,7 +1851,7 @@ export function registerLeadRoutes(app: Express): void {
         const existingApns = createParcelDedupeIndex();
         if (incomingApns.length > 0) {
           const existing = await db
-            .select({ apn: leads.apn, state: leads.state, county: leads.county })
+            .select({ apn: leads.apn, state: leads.state, county: leads.county, ...IMPORT_BLOCK_COLUMNS })
             .from(leads)
             .where(
               and(
@@ -1862,7 +1862,7 @@ export function registerLeadRoutes(app: Express): void {
               ),
             );
           for (const r of existing) {
-            if ((r.apn ?? "").trim().length > 0) existingApns.add(r.state, r.county, r.apn ?? "");
+            if ((r.apn ?? "").trim().length > 0 && existingLeadBlocksImport(r)) existingApns.add(r.state, r.county, r.apn ?? "");
           }
         }
 
@@ -2143,7 +2143,7 @@ export function registerLeadRoutes(app: Express): void {
       const existingParcels = createParcelDedupeIndex();
       if (incomingApns.length > 0) {
         const existing = await db
-          .select({ apn: leads.apn, state: leads.state, county: leads.county, propertyAddress: leads.propertyAddress, notes: leads.notes })
+          .select({ apn: leads.apn, state: leads.state, county: leads.county, propertyAddress: leads.propertyAddress, notes: leads.notes, ...IMPORT_BLOCK_COLUMNS })
           .from(leads)
           .where(and(
             eq(leads.organizationId, org.id),
@@ -2151,7 +2151,7 @@ export function registerLeadRoutes(app: Express): void {
           ));
         // The PARCEL's state on both sides: `leads.state` is the owner's mailing
         // state, and an owner who moved is still the owner of the same parcel.
-        for (const r of existing) if ((r.apn ?? "").trim()) existingParcels.add(parcelStateOfLead(r) ?? r.state, r.county, r.apn ?? "");
+        for (const r of existing) if ((r.apn ?? "").trim() && existingLeadBlocksImport(r)) existingParcels.add(parcelStateOfLead(r) ?? r.state, r.county, r.apn ?? "");
       }
       const seenParcels = createParcelDedupeIndex();
 

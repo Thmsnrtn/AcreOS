@@ -199,6 +199,8 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
   const { mutate: deleteDeal, isPending: isDeleting } = useDeleteDeal();
   const [isExporting, setIsExporting] = useState(false);
   const [selectedDealIds, setSelectedDealIds] = useState<Set<number>>(new Set());
+  // A link that already picks a type keeps it; otherwise the default view applies on open.
+  const openingFilterSettled = useRef(urlParams.has("type"));
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [mobileViewMode, setMobileViewMode] = useState<'kanban' | 'list'>('kanban');
@@ -901,6 +903,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
             <SavedViewsSelector
               entityType="deal"
               currentFilters={{ type: typeFilter }}
+              openingFilterSettled={openingFilterSettled}
               onApplyView={(view: SavedView) => {
                 if (view.filters && Array.isArray(view.filters)) {
                   const typeDef = view.filters.find((f: any) => f.field === "type");
