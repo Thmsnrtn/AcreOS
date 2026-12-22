@@ -20,6 +20,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { stripComments, REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
 
+// The org-row delete census below strips every server file.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
+
 const state = {
   isFounder: false,
   orgExists: true,
