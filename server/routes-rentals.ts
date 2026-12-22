@@ -17,6 +17,7 @@
  *   PATCH  /api/leases/:id                         — update
  *   POST   /api/leases/:id/tenants                 — attach tenant
  *   POST   /api/leases/:id/activate                — draft/pending_signature → active (S-04)
+ *   POST   /api/leases/:id/end                     — active/pending_signature → ended | terminated
  *   DELETE /api/leases/:id/tenants/:tenantId       — detach tenant
  *   POST   /api/leases/:id/addendums               — append addendum
  *   POST   /api/leases/:id/renew                   — create renewal lease
@@ -36,7 +37,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc, asc, inArray, sql } from "drizzle-orm";
+import { and, eq, desc, asc, gt, gte, inArray, max, notExists, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   tenants,
@@ -44,6 +45,10 @@ import {
   rentalUnits,
   leaseTenants,
   leaseAddendums,
+  leaseRentSchedule,
+  rentCharges,
+  rentPayments,
+  securityDeposits,
   TENANT_STATUSES,
   LEASE_STATUSES,
   LEASE_LIABILITY_MODELS,
@@ -54,7 +59,19 @@ import {
 } from "@shared/schema";
 import type { RentalUnitKind } from "@shared/schema";
 import { computeNoticeWindow } from "@shared/regulatory/leaseNoticeRules";
+import { computeDepositDeadline } from "@shared/regulatory/depositReturnRules";
 import { evaluateLeaseActivation, LEASE_ACTIVATION_TARGET } from "@shared/rental/leaseActivation";
+import {
+  ENDABLE_LEASE_STATUSES,
+  LEASE_END_OUTCOMES,
+  evaluateLeaseEnd,
+  evaluateLeaseRenewal,
+  isIsoDate,
+  isLastDayOfMonth,
+  monthKey,
+} from "@shared/rental/leaseTransitions";
+import { formatCents } from "@shared/finance/cents";
+import { effectiveBaseRentForMonth } from "@shared/rental/rentEscalation";
 import {
   expandUnitLabels,
   buildBulkCreateReport,
@@ -69,6 +86,8 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { patchSchemaOf } from "./utils/updatePayload";
+import { startDepositClock } from "./services/rental/depositClock";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
 import {
@@ -89,10 +108,7 @@ import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
 const tenantBase = z.object({
   firstName: z.string().min(1).max(120).optional(),
   lastName: z.string().min(1).max(120).optional(),
-  // Company/organization tenant. Deliberately NOT `.default(false)`: under the
-  // UPDATE schema's `.partial()`, a default would survive and an unrelated PATCH
-  // (say, editing an email) would write isEntity=false, silently flipping a
-  // stored entity tenant back to a person. Left optional here — CREATE coalesces
+  // Company/organization tenant. Left optional here — CREATE coalesces
   // an absent value to false (person), and the refinement treats undefined as a
   // person. An entity tenant sends isEntity=true + companyName explicitly.
   isEntity: z.boolean().optional(),
@@ -144,12 +160,21 @@ const tenantSchema = tenantBase.superRefine((data, ctx) => {
   }
 });
 
-// UPDATE: fully partial. `.partial()` wraps each field (incl. the isEntity
-// default) in optional(), so an absent field parses to undefined and the PATCH
-// loop never writes it — a partial update never flips a stored entity tenant
-// back to a person. Cross-field name/company requirements are enforced on
-// CREATE; a PATCH writes only the keys it is given.
-const tenantUpdateSchema = tenantBase.partial();
+/**
+ * The PATCH form of one of the create schemas here: only the keys the caller
+ * sent come out. NOT `.partial()`, which keeps `.default(...)` under Zod 4, so
+ * editing a tenant's email reset their status to "applicant" and dropped their
+ * texting consent, and editing any lease field zeroed its deposits, moved rent
+ * day to the 1st and switched Section 8 off. `patchSchemaOf` types every field
+ * as unknown; the cast restores the types the create schema already states.
+ */
+function patchOf<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+  return patchSchemaOf(schema) as unknown as z.ZodType<Partial<z.infer<z.ZodObject<S>>>>;
+}
+
+// UPDATE: only the keys the request carries (see patchOf). Cross-field
+// name/company requirements are enforced on CREATE.
+const tenantUpdateSchema = patchOf(tenantBase);
 
 const leaseSchema = z.object({
   propertyId: z.coerce.number().int().positive(),
@@ -189,7 +214,7 @@ const leaseSchema = z.object({
   leadPaintDisclosureConfirmed: z.boolean().default(false),
 });
 
-const leaseUpdateSchema = leaseSchema.partial().omit({ propertyId: true });
+const leaseUpdateSchema = patchOf(leaseSchema.omit({ propertyId: true }));
 
 const attachTenantSchema = z.object({
   tenantId: z.string().uuid(),
@@ -205,9 +230,21 @@ const addendumSchema = z.object({
   effectiveDate: z.string().optional(),
 });
 
+const isoDateSchema = z.string().refine(isIsoDate, "Use a real date written YYYY-MM-DD.");
+
+const endLeaseSchema = z.object({
+  /** The day the tenancy ended: the tenant's move-out day, today or earlier. */
+  endDate: isoDateSchema,
+  /** ended = ran its course; terminated = ended early (broken lease, eviction). */
+  outcome: z.enum(LEASE_END_OUTCOMES),
+});
+
 const renewSchema = z.object({
-  newEndDate: z.string(),
-  newMonthlyRentCents: z.coerce.number().int().nonnegative().optional(),
+  /** Omitted: the day after the current lease ends, or next month's 1st. */
+  newStartDate: isoDateSchema.optional(),
+  newEndDate: isoDateSchema,
+  /** Omitted: the rent the tenant is paying when the new term starts. */
+  newMonthlyRentCents: z.number().int().nonnegative().optional(),
 });
 
 // ----------------------------------------------------------------------------
@@ -547,7 +584,7 @@ const unitCreateSchema = z.object({
   notes: z.string().max(2000).optional(),
 });
 
-const unitUpdateSchema = unitCreateSchema.partial();
+const unitUpdateSchema = patchOf(unitCreateSchema);
 
 /**
  * Bulk create. The label list is NOT sent by the client as an array — it sends
@@ -1233,7 +1270,7 @@ export function registerRentalRoutes(app: Express): void {
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
       if (!existing) return Errors.notFound(res, "Lease");
 
-      const links = await db.select({ id: leaseTenants.id }).from(leaseTenants)
+      const links = await db.select({ tenantId: leaseTenants.tenantId }).from(leaseTenants)
         .where(and(eq(leaseTenants.leaseId, existing.id), eq(leaseTenants.organizationId, orgId)));
       const decision = evaluateLeaseActivation({ status: existing.status, tenantCount: links.length });
       if (!decision.ok) {
@@ -1266,8 +1303,175 @@ export function registerRentalRoutes(app: Express): void {
         .where(and(eq(rentalLeases.id, existing.id), eq(rentalLeases.organizationId, orgId)))
         .returning();
       if (!updated) return Errors.notFound(res, "Lease");
+      // The Tenants page says applicants "convert to active when a lease
+      // starts", and nothing did it. A denied or eviction status is left alone.
+      await db.update(tenants).set({ status: "active", updatedAt: clock.now() })
+        .where(and(
+          eq(tenants.organizationId, orgId),
+          inArray(tenants.status, ["applicant", "approved"]),
+          inArray(tenants.id, links.map((l) => l.tenantId)),
+        ));
       logger.info("[BH-2] lease activated", { orgId, userId, leaseId: updated.id, fromStatus: decision.fromStatus });
       return res.json({ lease: updated });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
+  // End a lease. An active lease had no way out: the daily cycle charged a
+  // moved-out tenant every month, the unit stayed occupied, and the deposit
+  // clock, which runs only for an ended/terminated lease, never started.
+  //
+  //   - charges stop: the generator reads neither status, and rent already
+  //     posted for a month after the end date is REPORTED, never deleted. There
+  //     is no void path for a charge (only for a payment), and a ledger row is
+  //     not ours to remove silently;
+  //   - the unit reads vacant: occupancy is derived from active leases;
+  //   - the deposit clock starts from the amount already on the lease. No
+  //     amount is assumed, and nothing is generated or sent to anyone.
+  app.post("/api/leases/:id/end", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const userId = getUserId(req);
+      const parsed = endLeaseSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const { endDate, outcome } = parsed.data;
+      const today = clock.now().toISOString().slice(0, 10);
+
+      const result = await db.transaction(async (tx) => {
+        // Locked, so two clicks cannot both end it.
+        const [lease] = await tx.select().from(rentalLeases)
+          .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)))
+          .for("update");
+        if (!lease) return { kind: "not_found" as const };
+
+        const [parent] = lease.parentLeaseId
+          ? await tx.select({ id: rentalLeases.id, status: rentalLeases.status, startDate: rentalLeases.startDate, endDate: rentalLeases.endDate })
+              .from(rentalLeases)
+              .where(and(eq(rentalLeases.id, lease.parentLeaseId), eq(rentalLeases.organizationId, orgId)))
+          : [];
+        const renewedFrom = parent?.status === "renewed" ? parent : null;
+
+        const decision = evaluateLeaseEnd({
+          status: lease.status,
+          startDate: lease.startDate,
+          renewedFromStartDate: renewedFrom?.startDate ?? null,
+          endDate,
+          today,
+        });
+        if (!decision.ok) return { kind: "refused" as const, decision, status: lease.status };
+
+        const [ended] = await tx.update(rentalLeases)
+          .set({ status: outcome, endDate, updatedAt: clock.now() })
+          .where(and(eq(rentalLeases.id, lease.id), eq(rentalLeases.organizationId, orgId)))
+          .returning();
+
+        // A renewal the tenant did not stay for: the old lease was still
+        // charging up to the new term's start, so it stops on the same day.
+        const leftBeforeRenewal = renewedFrom !== null && endDate < lease.startDate;
+        if (leftBeforeRenewal && (renewedFrom.endDate === null || renewedFrom.endDate > endDate)) {
+          await tx.update(rentalLeases).set({ endDate, updatedAt: clock.now() })
+            .where(and(eq(rentalLeases.id, renewedFrom.id), eq(rentalLeases.organizationId, orgId)));
+        }
+
+        const posted = await tx.select({
+          id: rentCharges.id,
+          leaseId: rentCharges.leaseId,
+          chargedForMonth: rentCharges.chargedForMonth,
+          chargeType: rentCharges.chargeType,
+          amountCents: rentCharges.amountCents,
+          paidCents: rentCharges.paidCents,
+          balanceCents: rentCharges.balanceCents,
+        }).from(rentCharges)
+          .where(and(
+            eq(rentCharges.organizationId, orgId),
+            inArray(rentCharges.leaseId, leftBeforeRenewal ? [lease.id, renewedFrom.id] : [lease.id]),
+            gte(rentCharges.chargedForMonth, monthKey(endDate)),
+          ))
+          .orderBy(asc(rentCharges.chargedForMonth));
+
+        const links = await tx.select({ tenantId: leaseTenants.tenantId }).from(leaseTenants)
+          .where(and(eq(leaseTenants.leaseId, lease.id), eq(leaseTenants.organizationId, orgId)))
+          .orderBy(desc(leaseTenants.isPrimary), asc(leaseTenants.createdAt));
+        const tenantIds = links.map((l) => l.tenantId);
+
+        // They moved out: "former", as the rent-roll importer files the tenant
+        // of an ended lease. Not for someone still on another running lease,
+        // nor for a tenancy that never began.
+        if (tenantIds.length > 0 && (renewedFrom !== null || endDate >= lease.startDate)) {
+          await tx.update(tenants).set({ status: "former", updatedAt: clock.now() })
+            .where(and(
+              eq(tenants.organizationId, orgId),
+              inArray(tenants.id, tenantIds),
+              inArray(tenants.status, ["applicant", "approved", "active"]),
+              notExists(
+                tx.select({ one: sql`1` }).from(leaseTenants)
+                  .innerJoin(rentalLeases, eq(rentalLeases.id, leaseTenants.leaseId))
+                  .where(and(
+                    eq(leaseTenants.organizationId, orgId),
+                    eq(leaseTenants.tenantId, tenants.id),
+                    inArray(rentalLeases.status, [...ENDABLE_LEASE_STATUSES]),
+                  )),
+              ),
+            ));
+        }
+
+        // Open the deposit ledger from the amount on the lease. $0 there means
+        // none was recorded, so none is opened. An existing row is kept as is.
+        if (lease.securityDepositCents > 0 && tenantIds.length > 0) {
+          await tx.insert(securityDeposits).values({
+            organizationId: orgId,
+            leaseId: lease.id,
+            tenantId: tenantIds[0],
+            heldCents: lease.securityDepositCents,
+          }).onConflictDoNothing({ target: securityDeposits.leaseId });
+        }
+
+        return { kind: "ended" as const, before: lease, ended, posted };
+      });
+
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") {
+        return Errors.unprocessable(res, result.decision.reason, { code: result.decision.code, status: result.status });
+      }
+      const { before, ended, posted } = result;
+
+      // The lease is ended whether or not the deadline can be stored, so a
+      // failure here is reported instead of failing the request.
+      let clockOutcome: Awaited<ReturnType<typeof startDepositClock>> | null = null;
+      try {
+        clockOutcome = await startDepositClock({ organizationId: orgId, leaseId: ended.id, trigger: "lease_ended", userId });
+      } catch (err) {
+        logger.error("[BH-2] lease ended but the deposit clock was not stored", err instanceof Error ? err : undefined);
+      }
+      const moveOutDate = clockOutcome?.moveOut.moveOutDate ?? endDate;
+      // Some states allow a different window when something is withheld. We do
+      // not know that yet, so the earlier date is shown, as on the Rent roll.
+      const [deadline] = [true, false]
+        .map((hasDeductions) => computeDepositDeadline({ moveOutDate, state: ended.state, hasDeductions }))
+        .sort((a, b) => (a.deadlineDate ?? "").localeCompare(b.deadlineDate ?? ""));
+
+      logger.info("[BH-2] lease ended", {
+        orgId, userId, leaseId: ended.id, fromStatus: before.status, outcome,
+        endDateBefore: before.endDate, endDate,
+      });
+      return res.json({
+        lease: ended,
+        chargesAfterEnd: posted.filter((c) => c.chargedForMonth > monthKey(endDate)),
+        // A full month was posted for a month the tenant left part-way through.
+        fullChargeForPartialMonth: isLastDayOfMonth(endDate)
+          ? null
+          : posted.find((c) => c.chargedForMonth === monthKey(endDate) && c.chargeType === "base_rent") ?? null,
+        deposit: {
+          tracked: clockOutcome?.depositFound ?? null,
+          recordedCents: before.securityDepositCents,
+          petDepositCents: before.petDepositCents,
+          moveOutDate,
+          deadlineDate: deadline.deadlineDate,
+          citation: deadline.citation,
+          unknownReason: deadline.unknownReason,
+        },
+      });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -1415,38 +1619,101 @@ export function registerRentalRoutes(app: Express): void {
 
   // Renew = create a new lease referencing the parent. Imelda §2.7: "the
   // renewal isn't a new lease in Texas, it's an addendum to the original."
+  //
+  // The old lease becomes `renewed` with its end date on the day before the new
+  // term, and keeps charging until then (generatableLease). Only the new row is
+  // `active`, so rent and occupancy totals count the unit once.
   app.post("/api/leases/:id/renew", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
       const parsed = renewSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const [parent] = await db.select().from(rentalLeases)
+      const today = clock.now().toISOString().slice(0, 10);
+
+      // Read by the lead-paint gate below, whose refusal is this route's own
+      // shape. Everything the renewal COPIES is re-read under the lock.
+      const [current] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
-      if (!parent) return Errors.notFound(res, "Original lease");
+      if (!current) return Errors.notFound(res, "Original lease");
 
       // Lead-paint gate applies to renewals too — the renewal is created
       // ACTIVE. A pre-1978 property whose original lease never confirmed
       // the disclosure must confirm it (PATCH the original lease with
       // leadPaintDisclosureConfirmed=true) before renewing.
-      if (parent.leadPaintDisclosureAttachedAt === null) {
+      if (current.leadPaintDisclosureAttachedAt === null) {
         const [prop] = await db.select({
           id: properties.id,
           yearBuilt: properties.yearBuilt,
           requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure,
         }).from(properties)
-          .where(and(eq(properties.id, parent.propertyId), eq(properties.organizationId, orgId)));
+          .where(and(eq(properties.id, current.propertyId), eq(properties.organizationId, orgId)));
         if (prop && propertyNeedsLeadPaintDisclosure(prop)) {
-          return leadPaintBlocked(res, { propertyId: prop.id, yearBuilt: prop.yearBuilt, leaseId: parent.id });
+          return leadPaintBlocked(res, { propertyId: prop.id, yearBuilt: prop.yearBuilt, leaseId: current.id });
         }
       }
 
-      const newStart = parent.endDate ?? clock.now().toISOString().slice(0, 10);
+      const result = await db.transaction(async (tx) => {
+        // Locked and re-read, so a second click finds it already renewed
+        // instead of making a second active lease.
+        const [parent] = await tx.select().from(rentalLeases)
+          .where(and(eq(rentalLeases.id, current.id), eq(rentalLeases.organizationId, orgId)))
+          .for("update");
+        if (!parent) return { ok: false as const, code: "LEASE_NOT_FOUND", reason: "This lease is no longer in your account." };
 
-      const renewed = await db.transaction(async (tx) => {
-        // Mark parent as renewed.
-        await tx.update(rentalLeases).set({ status: "renewed", updatedAt: clock.now() })
-          .where(eq(rentalLeases.id, parent.id));
+        const decision = evaluateLeaseRenewal({
+          status: parent.status,
+          startDate: parent.startDate,
+          endDate: parent.endDate,
+          newStartDate: parsed.data.newStartDate ?? null,
+          newEndDate: parsed.data.newEndDate,
+          today,
+        });
+        if (!decision.ok) return decision;
+        const { newStart, currentEndDate, firstChargedMonth } = decision;
+
+        // The two leases may not both charge for one month.
+        const [{ lastPostedMonth }] = await tx.select({ lastPostedMonth: max(rentCharges.chargedForMonth) }).from(rentCharges)
+          .where(and(
+            eq(rentCharges.organizationId, orgId),
+            eq(rentCharges.leaseId, parent.id),
+            eq(rentCharges.chargeType, "base_rent"),
+          ));
+        if (lastPostedMonth && lastPostedMonth >= firstChargedMonth) {
+          return {
+            ok: false as const,
+            code: "RENEWAL_OVERLAPS_POSTED_RENT",
+            reason:
+              `Rent is already posted on the current lease through ${lastPostedMonth.slice(0, 7)}, so a new term starting ` +
+              `${newStart} would charge that month twice. Start the new term after that month.`,
+          };
+        }
+
+        // The rent the tenant is on when the new term starts: a commercial
+        // lease's steps may have raised it since the lease was written.
+        const steps = await tx.select().from(leaseRentSchedule)
+          .where(and(eq(leaseRentSchedule.organizationId, orgId), eq(leaseRentSchedule.leaseId, parent.id)));
+        const carriedRentCents = effectiveBaseRentForMonth(
+          parent.monthlyRentCents,
+          steps.map((step) => ({
+            effectiveMonth: step.effectiveMonth,
+            stepType: step.stepType,
+            amountCents: step.amountCents,
+            pctBps: step.pctBps,
+            cpiIndexBase: step.cpiIndexBase === null ? null : Number(step.cpiIndexBase),
+            cpiIndexCurrent: step.cpiIndexCurrent === null ? null : Number(step.cpiIndexCurrent),
+            floorPctBps: step.floorPctBps,
+            ceilingPctBps: step.ceilingPctBps,
+          })),
+          monthKey(newStart),
+        );
+        const newRentCents = parsed.data.newMonthlyRentCents ?? carriedRentCents;
+        // A voucher split adds up to the rent it was approved for. On a new
+        // rent the old split is wrong, so it is left unset, not stretched.
+        const splitStillHolds = newRentCents === parent.monthlyRentCents;
+
+        await tx.update(rentalLeases).set({ status: "renewed", endDate: currentEndDate, updatedAt: clock.now() })
+          .where(and(eq(rentalLeases.id, parent.id), eq(rentalLeases.organizationId, orgId)));
 
         // Carry the UNIT forward, not just its label.
         //
@@ -1495,14 +1762,31 @@ export function registerRentalRoutes(app: Express): void {
           liabilityModel: parent.liabilityModel,
           startDate: newStart,
           endDate: parsed.data.newEndDate,
-          monthlyRentCents: parsed.data.newMonthlyRentCents ?? parent.monthlyRentCents,
+          monthlyRentCents: newRentCents,
           rentDueDayOfMonth: parent.rentDueDayOfMonth,
           securityDepositCents: parent.securityDepositCents,
           petDepositCents: parent.petDepositCents,
           isSection8: parent.isSection8,
-          hapPortionCents: parent.hapPortionCents,
-          tenantPortionCents: parent.tenantPortionCents,
+          hapPortionCents: splitStillHolds ? parent.hapPortionCents : null,
+          tenantPortionCents: splitStillHolds ? parent.tenantPortionCents : null,
           state: parent.state,
+          // The terms that keep running. renewLeaseCarriesTerms (realdb) fails
+          // when a new lease column is neither copied here nor listed there.
+          rentableSqft: parent.rentableSqft,
+          leaseType: parent.leaseType,
+          camProRataBps: parent.camProRataBps,
+          camEstimateMonthlyCents: parent.camEstimateMonthlyCents,
+          camBaseYearStopCents: parent.camBaseYearStopCents,
+          pctRentBps: parent.pctRentBps,
+          pctRentBreakpointType: parent.pctRentBreakpointType,
+          pctRentArtificialBreakpointCents: parent.pctRentArtificialBreakpointCents,
+          pctRentFrequency: parent.pctRentFrequency,
+          lateFeeType: parent.lateFeeType,
+          lateFeeFlatCents: parent.lateFeeFlatCents,
+          lateFeePctBps: parent.lateFeePctBps,
+          lateFeeGraceDays: parent.lateFeeGraceDays,
+          lateFeeMaxCents: parent.lateFeeMaxCents,
+          lateFeePerDayCents: parent.lateFeePerDayCents,
           // Carry the confirmed lead-paint disclosure forward — a renewal
           // of the same tenancy does not re-trigger the federal disclosure.
           leadPaintDisclosureAttachedAt: parent.leadPaintDisclosureAttachedAt,
@@ -1527,16 +1811,42 @@ export function registerRentalRoutes(app: Express): void {
           leaseId: parent.id,
           kind: "renewal",
           title: `Renewal — extends through ${parsed.data.newEndDate}`,
-          bodyMarkdown: parsed.data.newMonthlyRentCents
-            ? `Renewal extends original lease through ${parsed.data.newEndDate} at $${(parsed.data.newMonthlyRentCents / 100).toLocaleString()} / month.`
-            : `Renewal extends original lease through ${parsed.data.newEndDate} at original rent.`,
+          bodyMarkdown: `Renewal extends the lease from ${newStart} through ${parsed.data.newEndDate} at ${formatCents(newRentCents)} / month.`,
           effectiveDate: newStart,
         });
 
-        return newLease;
+        // Rent paid ahead stays on the old lease: credit is held per lease and
+        // AcreOS does not move it, so the operator is told.
+        const [{ heldCreditCents }] = await tx
+          .select({ heldCreditCents: sql<string>`COALESCE(SUM(${rentPayments.unappliedCents}), 0)` })
+          .from(rentPayments)
+          .where(and(
+            eq(rentPayments.organizationId, orgId),
+            eq(rentPayments.leaseId, parent.id),
+            gt(rentPayments.unappliedCents, 0),
+          ));
+
+        return {
+          ok: true as const,
+          renewal: {
+            lease: newLease,
+            currentLeaseEndDate: currentEndDate,
+            heldCreditCents: Number(heldCreditCents),
+            voucherSplitCleared: parent.isSection8 && !splitStillHolds,
+            rentStepsNotCarried: steps.filter((step) => step.effectiveMonth > monthKey(newStart)).length,
+            // The new term starts mid-month and the old lease has no rent posted
+            // for that month: neither lease will post it (no proration term).
+            unpostedChangeoverMonth:
+              newStart !== monthKey(newStart) && (lastPostedMonth ?? "") < monthKey(newStart) ? monthKey(newStart) : null,
+          },
+        };
       });
 
-      return res.status(201).json({ lease: renewed });
+      if (!result.ok) return Errors.unprocessable(res, result.reason, { code: result.code });
+      logger.info("[BH-2] lease renewed", {
+        orgId, userId: getUserId(req), leaseId: current.id, renewalLeaseId: result.renewal.lease.id,
+      });
+      return res.status(201).json(result.renewal);
     } catch (err) {
       return Errors.internal(res, err);
     }
