@@ -14,18 +14,21 @@
  *   leads      — the org's, not soft-deleted (getLeads);
  *   properties — the org's, counted by named statuses, which already
  *                exclude getProperties' "deleted";
- *   notes      — the org's, any status (getNotes), then the briefing's own
- *                "active" filter.
+ *   notes      — the org's OPEN notes (stored "active" or "delinquent"),
+ *                each classified by `classifyNote` for the overdue count
+ *                (founder ruling 2026-12-20, item 5).
  *
  * The briefing also stored `paymentsReceived: 0` and `campaignsActive: 0` in
  * its metrics snapshot — constants recorded as measurements. They are
  * measured here: completed payments dated in the last day, and campaigns
  * whose status is "active".
  */
-import { and, count, eq, gt, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { campaigns, leads, notes, payments, properties } from "@shared/schema";
 import { liveNote } from "./liveNotes";
+import { summarizeNoteBook } from "@shared/notes/noteBook";
+import { openNote } from "./openNotes";
 
 /** Property statuses the briefing counts as an active deal. */
 const ACTIVE_DEAL_PROPERTY_STATUSES = ["under_contract", "due_diligence", "offer_sent"];
@@ -64,14 +67,20 @@ export async function vaBriefingFigures(orgId: number, now: Date) {
     .where(eq(properties.organizationId, orgId));
 
   // ── Notes ──────────────────────────────────────────────────────────────
-  const [noteRow] = await db
-    .select({
-      active: count(),
-      monthlyCashflow: sql<string>`coalesce(sum(${notes.monthlyPayment}), 0)`,
-      overdue: sql<number>`count(*) filter (where ${lt(notes.nextPaymentDate, now)})`,
-    })
+  // Founder ruling 2026-12-20, item 5: the open notes (stored "active" or
+  // "delinquent") and `classifyNote`'s idea of late. The old SQL counted
+  // "overdue" as an ACTIVE note whose due timestamp had passed: a stored-
+  // "delinquent" note was in neither count, and a note due later today read as
+  // overdue. Each open row is classified here instead.
+  const openRows = await db
+    .select({ status: notes.status, nextPaymentDate: notes.nextPaymentDate, monthlyPayment: notes.monthlyPayment })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
+    .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
+  const noteRow = {
+    active: openRows.length,
+    monthlyCashflow: openRows.reduce((sum, n) => sum + (Number(n.monthlyPayment) || 0), 0),
+    overdue: summarizeNoteBook(openRows, now).lateCount,
+  };
 
   // ── The two metrics the briefing used to store as constants ─────────────
   const [paymentRow] = await db

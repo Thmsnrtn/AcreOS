@@ -25,6 +25,20 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import type { AuthenticatedRequest } from "./types/request";
 
+/**
+ * The inbox list page: `limit` 1–100 (default 50), `offset` ≥ 0 (default 0).
+ * A missing, zero or unparseable limit used to reach storage as a falsy
+ * value, which storage reads as "no limit".
+ */
+function inboxPage(rawLimit: unknown, rawOffset: unknown): { limit: number; offset: number } {
+  const limit = Number.parseInt(String(rawLimit ?? ""), 10);
+  const offset = Number.parseInt(String(rawOffset ?? ""), 10);
+  return {
+    limit: Number.isFinite(limit) && limit >= 1 ? Math.min(100, limit) : 50,
+    offset: Number.isFinite(offset) && offset > 0 ? offset : 0,
+  };
+}
+
 export function registerCommunicationRoutes(app: Express): void {
   const api = app;
 
@@ -578,16 +592,11 @@ export function registerCommunicationRoutes(app: Express): void {
       const isRead = req.query.isRead !== undefined ? req.query.isRead === 'true' : undefined;
       const isArchived = req.query.isArchived !== undefined ? req.query.isArchived === 'true' : undefined;
       const isStarred = req.query.isStarred !== undefined ? req.query.isStarred === 'true' : undefined;
-      const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
-      const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
-      
-      let messages = await storage.getInboxMessages(org.id, { isRead, isArchived, limit, offset });
-      
-      // Filter by starred if specified
-      if (isStarred !== undefined) {
-        messages = messages.filter(m => m.isStarred === isStarred);
-      }
-      
+      const { limit, offset } = inboxPage(req.query.limit, req.query.offset);
+
+      // Every filter, starred included, is applied in SQL before the limit.
+      const messages = await storage.getInboxMessages(org.id, { isRead, isArchived, isStarred, limit, offset });
+
       res.json(messages);
     } catch (error: any) {
       logger.error("Get inbox messages error", error instanceof Error ? error : undefined);
@@ -611,16 +620,19 @@ export function registerCommunicationRoutes(app: Express): void {
       const isRead = req.query.isRead !== undefined ? req.query.isRead === 'true' : undefined;
       const isArchived = req.query.isArchived !== undefined ? req.query.isArchived === 'true' : undefined;
       const isStarred = req.query.isStarred !== undefined ? req.query.isStarred === 'true' : undefined;
-      const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
-      const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
+      const { limit, offset } = inboxPage(req.query.limit, req.query.offset);
+      const emailFilter = { isRead, isArchived, isStarred };
 
-      const [emailsRaw, smsConversations] = await Promise.all([
-        wantEmail ? storage.getInboxMessages(org.id, { isRead, isArchived, limit, offset }) : Promise.resolve([]),
+      // Every filter, starred included, is applied in SQL before the limit;
+      // `emailTotal` counts the matching emails over the whole mailbox, so the
+      // page can say when it shows only the newest of them.
+      const [emails, emailTotal, smsConversations] = await Promise.all([
+        wantEmail ? storage.getInboxMessages(org.id, { ...emailFilter, limit, offset }) : Promise.resolve([]),
+        wantEmail ? storage.countInboxMessages(org.id, emailFilter) : Promise.resolve(0),
         wantSms ? storage.getConversations(org.id, { channel: "sms" }) : Promise.resolve([]),
       ]);
-      const emails = isStarred !== undefined ? emailsRaw.filter(m => m.isStarred === isStarred) : emailsRaw;
 
-      res.json({ emails, smsConversations, generatedAt: clock.now().toISOString() });
+      res.json({ emails, emailTotal, smsConversations, generatedAt: clock.now().toISOString() });
     } catch (error: any) {
       logger.error("Get unified inbox error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error(error.message || "Failed to fetch unified inbox"));
@@ -1469,7 +1481,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Scheduled task");
       }
-      await storage.deleteScheduledTask(id, org.id);
+      // Also withdraws the task's still-pending asks (RW-P3 slice 1).
+      await storage.deleteScheduledTask(id, org.id, { byUserId: req.user?.id ?? null });
 
       try {
         const user = req.user;

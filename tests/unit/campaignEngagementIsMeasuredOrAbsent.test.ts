@@ -395,7 +395,10 @@ describe("campaign engagement counters are measured or absent", () => {
     // If the writer detector stopped matching, every column would read as
     // unmeasured and the reader rule would fire on real columns — loudly. This
     // pins the detector to the writers it must keep seeing.
-    expect(writeScan.writes.get("totalSent")?.some((w) => w.startsWith("server/routes-campaigns.ts:"))).toBe(true);
+    // 2026-12-21: every send channel (direct mail, email, SMS) now records
+    // through one atomic add, `recordCampaignSends`, so the totalSent writer
+    // lives in the campaign repo, not in the route file.
+    expect(writeScan.writes.get("totalSent")?.some((w) => w.startsWith("server/storage/campaignRepo.ts:"))).toBe(true);
     expect(writeScan.writes.get("totalResponded")?.some((w) => w.startsWith("server/routes-campaigns.ts:"))).toBe(true);
   });
 

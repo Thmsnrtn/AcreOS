@@ -23,6 +23,7 @@ import { db } from "../../db";
 import { activityLog, deals, leads, parcelObservations, properties } from "@shared/schema";
 import { evaluateFraudSignals, stateFromMailingAddress, type Dated, type FraudSignal } from "@shared/trust/fraudSignals";
 import { clock } from "../../utils/clock";
+import { liveDeal } from "../../storage/liveBook";
 
 const WIRE_CHANGE_ACTION = "wire_change_reported";
 
@@ -37,7 +38,7 @@ export async function fraudCheckForDeal(organizationId: number, dealId: number):
   const [deal] = await db
     .select()
     .from(deals)
-    .where(and(eq(deals.organizationId, organizationId), eq(deals.id, dealId), isNull(deals.deletedAt)))
+    .where(and(eq(deals.organizationId, organizationId), eq(deals.id, dealId), liveDeal()))
     .limit(1);
   if (!deal) return null;
   const [property] = await db

@@ -87,6 +87,14 @@ describe.runIf(realDbAvailable)("campaign email ledger (real database)", () => {
     await db.execute(sql`DELETE FROM organizations WHERE id = ${ids.org}`);
   });
 
+  const sentCount = async () => {
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    const r = await db.execute(sql`SELECT total_sent, status FROM campaigns WHERE id = ${ids.campaign}`);
+    const row = (r as any).rows[0];
+    return { totalSent: Number(row.total_sent), status: row.status as string };
+  };
+
   const balance = async () => {
     const { db } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
@@ -111,6 +119,8 @@ describe.runIf(realDbAvailable)("campaign email ledger (real database)", () => {
     expect(first.body).toMatchObject({ sent: 1, failed: 1, excluded: { doNotContact: 1 }, refunded: 1 });
     expect(S.sentTo).toEqual([email("a")]);
     expect(await balance()).toBe(99); // 100 − 2 charged + 1 refunded
+    // The campaign counts the one that went out, not the failed one.
+    expect(await sentCount()).toEqual({ totalSent: 1, status: "sent" });
 
     const { db } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
@@ -137,5 +147,22 @@ describe.runIf(realDbAvailable)("campaign email ledger (real database)", () => {
     expect(second.body).toMatchObject({ sent: 1, failed: 0, skippedDuplicates: 1 });
     expect(S.sentTo).toEqual([email("a"), email("b")]);
     expect(await balance()).toBe(98);
+    // A second batch ADDS to the count; it does not replace it.
+    expect(await sentCount()).toEqual({ totalSent: 2, status: "sent" });
+  });
+
+  it("two sends that finish together both count (the add is one statement)", async () => {
+    const { storage } = await import("../../server/storage");
+    const before = (await sentCount()).totalSent;
+    await Promise.all([
+      storage.recordCampaignSends(ids.org, ids.campaign, 5, "sent"),
+      storage.recordCampaignSends(ids.org, ids.campaign, 7, "sent"),
+      storage.recordCampaignSends(ids.org, ids.campaign, 11, "sent"),
+    ]);
+    expect((await sentCount()).totalSent).toBe(before + 23);
+    // Another org cannot add to this campaign, and nothing is not a send.
+    await storage.recordCampaignSends(ids.org + 1_000_000, ids.campaign, 100, "sent");
+    await storage.recordCampaignSends(ids.org, ids.campaign, 0, "active");
+    expect(await sentCount()).toEqual({ totalSent: before + 23, status: "sent" });
   });
 });

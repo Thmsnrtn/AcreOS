@@ -25,6 +25,7 @@ import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
 import { alertRecords } from "@shared/portfolio-health/alertRecords";
 import { liveNote } from "../storage/liveNotes";
+import { openNote } from "../storage/openNotes";
 const STALE_LEAD_DAYS = 90;
 const STUCK_DEAL_DAYS = 45;
 const STALE_AVM_DAYS = 90;
@@ -56,13 +57,16 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
   const raise = (a: typeof systemAlerts.$inferInsert) => found.set(a.type as HealthAlertType, a);
 
   // ── 1. Notes past maturity ──────────────────────────────────────────────
+  // Every OPEN note (stored "active" or "delinquent", founder ruling
+  // 2026-12-20 item 5): a delinquent note past maturity is the most at risk,
+  // and an active-only read left it out of the alert.
   const overdueNotes = await db
     .select({ id: notes.id })
     .from(notes)
     .where(
       and(
         eq(notes.organizationId, orgId),
-        eq(notes.status, 'active'),
+        openNote(),
         lt(notes.maturityDate, now),
         liveNote(),
       )
@@ -74,7 +78,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       alertType: 'revenue_at_risk',
       severity: 'critical',
       title: `${overdueNotes.length} Note${overdueNotes.length > 1 ? 's' : ''} Past Maturity`,
-      message: `${overdueNotes.length} active note${overdueNotes.length > 1 ? 's are' : ' is'} past their maturity date. Contact borrowers to discuss payoff, extension, or modification.`,
+      message: `${overdueNotes.length} open note${overdueNotes.length > 1 ? 's are' : ' is'} past their maturity date. Contact borrowers to discuss payoff, extension, or modification.`,
       organizationId: orgId,
       relatedEntityType: 'note',
       status: 'new',

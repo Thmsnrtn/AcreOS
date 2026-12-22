@@ -119,6 +119,8 @@ function sqlParams(root: any): unknown[] {
   const out: unknown[] = [];
   const walk = (node: any) => {
     if (!node || typeof node !== "object") return;
+    // inArray() binds its values as a nested array chunk, not as queryChunks.
+    if (Array.isArray(node)) return node.forEach(walk);
     if ("encoder" in node && "value" in node) out.push(node.value);
     if (Array.isArray(node.queryChunks)) node.queryChunks.forEach(walk);
   };
@@ -163,7 +165,7 @@ describe("the live query shape: count() not sum(id), trailing-12-month income", 
     };
   });
 
-  it("noteCount is a COUNT of active notes — never a sum of primary keys", async () => {
+  it("noteCount is a COUNT of open notes — never a sum of primary keys", async () => {
     const res = await request(app).get("/api/data-intel/freedom-number?monthlyExpenses=5000");
     expect(res.status).toBe(200);
 
@@ -172,11 +174,16 @@ describe("the live query shape: count() not sum(id), trailing-12-month income", 
     const agg = sqlStrings(notesQuery!.projection?.noteCount).join("");
     expect(agg).toContain("count(");
     expect(agg).not.toContain("sum(");
-    // Still scoped to this org's ACTIVE notes.
+    // Still scoped to this org's OPEN notes.
+    // 2026-12-20 (founder ruling 5 residue): the count was stored `active`
+    // only, which dropped stored `delinquent` notes the borrower still owes on.
+    // It now reads openNote(), so both open statuses are bound.
     expect(sqlColumns(notesQuery!.where)).toEqual(
       expect.arrayContaining(["organization_id", "status"]),
     );
-    expect(sqlParams(notesQuery!.where)).toEqual(expect.arrayContaining([ORG_ID, "active"]));
+    expect(sqlParams(notesQuery!.where)).toEqual(
+      expect.arrayContaining([ORG_ID, "active", "delinquent"]),
+    );
   });
 
   it("monthlyIncome sums payments bounded by paymentDate >= now-12mo, not all-time", async () => {

@@ -25,6 +25,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { ConversionFunnel, type FunnelStage } from "@/components/ui/conversion-funnel";
 import { dollarsCompact, plural } from "@/lib/format";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { funnelStageCounts, isActiveDeal, isClosedDeal, isHotDeal, isOpenLead } from "@/lib/pipelineFunnel";
 import "./today.css";
 
 // All embedded tab content is lazy. Opening /pipeline used to ship
@@ -75,26 +76,14 @@ interface Deal {
   updatedAt?: string | null;
 }
 
-// Theme-respondent funnel colors. Each token resolves at render time so the
-// funnel re-tints when user switches themes (Homestead/Quarry/Nocturne/etc.).
-// Pre-port version had raw Tailwind hexes that bled through every theme.
-const FUNNEL_STAGES = [
-  { key: "new",         label: "New",        color: "var(--muted-foreground)", statuses: ["new"] },
-  { key: "contacted",   label: "Contacted",  color: "var(--acr-warn)",         statuses: ["mailed", "responded", "interested"] },
-  { key: "qualifying",  label: "Qualifying", color: "var(--acr-warn)",         statuses: ["qualified", "negotiating"] },
-  { key: "accepted",    label: "Accepted",   color: "var(--acr-brand)",        statuses: ["accepted"] },
-  { key: "closed",      label: "Closed",     color: "var(--acr-pos)",          statuses: ["closed"] },
-];
-
+// The stages, their theme-token colors and every status filter below live in
+// @/lib/pipelineFunnel, keyed off the shared lifecycle vocabulary.
 function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: Deal[] }) {
-  const stageCounts = FUNNEL_STAGES.map((stage) => ({
-    ...stage,
-    count: leads.filter((l) => stage.statuses.includes(l.status)).length,
-  }));
-  const totalLeads = leads.filter((l) => !["dead", "converted"].includes(l.status)).length;
+  const stageCounts = funnelStageCounts(leads);
+  const totalLeads = leads.filter(isOpenLead).length;
 
-  const activeDeals = deals.filter((d) => !["closed", "cancelled", "dead"].includes(d.status));
-  const closedDeals = deals.filter((d) => d.status === "closed");
+  const activeDeals = deals.filter(isActiveDeal);
+  const closedDeals = deals.filter(isClosedDeal);
   const totalPipelineValue = activeDeals.reduce((s, d) => s + Number(d.acceptedAmount || 0), 0);
   const closedValue = closedDeals.reduce((s, d) => s + Number(d.acceptedAmount || 0), 0);
 
@@ -107,7 +96,7 @@ function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: De
   }).length;
 
   // Hot deals: accepted or in escrow
-  const hotDeals = deals.filter((d) => ["accepted", "in_escrow"].includes(d.status)).length;
+  const hotDeals = deals.filter(isHotDeal).length;
 
   // Average lead score
   const scoredLeads = leads.filter((l) => l.score != null);
@@ -287,8 +276,8 @@ export default function PipelinePage() {
   };
 
   // Derive tab badge counts
-  const activeLeads = leads.filter((l) => !["closed", "dead"].includes(l.status)).length;
-  const activeDealsCount = deals.filter((d) => !["closed", "cancelled", "dead"].includes(d.status)).length;
+  const activeLeads = leads.filter(isOpenLead).length;
+  const activeDealsCount = deals.filter(isActiveDeal).length;
 
   // Homestead editorial pipeline summary (prototype: acreos/pages-tier1.jsx
   // Pipeline header — "{n} active deals · {value} in flight")

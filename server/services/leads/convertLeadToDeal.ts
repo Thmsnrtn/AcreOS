@@ -26,7 +26,7 @@
  * and the canCreateDeals / canCreateProperties permissions — and the
  * post-commit announcements, which may only fire after the commit.
  */
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { deals, insertDealSchema, leads, properties, type Deal, type Property } from "@shared/schema";
 import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { normalizeParcelRef, parcelKey, sameParcel, type ParcelRef } from "@shared/parcel/parcelRef";
@@ -34,6 +34,7 @@ import { leadDealReadiness, type LeadDealReadiness, type LeadParcelFields } from
 import { withTransaction, type PrimaryDb } from "../../db";
 import { storage } from "../../storage";
 import type { UsageLimitResult } from "../usageLimits";
+import { liveDeal, liveProperty } from "../../storage/liveBook";
 
 /**
  * The first key of this conversion's two-key advisory lock — its namespace, so
@@ -56,9 +57,8 @@ export async function findParcelProperties(tx: PrimaryDb, orgId: number, ref: Pa
       and(
         eq(properties.organizationId, orgId),
         // A deleted property is not reused. Deletion (propertyRepo.deleteProperty
-        // and bulkDeleteProperties) sets status 'deleted'; deletedAt is checked too.
-        ne(properties.status, "deleted"),
-        isNull(properties.deletedAt),
+        // and bulkDeleteProperties) sets status 'deleted' and nothing else.
+        liveProperty(),
         sql`upper(regexp_replace(trim(${properties.apn}), '\\s+', ' ', 'g')) = ${ref.apn}`,
       ),
     )
@@ -80,7 +80,7 @@ async function findOpenDeal(tx: PrimaryDb, orgId: number, propertyIds: number[])
         eq(deals.organizationId, orgId),
         inArray(deals.propertyId, propertyIds),
         inArray(deals.status, [...ACTIVE_DEAL_STATUSES]),
-        isNull(deals.deletedAt),
+        liveDeal(),
       ),
     )
     .orderBy(asc(deals.id))
