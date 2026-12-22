@@ -393,7 +393,7 @@ export default function SkipTracingPage() {
             the permissible purpose they declared, their justification, and the attestation
             version in force — in an append-only ledger that cannot be edited after the fact.
             That record is the file you would hand your attorney if a lookup were ever
-            challenged. AcreOS does not provide legal advice and this file does not guarantee
+            challenged. Eighty Chains does not provide legal advice and this file does not guarantee
             any legal outcome.
           </CardDescription>
         </CardHeader>

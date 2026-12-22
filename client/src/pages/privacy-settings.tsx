@@ -271,7 +271,7 @@ export function PrivacyDataRights({
               <CardTitle className="text-base">Export your data</CardTitle>
             </div>
             <CardDescription>
-              Request a complete copy of all personal data AcreOS holds about
+              Request a complete copy of all personal data Eighty Chains holds about
               you (GDPR Article 15). Tracked against a 24-hour fulfillment
               target — follow its status above.
             </CardDescription>
@@ -609,7 +609,7 @@ function DataSharingCard() {
         </div>
         <CardDescription>
           Off unless you turn it on. When on, anonymized figures from your deals, offers,
-          properties and scored parcels can count toward benchmarks other AcreOS operators see —
+          properties and scored parcels can count toward benchmarks other Eighty Chains operators see —
           county price ranges, network comps, credit-score benchmarks, county reviews, county
           coverage — and patterns from your resolved support tickets can help other operators'
           support. A figure is only shown when at least five different operators who have also

@@ -115,7 +115,7 @@ function truncateOrgId(id: string): string {
 // ─── Page ──────────────────────────────────────────────────────────────────
 
 export default function FounderOnboardingFunnelPage() {
-  useDocumentTitle("Onboarding Funnel — AcreOS");
+  useDocumentTitle("Onboarding Funnel — Eighty Chains");
   const { toast } = useToast();
   const qc = useQueryClient();
   const [sortKey, setSortKey] = useState<SortKey>(

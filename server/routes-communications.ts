@@ -82,7 +82,7 @@ export function registerCommunicationRoutes(app: Express): void {
         teamMemberId: teamMember?.id,
         type,
         fromEmail: finalFromEmail,
-        fromName: fromName || memberName || 'AcreOS',
+        fromName: fromName || memberName || 'Eighty Chains',
         replyToEmail,
         replyRoutingMode: replyRoutingMode || 'in_app',
         status: type === 'platform_alias' ? 'verified' : 'pending',
@@ -425,7 +425,7 @@ export function registerCommunicationRoutes(app: Express): void {
         state: identity.state,
         zip: identity.zipCode,
         // The org's own return address: the one-off check stays free on
-        // AcreOS's account (founder decision 2026-10-18).
+        // Eighty Chains' account (founder decision 2026-10-18).
       }, org.id, { purpose: "sender_identity" });
       
       let updated;
@@ -773,7 +773,7 @@ export function registerCommunicationRoutes(app: Express): void {
       }
 
       // A reply to a lead carries that lead's reply-to address, so the lead's
-      // next answer comes back to the lead and not to a mailbox AcreOS never sees.
+      // next answer comes back to the lead and not to a mailbox Eighty Chains never sees.
       let replyTo: string | undefined = req.body.replyTo;
       const isLeadReply = leadId !== undefined && leadId !== null;
       if (isLeadReply) {
@@ -1097,7 +1097,7 @@ export function registerCommunicationRoutes(app: Express): void {
   // A workflow with a step that can send or spend (workflowCanSend) is the
   // same act as a campaign send, so only a role that may create a campaign
   // may create, edit, turn on, test-run, install or delete one. Workflows
-  // that act only inside AcreOS (tasks, record updates, team notifications)
+  // that act only inside Eighty Chains (tasks, record updates, team notifications)
   // stay open to every role, and every role may turn a workflow OFF:
   // stopping a send is always allowed. The gate depends on the workflow's
   // steps, so it runs inside each handler rather than as route middleware.

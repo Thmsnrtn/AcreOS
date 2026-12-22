@@ -16,7 +16,7 @@
  *      .../origination-records), newest first.
  *
  * Copy discipline (load-bearing): an exclusion is something the operator
- * CLAIMS, never something AcreOS determines; an RMLO record states that
+ * CLAIMS, never something Eighty Chains determines; an RMLO record states that
  * the operator recorded an engagement, and the licence itself is never
  * described as checked or verified — the server's completeness statement
  * is rendered verbatim. A balloon payment does not break the (a)(5)
@@ -263,7 +263,7 @@ export function OriginationFactsPanel({ noteId }: { noteId: number }) {
         <CardDescription className="text-xs">
           The facts behind this note's activation gate: how many deals this seller has financed, what you
           have recorded about this one, and the record the gate read. An exclusion below is your claim,
-          recorded as you state it — AcreOS does not determine that an exclusion applies.
+          recorded as you state it — Eighty Chains does not determine that an exclusion applies.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-4 pt-0 space-y-5">

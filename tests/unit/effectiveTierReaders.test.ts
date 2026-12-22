@@ -5,7 +5,7 @@
  * THE DEFECT (hunt-signup finding 1). The site promised 14 days with every
  * feature; the org was created on Free and each gate read the stored tier, so
  * a trial had Free's limits. Founder ruling 16 (2026-12-21) makes the trial
- * full Pro, and keeps AcreOS-paid consumption on the standing caps.
+ * full Pro, and keeps Eighty Chains-paid consumption on the standing caps.
  *
  * So the stored tier now has two kinds of reader that must not be mixed up:
  *   - a feature/limit gate that reads it raw gives a trial org Free's limits;
@@ -33,7 +33,7 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 const ROOT = path.resolve(__dirname, "../..");
 
 /**
- * money     AcreOS's own spend, or what the org is billed. Stored tier only.
+ * money     Eighty Chains' own spend, or what the org is billed. Stored tier only.
  * reporting revenue, churn, unit economics, founder and support views, lifecycle audience.
  * plan      shows or changes the plan the org is ON ("current plan", webhooks, refunds).
  * input     hands the column to effectiveTierFor, or is effectiveTierFor.
@@ -45,7 +45,7 @@ const STORED_TIER_READERS: Record<string, [reads: number, cls: ReaderClass, why:
   // ── money ────────────────────────────────────────────────────────────────
   "server/services/creditPool.ts": [2, "money", "the monthly included credit pool"],
   "server/services/aiCostCeiling.ts": [4, "money", "per-org AI cost ceilings and the background sub-ceiling"],
-  "server/services/paxModelTier.ts": [2, "money", "which paid model serves Pax; a dearer model is AcreOS's cost"],
+  "server/services/paxModelTier.ts": [2, "money", "which paid model serves Pax; a dearer model is Eighty Chains' cost"],
   "server/services/paxTurnFunding.ts": [3, "money", "who pays for a Pax turn; a trial turn is on the $5 trial allowance"],
   "server/middleware/expensiveEndpointGuard.ts": [2, "money", "daily AI budget: Free $0.50, trial $2"],
   "server/middleware/rateLimit.ts": [1, "money", "request quota by plan"],

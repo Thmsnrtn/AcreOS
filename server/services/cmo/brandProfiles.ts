@@ -5,7 +5,7 @@
  * phrase check reads from `brand_profiles`. The single most important table
  * in the CMO stack.
  *
- * v1 has exactly one row (AcreOS). The schema and helpers are written so a
+ * v1 has exactly one row (Eighty Chains). The schema and helpers are written so a
  * second brand would be a new row, not a refactor — but no multi-tenant
  * abstraction layer is introduced yet (KISS).
  *
@@ -21,11 +21,12 @@ import { eq } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { ACREOS_VOICE_POOL } from "./voicePool";
 import { clock } from "../../utils/clock";
+import { currentBrandNames } from "../../utils/storedProductName";
 
 const ACREOS_SLUG = "acreos";
 
 /**
- * Seed the canonical AcreOS brand profile without overwriting founder edits. Pulled from
+ * Seed the canonical Eighty Chains brand profile without overwriting founder edits. Pulled from
  * client/src/pages/landing/copy.ts and the existing TEMPLATE_CONTEXT
  * in adCreativeService.ts so the brand voice stays unified across the
  * landing page and the ad engine.
@@ -42,7 +43,7 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
 
   const profileData = {
     slug: ACREOS_SLUG,
-    displayName: "AcreOS",
+    displayName: "Eighty Chains",
     oneLiner: "The operating system for property investors — deepest in land",
     audiencePrimary:
       "Solo and small-team property investors doing 1-10 deals per month — land flippers, note investors, fix-and-flippers, wholesalers, subdividers, tax-delinquent buyers, buy-and-hold landlords. They hate spreadsheet chaos and 20-hour manual comps research.",
@@ -58,7 +59,7 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
     ],
     usps: [
       "Research parcels, organize deals, prepare offers, and manage seller-financed notes in one workspace",
-      "Pax helps investigate records and prepare work inside AcreOS",
+      "Pax helps investigate records and prepare work inside Eighty Chains",
       "Core land workflows, with additional property strategies at varying stages of readiness",
       "Prepares offers and deal documents for review and provider handoff",
       "Action trails and receipts for supported workflows",
@@ -171,14 +172,14 @@ export async function getAcreosBrandProfile(): Promise<BrandProfile | null> {
   const profile = await db.query.brandProfiles.findFirst({
     where: eq(brandProfiles.slug, ACREOS_SLUG),
   });
-  return profile ?? null;
+  return profile ? currentBrandNames(profile) : null;
 }
 
 export async function getBrandProfileBySlug(slug: string): Promise<BrandProfile | null> {
   const profile = await db.query.brandProfiles.findFirst({
     where: eq(brandProfiles.slug, slug),
   });
-  return profile ?? null;
+  return profile ? currentBrandNames(profile) : null;
 }
 
 export async function updateBrandProfile(

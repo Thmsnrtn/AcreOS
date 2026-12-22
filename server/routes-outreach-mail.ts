@@ -598,7 +598,7 @@ export function registerOutreachMailRoutes(app: Express): void {
 
   // ── GET /api/outreach/mail/lane ──────────────────────────────────────────
   // Which physical-mail lane this org's postcards and letters will use
-  // (founder decision 2026-10-17): its own Lob key (no credits) or AcreOS
+  // (founder decision 2026-10-17): its own Lob key (no credits) or Eighty Chains
   // house mail (credits per piece, read from the canonical credit weights).
   // Settings and the mail composer render exactly this — no copy of the rates.
   app.get(
@@ -741,7 +741,7 @@ export function registerOutreachMailRoutes(app: Express): void {
         }
 
         // The physical-mail lane (founder decision 2026-10-17, mail/mailLane.ts):
-        // the org's own key carries the pieces for no credits, or AcreOS house
+        // the org's own key carries the pieces for no credits, or Eighty Chains house
         // mail carries them for credits under the org's VERIFIED return
         // address. A refused lane (no verified address, no house account)
         // stops here — nothing is charged or queued.
@@ -757,7 +757,7 @@ export function registerOutreachMailRoutes(app: Express): void {
           if (lane.lane === "own_account") ownAccountPool = await poolSnapshot(org.id);
           if (lane.lane === "house") houseLane = lane;
         }
-        // A house LETTER is charged per piece at send, after AcreOS renders and
+        // A house LETTER is charged per piece at send, after Eighty Chains renders and
         // counts it — not here, where its length is unknown. A house postcard
         // is pre-paid now.
         const houseChargedAtSend = houseLane !== null && pieceType.startsWith("letter");
@@ -855,7 +855,7 @@ export function registerOutreachMailRoutes(app: Express): void {
                   lane: houseLane,
                   units: quote.pieceCount,
                   externalEventId: mailDebitKey,
-                  notes: `Mail queue: ${pieceType} via AcreOS mail (${quote.pieceCount} pieces)`,
+                  notes: `Mail queue: ${pieceType} via Eighty Chains mail (${quote.pieceCount} pieces)`,
                   tx: tx as unknown as PrimaryDb,
                 })
               : null;

@@ -167,7 +167,7 @@ const SEEDS: PersonaSeed[] = [
     device: "iphone-14",
     tier: "free",
     businessType: "land_flipper",
-    narrative: "Bought one cheap desert lot, heard AcreOS finds parcels and mails owners. On her phone in the truck.",
+    narrative: "Bought one cheap desert lot, heard Eighty Chains finds parcels and mails owners. On her phone in the truck.",
     goals: ["See the daily Today brief", "Run a free parcel check", "Add her first lead", "Understand what Pax can do"],
     expect: {
       financeHero: null,

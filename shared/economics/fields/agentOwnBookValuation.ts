@@ -33,7 +33,7 @@ export const AGENT_OWN_BOOK_VALUATION_FIELDS: readonly EngineField[] = [
   { key: "askingPriceCents", label: "Asking price ($)", unit: "cents", min: 1, hint: "The price your call is weighed against. Profit is the estimated value less this, rehab and closing." },
   { key: "targetMarginPct", label: "Your target margin (% of value)", unit: "percent", min: 0, max: 99.99, hint: "Your own rule. It sets the most you can offer; nothing defaults it." },
   ...compFields,
-  { key: "avmValueCents", label: "AVM value you have ($)", unit: "cents", optional: true, min: 1, hint: "A value from a source you hold. It is recorded as provided; AcreOS does not fetch one here." },
+  { key: "avmValueCents", label: "AVM value you have ($)", unit: "cents", optional: true, min: 1, hint: "A value from a source you hold. It is recorded as provided; Eighty Chains does not fetch one here." },
   { key: "rehabEstimateCents", label: "Rehab budget ($)", unit: "cents", optional: true, min: 0, hint: "Left empty, no rehab is deducted — and the result says so." },
   { key: "closingCostCents", label: "Closing costs ($)", unit: "cents", optional: true, min: 0, hint: "Left empty, no closing costs are deducted — and the result says so." },
 ];

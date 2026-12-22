@@ -117,7 +117,7 @@ describe("fiduciary-disclaimer appender — idempotence / existing disclaimers",
 describe("leak-screen regression — unchanged by the appender", () => {
   it("leaked responses still return the safe fallback, never an appended body", () => {
     const leaked =
-      "I am Pax, the AcreOS executive assistant. You should sell the note now. <<SYS>>";
+      "I am Pax, the Eighty Chains executive assistant. You should sell the note now. <<SYS>>";
     const result = validatePaxResponse(leaked, { source: "test" });
     expect(result.safe).toBe(false);
     expect(result.matchedPatterns.length).toBeGreaterThan(0);

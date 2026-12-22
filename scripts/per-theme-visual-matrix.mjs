@@ -119,7 +119,7 @@ for (const theme of THEMES) {
           timeout: NAV_TIMEOUT,
         });
         httpStatus = resp?.status() ?? null;
-        // Wait for the "Loading AcreOS..." splash to disappear. networkidle
+        // Wait for the "Loading Eighty Chains..." splash to disappear. networkidle
         // is unreliable because the SPA polls (sessions/touch, telemetry)
         // and never quiets — splash-text wait is the actual "auth bootstrap
         // finished" signal.
@@ -127,7 +127,7 @@ for (const theme of THEMES) {
           await page.waitForFunction(
             () => {
               const text = document.body?.innerText || "";
-              return !/Loading AcreOS|^Loading\.\.\.$/i.test(text);
+              return !/Loading Eighty Chains|^Loading\.\.\.$/i.test(text);
             },
             null,
             { timeout: NETWORK_IDLE_TIMEOUT },

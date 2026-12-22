@@ -5,7 +5,7 @@
  * it). Draft W4.10: REAL BUT GATED. It serves no geography today.
  *
  * One question, asked of every layer for a geography BEFORE any source is
- * contacted: may AcreOS build a list here? The answer is a county list status
+ * contacted: may Eighty Chains build a list here? The answer is a county list status
  * (shared/landData/countyListStatus.ts) plus every reason it stops short. Only
  * a layer at rights_qualified is ever asked to count, so an uncleared geography
  * is refused without a single request — the posture of the statewide lookup
@@ -26,7 +26,7 @@
  *     purpose-ledger surface for list pulls (D2e), which does not exist;
  *   - every statewide source is gated for lookup and none has a mail-use
  *     finding (counsel Q-12.3);
- *   - Regrid / ATTOM: their licence-register entries do not let AcreOS keep
+ *   - Regrid / ATTOM: their licence-register entries do not let Eighty Chains keep
  *     records, and a platform-paid list pull has no founder-set price.
  */
 
@@ -81,7 +81,7 @@ interface ListSource {
   count(query: ListQuery): Promise<number>;
 }
 
-/** The only cost v0 can quote: first-party data that costs AcreOS nothing. */
+/** The only cost v0 can quote: first-party data that costs Eighty Chains nothing. */
 type ListCost = { kind: "free"; credits: 0 };
 const FREE: ListCost = Object.freeze({ kind: "free", credits: 0 }) as ListCost;
 
@@ -140,7 +140,7 @@ const IMPORT_LEG_BLOCKER =
 
 /**
  * What a layer costs per pulled list, from the provider registry's own price.
- * A provider that costs AcreOS nothing per record makes the pull free. A
+ * A provider that costs Eighty Chains nothing per record makes the pull free. A
  * provider with a per-record cost needs a founder-set list-pull price; none
  * exists, so the pull is unpriced and is not quoted.
  */
@@ -169,7 +169,7 @@ function evaluateLayer(deps: ListBuilderDeps, layer: Layer, state: string, now: 
       };
     }
     const lookup = isClearedForLookup(entry);
-    if (!lookup) reasons.push(`${state}'s free statewide parcel source is not cleared for AcreOS to serve yet: its licence review is open.`);
+    if (!lookup) reasons.push(`${state}'s free statewide parcel source is not cleared for Eighty Chains to serve yet: its licence review is open.`);
     const missing = [
       entry.policy.can_display ? null : "showing its records to you",
       entry.policy.can_cache ? null : "keeping them as leads",
@@ -191,10 +191,10 @@ function evaluateLayer(deps: ListBuilderDeps, layer: Layer, state: string, now: 
   // gate governs only the free statewide sources).
   const name = layer.provider.displayName;
   const keep = mayCacheAndRedistribute(layer.register);
-  if (!keep) reasons.push(`${name}'s licence-register entry (redistribution: ${redistributableFor(layer.register)}) does not let AcreOS keep its records, so they cannot become leads.`);
+  if (!keep) reasons.push(`${name}'s licence-register entry (redistribution: ${redistributableFor(layer.register)}) does not let Eighty Chains keep its records, so they cannot become leads.`);
   reasons.push(`No mail-use finding is recorded for ${name}.`);
   if (!source) reasons.push(`No county list query is built for ${name}.`);
-  if (!price) reasons.push(`A list pull from ${name} on AcreOS's account has no price set.`);
+  if (!price) reasons.push(`A list pull from ${name} on Eighty Chains' account has no price set.`);
   const status = countyListStatus({
     endpoint: !!source,
     lookup: !!source,

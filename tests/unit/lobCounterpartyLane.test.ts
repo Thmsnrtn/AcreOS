@@ -11,8 +11,8 @@
  * `lobService.ts` — reached from `CommunicationsService.sendDirectMail`, whose
  * recipients are LEADS — resolved its client in its CONSTRUCTOR from
  * LOB_TEST_API_KEY / LOB_LIVE_API_KEY / LOB_API_KEY and never took an orgId at
- * all. So every seller letter on that path printed on ACREOS's Lob account,
- * paid for by AcreOS, no matter what the customer had connected. The earlier
+ * all. So every seller letter on that path printed on EIGHTY CHAINS' Lob account,
+ * paid for by Eighty Chains, no matter what the customer had connected. The earlier
  * consolidation fixed one FILE; the equivalent code elsewhere kept the defect.
  *
  * WHY BEHAVIOURAL. "lobService no longer reads process.env.LOB_*" is the wrong
@@ -292,7 +292,7 @@ describe("counterparty direct mail resolves the ORG's own Lob account first", ()
   it("a DISARMED interlock STILL holds the PLATFORM key — house mail is refused, nothing printed or charged", async () => {
     // The other half, and the reason the narrowing is safe: nothing about the
     // platform interlock was weakened. An org with nothing connected reaches
-    // the platform key only as AcreOS house mail (verified identity, credits).
+    // the platform key only as Eighty Chains house mail (verified identity, credits).
     // Audit 2026-10-18: a disarmed interlock used to send that piece to Lob's
     // TEST environment and still charge for it; the house lane now requires
     // the interlock armed AND a live key, so the send is refused outright.
@@ -331,7 +331,7 @@ describe("counterparty direct mail resolves the ORG's own Lob account first", ()
     expect(state.created).toEqual([{ kind: "letter", apiKey: "test_platform_key" }]);
   });
 
-  it("an org with nothing connected gets AcreOS house mail ONLY under its verified identity, for credits", async () => {
+  it("an org with nothing connected gets Eighty Chains house mail ONLY under its verified identity, for credits", async () => {
     // Founder decision 2026-10-17 superseded the deferred "platform fallback":
     // the platform key is reached for an org's mail only on the house lane.
     state.identity = VERIFIED_IDENTITY;
@@ -346,7 +346,7 @@ describe("counterparty direct mail resolves the ORG's own Lob account first", ()
     expect(houseMail.charges.map((c) => c.credits)).toEqual([120]); // pre-paid from purchased credits
   });
 
-  it("an HTML letter on house mail is rendered by AcreOS and Lob is sent that PDF (decision 2026-10-18)", async () => {
+  it("an HTML letter on house mail is rendered by Eighty Chains and Lob is sent that PDF (decision 2026-10-18)", async () => {
     state.identity = VERIFIED_IDENTITY;
     const result = await lobService.sendLetter({ ...LETTER, file: "<p>Dear Lee</p>" }, "live", {
       organizationId: 42,

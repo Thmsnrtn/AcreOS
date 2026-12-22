@@ -351,7 +351,7 @@ export function decideActivation(facts: GateFacts, counts: SellerFinanceCounts):
     refusals.push({
       check: "rmlo_required",
       message: `No seller-financer exclusion is claimed and this would be dwelling-secured deal number ${dwellingCount} in 12 months, so the loan is routed to a licensed mortgage loan originator.${bucketNote(counts.unknownDwelling)}`,
-      curingFact: `Record the RMLO engagement for this deal: the originator's name, the licence identifier as they state it, and the engagement date. AcreOS records what is stated; it does not check the licence.${bucketCure(counts.unknownDwelling)}`,
+      curingFact: `Record the RMLO engagement for this deal: the originator's name, the licence identifier as they state it, and the engagement date. Eighty Chains records what is stated; it does not check the licence.${bucketCure(counts.unknownDwelling)}`,
     });
   }
 

@@ -1,12 +1,12 @@
 /**
  * Public Developer API & Ecosystem (EPIC 8)
  *
- * AcreOS becomes the connectivity layer for land investing software:
+ * Eighty Chains becomes the connectivity layer for land investing software:
  *   - The way Stripe is for payments in commerce
  *   - The way Twilio is for communications
  *   - The way Plaid is for financial data
  *
- * Land investing is a fragmented ecosystem. AcreOS becomes the infrastructure.
+ * Land investing is a fragmented ecosystem. Eighty Chains becomes the infrastructure.
  *
  * Revenue model:
  *   - Free: 1,000 API calls/day (generous to attract builders)
@@ -162,7 +162,7 @@ export function buildWebhookPayload(
     data: {
       object: data,
     },
-    // AcreOS-specific metadata
+    // Eighty Chains-specific metadata
     acreos: {
       platform: "acreos",
       version: process.env.npm_package_version || "1.0.0",
@@ -182,7 +182,7 @@ export function signWebhookPayload(rawJson: string, secret: string): string {
 // ---------------------------------------------------------------------------
 // Embeddable Widgets
 //
-// Third-party sites can embed AcreOS intelligence with a single script tag:
+// Third-party sites can embed Eighty Chains intelligence with a single script tag:
 // <script src="<app origin>/embed.js" data-widget="deal-analyzer" data-key="pub_xxx"></script>
 // ---------------------------------------------------------------------------
 
@@ -196,7 +196,7 @@ export function generateWidgetEmbedCode(widget: EmbeddableWidget): string {
   const appUrl = appOrigin();
   const config = JSON.stringify(widget.config).replace(/'/g, "\\'");
 
-  return `<!-- AcreOS ${widget.widgetType.replace("_", " ")} Widget -->
+  return `<!-- Eighty Chains ${widget.widgetType.replace("_", " ")} Widget -->
 <div id="acreos-widget-${widget.widgetType}"></div>
 <script>
   (function() {
@@ -209,7 +209,7 @@ export function generateWidgetEmbedCode(widget: EmbeddableWidget): string {
     document.head.appendChild(script);
   })();
 </script>
-<!-- End AcreOS Widget -->`;
+<!-- End Eighty Chains Widget -->`;
 }
 
 // ---------------------------------------------------------------------------
@@ -220,12 +220,12 @@ export function generateWidgetEmbedCode(widget: EmbeddableWidget): string {
 export const ACREOS_OPENAPI_SPEC = {
   openapi: "3.0.3",
   info: {
-    title: "AcreOS Public API",
+    title: "Eighty Chains Public API",
     version: "1.0.0",
     description: `
-# AcreOS Land Investing Platform API
+# Eighty Chains Land Investing Platform API
 
-The AcreOS API gives developers programmatic access to the most powerful land investing intelligence platform.
+The Eighty Chains API gives developers programmatic access to the most powerful land investing intelligence platform.
 
 ## Authentication
 All API requests require an API key in the Authorization header:
@@ -241,7 +241,7 @@ Subscribe to real-time events via webhooks. All events are signed with HMAC-SHA2
 See the Webhooks section for the full event type list.
     `.trim(),
     contact: {
-      name: "AcreOS Developer Support",
+      name: "Eighty Chains Developer Support",
       url: `https://docs.${MAIN_DOMAIN}`,
       email: BRAND_EMAIL.api,
     },
@@ -254,7 +254,7 @@ See the Webhooks section for the full event type list.
   security: [{ BearerAuth: [] }],
   components: {
     securitySchemes: {
-      BearerAuth: { type: "http", scheme: "bearer", description: "AcreOS API key" },
+      BearerAuth: { type: "http", scheme: "bearer", description: "Eighty Chains API key" },
     },
     schemas: {
       Property: {
@@ -267,7 +267,7 @@ See the Webhooks section for the full event type list.
           sizeAcres: { type: "number" },
           zoning: { type: "string" },
           assessedValue: { type: "number" },
-          estimatedValue: { type: "number", description: "AcreOS AVM estimate" },
+          estimatedValue: { type: "number", description: "Eighty Chains AVM estimate" },
           hasRoadAccess: { type: "boolean" },
           hasUtilities: { type: "boolean" },
           floodZone: { type: "string" },

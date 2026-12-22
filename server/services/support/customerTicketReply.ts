@@ -30,7 +30,7 @@ export async function whyNotPax(
   ticket: Pick<SupportTicket, "id" | "assignedAgent" | "resolutionType" | "category" | "subject" | "description">,
   message: string,
 ): Promise<string | null> {
-  if (ticket.assignedAgent !== "pax" || ticket.resolutionType === "escalated") return "the ticket is with the AcreOS team";
+  if (ticket.assignedAgent !== "pax" || ticket.resolutionType === "escalated") return "the ticket is with the Eighty Chains team";
   try {
     const { supportAutoSendExclusion } = await import("../decisionsInbox");
     return supportAutoSendExclusion({

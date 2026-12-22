@@ -36,7 +36,7 @@ export function TcpaComplianceBanner({
           prior express written consent to receive text messages from you. Include
           your business name, an opt-out instruction (&ldquo;Reply STOP to
           unsubscribe&rdquo;), and help instructions (&ldquo;Reply HELP&rdquo;)
-          in the first message. AcreOS automatically suppresses contacts who
+          in the first message. Eighty Chains automatically suppresses contacts who
           have replied STOP or are on the do-not-contact list — do not remove
           those guards.
         </AlertDescription>

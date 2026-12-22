@@ -147,8 +147,8 @@ export default function SyndicationPage() {
         title: posted > 0 ? `Posted to ${posted} of ${all.length} channels` : "Nothing was posted",
         description:
           pasteReady > 0
-            ? "Ready-to-paste text is below. Other channels post only on your own account, which AcreOS can't connect yet."
-            : "These channels post only on your own account with them, which AcreOS can't connect yet.",
+            ? "Ready-to-paste text is below. Other channels post only on your own account, which Eighty Chains can't connect yet."
+            : "These channels post only on your own account with them, which Eighty Chains can't connect yet.",
       });
     } catch (err: any) {
       toast({
@@ -173,7 +173,7 @@ export default function SyndicationPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold">Listing syndication</h1>
         <p className="text-muted-foreground text-sm mt-0.5">
-          AcreOS prepares the copy. Land.com, Facebook and the other portals post on your own account with each,
+          Eighty Chains prepares the copy. Land.com, Facebook and the other portals post on your own account with each,
           which can&apos;t be connected yet; Craigslist gets ready-to-paste text.
         </p>
       </div>
@@ -423,7 +423,7 @@ export default function SyndicationPage() {
                     )}
                     {platform.connection === "customer_account" && (
                       <p className="text-xs text-muted-foreground mt-1">
-                        Posts on your own {platform.name} account, which AcreOS can't connect yet.
+                        Posts on your own {platform.name} account, which Eighty Chains can't connect yet.
                       </p>
                     )}
                   </CardContent>

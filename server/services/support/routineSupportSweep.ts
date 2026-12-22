@@ -28,7 +28,7 @@ import {
   type TicketText,
 } from "./routineSupportPolicy";
 
-const PLATFORM_SUPPORT = "routine-support policy: AcreOS's own support desk reads the ticket a frozen support reply answers (AcreOS operating itself)";
+const PLATFORM_SUPPORT = "routine-support policy: Eighty Chains' own support desk reads the ticket a frozen support reply answers (Eighty Chains operating itself)";
 /** The pseudo-grant id carried into the executor so it re-checks every delegated-release rule. */
 const ROUTINE_SUPPORT_RELEASE_ID = "policy:routine-support-2026-10-09";
 

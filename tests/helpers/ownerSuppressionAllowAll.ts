@@ -9,7 +9,7 @@
  *     (await import("../helpers/ownerSuppressionAllowAll")).ownerSuppressionAllowAll);
  */
 export const ownerSuppressionAllowAll = {
-  OWNER_OPTOUT_REASON: "Owner opt-out request on file with AcreOS (platform-wide; do not contact)",
+  OWNER_OPTOUT_REASON: "Owner opt-out request on file with Eighty Chains (platform-wide; do not contact)",
   assertOwnerContactAllowed: async () => undefined,
   ownerContactRefusal: async () => null,
   stampOwnerSuppression: async <T,>(rows: T[]) => ({ rows, suppressedCount: 0 }),

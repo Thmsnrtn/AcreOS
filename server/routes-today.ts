@@ -1042,7 +1042,7 @@ async function composeBriefWithPax(
   const prefix = inputs.firstClosePrefix ?? "";
 
   const system =
-    `You are Pax, the AcreOS assistant. Write a single-sentence morning brief for ${personaLabel}. ` +
+    `You are Pax, the Eighty Chains assistant. Write a single-sentence morning brief for ${personaLabel}. ` +
     `Use only the numbers given — do not invent. Each number means exactly what its key says: never describe ` +
     `it as replies, overnight activity, saves, rent, or money already received. ` +
     `Calm, specific, no exclamation marks, no emoji, no greeting. ` +

@@ -58,7 +58,7 @@ interface GenerateBundleResult {
 export async function generateBundle(input: GenerateBundleInput): Promise<GenerateBundleResult> {
   let brand = await getAcreosBrandProfile();
   if (!brand) {
-    logger.info("[cmoAgent] AcreOS brand profile not yet seeded — seeding now");
+    logger.info("[cmoAgent] Eighty Chains brand profile not yet seeded — seeding now");
     brand = await seedAcreosBrandProfile();
   }
 

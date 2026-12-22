@@ -376,7 +376,7 @@ function listingVarianceLabel(days: number): string {
 }
 
 export default function RehabDetailPage() {
-  useDocumentTitle("Rehab — AcreOS");
+  useDocumentTitle("Rehab — Eighty Chains");
   const [match, params] = useRoute("/rehabs/:id");
   const id = params?.id ?? "";
   const { toast } = useToast();

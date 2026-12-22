@@ -124,7 +124,7 @@ describe("outcome after creating an invite", () => {
   it.each([
     ["not_configured", /email delivery isn't set up on this server/],
     ["simulated", /simulated send; nothing was emailed/],
-    ["suppressed", /AcreOS can't email this address/],
+    ["suppressed", /Eighty Chains can't email this address/],
     ["failed", /sending failed/],
   ])("%s: says not emailed and offers the link to copy", async (delivery, line) => {
     API.create = [created(2, "b@example.com", delivery)];

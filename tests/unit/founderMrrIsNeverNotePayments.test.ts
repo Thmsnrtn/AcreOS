@@ -1,9 +1,9 @@
 /**
- * AcreOS MRR on a founder surface is never borrower note payments.
+ * Eighty Chains MRR on a founder surface is never borrower note payments.
  *
  * The `payments` table holds BORROWER NOTE PAYMENTS: money a customer's
- * borrowers paid the customer, in numeric DOLLARS. It is not AcreOS revenue.
- * Founder surfaces summed it and showed the result as AcreOS "MRR", "ARR" and
+ * borrowers paid the customer, in numeric DOLLARS. It is not Eighty Chains revenue.
+ * Founder surfaces summed it and showed the result as Eighty Chains "MRR", "ARR" and
  * "Revenue" — and read its dollars as cents:
  *
  *   - the weekly founder digest's "Est. MRR" / "Est. ARR" / "Rev WoW" tiles;
@@ -14,9 +14,9 @@
  *     invented confidence (`0.9 - i * 0.15`), on the mounted
  *     /founder/customers/health page;
  *   - the Ledger agent's `revenue30dCents` and the strategic-proposal prompt's
- *     "Payments (7d): N charges", both read by a model as AcreOS revenue.
+ *     "Payments (7d): N charges", both read by a model as Eighty Chains revenue.
  *
- * The one AcreOS MRR is `liveMrrDetail()` (list price, billed not collected,
+ * The one Eighty Chains MRR is `liveMrrDetail()` (list price, billed not collected,
  * always labelled), with history in `mrr_snapshots`.
  *
  * The gate reads a DERIVED population (every founder-facing server file, by
@@ -34,7 +34,7 @@
  * comment that names a forbidden shape cannot be mistaken for it.
  * Then the behaviour: the pure helpers, and the two routes over a fake reader.
  *
- * READERS (2026-12-18, second pass). Every other founder reader of AcreOS MRR
+ * READERS (2026-12-18, second pass). Every other founder reader of Eighty Chains MRR
  * goes through liveMrrDetail() too. Before it:
  *   - the `forge_revenue` resolver and GET /business-intelligence SUMmed
  *     `organizations.monthly_price_cents`, a column that does not exist — the
@@ -161,7 +161,7 @@ function founderPopulation(): string[] {
   }
   // Founder-feeding modules outside those names: the revenue agent, the
   // agent-data resolvers every founder briefing/agent context reads, and the
-  // strategic-proposal prompt about AcreOS's own business.
+  // strategic-proposal prompt about Eighty Chains' own business.
   for (const f of [
     "server/routes-founder-intelligence.ts",
     "server/agents/revenue.ts",
@@ -180,7 +180,7 @@ const POPULATION_FLOOR = 92;
  */
 const NOTE_PAYMENT_READERS: Record<string, { surfaceName: string }> = {
   "server/services/strategicProposals.ts": {
-    surfaceName: "Customer note payments received from their borrowers (7d, all orgs; NOT AcreOS revenue)",
+    surfaceName: "Customer note payments received from their borrowers (7d, all orgs; NOT Eighty Chains revenue)",
   },
   "server/services/agentDataResolvers.ts": {
     surfaceName: "customerNotePaymentsReceived30dUsd",
@@ -188,7 +188,7 @@ const NOTE_PAYMENT_READERS: Record<string, { surfaceName: string }> = {
   // The Letter's customer-outcomes block (#1473): a COUNT of completed note
   // payments customers received this week vs last, rendered by
   // shared/outcomes/founderWeek.ts as "Note payments customers received: …".
-  // No amount is read; AcreOS MRR in the same report is mrrNow.
+  // No amount is read; Eighty Chains MRR in the same report is mrrNow.
   "server/services/founder/founderWeek.ts": {
     surfaceName: "notePayments",
   },
@@ -345,7 +345,7 @@ function fractionalLiterals(sf: ts.SourceFile, unit: ts.Node): string[] {
 
 // ── 1–2. The note-payments rule over the founder population ─────────────────
 
-describe("founder surfaces — AcreOS MRR is never borrower note payments", () => {
+describe("founder surfaces — Eighty Chains MRR is never borrower note payments", () => {
   const population = founderPopulation();
 
   it("the population is derived, includes every named MRR surface, and is above its floor", () => {
@@ -371,7 +371,7 @@ describe("founder surfaces — AcreOS MRR is never borrower note payments", () =
     expect(
       offenders,
       "these founder-facing files read `payments` (borrower note payments, the customers' money, in dollars). " +
-        "AcreOS MRR is liveMrrDetail(); if a surface genuinely shows customer note payments, add it to NOTE_PAYMENT_READERS with the name it shows",
+        "Eighty Chains MRR is liveMrrDetail(); if a surface genuinely shows customer note payments, add it to NOTE_PAYMENT_READERS with the name it shows",
     ).toEqual([]);
   });
 
@@ -604,7 +604,7 @@ function callsNamed(unit: ts.Node, name: string): number {
   return calls;
 }
 
-describe("every founder reader of AcreOS MRR is liveMrrDetail()", () => {
+describe("every founder reader of Eighty Chains MRR is liveMrrDetail()", () => {
   const servers = serverSources();
 
   it("(a) no server source names organizations.monthly_price_cents while the schema does not define it", () => {
@@ -622,7 +622,7 @@ describe("every founder reader of AcreOS MRR is liveMrrDetail()", () => {
     expect(
       offenders,
       "these files name organizations.monthly_price_cents, which the schema does not define — the query throws at runtime " +
-        "(and an allSettled/catch turns that into $0). AcreOS MRR is liveMrrDetail()",
+        "(and an allSettled/catch turns that into $0). Eighty Chains MRR is liveMrrDetail()",
     ).toEqual([]);
   });
 

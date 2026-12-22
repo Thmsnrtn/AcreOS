@@ -98,7 +98,7 @@ function StatusBadge({ status }: { status: ImportJob["status"] }) {
 }
 
 export default function DataImportPage() {
-  useDocumentTitle("Import Data — AcreOS");
+  useDocumentTitle("Import Data — Eighty Chains");
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [busyKind, setBusyKind] = useState<ImportKind | null>(null);
@@ -142,7 +142,7 @@ export default function DataImportPage() {
           title: body.successCount > 0 ? "Import complete" : "No new records imported",
           description:
             `${body.successCount} imported` +
-            (skipped ? ` · ${skipped} already in AcreOS` : "") +
+            (skipped ? ` · ${skipped} already in Eighty Chains` : "") +
             (failed ? ` · ${failed} rows couldn't be read` : "") +
             "." +
             (ignored ? ` Columns not imported: ${ignored}.` : ""),

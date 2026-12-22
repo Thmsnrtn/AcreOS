@@ -268,7 +268,7 @@ function isoWeekKey(d: Date): string {
   return `${target.getUTCFullYear()}-${String(week).padStart(2, "0")}`;
 }
 
-const MEMORY_SYSTEM_PROMPT = `You are distilling one AcreOS agent's week of decisions into a short memory note that THE SAME AGENT will read before deciding next week.
+const MEMORY_SYSTEM_PROMPT = `You are distilling one Eighty Chains agent's week of decisions into a short memory note that THE SAME AGENT will read before deciding next week.
 
 Purpose: give the agent durable knowledge of what worked, what didn't, and what to do differently — at a level deeper than just "this decision was wrong." Think of it as the agent's journal entry.
 

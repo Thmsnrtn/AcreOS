@@ -4,8 +4,8 @@
  * Free-traffic motion #2 (the snowball): the /tools/*\/embed routes are already
  * iframe-friendly. This surfaces a one-click "Embed this free tool" snippet on
  * the public tool page so bloggers, county sites, and forum posts can drop the
- * tool into their own site — giving AcreOS backlinks (SEO), referral traffic,
- * and brand. Every embed carries the "Powered by AcreOS" backlink + utm tags
+ * tool into their own site — giving Eighty Chains backlinks (SEO), referral traffic,
+ * and brand. Every embed carries the "Powered by Eighty Chains" backlink + utm tags
  * the embed page already renders.
  */
 import { useState } from "react";
@@ -31,7 +31,7 @@ export function EmbedToolCard({
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
 
-  const snippet = `<iframe src="${CANONICAL_ORIGIN}${embedPath}" width="100%" height="${height}" style="border:1px solid rgba(0,0,0,0.1);border-radius:12px" title="Free ${title} by AcreOS" loading="lazy"></iframe>`;
+  const snippet = `<iframe src="${CANONICAL_ORIGIN}${embedPath}" width="100%" height="${height}" style="border:1px solid rgba(0,0,0,0.1);border-radius:12px" title="Free ${title} by Eighty Chains" loading="lazy"></iframe>`;
 
   async function copy() {
     try {

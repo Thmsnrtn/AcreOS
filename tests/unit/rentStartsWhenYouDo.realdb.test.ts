@@ -145,8 +145,8 @@ describe.runIf(realDbAvailable)("rent, stays and lead paint — real routes, rea
     const { id, created, activated } = await activeLease();
     const rest = "rent on this lease from March 2027, and does not post the 50 months before that (January 2023 to February 2027); " +
       "post those yourself under Rent due on the Rent roll if the tenant still owes any.";
-    expect(created.earlierStartNotice).toBe(`Once you activate it, AcreOS posts ${rest}`);
-    expect(activated.earlierStartNotice).toBe(`AcreOS posts ${rest}`);
+    expect(created.earlierStartNotice).toBe(`Once you activate it, Eighty Chains posts ${rest}`);
+    expect(activated.earlierStartNotice).toBe(`Eighty Chains posts ${rest}`);
     await runCycle(TODAY);
     expect(await months(id)).toEqual(["2027-03"]);
     expect(ours.late.filter((l) => l === id)).toHaveLength(1);
@@ -208,7 +208,7 @@ describe.runIf(realDbAvailable)("rent, stays and lead paint — real routes, rea
   it("a renewal recorded late keeps the months since the old lease ended, through two renewals", async () => {
     await setToday("2027-03-01");
     const { id } = await activeLease({ startDate: "2027-01-01", endDate: "2027-04-30" });
-    // Entered in July: the term it records began in May, on a tenancy AcreOS has tracked since March.
+    // Entered in July: the term it records began in May, on a tenancy Eighty Chains has tracked since March.
     await setToday("2027-07-10");
     const second = await send("post", `/api/leases/${id}/renew`, { newEndDate: "2027-05-31" });
     expect(second.status, JSON.stringify(second.body)).toBe(201);
@@ -257,7 +257,7 @@ describe.runIf(realDbAvailable)("rent, stays and lead paint — real routes, rea
     const { paxGenerateScheduledRentCharges } = await import("../../server/ai/buyHoldTools");
     const out = await paxGenerateScheduledRentCharges(orgId, "test-operator", { lease_id: id });
     expect(out.ok && out.data.inserted).toBe(1);
-    expect(out.ok && out.data.message).toContain("Months from before AcreOS was tracking a lease are not posted this way");
+    expect(out.ok && out.data.message).toContain("Months from before Eighty Chains was tracking a lease are not posted this way");
     expect(await months(id)).toEqual(["2027-03"]);
   });
 

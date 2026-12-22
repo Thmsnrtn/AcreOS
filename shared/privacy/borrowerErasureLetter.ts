@@ -1,7 +1,7 @@
 /**
  * The S-1 borrower letter (P2-6 S2, roadmap A-5).
  *
- * A borrower never chose AcreOS — their lender did — and when a borrower asks
+ * A borrower never chose Eighty Chains — their lender did — and when a borrower asks
  * for erasure the answer today is a refusal by code name
  * (`RETENTION_REQUIRED_LOAN_RECORDS`, server/services/gdprService.ts
  * eraseLeadSubject). This module turns that posture into a plain-English
@@ -108,7 +108,7 @@ export function buildBorrowerErasureLetter(ctx: BorrowerLetterContext): Borrower
       {
         heading: "Who holds your record",
         paragraphs: [
-          `${Lender} is your lender and holds the record of ${loan}. AcreOS is the software ${lender} uses to service it. ` +
+          `${Lender} is your lender and holds the record of ${loan}. Eighty Chains is the software ${lender} uses to service it. ` +
             `This letter is about one question borrowers ask us: what happens if you ask for your information to be erased.`,
         ],
       },
@@ -130,14 +130,14 @@ export function buildBorrowerErasureLetter(ctx: BorrowerLetterContext): Borrower
           `Privacy law lets a record be kept when a legal obligation requires it, even when the person it describes asks for erasure. ` +
             `The basis recorded in our system is GDPR Article 17(3)(b), the legal-obligation exception, because tax reporting is built from ` +
             `the borrower record.`,
-          `This is the position AcreOS takes today. Our founder and counsel may still decide that some parts of a borrower record can be ` +
+          `This is the position Eighty Chains takes today. Our founder and counsel may still decide that some parts of a borrower record can be ` +
             `erased without touching tax reporting. If that changes, this letter changes with it.`,
         ],
       },
       {
         heading: "What you can ask for instead: a complete copy",
         paragraphs: [
-          `You can ask for a copy of everything ${lender} holds about you on AcreOS. That copy includes:`,
+          `You can ask for a copy of everything ${lender} holds about you on Eighty Chains. That copy includes:`,
         ],
         list: RECORD_CONTENTS,
       },
@@ -156,7 +156,7 @@ export function buildBorrowerErasureLetter(ctx: BorrowerLetterContext): Borrower
               `through this portal and ask them to pass your request on.`
             : `Email ${PRIVACY_REQUEST_EMAIL} from the address ${lender} has on file for this loan. Or send ${lender} a message through ` +
               `this portal and ask them to pass your request on.`,
-          `Before anything is released, a person at AcreOS records an identity check on your request. The match is made on that email ` +
+          `Before anything is released, a person at Eighty Chains records an identity check on your request. The match is made on that email ` +
             `address exactly: a name, a phone number or a street address alone is never enough, and your record with each lender is ` +
             `handled separately.`,
           `If something in your record is wrong, ask ${lender} to correct it. The record is theirs to maintain.`,
@@ -164,8 +164,8 @@ export function buildBorrowerErasureLetter(ctx: BorrowerLetterContext): Borrower
       },
     ],
     closing: [
-      `You did not choose AcreOS; ${lender} did. That is exactly why we would rather tell you plainly what is kept, and why, than hand you a code.`,
+      `You did not choose Eighty Chains; ${lender} did. That is exactly why we would rather tell you plainly what is kept, and why, than hand you a code.`,
     ],
-    signoff: "AcreOS",
+    signoff: "Eighty Chains",
   };
 }

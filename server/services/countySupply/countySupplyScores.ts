@@ -2531,7 +2531,7 @@ export const COUNTY_SUPPLY_SCORES: CountySupplyRecord[] = [
   "determinationGrade": "published-text/none",
   "friction": "fee+agreement",
   "parcels": null,
-  "scopeNote": "Tiered licence: AcreOS's model (distributing data for a fee / by subscription) is contemplated only at the unrestricted tier, $5,000 for the Parcel File (single-use $300 / restricted $500 tiers do not cover it).",
+  "scopeNote": "Tiered licence: Eighty Chains' model (distributing data for a fee / by subscription) is contemplated only at the unrestricted tier, $5,000 for the Parcel File (single-use $300 / restricted $500 tiers do not cover it).",
   "sourcePack": "W4C-AZ-Yavapai.md"
  },
  {

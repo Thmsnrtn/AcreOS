@@ -1,7 +1,7 @@
 /**
  * The note record — V-Notes-1 N2. One org-scoped read for /notes/:id: the
  * note's terms, yield fields and document set with the provenance of every
- * value, and the collateral's data picture from AcreOS's public-record parcel
+ * value, and the collateral's data picture from Eighty Chains' public-record parcel
  * warehouse.
  *
  *   - NO NUMBER WITHOUT PROVENANCE. Each term carries the observation it came
@@ -92,7 +92,7 @@ const CALENDAR_LABEL: Record<(typeof NOTE_CALENDAR_EVENT_TYPES)[number], string>
   rate_adjustment: "Next rate adjustment",
 };
 const CALENDAR_ABSENT: Record<(typeof NOTE_CALENDAR_EVENT_TYPES)[number], string> = {
-  payment_due: "no import stated a next payment date; AcreOS does not derive one from the due day",
+  payment_due: "no import stated a next payment date; Eighty Chains does not derive one from the due day",
   maturity: "no import stated a maturity date",
   balloon: "no import stated a balloon date",
   rate_adjustment: "no import stated a rate adjustment date (a fixed-rate note has none)",
@@ -228,7 +228,7 @@ async function collateralPicture(rows: NoteFieldObservation[]): Promise<Collater
   return {
     status: "matched",
     searchedFor,
-    reason: "matched an AcreOS-held public-record parcel by county parcel id",
+    reason: "matched a public-record parcel Eighty Chains holds by county parcel id",
     parcel: {
       parcelKey: v.parcelKey,
       apid: v.apid,
@@ -238,9 +238,9 @@ async function collateralPicture(rows: NoteFieldObservation[]): Promise<Collater
       tax: {
         taxAmountCents: cents(row.taxAmount),
         taxYear: row.taxYear ?? null,
-        delinquency: { status: "never_searched", reason: "AcreOS holds no tax-payment status for this parcel; delinquency has not been checked" },
+        delinquency: { status: "never_searched", reason: "Eighty Chains holds no tax-payment status for this parcel; delinquency has not been checked" },
       },
-      seniorLiens: { status: "never_searched", reason: "no lien search has been performed; AcreOS holds no recorded-lien data for this parcel" },
+      seniorLiens: { status: "never_searched", reason: "no lien search has been performed; Eighty Chains holds no recorded-lien data for this parcel" },
       hazards: { status: "never_searched", reason: "no hazard lookup (flood, wildfire) has been run for this parcel" },
     },
   };

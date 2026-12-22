@@ -156,7 +156,7 @@ async function buildIndex() {
   }, {});
 
   let html = `<!doctype html>
-<html><head><meta charset="utf-8" /><title>AcreOS Visual Gap Comparisons</title>
+<html><head><meta charset="utf-8" /><title>Eighty Chains Visual Gap Comparisons</title>
 <style>
   body { font: 400 14px/1.5 -apple-system, sans-serif; max-width: 960px; margin: 0 auto; padding: 32px; color: #111827; background: #fff; }
   h1 { font: 600 28px/1.2 -apple-system, sans-serif; margin: 0 0 8px; }
@@ -172,7 +172,7 @@ async function buildIndex() {
   .src { color: #9ca3af; font-size: 12px; margin-left: 12px; }
 </style></head>
 <body>
-  <h1>AcreOS Visual Gap Comparisons</h1>
+  <h1>Eighty Chains Visual Gap Comparisons</h1>
   <p style="color:#6b7280;">Gap 1.0 automated pre-pass — Claude Design prototype vs production at acreos.io</p>
   <div class="summary">
     <div class="summary-item"><b>${counts["CONFIDENT-PASS"] || 0}</b> ${badge("CONFIDENT-PASS")} pass</div>

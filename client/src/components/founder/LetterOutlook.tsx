@@ -3,7 +3,7 @@
  * the outlook is fetched only when opened.
  *
  * Every block says what KIND of number it is — research nowcast, walk-forward
- * backtest, live ledger, or AcreOS's own ledger plus labelled assumptions —
+ * backtest, live ledger, or Eighty Chains' own ledger plus labelled assumptions —
  * and the evidence level the ladder gives it. Nothing here is a customer
  * surface; customers see no forecast until a live scored record clears the
  * gate, and the gate's unmet bars are listed in words.
@@ -123,7 +123,7 @@ function OutlookBody({ o }: { o: Outlook }) {
         ))}
       </Block>
 
-      <Block title="Downturn runway" kind="AcreOS ledger + labelled assumptions" testId="outlook-runway">
+      <Block title="Downturn runway" kind="Eighty Chains ledger + labelled assumptions" testId="outlook-runway">
         {o.downturnRunway.ok ? (
           <>
             <p>{o.downturnRunway.value.normal.label}: {months(o.downturnRunway.value.normal.monthsToZero, o.downturnRunway.value.horizonMonths)}.</p>

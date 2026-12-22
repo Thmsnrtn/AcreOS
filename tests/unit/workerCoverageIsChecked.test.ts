@@ -16,8 +16,8 @@ const DISPATCH = "# Team-state preamble (auto-generated, 15-min refresh)";
 
 describe("worker coverage", () => {
   it("names each worker shape; non-worker calls are not counted", () => {
-    expect(workerShapeOf("AcreOS role worker — Support You answer")).toBe("role worker: support");
-    expect(workerShapeOf("You are Pax, the AcreOS Support Agent")).toBe("pax");
+    expect(workerShapeOf("Eighty Chains role worker — Support You answer")).toBe("role worker: support");
+    expect(workerShapeOf("You are Pax, the Eighty Chains Support Agent")).toBe("pax");
     expect(workerShapeOf(DISPATCH)).toMatch(/autopilot dispatch/);
     expect(workerShapeOf("You are a constitutional pre-call screener")).toBeNull();
   });
@@ -28,9 +28,9 @@ describe("worker coverage", () => {
   });
 
   it("a modelled worker passes; a skip rate at or under the limit passes, over it fails", () => {
-    const ok = Array.from({ length: 100 }, (_, i) => ({ caller: "AcreOS role worker — Writer", brain: i < NO_ANSWER_MAX_SHARE * 100 ? BRAIN_SKIPPED : "applied" }));
+    const ok = Array.from({ length: 100 }, (_, i) => ({ caller: "Eighty Chains role worker — Writer", brain: i < NO_ANSWER_MAX_SHARE * 100 ? BRAIN_SKIPPED : "applied" }));
     expect(workerCoverage(ok).failing).toEqual([]);
-    ok.push({ caller: "AcreOS role worker — Writer", brain: BRAIN_SKIPPED }, { caller: "AcreOS role worker — Writer", brain: BRAIN_SKIPPED });
+    ok.push({ caller: "Eighty Chains role worker — Writer", brain: BRAIN_SKIPPED }, { caller: "Eighty Chains role worker — Writer", brain: BRAIN_SKIPPED });
     expect(workerCoverage(ok).failing).toHaveLength(1);
   });
 

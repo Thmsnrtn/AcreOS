@@ -101,7 +101,7 @@ export function registerWholesalerRuleRoutes(app: Express): void {
               recommendation: "double_close_only",
               citation: null,
               summary:
-                `No rule entry on file for ${state}. AcreOS BLOCKS assignment-template generation for unseeded states until counsel has reviewed the state's broker-licensing + assignment-disclosure regime. Use the double-close path or request a statute review from support.`,
+                `No rule entry on file for ${state}. Eighty Chains BLOCKS assignment-template generation for unseeded states until counsel has reviewed the state's broker-licensing + assignment-disclosure regime. Use the double-close path or request a statute review from support.`,
               detail:
                 "Unseeded states are treated as license-required by default. " +
                 "Reason: in the post–Dodd-Frank wave, the states that most " +
@@ -185,12 +185,12 @@ export async function checkAssignmentCompliance(
       warn: false,
       recommendation: "double_close_only",
       citation: null,
-      summary: `No rule entry on file for ${stateUp}. AcreOS blocks assignment-template generation in unseeded states; use the double-close flow or request a statute review.`,
+      summary: `No rule entry on file for ${stateUp}. Eighty Chains blocks assignment-template generation in unseeded states; use the double-close flow or request a statute review.`,
       attorneyReviewed: false,
     };
   }
 
-  // license_required → block. Trey's exact framing: "If AcreOS lets me
+  // license_required → block. Trey's exact framing: "If Eighty Chains lets me
   // generate and send an assignment-of-contract document in a regulated
   // state without a warning, the platform is materially complicit."
   // We go further than warning when the state is license_required —

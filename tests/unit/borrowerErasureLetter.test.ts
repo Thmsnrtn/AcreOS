@@ -4,7 +4,7 @@
  * The letter in shared/privacy/borrowerErasureLetter.ts is prose, and prose
  * drifts: the refusal could be flipped, the export registry could gain a
  * domain, the identity posture could loosen, and the letter would go on
- * promising yesterday's behaviour to a borrower who never chose AcreOS. Each
+ * promising yesterday's behaviour to a borrower who never chose Eighty Chains. Each
  * case below pins one factual claim to the production code it describes, so
  * that changing the behaviour turns the letter red in the same run.
  *
@@ -110,7 +110,7 @@ describe("S-1 borrower letter — grounds and refusal code trace to the erasure 
     }
     // The registry says the ruling is pending; the letter must not present it as settled.
     expect(reason).toMatch(/pending/i);
-    expect(text).toMatch(/position AcreOS takes today/);
+    expect(text).toMatch(/position Eighty Chains takes today/);
   });
 
   it("names the refusal code the erasure path throws for a borrower, and that path still throws it", () => {

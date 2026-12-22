@@ -56,7 +56,7 @@ function csrf(): Record<string, string> {
 }
 
 export default function FcraSubstantiveFormPage() {
-  useDocumentTitle("FCRA attestation — AcreOS");
+  useDocumentTitle("FCRA attestation — Eighty Chains");
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [screen, setScreen] = useState<1 | 2 | 3>(1);
@@ -118,7 +118,7 @@ export default function FcraSubstantiveFormPage() {
               screening you run will require a per-lookup justification on top of this annual record.
             </p>
             <Button asChild>
-              <Link href="/today">Back to AcreOS</Link>
+              <Link href="/today">Back to Eighty Chains</Link>
             </Button>
           </CardContent>
         </Card>
@@ -297,7 +297,7 @@ export default function FcraSubstantiveFormPage() {
             <CardHeader>
               <CardTitle>Step 3 of 3: Acknowledgements</CardTitle>
               <CardDescription>
-                You must explicitly acknowledge both duties before AcreOS will permit a tenant-screening
+                You must explicitly acknowledge both duties before Eighty Chains will permit a tenant-screening
                 lookup under your account.
               </CardDescription>
             </CardHeader>
@@ -345,7 +345,7 @@ export default function FcraSubstantiveFormPage() {
                 <div className="flex items-start gap-2 p-3 rounded-md bg-acr-warn/10 border border-acr-warn/30">
                   <AlertTriangle className="w-4 h-4 mt-0.5 text-acr-warn flex-shrink-0" aria-hidden="true" />
                   <p className="text-xs text-muted-foreground">
-                    Both acknowledgements are required. AcreOS won't process tenant screenings without an
+                    Both acknowledgements are required. Eighty Chains won't process tenant screenings without an
                     operator-confirmed adverse-action and retention commitment on file.
                   </p>
                 </div>

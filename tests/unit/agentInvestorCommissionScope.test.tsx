@@ -7,7 +7,7 @@
  * forecast, client-vs-own-book tagging, a dual-agency tracker and automatic
  * commission recording "live now". None had a screen. The note then swung
  * too far the other way and called rates, split, assignment, tagging and
- * forecast "not set up in AcreOS yet" — false on the walked build, where all
+ * forecast "not set up in Eighty Chains yet" — false on the walked build, where all
  * five were exercised through the API and a commission was recorded on close
  * (AI-DEF-2, 2026-12-01). The truth the note now carries: those five ARE set
  * up, through the API only — no screen sets them — while the records they
@@ -33,7 +33,7 @@
  *      seam, not to a client caller;
  *   5. the tier tab shows the org's saved rates or says none are saved —
  *      never a rate the org did not set — and its empty state carries the
- *      same API-only truth, never "not available in AcreOS yet".
+ *      same API-only truth, never "not available in Eighty Chains yet".
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -204,7 +204,7 @@ const REACHABLE: Array<{ name: string; claim: RegExp; proven: () => void }> = [
 ];
 
 /**
- * Capabilities that ARE set up in AcreOS but only through the API — no
+ * Capabilities that ARE set up in Eighty Chains but only through the API — no
  * screen sets them (AI-DEF-2, 2026-12-01). Each entry pins: the capability
  * is named in the note's API-only paragraph; the live list does not present
  * its setup/action as something this page does (displaying its results —
@@ -305,7 +305,7 @@ describe("the commission scope note", () => {
     // The paragraph's framing is the API-only truth, never the old lie.
     expect(notYet).toMatch(/No screen for these yet/i);
     expect(notYet).toMatch(/set up through the API/i);
-    expect(notYet).not.toMatch(/Not set up in AcreOS yet/i);
+    expect(notYet).not.toMatch(/Not set up in Eighty Chains yet/i);
     for (const c of API_ONLY) {
       expect(live, `"${c.name}" is presented as something this page does`).not.toMatch(c.liveClaim);
       expect(notYet, `"${c.name}" is not named in the API-only paragraph`).toMatch(c.inNote);
@@ -361,9 +361,9 @@ describe("the tier tab shows only the org's own rates", () => {
     expect(container.querySelector("table")).toBeNull();
     // The empty state carries the same API-only truth as the scope note
     // (AI-DEF-2): rates ARE set up, through the API — never "not available
-    // in AcreOS yet".
+    // in Eighty Chains yet".
     expect(container.textContent).toMatch(/set up through the API/i);
-    expect(container.textContent).not.toMatch(/not available in AcreOS yet/i);
+    expect(container.textContent).not.toMatch(/not available in Eighty Chains yet/i);
   });
 
   it("saved rates: lists exactly those tiers", async () => {

@@ -153,7 +153,7 @@ export function checkContractForDeed(input: ContractForDeedInput): ContractForDe
   return {
     covered: false,
     state,
-    message: `Not yet covered: AcreOS has no cited contract-for-deed rule for ${state || "this state"}. That is not the same as no rules — read the state's statute and confirm with a local attorney before using a contract for deed.`,
+    message: `Not yet covered: Eighty Chains has no cited contract-for-deed rule for ${state || "this state"}. That is not the same as no rules — read the state's statute and confirm with a local attorney before using a contract for deed.`,
     disclaimer: DISCLAIMER,
   };
 }

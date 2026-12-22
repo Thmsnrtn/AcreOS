@@ -23,7 +23,7 @@ import { TERMS_OF_SERVICE_URL } from "@/lib/legal-doc";
 // header, footer and read-aloud above/below are unchanged.
 const PAGE_TITLE = "Terms of service";
 const PAGE_DESCRIPTION =
-  "AcreOS Terms of Service — the agreement governing access and use of the AcreOS platform for land investors.";
+  "Eighty Chains Terms of Service — the agreement governing access and use of the Eighty Chains platform for land investors.";
 
 export default function TermsOfService() {
   usePageMeta(PAGE_TITLE, PAGE_DESCRIPTION);
@@ -34,7 +34,7 @@ export default function TermsOfService() {
     <div className="min-h-screen bg-background">
       <OpenGraph
         url={`${SITE.url}/terms`}
-        title={`${PAGE_TITLE} · AcreOS`}
+        title={`${PAGE_TITLE} · Eighty Chains`}
         description={PAGE_DESCRIPTION}
         type="website"
       />
@@ -43,7 +43,7 @@ export default function TermsOfService() {
           <Button asChild variant="ghost" size="sm" data-testid="button-back-to-home">
             <Link href="/">
               <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" />
-              Back to AcreOS
+              Back to Eighty Chains
             </Link>
           </Button>
         </div>
@@ -86,7 +86,7 @@ export default function TermsOfService() {
                   variant="link"
                   defaultCategory="question"
                   source="terms_legal"
-                  ariaLabel="Open support form to contact the AcreOS legal team"
+                  ariaLabel="Open support form to contact the Eighty Chains legal team"
                   testId="terms-contact-legal"
                 >
                   contact our legal team

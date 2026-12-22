@@ -64,7 +64,7 @@ export async function describeFounderOrgResolution(env: NodeJS.ProcessEnv = proc
 export const FOUNDER_ORG_REMEDY: Record<StrictRefusal, string> = {
   "no-founder-identity":
     "No user matches FOUNDER_EMAIL/FOUNDER_EMAILS or FOUNDER_USER_IDS. Sign in once with the founder email, or correct those settings.",
-  "no-founder-org": "No organisation is owned by a founder identity. Create (or take ownership of) the AcreOS company organisation.",
+  "no-founder-org": "No organisation is owned by a founder identity. Create (or take ownership of) the Eighty Chains company organisation.",
   ambiguous: "Several organisations are owned by founder identities. Set FOUNDER_PRIMARY_ORG_ID to the one system alerts belong in.",
   "pin-not-founder-owned":
     "FOUNDER_PRIMARY_ORG_ID is set, but to an organisation no founder identity owns, so it is refused (founder decision 2026-10-18). Point it at the founder-owned organisation.",

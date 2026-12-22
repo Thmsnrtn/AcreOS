@@ -36,7 +36,7 @@ export function BridgeHeader({ streamActive, onMenu }: BridgeHeaderProps) {
             <span aria-hidden className="text-lg">☰</span>
           </button>
         )}
-        <span className="text-sm font-medium text-foreground/90">AcreOS</span>
+        <span className="text-sm font-medium text-foreground/90">Eighty Chains</span>
         <span aria-hidden className="text-muted-foreground/40">·</span>
         <span className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Founder</span>
       </div>

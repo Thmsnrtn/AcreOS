@@ -1,6 +1,6 @@
-# AcreOS ML Pipeline
+# Eighty Chains ML Pipeline
 
-XGBoost-based land valuation and feature engineering pipeline for the AcreOS platform.
+XGBoost-based land valuation and feature engineering pipeline for the Eighty Chains platform.
 
 ## Directory Structure
 

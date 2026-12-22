@@ -992,7 +992,7 @@ export function registerImportExportRoutes(app: Express): void {
         res.setHeader("Content-Type", "application/zip");
         res.setHeader(
           "Content-Disposition",
-          `attachment; filename="acreos-export-${date}-job${id}.zip"`
+          `attachment; filename="eighty-chains-export-${date}-job${id}.zip"`
         );
         res.send(buf);
       } catch (error) {

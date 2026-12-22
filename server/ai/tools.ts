@@ -239,7 +239,7 @@ export const toolDefinitions = {
   },
   record_tax_ledger_entry: {
     name: "record_tax_ledger_entry",
-    description: "Record ONE ledger entry on a certificate from what the customer tells you: a subsequent tax payment, a redemption notice THEY sent themselves outside AcreOS, or the foreclosure-filing deadline. Always give the source (where the customer got it). A date in the future is refused. This records only — it never sends a notice; to send one, say the customer must use the certificate's notice screen.",
+    description: "Record ONE ledger entry on a certificate from what the customer tells you: a subsequent tax payment, a redemption notice THEY sent themselves outside Eighty Chains, or the foreclosure-filing deadline. Always give the source (where the customer got it). A date in the future is refused. This records only — it never sends a notice; to send one, say the customer must use the certificate's notice screen.",
     parameters: {
       type: "object",
       properties: {
@@ -285,7 +285,7 @@ export const toolDefinitions = {
   },
   get_lease_ledger: {
     name: "get_lease_ledger",
-    description: "Get the ledger for one lease: every rent charge with its late fee, paid amount, balance and legal posture, every payment recorded, and how each payment was allocated across charges. The result carries a coverage statement: it shows what is recorded, not money that moved outside AcreOS and was never recorded.",
+    description: "Get the ledger for one lease: every rent charge with its late fee, paid amount, balance and legal posture, every payment recorded, and how each payment was allocated across charges. The result carries a coverage statement: it shows what is recorded, not money that moved outside Eighty Chains and was never recorded.",
     parameters: {
       type: "object",
       properties: { lease_id: { type: "string", description: "The lease id from get_rental_leases (a long identifier, not a unit label)" } },
@@ -315,7 +315,7 @@ export const toolDefinitions = {
   },
   record_rent_payment: {
     name: "record_rent_payment",
-    description: "Record ONE rent payment the landlord has ALREADY received (on their own Stripe account or outside AcreOS) on a lease's ledger, allocated across its open charges oldest first. This records only — it never charges the tenant, never moves money, and AcreOS holds nothing. A date in the future is refused. If the payment would leave a charge under a notice to vacate still short, it is refused unless the customer confirms they accept it anyway (accepted_despite_partial).",
+    description: "Record ONE rent payment the landlord has ALREADY received (on their own Stripe account or outside Eighty Chains) on a lease's ledger, allocated across its open charges oldest first. This records only — it never charges the tenant, never moves money, and Eighty Chains holds nothing. A date in the future is refused. If the payment would leave a charge under a notice to vacate still short, it is refused unless the customer confirms they accept it anyway (accepted_despite_partial).",
     parameters: {
       type: "object",
       properties: {
@@ -333,7 +333,7 @@ export const toolDefinitions = {
   },
   generate_scheduled_rent_charges: {
     name: "generate_scheduled_rent_charges",
-    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Months from before AcreOS was tracking the lease are not posted (the landlord posts those under Rent due on the Rent roll). Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
+    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Months from before Eighty Chains was tracking the lease are not posted (the landlord posts those under Rent due on the Rent roll). Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
     parameters: {
       type: "object",
       properties: {
@@ -378,7 +378,7 @@ export const toolDefinitions = {
   },
   get_wholesale_assignments: {
     name: "get_wholesale_assignments",
-    description: "List the contract assignments on one deal with status, end buyer and assignment fee, and the signed fee total. The fee is a record — AcreOS holds and moves no money. The result carries a coverage statement: state it.",
+    description: "List the contract assignments on one deal with status, end buyer and assignment fee, and the signed fee total. The fee is a record — Eighty Chains holds and moves no money. The result carries a coverage statement: state it.",
     parameters: {
       type: "object",
       properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
@@ -387,7 +387,7 @@ export const toolDefinitions = {
   },
   get_commission_summary: {
     name: "get_commission_summary",
-    description: "Read the agent commissions THIS account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied), plus the recorded deals behind them. A commission is a record under the rates the account saved — AcreOS holds and moves no money, and this never records or pays anything. With no saved rates and no records it says so. The result carries a coverage statement: state it.",
+    description: "Read the agent commissions THIS account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied), plus the recorded deals behind them. A commission is a record under the rates the account saved — Eighty Chains holds and moves no money, and this never records or pays anything. With no saved rates and no records it says so. The result carries a coverage statement: state it.",
     parameters: {
       type: "object",
       properties: { year: { type: "number", description: "Calendar year to read (default: the current year)" } },
@@ -448,7 +448,7 @@ export const toolDefinitions = {
   },
   get_land_listings: {
     name: "get_land_listings",
-    description: "List this account's OWN land listings (not external MLS or marketplace listings), records in oldest-first order with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through AcreOS. The result carries a coverage statement.",
+    description: "List this account's OWN land listings (not external MLS or marketplace listings), records in oldest-first order with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through Eighty Chains. The result carries a coverage statement.",
     parameters: {
       type: "object",
       properties: { status: { type: "string", description: "Listing status filter (optional; default every status)" } }
@@ -610,7 +610,7 @@ export const toolDefinitions = {
   },
   set_note_servicing_arrangement: {
     name: "set_note_servicing_arrangement",
-    description: "Record who services ONE acquired note in this account: self_serviced (the account services it), sub_serviced (a third-party servicer does), seller_retained (the seller keeps servicing it) or passive_holder (the account only holds the paper). This is the account's own declaration, never something to infer: AcreOS prepares periodic statements only for notes marked self_serviced. Use it only when the user states who services the note. It always waits for the user's approval before anything changes, and nothing is sent to the borrower.",
+    description: "Record who services ONE acquired note in this account: self_serviced (the account services it), sub_serviced (a third-party servicer does), seller_retained (the seller keeps servicing it) or passive_holder (the account only holds the paper). This is the account's own declaration, never something to infer: Eighty Chains prepares periodic statements only for notes marked self_serviced. Use it only when the user states who services the note. It always waits for the user's approval before anything changes, and nothing is sent to the borrower.",
     parameters: {
       type: "object",
       properties: {
@@ -637,7 +637,7 @@ export const toolDefinitions = {
   },
   get_rehab_detail: {
     name: "get_rehab_detail",
-    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis. The result carries a coverage statement: it shows what is recorded, not costs paid outside AcreOS and never recorded.",
+    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis. The result carries a coverage statement: it shows what is recorded, not costs paid outside Eighty Chains and never recorded.",
     parameters: {
       type: "object",
       properties: { rehab_id: { type: "string", description: "The rehab id from get_rehab_projects (a long identifier, not the project name or address)" } },
@@ -657,7 +657,7 @@ export const toolDefinitions = {
   },
   append_holding_cost_entry: {
     name: "append_holding_cost_entry",
-    description: "Record ONE holding-cost entry the customer has already incurred on a rehab (taxes, insurance, utilities, interest, HOA or other), as an append-only fact. A correction is a NEW negative entry whose note says what it corrects — the original entry is never edited. A date in the future is refused. This records only — AcreOS paid nothing and never sends anything.",
+    description: "Record ONE holding-cost entry the customer has already incurred on a rehab (taxes, insurance, utilities, interest, HOA or other), as an append-only fact. A correction is a NEW negative entry whose note says what it corrects — the original entry is never edited. A date in the future is refused. This records only — Eighty Chains paid nothing and never sends anything.",
     parameters: {
       type: "object",
       properties: {
@@ -763,7 +763,7 @@ export const toolDefinitions = {
   // a county and nothing is estimated. Coverage is stated on every result.
   get_permit_gates: {
     name: "get_permit_gates",
-    description: "List the permit checklists and gates recorded for one parent parcel: each gate's status, submitted / expected-return / completed dates, fee and reference number, exactly as the operator recorded them. AcreOS never files with a county, so a status reflects the operator's own record, not a county confirmation. A parcel with no checklist is reported as having none — never describe a permit status that is not recorded. The result carries a coverage statement: state it.",
+    description: "List the permit checklists and gates recorded for one parent parcel: each gate's status, submitted / expected-return / completed dates, fee and reference number, exactly as the operator recorded them. Eighty Chains never files with a county, so a status reflects the operator's own record, not a county confirmation. A parcel with no checklist is reported as having none — never describe a permit status that is not recorded. The result carries a coverage statement: state it.",
     parameters: {
       type: "object",
       properties: { parcel_id: { type: "number", description: "The parent parcel's id from get_properties" } },
@@ -1608,7 +1608,7 @@ export const toolDefinitions = {
 
   get_credits: {
     name: "get_credits",
-    description: "Get the organization's AcreOS credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance). Use for 'how many credits do I have' and 'what was I charged for'.",
+    description: "Get the organization's Eighty Chains credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance). Use for 'how many credits do I have' and 'what was I charged for'.",
     parameters: {
       type: "object",
       properties: {
@@ -1618,7 +1618,7 @@ export const toolDefinitions = {
   },
   quote_outbound_cost: {
     name: "quote_outbound_cost",
-    description: "Quote what a campaign send would cost BEFORE sending: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges. Accounts for sends that go out on the customer's own provider account (no AcreOS credits) and says when a channel cannot send yet. Use for 'what will 500 postcards cost'.",
+    description: "Quote what a campaign send would cost BEFORE sending: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges. Accounts for sends that go out on the customer's own provider account (no Eighty Chains credits) and says when a channel cannot send yet. Use for 'what will 500 postcards cost'.",
     parameters: {
       type: "object",
       properties: {
@@ -1688,7 +1688,7 @@ export const toolDefinitions = {
   },
   get_product_facts: {
     name: "get_product_facts",
-    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires (own Twilio number and its plan requirement, email identity, return address) and per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101). Cite these instead of guessing.",
+    description: "Get authoritative Eighty Chains product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires (own Twilio number and its plan requirement, email identity, return address) and per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101). Cite these instead of guessing.",
     parameters: {
       type: "object",
       properties: {
@@ -1698,7 +1698,7 @@ export const toolDefinitions = {
   },
   escalate_to_support: {
     name: "escalate_to_support",
-    description: "Hand the customer's issue to the AcreOS support team as a support ticket a person will answer (it appears under Help → Support). Use ONLY when the customer asks for a human or the issue needs one (billing dispute, account problem, a bug, a request Pax cannot fulfil). Never tell the customer an issue was flagged or passed to the team unless this tool returned success.",
+    description: "Hand the customer's issue to the Eighty Chains support team as a support ticket a person will answer (it appears under Help → Support). Use ONLY when the customer asks for a human or the issue needs one (billing dispute, account problem, a bug, a request Pax cannot fulfil). Never tell the customer an issue was flagged or passed to the team unless this tool returned success.",
     parameters: {
       type: "object",
       properties: {
@@ -3176,7 +3176,7 @@ export async function executeTool(
         const { readSendRails } = await import("../services/paxAccountReads");
         const channel = String(args.channel ?? "");
         if (!["postcard", "letter", "email", "sms", "mms"].includes(channel)) {
-          return toolRefusal({ what: "No price was quoted", why: "That is not a way AcreOS sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
+          return toolRefusal({ what: "No price was quoted", why: "That is not a way Eighty Chains sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
         }
         const rails = await readSendRails(org.id);
         const quote = quoteOutboundSend({
@@ -3266,7 +3266,7 @@ export async function executeTool(
           data: {
             ticketId: ticket.id,
             status: ticket.status,
-            message: `Support ticket #${ticket.id} was filed for a person on the AcreOS team. The customer can follow it under Help → Support.`,
+            message: `Support ticket #${ticket.id} was filed for a person on the Eighty Chains team. The customer can follow it under Help → Support.`,
           },
         };
       }
@@ -4983,7 +4983,7 @@ export async function executeTool(
       }
 
       default:
-        return toolRefusal({ what: "That action does not exist", why: "I tried to use an action AcreOS does not have", unlock: "Ask again in other words, and I will use one it does have" });
+        return toolRefusal({ what: "That action does not exist", why: "I tried to use an action Eighty Chains does not have", unlock: "Ask again in other words, and I will use one it does have" });
     }
     })();
 

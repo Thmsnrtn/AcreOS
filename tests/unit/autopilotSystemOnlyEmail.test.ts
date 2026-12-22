@@ -6,11 +6,11 @@
  * would re-front the platform send rail (founder decision, 2026-07-17:
  * counterparty mail requires the org's OWN connected identity). The founder
  * closed the question in the narrowing direction: the autopilot may only ever
- * mail AcreOS's own users.
+ * mail Eighty Chains' own users.
  *
  * These tests pin the three halves of that ruling as it is implemented in
  * server/services/autopilot/hands/send-email.ts:
- *   (a) a normal AcreOS-user send still works, and carries an EXPLICIT
+ *   (a) a normal Eighty Chains-user send still works, and carries an EXPLICIT
  *       purpose: "system" — a decision of record, not the interface's silent
  *       `?? 'system'` default;
  *   (b) a send addressed to a lead / borrower / buyer / seller record is
@@ -98,8 +98,8 @@ beforeEach(() => {
   (sendEmail as any).mockResolvedValue({ success: true, messageId: "m_sys_1" });
 });
 
-// ── (a) a normal AcreOS-user send still works ───────────────────────────────
-describe("(a) AcreOS's own users are still reachable", () => {
+// ── (a) a normal Eighty Chains-user send still works ───────────────────────────────
+describe("(a) Eighty Chains' own users are still reachable", () => {
   it("sends to an address that is nobody's counterparty", async () => {
     const r = await executeHandWitnessed("send_email", ACREOS_USER, "founder_1");
     expect(r.success).toBe(true);
@@ -126,7 +126,7 @@ describe("(a) AcreOS's own users are still reachable", () => {
     );
     expect(r.success).toBe(true);
     // sendEmail treats organizationId as a SENDER-IDENTITY selector (org BYO SES
-    // creds + verified-domain From override). Autopilot mail rides the AcreOS
+    // creds + verified-domain From override). Autopilot mail rides the Eighty Chains
     // platform identity, so the field must not be handed over.
     expect((sendEmail as any).mock.calls[0][0].organizationId).toBeUndefined();
     // ...while attribution is untouched: the receipt still carries the org.

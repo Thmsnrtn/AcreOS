@@ -1,12 +1,12 @@
 /**
- * Decisions door → Giving (W5a). $1 per paying member per month, AcreOS's own
+ * Decisions door → Giving (W5a). $1 per paying member per month, Eighty Chains' own
  * money, to a food bank serving each member's area (founder decision
  * 2026-10-09).
  *
  * Everything here is the founder's: the monthly cap (unset ⇒ nothing can be
  * approved), the county → food bank mapping (entered by hand — no food-bank
  * directory we checked licenses reuse of its data), each month's approval,
- * and the receipt for money paid outside AcreOS. Only receipts reach members.
+ * and the receipt for money paid outside Eighty Chains. Only receipts reach members.
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -71,7 +71,7 @@ export function GivingSection() {
     mutationFn: async (m: GivingMonth) => (await apiRequest("POST", `/api/founder/giving/months/${m.id}/approve`, { amountCents: m.pledgeCents })).json(),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: KEY });
-      toast({ title: "Approved — pay it outside AcreOS, then add the receipt" });
+      toast({ title: "Approved — pay it outside Eighty Chains, then add the receipt" });
     },
     onError: failed,
   });
@@ -174,7 +174,7 @@ export function GivingSection() {
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); saveBank.mutate(); }}>
           <p className="font-medium text-foreground">County → food bank</p>
           <p className="text-xs text-muted-foreground">
-            Entered by you. We found no food-bank directory whose terms allow reusing its data, so AcreOS does not look these up.
+            Entered by you. We found no food-bank directory whose terms allow reusing its data, so Eighty Chains does not look these up.
           </p>
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1"><Label htmlFor="fb-state">State</Label><Input id="fb-state" maxLength={2} className="w-16" value={bank.state} onChange={(e) => setBank({ ...bank, state: e.target.value })} /></div>
@@ -191,7 +191,7 @@ export function GivingSection() {
         </form>
 
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); saveReceipt.mutate(); }}>
-          <p className="font-medium text-foreground">Record a receipt (money you paid outside AcreOS)</p>
+          <p className="font-medium text-foreground">Record a receipt (money you paid outside Eighty Chains)</p>
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1"><Label htmlFor="rc-month">Month</Label><Input id="rc-month" placeholder="2026-10" className="w-24" value={receipt.month} onChange={(e) => setReceipt({ ...receipt, month: e.target.value })} /></div>
             <div className="space-y-1">

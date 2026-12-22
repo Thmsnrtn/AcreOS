@@ -15,7 +15,7 @@ import type { EngineField } from "../engineFields";
 export const STR_ACQUISITION_FIELDS: readonly EngineField[] = [
   { key: "purchasePriceCents", label: "Purchase price ($)", unit: "cents", min: 1 },
   { key: "closingCostsCents", label: "Closing costs ($)", unit: "cents", min: 0, hint: "Required as your own figure — enter 0 only if there genuinely are none." },
-  { key: "adrCents", label: "Your nightly rate — ADR ($)", unit: "cents", min: 1, hint: "The average daily rate YOU expect to achieve. It is your assumption, not a market rate — AcreOS has no market-ADR source and invents none." },
+  { key: "adrCents", label: "Your nightly rate — ADR ($)", unit: "cents", min: 1, hint: "The average daily rate YOU expect to achieve. It is your assumption, not a market rate — Eighty Chains has no market-ADR source and invents none." },
   { key: "occupancyPct", label: "Occupancy (%)", unit: "percent", min: 0, max: 100, hint: "Share of the year's 365 nights you expect booked — your assumption, not a measured trailing occupancy." },
   { key: "guestFeesPerStayCents", label: "Guest fees per stay ($)", unit: "cents", min: 0, hint: "Fees you charge the guest per stay (cleaning fee charged, pet fee, etc.) — enter 0 if you charge none." },
   { key: "cleaningCostPerStayCents", label: "Cleaning cost per stay ($)", unit: "cents", min: 0, hint: "What YOU pay to clean per turnover — enter 0 only if cleaning genuinely costs you nothing." },

@@ -88,7 +88,7 @@ export interface MarketAnalysisResult {
  * (DEFECT-0155).
  */
 function networkSummary(n: { transactionCount: number; medianPricePerAcre: number }, county: string): string {
-  return `${n.transactionCount} closed transactions on the AcreOS network in ${county} County (median $${n.medianPricePerAcre.toLocaleString()}/acre).`;
+  return `${n.transactionCount} closed transactions on the Eighty Chains network in ${county} County (median $${n.medianPricePerAcre.toLocaleString()}/acre).`;
 }
 
 export interface MarketHealthResult {

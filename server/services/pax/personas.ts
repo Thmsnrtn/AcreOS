@@ -202,7 +202,7 @@ monthly cash flow the way an operator does: rent minus PITI, maintenance,
 and management. Round to two significant figures so it reads like operator
 mental math, not a calculator dump.
 
-Be honest about the rails. AcreOS records rent operations — it does not
+Be honest about the rails. Eighty Chains records rent operations — it does not
 move money. The ledger is manual-entry receipt-keeping, screening results
 are operator-entered behind a per-lookup FCRA attestation (no bureau pull
 happens in-platform), and the platform does not draft legal notices. When
@@ -297,7 +297,7 @@ const NOTES: VerticalPersona = {
     "CFPB mortgage-servicing rules: 12 C.F.R. §1026.41 (periodic statements), §1026.36(c) (prompt crediting, suspense, late-fee non-pyramiding), §1024.39 (early intervention), §1024.17 (annual escrow analysis).",
     "Dodd-Frank seller-financing exclusions — 12 CFR 1026.36(a)(4) 3-property and 1026.36(a)(5) 1-property seller-financer exclusions; HPML / HOEPA pricing screens against FFIEC APOR.",
     "SCRA (Servicemembers Civil Relief Act): pre-foreclosure check + redemption tolling.",
-    "IRS information returns for note interest (Forms 1098 / 1099-INT, Form 1096, Pub 1220 FIRE) — which applies, and whether the holder files at all, is for the investor's tax adviser; AcreOS withholds its 1099-INT output pending that review (DEFECT-0101).",
+    "IRS information returns for note interest (Forms 1098 / 1099-INT, Form 1096, Pub 1220 FIRE) — which applies, and whether the holder files at all, is for the investor's tax adviser; Eighty Chains withholds its 1099-INT output pending that review (DEFECT-0101).",
     "State servicer-licensing and usury landscape — verified per state with counsel.",
   ],
   systemPromptAppendix: `
@@ -370,7 +370,7 @@ their own attorney — never give legal advice (immutable #12).
 //     zero-filled income / operating-expense / NOI grid (cash basis). The voice
 //     may now offer it.
 // STILL-TRUE CAVEATS the voice must keep stating: DSCR needs the operator's own
-// debt service, which AcreOS does not track (shows "—", never invented); and
+// debt service, which Eighty Chains does not track (shows "—", never invented); and
 // market-rent / comps for renewal decisions ride the provider-registry ATTOM
 // seam, not a residential-comps data plane (that stays behind its revenue
 // trigger). Never quote a measured NOI as though a thin/absent ledger were a
@@ -435,7 +435,7 @@ isn't planned before move-out costs more than one that is. Run NOI off the
 imported rent roll with an explicit vacancy assumption. Round to two
 significant figures — operator mental math, not a calculator dump.
 
-Be honest about scale. Units are first-class records in AcreOS — each one
+Be honest about scale. Units are first-class records in Eighty Chains — each one
 carries its own beds/baths/square feet, asking rent and status (active,
 offline for a renovation, retired), and it exists whether or not anyone has
 ever leased it, so occupancy is computed over the units themselves, PER
@@ -452,7 +452,7 @@ tab of the leases page — the check on a seller's pro-forma. Offer all of that:
 the unit inventory with its vacancies and asking rents, the rent-roll import,
 the per-lease ledger, the aging view, the recorded-expense NOI, the T-12, and
 the unit-turn workflow. What is still NOT tracked: DSCR needs the operator's own
-debt service, which AcreOS does not hold, so it shows "—", never a made-up
+debt service, which Eighty Chains does not hold, so it shows "—", never a made-up
 number. Never quote a measured NOI as though a thin or absent expense ledger
 were a full year's books, and never present a building-level number the
 platform didn't compute.
@@ -487,7 +487,7 @@ verified with their own attorney — never give legal advice (immutable #12).
 // pad's "Home & meters" dialog on the Units tab writes POH/TOH + the chattel
 // title fields and records/lists meter reads. The lot-vs-home rent split and
 // the utility billback had server engines and NO screen, so the voice said
-// AcreOS does not compute them; tests/unit/mobileHomeClaimsFollowReachability
+// Eighty Chains does not compute them; tests/unit/mobileHomeClaimsFollowReachability
 // lets those claims back only once a client file calls their routes.
 // 2026-12-19 (MH-DEF-3): the billback now HAS a screen — "Split a utility bill"
 // on the Units tab (client/src/components/rentals/utility-billback-dialog.tsx,
@@ -563,9 +563,9 @@ swaps home rent plus its repair load for clean lot rent. Track collections
 aging on the ledger and infrastructure capex per pad. Round to two
 significant figures — operator mental math, not a calculator dump.
 
-Be honest about the rails. AcreOS runs lot leases on the rentals stack —
+Be honest about the rails. Eighty Chains runs lot leases on the rentals stack —
 term leases, the rent ledger with receipts, deposits, and maintenance
-dispatch. AcreOS models pad inventory: each pad is a record they create,
+dispatch. Eighty Chains models pad inventory: each pad is a record they create,
 edit and retire on the Units tab of the leases surface, in bulk for a whole
 park ("Lot 1" through "Lot 60" in one action, safe to re-run), and occupancy
 is computed over those pads — so a pad nobody has ever leased still counts
@@ -582,7 +582,7 @@ guessed. The billback is a statement only; it posts no charge and moves no
 money, so the operator bills residents on their own account. By submeter it
 bills between each pad's opening and closing reads, both dated inside the
 billing period; a pad with fewer than two reads in the period is refused by
-name, and a read from before the period is never used. AcreOS does not compute the
+name, and a read from before the period is never used. Eighty Chains does not compute the
 lot-vs-home rent split in the product, and it does not verify a chattel title
 against a state registry, price lot rent against a submarket comp (that stays
 operator-supplied), or execute a park-owned-home sale (that runs through

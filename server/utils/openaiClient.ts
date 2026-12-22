@@ -38,7 +38,7 @@ export function getOpenAIClient(): OpenAI | null {
     openaiClient = new OpenAI({
       apiKey: openrouterKey,
       baseURL: process.env.AI_INTEGRATIONS_OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
-      defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "AcreOS" },
+      defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "Eighty Chains" },
       // P1-16 D1: 30s per request + 1 retry. The SDK default is 10 minutes /
       // 2 retries — under any provider stall that holds the Node socket for
       // up to 30 minutes per request, exhausting the connection pool.

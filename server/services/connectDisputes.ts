@@ -7,10 +7,10 @@
  * Stripe account, so when the borrower disputes it, the dispute events
  * arrive at the CONNECT endpoint — which subscribed to no dispute events
  * and had no handler. Stripe clawed the money back on its side while the
- * AcreOS ledger row stood serene: the platform's servicing record silently
+ * Eighty Chains ledger row stood serene: the platform's servicing record silently
  * diverged from Stripe reality, and the lender — whose book this is — was
  * never told. (The PLATFORM dispatcher's `processChargeDispute` in
- * webhookHandlers.ts handles disputes on AcreOS's OWN charges; it never
+ * webhookHandlers.ts handles disputes on Eighty Chains' OWN charges; it never
  * sees these, and it is alert-only with no deadline — brief B-9's concern,
  * not this one's.)
  *
@@ -124,7 +124,7 @@ async function defaultFindBorrowerSession(
   const { getUncachableStripeClient } = await import("../stripeClient");
   const { customerMoneyReadOptions } = await import("./customerMoneyRouting");
   const stripe = await getUncachableStripeClient();
-  // Scoped to the lender's account — the charge lives there, not in AcreOS's.
+  // Scoped to the lender's account — the charge lives there, not in Eighty Chains'.
   const sessions = await stripe.checkout.sessions.list(
     { payment_intent: paymentIntentId, limit: 10 },
     customerMoneyReadOptions({ accountId: connectedAccountId }, "borrower.card.dispute.session.lookup"),
@@ -240,7 +240,7 @@ const NOTICE_COPY: Record<DisputeNoticeKind, { title: string; body: string }> = 
   },
   closed_lost: {
     title: "A disputed payment was lost",
-    body: "Stripe closed the chargeback on one of your note payments as lost and took the money back on your Stripe account. Your AcreOS book still shows the payment — review it with your records; nothing was reversed automatically.",
+    body: "Stripe closed the chargeback on one of your note payments as lost and took the money back on your Stripe account. Your Eighty Chains book still shows the payment — review it with your records; nothing was reversed automatically.",
   },
   closed_other: {
     title: "A disputed payment was closed",
@@ -378,7 +378,7 @@ export async function processBorrowerChargeDispute(
   const session = await deps.findBorrowerSession(paymentIntentId, connectedAccountId);
   if (!session) {
     // Lenders dispute their OWN unrelated charges on this account too.
-    // Not a borrower payment — nothing of AcreOS's to flag.
+    // Not a borrower payment — nothing of Eighty Chains' to flag.
     logger.info(`[ConnectDispute] Dispute ${dispute.id} is not a borrower portal payment — no note ledger to flag`);
     return { matched: false, reason: "not_borrower_payment" };
   }
@@ -389,11 +389,11 @@ export async function processBorrowerChargeDispute(
   const orgId = (await deps.findOrgIdByConnectedAccount(connectedAccountId)) ?? session.organizationId;
   const payment = orgId != null ? await deps.findPaymentBySessionId(session.id, orgId) : null;
   if (!payment) {
-    // A borrower paid through AcreOS and disputed, but the ledger row the
+    // A borrower paid through Eighty Chains and disputed, but the ledger row the
     // session posted cannot be found. That is exactly the silent
     // divergence this brief forbids — page the founder, loudly.
     logger.error(
-      "[ConnectDispute] Dispute on a borrower payment AcreOS cannot find on the ledger — the book may diverge from Stripe",
+      "[ConnectDispute] Dispute on a borrower payment Eighty Chains cannot find on the ledger — the book may diverge from Stripe",
       new Error(`dispute=${dispute.id} checkoutSession=${session.id} charge=${chargeId ?? "unknown"}`),
     );
     await deps.createSystemAlert({
@@ -402,7 +402,7 @@ export async function processBorrowerChargeDispute(
       severity: "critical",
       title: `Borrower dispute on an unrecorded payment: ${dollars(dispute.amount)}`,
       message:
-        `Dispute ${dispute.id} was opened on a borrower payment (Checkout session ${session.id}) that has no matching row on the AcreOS ledger, ` +
+        `Dispute ${dispute.id} was opened on a borrower payment (Checkout session ${session.id}) that has no matching row on the Eighty Chains ledger, ` +
         `so there is no payment to flag. Stripe's response deadline is ${disputeDueBy(dispute)?.toISOString() ?? "not shown"}. Reconcile the lender's Stripe account against the book.`,
       relatedEntityType: "note",
       relatedEntityId: null,
@@ -467,7 +467,7 @@ export async function processBorrowerChargeDispute(
       message:
         `Dispute ${dispute.id} on Note #${payment.noteId} closed with status "${dispute.status ?? "unknown"}". The lender has been notified. ` +
         (kind === "closed_lost"
-          ? "Stripe has taken the money back on the lender's own account. The AcreOS ledger still shows the payment as posted — NO reversal was posted automatically; reversing it is a founder/lender judgment."
+          ? "Stripe has taken the money back on the lender's own account. The Eighty Chains ledger still shows the payment as posted — NO reversal was posted automatically; reversing it is a founder/lender judgment."
           : "The dispute flag on the payment now shows the final status."),
       relatedEntityType: "note",
       relatedEntityId: payment.noteId,

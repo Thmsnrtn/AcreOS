@@ -989,7 +989,7 @@ export async function enqueueImportVerification(
 
 // ─── Export worker ───────────────────────────────────────────────────────────
 
-const README_TEMPLATE = `# AcreOS Data Export
+const README_TEMPLATE = `# Eighty Chains Data Export
 
 This archive contains a snapshot of your organization's data. The format is
 designed to be portable to other CRMs.

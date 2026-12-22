@@ -47,7 +47,7 @@ const CLIENT = path.join(ROOT, "client/src");
 
 const CHANNEL = String.raw`(?:Land\.com|LandWatch|LandFlip|LandSearch|Lands of America|Facebook(?: Marketplace)?|Zillow|Realtor\.com|Craigslist|MLS|portals?|marketplaces?|(?:your )?(?:active )?channels?|platforms?|everywhere)`;
 
-/** Sentences that say AcreOS / Pax will put a listing on a channel. */
+/** Sentences that say Eighty Chains / Pax will put a listing on a channel. */
 const PROMISE: RegExp[] = [
   /\bsyndicat(?:e|es|ed|ing)\b(?!\s+(?:status|channels?|platforms?|results?))/i,
   // Verb forms only: "Posting to Land.com runs on your own account" is a
@@ -63,7 +63,7 @@ const promises = (text: string) => PROMISE.some((re) => re.test(text));
 
 /**
  * Exact strings (whole-text equality, never a substring) that match a
- * PROMISE pattern without promising anything AcreOS does. Each must still
+ * PROMISE pattern without promising anything Eighty Chains does. Each must still
  * exist where it is registered, or the entry is stale and fails.
  */
 const NOT_A_PROMISE: Array<{ file: string; text: string; why: string }> = [
@@ -141,9 +141,9 @@ describe("canaries: the PROMISE patterns catch what the audit found, and pass wh
   it.each(REMOVED)("catches %j", (s) => expect(promises(s)).toBe(true));
 
   const HONEST = [
-    "AcreOS prepares the listing copy. Posting to Land.com or Facebook runs on your own account with each, which can't be connected yet; Craigslist gets ready-to-paste text.",
+    "Eighty Chains prepares the listing copy. Posting to Land.com or Facebook runs on your own account with each, which can't be connected yet; Craigslist gets ready-to-paste text.",
     "Listing copy per channel — posting runs on your own channel accounts, which can't be connected yet; Craigslist gets ready-to-paste text",
-    "Choose channels. Craigslist returns ready-to-paste text; every other channel posts only on your own account with it, which AcreOS can't connect yet.",
+    "Choose channels. Craigslist returns ready-to-paste text; every other channel posts only on your own account with it, which Eighty Chains can't connect yet.",
     "Listing syndication",
     "Syndication platforms",
     "Couldn't load syndication channels",

@@ -9,7 +9,7 @@
  * the rates endpoint now read these constants, and Pax's `quote_outbound_cost`
  * tool reads them through `quoteOutboundSend`, so a Pax quote is the charge.
  *
- * Units: AcreOS credits are cents of the org's credit balance (the balance is
+ * Units: Eighty Chains credits are cents of the org's credit balance (the balance is
  * stored in cents and the app renders it as dollars), so 1 credit = $0.01.
  *
  * Changing a NUMBER here is a pricing change — a founder-only hard-stop
@@ -45,7 +45,7 @@ export const CAMPAIGN_SEND_PRICE_CREDITS = {
 } as const;
 
 /**
- * Credits AcreOS charges for ONE send Pax drafts in chat (`send_sms`,
+ * Credits Eighty Chains charges for ONE send Pax drafts in chat (`send_sms`,
  * `send_email`), after the customer taps Approve. Zero: those executors debit
  * nothing — the message goes out on the org's own connected identity and the
  * org's provider bills it. `paxSendCostIsTheCharge.test.ts` reads the executor
@@ -56,9 +56,9 @@ const PAX_DIRECT_SEND_PRICE_CREDITS = 0;
 export type QuoteChannel = "postcard" | "letter" | "email" | "sms" | "mms";
 
 export interface SendRails {
-  /** The org's own Lob account carries mail (AcreOS charges nothing). */
+  /** The org's own Lob account carries mail (Eighty Chains charges nothing). */
   ownMailAccount: boolean;
-  /** The org's own SES account carries email (AcreOS charges nothing). */
+  /** The org's own SES account carries email (Eighty Chains charges nothing). */
   ownEmailAccount: boolean;
   /** A verified sending domain or own SES exists — campaign email can go out at all. */
   emailCanSend: boolean;
@@ -72,7 +72,7 @@ export interface OutboundQuote {
   recipients: number;
   /** Price per recipient in credits, BEFORE any own-account exemption. */
   listPriceCredits: number;
-  /** What AcreOS would charge per recipient for this org right now. */
+  /** What Eighty Chains would charge per recipient for this org right now. */
   unitCredits: number;
   totalCredits: number;
   totalDollars: string;
@@ -120,7 +120,7 @@ export function quoteOutboundSend(input: {
         ? (input.pieceType as MailPieceType)
         : defaultPiece(input.channel);
       if (input.pieceType && requested !== input.pieceType) {
-        notes.push(`"${input.pieceType}" is not a piece type AcreOS sends; priced ${requested} instead.`);
+        notes.push(`"${input.pieceType}" is not a piece type Eighty Chains sends; priced ${requested} instead.`);
       }
       pieceType = requested;
       listPrice = DIRECT_MAIL_COSTS[requested];
@@ -142,7 +142,7 @@ export function quoteOutboundSend(input: {
     case "mms":
       listPrice = input.channel === "mms" ? CAMPAIGN_SEND_PRICE_CREDITS.mms : CAMPAIGN_SEND_PRICE_CREDITS.sms;
       // Campaign texts run only on the org's own Twilio number, which is also
-      // what makes them free of AcreOS credits (routes-campaigns send-sms).
+      // what makes them free of Eighty Chains credits (routes-campaigns send-sms).
       ownAccount = input.rails.smsConnected;
       if (!input.rails.smsConnected) {
         blocked = true;
@@ -158,7 +158,7 @@ export function quoteOutboundSend(input: {
 
   const unit = ownAccount ? 0 : listPrice;
   if (ownAccount) {
-    notes.push("This goes out on your own provider account, so AcreOS charges no credits; your provider bills you directly.");
+    notes.push("This goes out on your own provider account, so Eighty Chains charges no credits; your provider bills you directly.");
   }
   const total = unit * recipients;
   return {
@@ -209,7 +209,7 @@ export function paxSendCost(toolName: string, args: Record<string, unknown>): Pa
     credits,
     dollars,
     line:
-      `${recipients} recipient${recipients === 1 ? "" : "s"} · ${credits} AcreOS credits (${dollars}). ` +
+      `${recipients} recipient${recipients === 1 ? "" : "s"} · ${credits} Eighty Chains credits (${dollars}). ` +
       `The ${noun} goes out on your own connected account, which bills you directly.`,
   };
 }

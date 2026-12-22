@@ -1,5 +1,5 @@
 /**
- * AcreOS — AVM Valuation Load Test (k6)
+ * Eighty Chains — AVM Valuation Load Test (k6)
  *
  * Tests the AVM valuation API under realistic concurrent load to validate
  * that response times and error rates meet SLOs before each production deploy.
@@ -232,7 +232,7 @@ export function handleSummary(data) {
   const totalVals = data.metrics.valuations_requested_total?.values?.count ?? 0;
 
   const summary = [
-    "AcreOS — Valuation Load Test Summary",
+    "Eighty Chains — Valuation Load Test Summary",
     "=====================================",
     `Total HTTP requests:  ${totalReqs}`,
     `Valuations requested: ${totalVals}`,

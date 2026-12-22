@@ -88,7 +88,7 @@ function csrfHeader(): Record<string, string> {
 }
 
 export default function LotPricingPage() {
-  useDocumentTitle("Lot pricing — AcreOS");
+  useDocumentTitle("Lot pricing — Eighty Chains");
   const [location] = useLocation();
   const { toast } = useToast();
   const parcelId = useMemo(() => {

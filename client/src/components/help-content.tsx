@@ -92,11 +92,11 @@ export function HelpContent({ onNavigateToSupport }: HelpContentProps) {
             <Rocket className="w-5 h-5" />
             Getting Started
           </CardTitle>
-          <CardDescription>Overview of AcreOS capabilities</CardDescription>
+          <CardDescription>Overview of Eighty Chains capabilities</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-muted-foreground">
-            AcreOS is an all-in-one platform designed for Land Investors. It helps you manage every aspect of your
+            Eighty Chains is an all-in-one platform designed for Land Investors. It helps you manage every aspect of your
             land-investing business, from finding motivated sellers to closing deals and managing seller-financed notes.
           </p>
           
@@ -140,7 +140,7 @@ export function HelpContent({ onNavigateToSupport }: HelpContentProps) {
         </CardHeader>
         <CardContent className="space-y-6">
           <p className="text-muted-foreground">
-            Email and texts to sellers, buyers and borrowers always go out on your own accounts. AcreOS never sends them from a shared address or a shared number.
+            Email and texts to sellers, buyers and borrowers always go out on your own accounts. Eighty Chains never sends them from a shared address or a shared number.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -170,25 +170,25 @@ export function HelpContent({ onNavigateToSupport }: HelpContentProps) {
               </ul>
             </div>
 
-            {/* AcreOS house mail and system mail */}
+            {/* Eighty Chains house mail and system mail */}
             <div className="p-4 rounded-card border bg-card">
               <div className="flex items-center gap-2 mb-3">
                 <Building2 className="w-5 h-5 text-primary" />
-                <span className="font-semibold">From AcreOS</span>
+                <span className="font-semibold">From Eighty Chains</span>
                 <Badge variant="outline">Optional</Badge>
               </div>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  House mail: letters and postcards sent on AcreOS's Lob account, paid for only with credits you purchased
+                  House mail: letters and postcards sent on Eighty Chains' Lob account, paid for only with credits you purchased
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  House mail still goes out under your own verified sender name, never AcreOS's
+                  House mail still goes out under your own verified sender name, never Eighty Chains'
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Receipts, trial notices and other mail to you come from AcreOS's own address
+                  Receipts, trial notices and other mail to you come from Eighty Chains' own address
                 </li>
               </ul>
             </div>
@@ -241,7 +241,7 @@ export function HelpContent({ onNavigateToSupport }: HelpContentProps) {
             <MessageSquare className="w-5 h-5" />
             Frequently Asked Questions
           </CardTitle>
-          <CardDescription>Common questions about using AcreOS</CardDescription>
+          <CardDescription>Common questions about using Eighty Chains</CardDescription>
         </CardHeader>
         <CardContent>
           <Accordion type="single" collapsible className="w-full">

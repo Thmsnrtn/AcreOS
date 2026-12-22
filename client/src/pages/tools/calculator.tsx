@@ -2,7 +2,7 @@
  * /tools/calculator — public Land Deal Calculator. No auth.
  *
  * Top-of-funnel acquisition hook + backlink magnet for the land
- * investing market. Ships with full AcreOS chrome (lightweight nav
+ * investing market. Ships with full Eighty Chains chrome (lightweight nav
  * back to home + footer link). The bare iframe variant lives at
  * /tools/calculator/embed.
  */
@@ -25,7 +25,7 @@ const DESCRIPTION =
 const JSON_LD = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  name: "AcreOS Land Deal Calculator",
+  name: "Eighty Chains Land Deal Calculator",
   description: DESCRIPTION,
   applicationCategory: "FinanceApplication",
   operatingSystem: "Any (web)",
@@ -37,7 +37,7 @@ const JSON_LD = {
   },
   publisher: {
     "@type": "Organization",
-    name: "AcreOS",
+    name: "Eighty Chains",
     url: APP_ORIGIN,
   },
 } as const;
@@ -49,7 +49,7 @@ export default function CalculatorPage() {
     <main className="min-h-screen bg-background pb-24 lg:pb-0">
       <OpenGraph
         url={`${APP_ORIGIN}/tools/calculator`}
-        title={`${TITLE} — AcreOS`}
+        title={`${TITLE} — Eighty Chains`}
         description={DESCRIPTION}
       />
       <script
@@ -65,7 +65,7 @@ export default function CalculatorPage() {
             className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            AcreOS
+            Eighty Chains
           </Link>
           <Link
             href="/auth?mode=register&utm_source=calculator&utm_medium=internal&utm_campaign=calculator_header"

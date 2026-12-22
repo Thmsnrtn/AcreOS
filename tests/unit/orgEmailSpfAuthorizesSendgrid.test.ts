@@ -70,7 +70,7 @@ async function verifyWithSpf(spfRecords: string[][]) {
 
 describe("SPF authorizes SendGrid (RFC 7208, not a substring)", () => {
   it.each([
-    ["the record AcreOS tells the org to publish", [[buildSpfRecordValue()]]],
+    ["the record Eighty Chains tells the org to publish", [[buildSpfRecordValue()]]],
     ["include among other mechanisms", [["v=spf1 ip4:192.0.2.1 include:_spf.google.com include:sendgrid.net -all"]]],
     ["explicit + qualifier", [["v=spf1 +include:sendgrid.net ~all"]]],
     ["TXT split into 255-byte chunks", [["v=spf1 include:sendg", "rid.net ~all"]]],

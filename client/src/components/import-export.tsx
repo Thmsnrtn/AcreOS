@@ -208,13 +208,13 @@ export function ImportExportManager() {
       const res = await fetch(`/api/export/jobs/${jobId}/download`, { credentials: "include" });
       if (!res.ok) throw new Error("Couldn't download the export");
       const blob = await res.blob();
-      const filename = res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] || "acreos-export.zip";
+      const filename = res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] || "eighty-chains-export.zip";
       downloadBlob(blob, filename);
     },
     onSuccess: () => {
       toast({
         title: "Export downloaded",
-        description: "Everything your organization holds in AcreOS, in one ZIP.",
+        description: "Everything your organization holds in Eighty Chains, in one ZIP.",
       });
     },
     onError: (error: Error) => {

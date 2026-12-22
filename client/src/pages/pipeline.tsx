@@ -235,7 +235,7 @@ export async function fetchAllPages<T>(baseUrl: string): Promise<T[]> {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function PipelinePage() {
-  useDocumentTitle("Pipeline — AcreOS");
+  useDocumentTitle("Pipeline — Eighty Chains");
   // Persona-aware tab labels — switches to "Note sellers / Subject
   // properties / Note acquisitions / etc" when persona ≠ land_investor.
   const leadsLabel = useTerm("entity.lead.plural");

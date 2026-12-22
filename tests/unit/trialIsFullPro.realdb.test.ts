@@ -7,7 +7,7 @@
  * trial banner never showed, and no trial notice was ever sent.
  *
  * Pinned here: Pro's limits and features while the window is open; Free's the
- * moment it closes, with every record still there; AcreOS-paid consumption
+ * moment it closes, with every record still there; Eighty Chains-paid consumption
  * (credit pool, AI allowance, AI ceilings, Pax funding) and revenue figures
  * unmoved by the trial; and a paying Stripe-trialing subscriber never reset.
  *
@@ -186,7 +186,7 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     expect(JSON.stringify(list.body)).toContain(`${tag}-4`);
   });
 
-  it("AcreOS-paid consumption and revenue stay on the stored plan during the trial", async () => {
+  it("Eighty Chains-paid consumption and revenue stay on the stored plan during the trial", async () => {
     const { poolSnapshot } = await import("../../server/services/creditPool");
     const { getEffectiveCeilings } = await import("../../server/services/aiCostCeiling");
     const { paxTurnFunding } = await import("../../server/services/paxTurnFunding");
@@ -208,7 +208,7 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     expect(during.mrr).toBe(0);
     // A trial Pax turn is on the credit lane, whose free part is capped at $5.
     expect(await paxTurnFunding(orgId)).toBe("credits");
-    // Its own AI key is a feature it may use: that spend is not AcreOS's.
+    // Its own AI key is a feature it may use: that spend is not Eighty Chains'.
     expect((await usageLimits.checkAiTurnGate(orgId)).byokAvailable).toBe(true);
     await closeWindow();
     expect(await read()).toEqual(during);
@@ -298,8 +298,8 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     await runTrialExpiryCycle();
     const mine = () => h.mails.filter((m) => String(m.to).includes(tag)).map((m) => [m.to, m.subject, m.purpose]);
     expect(mine().sort()).toEqual([
-      [`ended.${tag}@trial-pro.test`, "Your AcreOS trial has ended", "system"],
-      [`ending.${tag}@trial-pro.test`, "Your AcreOS trial ends within a day", "system"],
+      [`ended.${tag}@trial-pro.test`, "Your Eighty Chains trial has ended", "system"],
+      [`ending.${tag}@trial-pro.test`, "Your Eighty Chains trial ends within a day", "system"],
     ]);
     const endedMail = h.mails.find((m) => String(m.to).startsWith("ended."))!;
     expect(endedMail.html).toContain("Free allows 50 leads, 3 properties and 2 notes");

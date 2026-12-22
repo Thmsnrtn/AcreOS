@@ -45,7 +45,7 @@ export function EarlyAccessBanner() {
         <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
           <Sparkles className="h-4 w-4 shrink-0 text-primary/70" aria-hidden="true" />
           <span className="text-foreground/80 truncate sm:whitespace-normal">
-            Early access — your feedback shapes AcreOS.
+            Early access — your feedback shapes Eighty Chains.
           </span>
           {/* 44px touch target via padding + negative margin so the banner
               doesn't grow; active: companion gives iOS real press feedback. */}

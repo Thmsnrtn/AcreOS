@@ -161,20 +161,20 @@ export async function notifyOnCall(
 <div style="font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:20px;">
   <div style="background:${color};padding:16px 20px;border-radius:8px;margin-bottom:16px;">
     <h2 style="color:white;margin:0;font-size:18px;">🔴 ${severity} — ${title}</h2>
-    <p style="color:rgba(255,255,255,0.85);margin:4px 0 0;font-size:13px;">AcreOS On-Call · ${clock.now().toISOString()}</p>
+    <p style="color:rgba(255,255,255,0.85);margin:4px 0 0;font-size:13px;">Eighty Chains On-Call · ${clock.now().toISOString()}</p>
   </div>
   <pre style="white-space:pre-wrap;font-family:-apple-system,sans-serif;color:#374151;font-size:14px;line-height:1.5;">${escapeHtml(body)}</pre>
   <div style="margin-top:20px;text-align:center;">
     <a href="${appUrl}/founder/intelligence" style="background:#174B40;color:white;padding:10px 24px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;">Open Founder Cockpit</a>
   </div>
   <p style="color:#9ca3af;font-size:11px;margin-top:16px;text-align:center;">
-    Sent by AcreOS On-Call. ${severity === "P0" ? "15-minute" : "60-minute"} ack deadline is running.
+    Sent by Eighty Chains On-Call. ${severity === "P0" ? "15-minute" : "60-minute"} ack deadline is running.
   </p>
 </div>`;
     try {
       const r = await emailService.sendEmail({
         to: founderEmails,
-        subject: `🔴 [${severity}] AcreOS On-Call — ${title}`,
+        subject: `🔴 [${severity}] Eighty Chains On-Call — ${title}`,
         html,
         text: `${severity}: ${title}\n\n${body}\n\nOpen cockpit: ${appUrl}/founder/intelligence`,
         organizationId: orgId ?? undefined,

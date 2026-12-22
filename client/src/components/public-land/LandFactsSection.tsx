@@ -1,5 +1,5 @@
 /**
- * Verified land facts for a parcel AcreOS keeps — the "Carfax for land"
+ * Verified land facts for a parcel Eighty Chains keeps — the "Carfax for land"
  * section of the public parcel report (W3).
  *
  * Renders exactly what the server's accuracy-gated projection sent
@@ -25,7 +25,7 @@ export function LandFactsSection({ land }: { land: PublicLandFacts }) {
           Verified land facts
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Only facts that passed AcreOS's accuracy check on hand-checked parcels are shown, each with
+          Only facts that passed Eighty Chains' accuracy check on hand-checked parcels are shown, each with
           its source, date and rating. Anything else says "{NOT_AVAILABLE}" — it is never estimated.
           Parcel record: {land.source.name}
           {land.source.retrievedOn ? `, retrieved ${land.source.retrievedOn}` : ""}.

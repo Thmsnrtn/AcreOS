@@ -30,6 +30,7 @@ import { Errors, sendErrorWithFields } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { currentStoredText } from "./utils/storedProductName";
 
 const mergeFieldSchema = z.object({
   key: z.string().min(1).max(64),
@@ -130,7 +131,7 @@ export function registerCcrTemplateRoutes(app: Express): void {
           .from(ccrTemplates)
           .where(or(isNull(ccrTemplates.organizationId), eq(ccrTemplates.organizationId, orgId)))
           .orderBy(asc(ccrTemplates.kind), asc(ccrTemplates.name));
-        return res.json({ templates: rows });
+        return res.json({ templates: rows.map((t) => ({ ...t, notes: currentStoredText(t.notes) })) });
       } catch (err) {
         return Errors.internal(res, err);
       }
@@ -153,7 +154,7 @@ export function registerCcrTemplateRoutes(app: Express): void {
             or(isNull(ccrTemplates.organizationId), eq(ccrTemplates.organizationId, orgId)),
           ));
         if (!row) return Errors.notFound(res, "Template");
-        return res.json({ template: row });
+        return res.json({ template: { ...row, notes: currentStoredText(row.notes) } });
       } catch (err) {
         return Errors.internal(res, err);
       }

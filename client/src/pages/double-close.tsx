@@ -2,7 +2,7 @@
  * /double-close — A→B + B→C linked-transaction tracker (W-3).
  *
  * Trey: "I have to buy at 9 AM and sell at 9:01 AM through a transactional
- * funder. AcreOS doesn't have a double-close flow."
+ * funder. Eighty Chains doesn't have a double-close flow."
  *
  * Renders both contract sides side-by-side with the funder fee + net-to-
  * wholesaler computed from the spread. Index page lists all deals; detail
@@ -74,7 +74,7 @@ export default function DoubleClosePage() {
 }
 
 function DoubleCloseIndex() {
-  useDocumentTitle("Double-close deals — AcreOS");
+  useDocumentTitle("Double-close deals — Eighty Chains");
   const [, navigate] = useLocation();
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -217,7 +217,7 @@ function DoubleCloseIndex() {
 }
 
 function DoubleCloseDetail({ dealId }: { dealId: string }) {
-  useDocumentTitle("Double-close deal — AcreOS");
+  useDocumentTitle("Double-close deal — Eighty Chains");
   const { toast } = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ deal: DoubleCloseDeal; netToWholesalerCents: number | null; netBeforeFunderFeeCents: number | null }>({

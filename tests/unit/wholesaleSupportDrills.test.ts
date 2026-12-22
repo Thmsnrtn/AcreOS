@@ -140,7 +140,7 @@ describe("W8 drill 1 — 'where's my money': the signed fee is a record; only si
   it("the coverage a support answer quotes states the no-custody truth verbatim", async () => {
     seedAssignments();
     const r = await executeTool("get_wholesale_assignments", { deal_id: 11 }, org);
-    expect(r.data.coverage).toContain("An assignment fee is a RECORD of the fee in the contract — AcreOS holds and moves no money.");
+    expect(r.data.coverage).toContain("An assignment fee is a RECORD of the fee in the contract — Eighty Chains holds and moves no money.");
     expect(r.data.coverage).toContain("Only a signed assignment counts toward the fee total.");
   });
 
@@ -177,7 +177,7 @@ describe("W8 drill 1 — EMD: an append-only record about someone else's escrow,
   it("the schema's own words: the deposit is held by a licensed third party; the amount is a recorded fact", () => {
     const schema = readRaw("shared/schema/earnest-money-events.ts");
     expect(schema).toContain("HELD BY LICENSED THIRD PARTIES");
-    expect(schema).toContain("not a balance AcreOS holds");
+    expect(schema).toContain("not a balance Eighty Chains holds");
   });
 
   it("the one writer only ever INSERTs into earnest_money_events (append-only discipline)", () => {

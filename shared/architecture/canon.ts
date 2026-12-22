@@ -1,5 +1,5 @@
 /**
- * The AcreOS Canon — a machine-readable registry of the CANONICAL ARCHITECTURE
+ * The Eighty Chains Canon — a machine-readable registry of the CANONICAL ARCHITECTURE
  * declared by the Master Audit (Appendix BI "Architecture Consolidation" and
  * Appendix BL "Macro Synthesis of the 100-Audit Batch"), and an honest map of
  * how far the live repository currently sits from it.
@@ -297,7 +297,7 @@ export const CANONICAL_LAWS: readonly CanonicalLaw[] = [
     n: 10,
     id: "providers-replaceable",
     statement:
-      "Providers are replaceable machinery behind AcreOS-owned semantic contracts.",
+      "Providers are replaceable machinery behind semantic contracts Eighty Chains owns.",
   },
   {
     n: 11,

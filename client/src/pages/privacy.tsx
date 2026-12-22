@@ -24,7 +24,7 @@ import { useSubProcessors } from "@/lib/sub-processors";
 // header, footer and read-aloud above/below are unchanged.
 const PAGE_TITLE = "Privacy policy";
 const PAGE_DESCRIPTION =
-  "How AcreOS collects, uses, and protects data from land investors and their leads — including encryption, retention, and your rights under applicable privacy laws.";
+  "How Eighty Chains collects, uses, and protects data from land investors and their leads — including encryption, retention, and your rights under applicable privacy laws.";
 
 export default function PrivacyPolicy() {
   usePageMeta(PAGE_TITLE, PAGE_DESCRIPTION);
@@ -43,7 +43,7 @@ export default function PrivacyPolicy() {
     <div className="min-h-screen bg-background">
       <OpenGraph
         url={`${SITE.url}/privacy`}
-        title={`${PAGE_TITLE} · AcreOS`}
+        title={`${PAGE_TITLE} · Eighty Chains`}
         description={PAGE_DESCRIPTION}
         type="website"
       />
@@ -52,7 +52,7 @@ export default function PrivacyPolicy() {
           <Button asChild variant="ghost" size="sm" data-testid="button-back-to-home">
             <Link href="/">
               <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" />
-              Back to AcreOS
+              Back to Eighty Chains
             </Link>
           </Button>
         </div>
@@ -112,7 +112,7 @@ export default function PrivacyPolicy() {
                   variant="link"
                   defaultCategory="support"
                   source="privacy_page"
-                  ariaLabel="Open support form to contact the AcreOS privacy team"
+                  ariaLabel="Open support form to contact the Eighty Chains privacy team"
                   testId="privacy-contact-team"
                 >
                   contact our privacy team
