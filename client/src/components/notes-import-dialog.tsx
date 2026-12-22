@@ -54,6 +54,8 @@ const ACQUIRED_NOTE_FIELDS = [
   { value: "__skip__", label: "— Skip this column —" },
 ];
 
+// Only what the importer stores. It never kept a payment day (the due day comes
+// from the First Payment Date) or a property address, so neither is offered.
 const ORIGINATED_NOTE_FIELDS = [
   { value: "borrowerFirstName", label: "Borrower First Name *" },
   { value: "borrowerLastName", label: "Borrower Last Name *" },
@@ -64,14 +66,14 @@ const ORIGINATED_NOTE_FIELDS = [
   { value: "interestRate", label: "Interest Rate" },
   { value: "termMonths", label: "Term (Months)" },
   { value: "monthlyPayment", label: "Monthly Payment" },
-  { value: "paymentDayOfMonth", label: "Payment Day of Month" },
+  { value: "startDate", label: "Start Date *" },
+  { value: "firstPaymentDate", label: "First Payment Date *" },
+  { value: "nextPaymentDate", label: "Next Payment Date" },
+  { value: "paidThroughDate", label: "Paid Through Date" },
   { value: "serviceFee", label: "Service Fee" },
   { value: "lateFeeAmount", label: "Late Fee Amount" },
   { value: "gracePeriodDays", label: "Grace Period (Days)" },
   { value: "status", label: "Status" },
-  // Rendered as "<persona's property word> address" (Collateral address for
-  // a note book) — see fieldLabel in NotesImportDialog.
-  { value: "propertyAddress", label: "address" },
   { value: "internalNotes", label: "Internal Notes" },
   { value: "__skip__", label: "— Skip this column —" },
 ];
@@ -95,6 +97,10 @@ function autoDetectField(csvCol: string, intent: ImportIntent): string {
     if (lower === "facevalue" || lower === "originalface" || lower.includes("originalprincipal") || lower === "principal" || lower === "amount") return "originalPrincipal";
     if (lower.includes("notenumber") || lower.includes("loannumber")) return "noteNumber";
   } else {
+    if (lower === "startdate" || lower === "notestartdate") return "startDate";
+    if (lower.includes("firstpaymentdate") || lower === "firstpaymentdue" || lower === "firstduedate") return "firstPaymentDate";
+    if (lower.includes("nextpaymentdate") || lower === "nextpaymentdue" || lower.startsWith("nextdue") || lower === "ndd") return "nextPaymentDate";
+    if (lower.startsWith("paidthrough") || lower.startsWith("paidthru") || lower === "paidtodate" || lower === "ptd") return "paidThroughDate";
     if (lower.includes("notea") || lower.includes("originalprincipal") || lower === "principal" || lower === "amount") return "originalPrincipal";
   }
 
@@ -102,14 +108,14 @@ function autoDetectField(csvCol: string, intent: ImportIntent): string {
   if (lower.includes("interestrate") || lower === "rate") return "interestRate";
   if (lower.includes("term")) return "termMonths";
   if (lower.includes("monthlypayment") || lower === "payment" || lower === "pi" || lower === "pandi") return "monthlyPayment";
-  if (lower.includes("paymentday") || lower === "duedate" || lower === "dueday") return "paymentDayOfMonth";
+  if (intent === "acquired" && (lower.includes("paymentday") || lower === "duedate" || lower === "dueday")) return "paymentDayOfMonth";
   if (intent === "originated") {
     if (lower.includes("servicefee")) return "serviceFee";
     if (lower.includes("latefee")) return "lateFeeAmount";
     if (lower.includes("grace")) return "gracePeriodDays";
   }
   if (lower === "status") return "status";
-  if (lower.includes("address")) return "propertyAddress";
+  if (intent === "acquired" && lower.includes("address")) return "propertyAddress";
   if (lower === "notes" || lower === "comments" || lower === "comment") return "internalNotes";
   return "__skip__";
 }
@@ -193,7 +199,9 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
       setStep("map");
     };
     reader.readAsText(f);
-  }, [toast]);
+    // `intent` too: without it every originated file was matched against the
+    // acquired columns, the intent the dialog opens with.
+  }, [toast, intent]);
 
   const importMutation = useMutation({
     mutationFn: async () => {
@@ -370,7 +378,7 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
                       value={fieldMap[col] || "__skip__"}
                       onValueChange={(val) => setFieldMap((prev) => ({ ...prev, [col]: val }))}
                     >
-                      <SelectTrigger className="h-8 text-xs">
+                      <SelectTrigger className="h-8 text-xs" aria-label={`AcreOS field for ${col}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -389,6 +397,12 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
             <p className="text-xs text-muted-foreground">
               Fields marked * are required. Columns mapped to "Skip" will be ignored.
             </p>
+            {intent === "originated" && (
+              <p className="text-xs text-muted-foreground" data-testid="notes-import-seasoned-hint">
+                For a loan whose first payment date has passed, also map Next Payment Date or Paid Through
+                Date, and Current Balance. Without them we can't tell what is still due, so the row is refused.
+              </p>
+            )}
           </div>
         )}
 
