@@ -111,6 +111,9 @@ const NAME_STOPLIST = new Set(["execute", "lookup", "select", "update", "insert"
 const MAX_CLOSURE_ROUNDS = 20;
 const DATA_ACCESS_LAYER = /^server\/(?:storage\/|storage\.ts$)/;
 
+/** The module that assembles the repo modules into `storage` (see runCensus: read as transparent). */
+const STORAGE_FACADE = "server/storage.ts";
+
 /**
  * A cheap SUPERSET of DIRECT_READ, run on the same comment-stripped text
  * (tests/helpers/stripComments — the one shared lexer; no hand-rolled
@@ -337,6 +340,20 @@ function runCensus(tree: Map<string, string>): Census {
   };
   const rawImports = new Map<string, Set<string>>();
   for (const [rel, raw] of tree) rawImports.set(rel, importsOf(rel, raw, exists));
+  // The storage FACADE is transparent (founder ruling 2026-12-15, 1(c)).
+  // `server/storage.ts` assembles the repo modules into one `storage` object,
+  // so `storage.mergeLeads(…)` in a route reaches a reader in
+  // server/storage/*.ts in TWO hops: route → storage.ts → leadRepo.ts. Read
+  // one hop at a time, that route was outside the population. Every importer
+  // of the facade is read as importing what the facade imports. Measured on
+  // 2026-12-16: 238 → 240 candidates (POST /api/leads/merge and
+  // GET /api/ai/search-entities); the fixture canary below pins the shape.
+  const facadeImports = rawImports.get(STORAGE_FACADE);
+  if (facadeImports) {
+    for (const [rel, imps] of rawImports) {
+      if (rel !== STORAGE_FACADE && imps.has(STORAGE_FACADE)) for (const r of facadeImports) imps.add(r);
+    }
+  }
 
   // Readers: named functions whose body reads directly, then transitively
   // through imports (a name counts only when the caller imports its file).
@@ -492,6 +509,8 @@ const LEDGERED: Record<string, PurposeSurface> = {
   "server/routes-leads.ts route:GET /api/skip-traces": "skip_trace_result_read",
   "server/routes-leads.ts route:GET /api/skip-traces/:id": "skip_trace_result_read",
   "server/routes-leads.ts route:GET /api/skip-traces/lead/:leadId": "skip_trace_result_read",
+  // founder ruling 2026-12-15, 1(c): reached through the storage facade (two hops)
+  "server/routes.ts route:POST /api/leads/merge": "lead_contact_read",
 };
 
 /**
@@ -587,6 +606,7 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-ai-operations.ts route:POST /intent/predict": "review",
   "server/routes-ai-operations.ts route:POST /patterns/analyze": "review",
   // server/routes-ai.ts
+  "server/routes-ai.ts route:GET /api/ai/search-entities": "lead_contact_read",
   "server/routes-ai.ts route:POST /api/va/actions/:id/approve": "review",
   "server/routes-ai.ts route:POST /api/va/actions/:id/execute": "review",
   // server/routes-analytics.ts
@@ -949,7 +969,15 @@ const DEBT: Record<string, ProposedSurface> = {
 // 230 → 228 (DEFECT-0171, 2026-12-16): both MCP servers' get_portfolio_summary
 // count and sum in SQL (server/storage/mcpBookReads.ts) and no longer load a
 // lead row, so they read no contact field and left the population.
-const DEBT_BASELINE = 228;
+// 228 → 229 (brought current onto main 003a48854, 2026-12-21; first
+// recorded as 231 → 232 before main's DEFECT-0171 deletions) (founder ruling, option (a) of cloud post 7754955515, taken under
+// Tom's standing authorization relayed in 7758803133): the census now reads
+// through the storage.ts facade, so GET /api/ai/search-entities (Pax's
+// @-mention picker, which returns a lead's email in its preview) entered the
+// population. It is not new debt: the route was person-adjacent before the
+// census could see it. It is registered here, under the code it will need
+// when it is ledgered, so the debt stays visible.
+const DEBT_BASELINE = 229;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
@@ -1033,8 +1061,11 @@ describe("purpose-ledger census — the real tree", () => {
 
   it("LEDGERED codes are real PURPOSE_SURFACES and agree with the service's enumeration", () => {
     for (const code of Object.values(LEDGERED)) expect((PURPOSE_SURFACES as readonly string[]).includes(code)).toBe(true);
-    // skip_trace_call and skip_trace_result_read each have a ledgered door; owner_contact_lookup is the registry chokepoint.
-    expect(new Set(Object.values(LEDGERED))).toEqual(new Set(["skip_trace_call", "skip_trace_result_read"]));
+    // Every enumerated surface has a ledgered door, except owner_contact_lookup,
+    // which is the registry chokepoint (COVERED). Derived from the service, so a
+    // surface added to PURPOSE_SURFACES with no door here fails.
+    expect(new Set(Object.values(LEDGERED))).toEqual(new Set(PURPOSE_SURFACES.filter((s) => s !== "owner_contact_lookup")));
+    expect(new Set(Object.values(LEDGERED))).toEqual(new Set(["skip_trace_call", "skip_trace_result_read", "lead_contact_read"]));
   });
 
   it("vacuity: the population and its units did not silently shrink", () => {
@@ -1165,6 +1196,26 @@ const FIXTURE: Record<string, string> = {
   ].join("\n"),
   "server/services/founder-chat/tools/fixtureInquiry.ts": 'registerTool({ name: "fixture_founder_lookup", async handler() { return storage.getLeads(1); } });',
   "server/jobs/fixtureJobs.ts": 'scheduleSelfRescheduling({ name: "fixture_job_sweep", run: async () => storage.getLeads(1) });',
+  // Two hops through the facade: route → server/storage.ts → repo reader.
+  // `mergeFixtureLeads` matches no DIRECT_READ name, so only the facade
+  // transparency finds it; `renameFixtureTag` reads nothing (decoy).
+  "server/storage/fixtureMergeRepo.ts": [
+    "export async function mergeFixtureLeads(orgId: number, a: number, b: number) {",
+    "  return db.select().from(leads).where(eq(leads.organizationId, orgId));",
+    "}",
+    "export async function renameFixtureTag(orgId: number) { return orgId; }",
+  ].join("\n"),
+  "server/storage.ts": [
+    'import { mergeFixtureLeads, renameFixtureTag } from "./storage/fixtureMergeRepo";',
+    "export const storage = { mergeFixtureLeads, renameFixtureTag };",
+  ].join("\n"),
+  "server/routes-fixture-facade.ts": [
+    'import { storage } from "./storage";',
+    "export function register(app: any) {",
+    '  app.post("/api/fixture/facade-merge", async (req: any, res: any) => res.json(await storage.mergeFixtureLeads(1, 2, 3)));',
+    '  app.post("/api/fixture/facade-rename", async (req: any, res: any) => res.json(await storage.renameFixtureTag(1)));',
+    "}",
+  ].join("\n"),
 };
 
 const FIXTURE_EXPECTED = [
@@ -1175,6 +1226,7 @@ const FIXTURE_EXPECTED = [
   "server/routes-fixture.ts route:GET /api/fixture/comment-in-from",
   "server/routes-fixture.ts route:GET /api/fixture/ledgered",
   "server/routes-fixture.ts route:GET /api/fixture/sync",
+  "server/routes-fixture-facade.ts route:POST /api/fixture/facade-merge",
   "server/ai/fixtureTools.ts case:fixture_get_lead",
   "server/ai/fixtureTools.ts case:fixture_lookup_lead",
   "server/mcp/fixture.ts tool:fixture_search",
@@ -1195,6 +1247,7 @@ describe("purpose-ledger census — canaries (SYNTHETIC fixture tree)", () => {
   it("follows surface → service → storage, and recognises a ledger write", () => {
     const c = fx();
     expect(c.candidates.find((x) => x.key.endsWith("GET /api/fixture/export"))?.via).toBe("exportFixtureCsv");
+    expect(c.candidates.find((x) => x.key.endsWith("POST /api/fixture/facade-merge"))?.via).toBe("mergeFixtureLeads");
     expect(c.candidates.filter((x) => x.ledgered).map((x) => x.key)).toEqual(["server/routes-fixture.ts route:GET /api/fixture/ledgered"]);
   });
 

@@ -31,6 +31,8 @@ import { useLocation, useSearch } from "wouter";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileLeadList } from "@/components/mobile/MobileLeadList";
 import { CsvImportSheet } from "@/components/leads/CsvImportSheet";
+import { LeadQualityDistribution } from "@/components/leads/LeadQualityDistribution";
+import { leadQualityTierOf } from "@shared/leads/leadQualityTiers";
 
 // Module-level hook removed — use inside component instead
 
@@ -49,7 +51,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Search, Mail, Phone, Trash2, Edit, Loader2, Users, FileText, Download, Upload, CheckCircle, XCircle, AlertCircle, Flame, Sun, Snowflake, Skull, ArrowUpDown, ArrowUp, ArrowDown, X, Clock, Eye, User, Calendar, MapPin, StickyNote, PhoneOff, Shield, CheckSquare, RefreshCw, TrendingUp, TrendingDown, Minus, History, Filter, ChevronDown, MoreVertical } from "lucide-react";
+import { Plus, Search, Mail, Phone, Trash2, Edit, Loader2, Users, FileText, Download, Upload, CheckCircle, XCircle, AlertCircle, Flame, Sun, Snowflake, Skull, ArrowUpDown, ArrowUp, ArrowDown, X, Eye, User, Calendar, MapPin, StickyNote, PhoneOff, Shield, CheckSquare, RefreshCw, TrendingUp, TrendingDown, Minus, History, Filter, ChevronDown, MoreVertical } from "lucide-react";
 import { telemetry } from "@/lib/telemetry";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FirstHelloEmpty, EmptyFilter } from "@/components/empty-state";
@@ -366,11 +368,16 @@ function RescoreMenuItem({ leadId }: { leadId: number }) {
   );
 }
 
+const TIER_COLOR = {
+  A: 'text-acr-pos dark:text-acr-pos',
+  B: 'text-acr-accent dark:text-acr-accent',
+  C: 'text-acr-warn dark:text-acr-warn',
+  D: 'text-muted-foreground',
+} as const;
+
 function getScoreTier(score: number): { tier: string; color: string } {
-  if (score >= 80) return { tier: 'A', color: 'text-acr-pos dark:text-acr-pos' };
-  if (score >= 60) return { tier: 'B', color: 'text-acr-accent dark:text-acr-accent' };
-  if (score >= 40) return { tier: 'C', color: 'text-acr-warn dark:text-acr-warn' };
-  return { tier: 'D', color: 'text-muted-foreground' };
+  const tier = leadQualityTierOf(score);
+  return { tier, color: TIER_COLOR[tier] };
 }
 
 function LeadScoreBadge({ lead }: { lead: LeadWithScore }) {
@@ -1254,9 +1261,9 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
               <div>
                 <div className="acr-eyebrow">Leads</div>
                 <HeadingTag className="acr-cc-greeting" data-testid="text-page-title">
-                  {leads && leads.length > 0 ? (
+                  {serverTotal > 0 ? (
                     <>
-                      {plural(leads.length, "lead")}
+                      {plural(serverTotal, "lead")}
                       <span className="acr-cc-greeting-soft">
                         {" "}— buyers, sellers, and warm intros.
                       </span>
@@ -1390,46 +1397,8 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
 
           {!embedded && <DoorSections door="Deals" sections={DEALS_SECTIONS} />}
 
-          {/* Lead Quality Tier Distribution */}
-          {leads && (leads as LeadWithScore[]).length > 0 && (() => {
-            const allLeads = leads as LeadWithScore[];
-            const tierA = allLeads.filter(l => (l.score ?? 0) >= 80).length;
-            const tierB = allLeads.filter(l => (l.score ?? 0) >= 60 && (l.score ?? 0) < 80).length;
-            const tierC = allLeads.filter(l => (l.score ?? 0) >= 40 && (l.score ?? 0) < 60).length;
-            const tierD = allLeads.filter(l => (l.score ?? 0) < 40).length;
-            const total = allLeads.length;
-            const overdue = allLeads.filter(l => getDaysSinceContact(l) > 7).length;
-            return (
-              <div className="rounded-xl border bg-card p-4 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-muted-foreground uppercase tracking-wide">
-                    Lead quality distribution — <span className="tabular-nums">{total}</span> total
-                  </span>
-                  {overdue > 0 && (
-                    <span className="flex items-center gap-1 text-acr-warn font-medium">
-                      <Clock className="w-3 h-3" aria-hidden="true" /> <span className="tabular-nums">{overdue}</span> overdue for follow-up
-                    </span>
-                  )}
-                </div>
-                <div
-                  className="flex h-2 rounded-full overflow-hidden gap-0.5"
-                  role="img"
-                  aria-label={`Quality distribution: ${tierA} A-tier, ${tierB} B-tier, ${tierC} C-tier, ${tierD} D-tier`}
-                >
-                  {tierA > 0 && <div className="bg-acr-pos transition-all" style={{ width: `${(tierA/total)*100}%` }} title={`A tier: ${tierA}`} />}
-                  {tierB > 0 && <div className="bg-acr-accent transition-all" style={{ width: `${(tierB/total)*100}%` }} title={`B tier: ${tierB}`} />}
-                  {tierC > 0 && <div className="bg-acr-warn transition-all" style={{ width: `${(tierC/total)*100}%` }} title={`C tier: ${tierC}`} />}
-                  {tierD > 0 && <div className="bg-muted-foreground/30 transition-all" style={{ width: `${(tierD/total)*100}%` }} title={`D tier: ${tierD}`} />}
-                </div>
-                <div className="flex flex-wrap gap-x-4 gap-y-1">
-                  {tierA > 0 && <span className="text-micro text-acr-pos dark:text-acr-pos">A tier <strong className="tabular-nums">{tierA}</strong></span>}
-                  {tierB > 0 && <span className="text-micro text-acr-accent dark:text-acr-accent">B tier <strong className="tabular-nums">{tierB}</strong></span>}
-                  {tierC > 0 && <span className="text-micro text-acr-warn dark:text-acr-warn">C tier <strong className="tabular-nums">{tierC}</strong></span>}
-                  {tierD > 0 && <span className="text-micro text-muted-foreground">D tier <strong className="tabular-nums">{tierD}</strong></span>}
-                </div>
-              </div>
-            );
-          })()}
+          {/* Lead quality distribution: counted by the server over the whole book */}
+          <LeadQualityDistribution />
 
           <div className="flex flex-col lg:flex-row gap-6">
             <div className="flex-1 min-w-0">

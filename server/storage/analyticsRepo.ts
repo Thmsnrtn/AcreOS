@@ -6,8 +6,8 @@
 // (the cross-repo self-call this.getActiveNotesValue resolves against the
 // composed prototype — it lives in noteRepo).
 
-import { and, count, eq, gte, inArray, lt, lte, sql, sum, isNull } from "drizzle-orm";
-import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { and, count, eq, gte, inArray, lt, lte, notInArray, sql, sum, isNull } from "drizzle-orm";
+import { ACTIVE_DEAL_STATUSES, ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { db } from "../db";
 import {
   campaigns,
@@ -254,9 +254,15 @@ export const analyticsRepo = {
   },
 
   async getDealMetrics(this: DatabaseStorage, orgId: number, dateRange: { startDate: Date; endDate: Date }) {
+    // A deleted deal is stored as status "deleted" (deleteProperty's cascade,
+    // bulkDeleteDeals). It is a deal withdrawn from the count, not a deal in
+    // a stage, so it is not counted in the total, gets no "deleted" bar in
+    // the stage chart and does not move the average deal value. The rule is
+    // the deals list's own (dealRepo leaves ADMINISTRATIVE_DEAL_STATUSES
+    // out), so the page's figures count the deals the list shows.
     const allDealsResult = await db.select({ count: count() })
       .from(deals)
-      .where(eq(deals.organizationId, orgId));
+      .where(and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES])));
     const totalDeals = Number(allDealsResult[0]?.count || 0);
     
     const wonDealsResult = await db.select({ count: count() })
@@ -287,7 +293,7 @@ export const analyticsRepo = {
       value: sum(deals.acceptedAmount),
     })
       .from(deals)
-      .where(eq(deals.organizationId, orgId))
+      .where(and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES])))
       .groupBy(deals.status);
     
     const dealsByStage = stageResults.map(r => ({

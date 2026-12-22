@@ -36,4 +36,4 @@ Proof: `tests/unit/radarCalibrationCountsRecordedPursuit.realdb.test.ts` passes 
 **Left open, on purpose.**
 - The status route still checks `status` only for being non-empty text. With calibration no longer reading it, the status is a label for the operator, not an input to scoring.
 - No client calls `/api/radar` today. The router is mounted (`server/routes.ts`) and reachable, but no screen depends on it.
-- These were `sendError` sites, which the caughtErrorText census does not read (desk post 7897318257). The census baseline does not move.
+- The widened error census (#1561, landed in #1604) now reads `sendError`, and listed this route file 3 times. Its line is removed here, measured by the census test.

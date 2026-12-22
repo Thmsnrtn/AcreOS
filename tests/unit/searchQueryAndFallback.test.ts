@@ -35,6 +35,17 @@ beforeEach(() => {
   h.failTs = false;
 });
 
+/**
+ * Leads are soft-deleted by deleted_at; properties and deals by status (their
+ * deleted_at is never written — tests/unit/propertiesAndDealsAreDeletedByStatus.test.ts).
+ */
+function excludesDeleted(q: { sql: string; params: unknown[] }): boolean {
+  if (/FROM leads\b/.test(q.sql)) return /deleted_at IS NULL/.test(q.sql);
+  if (/FROM deals d\b/.test(q.sql)) return /"d"\.status NOT IN \(/.test(q.sql) && q.params.includes("deleted") && !/deleted_at/.test(q.sql);
+  if (/FROM properties\b/.test(q.sql)) return /"properties"\."status" <> \$\d+/.test(q.sql) && q.params.includes("deleted") && !/deleted_at/.test(q.sql);
+  return false;
+}
+
 const tsParams = () => h.queries.filter((q) => /to_tsquery/.test(q.sql)).flatMap((q) => q.params).filter((p) => typeof p === "string" && p.includes(":*"));
 
 describe("DEFECT-0151 — the tsquery", () => {
@@ -48,11 +59,11 @@ describe("DEFECT-0151 — the tsquery", () => {
     expect(new Set(tsParams())).toEqual(new Set(["Muñoz:* & 東京:*"]));
   });
 
-  it("excludes soft-deleted rows", async () => {
+  it("excludes soft-deleted rows, each table by its own deletion rule", async () => {
     await fullTextSearch.search(7, "smith", 20);
     const ts = h.queries.filter((q) => /to_tsquery/.test(q.sql));
     expect(ts.length).toBe(3);
-    for (const q of ts) expect(q.sql).toMatch(/deleted_at IS NULL/);
+    for (const q of ts) expect(excludesDeleted(q), q.sql).toBe(true);
   });
 });
 
@@ -65,7 +76,7 @@ describe("DEFECT-0151 — the fallback", () => {
     for (const q of fb) {
       expect(q.sql).toMatch(/WHERE organization_id = /);
       expect(q.sql).not.toMatch(/"organizationId"|"firstName" ILIKE|"lastName" ILIKE/);
-      expect(q.sql).toMatch(/deleted_at IS NULL/);
+      expect(excludesDeleted(q), q.sql).toBe(true);
     }
   });
 });

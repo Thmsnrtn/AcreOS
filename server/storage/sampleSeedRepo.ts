@@ -41,8 +41,8 @@ import {
   type TaxCertificate, type InsertTaxCertificate,
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
+import { SAMPLE_APN_LIKE } from "../services/onboarding/sampleMarkers";
 
-const SAMPLE_APN_LIKE = "SAMPLE-%"; // mirrors SAMPLE_APN_PREFIX in sampleSeeder.ts
 
 export type SampleTaxAuctionInsert = typeof taxSaleAuctions.$inferInsert;
 export type SampleTaxListingInsert = typeof taxSaleListings.$inferInsert;
@@ -135,8 +135,17 @@ export const sampleSeedRepo = {
   async getTenants(this: DatabaseStorage, orgId: number): Promise<Tenant[]> {
     return db.select().from(tenants).where(eq(tenants.organizationId, orgId));
   },
-  async deleteTenant(this: DatabaseStorage, id: string, orgId: number): Promise<void> {
-    await db.delete(tenants).where(and(eq(tenants.id, id), eq(tenants.organizationId, orgId)));
+  /**
+   * Hard-delete a SAMPLE tenant: a row the sample seeder wrote itself
+   * (source_channel 'sample_data'), never a real person. This is the one raw
+   * tenant delete in the codebase. A real tenant is deleted only by erasure
+   * (founder ruling 14; DELETE /api/tenants/:id), and the predicate below
+   * makes this a no-op for any row the seeder did not mark.
+   */
+  async deleteSampleTenant(this: DatabaseStorage, id: string, orgId: number): Promise<void> {
+    await db.delete(tenants).where(
+      and(eq(tenants.id, id), eq(tenants.organizationId, orgId), eq(tenants.sourceChannel, "sample_data")),
+    );
   },
   async deleteLeaseTenantsByLease(this: DatabaseStorage, orgId: number, leaseId: string): Promise<void> {
     await db.delete(leaseTenants)

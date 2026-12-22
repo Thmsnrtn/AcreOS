@@ -54,11 +54,13 @@ function nameAddressKey(lead: Lead): string | null {
   return `${first}|${last}|${addr}`;
 }
 
-export async function findDuplicateClusters(
-  organizationId: number,
-  opts: { limit?: number } = {},
-): Promise<LeadCluster[]> {
-  const limit = opts.limit ?? 100;
+/**
+ * Every duplicate cluster in the org's live leads, largest first. The list is
+ * whole: a caller that shows a page of it (the dedupe route caps the response)
+ * counts the clusters and duplicates from this array before slicing, so the
+ * figures it states cover the book, not the page (DEFECT-0171).
+ */
+export async function findDuplicateClusters(organizationId: number): Promise<LeadCluster[]> {
   // Skip leads that are already terminal states — dead / converted —
   // dedupe is about live prospects.
   const rows = await db
@@ -162,5 +164,5 @@ export async function findDuplicateClusters(
   }
 
   clusters.sort((a, b) => b.leads.length - a.leads.length);
-  return clusters.slice(0, limit);
+  return clusters;
 }

@@ -27,6 +27,7 @@
 // ============================================================================
 
 import { classifyNote } from "./noteBook";
+import type { MostLateNote } from "./noteBookReports";
 
 export interface DashboardNoteInput {
   status: string | null | undefined;
@@ -81,6 +82,11 @@ export interface DashboardNoteFigures {
  */
 export interface DashboardNoteFiguresResponse extends DashboardNoteFigures {
   sampleNotesExcluded: number;
+  /**
+   * The most delinquent real note (`mostLateNote` in ./noteBookReports), or
+   * null when none is late. The Map door's servicing strip names it.
+   */
+  mostLate: MostLateNote | null;
 }
 
 const num = (v: unknown): number => {

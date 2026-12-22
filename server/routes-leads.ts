@@ -114,6 +114,9 @@ const checkDuplicatesSchema = z.object({
 // One definition, shared with Pax's product facts (shared/product-limits.ts).
 const MAX_CSV_IMPORT_ROWS = CSV_IMPORT_MAX_ROWS_PER_FILE;
 
+/** The dedupe page lists the largest clusters, at most this many; its totals count all of them. */
+const DUPLICATE_CLUSTER_LIST_CAP = 100;
+
 /**
  * Truth-immutable (Quinn): map a real skip-trace provider result into the
  * stored `skip_traces.results` shape. This NEVER mints `verified: true` —
@@ -352,6 +355,25 @@ export function registerLeadRoutes(app: Express): void {
     res.json(insights);
   });
 
+  // The Leads page's quality distribution (tier mix, total, overdue for
+  // follow-up) over every live lead the list could page through, not the
+  // rows of the page on screen. Same narrowing as GET /api/leads: an
+  // assigned-only caller counts only their own leads.
+  api.get("/api/leads/quality-distribution", isAuthenticated, getOrCreateOrg, attachPermissionContext(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const org = getOrganization(req);
+      const context = req.permissionContext as UserPermissionContext | undefined;
+      const { leadQualityDistribution } = await import("./storage/leadQualityFigures");
+      const figures = await leadQualityDistribution(
+        org.id,
+        context?.permissions.viewOnlyAssignedLeads ? { assignedTo: context.teamMemberId ?? null } : undefined,
+      );
+      res.json(figures);
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
   api.get("/api/leads/aging", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const agingLeads = await alertingService.getAgingLeads(org.id);
@@ -368,8 +390,15 @@ export function registerLeadRoutes(app: Express): void {
     try {
       const org = getOrganization(req);
       const { findDuplicateClusters } = await import("./services/leadDedupeScanner");
-      const clusters = await findDuplicateClusters(org.id);
-      res.json({ clusters });
+      const all = await findDuplicateClusters(org.id);
+      // The response carries the largest clusters; the totals count every
+      // cluster, so the page never states the length of its page as the
+      // book's (DEFECT-0171).
+      res.json({
+        clusters: all.slice(0, DUPLICATE_CLUSTER_LIST_CAP),
+        totalClusters: all.length,
+        totalDuplicates: all.reduce((sum, c) => sum + (c.leads.length - 1), 0),
+      });
     } catch (err) {
       Errors.internal(res, err);
     }

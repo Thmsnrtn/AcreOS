@@ -14,10 +14,16 @@ import {
   TERMINAL_LEAD_STATUSES,
 } from "@shared/lifecycle/pipeline-status";
 import { liveNote } from "./liveNotes";
-import { OPEN_NOTE_STATUSES } from "@shared/notes/noteBook";
-import { noteRiskFromBook } from "@shared/notes/noteBookReports";
+import { openNote } from "./openNotes";
+import { lateNotes, noteRiskFromBook } from "@shared/notes/noteBookReports";
 import { clock } from "../utils/clock";
 
+/**
+ * Count, outstanding balance and scheduled monthly payment over the OPEN
+ * notes (founder ruling 2026-12-20, item 5: stored "active" or "delinquent").
+ * The response keeps its `activeNotesCount` name; a stored-"delinquent" note
+ * is still owed and is counted in it.
+ */
 export async function activeNoteTotals(orgId: number): Promise<{
   activeNotesCount: number;
   totalOutstandingBalance: number;
@@ -30,7 +36,7 @@ export async function activeNoteTotals(orgId: number): Promise<{
       monthly: sql<string>`coalesce(sum(${notes.monthlyPayment}), 0)`,
     })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), eq(notes.status, "active"), liveNote()));
+    .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
   return {
     activeNotesCount: Number(row?.n ?? 0),
     totalOutstandingBalance: Number(row?.balance ?? 0),
@@ -121,7 +127,7 @@ export async function noteRiskFigures(orgId: number, asOf: Date = clock.now()): 
   const rows = await db
     .select({ status: notes.status, nextPaymentDate: notes.nextPaymentDate, currentBalance: notes.currentBalance })
     .from(notes)
-    .where(and(eq(notes.organizationId, orgId), inArray(notes.status, [...OPEN_NOTE_STATUSES]), liveNote()));
+    .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
   return noteRiskFromBook(rows, asOf);
 }
 
@@ -137,20 +143,20 @@ export async function leadStageFigures(orgId: number): Promise<{ total: number; 
   return { total: num(row?.n), coldOrDead: num(row?.coldOrDead) };
 }
 
-/** Active notes whose next payment date is at least a whole day before `asOf`. */
-export async function activeNotesPastDue(orgId: number, asOf: Date): Promise<Note[]> {
-  return db
+/**
+ * Every LATE note in the book, by `classifyNote` (founder ruling 2026-12-20,
+ * item 5): an open note stored "delinquent", or one or more calendar days past
+ * due. SQL narrows to the open statuses; each row is classified in TS, so a
+ * note late by its stored status alone (no due date, or a future one) is in,
+ * and a note due today is out. Oldest due date first.
+ */
+export async function lateOpenNotes(orgId: number, asOf: Date): Promise<Note[]> {
+  const open = await db
     .select()
     .from(notes)
-    .where(
-      and(
-        eq(notes.organizationId, orgId),
-        eq(notes.status, "active"),
-        lte(notes.nextPaymentDate, new Date(asOf.getTime() - DAY_MS)),
-        liveNote(),
-      ) as SQL,
-    )
+    .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()) as SQL)
     .orderBy(asc(notes.id));
+  return lateNotes(open, asOf);
 }
 
 /**

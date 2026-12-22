@@ -50,6 +50,7 @@ const STATIC_DATA_PATHS = new Set([
   "/sub-processors.json",
   "/note-tape-fields.json",
   "/a2p-10dlc.json",
+  "/external-watchdogs.json",
 ]);
 const isStaticDataPath = (urlPath: string) => STATIC_DATA_PATHS.has(urlPath);
 

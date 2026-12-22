@@ -68,10 +68,13 @@ describe.runIf(realDbAvailable)("first value (real database)", () => {
     const { rentalLeases } = await schema();
     await db.insert(rentalLeases).values({ organizationId: org, propertyId, state: "TX", startDate: "2026-07-01", monthlyRentCents: 1200_00 });
   };
-  const deal = async (org: number, propertyId: number, offerAmount: string | null, deletedAt: Date | null = null) => {
+  const deal = async (org: number, propertyId: number, offerAmount: string | null, deleted = false) => {
     const db = await database();
     const { deals } = await schema();
-    await db.insert(deals).values({ organizationId: org, propertyId, type: "acquisition", status: "negotiating", offerAmount, deletedAt });
+    const [row] = await db.insert(deals).values({ organizationId: org, propertyId, type: "acquisition", status: "negotiating", offerAmount }).returning();
+    // Deleted the way the product deletes: bulkDeleteDeals sets status 'deleted'
+    // and never writes deleted_at.
+    if (deleted) await (await import("../../server/storage")).storage.bulkDeleteDeals(org, [row.id]);
   };
 
   afterAll(async () => {
@@ -127,7 +130,7 @@ describe.runIf(realDbAvailable)("first value (real database)", () => {
       await deal(a, realParcel, null);
       await deal(a, realParcel, "0");
       expect((await status(a)).hasUnderwrittenDeal, "no offer number set").toBe(false);
-      await deal(a, realParcel, "25000", new Date());
+      await deal(a, realParcel, "25000", true);
       expect((await status(a)).hasUnderwrittenDeal, "a soft-deleted deal").toBe(false);
       await deal(a, await prop(a, `SAMPLE-${tag}-d2`), "25000");
       expect((await status(a)).hasUnderwrittenDeal, "a deal on a sample parcel").toBe(false);

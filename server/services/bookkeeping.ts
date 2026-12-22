@@ -17,6 +17,7 @@ import { format, startOfYear, endOfYear } from "date-fns";
 import { decryptValue } from "./configManager";
 import { centsFromDecimal, sumCents } from "@shared/finance/cents";
 import { clock } from "../utils/clock";
+import { openNotes } from "@shared/notes/noteBookReports";
 import { liveNote } from "../storage/liveNotes";
 
 // ============================================
@@ -719,7 +720,10 @@ export async function getPortfolioAnnualSummary(
     .from(notes)
     .where(and(eq(notes.organizationId, orgId), liveNote()));
 
-  const activeNotes = allNotes.filter((n) => n.status === "active");
+  // Founder ruling 2026-12-20, item 5: the open notes `classifyNote` names
+  // (stored "active" or "delinquent"). `activeNotesCount` keeps its name; a
+  // stored-"delinquent" note is still owed and is counted in it and its balance.
+  const activeNotes = openNotes(allNotes, clock.now());
   const paidOffNotes = allNotes.filter((n) => n.status === "paid_off");
 
   // W3.3: balances sum in integer cents; the yield weighting uses the same

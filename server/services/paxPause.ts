@@ -67,6 +67,9 @@
  *     receipt only; a tap is the human acting.
  *   - server/jobs/pendingActionExpiryJob.ts — stance attribution on the
  *     `ask_expired` receipt only.
+ *   - server/services/approvalKernel.ts — stance attribution on the
+ *     `ask_withdrawn` receipt only (an ask whose standing assignment was
+ *     deleted is withdrawn; nothing runs).
  *   - server/routes-autonomy.ts — the pre-program settings surface, deleted
  *     by wave 1 C; listed only until the file is gone.
  *

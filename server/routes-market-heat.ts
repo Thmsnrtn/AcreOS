@@ -24,7 +24,7 @@
 import type { Express, Response } from "express";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "./db";
-import { countyMarketRollups, properties } from "@shared/schema";
+import { countyMarketRollups } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
@@ -33,23 +33,32 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
 import { MIN_COHORT_SIZE, MIN_DISTINCT_OPERATORS } from "./services/dataCoop/privacyRollup";
 import { CROSS_ORG_CONSENT_EFFECTIVE_AT } from "./services/sophiePrivacyGuard";
+import { orgInventoryCounties } from "./services/inventoryCounties";
 
-/** Latest-period rollup for one county computed under the consent rule, or null. */
+/**
+ * Latest-period rollup for one county computed under the consent rule, or
+ * null. A county is matched by name regardless of case and surrounding
+ * spaces, the same way "Your counties" groups the inventory; if two spellings
+ * both cleared the floor for the latest period, the larger cohort is shown.
+ */
 async function latestRollup(state: string, county: string) {
   const rows = await db
     .select()
     .from(countyMarketRollups)
     .where(
       and(
-        eq(countyMarketRollups.state, state.toUpperCase()),
-        eq(countyMarketRollups.county, county),
+        eq(countyMarketRollups.state, state.trim().toUpperCase()),
+        sql`lower(trim(${countyMarketRollups.county})) = ${county.trim().toLowerCase()}`,
         gte(countyMarketRollups.computedAt, CROSS_ORG_CONSENT_EFFECTIVE_AT),
       ),
     )
-    .orderBy(desc(countyMarketRollups.period))
+    .orderBy(desc(countyMarketRollups.period), desc(countyMarketRollups.cohortSize))
     .limit(1);
   return rows[0] ?? null;
 }
+
+/** The most counties "Your counties" lists; the response says how many exist. */
+const MY_COUNTIES_CAP = 50;
 
 export function registerMarketHeatRoutes(app: Express): void {
   app.get(
@@ -63,21 +72,22 @@ export function registerMarketHeatRoutes(app: Express): void {
         // The org's own counties (from its inventory). Org scoping applies
         // ONLY to picking which counties to show — the heat data itself is
         // the org-null network aggregate.
-        const countyRows = await db
-          .selectDistinct({
-            county: properties.county,
-            state: properties.state,
-          })
-          .from(properties)
-          .where(eq(properties.organizationId, orgId));
+        // A deleted parcel is not inventory (the properties list's own rule:
+        // status != 'deleted'), so its county is not "yours". The list is
+        // bounded to keep the endpoint cheap; it used to be an UNORDERED
+        // distinct cut at 50, so which counties a large book saw was
+        // arbitrary and nothing said any were missing. Now the counties
+        // holding the most of the org's parcels come first (ties
+        // alphabetical), and totalCounties says how many there are.
+        // One county however its name was typed, live parcels only: the
+        // shared rule (server/services/inventoryCounties.ts).
+        const allCounties = await orgInventoryCounties(orgId);
 
-        const counties = countyRows
-          .filter((r) => r.county && r.state)
-          .slice(0, 50); // inventory spread bound — keeps this endpoint cheap
+        const counties = allCounties.slice(0, MY_COUNTIES_CAP);
 
         const results = [] as Array<Record<string, unknown>>;
         for (const c of counties) {
-          const state = String(c.state).toUpperCase();
+          const state = String(c.state);
           const county = String(c.county);
           const rollup = await latestRollup(state, county);
           if (rollup) {
@@ -102,7 +112,7 @@ export function registerMarketHeatRoutes(app: Express): void {
           }
         }
 
-        res.json({ counties: results, privacyFloor: MIN_COHORT_SIZE });
+        res.json({ counties: results, totalCounties: allCounties.length, privacyFloor: MIN_COHORT_SIZE });
       } catch (err) {
         logger.error(
           "[market-heat] my-counties failed",

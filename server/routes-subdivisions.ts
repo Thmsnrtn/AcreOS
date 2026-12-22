@@ -26,7 +26,7 @@ import { withdrawListingsForUnheldProperty } from "./services/listingWithdrawal"
 import type { Express, Response } from "express";
 import { randomBytes } from "crypto";
 import { z } from "zod";
-import { and, eq, isNull, sql, asc } from "drizzle-orm";
+import { and, eq, sql, asc } from "drizzle-orm";
 import { db } from "./db";
 import { properties, lotBasisAllocations, notes, leads, landStatusSchema } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
@@ -40,6 +40,7 @@ import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { checkUsury } from "./services/usury";
 import { liveNote } from "./storage/liveNotes";
+import { liveProperty, livePropertyAs } from "./storage/liveBook";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -236,7 +237,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           .where(and(
             eq(properties.parentParcelId, parentId),
             eq(properties.organizationId, orgId),
-            isNull(properties.deletedAt),
+            liveProperty(),
           ))
           .orderBy(asc(properties.childLotNumber), asc(properties.id));
 
@@ -611,15 +612,15 @@ export function registerSubdivisionRoutes(app: Express): void {
           SELECT
             p.id,
             p.purchase_price,
-            (SELECT COUNT(*) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND c.deleted_at IS NULL) AS child_count,
+            (SELECT COUNT(*) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND ${livePropertyAs("c")}) AS child_count,
             (SELECT COUNT(*) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND c.status = 'sold') AS sold_count,
             (SELECT COALESCE(SUM(c.sold_price::numeric * 100), 0) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND c.status = 'sold') AS sold_proceeds_cents
           FROM properties p
           WHERE p.organization_id = ${orgId}
             AND p.parent_parcel_id IS NULL
-            AND p.deleted_at IS NULL
+            AND ${livePropertyAs("p")}
             AND EXISTS (
-              SELECT 1 FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId}
+              SELECT 1 FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND ${livePropertyAs("c")}
             )
         `);
 

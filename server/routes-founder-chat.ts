@@ -270,6 +270,10 @@ const secretPasteSchema = z.object({
   value: z.string().min(1).max(8000),
 });
 
+/** Fixed copy for a sealed paste the secrets provider refused. Exported for the test. */
+export const SECRET_PASTE_PROVIDER_REFUSAL =
+  "The secrets provider did not accept this value, so nothing was changed. The paste request is still open: try again in a moment.";
+
 router.post("/secret-paste/:requestId", async (req: AuthenticatedRequest, res) => {
   try {
     const userId = getUserId(req);
@@ -302,9 +306,11 @@ router.post("/secret-paste/:requestId", async (req: AuthenticatedRequest, res) =
           error: err instanceof Error ? err.message : String(err),
         },
       });
-      return Errors.badRequest(res, "setSecret failed", {
-        message: err instanceof Error ? err.message : String(err),
-      });
+      // The provider's own text goes to the log above and nowhere else: a
+      // Fly API error can carry the app name, the key name or upstream
+      // detail, and this route answers a browser. The request stays
+      // unconsumed, so the founder can paste again.
+      return Errors.badGateway(res, SECRET_PASTE_PROVIDER_REFUSAL);
     }
 
     // Stamp consumedAt (single-use).
