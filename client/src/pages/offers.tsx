@@ -7,6 +7,8 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { useQuery, useMutation, useQueries } from "@tanstack/react-query";
 import { queryClient, apiRequest, fetchJsonArray } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
+import { useMailLane, type MailLaneSummary } from "@/hooks/use-outreach-mail";
+import { offerLetterQueueRefusal } from "@shared/outreach/offerLetterQueue";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd, formatDate } from "@/lib/format";
@@ -84,6 +86,41 @@ const getStatusBadge = (status: string) => {
 // #15 holds too: documents and signatures only — no payment, no escrow, no
 // funds movement.
 // ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * What queuing really does, said before the click: the letters print, cannot be
+ * called back, and cost money on the org's own mail lane. A lane that would
+ * refuse them says so instead; an unknown lane states both ways of paying
+ * rather than guessing one.
+ */
+function mailingConsequence(printing: string, lane: MailLaneSummary | undefined): string {
+  if (lane?.lob.lane === "refused") {
+    return `AcreOS can't mail letters for you yet. ${lane.lob.message ?? "Check your mail settings."} Anything you queue now comes back to Draft.`;
+  }
+  const credits = lane?.houseRates.letter;
+  const payment =
+    lane?.lob.lane === "own_account"
+      ? "Each letter prints on your own Lob account, which bills you for it."
+      : lane?.lob.lane === "house"
+        ? `Each letter prints as AcreOS mail and is paid from your purchased credits: ${credits} credit${credits === 1 ? "" : "s"} for a one-page letter, more for extra pages.`
+        : "You pay for each letter: on your own Lob account if one is connected (Lob bills you), otherwise as AcreOS mail from your purchased credits.";
+  return `${printing} A printed letter can't be called back. ${payment}`;
+}
+
+/** What a draft or a bounced letter needs, under its status. Renders nothing for the rest. */
+function OfferLetterNotes({ offer }: { offer: OfferLetter }) {
+  if (offer.status !== "draft") return null;
+  const refusal = offerLetterQueueRefusal(offer);
+  if (!refusal && !offer.responseNotes) return null;
+  return (
+    <div className="mt-1 max-w-sm space-y-1 whitespace-normal text-xs">
+      {offer.responseNotes && (
+        <p className="text-acr-neg">Last attempt: {offer.responseNotes}</p>
+      )}
+      {refusal && <p className="text-muted-foreground">{refusal}</p>}
+    </div>
+  );
+}
 
 /** Deal statuses the chain will assemble from (mirrors the server's list). */
 const CONTRACT_ELIGIBLE_STATUSES = ["accepted", "in_escrow"];
@@ -231,17 +268,24 @@ export default function OffersPage() {
   const [pendingDeleteOffer, setPendingDeleteOffer] = useState<OfferLetter | null>(null);
   const [pendingDeleteTemplate, setPendingDeleteTemplate] = useState<OfferTemplate | null>(null);
   const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
-  // Sending an offer is a binding act of communication — once queued
-  // it'll be mailed/emailed to the seller and is the operator's word
-  // on price. Confirm before sending.
+  // Queuing an offer is a binding act of communication — the offer-mail
+  // worker prints and mails it to the seller within minutes, at the
+  // operator's cost and as their word on price. Confirm before queuing.
   const [pendingSendOffer, setPendingSendOffer] = useState<OfferLetter | null>(null);
   const [pendingBulkSend, setPendingBulkSend] = useState(false);
+  const [letterOffer, setLetterOffer] = useState<OfferLetter | null>(null);
+  const [letterText, setLetterText] = useState("");
+  const letterTextId = useId();
+  const mailLane = useMailLane();
   
   // Queries — fetchJsonArray handles both raw [] and {data:[...]} envelopes
   // so all four queries are safe even though some endpoints wrap in envelopes.
   const { data: offerLetters, isLoading: offersLoading } = useQuery<OfferLetter[]>({
     queryKey: ['/api/offer-letters'],
     queryFn: () => fetchJsonArray<OfferLetter>('/api/offer-letters'),
+    // The worker empties the queue on its own schedule: keep looking while a
+    // letter waits, so "sent" or the reason it bounced shows without a reload.
+    refetchInterval: (query) => query.state.data?.some((o) => o.status === "queued") ? 60_000 : false,
   });
 
   const { data: templates, isLoading: templatesLoading } = useQuery<OfferTemplate[]>({
@@ -297,7 +341,7 @@ export default function OffersPage() {
     ...(dealsQuery.data ?? []).map((d) => d.propertyId),
   ]);
   const properties = propertiesById ? [...propertiesById.values()] : undefined;
-  const { data: propertiesBySeller } = usePropertiesBySellerIds((leads ?? []).map((l) => l.id));
+  const { data: propertiesBySeller, isError: propertiesBySellerFailed } = usePropertiesBySellerIds((leads ?? []).map((l) => l.id));
 
   // Mutations
   const createBatchMutation = useMutation({
@@ -318,15 +362,15 @@ export default function OffersPage() {
       // front of them silently disagrees with the count they chose.
       const skipped = result?.skipped ?? [];
       toast({
-        title: skipped.length > 0 ? "Batch created, some leads skipped." : "Batch created.",
+        title: skipped.length > 0 ? "Drafts created, some leads skipped." : "Drafts created.",
         description:
           skipped.length > 0
-            ? `${result.count} offer letter${result.count === 1 ? "" : "s"} generated. ` +
+            ? `${result.count} priced draft${result.count === 1 ? "" : "s"} created, with no letter text yet: write it on each draft before you queue it. ` +
               `${skipped.length} lead${skipped.length === 1 ? " was" : "s were"} skipped — ` +
               `${skipped[0].reason}${skipped.length > 1 ? " (and similar)" : ""}. ` +
               `A lead with no assessed value cannot be priced, and an unpriced letter ` +
               `would carry a wrong number rather than no number.`
-            : `${result.count} offer letter${result.count === 1 ? "" : "s"} generated.`,
+            : `${result.count} priced draft${result.count === 1 ? "" : "s"} created, with no letter text yet: write it on each draft before you queue it.`,
       });
     },
     onError: (error: any) => {
@@ -345,14 +389,32 @@ export default function OffersPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/offer-letters'] });
       toast({
-        title: "Offer marked as queued.",
-        description: "It has not been sent. Nothing is mailed or emailed to the seller yet.",
+        title: "Queued for mailing.",
+        description: "AcreOS prints and mails it within the next few minutes. If it can't, it comes back to Draft with the reason.",
       });
     },
     onError: (error: any) => {
       toast({
         title: "Couldn't queue offer",
         description: `${error.message} — the offer is still a draft and nothing was sent.`,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const saveLetterMutation = useMutation({
+    mutationFn: async ({ id, letterContent }: { id: number; letterContent: string }) => {
+      return apiRequest('PUT', `/api/offer-letters/${id}`, { letterContent });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/offer-letters'] });
+      setLetterOffer(null);
+      toast({ title: "Letter saved.", description: "Nothing is mailed until you queue it." });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Couldn't save letter",
+        description: `${error.message} Your text is still open here.`,
         variant: "destructive",
       });
     },
@@ -438,30 +500,45 @@ export default function OffersPage() {
   
   const filteredLeads = useMemo(() => {
     return ((leadCandidates.data?.data ?? []) as Lead[]).filter(lead => {
-      if (leadFilter.status && lead.status !== leadFilter.status) return false;
+      if (leadFilter.status && leadFilter.status !== "all" && lead.status !== leadFilter.status) return false;
       return true;
     });
   }, [leadCandidates.data, leadFilter]);
   
   const propertyMap = useMemo(() => propertiesBySeller ?? new Map<number, Property>(), [propertiesBySeller]);
   
+  // Properties are read for the leads loaded so far, so a selected lead still
+  // being looked up must not read as "no assessed value".
+  const selectedLeadsLoaded = selectedLeadIds.every((id) => leads.some((lead) => lead.id === id));
+  const previewReadFailed = selectedLeadIds.length > 0 && (
+    propertiesBySellerFailed || lookupIds.some((id, i) => selectedLeadIds.includes(id) && leadLookups[i]?.isError)
+  );
+
+  // Priced exactly as the batch route prices: per lead, rounded per letter, and
+  // a lead with no usable assessed value gets no letter, so it is counted apart
+  // instead of dragging the average down as a $0 offer. While a selected lead's
+  // property is still loading it is neither: the figures wait (null).
   const previewCalculation = useMemo(() => {
-    if (selectedLeadIds.length === 0) return { count: 0, totalValue: 0, avgOffer: 0 };
-    
-    let totalValue = 0;
-    selectedLeadIds.forEach(leadId => {
-      const property = propertyMap.get(leadId);
-      if (property?.assessedValue) {
-        totalValue += Number(property.assessedValue) * (offerPercent / 100);
-      }
+    const count = selectedLeadIds.length;
+    if (count === 0) return { count, totalValue: 0, avgOffer: null, unpriced: 0 };
+    if (!selectedLeadsLoaded || !propertiesBySeller) return { count, totalValue: null, avgOffer: null, unpriced: 0 };
+
+    const offers = selectedLeadIds.flatMap((leadId) => {
+      const assessed = Number(propertyMap.get(leadId)?.assessedValue ?? NaN);
+      return Number.isFinite(assessed) && assessed > 0 ? [Math.round(assessed * (offerPercent / 100))] : [];
     });
-    
+    const totalValue = offers.reduce((sum, offer) => sum + offer, 0);
     return {
-      count: selectedLeadIds.length,
-      totalValue: Math.round(totalValue),
-      avgOffer: selectedLeadIds.length > 0 ? Math.round(totalValue / selectedLeadIds.length) : 0,
+      count,
+      totalValue,
+      avgOffer: offers.length > 0 ? Math.round(totalValue / offers.length) : null,
+      unpriced: count - offers.length,
     };
-  }, [selectedLeadIds, offerPercent, propertyMap]);
+  }, [selectedLeadIds, offerPercent, propertyMap, propertiesBySeller, selectedLeadsLoaded]);
+
+  const sendableSelected = (offerLetters ?? []).filter(
+    (o) => selectedOffers.includes(o.id) && o.status === "draft" && !offerLetterQueueRefusal(o),
+  );
   
   const handlePreflightCheck = () => {
     if (selectedLeadIds.length === 0) {
@@ -496,12 +573,7 @@ export default function OffersPage() {
   };
   
   const handleSendSelected = () => {
-    selectedOffers.forEach(id => {
-      const offer = offerLetters?.find(o => o.id === id);
-      if (offer?.status === "draft") {
-        sendOfferMutation.mutate(id);
-      }
-    });
+    sendableSelected.forEach((offer) => sendOfferMutation.mutate(offer.id));
     setSelectedOffers([]);
   };
   
@@ -510,6 +582,11 @@ export default function OffersPage() {
     setSelectedOffers([]);
   };
   
+  const openLetter = (offer: OfferLetter) => {
+    setLetterOffer(offer);
+    setLetterText(offer.letterContent ?? "");
+  };
+
   const toggleOfferSelection = (id: number) => {
     setSelectedOffers(prev => 
       prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
@@ -611,12 +688,12 @@ export default function OffersPage() {
                     <Button
                       size="sm"
                       onClick={() => setPendingBulkSend(true)}
-                      disabled={sendOfferMutation.isPending}
+                      disabled={sendOfferMutation.isPending || sendableSelected.length === 0}
                       data-testid="button-send-selected"
-                      aria-label={`Send ${selectedOffers.length} selected offer${selectedOffers.length === 1 ? "" : "s"}`}
+                      aria-label={`Queue ${sendableSelected.length} of ${selectedOffers.length} selected offer${selectedOffers.length === 1 ? "" : "s"} for mailing`}
                     >
                       <Send className="w-4 h-4 mr-2" aria-hidden="true" />
-                      Send selected
+                      Queue <span className="tabular-nums mx-1">{sendableSelected.length}</span> for mailing
                     </Button>
                     <Button
                       size="sm"
@@ -691,6 +768,7 @@ export default function OffersPage() {
                                   </time>
                                 ) : "Not sent"}
                               </span>
+                              <OfferLetterNotes offer={offer} />
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                               {offer.status === "draft" && (
@@ -698,9 +776,21 @@ export default function OffersPage() {
                                   size="icon"
                                   variant="ghost"
                                   className="min-h-11 min-w-11"
+                                  onClick={() => openLetter(offer)}
+                                  aria-label={`Write letter to ${lead ? `${lead.firstName} ${lead.lastName}` : "lead"} for ${property?.address || "property"}`}
+                                  data-testid={`button-letter-${offer.id}-card`}
+                                >
+                                  <Edit className="w-4 h-4" aria-hidden="true" />
+                                </Button>
+                              )}
+                              {offer.status === "draft" && (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="min-h-11 min-w-11"
                                   onClick={() => setPendingSendOffer(offer)}
-                                  disabled={sendOfferMutation.isPending}
-                                  aria-label={`Send offer to ${lead ? `${lead.firstName} ${lead.lastName}` : "lead"} for ${property?.address || "property"}`}
+                                  disabled={sendOfferMutation.isPending || offerLetterQueueRefusal(offer) !== null}
+                                  aria-label={`Queue for mailing: offer to ${lead ? `${lead.firstName} ${lead.lastName}` : "lead"} for ${property?.address || "property"}`}
                                   data-testid={`button-send-${offer.id}-card`}
                                 >
                                   <Send className="w-4 h-4" aria-hidden="true" />
@@ -786,7 +876,10 @@ export default function OffersPage() {
                                 </div>
                               )}
                             </TableCell>
-                            <TableCell>{getStatusBadge(offer.status)}</TableCell>
+                            <TableCell>
+                              {getStatusBadge(offer.status)}
+                              <OfferLetterNotes offer={offer} />
+                            </TableCell>
                             <TableCell>
                               <Badge variant="outline" className="capitalize">
                                 {offer.deliveryMethod?.replace(/_/g, " ") || "Direct mail"}
@@ -803,9 +896,20 @@ export default function OffersPage() {
                                   <Button
                                     size="icon"
                                     variant="ghost"
+                                    onClick={() => openLetter(offer)}
+                                    aria-label={`Write letter to ${lead ? `${lead.firstName} ${lead.lastName}` : "lead"} for ${property?.address || "property"}`}
+                                    data-testid={`button-letter-${offer.id}`}
+                                  >
+                                    <Edit className="w-4 h-4" aria-hidden="true" />
+                                  </Button>
+                                )}
+                                {offer.status === "draft" && (
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
                                     onClick={() => setPendingSendOffer(offer)}
-                                    disabled={sendOfferMutation.isPending}
-                                    aria-label={`Send offer to ${lead ? `${lead.firstName} ${lead.lastName}` : "lead"} for ${property?.address || "property"}`}
+                                    disabled={sendOfferMutation.isPending || offerLetterQueueRefusal(offer) !== null}
+                                    aria-label={`Queue for mailing: offer to ${lead ? `${lead.firstName} ${lead.lastName}` : "lead"} for ${property?.address || "property"}`}
                                     data-testid={`button-send-${offer.id}`}
                                   >
                                     <Send className="w-4 h-4" aria-hidden="true" />
@@ -923,6 +1027,16 @@ export default function OffersPage() {
                           <dt className="text-xs text-muted-foreground">Avg offer</dt>
                         </div>
                       </dl>
+                      {previewReadFailed && (
+                        <p className="text-sm text-acr-neg" role="alert">
+                          Couldn't load every selected lead and its property, so the offers can't be previewed. Reload to try again.
+                        </p>
+                      )}
+                      {previewCalculation.unpriced > 0 && (
+                        <p className="text-sm text-muted-foreground" data-testid="text-preview-unpriced">
+                          {previewCalculation.unpriced} of {previewCalculation.count} can't be priced (no assessed value on file) and won't get a letter. The average is over the other {previewCalculation.count - previewCalculation.unpriced}.
+                        </p>
+                      )}
                     </div>
 
                     <Button
@@ -1083,7 +1197,7 @@ export default function OffersPage() {
                     <DialogHeader>
                       <DialogTitle>{editingTemplate ? "Edit template" : "Create template"}</DialogTitle>
                       <DialogDescription>
-                        Create a reusable template for your offer letters.
+                        Keep wording you reuse. Follow-up templates fill the variables below on a deal's follow-up draft. Other types are for you to copy: write the real values into the letter yourself.
                       </DialogDescription>
                     </DialogHeader>
                     <form
@@ -1145,7 +1259,7 @@ export default function OffersPage() {
                           data-testid="textarea-template-content"
                         />
                         <p className="text-xs text-muted-foreground">
-                          Available variables: {"{{owner_name}}, {{address}}, {{offer_amount}}, {{expiration_date}}, {{company_name}}"}
+                          Filled in on follow-up drafts only: {"{{owner_name}}, {{address}}, {{offer_amount}}, {{company_name}}"}
                         </p>
                       </div>
                       <DialogFooter>
@@ -1174,7 +1288,7 @@ export default function OffersPage() {
                 <EmptyState
                   icon={FileText}
                   headline="No offer templates"
-                  subtitle="Save your first offer-letter template — Pax merges parcel data, owner name, and offer amount into it on every send."
+                  subtitle="Save wording you reuse. A follow-up template can fill a follow-up draft on a deal. For an offer letter, copy the wording into the draft yourself: AcreOS does not merge a template into it."
                   cta={{
                     label: "Create template",
                     onClick: () => {
@@ -1255,6 +1369,55 @@ export default function OffersPage() {
             onRemoveLeads={handleRemoveInvalidLeads}
           />
 
+          <Dialog open={!!letterOffer} onOpenChange={(open) => { if (!open && !saveLetterMutation.isPending) setLetterOffer(null); }}>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>Offer letter text</DialogTitle>
+                <DialogDescription>
+                  Write or paste the letter for this {usd(Number(letterOffer?.offerAmount ?? 0))} offer. It is printed as plain text with your line breaks. Saving mails nothing.
+                </DialogDescription>
+              </DialogHeader>
+              <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (letterOffer) saveLetterMutation.mutate({ id: letterOffer.id, letterContent: letterText });
+                }}
+              >
+                <div className="space-y-2">
+                  <Label htmlFor={letterTextId}>Letter</Label>
+                  <Textarea
+                    id={letterTextId}
+                    value={letterText}
+                    onChange={(e) => setLetterText(e.target.value)}
+                    rows={14}
+                    autoCapitalize="sentences"
+                    aria-describedby={`${letterTextId}-help`}
+                    data-testid="textarea-offer-letter"
+                  />
+                  <div id={`${letterTextId}-help`} className="space-y-1 text-xs text-muted-foreground">
+                    <p>
+                      Filled in when it prints: {"{firstName}"} (the owner), {"{offerPrice}"} (this offer's amount), {"{city}"} and {"{state}"} (the owner's mailing address, not the property).
+                    </p>
+                    {letterText.trim() !== "" && offerLetterQueueRefusal({ letterContent: letterText }) && (
+                      <p className="text-acr-neg" role="status" data-testid="text-letter-refusal">
+                        {offerLetterQueueRefusal({ letterContent: letterText })}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setLetterOffer(null)} disabled={saveLetterMutation.isPending}>
+                    {Verbs.CANCEL}
+                  </Button>
+                  <Button type="submit" disabled={saveLetterMutation.isPending} data-testid="button-save-letter">
+                    {saveLetterMutation.isPending ? "Saving…" : "Save letter"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+
           <ConfirmDialog
             open={!!pendingDeleteOffer}
             onOpenChange={(open) => { if (!open) setPendingDeleteOffer(null); }}
@@ -1279,7 +1442,7 @@ export default function OffersPage() {
             open={!!pendingDeleteTemplate}
             onOpenChange={(open) => { if (!open) setPendingDeleteTemplate(null); }}
             title={`Delete template "${pendingDeleteTemplate?.name}"?`}
-            description="Permanently removes this template. Offers already generated from it are not affected — only future generations will be missing this option."
+            description="Permanently removes this template. Your offer letters and saved follow-up drafts are not affected."
             confirmLabel="Delete template"
             variant="destructive"
             onConfirm={() => {
@@ -1308,16 +1471,19 @@ export default function OffersPage() {
           <ConfirmDialog
             open={!!pendingSendOffer}
             onOpenChange={(open) => { if (!open) setPendingSendOffer(null); }}
-            title="Send this offer?"
+            title="Mail this offer?"
             description={(() => {
               if (!pendingSendOffer) return "";
               const lead = leads?.find(l => l.id === pendingSendOffer.leadId);
               const property = properties?.find(p => p.id === pendingSendOffer.propertyId);
               const who = lead ? `${lead.firstName} ${lead.lastName}` : "the lead";
               const where = property?.address || "the property";
-              return `Queues a ${usd(Number(pendingSendOffer.offerAmount))} offer to ${who} for ${where}. Delivery method: ${pendingSendOffer.deliveryMethod?.replace(/_/g, " ") || "direct mail"}. This only marks the offer as queued — nothing is mailed or emailed to the seller yet, so you will need to deliver it yourself.`;
+              return mailingConsequence(
+                `This prints your ${usd(Number(pendingSendOffer.offerAmount))} offer to ${who} for ${where} and mails it within the next few minutes.${pendingSendOffer.deliveryMethod === "both" ? " Only the paper letter goes out: AcreOS doesn't email offer letters." : ""}`,
+                mailLane.data,
+              );
             })()}
-            confirmLabel="Queue offer"
+            confirmLabel="Mail this letter"
             variant="default"
             onConfirm={() => {
               if (pendingSendOffer) sendOfferMutation.mutate(pendingSendOffer.id);
@@ -1328,20 +1494,18 @@ export default function OffersPage() {
           <ConfirmDialog
             open={pendingBulkSend}
             onOpenChange={(open) => { if (!open) setPendingBulkSend(false); }}
-            title={`Queue ${selectedOffers.length} offer${selectedOffers.length === 1 ? "" : "s"}?`}
+            title={`Mail ${sendableSelected.length} offer${sendableSelected.length === 1 ? "" : "s"}?`}
             description={(() => {
-              const draftCount = selectedOffers.filter((id) => {
-                const o = offerLetters?.find(o => o.id === id);
-                return o?.status === "draft";
-              }).length;
-              const totalCents = selectedOffers.reduce((sum, id) => {
-                const o = offerLetters?.find(o => o.id === id);
-                if (o?.status === "draft") return sum + Number(o.offerAmount);
-                return sum;
-              }, 0);
-              return `Queues ${draftCount} draft offer${draftCount === 1 ? "" : "s"} totaling ${usd(totalCents)}. Already-queued offers in the selection are skipped. This only marks them as queued — nothing is mailed or emailed to the seller yet, so you will need to deliver them yourself.`;
+              if (!pendingBulkSend) return "";
+              const total = sendableSelected.reduce((sum, offer) => sum + Number(offer.offerAmount), 0);
+              const left = selectedOffers.length - sendableSelected.length;
+              const one = sendableSelected.length === 1;
+              return mailingConsequence(
+                `This prints ${sendableSelected.length} letter${one ? "" : "s"}, offering ${usd(total)} in total, and mails ${one ? "it" : "them"} over the next few minutes.${left > 0 ? ` ${left} of your selection ${left === 1 ? "is" : "are"} left out: only drafts with finished text are mailed.` : ""}`,
+                mailLane.data,
+              );
             })()}
-            confirmLabel={`Queue ${selectedOffers.length}`}
+            confirmLabel={`Mail ${sendableSelected.length}`}
             variant="default"
             onConfirm={() => {
               handleSendSelected();
