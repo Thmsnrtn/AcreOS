@@ -924,12 +924,29 @@ export function registerBillingRoutes(app: Express): void {
         return res.json({ subscription: null });
       }
       
-      const subscriptions = await stripeService.getCustomerSubscriptions(org.stripeCustomerId);
-      const activeSubscription = subscriptions.find((s: any) => 
-        s.status === 'active' || s.status === 'trialing'
-      );
-      
-      res.json({ subscription: activeSubscription || null });
+      // Every LIVE subscription, not only active/trialing ones: a failed
+      // renewal is `past_due`, and answering null for it hid the very buttons
+      // the payment-failed email sends the customer here to press.
+      const live = await stripeService.liveSubscriptions(org.stripeCustomerId);
+      const subscription =
+        live.find((s) => s.id === org.stripeSubscriptionId) ??
+        live.find((s) => s.status === "active" || s.status === "trialing") ??
+        live[0];
+      if (!subscription) {
+        return res.json({ subscription: null });
+      }
+
+      const { subscriptionPeriod } = await import("./stripeClient");
+      const period = subscriptionPeriod(subscription);
+      res.json({
+        subscription: {
+          ...subscription,
+          period,
+          ends_at:
+            subscription.cancel_at ??
+            (subscription.cancel_at_period_end ? period?.end ?? null : null),
+        },
+      });
     } catch (err) {
       Errors.internal(res, err);
     }

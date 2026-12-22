@@ -48,9 +48,10 @@ describe("Today's money is the real book", () => {
     // (2026-12-20, ruling 5) The notes are classified by the ONE rule
     // (`classifyNote`, via openNotes / summarizeNoteBook) — still over the
     // filtered set: the real book only.
-    expect(tail).toMatch(/const activeNotes = openNotes\(realNotes, now\)/);
     // (2026-12-21) Counted from the lender's calendar day, not the clock.
-    expect(tail).toMatch(/const lateCount = summarizeNoteBook\(realNotes, await lenderCalendarDay\(orgId\)\)\.lateCount/);
+    // (2026-12-22) That day is read once, and both figures use it.
+    expect(tail).toMatch(/const today = await lenderCalendarDay\(orgId\);\s*const activeNotes = openNotes\(realNotes, today\)/);
+    expect(tail).toMatch(/const lateCount = summarizeNoteBook\(realNotes, today\)\.lateCount/);
     expect(tail).toMatch(/return realDeals\.reduce/); // the open-deals sparkline
     expect(tail).toMatch(/gte\(paymentsTable\.paymentDate, since\),\s*realPayment\(\)/);
     // The filtered sets are the unfiltered book minus sample lineage. (Task

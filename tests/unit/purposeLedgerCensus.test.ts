@@ -598,7 +598,6 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-accounting.ts route:POST /1098-batch": "review",
   // server/routes-admin.ts
   "server/routes-admin.ts route:GET /api/admin/beta-analytics": "review",
-  "server/routes-admin.ts route:GET /api/founder/leading-indicators": "review",
   // server/routes-ai-draft.ts
   "server/routes-ai-draft.ts route:POST /draft-reply": "review",
   // server/routes-ai-operations.ts
@@ -977,7 +976,10 @@ const DEBT: Record<string, ProposedSurface> = {
 // population. It is not new debt: the route was person-adjacent before the
 // census could see it. It is registered here, under the code it will need
 // when it is ledgered, so the debt stays visible.
-const DEBT_BASELINE = 229;
+// 229 → 228 (2026-12-21, counts-that-mean-what-they-say): GET
+// /api/founder/leading-indicators counts leads against the plan cap and names
+// no contact column, so it is no longer a person-adjacent read.
+const DEBT_BASELINE = 228;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)

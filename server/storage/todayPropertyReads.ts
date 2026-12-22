@@ -17,7 +17,7 @@
  */
 import { and, asc, desc, eq, isNotNull, ne, type SQL } from "drizzle-orm";
 import { db } from "../db";
-import { properties, type Property } from "@shared/schema";
+import { acquiredNotes, properties, rentalLeases, taxCertificates, type Property } from "@shared/schema";
 
 /** The capped list's row predicate: this org's properties, soft-deleted excluded. */
 function liveInOrg(orgId: number): SQL {
@@ -52,4 +52,18 @@ export async function livePropertyById(orgId: number, id: number): Promise<Prope
 export async function orgHasLiveProperty(orgId: number): Promise<boolean> {
   const rows = await db.select({ id: properties.id }).from(properties).where(liveInOrg(orgId)).limit(1);
   return rows.length > 0;
+}
+
+/**
+ * Whether the org holds a note it bought, a tax certificate or a lease. Such a
+ * book needs no lead, property or deal, so Today must not take its owner for a
+ * new customer. None of the three tables has a deleted state.
+ */
+export async function orgHoldsNotesCertificatesOrLeases(orgId: number): Promise<boolean> {
+  const found = await Promise.all([
+    db.select({ id: acquiredNotes.id }).from(acquiredNotes).where(eq(acquiredNotes.organizationId, orgId)).limit(1),
+    db.select({ id: taxCertificates.id }).from(taxCertificates).where(eq(taxCertificates.organizationId, orgId)).limit(1),
+    db.select({ id: rentalLeases.id }).from(rentalLeases).where(eq(rentalLeases.organizationId, orgId)).limit(1),
+  ]);
+  return found.some((rows) => rows.length > 0);
 }

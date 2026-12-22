@@ -23,7 +23,7 @@
  * counterparty email and goes out only on the org's own connected identity, from
  * the product, behind a human. No tool here can reach a send path.
  */
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   buyerBlastRecipients,
   buyerBlasts,
@@ -38,6 +38,7 @@ import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { CANDIDATE_STATUSES } from "@shared/wholesale/buyBox";
 import { clock } from "../utils/clock";
 import { liveDeal, liveProperty } from "../storage/liveBook";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 
 type WholesaleToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
 
@@ -205,11 +206,25 @@ function buyerPrefsSummary(b: { preferences: unknown; financialInfo: unknown; in
   };
 }
 
-export async function paxGetWholesaleBuyers(orgId: number, args: { include_inactive?: unknown }): Promise<WholesaleToolOutcome> {
+/**
+ * A buyer IS a lead with buying criteria attached, so a person limited to
+ * their assigned leads sees the buyers behind those leads, and the buyers with
+ * no lead behind them. Undefined for everyone else.
+ */
+function buyerInLeadScope(orgId: number, leadScope: AssignedLeadScope | undefined) {
+  if (!leadScope) return undefined;
+  return sql`(${buyerProfiles.leadId} IS NULL OR EXISTS (
+    SELECT 1 FROM ${leads} WHERE ${leads.id} = ${buyerProfiles.leadId} AND ${leads.organizationId} = ${orgId} AND ${inLeadScope(leadScope)}
+  ))`;
+}
+
+export async function paxGetWholesaleBuyers(orgId: number, args: { include_inactive?: unknown }, leadScope?: AssignedLeadScope): Promise<WholesaleToolOutcome> {
   const { db } = await import("../db");
   const includeInactive = args.include_inactive === true;
   const conds = [eq(buyerProfiles.organizationId, orgId)];
   if (!includeInactive) conds.push(eq(buyerProfiles.isActive, true));
+  const mine = buyerInLeadScope(orgId, leadScope);
+  if (mine) conds.push(mine);
   const [{ total }] = await db.select({ total: count() }).from(buyerProfiles).where(and(...conds));
   const rows = await db
     .select({
@@ -248,7 +263,7 @@ export async function paxGetWholesaleBuyers(orgId: number, args: { include_inact
   };
 }
 
-export async function paxGetWholesaleBuyerMatches(orgId: number, userId: string | null, args: { deal_id?: unknown }): Promise<WholesaleToolOutcome> {
+export async function paxGetWholesaleBuyerMatches(orgId: number, userId: string | null, args: { deal_id?: unknown }, leadScope?: AssignedLeadScope): Promise<WholesaleToolOutcome> {
   const dp = await dealAndProperty(orgId, args.deal_id);
   if ("refusal" in dp) return dp.refusal;
   const { db } = await import("../db");
@@ -257,6 +272,8 @@ export async function paxGetWholesaleBuyerMatches(orgId: number, userId: string 
     eq(buyerPropertyMatches.propertyId, dp.property.id),
     eq(buyerProfiles.isActive, true),
   ];
+  const mine = buyerInLeadScope(orgId, leadScope);
+  if (mine) conds.push(mine);
   const [{ total }] = await db
     .select({ total: count() })
     .from(buyerPropertyMatches)
@@ -430,7 +447,7 @@ export async function paxGetWholesaleDispositionPacket(orgId: number, userId: st
   };
 }
 
-export async function paxGetWholesaleBlasts(orgId: number, args: { deal_id?: unknown }): Promise<WholesaleToolOutcome> {
+export async function paxGetWholesaleBlasts(orgId: number, args: { deal_id?: unknown }, leadScope?: AssignedLeadScope): Promise<WholesaleToolOutcome> {
   const dp = await dealAndProperty(orgId, args.deal_id);
   if ("refusal" in dp) return dp.refusal;
   const { db } = await import("../db");
@@ -458,7 +475,7 @@ export async function paxGetWholesaleBlasts(orgId: number, args: { deal_id?: unk
         .from(buyerBlastRecipients)
         .innerJoin(buyerProfiles, and(eq(buyerProfiles.id, buyerBlastRecipients.buyerProfileId), eq(buyerProfiles.organizationId, orgId)))
         .leftJoin(leads, and(eq(leads.id, buyerProfiles.leadId), eq(leads.organizationId, orgId)))
-        .where(and(eq(buyerBlastRecipients.organizationId, orgId), inArray(buyerBlastRecipients.blastId, ids)))
+        .where(and(eq(buyerBlastRecipients.organizationId, orgId), inArray(buyerBlastRecipients.blastId, ids), buyerInLeadScope(orgId, leadScope)))
         .orderBy(desc(buyerBlastRecipients.sentAt))
         .limit(RECIPIENT_CAP)
     : [];
@@ -495,6 +512,7 @@ const PAX_BUYER_REPLY_STATUSES = ["replied_interested", "replied_not_interested"
 export async function paxRecordBuyerBlastResponse(
   orgId: number,
   args: Record<string, unknown>,
+  leadScope?: AssignedLeadScope,
 ): Promise<WholesaleToolOutcome & { receipt?: { before: unknown; after: unknown; description: string } }> {
   const id = typeof args.recipient_id === "string" ? args.recipient_id.trim() : "";
   if (!UUID.test(id)) {
@@ -513,7 +531,8 @@ export async function paxRecordBuyerBlastResponse(
   const [existing] = await db
     .select({ id: buyerBlastRecipients.id, status: buyerBlastRecipients.status, responseNotes: buyerBlastRecipients.responseNotes, blastId: buyerBlastRecipients.blastId })
     .from(buyerBlastRecipients)
-    .where(and(eq(buyerBlastRecipients.id, id), eq(buyerBlastRecipients.organizationId, orgId)))
+    .leftJoin(buyerProfiles, and(eq(buyerProfiles.id, buyerBlastRecipients.buyerProfileId), eq(buyerProfiles.organizationId, orgId)))
+    .where(and(eq(buyerBlastRecipients.id, id), eq(buyerBlastRecipients.organizationId, orgId), buyerInLeadScope(orgId, leadScope)))
     .limit(1);
   if (!existing) {
     return refuse("No blast recipient with that id is in this account", "It may have come from another list, or the blast was removed", "Ask me to show the blasts for the deal and use a recipient id from there");

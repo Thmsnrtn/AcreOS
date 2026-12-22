@@ -151,7 +151,7 @@ export const dealRepo = {
     return capListRead(rows, LIST_READ_CAP, "getDeals", orgId);
   },
 
-  async getDealsPaginated(this: DatabaseStorage, orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment" }): Promise<PaginatedResult<Deal>> {
+  async getDealsPaginated(this: DatabaseStorage, orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment"; type?: "acquisition" | "disposition" }): Promise<PaginatedResult<Deal>> {
     // agent_investor book filter (migration 0226). 'client' includes legacy-null
     // rows (a null book was always a client deal); 'own_investment' matches only
     // the explicitly tagged own-book deals.
@@ -161,7 +161,7 @@ export const dealRepo = {
         : filters?.book === "client"
         ? sql`(${deals.dealBook} = 'client' OR ${deals.dealBook} IS NULL)`
         : undefined;
-    const whereClause = and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES]), bookClause);
+    const whereClause = and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES]), bookClause, filters?.type ? eq(deals.type, filters.type) : undefined);
     const [{ count: total }] = await db.select({ count: count() }).from(deals).where(whereClause);
     const totalNum = Number(total);
     const totalPages = Math.max(1, Math.ceil(totalNum / options.pageSize));

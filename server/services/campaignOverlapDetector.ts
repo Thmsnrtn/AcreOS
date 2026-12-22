@@ -9,6 +9,7 @@ import {
 } from "./compliance/contactFrequency";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 
 export interface OverlapReport {
   totalLeads: number;
@@ -31,7 +32,8 @@ export interface LeadFatigue {
 
 export class CampaignOverlapDetector {
 
-  async generateOverlapReport(orgId: number): Promise<OverlapReport> {
+  /** `leadScope` narrows the report to one team member's assigned leads. */
+  async generateOverlapReport(orgId: number, leadScope?: AssignedLeadScope): Promise<OverlapReport> {
     // Get all leads for org
     const orgLeads = await db.select({
       id: leads.id,
@@ -41,7 +43,9 @@ export class CampaignOverlapDetector {
       responses: leads.responses,
       sourceCampaignId: leads.sourceCampaignId,
       lastContactedAt: leads.lastContactedAt,
-    }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
+    }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope)));
+
+    const orgLeadIds = new Set(orgLeads.map((l) => l.id));
 
     // Get campaign responses to count actual touches per lead (last 90 days)
     const ninetyDaysAgo = new Date(clock.nowMs() - 90 * 24 * 60 * 60 * 1000);
@@ -60,6 +64,7 @@ export class CampaignOverlapDetector {
     const leadCampaignMap = new Map<number, Set<number>>();
     for (const r of responses) {
       if (!r.leadId) continue;
+      if (leadScope && !orgLeadIds.has(r.leadId)) continue;
       if (!leadCampaignMap.has(r.leadId)) leadCampaignMap.set(r.leadId, new Set());
       leadCampaignMap.get(r.leadId)!.add(r.campaignId!);
     }
