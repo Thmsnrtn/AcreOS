@@ -1085,7 +1085,7 @@ async function computeStatementFields(
       daysDelinquent,
       delinquentSinceDate: nextDueDate.toISOString().slice(0, 10),
       totalAmountDelinquentCents:
-        Math.max(0, installmentsDueCents(loan, periodsUnpaid) - partPaid.amountCents) + lateFeesOwedCents,
+        installmentsDueCents(loan, periodsUnpaid, partPaid) + lateFeesOwedCents,
       housingCounselorPhone: HUD_HOUSING_COUNSELOR_PHONE,
       housingCounselorUrl: HUD_HOUSING_COUNSELOR_URL,
       riskOfForeclosureNotice: daysDelinquent >= 90,

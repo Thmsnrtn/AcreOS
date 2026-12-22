@@ -15,9 +15,17 @@ import type {
   BorrowerPortalServicing,
 } from "@shared/notes/borrowerPortalView";
 import { storage } from "../../storage";
+import { clock } from "../../utils/clock";
 import { readNotePayments } from "../../storage/wholeBookReads";
 import { issued1098Years } from "../form1098Issue";
-import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
+import { lenderCalendarDay } from "../notes/lenderCalendarDay";
+import { installmentsDueBy } from "../notes/installmentAdvance";
+import {
+  assessRecentlyMissedInstallments,
+  assessServicedNoteLateFee,
+  outstandingServicedLateFeesCents,
+} from "../notes/servicedLateFees";
+import { portalAmountDue } from "./portalAmountDue";
 
 const iso = (value: Date | string | null | undefined): string | null => {
   if (value === null || value === undefined) return null;
@@ -91,13 +99,25 @@ export async function buildBorrowerPortalLoan(
   // does, on the lender's own processor (founder ruling 2026-07-29). The
   // borrower is entitled to know whose money this is before they pay.
   const lender = await storage.getOrganization(org);
+  const today = await lenderCalendarDay(org);
+  if (installmentsDueBy(note.nextPaymentDate, today) > 0) {
+    // The payoff quote's step, for its reason: the posting records a fee whose
+    // grace has passed, so an amount named without it would come up short by
+    // that fee and leave a payment unpaid. Both calls do nothing when the daily
+    // pass has already recorded it.
+    const now = clock.now();
+    await assessServicedNoteLateFee(note, now);
+    await assessRecentlyMissedInstallments(note, now);
+  }
+  const lateFeesOwedCents = await outstandingServicedLateFeesCents(org, note.id);
   return {
     note: portalNote(note, property ?? null),
     payments: payments.map(portalPayment),
     borrower: borrower ? { firstName: borrower.firstName, lastName: borrower.lastName } : null,
     lenderName: lender?.name || null,
     servicing,
-    lateFeesOwedCents: await outstandingServicedLateFeesCents(org, note.id),
+    lateFeesOwedCents,
+    amountDue: portalAmountDue(note, payments, lateFeesOwedCents, today),
     signedInEmail,
     form1098Years: await issued1098Years(org, note.id),
   };
