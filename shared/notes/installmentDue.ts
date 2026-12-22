@@ -44,15 +44,25 @@ export function installmentDueCents(note: InstallmentTerms): number {
  * above applied `count` times, each against the balance the one before leaves.
  * Three missed payments of $500 are $1,500, and a loan with less than that
  * left to pay is asked for what is left.
+ *
+ * `paid` is what part payments already put toward the first of them. It comes
+ * off that installment BEFORE the cap: the balance already shows the principal
+ * a part payment covered, so taking it off the capped figure counts it twice.
  */
-export function installmentsDueCents(note: InstallmentTerms, count: number): number {
+export function installmentsDueCents(
+  note: InstallmentTerms,
+  count: number,
+  paid: { amountCents: number; interestCents: number } = { amountCents: 0, interestCents: 0 },
+): number {
   const bps = percentToBps(note.interestRate);
   const paymentCents = centsFromDecimal(note.monthlyPayment);
   let balanceCents = Math.max(0, centsFromDecimal(note.currentBalance));
   let totalCents = 0;
   for (let i = 0; i < count && balanceCents > 0; i++) {
-    const interestCents = monthlyInterestCents(balanceCents, bps);
-    const dueCents = Math.min(paymentCents, balanceCents + interestCents);
+    const first = i === 0;
+    const interestCents = Math.max(0, monthlyInterestCents(balanceCents, bps) - (first ? paid.interestCents : 0));
+    const askedCents = Math.max(0, paymentCents - (first ? paid.amountCents : 0));
+    const dueCents = Math.min(askedCents, balanceCents + interestCents);
     totalCents += dueCents;
     balanceCents -= dueCents - interestCents;
   }

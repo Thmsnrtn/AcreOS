@@ -30,7 +30,6 @@ import { calendarDaysUntil, formatCalendarDate, formatCalendarDateLong } from "@
 // /api/borrower/statements/generate?format=pdf and downloads the result.
 // jsPDF no longer ships to the browser at all.
 import { BORROWER_LINK_HEADER, type BorrowerPortalLoan, type BorrowerPortalMessage } from "@shared/notes/borrowerPortalView";
-import { installmentDueCents } from "@shared/notes/installmentDue";
 import { LegalDocReadAloud } from "@/components/LegalDocReadAloud";
 import { StatementsPanel } from "@/components/borrower/StatementsPanel";
 // The S-1 borrower letter (P2-6 S2) loads only when its tab is opened: a
@@ -559,10 +558,10 @@ function BorrowerDashboard({
   // up front instead of failing on click (ruling #3).
   const paymentsClosed = data.servicing?.phase === "ended";
   const lateFeesOwedCents = data.lateFeesOwedCents;
-  // The installment is capped at what is left on the loan: the same rule the
-  // autopay debit uses, so the borrower is never asked for more than they owe.
-  // In cents, then back: 0.1 + 0.2 must not become a 30.000000000000004 charge.
-  const amountDueDollars = (installmentDueCents(note) + lateFeesOwedCents) / 100;
+  // Both amounts are the server's: they need the ledger (what part payments
+  // already covered) and the lender's calendar day.
+  const { alreadyPaidCents, catchUp } = data.amountDue;
+  const amountDueDollars = data.amountDue.paymentCents / 100;
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [paymentStatusState, setPaymentStatusMessage] = useState<{ type: 'success' | 'error' | null; message: string }>({ type: null, message: '' });
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
@@ -713,17 +712,17 @@ function BorrowerDashboard({
     }
   };
   
-  const handleMakePayment = async () => {
+  const handleMakePayment = async (dollars: number) => {
     // Nothing owed is nothing to charge. The server reads an amount of 0 as
     // "not given" and would charge the full monthly payment.
-    if (amountDueDollars <= 0) return;
+    if (dollars <= 0) return;
     setIsProcessingPayment(true);
     try {
       const res = await fetch(`/api/borrower/payment`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
-        body: JSON.stringify({ amount: amountDueDollars }),
+        body: JSON.stringify({ amount: dollars }),
       });
       
       if (res.ok) {
@@ -1166,7 +1165,7 @@ function BorrowerDashboard({
           <CardContent className="p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="text-center sm:text-left">
-                <p className="text-sm text-muted-foreground font-medium uppercase tracking-wide">Amount due</p>
+                <p className="text-sm text-muted-foreground font-medium uppercase tracking-wide">{catchUp ? "One payment" : "Amount due"}</p>
                 <p className="text-4xl sm:text-5xl font-bold tabular-nums text-primary" data-testid="text-payment-amount">
                   ${amountDueDollars.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
@@ -1175,9 +1174,19 @@ function BorrowerDashboard({
                     Includes ${(lateFeesOwedCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in late fees owed
                   </p>
                 )}
+                {alreadyPaidCents > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1 tabular-nums" data-testid="text-already-paid">
+                    ${(alreadyPaidCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} already paid toward it
+                  </p>
+                )}
                 {note.nextPaymentDate && (
                   <p className={`text-sm mt-1 tabular-nums ${paymentStatusBadge.status === 'late' ? 'text-acr-neg dark:text-acr-neg font-semibold' : 'text-muted-foreground'}`}>
                     Due {formatCalendarDateLong(note.nextPaymentDate)}
+                  </p>
+                )}
+                {catchUp && (
+                  <p className="text-sm mt-1 tabular-nums" data-testid="text-catch-up">
+                    {catchUp.installments} payments are due: ${(catchUp.amountCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} brings this loan up to date.
                   </p>
                 )}
                 {/* Only claim automatic collection when a debit could really
@@ -1200,7 +1209,7 @@ function BorrowerDashboard({
                 <Button
                   size="lg"
                   className="w-full sm:w-auto text-lg px-8 py-6"
-                  onClick={handleMakePayment}
+                  onClick={() => handleMakePayment(amountDueDollars)}
                   disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
                   data-testid="button-make-payment"
                   variant={autopayEnabled && autopayArmed ? "outline" : "default"}
@@ -1212,6 +1221,18 @@ function BorrowerDashboard({
                   )}
                   {autopayEnabled && autopayArmed ? "Pay early" : "Pay now"}
                 </Button>
+                {catchUp && (
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="w-full sm:w-auto tabular-nums"
+                    onClick={() => handleMakePayment(catchUp.amountCents / 100)}
+                    disabled={isProcessingPayment || paymentsClosed}
+                    data-testid="button-pay-catch-up"
+                  >
+                    Pay all {catchUp.installments}: ${(catchUp.amountCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </Button>
+                )}
                 {/* Only invite the borrower to enable autopay when enabling it
                     would actually collect. */}
                 {!autopayEnabled && autopayStatus?.achAvailable === true && (
@@ -1527,7 +1548,7 @@ function BorrowerDashboard({
                       subtitle="Once your first payment goes through, it shows up here with exactly how it was applied — principal, interest, and your new balance."
                       cta={{
                         label: "Make my first payment",
-                        onClick: handleMakePayment,
+                        onClick: () => handleMakePayment(amountDueDollars),
                         "data-testid": "empty-payments-pay",
                       }}
                       actionIcon={null}
@@ -2063,7 +2084,7 @@ function BorrowerDashboard({
           <Button
             variant="ghost"
             className="flex flex-col items-center gap-1 h-auto py-2 min-h-14"
-            onClick={handleMakePayment}
+            onClick={() => handleMakePayment(amountDueDollars)}
             disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
             data-testid="mobile-button-pay"
           >
