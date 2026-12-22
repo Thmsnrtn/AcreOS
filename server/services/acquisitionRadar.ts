@@ -13,7 +13,7 @@ import {
   OPPORTUNITY_TYPES,
   deals,
 } from "@shared/schema";
-import { eq, and, desc, asc, gte, lte, sql, isNull, or, inArray } from "drizzle-orm";
+import { eq, and, desc, gte, lte, inArray } from "drizzle-orm";
 import { DataSourceBroker, type LookupCategory } from "./data-source-broker";
 import { getCountyMomentum, type CountyMomentum } from "./openData/countyMarketSignals";
 import { getCountyFips } from "./censusDataService";
