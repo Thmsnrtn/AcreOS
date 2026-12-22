@@ -28,6 +28,7 @@ import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
+import { offerLetterQueueRefusal } from "@shared/outreach/offerLetterQueue";
 
 export function registerTeamMessagingRoutes(app: Express): void {
   const api = app;
@@ -551,7 +552,12 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid offer letter data", parsed.error.issues);
       }
-      
+
+      if (parsed.data.status === "queued") {
+        const refusal = offerLetterQueueRefusal(parsed.data);
+        if (refusal) return Errors.badRequest(res, refusal);
+      }
+
       const letter = await storage.createOfferLetter({
         ...parsed.data,
         organizationId: org.id,
@@ -790,6 +796,20 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
       
+      // Once a letter is queued its text is what is mailed (or was): changing it
+      // then would leave a record that disagrees with the paper.
+      if (
+        parsed.data.letterContent !== undefined &&
+        parsed.data.letterContent !== existing.letterContent &&
+        existing.status !== "draft"
+      ) {
+        return Errors.badRequest(res, "Only a draft's letter text can be changed. This letter is already queued or sent.");
+      }
+      if (parsed.data.status === "queued") {
+        const refusal = offerLetterQueueRefusal({ ...existing, ...parsed.data });
+        if (refusal) return Errors.badRequest(res, refusal);
+      }
+
       const updated = await storage.updateOfferLetter(id, parsed.data, org.id);
       res.json(updated);
     } catch (error) {
@@ -840,7 +860,12 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Only draft offers can be queued for sending");
       }
       
-      // Queue for sending (in real implementation, this would integrate with Lob)
+      const refusal = offerLetterQueueRefusal(letter);
+      if (refusal) return Errors.badRequest(res, refusal);
+
+      // Queued means mailed: the offer-mail worker
+      // (services/settlementRail/offerMailTransport.ts) prints and charges for it
+      // within minutes, or returns it to draft with the reason on responseNotes.
       const updated = await storage.updateOfferLetter(id, {
         status: "queued",
       }, org.id);

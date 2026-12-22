@@ -36,6 +36,7 @@
 
 import { getCachedCountySnapshot, getCachedLandTrend } from "./usdaNassService";
 import { compExclusion, describeCompExclusion, type CompExclusion } from "@shared/blindOfferComps";
+import { dollarsInWords } from "@shared/blindOfferWords";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -242,7 +243,7 @@ export interface BlindOfferReport {
   // Letter generation inputs
   letterVariables: {
     offerAmount: number;
-    offerAmountWords: string; // "Twenty-five hundred dollars"
+    offerAmountWords: string; // "two thousand five hundred dollars", equal to offerAmount to the dollar
     countyName: string;
     stateName: string;
     acquisitionType: "cash" | "both_options"; // Include owner-finance option?
@@ -914,8 +915,7 @@ function buildLetterVariables(
     );
   }
 
-  // Convert number to words (simplified)
-  const offerWords = numberToWords(offerAmount);
+  const offerWords = dollarsInWords(offerAmount);
 
   const urgencyLanguage = sellerProfile?.isTaxDelinquent
     ? "I understand property taxes can become a burden. My offer resolves this quickly."
@@ -934,17 +934,6 @@ function buildLetterVariables(
     urgencyLanguage,
     closingTimeline: "30 days or less",
   };
-}
-
-function numberToWords(amount: number): string {
-  if (amount >= 1000000) return `${(amount / 1000000).toFixed(1)} million dollars`;
-  if (amount >= 1000) {
-    const thousands = Math.floor(amount / 1000);
-    const remainder = amount % 1000;
-    if (remainder === 0) return `${thousands} thousand dollars`;
-    return `${thousands} thousand ${remainder} dollars`;
-  }
-  return `${amount} dollars`;
 }
 
 const STATE_NAMES: Record<string, string> = {
