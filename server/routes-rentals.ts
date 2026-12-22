@@ -954,6 +954,9 @@ export function registerRentalRoutes(app: Express): void {
       "This tenant has screening records the law requires you to keep for a set period after the screening decision, so it can't be deleted yet. Deletion opens on its own when that period ends. Nothing was changed.",
     RETENTION_REQUIRED_LOAN_RECORDS:
       "This record is tied to loan records the law requires you to keep, so it can't be deleted yet. Nothing was changed.",
+    // Account-owner refusals (founder ruling 17); a tenant never raises them.
+    OWNS_ORG_WITH_LIVE_BILLING: "This record can't be deleted while a subscription is active. Nothing was changed.",
+    OWNED_ORG_BILLING_UNCONFIRMED: "This record can't be deleted right now. Nothing was changed.",
   };
 
   // Deleting a tenant ERASES it, through the same path a DSAR erasure takes

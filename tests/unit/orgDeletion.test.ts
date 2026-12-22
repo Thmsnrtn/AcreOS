@@ -15,6 +15,13 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { stripComments, REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
+
+// The org-row delete census below strips every server file.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const state = {
   isFounder: false,
@@ -270,5 +277,39 @@ describe("deleteOrganization", () => {
     expect(state.orgRowDeleted).toBe(false);
     // Not retried as if it were FK-blocked.
     expect(state.deleteAttempts.filter((t) => t === "pax_user_context")).toHaveLength(1);
+  });
+});
+
+/**
+ * Ruling 17 (2026-12-21): billing is ended by deleteOrganization, so a second
+ * way to delete an organizations row in the product would erase an org and
+ * leave it billed. The order itself is proven on a real database in
+ * orgErasureEndsBilling.realdb.test.ts; this pins that there is one door.
+ */
+describe("the organizations row is deleted in one place only", () => {
+  const ROOT = resolve(__dirname, "../..");
+  /** Drizzle on the table (any receiver, alias or whitespace) or raw SQL, quoted, sql.identifier'd or schema-qualified. */
+  const DELETES_ORG_ROW = [
+    /\.delete\(\s*(?:\w+\.)?organizations\s*\)/,
+    /delete\s+from\s+(?:only\s+)?(?:"?public"?\.)?(?:"organizations"|organizations\b|\$\{\s*(?:\w+\.)?organizations\s*\}|\$\{\s*sql\.identifier\(\s*["']organizations["']\s*\)\s*\})/i,
+  ];
+  const hits = (src: string) => DELETES_ORG_ROW.some((re) => re.test(stripComments(src)));
+
+  it("the detector sees every shape, and not a comment or another table", () => {
+    expect(hits("await db.delete(organizations).where(x)")).toBe(true);
+    expect(hits("await tx\n  .delete(schema.organizations)")).toBe(true);
+    expect(hits("sql`DELETE FROM organizations WHERE id = 1`")).toBe(true);
+    expect(hits('sql`delete from public."organizations"`')).toBe(true);
+    expect(hits("sql`DELETE FROM ${organizations}`")).toBe(true);
+    expect(hits('sql`DELETE FROM ${sql.identifier("organizations")}`')).toBe(true);
+    expect(hits("// db.delete(organizations)")).toBe(false);
+    expect(hits("db.delete(organizationIntegrations)")).toBe(false);
+    expect(hits("sql`DELETE FROM organizations_archive`")).toBe(false);
+  });
+
+  it("only orgDeletion.ts deletes it", { timeout: REPO_SWEEP_TIMEOUT_MS }, () => {
+    const files = execSync("git ls-files 'server/*.ts'", { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => f && !f.includes(".test."));
+    expect(files.length).toBeGreaterThan(1000);
+    expect(files.filter((f) => hits(readFileSync(resolve(ROOT, f), "utf8")))).toEqual(["server/services/orgDeletion.ts"]);
   });
 });
