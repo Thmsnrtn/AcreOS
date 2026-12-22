@@ -15,7 +15,7 @@ import { Link } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Task } from "@shared/schema";
-import { relative } from "@/lib/format";
+import { formatCalendarDate } from "@/lib/calendar-date";
 
 interface TasksDashboardSummary {
   overdue: Task[];
@@ -50,13 +50,13 @@ function entityHref(entityType: string, entityId: string | number): string | nul
   }
 }
 
-function TaskItem({ task, onComplete, isCompleting }: {
+/** `isOverdue` is the list the server put the task in: one rule, one calendar. */
+function TaskItem({ task, isOverdue, onComplete, isCompleting }: {
   task: Task;
+  isOverdue: boolean;
   onComplete: (id: number) => void;
   isCompleting: boolean;
 }) {
-  const isOverdue = task.dueDate && new Date(task.dueDate) < new Date(new Date().setHours(0, 0, 0, 0));
-
   return (
     <li
       className="flex items-center justify-between p-3 rounded-md bg-muted/50 hover:bg-muted/80 transition-colors"
@@ -87,10 +87,10 @@ function TaskItem({ task, onComplete, isCompleting }: {
               <Clock className="w-3 h-3" aria-hidden="true" />
               {isOverdue ? (
                 <span className="text-acr-neg dark:text-acr-neg">
-                  {relative(task.dueDate)}
+                  Due {formatCalendarDate(task.dueDate)}
                 </span>
               ) : (
-                relative(task.dueDate)
+                "Due today"
               )}
             </p>
           )}
@@ -238,6 +238,7 @@ export function TasksDueWidget() {
                 <TaskItem
                   key={task.id}
                   task={task}
+                  isOverdue
                   onComplete={(id) => completeMutation.mutate(id)}
                   isCompleting={completeMutation.isPending && completeMutation.variables === task.id}
                 />
@@ -267,6 +268,7 @@ export function TasksDueWidget() {
                 <TaskItem
                   key={task.id}
                   task={task}
+                  isOverdue={false}
                   onComplete={(id) => completeMutation.mutate(id)}
                   isCompleting={completeMutation.isPending && completeMutation.variables === task.id}
                 />

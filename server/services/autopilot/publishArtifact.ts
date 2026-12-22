@@ -29,15 +29,13 @@ import { logger } from "../../utils/logger";
 import { screenLandClaims, type ClaimViolation, type ClaimsGateOptions } from "./claimsGate";
 import { screenFabrication, VERIFIED_SOURCES } from "./contentHonesty";
 import { clock } from "../../utils/clock";
+import { publicSiteHosts } from "./searchEngineSubmit";
 
 /** Hard cap on autopilot publishes per UTC day (lean + blast-radius bound). */
 export const PUBLISH_MAX_PER_DAY = Number(process.env.AUTOPILOT_PUBLISH_MAX_PER_DAY ?? 1);
 
 const ALLOWED_TAGS = ["p", "br", "strong", "em", "ul", "ol", "li", "h2", "h3", "h4", "blockquote", "a", "hr"];
 const ALLOWED_ATTR = ["href"];
-
-/** Hosts an outbound link may point at. Relative + mailto are always allowed. */
-export const ALLOWED_LINK_HOSTS = new Set(["acreos.com", "www.acreos.com", "app.acreos.com"]);
 
 export interface PublishScreenResult {
   ok: boolean;
@@ -59,9 +57,13 @@ function toText(html: string): string {
   return String(DOMPurify.sanitize(html ?? "", { ALLOWED_TAGS: [], ALLOWED_ATTR: [] }));
 }
 
-/** Flag any outbound link whose host isn't on the allowlist. Pure. */
+/**
+ * Flag any outbound link that leaves this site. Relative and mailto links are
+ * always allowed; the site's own hosts come from its configured address.
+ */
 function screenLinks(sanitizedHtml: string): ClaimViolation[] {
   const violations: ClaimViolation[] = [];
+  const ownHosts = new Set(publicSiteHosts());
   const hrefRe = /href\s*=\s*"([^"]*)"/gi;
   let m: RegExpExecArray | null;
   while ((m = hrefRe.exec(sanitizedHtml)) != null) {
@@ -72,7 +74,7 @@ function screenLinks(sanitizedHtml: string): ClaimViolation[] {
       // A citation link to a verified source (contentHonesty VERIFIED_SOURCES)
       // is the ONE outbound link allowed: it is how a quantity gets published.
       const verified = VERIFIED_SOURCES.some((src) => src.hosts.some((h) => host === h || host.endsWith(`.${h}`)));
-      if (!ALLOWED_LINK_HOSTS.has(host) && !verified) {
+      if (!ownHosts.has(host) && !verified) {
         violations.push({ code: "external_link", severity: "critical", match: href, message: `Outbound link to a non-AcreOS host ("${host}") is not allowed in auto-published content.` });
       }
     } catch {

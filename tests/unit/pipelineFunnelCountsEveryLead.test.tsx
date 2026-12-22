@@ -173,4 +173,21 @@ describe("the Pipeline page counts the whole book by the shared vocabulary", () 
     expect(tiles).toContainEqual([dollarsCompact(pipelineDollars * 100), "in pipeline"]);
     expect(tiles).toContainEqual([dollarsCompact(closedDollars * 100), `${CLOSED_DEAL_STATUSES.length} closed`]);
   });
+
+  // 2026-12-21: a close with no agreed price was summed as $0 without a word.
+  it("a closed deal with no price is counted as one, not added as $0 in silence", async () => {
+    const closedTile = async () => {
+      const page = await renderPage();
+      return [...page.querySelectorAll('[aria-label="Pipeline velocity metrics"] > div')]
+        .map((t) => [...t.querySelectorAll("p")].map(text))
+        .find((lines) => lines[1]?.includes("closed"));
+    };
+    dealBook.push({ id: 900, status: "closed", acceptedAmount: 0, updatedAt: new Date().toISOString() });
+    try {
+      const closed = CLOSED_DEAL_STATUSES.length + 1;
+      expect(await closedTile()).toEqual([dollarsCompact(amountOf(CLOSED_DEAL_STATUSES) * 100), `${closed} closed, 1 with no price`]);
+    } finally {
+      dealBook.pop();
+    }
+  });
 });

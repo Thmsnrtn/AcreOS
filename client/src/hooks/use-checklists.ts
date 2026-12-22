@@ -2,6 +2,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { ChecklistTemplate, DealChecklist, DealChecklistItem } from "@shared/schema";
+import { stageDetailsBody, type StageDetails } from "@/components/deals/StageDetailsDialog";
 
 interface DealChecklistWithStatus extends DealChecklist {
   completionStatus: {
@@ -72,21 +73,20 @@ export function useStageGate(dealId: number | null) {
 }
 
 /**
- * Optimistic deal-stage update. Drag-and-drop on the pipeline board
- * snaps the card to its new column without waiting for the server.
- * Patches every cached `/api/deals` list (flat + paginated envelope)
- * via the factory.
+ * Deal-stage move with `force`: the deal page's "Close with these open". The
+ * items stay open and the price and date go with the close; the server records who closed it and which ones were.
+ * Every other stage move goes through `useUpdateDeal`.
  */
 export function useUpdateDealStage(dealId: number) {
-  return useOptimisticUpdate<{ stage: string; force?: boolean }>({
-    mutationFn: async ({ stage, force }) => {
-      const res = await apiRequest("PATCH", `/api/deals/${dealId}/stage`, { stage, force });
+  return useOptimisticUpdate<{ stage: string; force?: boolean; details?: StageDetails }>({
+    mutationFn: async ({ stage, force, details }) => {
+      const res = await apiRequest("PATCH", `/api/deals/${dealId}/stage`, { stage, force, details: details && stageDetailsBody(details) });
       return res.json();
     },
     listKeys: [["/api/deals"]],
     detailKey: () => ["/api/deals", dealId],
     getId: () => dealId,
-    buildPatch: ({ stage }) => ({ stage }),
-    extraInvalidateKeys: [["/api/deals", dealId, "stage-gate"]],
+    buildPatch: ({ stage }) => ({ status: stage }),
+    extraInvalidateKeys: [["/api/today"], [`/api/deals/${dealId}/track`]],
   });
 }

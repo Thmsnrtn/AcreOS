@@ -6,6 +6,7 @@ import { Sidebar, useSidebarCollapsed } from "@/components/layout-sidebar";
 import "./today.css";
 import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { refusalMessage } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -34,6 +35,7 @@ import {
   Mail,
   Star,
   Archive,
+  ArchiveRestore,
   ArrowLeft,
   Send,
   MailOpen,
@@ -121,6 +123,26 @@ function handleRowKeyDown(e: React.KeyboardEvent, onSelect: () => void) {
   }
 }
 
+/**
+ * Brings one archived email back to the inbox. The Archived tab had no way
+ * out: the archive dialog promised one that no button or route provided.
+ */
+function useRestoreEmail(onRestored?: () => void) {
+  return useOptimisticUpdate<{ id: number }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest("POST", `/api/inbox/${id}/unarchive`);
+      return res.json();
+    },
+    listKeys: [["/api/inbox"]],
+    getId: ({ id }) => id,
+    buildPatch: () => ({ isArchived: false }),
+    extraInvalidateKeys: [["/api/inbox/unread-count"], ["/api/inbox/unified"]],
+    successToast: { title: "Message restored", description: "It is back in your inbox." },
+  }, {
+    onSuccess: () => onRestored?.(),
+  });
+}
+
 function EmailMessageRow({
   message,
   isSelected,
@@ -162,6 +184,8 @@ function EmailMessageRow({
   }, {
     onSuccess: () => onArchive?.(),
   });
+  const restoreMutation = useRestoreEmail(onArchive);
+  const movePending = archiveMutation.isPending || restoreMutation.isPending;
 
   const senderLabel = message.senderName || message.senderEmail || "Unknown sender";
   const subjectLabel = message.subject || "(No subject)";
@@ -257,16 +281,20 @@ function EmailMessageRow({
           <Button
             size="icon"
             variant="ghost"
-            data-testid={`button-quick-archive-email-${message.id}`}
+            data-testid={`button-quick-${message.isArchived ? "restore" : "archive"}-email-${message.id}`}
             onClick={(e) => {
               e.stopPropagation();
-              archiveMutation.mutate({ id: message.id });
+              (message.isArchived ? restoreMutation : archiveMutation).mutate({ id: message.id });
             }}
-            disabled={archiveMutation.isPending}
+            disabled={movePending}
             className="min-h-11 min-w-11 pointer-fine:sm:h-7 pointer-fine:sm:w-7 pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 text-[color:var(--acr-ink-3)]"
-            aria-label={`Archive email from ${senderLabel}`}
+            aria-label={`${message.isArchived ? Verbs.RESTORE : Verbs.ARCHIVE} email from ${senderLabel}`}
           >
-            <Archive className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            {message.isArchived ? (
+              <ArchiveRestore className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            ) : (
+              <Archive className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+            )}
           </Button>
         )}
       </div>
@@ -437,8 +465,8 @@ function EmailMessageDetail({
   }, {
     onSuccess: () => onBack(),
   });
+  const restoreMutation = useRestoreEmail(onBack);
 
-  // allow-no-invalidation: outbound reply — the inbound message list is unchanged by sending
   const sendReplyMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/send-email", {
@@ -447,10 +475,13 @@ function EmailMessageDetail({
         text: replyText,
         html: `<p>${replyText.replace(/\n/g, "<br>")}</p>`,
         inReplyToMessageId: message.messageId,
+        // The lead this reply belongs to: their next answer comes back to them.
+        leadId: message.leadId ?? undefined,
       });
       return res.json();
     },
     onSuccess: () => {
+      if (message.leadId) queryClient.invalidateQueries({ queryKey: [`/api/leads/${message.leadId}/emails`] });
       toast({
         title: "Reply sent",
         description: "Your reply has been sent successfully.",
@@ -458,10 +489,10 @@ function EmailMessageDetail({
       setReplyText("");
       setShowReply(false);
     },
-    onError: () => {
+    onError: (error: Error) => {
       toast({
         title: "Couldn't send reply",
-        description: "Your draft is preserved. Try again or check the email provider status.",
+        description: `${refusalMessage(error)} Your draft is still here.`,
         variant: "destructive",
       });
     },
@@ -514,21 +545,39 @@ function EmailMessageDetail({
             {message.isStarred ? "Unstar" : "Star"}
           </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setPendingArchive(true)}
-            disabled={archiveMutation.isPending}
-            data-testid="button-archive-message"
-            aria-label={`Archive email: ${message.subject || "(No subject)"}`}
-          >
-            {archiveMutation.isPending ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
-            ) : (
-              <Archive className="h-4 w-4 mr-1" aria-hidden="true" />
-            )}
-            {Verbs.ARCHIVE}
-          </Button>
+          {message.isArchived ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => restoreMutation.mutate({ id: message.id })}
+              disabled={restoreMutation.isPending}
+              data-testid="button-restore-message"
+              aria-label={`${Verbs.RESTORE} email: ${message.subject || "(No subject)"}`}
+            >
+              {restoreMutation.isPending ? (
+                <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
+              ) : (
+                <ArchiveRestore className="h-4 w-4 mr-1" aria-hidden="true" />
+              )}
+              {Verbs.RESTORE}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setPendingArchive(true)}
+              disabled={archiveMutation.isPending}
+              data-testid="button-archive-message"
+              aria-label={`Archive email: ${message.subject || "(No subject)"}`}
+            >
+              {archiveMutation.isPending ? (
+                <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
+              ) : (
+                <Archive className="h-4 w-4 mr-1" aria-hidden="true" />
+              )}
+              {Verbs.ARCHIVE}
+            </Button>
+          )}
 
           <Button
             size="sm"
@@ -712,7 +761,7 @@ function EmailMessageDetail({
         open={pendingArchive}
         onOpenChange={(open) => { if (!open) setPendingArchive(false); }}
         title={`Archive email: "${message.subject || "(No subject)"}"?`}
-        description="The email moves to your Archived tab. You can restore it later by switching to that tab and unstarring/replying — nothing is permanently deleted."
+        description={`The email moves to your Archived tab. To bring it back, open it there and choose ${Verbs.RESTORE}. Nothing is deleted.`}
         confirmLabel="Archive email"
         onConfirm={() => {
           archiveMutation.mutate({ id: message.id });

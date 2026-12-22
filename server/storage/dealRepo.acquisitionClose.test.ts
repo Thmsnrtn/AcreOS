@@ -83,7 +83,8 @@ import { dealRepo } from "./dealRepo";
 // list unexported; the WHERE-clause assertions below pin it by value).
 const PRE_HELD_PROPERTY_STATUSES = ["prospect", "due_diligence", "offer_sent", "under_contract"];
 
-const storageThis = {} as any;
+// 2026-12-21: closing a deal asks the closing gate first; no items are open here.
+const storageThis = { checkStageGate: async () => ({ canAdvance: true, incompleteItems: [] }) } as any;
 
 /** Primitive values bound into a drizzle WHERE clause (params, not SQL text). */
 function boundValues(where: unknown): unknown[] {
