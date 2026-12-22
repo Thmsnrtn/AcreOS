@@ -137,9 +137,13 @@ describeReal("preview_lot_pricing — Pax previews the grid the preview screen c
   afterAll(async () => {
     const { sql } = drizzle;
     for (const id of [org, otherOrg].filter(Boolean)) {
-      for (const t of ["pax_value_events", "decision_snapshots", "activity_events", "activity_log", "lot_pricing_rules", "team_members"]) {
-        await db.execute(sql`DELETE FROM ${sql.identifier(t)} WHERE organization_id = ${id}`).catch(() => undefined);
-      }
+      // One literal statement per table, so the raw-SQL column gate can read each.
+      await db.execute(sql`DELETE FROM notifications WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM decision_snapshots WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM activity_events WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM activity_log WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM lot_pricing_rules WHERE organization_id = ${id}`).catch(() => undefined);
+      await db.execute(sql`DELETE FROM team_members WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`UPDATE properties SET parent_parcel_id = NULL WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM properties WHERE organization_id = ${id}`).catch(() => undefined);
       await db.execute(sql`DELETE FROM organizations WHERE id = ${id}`).catch(() => undefined);
