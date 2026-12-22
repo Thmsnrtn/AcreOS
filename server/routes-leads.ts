@@ -54,10 +54,12 @@ import { CSV_IMPORT_MAX_ROWS_PER_FILE } from "@shared/product-limits";
 import {
   CSV_IMPORT_MAX_ROWS_PER_REQUEST,
   composePropertyAddress,
+  mapCsvRow,
   parseDncFlag,
   restoreZip,
 } from "@shared/leads/csvImportMapping";
 import { leadParcelFactsFromRow } from "@shared/leads/parcelFacts";
+import { parcelStateOfLead, propertyStateNote, stateAtEndOfAddress, stateCodeOf } from "@shared/leads/parcelState";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
@@ -2037,6 +2039,67 @@ export function registerLeadRoutes(app: Express): void {
     return { ...facts, taxDelinquent: facts.taxDelinquent ?? true };
   }
 
+  // The same row's two places. `address / city / state / zip` is the OWNER'S
+  // MAILING block, which is what mail is sent to; the parcel goes to
+  // `propertyAddress` (the address rule in shared/leads/csvImportMapping.ts).
+  //
+  // A row with only a property address gets NO mailing address. These parcels
+  // are mostly vacant land with an absentee owner, so filing the parcel as the
+  // mailing address would post a letter to an empty lot. The lead is still
+  // imported, is left out of mail until an owner address is added, and the
+  // result screen says how many there are.
+  //
+  // `state` stays the parcel's when the list gives no mailing city, state or
+  // ZIP (every reader of the column got that before). Once it gives any of
+  // them the parcel's state may not complete the block: an owner in Dallas is
+  // not in TN because the land is.
+  function taxDelinquentListPlaces(row: Record<string, unknown>) {
+    const cell = (v: unknown): string => String(v ?? "").trim();
+    const cityStateZip = (v: string) => mapCsvRow(["c"], [v], { c: "mailingCityStateZip" });
+    let address = cell(row.mailing_address);
+    const joined = cityStateZip(cell(row.mailing_city_state_zip));
+    let city = cell(row.mailing_city) || (joined.city ?? "");
+    let mailingState = cell(row.mailing_state) || (joined.state ?? "");
+    let zip = restoreZip(cell(row.mailing_zip) || (joined.zip ?? ""));
+    if (address && !city && !mailingState && !zip) {
+      // "44 Oak St, Dallas TX 75201" in one cell. Split only where a comma
+      // separates street from city; otherwise it is kept whole, not guessed at.
+      const whole = cityStateZip(address);
+      const comma = (whole.city ?? "").lastIndexOf(",");
+      if (comma > 0) {
+        address = whole.city.slice(0, comma).trim();
+        city = whole.city.slice(comma + 1).trim();
+        mailingState = whole.state;
+        zip = whole.zip;
+      }
+    }
+    const property = cell(row.property_address);
+    const propertyState = stateAtEndOfAddress(property);
+    const parcelState = propertyState ?? stateCodeOf(cell(row.state)) ?? (cell(row.state) || null);
+    mailingState = stateCodeOf(mailingState) ?? mailingState;
+    const state = mailingState || (city || zip ? null : parcelState);
+    return {
+      parcelState,
+      // Where the land is, kept in the notes because no column holds it. Not
+      // needed only when `state` below is itself the parcel's, as written.
+      stateNote: stateCodeOf(parcelState) ? propertyStateNote(parcelState) : state && state !== parcelState ? propertyStateNote(null) : "",
+      block: {
+        address: address || null,
+        city: city || null,
+        state,
+        zip: zip || null,
+        propertyAddress: propertyState
+          ? property // already a whole address
+          : composePropertyAddress({
+              propertyAddress: property,
+              propertyCity: cell(row.property_city),
+              propertyState: parcelState,
+              propertyZip: restoreZip(cell(row.property_zip)),
+            }),
+      },
+    };
+  }
+
   // Tax Delinquent List Import (Phase 2.5)
   api.post("/api/leads/import/tax-delinquent", isAuthenticated, getOrCreateOrg, requirePermission("canImportData"), async (req, res) => {
     try {
@@ -2064,7 +2127,7 @@ export function registerLeadRoutes(app: Express): void {
         }
       }
 
-      const results = { successCount: 0, errorCount: 0, duplicatesSkipped: 0, suppressedSkipped: 0, errors: [] as any[] };
+      const results = { successCount: 0, errorCount: 0, duplicatesSkipped: 0, suppressedSkipped: 0, withoutMailingAddress: 0, errors: [] as any[] };
 
       // Parcel identity (DEFECT-0153). This path wrote the parcel id and the
       // county only into notes and tags, and deduped nothing: re-importing a
@@ -2078,13 +2141,15 @@ export function registerLeadRoutes(app: Express): void {
       const existingParcels = createParcelDedupeIndex();
       if (incomingApns.length > 0) {
         const existing = await db
-          .select({ apn: leads.apn, state: leads.state, county: leads.county })
+          .select({ apn: leads.apn, state: leads.state, county: leads.county, propertyAddress: leads.propertyAddress, notes: leads.notes })
           .from(leads)
           .where(and(
             eq(leads.organizationId, org.id),
             inArray(sql`upper(regexp_replace(trim(${leads.apn}), '\\s+', ' ', 'g'))`, incomingApns.map(apnMatchForm)),
           ));
-        for (const r of existing) if ((r.apn ?? "").trim()) existingParcels.add(r.state, r.county, r.apn ?? "");
+        // The PARCEL's state on both sides: `leads.state` is the owner's mailing
+        // state, and an owner who moved is still the owner of the same parcel.
+        for (const r of existing) if ((r.apn ?? "").trim()) existingParcels.add(parcelStateOfLead(r) ?? r.state, r.county, r.apn ?? "");
       }
       const seenParcels = createParcelDedupeIndex();
 
@@ -2094,21 +2159,22 @@ export function registerLeadRoutes(app: Express): void {
         try {
           const row = mappedData[i];
           const apn = String(row.parcel_id ?? "").trim();
+          const { parcelState, stateNote, block } = taxDelinquentListPlaces(row);
           if (apn) {
-            if (existingParcels.has(row.state, row.county, apn) || seenParcels.has(row.state, row.county, apn)) {
+            const dedupeState = parcelState ?? block.state;
+            if (existingParcels.has(dedupeState, row.county, apn) || seenParcels.has(dedupeState, row.county, apn)) {
               results.duplicatesSkipped++;
               continue;
             }
-            seenParcels.add(row.state, row.county, apn);
+            seenParcels.add(dedupeState, row.county, apn);
           }
 
-          // Parse name into first and last name
+          // One owner column, so the one shared rule: "SMITH JOHN" is not a
+          // person called Smith (shared/parcel/ownerName.ts).
           let firstName = "Unknown";
           let lastName = "Owner";
-          if (row.owner_name) {
-            const nameParts = row.owner_name.trim().split(/\s+/);
-            firstName = nameParts[0] || "Unknown";
-            lastName = nameParts.slice(1).join(" ") || "Owner";
+          if (String(row.owner_name ?? "").trim()) {
+            ({ firstName, lastName } = ownerNameFromSingleColumn(String(row.owner_name)));
           }
 
           validLeads.push({
@@ -2118,10 +2184,7 @@ export function registerLeadRoutes(app: Express): void {
               type: "seller" as const,
               firstName,
               lastName,
-              address: row.property_address || row.mailing_address || "",
-              city: "",
-              state: row.state || "",
-              zip: "",
+              ...block,
               apn: apn || null,
               county: typeof row.county === "string" && row.county.trim() ? row.county.trim() : null,
               // The parcel facts, on the lead's own columns — they used to be
@@ -2136,6 +2199,7 @@ export function registerLeadRoutes(app: Express): void {
                 row.taxes_owed ? `Taxes Owed: $${row.taxes_owed}` : "",
                 row.tax_year ? `Tax Year: ${row.tax_year}` : "",
                 row.county ? `County: ${row.county}` : "",
+                stateNote,
               ].filter(Boolean).join("\n"),
               tags: ["tax_delinquent", row.county || "unknown"].filter(Boolean) as string[],
             },
@@ -2163,6 +2227,8 @@ export function registerLeadRoutes(app: Express): void {
         }
       }
 
+      const { hasCompleteMailingAddress } = await import("./services/tcpaCompliance");
+
       // Batch insert in chunks of 100 to avoid oversized queries
       const BATCH_SIZE = 100;
       for (let i = 0; i < validLeads.length; i += BATCH_SIZE) {
@@ -2170,6 +2236,7 @@ export function registerLeadRoutes(app: Express): void {
         try {
           const created = await storage.createLeadsBatch(chunk.map(c => c.data));
           results.successCount += created.length;
+          results.withoutMailingAddress += created.filter((l) => !hasCompleteMailingAddress(l)).length;
           // Wave B — one lead.created per imported row (no batch event exists
           // in the engine's contract; see the volume note on importLeads()).
           for (const lead of created) emitLeadCreated(org.id, lead);
@@ -2179,6 +2246,7 @@ export function registerLeadRoutes(app: Express): void {
             try {
               const single = await storage.createLead(item.data);
               results.successCount++;
+              if (!hasCompleteMailingAddress(single)) results.withoutMailingAddress++;
               emitLeadCreated(org.id, single);
             } catch (innerErr) {
               results.errorCount++;
