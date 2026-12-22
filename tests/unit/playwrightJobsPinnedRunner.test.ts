@@ -34,7 +34,9 @@ type Job = { "runs-on"?: unknown; steps?: Array<{ run?: unknown }> };
 function installsPlaywrightDeps(job: Job): boolean {
   return (job.steps ?? []).some((s) => {
     const run = typeof s?.run === "string" ? s.run : "";
-    return /playwright\s+install\b[^\n]*--with-deps|playwright\s+install-deps\b/.test(run);
+    // 2026-12-22: the workflows install through scripts/ci/install-playwright.sh,
+    // which runs the same command with a time limit (playwrightInstallHasALimit.test.ts).
+    return /playwright\s+install\b[^\n]*--with-deps|playwright\s+install-deps\b|scripts\/ci\/install-playwright\.sh/.test(run);
   });
 }
 
@@ -81,6 +83,11 @@ describe("Playwright dependency installs run on a pinned runner", () => {
       "jobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx playwright install-deps\n",
     ) as { jobs: Record<string, Job> };
     expect(violations(installDeps, "canary.yml")).toHaveLength(1);
+
+    const byScript = yaml.load(
+      "jobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bash scripts/ci/install-playwright.sh chromium\n",
+    ) as { jobs: Record<string, Job> };
+    expect(violations(byScript, "canary.yml")).toHaveLength(1);
 
     const commentOnly = yaml.load(
       "jobs:\n  unit:\n    # npx playwright install --with-deps chromium\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n",
