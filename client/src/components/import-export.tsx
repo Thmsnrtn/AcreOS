@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
+import { IgnoredColumnsNote } from "@/components/leads/IgnoredColumnsNote";
 import { Verbs } from "@/lib/labels";
 import { 
   Upload, 
@@ -44,12 +45,14 @@ interface ImportPreview {
   invalidRows: number;
   rows: ImportPreviewRow[];
   columns: string[];
+  ignoredColumns?: string[];
 }
 
 interface ImportResult {
   totalRows: number;
   successCount: number;
   errorCount: number;
+  ignoredColumns?: string[];
   errors: Array<{
     row: number;
     data: Record<string, string>;
@@ -437,6 +440,8 @@ export function ImportExportManager() {
                   </Button>
                 </div>
 
+                <IgnoredColumnsNote columns={preview.ignoredColumns} />
+
                 <ScrollArea className="h-[300px] border rounded-md">
                   <Table>
                     <TableHeader>
@@ -512,6 +517,7 @@ export function ImportExportManager() {
                   <Check className="w-5 h-5 text-acr-pos" />
                   <span className="font-medium">Import Complete</span>
                 </div>
+                <IgnoredColumnsNote columns={importResult.ignoredColumns} />
                 <div className="flex items-center gap-4 text-sm">
                   <span>Total: {importResult.totalRows}</span>
                   <span className="text-acr-pos">

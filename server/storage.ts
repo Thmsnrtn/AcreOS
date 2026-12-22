@@ -496,12 +496,12 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteCustomFieldValuesForEntity(entityType: string, entityId: number): Promise<void>;
 
   // Saved Views
-  getSavedViews(orgId: number, entityType?: string): Promise<SavedView[]>;
-  getSavedView(orgId: number, id: number): Promise<SavedView | undefined>;
+  getSavedViews(orgId: number, viewerId: string, entityType?: string): Promise<SavedView[]>;
+  getSavedView(orgId: number, viewerId: string, id: number): Promise<SavedView | undefined>;
   createSavedView(view: InsertSavedView): Promise<SavedView>;
   updateSavedView(id: number, updates: Partial<InsertSavedView>): Promise<SavedView>;
   deleteSavedView(id: number): Promise<void>;
-  setDefaultView(orgId: number, entityType: string, viewId: number): Promise<SavedView>;
+  setDefaultView(orgId: number, viewerId: string, view: SavedView): Promise<SavedView>;
 
   // Workspace Presets
   getWorkspacePresets(orgId: number, userId?: string): Promise<WorkspacePreset[]>;

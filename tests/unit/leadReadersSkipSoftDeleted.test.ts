@@ -80,7 +80,10 @@ describe("the one exception: duplicate checks that guard lead creation SEE delet
   // (audit of the fourth follow-up caught exactly that change).
   it("the CSV import's parcel dedupe reads deleted leads", () => {
     const src = stripComments(readFileSync(resolve(__dirname, "../../server/services/importExport.ts"), "utf8"));
-    const at = src.indexOf("select({ apn: leads.apn, state: leads.state, county: leads.county })");
+    // Re-anchored 2026-12-21: the read now also selects the deleted and
+    // opted-out columns (a deleted lead blocks only if it opted out; see
+    // reimportAfterUndo.realdb.test.ts). It must still SEE deleted rows.
+    const at = src.indexOf("select({ apn: leads.apn, state: leads.state, county: leads.county, ...IMPORT_BLOCK_COLUMNS })");
     expect(at, "the parcel dedupe read moved — re-anchor this pin").toBeGreaterThan(-1);
     const stmt = src.slice(at, src.indexOf(";", at));
     expect(stmt).toMatch(/eq\(leads\.organizationId, organizationId\)/); // vacuity

@@ -45,7 +45,7 @@
 // live set from these call sites and pins both directions.
 // ---------------------------------------------------------------------------
 
-import { and, asc, desc, eq, gt, gte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, lt, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   leaseTenants,
@@ -56,6 +56,7 @@ import {
   rentPayments,
 } from "@shared/schema";
 import { emitRentalEvent, emitPaymentEvent } from "./workflow-engine";
+import { previewScheduledCharges } from "./rental/rentChargeGenerator";
 import { tenantDisplayName } from "@shared/rental/tenantName";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -164,11 +165,69 @@ async function resolveOrgName(organizationId: number): Promise<string | null> {
 }
 
 /**
+ * When rent is next due after a payment, from the ledger and then the lease.
+ *
+ * Charges are posted only through today, so a tenant who is paid up has no
+ * later one on the ledger. The next one is then the first month the scheduled
+ * job will post (its own planner, so the two cannot disagree) that rent already
+ * held as credit does not cover.
+ *
+ * Null, and the receipt leaves the sentence out, when there is no single honest
+ * date: an earlier month is still open, the lease has no further month to bill,
+ * or the next period is a part-month whose amount AcreOS does not hold.
+ */
+async function resolveNextRentDueDate(
+  organizationId: number,
+  leaseId: string,
+  receivedAt: string,
+): Promise<string | null> {
+  const paidOn = String(receivedAt).slice(0, 10);
+  const [open] = await db
+    .select({ due: rentCharges.dueDate })
+    .from(rentCharges)
+    .where(
+      and(
+        eq(rentCharges.organizationId, organizationId),
+        eq(rentCharges.leaseId, leaseId),
+        gt(rentCharges.balanceCents, 0),
+      ),
+    )
+    .orderBy(asc(rentCharges.dueDate))
+    .limit(1);
+  if (open) {
+    const due = String(open.due).slice(0, 10);
+    return due > paidOn ? due : null;
+  }
+
+  // Two years ahead covers a year's rent paid up front.
+  const throughDate = `${clock.now().getUTCFullYear() + 2}-12-31`;
+  const [plan] = (await previewScheduledCharges({ organizationId, leaseId, throughDate })).leases;
+  if (!plan) return null;
+
+  const [held] = await db
+    .select({ heldCents: sql<string>`COALESCE(SUM(${rentPayments.unappliedCents}), 0)` })
+    .from(rentPayments)
+    .where(and(eq(rentPayments.organizationId, organizationId), eq(rentPayments.leaseId, leaseId)));
+  let creditCents = Number(held?.heldCents ?? 0) || 0;
+
+  for (const charge of plan.create) {
+    if (creditCents >= charge.amountCents) {
+      creditCents -= charge.amountCents;
+      continue;
+    }
+    const partMonthFirst = plan.skipped.some(
+      (s) => s.chargedForMonth.slice(0, 7) >= paidOn.slice(0, 7) && s.chargedForMonth < charge.chargedForMonth,
+    );
+    return charge.dueDate > paidOn && !partMonthFirst ? charge.dueDate : null;
+  }
+  return null;
+}
+
+/**
  * The three receipt extras that need a real read, never a guess:
  *   - ytdPaidCents  : SUM of this lease's rent payments in the calendar year of
  *                     the payment (a real ledger sum, 0 when nothing else posted).
- *   - nextDueDate   : the next OPEN charge (balance > 0) due AFTER this payment,
- *                     or null when there is none.
+ *   - nextDueDate   : see resolveNextRentDueDate; null when it is not known.
  *   - lateFeeApplied: whether the charge this payment landed on carries a real
  *                     late fee (rent_charges.late_fee_cents > 0); false when the
  *                     payment applied to no charge (nothing to be late against).
@@ -190,24 +249,13 @@ async function resolveRentReceiptExtras(
         eq(rentPayments.organizationId, organizationId),
         eq(rentPayments.leaseId, leaseId),
         gte(rentPayments.receivedAt, yearStart),
+        // December rent entered in January is a receipt for last year.
+        lt(rentPayments.receivedAt, `${Number(year) + 1}-01-01`),
       ),
     );
   const ytdPaidCents = Number(ytdRow?.cents ?? 0) || 0;
 
-  const [dueRow] = await db
-    .select({ due: rentCharges.dueDate })
-    .from(rentCharges)
-    .where(
-      and(
-        eq(rentCharges.organizationId, organizationId),
-        eq(rentCharges.leaseId, leaseId),
-        gt(rentCharges.balanceCents, 0),
-        gt(rentCharges.dueDate, receivedAt),
-      ),
-    )
-    .orderBy(asc(rentCharges.dueDate))
-    .limit(1);
-  const nextDueDate = dueRow?.due ? String(dueRow.due).slice(0, 10) : null;
+  const nextDueDate = await resolveNextRentDueDate(organizationId, leaseId, receivedAt);
 
   let lateFeeApplied = false;
   if (rentChargeId) {

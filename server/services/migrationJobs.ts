@@ -570,6 +570,7 @@ async function runImportJob(job: ImportJob): Promise<void> {
     let errorCount = 0;
     let dupes = 0;
     const errorSamples: Array<{ row: number; error: string }> = [];
+    const ignoredColumns = new Set<string>();
 
     for (let offset = 0; offset < total; offset += IMPORT_CHUNK_SIZE) {
       const chunk = csvData.slice(offset, offset + IMPORT_CHUNK_SIZE);
@@ -577,6 +578,7 @@ async function runImportJob(job: ImportJob): Promise<void> {
       success += chunkResult.successCount;
       errorCount += chunkResult.errorCount;
       dupes += chunkResult.duplicatesSkipped;
+      for (const c of chunkResult.ignoredColumns ?? []) ignoredColumns.add(c);
       for (const e of chunkResult.errors) {
         if (errorSamples.length < 100) {
           errorSamples.push({ row: offset + e.row, error: e.error });
@@ -597,6 +599,7 @@ async function runImportJob(job: ImportJob): Promise<void> {
       errorCount,
       duplicatesSkipped: dupes,
       errors: errorSamples,
+      ignoredColumns: [...ignoredColumns],
     });
   } catch (err) {
     logger.error("[migrationJobs] Import job failed", { jobId: job.id, error: err });
@@ -643,6 +646,7 @@ async function runImportChunk(
   errorCount: number;
   duplicatesSkipped: number;
   errors: Array<{ row: number; error: string }>;
+  ignoredColumns?: string[];
 }> {
   if (job.kind === "leads") {
     const r = await importLeads(chunk, job.organizationId, {
@@ -655,6 +659,7 @@ async function runImportChunk(
       errorCount: r.errorCount,
       duplicatesSkipped: r.duplicatesSkipped,
       errors: r.errors.map((e) => ({ row: e.row, error: e.error })),
+      ignoredColumns: r.ignoredColumns,
     };
   }
   if (job.kind === "properties") {
@@ -903,6 +908,8 @@ async function markImportComplete(
     errorCount: number;
     duplicatesSkipped: number;
     errors: Array<{ row: number; error: string }>;
+    /** Kept in the job's `result`: the file's columns no lead field took. */
+    ignoredColumns?: string[];
   }
 ): Promise<void> {
   const completed = await unscopedForPlatformOps(IMPORT_QUEUE_REASON)

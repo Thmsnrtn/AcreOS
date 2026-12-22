@@ -18,10 +18,9 @@ let warnedNoKey = false;
  * DeepSeek. Better to fail explicitly and fix the config.
  *
  * Whisper (audio transcription) is a separate concern — OpenRouter does
- * not proxy /v1/audio/transcriptions, so the few callers that need it
- * (server/routes-field-scout.ts)
- * read process.env.OPENAI_API_KEY directly and hit OpenAI's API. Do not
- * route those through this helper.
+ * not proxy /v1/audio/transcriptions, so transcription goes to OpenAI's own
+ * API with OPENAI_API_KEY through server/services/audioTranscription.ts.
+ * Never call `audio.transcriptions` on the client returned here.
  */
 export function getOpenAIClient(): OpenAI | null {
   if (!openaiClient) {

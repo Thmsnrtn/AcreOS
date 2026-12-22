@@ -29,6 +29,7 @@
  */
 
 import { ACQUIRED_BOOK_ID, type AcquiredNote, type NotePayment } from "@shared/schema/notes-vertical";
+import { parseCalendarDate } from "@shared/dates/calendar";
 import { computeNoteDelinquency, delinquencyIsDeterminable } from "../notes/acquiredNoteSchedule";
 
 /** The row shape these helpers need — a structural subset of AcquiredNote. */
@@ -279,4 +280,36 @@ export function delinquentAcquiredNotes(rows: AcquiredBookNote[], now: Date): De
     if (days !== null && days > 0) out.push({ note: n, daysDelinquent: days });
   }
   return out.sort((a, b) => b.daysDelinquent - a.daysDelinquent);
+}
+
+/** The acquired book's money for Today, under its own name (the labelling law above). */
+export interface AcquiredBookToday {
+  book: typeof ACQUIRED_BOOK_ID;
+  /** Notes still owed on. */
+  activeNotes: number;
+  lateCount: number;
+  /** Notes with no due date to judge by: neither late nor current. */
+  undeterminableCount: number;
+  /** Dollars: the next scheduled payment of each note due within the window. */
+  pendingPayments30: number;
+  pendingPayments90: number;
+}
+
+export function acquiredBookToday(rows: AcquiredBookNote[], now: Date): AcquiredBookToday {
+  const active = rows.filter(isActive);
+  // Not past due, and due no more than `days` from now.
+  const dueWithin = (days: number) =>
+    dollars(active.reduce((sum, n) => {
+      const due = parseCalendarDate(n.nextPaymentDate ?? null);
+      if (!due || acquiredDaysDelinquent(n, now) !== 0) return sum;
+      return due.getTime() - now.getTime() <= days * 86_400_000 ? sum + Number(n.paymentAmountCents || 0) : sum;
+    }, 0));
+  return {
+    book: ACQUIRED_BOOK_ID,
+    activeNotes: active.length,
+    lateCount: delinquentAcquiredNotes(rows, now).length,
+    undeterminableCount: active.filter((n) => acquiredDaysDelinquent(n, now) === null).length,
+    pendingPayments30: dueWithin(30),
+    pendingPayments90: dueWithin(90),
+  };
 }

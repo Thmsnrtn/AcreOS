@@ -28,6 +28,7 @@ import { clock } from "../utils/clock";
 import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 import { stampOwnerSuppression } from "./trust/ownerSuppression";
 import { leadParcelFactsFromRow, parcelFactCellsFromRecord, type LeadParcelFactColumns } from "@shared/leads/parcelFacts";
+import { existingLeadBlocksImport, IMPORT_BLOCK_COLUMNS } from "./leads/parcelDedupe";
 
 // ─── Tax-delinquent payload convention ──────────────────────────────────────
 // Tax-delinquent imports flag the lead with the TAX_DELINQUENT_TAG in `tags`.
@@ -317,7 +318,7 @@ export async function processTaxDelinquentImport(
   // leads has no apn/county columns; apn/county live in the notes JSON payload
   // on tax-delinquent leads. Pull existing flagged leads and decode the tuple.
   const existingTuples = await db
-    .select({ state: leads.state, notes: leads.notes })
+    .select({ state: leads.state, notes: leads.notes, ...IMPORT_BLOCK_COLUMNS })
     .from(leads)
     .where(
       and(
@@ -328,6 +329,7 @@ export async function processTaxDelinquentImport(
 
   const existingTupleSet = new Set(
     existingTuples
+      .filter(existingLeadBlocksImport)
       .map((r) => ({ state: r.state, payload: decodePayload(r.notes) }))
       .filter((r) => Boolean(r.payload.apn))
       .map((r) => parcelDedupKey(r.state, r.payload.county, r.payload.apn!))

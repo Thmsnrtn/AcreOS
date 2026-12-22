@@ -13,6 +13,9 @@ import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } fro
 import { paxTurnScope } from "./services/paxTurnContext";
 import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
+import { preparePaxAttachments } from "./ai/paxAttachments";
+import { resolvePaxMentions } from "./ai/paxMentions";
+import { isTranscriptionConfigured, transcribeAudio } from "./services/audioTranscription";
 import { summariseCostSavings } from "./services/aiCostSavings";
 import { computeNextPromptRun } from "./services/promptSchedule";
 import { storage, db } from "./storage";
@@ -75,6 +78,11 @@ function refuseNoAiProvider(res: Response): void {
   );
 }
 
+/** Daily AI cost ceiling exhausted (2026-07 cost audit): a friendly 429, never a 500. */
+function refusePaxPaused(res: Response, error: PaxAiPausedError): void {
+  Errors.limitExceeded(res, { error: "pax_ai_paused", message: error.message, scope: error.scope });
+}
+
 export function registerAIRoutes(app: Express): void {
   const api = app;
 
@@ -108,8 +116,9 @@ export function registerAIRoutes(app: Express): void {
   // "$0.02 per task" price. The founder readers of agent_tasks stay (the
   // table has other live writers); nothing customer-facing writes it now.
 
-  // Get background agent statuses (for Agents tab in Command Center)
-  api.get("/api/agents/status", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  // Background agent statuses for the founder's agent console. FOUNDER-ONLY:
+  // agent_runs holds AcreOS's own background jobs, not one org's rows.
+  api.get("/api/agents/status", isAuthenticated, getOrCreateOrg, requireFounder, async (req, res) => {
     try {
       const statuses = await storage.getAgentStatuses();
       res.json(statuses);
@@ -434,13 +443,7 @@ export function registerAIRoutes(app: Express): void {
         );
       }
       if (error instanceof PaxAiPausedError) {
-        // Daily AI cost ceiling exhausted (2026-07 cost audit) — friendly
-        // 429 via the house helper. Never a 500.
-        return Errors.limitExceeded(res, {
-          error: "pax_ai_paused",
-          message: error.message,
-          scope: error.scope,
-        });
+        return refusePaxPaused(res, error);
       }
       logger.error(`AI Chat error at step=${step}`, error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -455,7 +458,8 @@ export function registerAIRoutes(app: Express): void {
     files: z.array(z.object({
       name: z.string(),
       content: z.string(),
-      mimeType: z.string(),
+      // A browser reports no type for a file it does not recognise.
+      mimeType: z.string().optional(),
     })).optional(),
     propertyId: z.union([z.number(), z.string()]).optional(),
     mentionedEntities: z.array(z.object({
@@ -498,20 +502,12 @@ export function registerAIRoutes(app: Express): void {
       // failure is a 200 with an error event.
       if (!isAiProviderConfigured()) return refuseNoAiProvider(res);
 
-      // Normalize request shapes into the ChatOptions contract: FileAttachment
-      // carries a numeric `size`, and mentionedEntities require numeric id +
-      // string name/preview.
-      const normalizedFiles = files?.map((f) => ({
-        name: f.name,
-        content: f.content,
-        size: f.content.length,
-      }));
-      const normalizedMentionedEntities = mentionedEntities?.map((m) => ({
-        type: m.type,
-        id: Number(m.id),
-        name: m.name ?? "",
-        preview: "",
-      }));
+      // Read the attachments before anything is counted or charged: a file
+      // Pax cannot read is refused in words, not sent as garbage.
+      step = "attachments";
+      const attachments = await preparePaxAttachments(files ?? [], { pictures: true });
+      if (!attachments.ok) return Errors.unprocessable(res, attachments.message);
+      const resolvedMentions = await resolvePaxMentions(org.id, mentionedEntities);
 
       step = "usage_limit";
       // E2E exemption parity with /api/ai/chat (see there): the inline
@@ -624,9 +620,9 @@ export function registerAIRoutes(app: Express): void {
         signal: controller.signal,
         conversationId,
         agentRole,
-        files: normalizedFiles,
+        files: attachments.files,
         propertyId: streamPropertyId ? Number(streamPropertyId) : undefined,
-        mentionedEntities: normalizedMentionedEntities,
+        mentionedEntities: resolvedMentions,
         activeProjectId: activeProjectId ? Number(activeProjectId) : undefined,
         paxPromptVersion: streamPaxPromptVersion,
         inputRedaction: inputRedactionFor(res),
@@ -695,8 +691,25 @@ export function registerAIRoutes(app: Express): void {
         if (!res.writableEnded) res.end();
         return;
       }
-      logger.error("AI Stream error", error instanceof Error ? error : undefined);
-      res.write(`data: ${JSON.stringify({ type: "error", error: error.message })}\n\n`);
+      logger.error(`AI Stream error at step=${step}`, error instanceof Error ? error : undefined);
+      const providerOutOfCredits =
+        "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
+      if (!res.headersSent) {
+        // Nothing has gone out yet: an ordinary refusal, as /api/ai/chat gives.
+        res.removeHeader("Content-Type");
+        if (error instanceof PaxAiPausedError) {
+          return refusePaxPaused(res, error);
+        }
+        if (error instanceof ProviderCreditError) return Errors.serviceUnavailable(res, providerOutOfCredits);
+        return Errors.internal(res, error);
+      }
+      const reason =
+        error instanceof PaxAiPausedError
+          ? error.message
+          : error instanceof ProviderCreditError
+            ? providerOutOfCredits
+            : "Something went wrong on our side and Pax couldn't finish this answer. Please try again.";
+      res.write(`data: ${JSON.stringify({ type: "error", error: reason })}\n\n`);
       res.end();
     }
   });
@@ -755,7 +768,7 @@ export function registerAIRoutes(app: Express): void {
   const knowledgeUploadSchema = z.object({
     name: z.string().min(1, "File name is required"),
     content: z.string().min(1, "Content is required"),
-    mimeType: z.string().min(1, "MIME type is required"),
+    mimeType: z.string(),
     sizeBytes: z.number().int().min(0).optional(),
   });
 
@@ -775,9 +788,12 @@ export function registerAIRoutes(app: Express): void {
         return Errors.badRequest(res, "Knowledge base file limit (8) reached.");
       }
 
+      const prepared = await preparePaxAttachments([{ name, content, mimeType }], { pictures: false });
+      if (!prepared.ok) return Errors.unprocessable(res, prepared.message);
+
       // Extract text from base64 content via executive helper
       const { formatFileContentFromBase64 } = await import("./ai/executive");
-      let extractedContent = await formatFileContentFromBase64({ name, content, mimeType });
+      let extractedContent = await formatFileContentFromBase64(prepared.files[0]);
       // Cap at 6000 chars
       if (extractedContent.length > 6000) extractedContent = extractedContent.slice(0, 6000) + "\n[truncated]";
 
@@ -942,7 +958,7 @@ export function registerAIRoutes(app: Express): void {
   const projectFileUploadSchema = z.object({
     fileName: z.string().min(1, "fileName is required"),
     content: z.string().min(1, "content is required"),
-    mimeType: z.string().min(1, "mimeType is required"),
+    mimeType: z.string(),
     sizeBytes: z.number().int().min(0).optional(),
   });
 
@@ -962,8 +978,11 @@ export function registerAIRoutes(app: Express): void {
       }
       const { fileName, content, mimeType, sizeBytes } = parsed.data;
 
+      const prepared = await preparePaxAttachments([{ name: fileName, content, mimeType }], { pictures: false });
+      if (!prepared.ok) return Errors.unprocessable(res, prepared.message);
+
       const { formatFileContentFromBase64 } = await import("./ai/executive");
-      let extractedContent = await formatFileContentFromBase64({ name: fileName, content, mimeType });
+      let extractedContent = await formatFileContentFromBase64(prepared.files[0]);
       if (extractedContent.length > 8000) extractedContent = extractedContent.slice(0, 8000) + "\n[truncated]";
 
       const file = await storage.createPaxProjectFile(org.id, { projectId, fileName, mimeType, sizeBytes: sizeBytes ?? 0, extractedContent, uploadedBy: userId });
@@ -2048,25 +2067,27 @@ export function registerAIRoutes(app: Express): void {
 
   const audioUpload = createUploadMiddleware({ maxSizeMB: 25 });
 
+  // Whether to offer the microphone at all.
+  api.get("/api/ai/voice-input", isAuthenticated, getOrCreateOrg, async (_req, res) => {
+    res.json({ available: isTranscriptionConfigured() });
+  });
+
   api.post("/api/ai/voice/transcribe", isAuthenticated, getOrCreateOrg, audioUpload.single("audio"), async (req, res) => {
+    const file = req.file;
+    if (!file) return Errors.badRequest(res, "No audio file provided");
+    if (!isTranscriptionConfigured()) {
+      return Errors.serviceUnavailable(res, "Voice input isn't available on this workspace right now. Please type your message instead.");
+    }
     try {
-      const file = req.file;
-      if (!file) return Errors.badRequest(res, "No audio file provided");
-      const { requireOpenAIClient } = await import("./utils/openaiClient");
-      const client = requireOpenAIClient();
-      const { Readable } = await import("stream");
-      const audioStream = Readable.from(file.buffer);
-      (audioStream as any).name = file.originalname || "audio.webm";
-      // AI_SPEND_EXEMPTION: whisper_transcription — deliberately unmetered;
-      // see server/services/aiSpendExemptions.ts (P1-5 R2).
-      const transcription = await client.audio.transcriptions.create({
-        file: audioStream as any,
-        model: "whisper-1",
-        response_format: "text",
+      const { text } = await transcribeAudio({
+        data: file.buffer,
+        filename: file.originalname || "audio.webm",
+        mimeType: file.mimetype || "audio/webm",
       });
-      res.json({ transcript: transcription });
+      res.json({ transcript: text });
     } catch (err) {
-      Errors.internal(res, err);
+      logger.error("[pax] voice input could not be transcribed", err);
+      Errors.serviceUnavailable(res, "That recording couldn't be turned into text. Try again, or type your message.");
     }
   });
 
