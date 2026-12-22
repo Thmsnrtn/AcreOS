@@ -221,13 +221,11 @@ export async function getLeadEmailThread(leadId: number, organizationId: number)
     .orderBy(leadEmails.receivedAt);
 }
 
-/**
- * Mark emails as read.
- */
-export async function markEmailsRead(emailIds: number[], organizationId: number): Promise<void> {
+/** Mark emails on ONE lead's thread as read. */
+export async function markEmailsRead(emailIds: number[], organizationId: number, leadId: number): Promise<void> {
   for (const id of emailIds) {
     await db.update(leadEmails).set({ readAt: clock.now() }).where(
-      and(eq(leadEmails.id, id), eq(leadEmails.organizationId, organizationId))
+      and(eq(leadEmails.id, id), eq(leadEmails.organizationId, organizationId), eq(leadEmails.leadId, leadId))
     );
   }
 }
