@@ -55,7 +55,11 @@ interface DelinquencyData {
     current: { count: number; value: number };
     days30: { count: number; value: number };
     days60: { count: number; value: number };
+    /** 61–90 days; absent from a response cached before 2026-12-20. */
+    days90?: { count: number; value: number };
     days90Plus: { count: number; value: number };
+    /** Open notes with no due date — not claimed current (ruling 2026-12-20, item 5). */
+    unknown?: { count: number; value: number };
   };
   totalPrincipalCollected: number;
   totalInterestCollected: number;
@@ -94,6 +98,13 @@ interface PortfolioAlert {
     county?: string;
     state?: string;
   };
+}
+
+/** `GET /api/ai/portfolio/alerts?withTotal=1`: the page plus counts over every match. */
+interface PortfolioAlertsPage {
+  alerts: PortfolioAlert[];
+  total: number;
+  bySeverity: Record<string, number>;
 }
 
 interface ComplianceRule {
@@ -139,6 +150,7 @@ const SEVERITY_STYLES: Record<string, { bg: string; text: string; border: string
 // re-tint when the user switches themes.
 const STATUS_COLORS: Record<string, string> = {
   active: "var(--acr-pos)",
+  delinquent: "var(--acr-accent)",
   paid_off: "var(--acr-brand)",
   defaulted: "var(--acr-neg)",
   pending: "var(--acr-warn)",
@@ -146,6 +158,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 const STATUS_LABELS: Record<string, string> = {
   active: "Active",
+  delinquent: "Delinquent",
   paid_off: "Paid off",
   defaulted: "Defaulted",
   pending: "Pending",
@@ -195,10 +208,14 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
     },
   });
 
-  const { data: alerts, isLoading: alertsLoading, isError: alertsError, error: alertsErrorObj, isFetching: alertsFetching, refetch: refetchAlerts } = useQuery<PortfolioAlert[]>({
-    queryKey: ["/api/ai/portfolio/alerts"],
+  // Its own key under the alerts prefix: the founder AI console caches the
+  // bare array at ["/api/ai/portfolio/alerts"], and this read is a different
+  // shape (the page plus counts over every active alert). The prefix still
+  // means a scan or dismiss invalidates both.
+  const { data: alertsPage, isLoading: alertsLoading, isError: alertsError, error: alertsErrorObj, isFetching: alertsFetching, refetch: refetchAlerts } = useQuery<PortfolioAlertsPage>({
+    queryKey: ["/api/ai/portfolio/alerts", "active-with-total"],
     queryFn: async () => {
-      const res = await fetch("/api/ai/portfolio/alerts?status=active", { credentials: "include" });
+      const res = await fetch("/api/ai/portfolio/alerts?status=active&withTotal=1", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch alerts");
       return res.json();
     },
@@ -272,11 +289,17 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
     refetchProjections();
   };
 
-  const activeAlerts = alerts?.filter(a => a.status === "active") || [];
-  const criticalAlerts = activeAlerts.filter(a => a.severity === "critical").length;
-  const highAlerts = activeAlerts.filter(a => a.severity === "high").length;
-  const mediumAlerts = activeAlerts.filter(a => a.severity === "medium" || a.severity === "warning").length;
-  const lowAlerts = activeAlerts.filter(a => a.severity === "low" || a.severity === "info").length;
+  // The list is the worst-first page the server returns (at most 50); every
+  // figure below is counted over all active alerts (DEFECT-0171).
+  const activeAlerts = alertsPage?.alerts.filter(a => a.status === "active") || [];
+  const bySeverity = alertsPage?.bySeverity ?? {};
+  const activeTotal = alertsPage?.total ?? activeAlerts.length;
+  const criticalAlerts = bySeverity.critical ?? 0;
+  const highAlerts = bySeverity.high ?? 0;
+  const mediumAlerts = (bySeverity.medium ?? 0) + (bySeverity.warning ?? 0);
+  const lowAlerts = (bySeverity.low ?? 0) + (bySeverity.info ?? 0);
+  const shownAlerts = Math.min(activeAlerts.length, 5);
+  const moreAlerts = activeTotal - shownAlerts;
 
   const pieChartData = summary?.statusBreakdown
     .filter(s => s.count > 0)
@@ -290,6 +313,7 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
     { bucket: "Current", count: delinquency.agingBuckets.current.count, value: delinquency.agingBuckets.current.value },
     { bucket: "30 Days", count: delinquency.agingBuckets.days30.count, value: delinquency.agingBuckets.days30.value },
     { bucket: "60 Days", count: delinquency.agingBuckets.days60.count, value: delinquency.agingBuckets.days60.value },
+    { bucket: "90 Days", count: delinquency.agingBuckets.days90?.count ?? 0, value: delinquency.agingBuckets.days90?.value ?? 0 },
     { bucket: "90+ Days", count: delinquency.agingBuckets.days90Plus.count, value: delinquency.agingBuckets.days90Plus.value },
   ] : [];
 
@@ -406,9 +430,9 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                   <div className="flex items-center gap-2">
                     <Bell className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
                     <CardTitle className="acr-section-h2 text-section-h2">Portfolio alerts</CardTitle>
-                    {!alertsLoading && activeAlerts.length > 0 && (
-                      <Badge variant="secondary" className="bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink" aria-live="polite" aria-label={`${activeAlerts.length} active alert${activeAlerts.length === 1 ? "" : "s"}`}>
-                        <span className="tabular-nums">{activeAlerts.length}</span> active
+                    {!alertsLoading && activeTotal > 0 && (
+                      <Badge variant="secondary" className="bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink" aria-live="polite" aria-label={`${activeTotal} active alert${activeTotal === 1 ? "" : "s"}`} data-testid="badge-portfolio-alerts-active">
+                        <span className="tabular-nums">{activeTotal.toLocaleString()}</span> active
                       </Badge>
                     )}
                   </div>
@@ -441,7 +465,7 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                     description="Your portfolio alerts couldn't be loaded. Try again."
                     testId="portfolio-alerts-error"
                   />
-                ) : activeAlerts.length === 0 ? (
+                ) : activeTotal === 0 ? (
                   /* Canonical EmptyState — celebratory tone for a healthy zero state. */
                   // TODO(cta): "View dismissed alerts" filter could go here when dismissal history ships.
                   <EmptyState
@@ -536,9 +560,9 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                         );
                       })}
                     </ul>
-                    {activeAlerts.length > 5 && (
-                      <p className="text-sm text-muted-foreground text-center pt-2">
-                        And <span className="tabular-nums">{activeAlerts.length - 5}</span> more alert{activeAlerts.length - 5 === 1 ? "" : "s"}…
+                    {moreAlerts > 0 && (
+                      <p className="text-sm text-muted-foreground text-center pt-2" data-testid="text-portfolio-alerts-more">
+                        And <span className="tabular-nums">{moreAlerts.toLocaleString()}</span> more alert{moreAlerts === 1 ? "" : "s"}…
                       </p>
                     )}
                   </div>
@@ -729,10 +753,19 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                           <Clock className="w-3 h-3 mr-1" aria-hidden="true" />
                           60 days: <span className="tabular-nums ml-1">{delinquency?.agingBuckets.days60.count || 0}</span>
                         </Badge></li>
+                        <li><Badge variant="secondary" className="bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink" aria-label={`90 days late: ${delinquency?.agingBuckets.days90?.count ?? 0}`} data-testid="badge-aging-90">
+                          <AlertTriangle className="w-3 h-3 mr-1" aria-hidden="true" />
+                          90 days: <span className="tabular-nums ml-1">{delinquency?.agingBuckets.days90?.count ?? 0}</span>
+                        </Badge></li>
                         <li><Badge variant="secondary" className="bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink" aria-label={`90+ days late: ${delinquency?.agingBuckets.days90Plus.count || 0}`}>
                           <AlertTriangle className="w-3 h-3 mr-1" aria-hidden="true" />
                           90+ days: <span className="tabular-nums ml-1">{delinquency?.agingBuckets.days90Plus.count || 0}</span>
                         </Badge></li>
+                        {(delinquency?.agingBuckets.unknown?.count ?? 0) > 0 && (
+                          <li><Badge variant="outline" className="text-muted-foreground" aria-label={`No due date: ${delinquency?.agingBuckets.unknown?.count ?? 0}`} data-testid="badge-aging-no-due-date">
+                            No due date: <span className="tabular-nums ml-1">{delinquency?.agingBuckets.unknown?.count ?? 0}</span>
+                          </Badge></li>
+                        )}
                       </ul>
                     </div>
                     <div

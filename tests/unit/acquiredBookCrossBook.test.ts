@@ -117,19 +117,35 @@ describe("acquiredDelinquency — live aging buckets", () => {
     expect(d.delinquencyRate).toBe(100);
   });
 
-  it("buckets split on live days: current / 30 / 60 / 90+", () => {
+  it("buckets split on live days: current / 30 / 60 / 90 / 90+", () => {
     const rows = [
       walkNote({ id: "a", nextPaymentDate: "2026-11-25" }), // current
       walkNote({ id: "b", nextPaymentDate: "2026-11-19" }), // 1 day
       walkNote({ id: "c", nextPaymentDate: "2026-10-10" }), // 41 days
+      walkNote({ id: "e", nextPaymentDate: "2026-09-05" }), // 76 days
       walkNote({ id: "d", nextPaymentDate: "2026-08-01" }), // 111 days
     ];
     const d = acquiredDelinquency(rows, [], NOW);
     expect(d.agingBuckets.current.count).toBe(1);
     expect(d.agingBuckets.days30.count).toBe(1);
     expect(d.agingBuckets.days60.count).toBe(1);
+    expect(d.agingBuckets.days90.count).toBe(1);
     expect(d.agingBuckets.days90Plus.count).toBe(1);
-    expect(d.totalDelinquentNotes).toBe(3);
+    expect(d.totalDelinquentNotes).toBe(4);
+  });
+
+  // 2026-12-20: days90Plus used to hold everything past 60 days while the
+  // portfolio page labelled it "90+". The edges are pinned so it cannot drift back.
+  it("bucket edges: 60 → days60, 61 and 90 → days90, 91 → days90Plus", () => {
+    const due = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const bucketOf = (days: number) => {
+      const b = acquiredDelinquency([walkNote({ nextPaymentDate: due(days) })], [], NOW).agingBuckets;
+      return (Object.keys(b) as Array<keyof typeof b>).filter((k) => b[k].count === 1);
+    };
+    expect(bucketOf(60)).toEqual(["days60"]);
+    expect(bucketOf(61)).toEqual(["days90"]);
+    expect(bucketOf(90)).toEqual(["days90"]);
+    expect(bucketOf(91)).toEqual(["days90Plus"]);
   });
 
   it("collected totals come from the acquired payment ledger, in dollars", () => {

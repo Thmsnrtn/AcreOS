@@ -17,14 +17,7 @@ import { clock } from "../utils/clock";
 import { stampOwnerSuppression } from "../services/trust/ownerSuppression";
 import { DEFAULT_GRANT_SOURCE, stampConsentForInsert, stampConsentForUpdate, stripConsentForImport } from "../services/consentStamp";
 import { leadHasOptedOut } from "../services/leadContactability";
-
-/** Refused merge: the two leads are different parcels (DEFECT-0161). */
-class LeadsAreDistinctParcelsError extends Error {
-  constructor() {
-    super("These leads are different parcels (different APN/county), not duplicates — merging would delete one.");
-    this.name = "LeadsAreDistinctParcelsError";
-  }
-}
+import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./leadMergeErrors";
 
 /**
  * The row a lead create actually inserts. Server-owned fields are set by the
@@ -154,9 +147,16 @@ export const leadRepo = {
    * entire org's leads into memory and scoring them in JS.
    *
    * MUST stay in lockstep with SCORING_WEIGHTS + STAGE_THRESHOLDS in
-   * server/services/leadNurturer.ts (tests/unit/leadStageSql.test.ts pins
-   * the two implementations to each other). Every term is deterministic
-   * from row columns + now(), which is what makes the SQL mirror possible.
+   * server/services/leadNurturer.ts. tests/unit/leadScoreSqlLockstep.realdb.test.ts
+   * pins the two implementations to each other row by row on a real
+   * database. (This comment used to name a pin, leadStageSql.test.ts, that
+   * did not exist; with nothing holding them together the mirror had already
+   * drifted, see the recency term.) Every term is deterministic from row
+   * columns + now(), which is what makes the SQL mirror possible.
+   *
+   * The recency term only ever subtracts: the nurturer adds its penalty only
+   * when it is negative, so a last contact dated in the future scores +0,
+   * not up to +20.
    */
   computedScoreSql(): SQL<number> {
     const daysSince = sql`floor(extract(epoch from (now() - coalesce(${leads.lastContactedAt}, ${leads.createdAt}, now() - interval '30 days'))) / 86400)`;
@@ -175,7 +175,7 @@ export const leadRepo = {
           when 'dead' then -50
           else 0
         end
-      + greatest(${daysSince} * -2, -20)
+      + least(0, greatest(${daysSince} * -2, -20))
     ))::int`;
   },
 
@@ -545,7 +545,7 @@ export const leadRepo = {
     ]);
 
     if (!primary || !duplicate) {
-      throw new Error("Lead not found");
+      throw new MergeLeadNotFoundError();
     }
     // The merge ends by deleting the duplicate, so a hold on it refuses the
     // whole merge here, before the primary is rewritten.

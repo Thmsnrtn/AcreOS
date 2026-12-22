@@ -138,6 +138,7 @@ import {
 } from "@shared/rental/lotRentSplit";
 import {
   computeUtilityBillback,
+  pairPeriodReads,
   renderUtilityBillbackStatement,
   renderPadStatement,
   type UtilityKind,
@@ -3106,8 +3107,11 @@ export function registerRentLedgerRoutes(app: Express): void {
       const utilityKind = parsed.data.utilityKind as UtilityKind;
       let result;
       if (parsed.data.method === "submeter") {
-        // Each pad's latest two reads (read_on ≤ periodEnd): current = newest,
-        // prior = the one before. Fewer than two → the engine refuses that pad.
+        // The read-period rule (pairPeriodReads, founder ruling 2026-12-20):
+        // both reads must be dated inside [periodStart, periodEnd]. The opening
+        // read is the oldest in the window, the closing read the newest. The
+        // query is bounded on both sides, and the helper applies the window
+        // again, so a read from an earlier month can never open this period.
         const submeterPads: SubmeterPadInput[] = [];
         for (const pad of pads) {
           const reads = await db
@@ -3117,16 +3121,22 @@ export function registerRentLedgerRoutes(app: Express): void {
               eq(meterReads.organizationId, orgId),
               eq(meterReads.unitId, pad.id),
               eq(meterReads.utilityKind, utilityKind),
+              gte(meterReads.readOn, parsed.data.periodStart),
               lte(meterReads.readOn, parsed.data.periodEnd),
             ))
-            .orderBy(desc(meterReads.readOn))
-            .limit(2);
+            .orderBy(asc(meterReads.readOn));
+          const pair = pairPeriodReads(
+            reads.map((r) => ({ reading: Number(r.reading), readOn: r.readOn })),
+            parsed.data.periodStart,
+            parsed.data.periodEnd,
+          );
           submeterPads.push({
             unitId: pad.id,
             label: pad.label,
             occupied: occupiedIds.has(pad.id),
-            currentReading: reads[0] != null ? Number(reads[0].reading) : null,
-            priorReading: reads[1] != null ? Number(reads[1].reading) : null,
+            currentReading: pair.currentReading,
+            priorReading: pair.priorReading,
+            readsRefusedReason: pair.readsRefusedReason,
           });
         }
         result = computeUtilityBillback({

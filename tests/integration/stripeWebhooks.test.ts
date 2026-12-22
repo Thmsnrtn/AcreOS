@@ -1048,6 +1048,26 @@ describe("Stripe Webhook: customer.subscription.paused", () => {
     );
   });
 
+  // The #1138 audit's note 1 (risk-money audit M1 family): the org is found
+  // by CUSTOMER, and a customer can hold two subscriptions. Pausing the one the
+  // org does not run on must not lock the org out of every mutation.
+  it("a pause of a subscription the org does not run on leaves the org alone", async () => {
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({ ...MOCK_ORG, stripeSubscriptionId: "sub_current" });
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.paused", { id: "sub_orphan", customer: "cus_m1" }, "evt_pause_orphan"),
+    );
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(storageMock.updateOrganization).not.toHaveBeenCalled();
+    expect(storageMock.logSubscriptionEvent).not.toHaveBeenCalled();
+
+    // Control: pausing the subscription the org runs on still pauses it.
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.paused", { id: "sub_current", customer: "cus_m1" }, "evt_pause_current"),
+    );
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(storageMock.updateOrganization).toHaveBeenCalledWith(1, expect.objectContaining({ subscriptionStatus: "paused", subscriptionPaused: true }));
+  });
+
   it("no-ops when customer not found", async () => {
     (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue(null);
 
@@ -1115,6 +1135,30 @@ describe("Stripe Webhook: customer.subscription.resumed", () => {
         eventType: "resume",
       })
     );
+  });
+
+  // The #1138 audit's note 1: resuming a subscription the org does not run on
+  // must not unlock an org that paused the one it does.
+  it("a resume of a subscription the org does not run on leaves a paused org paused", async () => {
+    (storageMock.getOrganizationByStripeCustomerId as any).mockResolvedValue({
+      ...MOCK_ORG,
+      stripeSubscriptionId: "sub_current",
+      subscriptionStatus: "paused",
+      subscriptionPaused: true,
+    });
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.resumed", { id: "sub_orphan", customer: "cus_m1" }, "evt_resume_orphan"),
+    );
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(storageMock.updateOrganization).not.toHaveBeenCalled();
+    expect(storageMock.logSubscriptionEvent).not.toHaveBeenCalled();
+
+    // Control: resuming the subscription the org runs on still resumes it.
+    mockStripe.webhooks.constructEvent.mockReturnValue(
+      makeStripeEvent("customer.subscription.resumed", { id: "sub_current", customer: "cus_m1" }, "evt_resume_current"),
+    );
+    await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
+    expect(storageMock.updateOrganization).toHaveBeenCalledWith(1, expect.objectContaining({ subscriptionStatus: "active", subscriptionPaused: false }));
   });
 
   it("no-ops when customer not found", async () => {

@@ -28,7 +28,9 @@ vi.mock("../../server/db", () => {
 import { activeNoteTotals, leadCountsByStatusAndType } from "../../server/storage/bookAggregates";
 
 describe("bookAggregates", () => {
-  it("active-note totals are one org-scoped SQL aggregate over active notes", async () => {
+  // 2026-12-20, founder ruling 5: the population is the OPEN notes (stored
+  // "active" or "delinquent"), not stored "active" alone.
+  it("active-note totals are one org-scoped SQL aggregate over open notes", async () => {
     h.wheres.length = 0;
     h.rows = [{ n: 6200, balance: "1234567.50", monthly: "98765.25" }];
     expect(await activeNoteTotals(7)).toEqual({
@@ -38,7 +40,7 @@ describe("bookAggregates", () => {
     });
     const w = new PgDialect().sqlToQuery(h.wheres[0] as SQL);
     expect(w.sql).toMatch(/"organization_id" = \$1/);
-    expect(w.params).toEqual([7, "active"]);
+    expect(w.params).toEqual([7, "active", "delinquent"]);
   });
 
   it("lead counts sum the grouped rows, past 5000", async () => {

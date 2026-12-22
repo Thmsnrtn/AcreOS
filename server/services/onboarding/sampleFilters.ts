@@ -11,9 +11,10 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { deals, leads, noteOriginationRecords, notes, offers, payments, properties, rentalLeases, rentPayments, scenarios, taxCertificates } from "@shared/schema";
-import { SAMPLE_APN_PREFIX, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY } from "./sampleSeeder";
-
-const SAMPLE_APN_LIKE = `${SAMPLE_APN_PREFIX}%`;
+// From the leaf, never from sampleSeeder: the seeder is in an import cycle
+// with this file (via storage), and a top-level read across that cycle
+// once built `LIKE 'undefined%'` (sampleMarkers.ts).
+import { SAMPLE_APN_LIKE, SAMPLE_LEAD_SOURCE, SAMPLE_SEEDER_RECORDED_BY } from "./sampleMarkers";
 
 export const realLead = (): SQL =>
   sql`coalesce(${leads.source}, '') NOT IN (${SAMPLE_LEAD_SOURCE}, 'sample')`;
@@ -86,6 +87,28 @@ export async function samplePropertyIds(orgId: number): Promise<Set<number>> {
     .from(properties)
     .where(sql`${properties.organizationId} = ${orgId} AND ${properties.apn} LIKE ${SAMPLE_APN_LIKE}`);
   return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * True when a deal or note hangs off one of `sampleParcels` — the JS form of
+ * `realNote` / `realDeal`'s NOT EXISTS, negated. A row with no parcel is real.
+ */
+export function onSampleParcel(row: { propertyId?: number | null }, sampleParcels: ReadonlySet<number>): boolean {
+  return row.propertyId != null && sampleParcels.has(row.propertyId);
+}
+
+/**
+ * The rows, each with `isSample` set by the canonical rule above — for a LIST
+ * that keeps the "Try with sample data" rows and labels them (founder ruling
+ * 2026-12-20, item 6: samples stay in lists "where they are labeled"). One
+ * read of the org's sample parcels, however many rows.
+ */
+export async function withSampleFlag<T extends { propertyId?: number | null }>(
+  orgId: number,
+  rows: T[],
+): Promise<Array<T & { isSample: boolean }>> {
+  const sampleParcels = await samplePropertyIds(orgId);
+  return rows.map((r) => ({ ...r, isSample: onSampleParcel(r, sampleParcels) }));
 }
 
 /** A lease on a real (non-sample) property — sample leases hang off `SAMPLE-` parcels. */

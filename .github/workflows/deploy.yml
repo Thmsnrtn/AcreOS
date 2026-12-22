@@ -317,8 +317,9 @@ jobs:
       - name: Health check post-deploy
         id: health
         run: |
-          # Wait for the boot + cache warmup window. Fly `min_machines_running = 0`
-          # means the first request after a deploy cold-starts the machine; the
+          # Wait for the boot + cache warmup window. fly.toml keeps
+          # `min_machines_running = 1`, but a deploy still replaces that machine, so
+          # the first request after a deploy can land on a just-booted one; the
           # cached /api/health snapshot is refreshed every 30s by startPeriodicChecks,
           # so during the rollover we can curl an already-stale snapshot. /api/health/live
           # forces a fresh fan-out which is the right thing to check post-deploy.

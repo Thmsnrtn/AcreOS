@@ -199,6 +199,8 @@ const RESOLVER_TOOL_NAMES = [
   "get_subscription_details",
   "get_payment_history",
   "get_billing_issues",
+  // Reads the job queue and restarts nothing (2026-12-20).
+  "unlock_stuck_jobs",
   // Remedy-catalog remedies — runs now:
   "retry_failed_jobs",
   "resolve_alert",

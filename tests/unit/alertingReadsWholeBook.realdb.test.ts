@@ -192,8 +192,10 @@ describeReal("alerting and the agent sweep read the whole book (real DB)", () =>
     // revenue_drop: the two old notes paid off this week, $100.00 a month each.
     const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     expect(await a.notesInactiveSince(orgId, weekAgo)).toEqual({ count: 2, monthlyPayment: 200 });
-    // The agent's delinquency check: only the five old notes are past due.
-    const pastDue = await a.activeNotesPastDue(orgId, new Date());
+    // The agent's delinquency check: only the five old notes are late.
+    // (2026-12-20, founder ruling 5: `lateOpenNotes` classifies each open note;
+    // it replaced the active-only `activeNotesPastDue`.)
+    const pastDue = await a.lateOpenNotes(orgId, new Date());
     expect(pastDue.map((n: { id: number }) => n.id)).toEqual(oldDelinquentNoteIds);
   }, 60_000);
 

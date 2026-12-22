@@ -39,7 +39,7 @@ const SERVICES = [
   {
     id: "sendgrid",
     name: "SendGrid",
-    description: "Send professional emails from your verified domain with better deliverability",
+    description: "Authenticate your sending domain (DKIM/SPF) in your own SendGrid account. AcreOS sends email through Amazon SES — connect an Amazon SES key to send on your own account.",
     placeholder: "SG...",
     icon: Mail,
     learnMoreUrl: "https://docs.sendgrid.com/ui/account-and-settings/api-keys",

@@ -17053,6 +17053,12 @@ $mig0329$;`,
   // is a soft delete. Mirrors migrations/0330_payments_note_fk_restrict.sql.
   `ALTER TABLE "payments" DROP CONSTRAINT IF EXISTS "payments_note_id_notes_id_fk"`,
   `ALTER TABLE "payments" ADD CONSTRAINT "payments_note_id_notes_id_fk" FOREIGN KEY ("note_id") REFERENCES "notes"("id") ON DELETE RESTRICT`,
+  // 0331 — subdivision_plans.total_road_feet integer -> numeric (founder ruling
+  // 2026-12-20): a fractional road frontage total no longer fails the plan
+  // insert/update with a 500. Mirrors
+  // migrations/0331_subdivision_plans_road_feet_numeric.sql.
+  `-- destructive-reviewed: widens integer to numeric; every stored whole number is kept exactly, no row is lost or altered | rollback: ALTER COLUMN "total_road_feet" TYPE integer USING round("total_road_feet")::integer (rounds any fractional total written since)
+ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USING "total_road_feet"::numeric`,
 ];
 
 if (LIST_STATEMENTS) {

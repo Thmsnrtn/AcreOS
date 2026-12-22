@@ -9,6 +9,7 @@
  * Master export: runOutcomeAnalysis() iterates all active orgs and calls all three.
  */
 
+import { LEAD_SCORE_CALIBRATION_KEY } from "./pax/calibrationContext";
 import { db } from "../db";
 import { eq, and, gte, isNotNull, isNull, sql, desc } from "drizzle-orm";
 import {
@@ -191,7 +192,7 @@ export async function runScoringCalibration(): Promise<ScoringCalibrationResult>
         org.id,
         "pax",
         "calibration",
-        "lead_score_calibration",
+        LEAD_SCORE_CALIBRATION_KEY,
         {
           buckets,
           lastUpdated: clock.now().toISOString(),

@@ -5,10 +5,11 @@
  *
  * Reads only what the org already holds; writes nothing.
  */
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { decisionSnapshots, deals, properties, wholesaleBuyBoxes } from "@shared/schema";
 import { buyBoxCriteriaSchema, CANDIDATE_STATUSES, triageCandidates, type CandidateFacts, type TriageRow } from "@shared/wholesale/buyBox";
+import { liveDeal, liveProperty } from "../../storage/liveBook";
 
 /** A buy box's history is short; the cap is a runaway-writer guard. */
 const VERSION_READ_CAP = 100;
@@ -42,7 +43,7 @@ export async function triageForOrg(organizationId: number, now: Date, opts: { pr
   if (!box) return { kind: "no_buy_box" };
   const criteria = buyBoxCriteriaSchema.parse(box.criteria);
 
-  const propConds = [eq(properties.organizationId, organizationId), inArray(properties.status, [...CANDIDATE_STATUSES]), isNull(properties.deletedAt)];
+  const propConds = [eq(properties.organizationId, organizationId), inArray(properties.status, [...CANDIDATE_STATUSES]), liveProperty()];
   if (opts.propertyId !== undefined) propConds.push(eq(properties.id, opts.propertyId));
   const props = await db
     .select({ id: properties.id, address: properties.address, apn: properties.apn, state: properties.state, county: properties.county, zip: properties.zip, updatedAt: properties.updatedAt })
@@ -56,7 +57,7 @@ export async function triageForOrg(organizationId: number, now: Date, opts: { pr
     ? await db
         .select({ propertyId: deals.propertyId, offerAmount: deals.offerAmount, acceptedAmount: deals.acceptedAmount, updatedAt: deals.updatedAt })
         .from(deals)
-        .where(and(eq(deals.organizationId, organizationId), inArray(deals.propertyId, ids), eq(deals.type, "acquisition"), isNull(deals.deletedAt)))
+        .where(and(eq(deals.organizationId, organizationId), inArray(deals.propertyId, ids), eq(deals.type, "acquisition"), liveDeal()))
         .orderBy(desc(deals.updatedAt))
     : [];
   const decisionRows = ids.length

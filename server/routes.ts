@@ -1,9 +1,12 @@
 import type { Express, Request, Response, NextFunction } from "express";
-import { type AuthenticatedRequest } from "./types/request";
+import { type AuthenticatedRequest, getUserId } from "./types/request";
 import express from "express";
 import type { Server } from "http";
 import crypto from "crypto";
 import { storage, db } from "./storage";
+import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./storage/leadMergeErrors";
+import { assertPurpose, PURPOSE_CODES, PurposeRequiredError, recordPurpose, type PurposeEntry } from "./services/purposeLedger";
+import { LegalHoldViolationError } from "./services/legalHold";
 
 // Auth imports
 import { clerkMiddleware, isAuthenticated, registerAuthRoutes, requireFounder } from "./auth";
@@ -761,107 +764,11 @@ export async function registerRoutes(
   // ============================================
   app.get("/api/founder/readiness", isAuthenticated, getOrCreateOrg, requireFounder, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const checks: Array<{ name: string; status: "pass" | "warn" | "fail"; detail: string }> = [];
-      const env = process.env;
-
-      // ── Core infrastructure ──────────────────────────────────────────────
-      checks.push({
-        name: "Database connection",
-        status: env.DATABASE_URL ? "pass" : "fail",
-        detail: env.DATABASE_URL ? "DATABASE_URL is set" : "DATABASE_URL is missing — app will not start",
-      });
-
-      checks.push({
-        name: "Session secret strength",
-        status: !env.SESSION_SECRET ? "fail"
-          : env.SESSION_SECRET.length < 64 ? "warn"
-          : "pass",
-        detail: !env.SESSION_SECRET ? "SESSION_SECRET is missing"
-          : env.SESSION_SECRET.length < 64 ? `SESSION_SECRET is only ${env.SESSION_SECRET.length} chars (need ≥64)`
-          : "SESSION_SECRET is set and strong",
-      });
-
-      checks.push({
-        name: "Redis (job queue + real-time)",
-        status: env.REDIS_URL ? "pass" : "warn",
-        detail: env.REDIS_URL ? "REDIS_URL is set" : "REDIS_URL missing — background jobs and WebSocket pub/sub will not work in multi-instance mode",
-      });
-
-      // ── AI provider ──────────────────────────────────────────────────────
-      checks.push({
-        name: "AI provider (OpenRouter)",
-        status: env.AI_INTEGRATIONS_OPENROUTER_API_KEY ? "pass" : "warn",
-        detail: env.AI_INTEGRATIONS_OPENROUTER_API_KEY
-          ? "OpenRouter API key is set (primary AI provider)"
-          : "AI_INTEGRATIONS_OPENROUTER_API_KEY missing — all AI features will be unavailable",
-      });
-
-      const hasAnyAI = env.AI_INTEGRATIONS_OPENROUTER_API_KEY || env.AI_INTEGRATIONS_OPENAI_API_KEY || env.OPENAI_API_KEY;
-      checks.push({
-        name: "AI fallback provider",
-        status: hasAnyAI ? "pass" : "fail",
-        detail: hasAnyAI ? "At least one AI API key configured" : "No AI API keys found — platform is non-functional without AI",
-      });
-
-      // ── Payments ─────────────────────────────────────────────────────────
-      checks.push({
-        name: "Stripe secret key",
-        status: env.STRIPE_SECRET_KEY ? "pass" : "warn",
-        detail: env.STRIPE_SECRET_KEY
-          ? (env.STRIPE_SECRET_KEY.startsWith("sk_live_") ? "Stripe LIVE key configured" : "Stripe TEST key configured — switch to live key before charging real users")
-          : "STRIPE_SECRET_KEY missing — billing is disabled",
-      });
-
-      checks.push({
-        name: "Stripe in live mode",
-        status: !env.STRIPE_SECRET_KEY ? "warn"
-          : env.STRIPE_SECRET_KEY.startsWith("sk_live_") ? "pass"
-          : "warn",
-        detail: env.STRIPE_SECRET_KEY?.startsWith("sk_live_")
-          ? "Stripe is in LIVE mode — real payments will be processed"
-          : "Stripe is in TEST mode — no real charges will occur",
-      });
-
-      checks.push({
-        name: "Stripe webhook secret",
-        status: env.STRIPE_WEBHOOK_SECRET ? "pass" : "warn",
-        detail: env.STRIPE_WEBHOOK_SECRET ? "Webhook secret configured" : "STRIPE_WEBHOOK_SECRET missing — subscription events will not be verified",
-      });
-
-      // ── Email delivery ───────────────────────────────────────────────────
-      // These are exactly the vars getPlatformCredentials() requires to send.
-      // Region is NOT required (it defaults to us-east-1 in the send path), so
-      // it is not gated here. AWS_SES_FROM_EMAIL *is* required and must be
-      // reported by name so the founder knows precisely what's missing.
-      const missingEmailVars: string[] = [];
-      if (!env.AWS_ACCESS_KEY_ID) missingEmailVars.push("AWS_ACCESS_KEY_ID");
-      if (!env.AWS_SECRET_ACCESS_KEY) missingEmailVars.push("AWS_SECRET_ACCESS_KEY");
-      if (!env.AWS_SES_FROM_EMAIL) missingEmailVars.push("AWS_SES_FROM_EMAIL");
-      const hasEmail = missingEmailVars.length === 0;
-      checks.push({
-        name: "Email delivery (AWS SES)",
-        status: hasEmail ? "pass" : "warn",
-        detail: hasEmail
-          ? `AWS SES configured — transactional + campaign sends active (region: ${env.AWS_SES_REGION || env.AWS_REGION || "us-east-1 default"})`
-          : `AWS SES not configured — transactional emails (signup confirmation, password reset) will not send. Missing: ${missingEmailVars.join(", ")}`,
-      });
-
-      // ── Security ─────────────────────────────────────────────────────────
-      checks.push({
-        name: "Field encryption key",
-        status: !env.FIELD_ENCRYPTION_KEY ? "warn"
-          : env.FIELD_ENCRYPTION_KEY.length < 64 ? "fail"
-          : "pass",
-        detail: !env.FIELD_ENCRYPTION_KEY ? "FIELD_ENCRYPTION_KEY missing — PII stored unencrypted"
-          : env.FIELD_ENCRYPTION_KEY.length < 64 ? "FIELD_ENCRYPTION_KEY too short — must be 64 hex chars (32 bytes)"
-          : "AES-256 field encryption active",
-      });
-
-      checks.push({
-        name: "Sentry error tracking",
-        status: env.SENTRY_DSN ? "pass" : "warn",
-        detail: env.SENTRY_DSN ? "Sentry configured — errors will be captured" : "SENTRY_DSN missing — production errors will not be tracked",
-      });
+      // Every env check is defined once in launchEnvChecks; the
+      // /founder/readiness page renders the same checks through
+      // /api/founder/launch-readiness, so the two cannot disagree.
+      const { launchEnvChecks } = await import("./services/launchEnvChecks");
+      const checks: Array<{ name: string; status: "pass" | "warn" | "fail"; detail: string }> = launchEnvChecks.rows();
 
       // ── Rate limit abuse ─────────────────────────────────────────────────
       const { getRateLimitHitStats } = await import("./middleware/rateLimit");
@@ -889,15 +796,6 @@ export async function registerRoutes(
         name: "Cookie consent banner",
         status: "pass",
         detail: "GDPR cookie consent banner implemented",
-      });
-
-      // ── NODE_ENV ─────────────────────────────────────────────────────────
-      checks.push({
-        name: "Production mode",
-        status: env.NODE_ENV === "production" ? "pass" : "warn",
-        detail: env.NODE_ENV === "production"
-          ? "NODE_ENV=production — secure defaults active"
-          : `NODE_ENV=${env.NODE_ENV || "unset"} — set to 'production' before launch`,
       });
 
       const pass = checks.filter(c => c.status === "pass").length;
@@ -1152,6 +1050,9 @@ export async function registerRoutes(
         .object({
           primaryId: z.number().int().positive("primaryId must be a positive integer"),
           duplicateId: z.number().int().positive("duplicateId must be a positive integer"),
+          // Checked against PURPOSE_CODES below, so a missing or unknown code
+          // gets the purpose refusal rather than a schema error.
+          purposeCode: z.string().optional(),
         })
         .refine((d) => d.primaryId !== d.duplicateId, {
           message: "primaryId and duplicateId must be different",
@@ -1160,14 +1061,54 @@ export async function registerRoutes(
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { primaryId, duplicateId } = parsed.data;
+      const { primaryId, duplicateId, purposeCode } = parsed.data;
+
+      // LEDGERED (founder ruling 2026-12-15, 1(c)): the merge reads both
+      // leads' contact fields and returns the merged row, so it records who
+      // merged and why BEFORE anything is read. No purpose, no merge; a ledger
+      // write that fails throws to the outer catch, and nothing is merged.
+      const ledgerEntry: PurposeEntry = {
+        organizationId: org.id,
+        actorUserId: getUserId(req),
+        surface: "lead_contact_read",
+        purposeCode: purposeCode ?? null,
+        leadId: primaryId,
+        metadata: { action: "lead_merge", duplicateId },
+      };
+      try {
+        assertPurpose(ledgerEntry);
+      } catch (purposeErr) {
+        if (purposeErr instanceof PurposeRequiredError) {
+          return Errors.badRequest(
+            res,
+            "Choose the purpose for this merge. Merging reads both leads' contact details, so the purpose is recorded first. Nothing was merged.",
+            { code: "PURPOSE_REQUIRED", purposes: PURPOSE_CODES },
+          );
+        }
+        throw purposeErr;
+      }
+      await recordPurpose(ledgerEntry);
 
       let merged;
       try {
         merged = await storage.mergeLeads(org.id, primaryId, duplicateId);
       } catch (mergeErr) {
-        if (mergeErr instanceof Error && mergeErr.name === "LeadsAreDistinctParcelsError") {
-          return Errors.badRequest(res, mergeErr.message);
+        // Each refusal by class, in this route's words; anything else is a
+        // fault for the outer catch.
+        if (mergeErr instanceof LeadsAreDistinctParcelsError) {
+          return Errors.badRequest(
+            res,
+            "These leads are different parcels (different APN or county), not duplicates. Merging would delete one, so they were not merged.",
+          );
+        }
+        if (mergeErr instanceof MergeLeadNotFoundError) return Errors.notFound(res, "Lead");
+        if (mergeErr instanceof LegalHoldViolationError) {
+          return Errors.legalHoldActive(res, "The duplicate lead is under a legal hold, so it can't be merged away. Nothing was changed.", {
+            holdId: mergeErr.hold.id,
+            caseRef: mergeErr.hold.caseRef,
+            resourceType: mergeErr.resourceType,
+            resourceId: mergeErr.resourceId,
+          });
         }
         throw mergeErr;
       }
@@ -1643,12 +1584,6 @@ export async function registerRoutes(
 
   // Data Intelligence: USDA NASS, Census, Parcel Fusion, Blind Offer Calculator, Freedom Meter
   app.use('/api/data-intel', isAuthenticated, getOrCreateOrg, dataIntelligenceRouter);
-
-  // Epic A: Evening Review Dashboard
-  {
-    const nightCapRouter = (await import("./routes-night-cap")).default;
-    app.use('/api/night-cap', isAuthenticated, getOrCreateOrg, nightCapRouter);
-  }
 
     // Bulk stage update for deals with undo support
   app.post("/api/deals/bulk-stage-update", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {

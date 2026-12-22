@@ -30,8 +30,13 @@ const SUMMARY = {
   delinquencyRate: 0.06,
 };
 
-/** 5,003 notes: the three oldest are the only late, fee-bearing, escrowed ones. */
-const FIGURES = financeBookFigures(
+/**
+ * 5,003 notes: the three oldest are the only late, fee-bearing, escrowed ones.
+ * Shaped as the route answers (real book only, sample notes counted out).
+ */
+const FIGURES = {
+  sampleNotesExcluded: 0,
+  ...financeBookFigures(
   [
     ...Array.from({ length: 3 }, () => ({
       status: "active", nextPaymentDate: "2000-01-01", currentBalance: "50000", monthlyPayment: "500",
@@ -45,7 +50,8 @@ const FIGURES = financeBookFigures(
     })),
   ],
   new Date(),
-);
+  ),
+};
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;

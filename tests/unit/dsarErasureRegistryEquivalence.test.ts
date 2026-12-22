@@ -37,7 +37,7 @@ vi.mock("../../server/db", async () => {
   const nameOf = (t: unknown) => getTableConfig(t as Parameters<typeof getTableConfig>[0]).name;
   const chain = (rows: unknown[]) => {
     const c: Record<string, unknown> = {};
-    for (const m of ["where", "limit", "orderBy", "innerJoin", "leftJoin", "set", "values", "returning", "onConflictDoNothing"]) {
+    for (const m of ["where", "limit", "orderBy", "groupBy", "having", "innerJoin", "leftJoin", "set", "values", "returning", "onConflictDoNothing"]) {
       c[m] = () => c;
     }
     c.then = (ok: (v: unknown) => unknown, err: (e: unknown) => unknown) => Promise.resolve(rows).then(ok, err);
@@ -49,21 +49,23 @@ vi.mock("../../server/db", async () => {
     dbState.mutations.push({ op, table });
     return chain(dbState.mutationReturns[table] ?? []);
   };
-  return {
-    db: {
-      select: () => ({
-        from: (t: unknown) => {
-          const name = nameOf(t);
-          const rows = dbState.rows[name];
-          if (!rows) throw new Error(`erasure equivalence test: unscripted read of ${name}`);
-          return chain(rows);
-        },
-      }),
-      insert: mutate("insert"),
-      update: mutate("update"),
-      delete: mutate("delete"),
-    },
+  const db: Record<string, unknown> = {
+    select: () => ({
+      from: (t: unknown) => {
+        const name = nameOf(t);
+        const rows = dbState.rows[name];
+        if (!rows) throw new Error(`erasure equivalence test: unscripted read of ${name}`);
+        return chain(rows);
+      },
+    }),
+    insert: mutate("insert"),
+    update: mutate("update"),
+    delete: mutate("delete"),
   };
+  // A transaction runs its body against the same recorder: a write inside
+  // one is as visible to the pin as a write outside it.
+  db.transaction = (fn: (tx: unknown) => unknown) => fn(db);
+  return { db };
 });
 
 import { eraseDsarSubject, DsarErasureRefusedError } from "../../server/services/gdprService";
@@ -73,6 +75,7 @@ import type { DsarSubject } from "../../server/services/privacy/dsarActionGate";
 const USER_ID = "user-uuid-equiv-1";
 const ORG = 5;
 const LEAD = 7;
+const TENANT = "tenant-uuid-equiv-1";
 
 type ExportDecision = Extract<(typeof DSAR_DOMAINS)[number], { decision: "export" }>;
 
@@ -165,6 +168,60 @@ describe("PKG-1 — eraseDsarSubject ≡ DSAR_DOMAINS", () => {
     // The retained list is what the response shows the founder; the consent
     // exhibit and the S-2 communications gap are in it by name.
     expect(result.retained.map((r) => r.domain)).toEqual(expect.arrayContaining(["consent_records", "communications"]));
+  });
+
+  it("tenant subject: acted-on domains ≡ registry anonymize/delete; retained ≡ registry retain", async () => {
+    const lapsed = new Date("2020-01-01T00:00:00Z");
+    dbState.rows = {
+      legal_holds: [],
+      tenants: [{ id: TENANT, email: "t+equiv@example.test" }],
+      organizations: [{ settings: {} }],
+      tenant_screenings: [{ id: "scr-1", outcome: "denied", attestedAt: lapsed, updatedAt: lapsed }],
+      lease_tenants: [{ id: "lt-1", leaseId: "lease-1", tenantId: TENANT }],
+      rental_leases: [{ id: "lease-1" }],
+      rent_charges: [{ id: "chg-1" }],
+      rent_payments: [{ id: "pay-1", leaseId: "lease-1", payorTenantId: TENANT }],
+      security_deposits: [{ id: "dep-1" }],
+      maintenance_tickets: [{ id: "tk-1" }],
+      move_inspections: [{ id: "in-1" }],
+    };
+    dbState.mutationReturns = { tenants: [{ id: TENANT }], tenant_screenings: [{ id: "scr-1" }] };
+    const subject: DsarSubject = {
+      kind: "tenant", organizationId: ORG, tenantId: TENANT, email: "t+equiv@example.test", leaseIds: ["lease-1"],
+    };
+    const result = await eraseDsarSubject(subject);
+
+    expect(Object.keys(declaredActedOn("tenant")).length).toBeGreaterThan(0);
+    expect(dbState.mutations.length).toBeGreaterThan(0);
+
+    expect(observedActedOn("tenant")).toEqual(declaredActedOn("tenant"));
+    expect(sortByDomain(result.retained)).toEqual(sortByDomain(declaredRetained("tenant")));
+    // Ruling 1 corollary: the rent ledger is retained, never touched.
+    for (const t of ["rent_charges", "rent_payments", "rental_leases", "lease_tenants", "security_deposits"]) {
+      expect(dbState.mutations.map((m) => m.table)).not.toContain(t);
+    }
+  });
+
+  it("tenant refusals mutate nothing: already erased; a screening inside its retention window", async () => {
+    dbState.rows = { legal_holds: [], tenants: [{ id: TENANT, email: `deleted-tenant-${TENANT}@gdpr-deleted.invalid` }] };
+    await expect(
+      eraseDsarSubject({ kind: "tenant", organizationId: ORG, tenantId: TENANT, email: "x", leaseIds: [] }),
+    ).rejects.toMatchObject({ reason: "SUBJECT_ALREADY_ERASED" });
+    expect(dbState.mutations).toEqual([]);
+
+    const recent = new Date();
+    dbState.rows = {
+      legal_holds: [],
+      tenants: [{ id: TENANT, email: "t+equiv@example.test" }],
+      organizations: [{ settings: {} }],
+      tenant_screenings: [{ id: "scr-2", outcome: null, attestedAt: recent, updatedAt: recent }],
+    };
+    const err = await eraseDsarSubject({
+      kind: "tenant", organizationId: ORG, tenantId: TENANT, email: "t+equiv@example.test", leaseIds: [],
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(DsarErasureRefusedError);
+    expect(err).toMatchObject({ reason: "RETENTION_REQUIRED_SCREENING_RECORDS", details: { screeningIds: ["scr-2"], retentionDays: 730 } });
+    expect(dbState.mutations).toEqual([]);
   });
 
   it("refusals mutate nothing: an already-erased user, an already-erased lead, a borrower lead (S-1)", async () => {

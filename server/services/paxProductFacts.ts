@@ -32,6 +32,7 @@ import { CSV_IMPORT_MAX_ROWS_PER_REQUEST } from "@shared/leads/csvImportMapping"
 import { byokTierAllows } from "@shared/billing/byok-tiers";
 import type { Tier } from "@shared/billing/tier-pricing";
 import { OTHER_PLACES, PLACE_TEXT, SETTINGS_TAB_LABELS, placeDirectory } from "./paxPlaces";
+import { NOTE_1099_INT_RULE, NOTE_1099_INT_STATEMENT } from "./note1099Statement";
 import { CAMPAIGN_SEND_PRICE_CREDITS, DIRECT_MAIL_COSTS, creditsToDollars } from "./sendPricing";
 
 type ProductFactTopic =
@@ -43,7 +44,8 @@ type ProductFactTopic =
   | "billing"
   | "payments"
   | "sequences"
-  | "cancellation";
+  | "cancellation"
+  | "taxForms";
 
 /** The five customer doors and the top bar (CLAUDE.md, "five fixed doors"). */
 const CUSTOMER_DOORS = [
@@ -254,5 +256,16 @@ export async function getPaxProductFacts(topic?: string | null): Promise<Record<
   if (want("payments")) facts.payments = await paymentFacts();
   if (want("sequences")) facts.sequences = await sequenceFacts();
   if (want("cancellation")) facts.cancellation = await cancellationFacts();
+  if (want("taxForms")) {
+    facts.taxForms = {
+      form1099Int: {
+        status: "withheld",
+        statement: NOTE_1099_INT_STATEMENT,
+        rule: NOTE_1099_INT_RULE,
+        interestTotals:
+          "Interest received on notes you bought is in the finance summary's boughtNotesIncomeRecorded.interest; interest on notes you carry is in incomeRecorded.interest.",
+      },
+    };
+  }
   return facts;
 }

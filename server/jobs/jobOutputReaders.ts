@@ -569,7 +569,10 @@ const JOB_OUTPUT_READERS: JobOutputReader[] = [
     note: "The backup object lands in S3; a failure raises an alert." },
   { job: "backup_restore_verify", kind: "side-effect-only", writer: "server/jobs/backupRestoreVerify.ts",
     output: "raiseAlert", reader: ALERT_SPINE,
-    note: "A failed restore proof raises an alert (the verified marker is debt below)." },
+    note: "A failed restore proof raises an alert." },
+  { job: "backup_restore_verify", kind: "founder-surface", writer: "server/jobs/backupRestoreVerify.ts",
+    output: "backupVerified", reader: "server/services/backupReadiness.ts",
+    note: "The latest proof (passed, failed, stale or never) is an item on the founder's launch-readiness list (/api/founder/launch-readiness)." },
   { job: "krieger_mobile_feel_audit", kind: "founder-surface", writer: DISPATCH_QUEUE,
     output: "soleneDispatchQueue", reader: DISPATCH_READER,
     producer: { file: "server/services/krieger/mobileFeelAudit.ts", calls: "enqueueDispatch" },
@@ -739,8 +742,6 @@ const JOB_OUTPUT_DEBT: JobOutputDebt[] = [
     reason: "Refreshes deal-pattern embeddings (paid embedding calls) for vector similarity, but the only similarity reader, server/services/vectorSearch.ts, is imported by no production file — the vectors are refreshed for nobody." },
   { job: "api_telemetry_rollup", output: "apiTelemetryRollupMonthly", writer: "server/services/apiTelemetryRollup.ts",
     reason: "Monthly per-route API telemetry rollups are written and never read by any founder panel or job." },
-  { job: "backup_restore_verify", output: "backupVerified", writer: "server/jobs/backupRestoreVerify.ts",
-    reason: "The successful-restore marker is written and never read — the founder can only learn a restore drill FAILED (alert), never when the last one PASSED." },
   { job: "vm_resource_tracker", output: "vmResourceUsage", writer: "server/jobs/vmResourceTracker.ts",
     reason: "VM CPU/memory samples are written on every tick and never read by any cost or capacity surface." },
   { job: "autonomous_deal_machine", output: "campaignLeads", writer: "server/jobs/autonomousDealMachine.ts",
@@ -758,7 +759,7 @@ const JOB_OUTPUT_DEBT: JobOutputDebt[] = [
  * debt entry gains a real reader, move it into JOB_OUTPUT_READERS and lower
  * this number in the same commit.
  */
-const JOB_OUTPUT_DEBT_BASELINE = 13;
+const JOB_OUTPUT_DEBT_BASELINE = 12;
 
 /**
  * Keys of `background_jobs.result` (the run-result blob) and who reads them.

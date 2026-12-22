@@ -939,17 +939,19 @@ async function main() {
     const d1 = await c.get("/api/notes/delinquent");
     const inList = Array.isArray(d1.body) && d1.body.some((n: any) => n.id === late.id);
     const others = Array.isArray(d1.body) ? d1.body.filter((n: any) => n.id !== late.id).length : 0;
-    const dbDelinquent = await countWhere(`notes WHERE organization_id=$1 AND status='active' AND next_payment_date <= now()`, [orgId]);
-    note("w7-9", "GET /api/notes/delinquent", d1, `count=${Array.isArray(d1.body) ? d1.body.length : "?"} includesLateNote=${inList} others=${others} | DB active past-due=${dbDelinquent}`);
+    // classifyNote's late (founder ruling 2026-12-20, item 5): stored "delinquent", or
+    // "active" with a due date a calendar day or more in the past — a note due today is not late.
+    const dbDelinquent = await countWhere(`notes WHERE organization_id=$1 AND deleted_at IS NULL AND (status='delinquent' OR (status='active' AND next_payment_date::date < (now() AT TIME ZONE 'UTC')::date))`, [orgId]);
+    note("w7-9", "GET /api/notes/delinquent", d1, `count=${Array.isArray(d1.body) ? d1.body.length : "?"} includesLateNote=${inList} others=${others} | DB late (classifyNote)=${dbDelinquent}`);
     if (d1.status === 200 && !inList) finding("P1", "money", "A note 45 days past next_payment_date is not in /api/notes/delinquent", JSON.stringify(d1.body).slice(0, 200));
-    if (d1.status === 200 && Array.isArray(d1.body) && d1.body.length !== dbDelinquent) finding("P1", "fabrication", "/api/notes/delinquent count ≠ active notes with next_payment_date in the past", `api=${d1.body.length} db=${dbDelinquent}`);
+    if (d1.status === 200 && Array.isArray(d1.body) && d1.body.length !== dbDelinquent) finding("P1", "fabrication", "/api/notes/delinquent count ≠ the notes classifyNote calls late", `api=${d1.body.length} db=${dbDelinquent}`);
     const d2 = await c.get("/api/finance/delinquency");
     const b = d2.body ?? {};
     const ab = b.agingBuckets ?? {};
     const dbPrincipal = Number((await one(`SELECT coalesce(sum(principal_amount),0) AS s FROM payments WHERE organization_id=$1 AND status='completed'`, [orgId])).s);
     const dbInterest = Number((await one(`SELECT coalesce(sum(interest_amount),0) AS s FROM payments WHERE organization_id=$1 AND status='completed'`, [orgId])).s);
     const dbAtRisk = Number((await one(`SELECT coalesce(sum(current_balance),0) AS s FROM notes WHERE organization_id=$1 AND status='active' AND next_payment_date < now() - interval '1 day'`, [orgId])).s);
-    note("w7-9", "GET /api/finance/delinquency", d2, `rate=${b.delinquencyRate} delinquent=${b.totalDelinquentNotes} atRisk=${b.atRiskAmount} buckets current=${ab.current?.count} 30=${ab.days30?.count} 60=${ab.days60?.count} 90+=${ab.days90Plus?.count} principalCollected=${b.totalPrincipalCollected} interestCollected=${b.totalInterestCollected} | DB Σprincipal=${dbPrincipal.toFixed(2)} Σinterest=${dbInterest.toFixed(2)} atRisk=${dbAtRisk.toFixed(2)}`);
+    note("w7-9", "GET /api/finance/delinquency", d2, `rate=${b.delinquencyRate} delinquent=${b.totalDelinquentNotes} atRisk=${b.atRiskAmount} buckets current=${ab.current?.count} 30=${ab.days30?.count} 60=${ab.days60?.count} 90=${ab.days90?.count} 90+=${ab.days90Plus?.count} principalCollected=${b.totalPrincipalCollected} interestCollected=${b.totalInterestCollected} | DB Σprincipal=${dbPrincipal.toFixed(2)} Σinterest=${dbInterest.toFixed(2)} atRisk=${dbAtRisk.toFixed(2)}`);
     if (d2.status === 200) {
       if (b.totalPrincipalCollected != null && Math.abs(Number(b.totalPrincipalCollected) - dbPrincipal) > 0.05) finding("P1", "fabrication", "finance/delinquency totalPrincipalCollected ≠ Σ payments.principal_amount", `${b.totalPrincipalCollected} vs ${dbPrincipal.toFixed(2)}`);
       if (b.totalInterestCollected != null && Math.abs(Number(b.totalInterestCollected) - dbInterest) > 0.05) finding("P1", "fabrication", "finance/delinquency totalInterestCollected ≠ Σ payments.interest_amount", `${b.totalInterestCollected} vs ${dbInterest.toFixed(2)}`);

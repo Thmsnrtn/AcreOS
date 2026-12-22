@@ -28,13 +28,14 @@
  * any other {{token}} refuses by name. A refusal writes nothing.
  */
 import crypto from "crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { deals, generatedDocuments, leads, organizations, properties } from "@shared/schema";
 import { storage } from "../../storage";
 import { leadHasOptedOut } from "../leadContactability";
 import { sealReviewedContent } from "../contracts/contractAssembly";
 import { DispositionRefusal } from "./disposition";
+import { liveDeal } from "../../storage/liveBook";
 
 /** The generated_documents.type of a seller follow-up draft. The doc-system guards import it. */
 export const SELLER_FOLLOW_UP_DRAFT_TYPE = "seller_follow_up_draft";
@@ -81,7 +82,7 @@ async function readRecordFacts(organizationId: number, dealId: number): Promise<
   const [deal] = await db
     .select({ id: deals.id, propertyId: deals.propertyId, offerAmount: deals.offerAmount })
     .from(deals)
-    .where(and(eq(deals.id, dealId), eq(deals.organizationId, organizationId), eq(deals.type, "acquisition"), isNull(deals.deletedAt)))
+    .where(and(eq(deals.id, dealId), eq(deals.organizationId, organizationId), eq(deals.type, "acquisition"), liveDeal()))
     .limit(1);
   if (!deal) throw new SellerFollowUpRefusal("Deal", 404);
 

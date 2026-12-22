@@ -413,7 +413,7 @@ describe("T9 drill 4 — capability pin, cured: the resolver subset is the prior
     for (const t of CHAT_TAX_TOOLS) expect(toolsSrc, `chat path is missing ${t}`).toContain(t);
   });
 
-  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views and the twelve Slice 1b account reads and the two support note reads and the four support note views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views, in order + the remedy catalog's five diagnose reads and six admitted remedies", () => {
+  it("the resolver subset is exactly the prior 13 + the five support land reads + the four support tax reads + the four support buy-hold reads + the eight support wholesale reads + the three commercial lease views and the twelve Slice 1b account reads and the two support note reads and the four support note views and the three Slice 1b batch-3 calculator variants and the three Slice 1b batch-4 leads views, in order + the remedy catalog's six diagnose reads and six admitted remedies", () => {
     expect(RESOLVER_TOOL_NAMES).toEqual([
       ...PRIOR_RESOLVER_NAMES.slice(0, 7),
       ...SUPPORT_LAND_READS,
@@ -463,13 +463,16 @@ describe("T9 drill 4 — capability pin, cured: the resolver subset is the prior
       "get_deals_view",
       "get_tasks_view",
       // 2026-12-19 — the support remedy catalog (shared/support/remedyCatalog.ts):
-      // five diagnose reads, then six admitted remedies (two run now, four wait
+      // six diagnose reads (the sixth added 2026-12-20), then six admitted remedies (two run now, four wait
       // for the customer's tap). Pinned by tests/unit/supportRemedyCatalog.test.ts.
       "get_active_alerts",
       "check_integration_health",
       "get_subscription_details",
       "get_payment_history",
       "get_billing_issues",
+      // 2026-12-20 — a sixth diagnose read: unlock_stuck_jobs reads the job
+      // queue itself (BullMQ's active set) and restarts nothing.
+      "unlock_stuck_jobs",
       "retry_failed_jobs",
       "resolve_alert",
       "resync_stripe",

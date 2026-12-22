@@ -34,6 +34,13 @@ interface DelinquentLead {
   score: number;
 }
 
+interface DelinquentListSummary {
+  total: number;
+  critical: number;
+  avgEquityPercent: number | null;
+  withEquity: number;
+}
+
 const RISK_CONFIG = {
   critical: { color: "text-acr-neg-soft-ink", bg: "bg-acr-neg-soft", badge: "destructive" as const },
   high: { color: "text-acr-warn-soft-ink", bg: "bg-acr-warn-soft", badge: "secondary" as const },
@@ -49,7 +56,7 @@ export default function TaxDelinquentPage() {
   const [riskFilter, setRiskFilter] = useState<string>("all");
   const stateFilterId = useId();
 
-  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ leads: DelinquentLead[]; total: number }>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ leads: DelinquentLead[]; total: number; summary: DelinquentListSummary }>({
     queryKey: ["/api/tax-delinquent", stateFilter, riskFilter],
     queryFn: () => {
       const params = new URLSearchParams();
@@ -69,16 +76,14 @@ export default function TaxDelinquentPage() {
   };
 
   const leads = data?.leads ?? [];
-  const critical = leads.filter(l => l.risk === "critical").length;
-  // Average only over leads with a REAL (assessed-value-derived) equity figure.
-  // Leads without an assessed value have equityPercent === null and are
-  // excluded — never counted as 0% or backfilled with an invented value.
-  const leadsWithEquity = leads.filter(
-    (l): l is DelinquentLead & { equityPercent: number } => l.equityPercent !== null,
-  );
-  const avgEquity = leadsWithEquity.length > 0
-    ? Math.round(leadsWithEquity.reduce((s, l) => s + l.equityPercent, 0) / leadsWithEquity.length)
-    : null;
+  // The tiles describe the WHOLE filtered list, not the page on screen: the
+  // server summarises every row the list is drawn from (DelinquentListSummary).
+  // Avg equity is over leads with a REAL (assessed-value-derived) equity figure
+  // only; leads without one are excluded, never counted as 0%.
+  const summary = data?.summary;
+  const critical = summary?.critical ?? 0;
+  const avgEquity = summary?.avgEquityPercent ?? null;
+  const total = data?.total ?? 0;
 
   return (
     <PageShell>
@@ -129,9 +134,9 @@ export default function TaxDelinquentPage() {
             {avgEquity !== null ? (
               <dd className="text-2xl font-bold tabular-nums">
                 {avgEquity}%
-                {leadsWithEquity.length < leads.length && (
+                {summary && summary.withEquity < summary.total && (
                   <span className="block text-xs font-normal text-muted-foreground">
-                    {leadsWithEquity.length} of {leads.length} with assessed value
+                    {summary.withEquity} of {summary.total} with assessed value
                   </span>
                 )}
               </dd>
@@ -189,6 +194,12 @@ export default function TaxDelinquentPage() {
           </CardContent>
         </Card>
       ) : (
+        <>
+        {total > leads.length && (
+          <p className="text-xs text-muted-foreground" data-testid="text-tax-delinquent-shown">
+            Showing the top {leads.length} of {total} by score.
+          </p>
+        )}
         <ul className="space-y-2" aria-label="Tax-delinquent leads">
           {leads.map(lead => {
             const risk = RISK_CONFIG[lead.risk];
@@ -265,6 +276,7 @@ export default function TaxDelinquentPage() {
             );
           })}
         </ul>
+        </>
       )}
     </PageShell>
   );

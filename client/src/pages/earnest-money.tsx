@@ -11,6 +11,7 @@
  */
 
 import { useState } from "react";
+import { Link, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Banknote, AlertTriangle, Plus, Phone, ShieldAlert } from "lucide-react";
 
@@ -45,6 +46,7 @@ import { queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { DealCombobox } from "@/components/record-pickers";
+import { dealIdFromSearch } from "@/lib/earnest-money-deal";
 
 type Status =
   | "pending"
@@ -102,6 +104,7 @@ function daysFromToday(iso: string): number {
 
 export default function EarnestMoneyPage() {
   useDocumentTitle("Earnest money — AcreOS");
+  const forDealId = dealIdFromSearch(useSearch());
   const [statusFilter, setStatusFilter] = useState<string>("active");
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -129,6 +132,7 @@ export default function EarnestMoneyPage() {
   if (statusFilter === "active") {
     holds = holds.filter((h) => h.status === "held" || h.status === "pending" || h.status === "non_refundable");
   }
+  if (forDealId !== null) holds = holds.filter((h) => h.dealId === forDealId);
 
   return (
     <PageShell label="Earnest money">
@@ -174,6 +178,14 @@ export default function EarnestMoneyPage() {
             non-refundable so you can decide to proceed or back out before
             losing the deposit.
           </p>
+          {forDealId !== null && (
+            <p className="text-sm mt-2" data-testid="emd-deal-filter">
+              Showing earnest money for deal #{forDealId}.{" "}
+              <Link href="/earnest-money" className="underline underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                Show all deals
+              </Link>
+            </p>
+          )}
         </div>
         <Button onClick={() => setCreateOpen(true)} data-testid="record-emd-button">
           <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
@@ -327,7 +339,7 @@ export default function EarnestMoneyPage() {
         </Card>
       )}
 
-      <RecordEmdDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <RecordEmdDialog open={createOpen} onOpenChange={setCreateOpen} defaultDealId={forDealId} />
     </PageShell>
   );
 }
@@ -427,19 +439,19 @@ function TerminalActions({ holdId, amountCents }: { holdId: string; amountCents:
   );
 }
 
-function RecordEmdDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (b: boolean) => void }) {
+function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean; onOpenChange: (b: boolean) => void; defaultDealId: number | null }) {
   const { toast } = useToast();
   const [amount, setAmount] = useState("");
   const [titleCompany, setTitleCompany] = useState("");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [depositedAt, setDepositedAt] = useState(() => new Date().toISOString().slice(0, 10));
   const [inspectionDays, setInspectionDays] = useState("7");
-  const [dealId, setDealId] = useState("");
+  const [dealId, setDealId] = useState(defaultDealId !== null ? String(defaultDealId) : "");
 
   const reset = () => {
     setAmount(""); setTitleCompany(""); setReferenceNumber("");
     setDepositedAt(new Date().toISOString().slice(0, 10));
-    setInspectionDays("7"); setDealId("");
+    setInspectionDays("7"); setDealId(defaultDealId !== null ? String(defaultDealId) : "");
   };
 
   const submit = useMutation({

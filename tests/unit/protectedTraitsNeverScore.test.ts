@@ -58,6 +58,11 @@ const EXEMPT: Record<string, { reason: string; lines: number }> = {
   "server/services/founder/taxEngine.ts": { reason: "the founder's own self-employment tax (Social Security wage base)", lines: 2 },
   "server/services/founder/taxRules.ts": { reason: "the founder's own self-employment tax (Social Security wage base)", lines: 3 },
   "server/services/landlordCompliance.ts": { reason: "fair-housing checker: names protected classes in order to REFUSE them", lines: 3 },
+  // 2026-12-21 (founder rulings 1-3, tenant DSAR): eraseTenantSubject names the
+  // tenant's date of birth twice, once in the erasure field list and once in
+  // the update that sets it to null. It names the trait in order to DELETE it.
+  // Nothing in gdprService.ts scores, ranks or decides on it.
+  "server/services/gdprService.ts": { reason: "DSAR erasure: lists a tenant's date of birth and sets it to null; never reads it to decide", lines: 2 },
 };
 
 const POPULATION = [

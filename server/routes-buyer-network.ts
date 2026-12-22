@@ -1,206 +1,51 @@
 import { Router, type Request, type Response } from 'express';
 import { Errors } from './utils/errors';
-import { clock } from "./utils/clock";
-import { routeParam } from "./utils/routeParams";
 
+/**
+ * Buyer network — a FROZEN marketplace satellite (ladder-gated behind
+ * `feature_marketplace`; frozenSurfaceGates.test.ts, marketplaceLadderIsClosed.test.ts).
+ *
+ * Founder ruling 2026-12-20 (#1043 7888612269, item 7): CURE IN PLACE before
+ * any unfreeze is considered. Every handler here used to be a stub: the two
+ * POSTs answered 201 `{ success: true }` with an id made from the clock and
+ * saved nothing, and the reads answered empty lists and zero analytics that a
+ * caller could not tell from a real, empty network. Deletion was not chosen.
+ *
+ * There is no buyer-network store behind these routes — no table, no matcher,
+ * no alert dispatcher — so each one now refuses with 501 NOT_IMPLEMENTED and
+ * names what is missing. A real save replaces a refusal only when the store it
+ * writes to exists. tests/unit/buyerNetworkRefusesUntilBuilt.test.ts pins
+ * every registered route, so a new stub added here fails until it refuses too.
+ */
 const router = Router();
 
-// =====================
-// DEMAND HEATMAP
-// =====================
+const NO_STORE = 'There is no buyer-network store yet';
 
-// GET /buyer-network/demand/:state — demand heatmap data for state
-router.get('/buyer-network/demand/:state', async (req: Request, res: Response) => {
-  try {
-    const state = routeParam(req.params.state);
-    if (!state || state.length !== 2) {
-      return Errors.badRequest(res, 'state must be a 2-letter US state code');
-    }
-    // Stub: aggregate demand signals per county
-    const heatmap: any[] = [];
-    res.json({ state: state.toUpperCase(), heatmap, fetchedAt: clock.now().toISOString() });
-  } catch (error) {
-    Errors.internal(res, error);
-  }
-});
+// Each handler is written inline (not built by a factory) so the route gates
+// that parse handler bodies — requestSchemasNeverCarryServerFields reads every
+// write handler — still find all eight.
+function notBuilt(res: Response, what: string) {
+  Errors.notImplemented(res, `${what} is not built: ${NO_STORE}, so nothing can be read or saved here.`);
+}
 
-// =====================
-// BUYERS
-// =====================
+// Demand heatmap per state.
+router.get('/buyer-network/demand/:state', (_req: Request, res: Response) => notBuilt(res, 'Buyer demand by state'));
 
-// GET /buyer-network/buyers — list buyers with criteria
-router.get('/buyer-network/buyers', async (req: Request, res: Response) => {
-  try {
-    const {
-      state,
-      minBudget,
-      maxBudget,
-      propertyType,
-      limit,
-      offset,
-    } = req.query;
+// Buyer profiles.
+router.get('/buyer-network/buyers', (_req: Request, res: Response) => notBuilt(res, 'The buyer list'));
+router.get('/buyer-network/buyers/:id', (_req: Request, res: Response) => notBuilt(res, 'Buyer profiles'));
+router.post('/buyer-network/buyers', (_req: Request, res: Response) => notBuilt(res, 'Saving a buyer profile'));
 
-    // Stub: DB query with filters
-    const buyers: any[] = [];
-    res.json({
-      buyers,
-      total: 0,
-      limit: limit ? parseInt(limit as string) : 50,
-      offset: offset ? parseInt(offset as string) : 0,
-      filters: { state, minBudget, maxBudget, propertyType },
-    });
-  } catch (error) {
-    Errors.internal(res, error);
-  }
-});
+// Matching buyers to a property.
+router.get('/buyer-network/matches/:propertyId', (_req: Request, res: Response) => notBuilt(res, 'Buyer matching'));
 
-// GET /buyer-network/buyers/:id — buyer profile detail
-router.get('/buyer-network/buyers/:id', async (req: Request, res: Response) => {
-  try {
-    // Stub: fetch buyer by id
-    Errors.notFound(res, 'Buyer');
-  } catch (error) {
-    Errors.internal(res, error);
-  }
-});
+// Network-wide analytics.
+router.get('/buyer-network/analytics', (_req: Request, res: Response) => notBuilt(res, 'Buyer-network analytics'));
 
-// POST /buyer-network/buyers — create/update buyer profile
-router.post('/buyer-network/buyers', async (req: Request, res: Response) => {
-  try {
-    const {
-      name,
-      email,
-      phone,
-      targetStates,
-      targetCounties,
-      minAcres,
-      maxAcres,
-      minBudget,
-      maxBudget,
-      propertyTypes,
-      zoning,
-      notes,
-    } = req.body;
+// Buyer alerts for new listings.
+router.post('/buyer-network/alerts', (_req: Request, res: Response) => notBuilt(res, 'Buyer alerts'));
 
-    if (!name || !email) {
-      return Errors.badRequest(res, 'name and email are required');
-    }
-
-    // Stub: upsert buyer profile
-    const buyer = {
-      id: clock.nowMs(),
-      name,
-      email,
-      phone: phone ?? null,
-      targetStates: targetStates ?? [],
-      targetCounties: targetCounties ?? [],
-      minAcres: minAcres ?? null,
-      maxAcres: maxAcres ?? null,
-      minBudget: minBudget ?? null,
-      maxBudget: maxBudget ?? null,
-      propertyTypes: propertyTypes ?? [],
-      zoning: zoning ?? [],
-      notes: notes ?? '',
-      createdAt: clock.now().toISOString(),
-    };
-    res.status(201).json({ buyer, success: true });
-  } catch (error) {
-    Errors.badRequest(res, error instanceof Error ? error.message : 'Bad request');
-  }
-});
-
-// =====================
-// MATCHING
-// =====================
-
-// GET /buyer-network/matches/:propertyId — find matched buyers for a property
-router.get('/buyer-network/matches/:propertyId', async (req: Request, res: Response) => {
-  try {
-    const { minScore } = req.query;
-    // Stub: run matching algorithm
-    const matches: any[] = [];
-    res.json({
-      propertyId: routeParam(req.params.propertyId),
-      matches,
-      minScore: minScore ? parseFloat(minScore as string) : 0,
-      fetchedAt: clock.now().toISOString(),
-    });
-  } catch (error) {
-    Errors.internal(res, error);
-  }
-});
-
-// =====================
-// ANALYTICS
-// =====================
-
-// GET /buyer-network/analytics — network-wide analytics
-router.get('/buyer-network/analytics', async (_req: Request, res: Response) => {
-  try {
-    const analytics = {
-      totalBuyers: 0,
-      activeBuyers: 0,
-      totalAlerts: 0,
-      avgBudget: 0,
-      topTargetStates: [],
-      topPropertyTypes: [],
-      matchSuccessRate: 0,
-      fetchedAt: clock.now().toISOString(),
-    };
-    res.json({ analytics });
-  } catch (error) {
-    Errors.internal(res, error);
-  }
-});
-
-// =====================
-// ALERTS
-// =====================
-
-// POST /buyer-network/alerts — set up buyer alert for new listings
-router.post('/buyer-network/alerts', async (req: Request, res: Response) => {
-  try {
-    const { buyerId, criteria, notificationChannels } = req.body;
-    if (!buyerId || !criteria) {
-      return Errors.badRequest(res, 'buyerId and criteria are required');
-    }
-    // Stub: persist alert
-    const alert = {
-      id: clock.nowMs(),
-      buyerId,
-      criteria,
-      notificationChannels: notificationChannels ?? ['email'],
-      isActive: true,
-      createdAt: clock.now().toISOString(),
-    };
-    res.status(201).json({ alert, success: true });
-  } catch (error) {
-    Errors.badRequest(res, error instanceof Error ? error.message : 'Bad request');
-  }
-});
-
-// =====================
-// HEATMAP (GeoJSON)
-// =====================
-
-// GET /buyer-network/heatmap — geographic demand heatmap data (GeoJSON)
-router.get('/buyer-network/heatmap', async (req: Request, res: Response) => {
-  try {
-    const { state, zoom } = req.query;
-    // Stub: return GeoJSON FeatureCollection with demand intensity per county
-    const geojson = {
-      type: 'FeatureCollection',
-      features: [],
-      metadata: {
-        state: state ?? null,
-        zoom: zoom ? parseInt(zoom as string) : 8,
-        fetchedAt: clock.now().toISOString(),
-      },
-    };
-    res.json(geojson);
-  } catch (error) {
-    Errors.internal(res, error);
-  }
-});
+// Geographic demand heatmap (GeoJSON).
+router.get('/buyer-network/heatmap', (_req: Request, res: Response) => notBuilt(res, 'The buyer demand heatmap'));
 
 export default router;

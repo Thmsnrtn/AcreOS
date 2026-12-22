@@ -22,24 +22,11 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { legalHolds, type LegalHold, type LegalHoldResourceType } from "@shared/schema";
 import { logger } from "../utils/logger";
+import { LegalHoldViolationError } from "./legalHoldError";
 
-export class LegalHoldViolationError extends Error {
-  public readonly statusCode = 423; // 423 Locked
-  public readonly code = "LEGAL_HOLD_ACTIVE";
-  constructor(
-    public readonly organizationId: number,
-    // "organization": whole-org erasure (orgDeletion.ts), which any active
-    // hold blocks. Not a hold SCOPE target — only the error's subject.
-    public readonly resourceType: LegalHoldResourceType | "organization",
-    public readonly resourceId: string | number,
-    public readonly hold: Pick<LegalHold, "id" | "caseRef" | "scope">,
-  ) {
-    super(
-      `Legal hold ${hold.caseRef} (${hold.id}) prevents deletion of ${resourceType}:${resourceId} for org ${organizationId}.`,
-    );
-    this.name = "LegalHoldViolationError";
-  }
-}
+// The error class lives in ./legalHoldError (no database import), so the
+// terminal error handler can recognise it by class without loading the db.
+export { LegalHoldViolationError } from "./legalHoldError";
 
 /**
  * Map a resource type to the scope value that targets it directly. Returns

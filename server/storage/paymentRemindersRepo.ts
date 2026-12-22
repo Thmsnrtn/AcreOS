@@ -31,6 +31,17 @@ const DISPATCHABLE_STATUSES = DISPATCHABLE_REMINDER_STATUSES;
 
 export const paymentRemindersRepo = {
   // Payment Reminders (Finance Agent)
+  /**
+   * The borrower dunning ladder's WORK-SET — not the delinquency rule.
+   * `financeAgent.processOrganizationNotes` (the `finance_agent` tick) walks
+   * these rows to prepare reminder rungs, and the ladder acts only on stored
+   * status "active" (`ensureLadderRung` refuses any other status) and has a
+   * "due" rung at offset 0 (`BORROWER_LADDER`), so a note due TODAY must be
+   * walked today: the ladder never backfills a skipped rung. The customer-
+   * facing "which notes are delinquent" answer is `classifyNote`
+   * (shared/notes/noteBook.ts) — `GET /api/notes/delinquent` uses that, not
+   * this (founder ruling 2026-12-20, item 5).
+   */
   async getDelinquentNotes(this: DatabaseStorage, orgId: number) {
     const now = clock.now();
     return await db.select().from(notes)

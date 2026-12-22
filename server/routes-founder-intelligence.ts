@@ -82,6 +82,7 @@ import {
 } from "./services/finance/mrrTrajectory";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { mapboxToken } from "./utils/mapboxToken";
 import { z } from "zod";
 import { variantWeightsSumTo100 } from "./services/decisionExperimentRules";
 
@@ -811,7 +812,7 @@ router.get("/automation", requireFounder, async (req: Request, res: Response) =>
     const hasAI = !!(env.AI_INTEGRATIONS_OPENROUTER_API_KEY || env.OPENAI_API_KEY);
     const hasEmail = !!(env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY);
     const hasStripe = !!(env.STRIPE_SECRET_KEY);
-    const hasMaps = !!(env.VITE_MAPBOX_ACCESS_TOKEN || env.MAPBOX_PUBLIC_TOKEN);
+    const hasMaps = mapboxToken.resolve(env) !== null;
     const hasDirectMail = !!(env.LOB_API_KEY);
     const hasSMS = !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN);
     const hasRedis = !!(env.REDIS_URL);

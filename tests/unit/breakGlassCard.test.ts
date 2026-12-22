@@ -23,6 +23,7 @@ import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { stripYamlComments as withoutComments } from "../helpers/stripYamlComments";
+import { stripComments } from "../helpers/stripComments";
 // This gate walks the source tree; its cost scales with the repo, and under the
 // coverage run it does not fit the suite’s 30s default. A killed gate reports
 // nothing about what it guards, so the budget is declared, not inherited.
@@ -109,13 +110,32 @@ const WORKFLOWS = ALL_WORKFLOWS.filter((rel) => dormancyGatedSecrets(rel).length
 const names = (haystack: string, needle: string) =>
   new RegExp(`(?<![A-Za-z0-9_])${needle}(?![A-Za-z0-9_])`).test(haystack);
 
-/** The `secrets: [...]` arrays in EXTERNAL_WATCHDOGS, parsed rather than grepped. */
-function panelSecrets(sectionSrc: string): string[] {
-  const out = new Set<string>();
-  for (const m of sectionSrc.matchAll(/secrets:\s*\[([^\]]*)\]/g)) {
-    for (const q of m[1].matchAll(/"([A-Za-z0-9_]+)"/g)) out.add(q[1]);
-  }
-  return [...out].sort();
+/**
+ * The panel's list, as the browser receives it.
+ *
+ * 2026-12-20 (founder-bundle diet Slice 2 option B): EXTERNAL_WATCHDOGS left the
+ * page's source for client/src/data/external-watchdogs-data.ts, and the page now
+ * renders the served copy, client/public/external-watchdogs.json, loaded through
+ * useExternalWatchdogs. This gate used to regex the `secrets: [...]` arrays out
+ * of the page's source; it now PARSES the served JSON, which is the exact list
+ * the panel renders (staticDataServedAsData.test.ts pins it verbatim to the data
+ * module). A parse cannot mistake a comment or a `how:` step for an array entry,
+ * which the regex could only be defended against.
+ */
+interface ServedWatchdog {
+  key: string;
+  title: string;
+  what: string;
+  stateLine: string;
+  secrets: string[];
+  how: string[];
+}
+const servedWatchdogs = (): ServedWatchdog[] =>
+  JSON.parse(read("client/public/external-watchdogs.json")) as ServedWatchdog[];
+
+/** The secrets the panel renders as "Secrets to set", from the served list. */
+function panelSecrets(watchdogs: ServedWatchdog[]): string[] {
+  return [...new Set(watchdogs.flatMap((w) => w.secrets))].sort();
 }
 
 const card = read("docs/runbooks/break-glass-card.md");
@@ -125,7 +145,10 @@ const routes = read("server/routes-founder-intelligence.ts");
 describe("workflow secret names (ground truth parsed from the .yml files)", () => {
   it("the dormant watchdogs still use the exact secrets the scaffolding documents", () => {
     // If any of these change, the card + Controls section copy is stale.
+    // The probe also pages on a change of state (2026-12-20), through the same
+    // DEPLOY_ALERT_WEBHOOK the release watchdog uses — so that secret arms both.
     expect(secretsUsedBy(".github/workflows/uptime-probe.yml").sort()).toEqual([
+      "DEPLOY_ALERT_WEBHOOK",
       "UPTIME_PROBE_TOKEN",
       "UPTIME_PROBE_URL",
     ]);
@@ -209,17 +232,34 @@ describe("docs/runbooks/break-glass-card.md — the one-pager", () => {
 describe("autopilot-control.tsx — 'Safety net outside the app' section", () => {
   // The section's own source, isolated so honesty assertions can't be
   // satisfied by unrelated parts of the page.
+  //
+  // 2026-12-20: the section is the component alone now; the list it renders is
+  // the served copy (servedWatchdogs above), read by useExternalWatchdogs.
   const start = controls.indexOf("function ExternalSafetyNetSection");
   const end = controls.indexOf("\n// ── Step-Away Readiness");
-  const defsStart = controls.indexOf("const EXTERNAL_WATCHDOGS");
-  const section = controls.slice(defsStart, end);
+  const section = controls.slice(start, end);
+  const watchdogs = servedWatchdogs();
 
   it("the section exists, with the email-the-card button wired to the route", () => {
     expect(start).toBeGreaterThan(-1);
-    expect(defsStart).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
     expect(section).toContain("Safety net outside the app");
     expect(section).toContain("/api/founder/intelligence/break-glass/email");
     expect(section).toContain('data-testid="email-break-glass-card"');
+  });
+
+  it("renders the served list, through the validated loader, and nothing typed in its place", () => {
+    // The list the assertions below read is the list the panel renders only if
+    // the panel reads it. A page that kept (or regrew) its own copy would pass
+    // every check here while showing something else.
+    expect(section).toContain("useExternalWatchdogs()");
+    expect(section).toContain("watchdogs.map((w) =>");
+    // Comments stripped first: the page's own comment explains where the list
+    // went, and a record of a removal must not read as the thing removed.
+    const code = stripComments(controls);
+    expect(code).not.toMatch(/\bEXTERNAL_WATCHDOGS\b/);
+    expect(code).not.toMatch(/secrets:\s*\[/);
+    expect(watchdogs.length, "the served list is empty").toBeGreaterThanOrEqual(6);
   });
 
   it("lists every dormancy-gated automation with the exact arming secret names", () => {
@@ -230,7 +270,10 @@ describe("autopilot-control.tsx — 'Safety net outside the app' section", () =>
       "daily-pulse", "uptime-probe", "release-watchdog",
       "desktop-feel-audit", "customer-journey-audit", "borrower-cookie-e2e",
     ]) {
-      expect(section, `${key} is dormancy-gated but absent from the panel`).toContain(`key: "${key}"`);
+      expect(
+        watchdogs.map((w) => w.key),
+        `${key} is dormancy-gated but absent from the panel`,
+      ).toContain(key);
     }
   });
 
@@ -253,9 +296,9 @@ describe("autopilot-control.tsx — 'Safety net outside the app' section", () =>
     const gated = [...new Set(WORKFLOWS.flatMap((wf) => dormancyGatedSecrets(wf)))]
       .filter((n) => !PIPELINE_ONLY.has(n))
       .sort();
-    const armable = panelSecrets(section);
+    const armable = panelSecrets(watchdogs);
     expect(gated.length).toBeGreaterThanOrEqual(5);
-    expect(armable.length, "no `secrets: [...]` arrays were parsed out of the panel").toBeGreaterThanOrEqual(5);
+    expect(armable.length, "no secrets were read out of the panel's served list").toBeGreaterThanOrEqual(5);
     for (const name of gated) {
       expect(
         armable,
@@ -266,19 +309,31 @@ describe("autopilot-control.tsx — 'Safety net outside the app' section", () =>
   });
 
   it("NEVER renders an armed/green state — the app cannot read GitHub secrets", () => {
-    // Every watchdog state line admits unverifiability…
-    expect(section.match(/Can't verify from here/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    // …and the section contains no success styling and no armed claim at all.
+    // Every watchdog state line admits unverifiability. Was a count of >= 3
+    // matches over the page source; with the list parsed, it is every entry,
+    // so a new watchdog whose state line claims more than the app can know
+    // fails on its own.
+    for (const w of watchdogs) {
+      expect(w.stateLine, `${w.key}'s state line claims more than the app can know`).toMatch(
+        /^Can't verify from here/,
+      );
+    }
+    // …and neither the section nor its list carries success styling or an
+    // armed claim at all.
+    const listText = read("client/public/external-watchdogs.json");
     expect(section).not.toContain("acr-success");
+    expect(listText).not.toContain("acr-success");
     expect(section).not.toMatch(/status.*armed|"Armed"|>Armed</i);
+    expect(listText).not.toMatch(/\barmed\b/i);
     // The indicator dot is amber, unconditionally (no ternary picking a color).
     expect(section).toContain('rounded-full bg-acr-warn"');
   });
 
   it("dormant entries carry the here's-how setup steps from the card", () => {
-    expect(section).toMatch(/gh secret set UPTIME_PROBE_URL/);
-    expect(section).toMatch(/gh secret set DEPLOY_ALERT_WEBHOOK/);
-    expect(section).toMatch(/Settings → Secrets and variables → Actions/);
+    const steps = watchdogs.flatMap((w) => w.how).join("\n");
+    expect(steps).toMatch(/gh secret set UPTIME_PROBE_URL/);
+    expect(steps).toMatch(/gh secret set DEPLOY_ALERT_WEBHOOK/);
+    expect(steps).toMatch(/Settings → Secrets and variables → Actions/);
   });
 
   it("the honest {sent,reason} outcome surfaces in the toast (no pretend success)", () => {

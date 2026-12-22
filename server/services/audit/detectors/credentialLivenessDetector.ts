@@ -24,6 +24,7 @@
 
 import type { DomainDetector, FindingInput } from "../domainAudit";
 import { twilioAccountUrl } from "../../../utils/twilioIds";
+import { mapboxToken } from "../../../utils/mapboxToken";
 
 const CITED =
   "Ops doctrine: a configured credential that no longer authenticates must page at cause-time — presence checks lie, and the first symptom otherwise is a failed customer send/charge.";
@@ -102,9 +103,9 @@ export const VENDOR_CHECKS: VendorCheck[] = [
     }),
   },
   {
-    vendor: "Mapbox (maps)", key: "mapbox", severity: "warn",
-    impact: "map tiles + geocoding degrade to the honest 'map unavailable' state",
-    envVar: () => first("VITE_MAPBOX_ACCESS_TOKEN", "VITE_MAPBOX_TOKEN", "MAPBOX_TOKEN", "MAPBOX_PUBLIC_TOKEN"),
+    vendor: "Mapbox (reverse geocoding)", key: "mapbox", severity: "warn",
+    impact: "field reverse-geocoding (pin to address) returns 503; the map itself needs no token",
+    envVar: () => mapboxToken.resolve()?.name,
     request: (n) => ({ url: `https://api.mapbox.com/tokens/v2?access_token=${encodeURIComponent(process.env[n] as string)}`, init: {} }),
   },
 ];

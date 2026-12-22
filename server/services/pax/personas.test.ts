@@ -415,7 +415,14 @@ describe("mobile_homes — deepened to production (wave V4 of ruling #11)", () =
     expect(flat).toMatch(/The utility billback is offered on the same tab/);
     expect(flat).toMatch(/"Split a utility bill"/);
     expect(flat).toMatch(/posts no charge and moves no money/i);
-    expect(flat).toMatch(/check those reads fall inside the billing period/i);
+    // REWRITTEN 2026-12-20 (founder ruling 7888612269 item 1): the route now
+    // binds both reads to the period, so the voice states the rule instead of
+    // asking the operator to check it. It must never go back to "latest reads
+    // on or before the period end".
+    expect(flat).toMatch(/opening and closing reads, both dated inside the billing period/i);
+    expect(flat).toMatch(/a read from before the period is never used/i);
+    expect(flat).not.toMatch(/on or before the period end/i);
+    expect(flat).not.toMatch(/check those reads fall inside the billing period/i);
     expect(flat).not.toMatch(/utilities pass-through is billed/i);
     expect(flat).not.toMatch(/split and POH\/TOH mix are computed/i);
 

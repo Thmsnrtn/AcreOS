@@ -441,7 +441,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="acr-cc-hero" style={{ marginTop: 0 }}>
-              <PropertyListHeading count={properties ? properties.length : null} HeadingTag={HeadingTag} />
+              <PropertyListHeading count={propertiesResponse ? serverTotal : null} HeadingTag={HeadingTag} />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {/* List / Map view toggle */}

@@ -51,6 +51,8 @@ import express from "express";
 import request from "supertest";
 import fs from "node:fs";
 import path from "node:path";
+import { getTableColumns } from "drizzle-orm";
+import { tenants as tenantsTable } from "@shared/schema";
 
 const ORG_ID = 42;
 const USER_ID = "user-1";
@@ -1099,12 +1101,45 @@ describe("writer enumeration for consumer-report rows (action-anchored ratchet)"
     }
   });
 
-  it("tenant screening columns are written from exactly one server file (routes-rentals.ts)", () => {
+  // Rewritten 2026-12-21 (Cure 3, PR #1593): DSAR erasure of a rental tenant
+  // (server/services/gdprService.ts) now CLEARS the tenant row's screening
+  // result once its retention window lapses. Clearing is not a consumer-report
+  // write, so it needs no §1681b gate — but only if clearing is ALL it does.
+  // The population stays enumerated, and the second file is pinned to
+  // null-only assignments, so a value written there still fails here.
+  const SCREENING_SETTERS = ["server/routes-rentals.ts"];
+  const SCREENING_CLEARERS = ["server/services/gdprService.ts"];
+
+  it("tenant screening columns are named by exactly the gated writer and the erasure clearer", () => {
     expect(
       serverFilesMatching(/screeningCreditScore/),
       "A NEW server file touches tenant screening fields. Every write to screening data must go " +
         "through assertScreeningPermitted BEFORE the write (15 U.S.C. §1681b) — gate it and extend this suite.",
-    ).toEqual(["server/routes-rentals.ts"]);
+    ).toEqual([...SCREENING_SETTERS, ...SCREENING_CLEARERS].sort());
+  });
+
+  it("the erasure clearer only ever assigns null to a screening column", () => {
+    for (const file of SCREENING_CLEARERS) {
+      const src = stripComments(fs.readFileSync(path.join(ROOT, file), "utf8"));
+      // The population is the schema's own screening columns on `tenants`,
+      // so a column added there is covered without editing this test.
+      const columns = Object.keys(getTableColumns(tenantsTable)).filter((k) => k.startsWith("screening"));
+      expect(columns.length).toBeGreaterThanOrEqual(6);
+      const re = new RegExp(`\\b(${columns.join("|")})\\s*:\\s*([^,}\\n]+)`, "g");
+      const assignments = [...src.matchAll(re)].map((m) => [m[0], m[1], m[2].trim()]);
+      // Vacuity, per column: the erasure clears every one, so every one must
+      // be found, or the scan has stopped reading the file.
+      for (const col of columns) {
+        expect(assignments.some((a) => a[1] === col), `${file}: no assignment of ${col} found — the scan has gone blind, or erasure stopped clearing it`).toBe(true);
+      }
+      for (const [text, , value] of assignments) {
+        expect(value, `${file}: \`${text}\` writes a screening value — only the gated writer may`).toBe("null");
+      }
+      // No snake_case write through raw SQL, and no spread into a tenants write.
+      expect(src).not.toMatch(/screening_\w+\s*=/);
+      expect(src).not.toMatch(/insert\(tenants\)/);
+      expect(src).not.toMatch(/update\(tenants\)\s*\.set\(\s*\{\s*\.\.\./);
+    }
   });
 
   it("routes-rentals: the gate call precedes the tenants update in source", () => {

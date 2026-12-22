@@ -1004,7 +1004,7 @@ export default function InboxPage() {
     error: unifiedError,
     isFetching: isUnifiedFetching,
     refetch: refetchUnified,
-  } = useQuery<{ emails: InboxMessage[]; smsConversations: Conversation[] }>({
+  } = useQuery<{ emails: InboxMessage[]; emailTotal?: number; smsConversations: Conversation[] }>({
     queryKey: ["/api/inbox/unified", { ...emailQueryParams, channel: channelFilter }],
     queryFn: async () => {
       const qs = new URLSearchParams({ ...emailQueryParams, channel: channelFilter }).toString();
@@ -1015,6 +1015,9 @@ export default function InboxPage() {
   });
   const inboxFiltered = channelFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
   const emailMessages = unifiedInbox?.emails ?? [];
+  // The server lists the newest matching emails (at most 50) and counts every
+  // matching email in the mailbox; the list says when it is the newest part.
+  const emailTotal = unifiedInbox?.emailTotal ?? emailMessages.length;
   const smsConversations = unifiedInbox?.smsConversations ?? [];
   const isLoadingEmail = isLoadingUnified;
   const isLoadingSms = isLoadingUnified;
@@ -1501,6 +1504,11 @@ export default function InboxPage() {
               </div>
             ) : (
               <ScrollArea className="flex-1">
+                {emailTotal > emailMessages.length && (
+                  <p className="px-3 py-2 text-caption text-[color:var(--acr-ink-2)]" data-testid="inbox-email-scope">
+                    Showing the {emailMessages.length} newest of {emailTotal.toLocaleString()} emails.
+                  </p>
+                )}
                 {/* Temporal section grouping — triage-shaped, not flat-list-shaped.
                     Each bucket header uses text-section-h2 per the typography system. */}
                 {(["today", "week", "earlier"] as TimeBucket[]).map((bucket) => {

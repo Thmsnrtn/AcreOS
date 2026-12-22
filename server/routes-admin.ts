@@ -48,6 +48,12 @@ import { wrapUntrusted } from "./ai/untrustedEnvelope";
 import { clock } from "./utils/clock";
 import { meteredChatCompletion } from "./services/aiSpendGuard";
 import { routeParam } from "./utils/routeParams";
+import { mapboxToken } from "./utils/mapboxToken";
+import {
+  LegalHoldViolationError,
+  legalHoldRefusalCopy,
+  legalHoldRefusalDetails,
+} from "./services/legalHoldError";
 // ── Zod validation schemas for admin endpoints ────────────────────────────────
 const createSupportCaseSchema = z.object({
   subject: z.string().min(1).max(500),
@@ -1084,17 +1090,12 @@ export function registerAdminRoutes(app: Express): void {
             ? `Erasure INCOMPLETE — the organization row could not be deleted: ${result.orgRowBlockedBy ?? "unknown"}`
             : "Erasure complete. audit_events retained under GDPR Art. 17(3)(b); financial_ledger detached (org id nulled).",
       });
-    } catch (err: any) {
+    } catch (err) {
       // An active legal hold refuses the erasure before anything is deleted
       // (orgDeletion.ts). Surface it as 423 with the case ref, not a 500.
-      if (err?.name === "LegalHoldViolationError") {
-        return Errors.legalHoldActive(res, err.message, {
-          holdId: err.hold?.id,
-          caseRef: err.hold?.caseRef,
-          scope: err.hold?.scope,
-          resourceType: err.resourceType,
-          resourceId: err.resourceId,
-        });
+      // Recognised by class, answered with fixed copy (census slice 41).
+      if (err instanceof LegalHoldViolationError) {
+        return Errors.legalHoldActive(res, legalHoldRefusalCopy(err), legalHoldRefusalDetails(err));
       }
       logger.error("Org deletion error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
@@ -2870,6 +2871,9 @@ export function registerAdminRoutes(app: Express): void {
         createdAt: systemApiKeys.createdAt,
       }).from(systemApiKeys);
 
+      const { launchEnvChecks } = await import("./services/launchEnvChecks");
+      const envItems = launchEnvChecks.items();
+
       const keyMap = new Map(keys.map(k => [k.provider, k]));
       const hasSystemKey = (provider: string) => keyMap.get(provider)?.hasKey === true;
       const hasEnv = (v: string) => !!process.env[v];
@@ -2913,6 +2917,10 @@ export function registerAdminRoutes(app: Express): void {
       // answered — never the organisation id.
       const { describeFounderOrgResolution, FOUNDER_ORG_REMEDY } = await import("./services/founderOrgDiagnostics");
       const founderOrg = await describeFounderOrgResolution();
+      // The weekly restore proof's newest result (backup_verified): the only
+      // item here that reads evidence a backup actually restores, not config.
+      const { backupReadiness } = await import("./services/backupReadiness");
+      const backupItem = await backupReadiness.load();
       const founderOrgSourceText: Record<string, string> = {
         "sole-owned": "Resolved: the one organization a founder identity owns.",
         pinned: "Resolved: FOUNDER_PRIMARY_ORG_ID, confirmed founder-owned.",
@@ -2937,15 +2945,6 @@ export function registerAdminRoutes(app: Express): void {
           status: stripeProductsExist ? "complete" : (stripeConfigured ? "incomplete" : "blocked"),
           section: "section-config",
           helpText: "Create subscription products in your Stripe Dashboard, then add their price IDs here",
-        },
-        {
-          key: "openai_configured",
-          label: "OpenAI API key",
-          description: "Powers all AI features — lead scoring, Pax, deal analysis",
-          priority: "critical",
-          status: hasSystemKey("openai") || hasEnv("AI_INTEGRATIONS_OPENAI_API_KEY") || hasEnv("OPENAI_API_KEY") ? "complete" : "incomplete",
-          section: "section-config",
-          helpText: "Add your OpenAI API key in System API Keys",
         },
         {
           key: "app_url",
@@ -2978,6 +2977,7 @@ export function registerAdminRoutes(app: Express): void {
             ? FOUNDER_ORG_REMEDY[founderOrg.strictReason]
             : "Set FOUNDER_PRIMARY_ORG_ID (fly secrets set) if more than one organization is founder-owned.",
         },
+        backupItem,
         // ── CORE ─────────────────────────────────────────────
         {
           key: "email_configured",
@@ -2996,15 +2996,6 @@ export function registerAdminRoutes(app: Express): void {
           status: hasSystemKey("twilio") ? "complete" : "incomplete",
           section: "section-config",
           helpText: "Add your Twilio API credentials in System API Keys",
-        },
-        {
-          key: "mapbox_configured",
-          label: "Mapbox maps & parcel layers",
-          description: "Required for the map view and GIS features",
-          priority: "core",
-          status: hasEnv("VITE_MAPBOX_ACCESS_TOKEN") ? "complete" : "incomplete",
-          section: "section-config",
-          helpText: "Set VITE_MAPBOX_ACCESS_TOKEN environment variable",
         },
         // ── LAUNCH ───────────────────────────────────────────
         {
@@ -3034,6 +3025,18 @@ export function registerAdminRoutes(app: Express): void {
           section: "section-config",
           helpText: "Add your RegGrid API key in System API Keys",
         },
+        {
+          // Not "core": the map renders without any token (MapLibre + open
+          // tiles). The token powers field reverse-geocoding only, and which
+          // env names count is the resolver the geocode proxy itself uses.
+          key: "mapbox_configured",
+          label: "Mapbox reverse geocoding",
+          description: mapboxToken.powers,
+          priority: "launch",
+          status: mapboxToken.resolve() ? "complete" : "incomplete",
+          section: "section-config",
+          helpText: `Set one of ${mapboxToken.names.join(", ")} (the first is canonical)`,
+        },
         // ── GROWTH ───────────────────────────────────────────
         {
           key: "growth_ads_connected",
@@ -3053,6 +3056,11 @@ export function registerAdminRoutes(app: Express): void {
           section: "section-growth",
           helpText: "Launch your first campaign from the Growth & Ads section",
         },
+        // ── ENVIRONMENT ──────────────────────────────────────
+        // The env checks (AI provider, session secret, Stripe live mode and
+        // webhook secret, field encryption, Redis, Sentry, NODE_ENV) come
+        // from the one definition GET /api/founder/readiness also lists.
+        ...envItems,
       ];
 
       // Score: weight critical 3x, core 2x, launch 1.5x, growth 1x
@@ -3062,9 +3070,10 @@ export function registerAdminRoutes(app: Express): void {
       const score = Math.round((earnedWeight / totalWeight) * 100);
 
       res.json({ score, items, founderOrg });
-    } catch (err: any) {
-      logger.error("Launch readiness error", { message: err.message, name: err.name });
-      res.json({ score: 0, items: [] });
+    } catch (err) {
+      // A fault is a 500 the page shows as an error with a retry, never a
+      // zero score over an empty checklist that reads as "nothing to do".
+      Errors.internal(res, err);
     }
   });
 

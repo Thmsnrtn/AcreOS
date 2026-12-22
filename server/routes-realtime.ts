@@ -146,13 +146,20 @@ router.post('/alerts/mark-read', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
     const { alertIds } = req.body;
+    // Every input refusal is decided here, before anything runs, with fixed
+    // copy. markRead itself only flips flags on an in-memory queue, so
+    // anything that throws past this point is a server fault: it answers 500
+    // and is logged, never 400 with the thrown text as the "reason".
     if (!Array.isArray(alertIds)) {
       return Errors.badRequest(res, 'alertIds must be an array');
+    }
+    if (!alertIds.every((id: unknown) => typeof id === 'string')) {
+      return Errors.badRequest(res, 'alertIds must be an array of alert id strings');
     }
     realtimeAlertsService.markRead(org.id, alertIds);
     res.json({ success: true });
   } catch (err) {
-    Errors.badRequest(res, err instanceof Error ? err.message : 'Bad request');
+    Errors.internal(res, err);
   }
 });
 
