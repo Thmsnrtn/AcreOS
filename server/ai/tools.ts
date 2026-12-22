@@ -304,7 +304,7 @@ export const toolDefinitions = {
   },
   get_property_performance: {
     name: "get_property_performance",
-    description: "Get one property's recorded occupancy (rentable units, occupied, vacant, from the units and active leases in this account) and its trailing-12-month cash-basis T-12 (rent received, operating expenses, NOI, by month and in total). Each half is reported only if rows are recorded for it; if neither is, the result refuses plainly — never estimate occupancy or a T-12. Cash basis, not a seller's pro-forma; no DSCR claim. Read-only.",
+    description: "Get one property's recorded occupancy (rentable units, occupied, vacant, from the units and active leases in this account) and its trailing-12-month cash-basis T-12 (rent received, recorded payouts of checked-out short-term stays, operating expenses, NOI, by month and in total). Each half is reported only if rows are recorded for it; if neither is, the result refuses plainly — never estimate occupancy or a T-12. Cash basis, not a seller's pro-forma; no DSCR claim. Read-only.",
     parameters: {
       type: "object",
       properties: { property_id: { type: "number", description: "The property number" } },
@@ -331,7 +331,7 @@ export const toolDefinitions = {
   },
   generate_scheduled_rent_charges: {
     name: "generate_scheduled_rent_charges",
-    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
+    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Months from before AcreOS was tracking the lease are not posted (the landlord posts those under Rent due on the Rent roll). Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
     parameters: {
       type: "object",
       properties: {
