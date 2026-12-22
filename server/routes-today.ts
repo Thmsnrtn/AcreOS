@@ -44,6 +44,7 @@ import { Router, type Response } from "express";
 import { and, desc, eq, gt, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, scheduledTasks, scheduledTaskRuns, paxMorningBriefs, type Property } from "@shared/schema";
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
+import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
 import { todayGuard } from "./middleware/expensiveEndpointGuard";
@@ -1215,7 +1216,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       })
       .from(acquiredNotesTable)
       .where(eq(acquiredNotesTable.organizationId, orgId));
-    acquiredItems = buildAcquiredDelinquencyQueueItems(acquiredRows, now);
+    acquiredItems = buildAcquiredDelinquencyQueueItems(acquiredRows, await lenderCalendarDay(orgId));
   } catch (e) {
     logger.warn("Today: acquired-book delinquency gather failed — queue without it", {
       error: e instanceof Error ? e.message : String(e),
@@ -1437,7 +1438,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // calendar day or more past due. It used to count stored status alone, so
     // a note 40 days past due with status "active" was not late on Today.
     const activeNotes = openNotes(realNotes, now);
-    const lateCount = summarizeNoteBook(realNotes, now).lateCount;
+    const lateCount = summarizeNoteBook(realNotes, await lenderCalendarDay(orgId)).lateCount;
     const within = (days: number) =>
       activeNotes.filter((n) => {
         if (!n.nextPaymentDate) return false;
