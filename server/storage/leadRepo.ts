@@ -707,8 +707,10 @@ export const leadRepo = {
       .set({
         score,
         scoreFactors,
+        // Not updatedAt: a score is not activity on the lead. The unattended
+        // pass rescores daily, and the stale-lead alert and nudge read
+        // updatedAt, so stamping it here would mean no lead ever goes stale.
         lastScoreAt: clock.now(),
-        updatedAt: clock.now(),
       })
       .where(and(...conditions))
       .returning();

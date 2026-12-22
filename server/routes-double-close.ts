@@ -30,6 +30,9 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { assertEntityBelongsToOrg } from "./utils/orgScope";
+import { doubleCloseNet } from "@shared/wholesale/doubleCloseNet";
+import { isCalendarDate } from "@shared/dates/calendar";
 
 const reasonEnum = z.enum([
   "state_restriction",
@@ -39,28 +42,46 @@ const reasonEnum = z.enum([
   "other",
 ]);
 
-const createSchema = z.object({
+const calendarDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+  .refine((v) => isCalendarDate(v), "Must be a real calendar date");
+
+// Every optional field takes null: an edit has to be able to clear a value
+// recorded by mistake, and an absent field means "unchanged".
+const recordSchema = z.object({
   propertyId: z.number().int().positive().nullable().optional(),
-  reason: reasonEnum.default("operator_choice"),
+  reason: reasonEnum,
   aSellerName: z.string().min(1).max(240),
   aSidePurchasePriceCents: z.number().int().nonnegative(),
-  aSideContractDate: z.string().optional(),
-  aSideClosingDate: z.string().optional(),
-  aSideTitleCompany: z.string().max(240).optional(),
-  bcBuyerName: z.string().max(240).optional(),
-  bcSidePurchasePriceCents: z.number().int().nonnegative().optional(),
-  bcSideContractDate: z.string().optional(),
-  bcSideClosingDate: z.string().optional(),
-  bcSideTitleCompany: z.string().max(240).optional(),
-  transactionalFunderName: z.string().max(240).optional(),
-  transactionalFunderFeeCents: z.number().int().nonnegative().optional(),
-  transactionalFunderRateBps: z.number().int().min(0).max(10_000).optional(),
-  state: z.string().length(2).optional(),
-  notes: z.string().max(8_000).optional(),
+  aSideContractDate: calendarDate.nullable().optional(),
+  aSideClosingDate: calendarDate.nullable().optional(),
+  aSideTitleCompany: z.string().max(240).nullable().optional(),
+  bcBuyerName: z.string().max(240).nullable().optional(),
+  bcSidePurchasePriceCents: z.number().int().nonnegative().nullable().optional(),
+  bcSideContractDate: calendarDate.nullable().optional(),
+  bcSideClosingDate: calendarDate.nullable().optional(),
+  bcSideTitleCompany: z.string().max(240).nullable().optional(),
+  transactionalFunderName: z.string().max(240).nullable().optional(),
+  transactionalFunderFeeCents: z.number().int().nonnegative().nullable().optional(),
+  transactionalFunderRateBps: z.number().int().min(0).max(10_000).nullable().optional(),
+  state: z.string().length(2).nullable().optional(),
+  notes: z.string().max(8_000).nullable().optional(),
 });
-const patchSchema = createSchema.partial().extend({
+// The default belongs to create alone. Under Zod 4 a `.partial()` keeps
+// defaults, so with it in the shared schema a PATCH that advanced only the
+// status rewrote the recorded reason to "operator_choice".
+const createSchema = recordSchema.extend({ reason: reasonEnum.default("operator_choice") });
+const patchSchema = recordSchema.partial().extend({
   status: z.enum(DOUBLE_CLOSE_STATUSES).optional(),
 });
+
+/** A linked property must be the org's own; answers 404 and returns false when it is not. */
+async function refuseForeignProperty(res: Response, propertyId: number | null | undefined, orgId: number): Promise<boolean> {
+  if (propertyId == null || (await assertEntityBelongsToOrg("property", propertyId, orgId))) return true;
+  Errors.notFound(res, "Property");
+  return false;
+}
 
 export function registerDoubleCloseRoutes(app: Express): void {
   const ownerOrAdmin = requireRole(["owner", "admin"]);
@@ -107,13 +128,10 @@ export function registerDoubleCloseRoutes(app: Express): void {
           .where(and(eq(doubleCloseDeals.id, routeParam(req.params.id)), eq(doubleCloseDeals.organizationId, orgId)))
           .limit(1);
         if (!row) return Errors.notFound(res, "Double-close deal");
-        // Compute net to wholesaler (B-C price minus A-B price minus
-        // funder fee). Returned as a derived field; not stored to keep
-        // the row authoritative on its inputs.
-        const netCents = row.bcSidePurchasePriceCents != null
-          ? (row.bcSidePurchasePriceCents - row.aSidePurchasePriceCents - (row.transactionalFunderFeeCents ?? 0))
-          : null;
-        return res.json({ deal: row, netToWholesalerCents: netCents });
+        // Derived, not stored: the row stays authoritative on its inputs. With
+        // no funder fee recorded the net is null and only the figure before
+        // that fee is known (shared/wholesale/doubleCloseNet.ts).
+        return res.json({ deal: row, ...doubleCloseNet(row) });
       } catch (err) {
         logger.error("doubleClose.get failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
@@ -132,6 +150,7 @@ export function registerDoubleCloseRoutes(app: Express): void {
         const orgId = getOrganizationId(req);
         const parsed = createSchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        if (!(await refuseForeignProperty(res, parsed.data.propertyId, orgId))) return;
         const [row] = await db
           .insert(doubleCloseDeals)
           .values({ organizationId: orgId, ...parsed.data })
@@ -155,6 +174,7 @@ export function registerDoubleCloseRoutes(app: Express): void {
         const orgId = getOrganizationId(req);
         const parsed = patchSchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        if (!(await refuseForeignProperty(res, parsed.data.propertyId, orgId))) return;
         const [row] = await db
           .update(doubleCloseDeals)
           .set({ ...parsed.data, updatedAt: clock.now() })

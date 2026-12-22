@@ -159,7 +159,7 @@ export function registerDashboardRoutes(app: Express): void {
     try {
       const org = req.organization;
       const alertId = parseInt(routeParam(req.params.id));
-      await dismissAlert(org.id, alertId);
+      if (!(await dismissAlert(org.id, alertId))) return Errors.notFound(res, "Alert");
       res.json({ success: true });
     } catch (err) {
       Errors.internal(res, err);

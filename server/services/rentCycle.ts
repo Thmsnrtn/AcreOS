@@ -41,11 +41,10 @@
 import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { db } from "../db";
 import { eventMeshEvents, lateFeeRules, rentalLeases, rentCharges } from "@shared/schema";
-import { GENERATABLE_LEASE_STATUSES } from "@shared/rental/leaseActivation";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import { eventMeshPublisher } from "./eventMeshPublisher";
-import { generateScheduledCharges } from "./rental/rentChargeGenerator";
+import { generatableLease, generateScheduledCharges, leaseOnLiveProperty } from "./rental/rentChargeGenerator";
 import { outstandingCentsForCharge } from "./rental/rentCollection";
 import { clock } from "../utils/clock";
 import { realLease } from "./onboarding/sampleFilters";
@@ -174,7 +173,7 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
     )
       .selectDistinct({ organizationId: rentalLeases.organizationId })
       .from(rentalLeases)
-      .where(inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]));
+      .where(generatableLease());
     for (const { organizationId } of orgRows) {
       try {
         // A demonstration lease ("Try with sample data") is not rent anyone
@@ -223,7 +222,11 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
         and(
           gt(rentCharges.balanceCents, 0),
           lt(rentCharges.dueDate, todayIso),
-          eq(rentalLeases.status, "active"),
+          // `renewed` too: the old lease keeps charging until its new term
+          // starts, and unpaid rent on it is still late.
+          inArray(rentalLeases.status, ["active", "renewed"]),
+          // A property the operator has deleted is not collected for.
+          leaseOnLiveProperty(),
           // No "rent is late" signal about a demonstration lease.
           realLease(),
         ),

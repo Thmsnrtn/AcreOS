@@ -30,6 +30,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import ts from "typescript";
 import { listServerSources, parseSource, rel, enclosingFunctionName } from "../helpers/serverPopulation";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// Walks the server tree through a shared helper; the coverage run does not fit it in 30s.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const leadRow: Record<string, unknown> = {};
 vi.mock("../../server/storage", () => ({
