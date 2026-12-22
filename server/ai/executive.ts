@@ -1224,7 +1224,7 @@ export async function processChat(
   org: Organization,
   userId: string,
   options: ChatOptions = {}
-): Promise<{ response: string; toolCalls?: any[]; conversationId: number; model?: string; provider?: string; estimatedCost?: number; promptTokens?: number; completionTokens?: number; tierDowngraded?: boolean; paxTier?: string }> {
+): Promise<{ response: string; toolCalls?: any[]; conversationId: number; model?: string; provider?: string; estimatedCost?: number; promptTokens?: number; completionTokens?: number; tierDowngraded?: boolean; paxTier?: string; noAnswer?: boolean }> {
   const { agentRole = "executive", files, propertyId } = options;
   // Every tool call in this loop carries the lane it runs in (spec §4.3), so
   // the kernel can record where an ask came from. Unspecified = the customer
@@ -1745,6 +1745,9 @@ export async function processChat(
 
   return {
     response: finalContent,
+    // The model wrote nothing: `response` is the stand-in line above, which
+    // must not be taken for an answer.
+    noAnswer: !assistantMessage.content?.trim(),
     toolCalls: toolCallsExecuted.length > 0 ? toolCallsExecuted : undefined,
     conversationId: conversation.id,
     model,

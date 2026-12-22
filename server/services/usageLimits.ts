@@ -129,11 +129,14 @@ async function getCampaignCount(organizationId: number): Promise<number> {
  * forgiving but billing cycles are anchored to calendar months on Stripe
  * subscriptions, so the calendar-month window keeps the two in sync.
  */
-async function getMonthlyAiRequestCount(organizationId: number): Promise<number> {
+export async function getMonthlyAiRequestCount(
+  organizationId: number,
+  executor: Pick<typeof db, "select"> = db,
+): Promise<number> {
   const now = clock.now();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
 
-  const [result] = await db
+  const [result] = await executor
     .select({ total: sum(usageEvents.quantity) })
     .from(usageEvents)
     .where(
