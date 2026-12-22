@@ -103,7 +103,7 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium webkit
+        run: bash scripts/ci/install-playwright.sh chromium webkit
 
       # 🔑 FOUNDER INFRA REQUIRED — this audit walks a LIVE deployed URL, so it
       # cannot run until the founder sets the TARGET_URL secret (and the
