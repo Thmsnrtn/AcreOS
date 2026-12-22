@@ -103,9 +103,18 @@ export function refusalSentence(status: number, body: unknown): string {
  * be shown as-is. (`getErrorMessage` would replace any message containing a
  * word like "invalid" or "not found" with a generic line, hiding the reason.)
  */
-export async function refusalFrom(res: Response): Promise<Error> {
+export async function refusalFrom(res: Response): Promise<LeaseRefusal> {
   const body = await res.json().catch(() => null);
-  return new Error(refusalSentence(res.status, body));
+  const code = body?.details?.code;
+  return new LeaseRefusal(refusalSentence(res.status, body), typeof code === "string" ? code : null);
+}
+
+/** A refused request: the plain sentence, plus the server's reason code when it sent one. */
+export class LeaseRefusal extends Error {
+  constructor(message: string, readonly code: string | null) {
+    super(message);
+    this.name = "LeaseRefusal";
+  }
 }
 
 function csrf(): Record<string, string> {
@@ -119,11 +128,29 @@ function csrf(): Record<string, string> {
  * request that never reached the server says so — neither is left to a toast
  * that would show a bare status code or a generic line.
  */
-export async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: "POST", credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => null);
-  if (!res) throw new Error("We couldn't reach AcreOS, so nothing was saved. Check your connection and try again.");
+export function postJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson("POST", url, body);
+}
+
+async function sendJson<T>(method: "POST" | "PUT", url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method, credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => {
+    throw new Error("We couldn't reach AcreOS, so nothing was saved. Check your connection and try again.");
+  });
   if (!res.ok) throw await refusalFrom(res);
   return res.json() as Promise<T>;
+}
+
+/** Typed year → a four-digit year that has happened. Blank is "I don't know", never an error. */
+export function parseYearBuilt(text: string): { kind: "blank" } | { kind: "invalid" } | { kind: "year"; year: number } {
+  const t = text.trim();
+  if (t === "") return { kind: "blank" };
+  const year = Number(t);
+  return /^\d{4}$/.test(t) && year >= 1600 && year <= new Date().getFullYear() ? { kind: "year", year } : { kind: "invalid" };
+}
+
+/** Record the year built on the property, through the property's own update route. */
+export function saveYearBuilt(propertyId: number, year: number): Promise<unknown> {
+  return sendJson("PUT", `/api/properties/${propertyId}`, { yearBuilt: year });
 }
 
 /** A refusal's own sentence; anything else gets a safe plain line. */
