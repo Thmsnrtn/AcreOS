@@ -34,7 +34,6 @@ import { AccessibilityProvider } from "@/contexts/accessibility-context";
 import { PaxRailProvider } from "@/contexts/pax-rail-context";
 import { DynamicIslandProvider } from "@/contexts/dynamic-island-context";
 import { SidebarProvider } from "@/components/layout-sidebar";
-import { HintsProvider } from "@/components/feature-hints";
 import { KeyboardShortcutsProvider } from "@/hooks/use-keyboard-shortcuts";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { OfflineIndicator } from "@/components/offline-indicator";
@@ -163,16 +162,14 @@ export default function FounderApp() {
             <TenantThemeProvider>
             <FeatureFlagsProvider>
             <TooltipProvider>
-              <HintsProvider>
-                <KeyboardShortcutsProvider>
-                  <OfflineIndicator />
-                  <Toaster />
-                  <FounderContent />
-                  <Suspense fallback={null}>
-                    <KeyboardShortcutsModal />
-                  </Suspense>
-                </KeyboardShortcutsProvider>
-              </HintsProvider>
+              <KeyboardShortcutsProvider>
+                <OfflineIndicator />
+                <Toaster />
+                <FounderContent />
+                <Suspense fallback={null}>
+                  <KeyboardShortcutsModal />
+                </Suspense>
+              </KeyboardShortcutsProvider>
             </TooltipProvider>
             </FeatureFlagsProvider>
             </TenantThemeProvider>
