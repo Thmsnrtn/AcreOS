@@ -56,6 +56,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { ACCOUNT_ALERT_LINKS, accountItems, alertsForToday } from "./services/today/accountItems";
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
 import { inLeadScope, leadOfObservation, rowsInLeadScope, type AssignedLeadScope } from "./storage/leadScope";
@@ -157,6 +158,7 @@ export function compareQueueItems(
 const SNOOZE_DAYS = 3;
 
 const alertHrefByType: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(ACCOUNT_ALERT_LINKS).map(([t, l]) => [t, l.href])),
   note_overdue: "/money",
   stale_leads: "/pipeline#leads",
   stuck_deals: "/pipeline#board",
@@ -165,6 +167,7 @@ const alertHrefByType: Record<string, string> = {
 };
 
 const alertLinkLabelByType: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(ACCOUNT_ALERT_LINKS).map(([t, l]) => [t, l.label])),
   note_overdue: "View notes",
   stale_leads: "View leads",
   stuck_deals: "View deals",
@@ -1150,7 +1153,7 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
   const [
     paxPriorities,
     tasks,
-    activeAlerts,
+    allAlerts,
     paxNoticed,
     paxSuggests,
     leadFigures,
@@ -1177,6 +1180,7 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
     orgHasLiveProperty(orgId),
     readAllNotes(orgId),
   ]);
+  const activeAlerts = alertsForToday(allAlerts);
 
   // Today's tasks → ai-queue rows (mirrors today.tsx todayActions block).
   const taskItems: DecisionItem[] = tasks
@@ -1262,6 +1266,7 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
   // time-sensitive → routine; see compareQueueItems for the full contract.
   const mergedQueue: DecisionItem[] = [
     ...paxPriorities,
+    ...(await accountItems(orgId)),
     ...taskItems,
     ...alertItems,
     ...acquiredItems,

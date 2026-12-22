@@ -590,7 +590,7 @@ export default function TodayPage() {
   const cannotTell = readsFailed && !hasAnyData && !showWelcomeBack;
   const showEmptyState = !statsLoading && !hasAnyData && !showWelcomeBack && !readsFailed;
   // The banner explains the read that actually failed, not only /api/today: a
-  // rate-limited read must say "too many refreshes", never "can't reach us".
+  // rate-limited read must say it has not loaded yet, never "can't reach us".
   const failedReadErrors = [
     todayError ? todayErrorObj : null,
     statsError ? statsErrorObj : null,

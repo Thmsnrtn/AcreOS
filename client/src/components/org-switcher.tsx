@@ -76,6 +76,10 @@ export function OrgSwitcher({ compact = false }: { compact?: boolean }) {
       return res.json();
     },
     onSuccess: (_data, orgId) => {
+      // The header must not name the old org while the refetch below is running.
+      queryClient.setQueryData<OrgListResponse>(["/api/auth/organizations"], (prev) =>
+        prev ? { ...prev, activeOrganizationId: orgId } : prev,
+      );
       const target = data?.organizations.find((o) => o.id === orgId);
       toast({
         title: "Organization switched",
@@ -97,7 +101,8 @@ export function OrgSwitcher({ compact = false }: { compact?: boolean }) {
 
   const orgs = data?.organizations ?? [];
   const activeId = data?.activeOrganizationId ?? null;
-  const activeOrg = orgs.find((o) => o.id === activeId) ?? orgs[0];
+  // No fallback to the first org: naming an org the user is not in is worse than naming none.
+  const activeOrg = orgs.find((o) => o.id === activeId);
 
   // Hide the switcher when there's nothing to switch to. New / single-org
   // users shouldn't see chrome they can't use.
@@ -120,7 +125,7 @@ export function OrgSwitcher({ compact = false }: { compact?: boolean }) {
         >
           <Building2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate text-xs font-medium">
-            {isLoading ? "Loading…" : activeOrg?.name ?? "Select org"}
+            {isLoading ? "Loading…" : activeOrg?.name ?? "Select organization"}
           </span>
           <ChevronsUpDown className="w-3 h-3 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Button>
