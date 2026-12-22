@@ -89,8 +89,14 @@ async function newProperty(): Promise<number> {
   return Number(p.id);
 }
 
-/** A lease through the real create, attach and activate routes. */
+/**
+ * A lease through the real create, attach and activate routes. Entered on
+ * 2027-01-01: since 2026-12-22 the daily job posts no month from before a lease
+ * was entered (rentStartsWhenYouDo.realdb.test.ts), and these tests are about
+ * the months from January on.
+ */
 async function activeLease(over: Record<string, unknown> = {}, propertyId?: number) {
+  await setToday("2027-01-01");
   const parcel = propertyId ?? (await newProperty());
   const tenant = await send("post", "/api/tenants", { firstName: "Pat", lastName: "Sample", status: "applicant" });
   expect(tenant.status, JSON.stringify(tenant.body)).toBe(201);
@@ -102,6 +108,7 @@ async function activeLease(over: Record<string, unknown> = {}, propertyId?: numb
   const id = String(created.body.lease.id);
   const activated = await send("post", `/api/leases/${id}/activate`, {});
   expect(activated.status, JSON.stringify(activated.body)).toBe(200);
+  await setToday(TODAY);
   return { id, parcel, tenantId: String(tenant.body.tenant.id) };
 }
 
@@ -210,6 +217,17 @@ describe.runIf(realDbAvailable)("ending and renewing a lease — real routes, re
     expect(res.body.fullChargeForPartialMonth).toMatchObject({ chargedForMonth: "2027-03-01", amountCents: 140_000 });
     expect(res.body.deposit).toMatchObject({ tracked: false, recordedCents: 0 });
     expect(await q(`SELECT 1 FROM security_deposits WHERE lease_id='${id}'`)).toEqual([]);
+  });
+
+  it("a tenant who still rents another unit stays active until their last lease ends", async () => {
+    const first = await activeLease();
+    const second = await activeLease({ tenantIds: [first.tenantId] });
+    const tenantStatus = async () => (await q(`SELECT status FROM tenants WHERE id='${first.tenantId}'`))[0].status;
+    const end = (id: string) => send("post", `/api/leases/${id}/end`, { endDate: "2027-03-10", outcome: "ended" });
+    expect((await end(first.id)).status).toBe(200);
+    expect(await tenantStatus(), "the other lease is still running").toBe("active");
+    expect((await end(second.id)).status).toBe(200);
+    expect(await tenantStatus()).toBe("former");
   });
 
   it("refuses a future date, a date before the lease began, an impossible date, a second end, and another org's lease — and writes nothing", async () => {

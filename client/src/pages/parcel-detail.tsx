@@ -52,7 +52,7 @@ import { useTerm } from "@/hooks/use-persona";
 import { useOrganization } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
-import { usd, formatDate } from "@/lib/format";
+import { usd } from "@/lib/format";
 import {
   ArrowLeft,
   MapPin,
@@ -75,6 +75,11 @@ import { ArvCalculator } from "@/components/parcels/arv-calculator";
 import { LandSnapshot } from "@/components/parcels/land-snapshot";
 import { ParcelBiography } from "@/components/parcels/parcel-biography";
 import { DocumentsPanel } from "@/components/documents-panel";
+import { DueDiligencePanel } from "@/components/due-diligence-panel";
+import { EditPropertyButton } from "@/components/properties/property-edit-dialog";
+import { useDueDiligenceChecklist } from "@/hooks/use-due-diligence";
+import { formatCalendarDate } from "@/lib/calendar-date";
+import { checklistProgress, readChecklistItem, type DiligenceItem } from "@shared/diligence/checklistLookups";
 
 const STATUS_LABELS: Record<string, string> = {
   prospect: "Prospect",
@@ -117,24 +122,6 @@ const STATUS_TONES: Record<string, string> = {
   listed: "bg-acr-pos-soft text-acr-pos-soft-ink",
   sold: "bg-muted text-muted-foreground",
 };
-
-interface DueDiligenceData {
-  titleClear?: boolean;
-  noLiens?: boolean;
-  noEnvironmentalIssues?: boolean;
-  accessVerified?: boolean;
-  taxesCurrent?: boolean;
-  checklistCompleted?: boolean;
-  notes?: string;
-}
-
-const DD_LABELS: Array<{ key: keyof DueDiligenceData; label: string }> = [
-  { key: "titleClear", label: "Title clear" },
-  { key: "noLiens", label: "No liens" },
-  { key: "noEnvironmentalIssues", label: "No environmental issues" },
-  { key: "accessVerified", label: "Access verified" },
-  { key: "taxesCurrent", label: "Taxes current" },
-];
 
 function formatNumber(n: string | number | null | undefined, fallback = "—"): string {
   if (n == null || n === "") return fallback;
@@ -238,8 +225,6 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
   const statusKey = property.status ?? "prospect";
   const statusToneCss = STATUS_TONES[statusKey] ?? STATUS_TONES.prospect;
   const statusLabel = STATUS_LABELS[statusKey] ?? statusKey;
-  const dd = (property.dueDiligenceData ?? {}) as DueDiligenceData;
-  const ddCompleted = DD_LABELS.filter((l) => dd[l.key] === true).length;
 
   return (
     <PageShell>
@@ -281,6 +266,7 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              <EditPropertyButton property={property} />
               <Badge variant="secondary" className={statusToneCss}>
                 {statusLabel}
               </Badge>
@@ -306,12 +292,7 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
             value={formatUsd(property.marketValue)}
             tone={property.marketValue ? "positive" : undefined}
           />
-          <MetricCard
-            icon={CheckCircle2}
-            label="Due diligence"
-            value={`${ddCompleted}/${DD_LABELS.length}`}
-            tone={ddCompleted === DD_LABELS.length ? "positive" : ddCompleted > 0 ? "warning" : undefined}
-          />
+          <DueDiligenceMetric propertyId={property.id} />
         </div>
 
         {/* Tabbed sections */}
@@ -419,39 +400,10 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
           </TabsContent>
 
           <TabsContent value="diligence" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                  Checklist
-                </CardTitle>
-                <CardDescription>
-                  {ddCompleted === DD_LABELS.length
-                    ? "All items verified."
-                    : `${ddCompleted} of ${DD_LABELS.length} verified.`}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-2">
-                  {DD_LABELS.map(({ key, label }) => {
-                    const passed = dd[key] === true;
-                    return (
-                      <li key={key} className="flex items-center gap-3 text-sm">
-                        {passed ? (
-                          <CheckCircle2 className="w-4 h-4 text-acr-pos shrink-0" aria-hidden="true" />
-                        ) : (
-                          <AlertTriangle className="w-4 h-4 text-acr-warn shrink-0" aria-hidden="true" />
-                        )}
-                        <span className={passed ? "text-foreground" : "text-muted-foreground"}>{label}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {dd.notes ? (
-                  <p className="mt-4 pt-4 border-t border-border text-xs text-muted-foreground">{dd.notes}</p>
-                ) : null}
-              </CardContent>
-            </Card>
+            <DueDiligencePanel propertyId={property.id} />
+            {property.dueDiligenceData?.notes ? (
+              <p className="text-xs text-muted-foreground">{property.dueDiligenceData.notes}</p>
+            ) : null}
           </TabsContent>
 
           <TabsContent value="financial" className="space-y-4">
@@ -467,7 +419,7 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
                 <DetailRow label="Sold price" value={formatUsd(property.soldPrice)} />
                 <DetailRow
                   label="Purchase date"
-                  value={formatDate(property.purchaseDate)}
+                  value={formatCalendarDate(property.purchaseDate)}
                 />
               </CardContent>
             </Card>
@@ -526,6 +478,28 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
         </Tabs>
       </div>
     </PageShell>
+  );
+}
+
+/**
+ * The same checklist the Due diligence tab shows. This card used to count five
+ * `dueDiligenceData` flags that nothing in the app writes, so it read "0/5"
+ * even with the real checklist finished.
+ */
+function DueDiligenceMetric({ propertyId }: { propertyId: number }) {
+  const { data, isError } = useDueDiligenceChecklist(propertyId);
+  const items = (data?.items ?? []) as DiligenceItem[];
+  const { done, total } = checklistProgress(items);
+  const value = data ? `${done} of ${total} done` : isError ? "Couldn't load" : "—";
+  const allDone = total > 0 && done === total;
+  const anyFailed = items.some((i) => readChecklistItem(i, items).status === "failed");
+  return (
+    <MetricCard
+      icon={CheckCircle2}
+      label="Due diligence"
+      value={value}
+      tone={allDone && !anyFailed ? "positive" : done > 0 ? "warning" : undefined}
+    />
   );
 }
 

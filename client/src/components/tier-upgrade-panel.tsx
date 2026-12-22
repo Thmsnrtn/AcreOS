@@ -1,10 +1,8 @@
-import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Check, X, Sparkles } from "lucide-react";
-import { useAuth } from "@/hooks/use-auth";
 import { usd } from "@/lib/format";
 import { TIER_PRICES_CENTS } from "@shared/billing/tier-pricing";
 import { TIER_LIMITS, isTierVisible, nextPaidTier } from "@shared/billing/tier-limits";
@@ -32,7 +30,6 @@ const ALL_LAUNCH_TIERS = [
     price: 0,
     yearlyPrice: 0,
     description: "Explore the platform",
-    cta: "Get started",
     highlighted: false,
   },
   {
@@ -41,7 +38,6 @@ const ALL_LAUNCH_TIERS = [
     price: TIER_PRICES_CENTS.starter.priceMonthlyCents / 100,
     yearlyPrice: TIER_PRICES_CENTS.starter.priceYearlyCents / 100,
     description: "Replace your spreadsheet",
-    cta: "Start free trial",
     highlighted: false,
   },
   {
@@ -50,7 +46,6 @@ const ALL_LAUNCH_TIERS = [
     price: TIER_PRICES_CENTS.pro.priceMonthlyCents / 100,
     yearlyPrice: TIER_PRICES_CENTS.pro.priceYearlyCents / 100,
     description: "For serious operators",
-    cta: "Start free trial",
     highlighted: true,
   },
   {
@@ -59,7 +54,6 @@ const ALL_LAUNCH_TIERS = [
     price: TIER_PRICES_CENTS.scale.priceMonthlyCents / 100,
     yearlyPrice: TIER_PRICES_CENTS.scale.priceYearlyCents / 100,
     description: "For growing teams",
-    cta: "Start free trial",
     highlighted: false,
   },
 ];
@@ -152,9 +146,21 @@ function FeatureCell({ value }: { value: string | boolean }) {
   return <span className="text-sm">{value}</span>;
 }
 
+const TIER_ORDER: Record<TierKey, number> = { free: 0, starter: 1, pro: 2, scale: 3 };
+
 interface TierUpgradePanelProps {
-  onSelectTier?: (tier: string) => void;
-  currentTier?: string;
+  /** Required: a plan button with nothing behind it is what this panel used to ship. */
+  onSelectTier: (tier: TierKey) => void;
+  /** A checkout is being opened; the buttons wait for it. */
+  pending?: boolean;
+  /** Billing choice, shared with the page's plan cards. */
+  annual: boolean;
+  onAnnualChange: (annual: boolean) => void;
+  /** False hides the annual choice: there is no annual price to check out with. */
+  annualAvailable: boolean;
+  /** Moving to Free is a cancellation, so it needs a subscription to cancel. */
+  canCancel: boolean;
+  currentTier?: TierKey;
   /**
    * Vesper §3 — when set, this tier card receives a "Recommended" badge
    * and visual emphasis. Used by the cancellation flow to nudge the user
@@ -163,9 +169,7 @@ interface TierUpgradePanelProps {
   highlightedTier?: TierKey | null;
 }
 
-export function TierUpgradePanel({ onSelectTier, currentTier, highlightedTier }: TierUpgradePanelProps) {
-  const [annual, setAnnual] = useState(false);
-  const { user } = useAuth();
+export function TierUpgradePanel({ onSelectTier, pending, annual, onAnnualChange, annualAvailable, canCancel, currentTier, highlightedTier }: TierUpgradePanelProps) {
   const activeTier = currentTier || "free";
 
   // Lens 3 (Pricing Coherence): when the caller doesn't override
@@ -179,14 +183,14 @@ export function TierUpgradePanel({ onSelectTier, currentTier, highlightedTier }:
   return (
     <div className="space-y-8">
       {/* Billing toggle */}
-      <div className="flex items-center justify-center gap-3">
+      {annualAvailable && <div className="flex items-center justify-center gap-3">
         <span className={`text-sm ${!annual ? "font-semibold" : "text-muted-foreground"}`}>Monthly</span>
         <button
           type="button"
           role="switch"
           aria-checked={annual}
           aria-label="Toggle annual billing"
-          onClick={() => setAnnual(!annual)}
+          onClick={() => onAnnualChange(!annual)}
           className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
             annual ? "bg-primary" : "bg-muted"
           }`}
@@ -201,7 +205,7 @@ export function TierUpgradePanel({ onSelectTier, currentTier, highlightedTier }:
         <span className={`text-sm ${annual ? "font-semibold" : "text-muted-foreground"}`}>
           Annual <Badge variant="secondary" className="ml-1 text-xs">Save 17%</Badge>
         </span>
-      </div>
+      </div>}
 
       {/* Tier cards — sized for up to 4 tiers (Free / Starter / Pro / Scale). */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
@@ -249,14 +253,21 @@ export function TierUpgradePanel({ onSelectTier, currentTier, highlightedTier }:
                 </div>
               </CardHeader>
               <CardContent className="pt-4">
-                <Button
-                  className="w-full"
-                  variant={showHighlight ? "default" : "outline"}
-                  disabled={isCurrentTier}
-                  onClick={() => onSelectTier?.(tier.id)}
-                >
-                  {isCurrentTier ? "Current plan" : tier.cta}
-                </Button>
+                {(isCurrentTier || tier.id !== "free" || canCancel) && (
+                  <Button
+                    className="w-full"
+                    variant={showHighlight ? "default" : "outline"}
+                    disabled={isCurrentTier || pending}
+                    onClick={() => onSelectTier(tier.id)}
+                    data-testid={`button-select-tier-${tier.id}`}
+                  >
+                    {/* The plan cards' words. Not "Start free trial": this opens
+                        a checkout that can charge today. */}
+                    {isCurrentTier
+                      ? "Current plan"
+                      : `${TIER_ORDER[tier.id] < TIER_ORDER[activeTier] ? "Switch" : "Upgrade"} to ${tier.name}`}
+                  </Button>
+                )}
               </CardContent>
             </Card>
           );
@@ -299,21 +310,14 @@ export function TierUpgradePanel({ onSelectTier, currentTier, highlightedTier }:
   );
 }
 
-interface PlanComparisonModalProps {
+interface PlanComparisonModalProps extends TierUpgradePanelProps {
   open: boolean;
   onClose: () => void;
   currentTier: TierKey;
-  /**
-   * Vesper §3 — preselect a recommended tier (e.g. when the cancellation
-   * flow nudges Empire/Operator users toward a cheaper plan instead of a
-   * full cancel).
-   */
-  highlightedTier?: TierKey | null;
 }
 
-const TIER_ORDER: Record<TierKey, number> = { free: 0, starter: 1, pro: 2, scale: 3 };
-
-export function PlanComparisonModal({ open, onClose, currentTier, highlightedTier }: PlanComparisonModalProps) {
+export function PlanComparisonModal({ open, onClose, ...panel }: PlanComparisonModalProps) {
+  const { currentTier, highlightedTier } = panel;
   // The highlight arrives from two directions: the cancellation flow nudging
   // DOWN, and the usage-limit upgrade link (/settings#billing?tier=pro)
   // nudging UP. Word the title by which way the suggested tier points.
@@ -332,7 +336,7 @@ export function PlanComparisonModal({ open, onClose, currentTier, highlightedTie
             Compare Free, Starter, Pro, and Scale plan features and pricing.
           </DialogDescription>
         </DialogHeader>
-        <TierUpgradePanel currentTier={currentTier} highlightedTier={highlightedTier} />
+        <TierUpgradePanel {...panel} />
       </DialogContent>
     </Dialog>
   );

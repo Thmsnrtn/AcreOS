@@ -61,7 +61,7 @@ import { normalizeUnitLabel } from "./routes-rentals";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { isCalendarDate } from "@shared/dates/calendar";
-import { planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
+import { IMPORTED_LEASE_NOTE, planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
 
 /**
  * A lease date is a real calendar day (YYYY-MM-DD) or absent. A blank cell
@@ -533,8 +533,8 @@ export function registerRentRollImportRoutes(app: Express): void {
             isSection8: false,
             state: parsed.data.state.toUpperCase(),
             notes: ended && !u.leaseStart
-              ? "Imported from seller's rent roll at acquisition. The roll states no start date for this ended lease; its end date is recorded as its start."
-              : "Imported from seller's rent roll at acquisition.",
+              ? `${IMPORTED_LEASE_NOTE} The roll states no start date for this ended lease; its end date is recorded as its start.`
+              : IMPORTED_LEASE_NOTE,
           }).returning();
           createdLeases++;
 

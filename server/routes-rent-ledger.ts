@@ -219,7 +219,14 @@ const scheduledPreviewSchema = z.object({
   leaseId: z.string().uuid().optional(),
 });
 
-const generateScheduledSchema = scheduledPreviewSchema;
+const generateScheduledSchema = scheduledPreviewSchema.extend({
+  /**
+   * The first month to post (YYYY-MM-01), picked on the Rent due card. The only
+   * way to post months from before the ledger's first one, and for one lease at
+   * a time, so a whole account is never back-filled in one call.
+   */
+  fromMonth: isoDate.regex(/-01$/, "Use the first day of the month.").optional(),
+}).refine((b) => !b.fromMonth || b.leaseId, { path: ["leaseId"], message: "Choose one lease to post earlier months for." });
 
 // P3-3 rent collection: create a card checkout for what the lease still owes.
 // Amount omitted ⇒ the full derived outstanding across every open charge.
@@ -1077,6 +1084,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         organizationId: orgId,
         throughDate,
         leaseId: parsed.data.leaseId,
+        fromMonth: parsed.data.fromMonth,
         userId,
       });
 

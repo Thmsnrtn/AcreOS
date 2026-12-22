@@ -150,15 +150,21 @@ function assessRisks(property: typeof properties.$inferSelect): RiskAssessment {
   }
 
   // Check utilities
+  // `false` is a recorded "no". Nothing on record is not a finding, and used
+  // to print here as "No electric service available".
   const utilities = property.utilities;
-  if (!utilities?.electric) {
+  if (utilities?.electric === false) {
     accessIssues.push("No electric service available");
   }
-  if (!utilities?.water) {
+  if (utilities?.water === false) {
     accessIssues.push("No municipal water - well may be required");
   }
-  if (!utilities?.sewer) {
+  if (utilities?.sewer === false) {
     accessIssues.push("No sewer service - septic system may be required");
+  }
+  const unknown = (["electric", "water", "sewer"] as const).filter((u) => typeof utilities?.[u] !== "boolean");
+  if (unknown.length > 0) {
+    accessIssues.push(`Not checked, nothing on record: ${unknown.join(", ")}`);
   }
 
   // Check zoning

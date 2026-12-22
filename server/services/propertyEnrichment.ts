@@ -421,7 +421,7 @@ export class PropertyEnrichmentService {
         case "soil":
           result.environment = result.environment || {};
           result.environment.soilType = data.soilType;
-          result.environment.soilSuitability = data.suitability;
+          result.environment.soilSuitability = data.suitability ?? undefined;
           // Wave-2: the soil category also carries the SSURGO septic
           // interpretation when available. Honest-null: absent stays absent.
           result.environment.septicRating = data.septicRating ?? undefined;
@@ -430,7 +430,8 @@ export class PropertyEnrichmentService {
           
         case "environmental":
           result.environment = result.environment || {};
-          result.environment.epaFacilitiesNearby = data.superfundSites?.length || 0;
+          // No list is no answer, not zero.
+          result.environment.epaFacilitiesNearby = Array.isArray(data.superfundSites) ? data.superfundSites.length : undefined;
           result.environment.epaRiskLevel = data.riskLevel;
           break;
           

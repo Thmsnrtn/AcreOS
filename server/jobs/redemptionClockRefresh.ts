@@ -41,6 +41,7 @@ import { realTaxCertificate } from "../services/onboarding/sampleFilters";
 import { taxCertificates, systemAlerts } from "@shared/schema";
 import { computeRedemptionDeadline, scraTollingHold } from "../services/redemptionClock";
 import { deadlineRuleFor, registerRedemptionExpiry } from "../services/tax/taxEvents";
+import { resolveRedemptionAlerts } from "../services/tax/redemptionAlerts";
 import {
   emitCertRedemptionApproaching,
   emitCertForeclosureEligible,
@@ -55,7 +56,10 @@ import { pushOrgEvent } from "../services/orgPushFanout";
 // it's inside a week I'm in the office calling the redeemer").
 const THRESHOLD_DAYS = 7;
 // 60-day redemption-approaching workflow window (cert.redemption_period_60d).
-const SIXTY_DAY_MS = 60 * 86_400_000;
+const SIXTY_DAYS = 60;
+
+/** "today", "in 1 day", "in 6 days" — when the redemption window closes. */
+const closesIn = (days: number) => (days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`);
 
 /**
  * Build the CertEventRow slice the workflow emitters need from a scanned cert
@@ -161,7 +165,6 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
   result.certsScanned = rows.length;
   const today = clock.now();
   const todayIso = today.toISOString().slice(0, 10);
-  const thresholdMs = THRESHOLD_DAYS * 86_400_000;
 
   for (const row of rows) {
     try {
@@ -218,13 +221,28 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
         }
       }
 
+      // Whole calendar days from today to the deadline: the one number every
+      // lane below reads. Both sides are date-only, so this is exact. The
+      // deadline day itself is 0 and still redeemable, as it is on the clock
+      // and in the deed gate; the window has lapsed only below 0. Until
+      // 2026-12-21 the lanes compared the deadline's midnight with the time the
+      // job ran, so on the last day an owner could redeem it said "file
+      // foreclosure" and skipped the last-day alert.
+      const daysUntil = (Date.parse(recomputed) - Date.parse(todayIso)) / 86_400_000;
+      // Which certificate, and what its date rests on, for the sentence the
+      // customer reads.
+      const parcel = `${row.county} County, ${row.state} (APN ${row.apn})`;
+      const basis =
+        row.deadlineSource === "operator_entered"
+          ? "Deadline as entered from the county's records."
+          : "Deadline computed by AcreOS from its preliminary state rule — confirm it with the county.";
+
       // 1b. The 90- and 30-day alerts (V-Tax-1 T2: alerts at 90/30/7 days).
       //     One in-app alert per certificate per deadline per threshold; the
       //     7-day alert below repeats daily inside the last week.
       // Only the tightest threshold crossed fires: a certificate first seen 20
       // days out gets the 30-day alert, not the 90-day one as well.
-      const until = Math.ceil((new Date(recomputed).getTime() - today.getTime()) / 86_400_000);
-      const tightest = until < 0 ? null : ([30, 90] as const).find((d) => until <= d) ?? null;
+      const tightest = daysUntil < 0 ? null : ([30, 90] as const).find((d) => daysUntil <= d) ?? null;
       for (const days of tightest === null ? [] : [tightest]) {
         const marker = `redemption_clock_${days}d:${row.id}:${recomputed}`;
         const [seen] = await db
@@ -238,16 +256,17 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
           alertType: `redemption_clock_${days}d`,
           organizationId: row.organizationId,
           severity: "warning",
-          title: `Redemption window closes within ${days} days (${until} day(s))`,
+          // Open for weeks, so it names the date, not a count that goes stale.
+          title: `Redemption window closes within ${days} days`,
           message: marker,
           relatedEntityType: "tax_certificate",
           metadata: {
             certificateId: row.id,
             state: row.state,
             redemptionDeadline: recomputed,
-            daysRemaining: until,
+            daysRemaining: daysUntil,
             deadlineSource: row.deadlineSource,
-            summary: `Redemption window closes in ${until} day(s) (${recomputed}). ${row.deadlineSource === "operator_entered" ? "Deadline as entered from the county's records." : "Deadline computed by AcreOS from its preliminary state rule — confirm it with the county."}`,
+            summary: `${parcel}: the redemption window closes on ${recomputed}. ${basis}`,
           },
         });
         result.alertsEmitted += 1;
@@ -257,8 +276,6 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       //    - deadline is <= THRESHOLD_DAYS away (counting today as 0)
       //    - deadline has not already passed (overdue is its own surface)
       //    - we haven't already emitted today's alert for this cert
-      const deadlineMs = new Date(recomputed).getTime();
-      const msUntil = deadlineMs - today.getTime();
 
       // ── Workflow lanes (audit Wave 1, beta→core) ─────────────────────────
       // These fire the cert.* workflow trigger events for the tax-lien / deed
@@ -268,9 +285,11 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       // deadline. Rows are already scoped to status = "active", so neither
       // event ever fires for a redeemed / deed-obtained / cancelled cert.
 
+      const marker60 = `cert_redemption_60d_event:${row.id}:${recomputed}`;
+      const markerFc = `cert_foreclosure_eligible_event:${row.id}:${recomputed}`;
+
       // 60-day redemption-approaching lane. cert.redemption_period_60d.
-      if (msUntil >= 0 && msUntil <= SIXTY_DAY_MS) {
-        const marker60 = `cert_redemption_60d_event:${row.id}:${recomputed}`;
+      if (daysUntil >= 0 && daysUntil <= SIXTY_DAYS) {
         const [existing60] = await db
           .select({ id: systemAlerts.id })
           .from(systemAlerts)
@@ -282,7 +301,6 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
           )
           .limit(1);
         if (!existing60) {
-          const days60 = Math.ceil(msUntil / 86_400_000);
           // Marker and workflow hand-off commit together (DEFECT-0114).
           await db.transaction(async (tx) => {
             await tx.insert(systemAlerts).values({
@@ -290,15 +308,15 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
               alertType: "cert_redemption_60d",
               organizationId: row.organizationId,
               severity: "warning",
-              title: `Redemption window closes within 60 days (${days60} day(s))`,
+              title: `Redemption window closes within ${SIXTY_DAYS} days`,
               message: marker60,
               relatedEntityType: "tax_certificate",
               metadata: {
                 certificateId: row.id,
                 state: row.state,
                 redemptionDeadline: recomputed,
-                daysRemaining: days60,
-                summary: `Redemption window closes in ${days60} day(s) — decide posture: extend (if allowed), accept redemption-in-progress, or prepare the foreclosure filing.`,
+                daysRemaining: daysUntil,
+                summary: `${parcel}: the redemption window closes on ${recomputed}. ${basis} Decide posture: extend (if allowed), accept redemption-in-progress, or prepare the foreclosure filing.`,
               },
             });
             await emitCertRedemptionApproaching(
@@ -318,8 +336,8 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       // servicemember during the tolled period. The approaching-window
       // lanes above are operator warnings, not foreclosure steps, and are
       // unchanged.
-      if (msUntil < 0 && scraTollingHold(row.scraTollingApplied) === null) {
-        const markerFc = `cert_foreclosure_eligible_event:${row.id}:${recomputed}`;
+      const lapsed = daysUntil < 0 && scraTollingHold(row.scraTollingApplied) === null;
+      if (lapsed) {
         const [existingFc] = await db
           .select({ id: systemAlerts.id })
           .from(systemAlerts)
@@ -331,7 +349,6 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
           )
           .limit(1);
         if (!existingFc) {
-          const daysOver = Math.ceil(-msUntil / 86_400_000);
           // Marker and workflow hand-off commit together (DEFECT-0114).
           await db.transaction(async (tx) => {
             await tx.insert(systemAlerts).values({
@@ -346,8 +363,8 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
                 certificateId: row.id,
                 state: row.state,
                 redemptionDeadline: recomputed,
-                daysSinceDeadline: daysOver,
-                summary: `Redemption window closed ${daysOver} day(s) ago with no redemption — file foreclosure, sell the certificate, or write it off.`,
+                daysSinceDeadline: -daysUntil,
+                summary: `${parcel}: the redemption window closed on ${recomputed} with no redemption recorded. ${basis} File foreclosure, sell the certificate, or write it off.`,
               },
             });
             await emitCertForeclosureEligible(
@@ -359,8 +376,24 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
         }
       }
 
-      const crossesThreshold = msUntil >= 0 && msUntil <= thresholdMs;
-      if (!crossesThreshold) continue;
+      const crossesThreshold = daysUntil >= 0 && daysUntil <= THRESHOLD_DAYS;
+      if (!crossesThreshold) {
+        // One open alert per certificate: the one for where its window stands
+        // now. Every older one is resolved — the wider lanes, an earlier
+        // deadline's, and any "closes in N days" once the window has lapsed or
+        // is held for SCRA.
+        const current = lapsed
+          ? markerFc
+          : daysUntil >= 0 && daysUntil <= 30
+            ? `redemption_clock_30d:${row.id}:${recomputed}`
+            : daysUntil >= 0 && daysUntil <= SIXTY_DAYS
+              ? marker60
+              : daysUntil >= 0 && daysUntil <= 90
+                ? `redemption_clock_90d:${row.id}:${recomputed}`
+                : null;
+        await resolveRedemptionAlerts(db, row.organizationId, row.id, current);
+        continue;
+      }
 
       // Idempotent emit: use a synthetic dedupe key in the message body
       // (alertType + cert id + today). One alert per cert per UTC day.
@@ -377,27 +410,31 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
         .limit(1);
       if (existing) continue;
 
-      const daysRemaining = Math.ceil(msUntil / 86_400_000);
-      await db.insert(systemAlerts).values({
-        type: "redemption_clock_threshold",
-        alertType: "redemption_clock_threshold",
-        organizationId: row.organizationId,
-        // severity vocabulary is info | warning | critical (see
-        // systemAlerts schema). <=1d remaining is critical, otherwise warning.
-        severity: msUntil <= 86_400_000 ? "critical" : "warning",
-        title: `Redemption window closes in ${daysRemaining} day(s)`,
-        // Stash the dedupe marker AS the message so the lookup above is
-        // a cheap equality test. The UI prefers `metadata.summary` so the
-        // raw marker stays invisible to users.
-        message: dedupeMarker,
-        relatedEntityType: "tax_certificate",
-        metadata: {
-          certificateId: row.id,
-          state: row.state,
-          redemptionDeadline: recomputed,
-          daysRemaining,
-          summary: `Redemption window closes in ${daysRemaining} day(s).`,
-        },
+      // Today's alert replaces every older one for this certificate, together:
+      // the customer sees one alert counting down, not one per day.
+      await db.transaction(async (tx) => {
+        await resolveRedemptionAlerts(tx, row.organizationId, row.id, dedupeMarker);
+        await tx.insert(systemAlerts).values({
+          type: "redemption_clock_threshold",
+          alertType: "redemption_clock_threshold",
+          organizationId: row.organizationId,
+          // severity vocabulary is info | warning | critical (see
+          // systemAlerts schema). <=1d remaining is critical, otherwise warning.
+          severity: daysUntil <= 1 ? "critical" : "warning",
+          title: `Redemption window closes ${closesIn(daysUntil)}`,
+          // Stash the dedupe marker AS the message so the lookup above is
+          // a cheap equality test. Today shows `metadata.summary` (routes-today
+          // alertItems), so the raw marker stays invisible to users.
+          message: dedupeMarker,
+          relatedEntityType: "tax_certificate",
+          metadata: {
+            certificateId: row.id,
+            state: row.state,
+            redemptionDeadline: recomputed,
+            daysRemaining: daysUntil,
+            summary: `${parcel}: the redemption window closes ${closesIn(daysUntil)}, on ${recomputed}. ${basis}`,
+          },
+        });
       });
       result.alertsEmitted += 1;
 
@@ -408,8 +445,8 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       // cannot count as a cert error or skip the remaining certs.
       await pushOrgEvent(row.organizationId, {
         family: "redemption_alert",
-        title: `Redemption window closes in ${daysRemaining} day(s)`,
-        body: `${row.county} County, ${row.state} (APN ${row.apn}): redemption deadline ${recomputed}.`,
+        title: `Redemption window closes ${closesIn(daysUntil)}`,
+        body: `${parcel}: redemption deadline ${recomputed}.`,
         url: "/redemption-clock",
         tag: `redemption-${row.id}`,
       });

@@ -575,12 +575,14 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                   <span className="text-muted-foreground">EPA Sites Nearby</span>
                   <span
                     className={
-                      enrichmentData.environment.epaFacilitiesNearby && enrichmentData.environment.epaFacilitiesNearby > 0
-                        ? "text-acr-warn"
-                        : "text-acr-pos"
+                      enrichmentData.environment.epaFacilitiesNearby == null
+                        ? "text-muted-foreground"
+                        : enrichmentData.environment.epaFacilitiesNearby > 0
+                          ? "text-acr-warn"
+                          : "text-acr-pos"
                     }
                   >
-                    {enrichmentData.environment.epaFacilitiesNearby ?? 0}
+                    {enrichmentData.environment.epaFacilitiesNearby ?? "Not checked"}
                   </span>
                 </div>
                 )}

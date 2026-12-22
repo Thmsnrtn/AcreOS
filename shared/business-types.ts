@@ -549,6 +549,10 @@ export const BUSINESS_TYPES: Record<BusinessTypeId, BusinessTypeMeta> = {
     // balloon lives in the amortization schedule, never claimed). This was
     // creative_finance's ONLY genuinely-dead template lane — the deal→note bridge
     // (tpl_deal_closed / tpl_note_setup) and payment.missed dunning already fire —
+    // (Correction 2026-12-22: tpl_note_setup did NOT fire. It waited for a
+    // `closed_won` stage and an `owner_finance` type that do not exist. It now
+    // fires on a closed sale whose analysis carries a rate; the condition is
+    // checked by tests/unit/workflowTemplateConditionsCanOccur.test.ts.)
     // so the vertical now passes the honesty bar for core. rentalEvents.ts +
     // noteEvents.ts + workflowActionHonesty pin the live-trigger relationship.
     //

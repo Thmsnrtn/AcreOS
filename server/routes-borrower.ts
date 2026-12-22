@@ -20,7 +20,8 @@ import {
 // Which calendar day an instant fell on is a question about the LENDER's zone
 // — see dayInZone's header. The borrower's Form 1098 copy is derived by the
 // same generator the lender files from (borrowerCopy1098ForNote).
-import { borrowerCopy1098ForNote, dayInZone, resolveOrgTimeZone } from "./services/form1098Batch";
+import { dayInZone, resolveOrgTimeZone } from "./services/form1098Batch";
+import { borrowerCopy1098ForNote } from "./services/form1098Issue";
 import { quoteServicedNotePayoff } from "./services/notes/servicedNotePayoff";
 import { readNotePayments } from "./storage/wholeBookReads";
 import { buildPayoffLetter } from "./services/settlementRail/documents";
@@ -79,13 +80,14 @@ import {
   buildBorrowerCardCheckoutParams,
 } from "./services/customerMoneyRouting";
 import { isCategorySimulated } from "./utils/simulationMode";
-import { outstandingServicedLateFeesCents } from "./services/notes/servicedLateFees";
 import {
   achDebitInFlightForNote,
   nameCardCheckoutOnNote as nameCardCheckoutOnNoteWith,
   swapCardCheckoutSlot,
   type CheckoutSessionsClient,
 } from "./services/borrower/cardCheckoutGuard";
+import { buildBorrowerPortalLoan, portalMessage, portalPayment } from "./services/borrower/portalView";
+import { BORROWER_LINK_HEADER, type BorrowerPortalServicing } from "@shared/notes/borrowerPortalView";
 import { lenderServicingPhase, servicingEndedBorrowerMessage } from "./services/borrower/servicingPhase";
 import {
   renderBorrowerStatementPdf,
@@ -344,7 +346,7 @@ function sunsetMiddleware(sunsetDateStr: string = BORROWER_PORTAL_SUNSET_DATE) {
 /** What the portal tells the borrower about the lender's servicing (ruling #3). */
 async function borrowerServicingState(
   organizationId: number,
-): Promise<{ phase: "full" } | { phase: "wind_down" | "ended"; paymentsThroughPortalUntil: string }> {
+): Promise<BorrowerPortalServicing> {
   const servicing = await lenderServicingPhase(organizationId);
   return servicing.phase === "full"
     ? { phase: "full" }
@@ -416,7 +418,7 @@ async function validateBorrowerSession(req: Request, res: Response, next: NextFu
     // trustworthy for the new tenant and must be re-issued.
     if (session.organizationId != null) {
       const [linkedNote] = await db
-        .select({ id: notes.id, organizationId: notes.organizationId })
+        .select({ id: notes.id, organizationId: notes.organizationId, accessToken: notes.accessToken })
         .from(notes)
         .where(and(eq(notes.id, session.noteId), liveNote()));
       if (!linkedNote || linkedNote.organizationId !== session.organizationId) {
@@ -430,6 +432,14 @@ async function validateBorrowerSession(req: Request, res: Response, next: NextFu
         });
         await storage.deleteBorrowerSession(sessionToken);
         res.clearCookie('borrower_session');
+        return Errors.unauthorized(res);
+      }
+      // One cookie per browser: a borrower with two loans who opens the second
+      // link still holds the first loan's session. The page names the link it
+      // was opened with, and a session for another loan does not answer it.
+      // The session itself is left alone; it is still good for its own link.
+      const openedLink = req.headers[BORROWER_LINK_HEADER];
+      if (openedLink !== undefined && openedLink !== linkedNote.accessToken) {
         return Errors.unauthorized(res);
       }
     }
@@ -582,36 +592,9 @@ export function registerBorrowerRoutes(app: Express): void {
         path: '/',
       });
       
-      // Get payments for this note
-      const notePayments = await readNotePayments(note.organizationId, note.id);
-      
-      // Get property info if linked
-      let property = null;
-      if (note.propertyId) {
-        property = await storage.getProperty(note.organizationId, note.propertyId);
-      }
-      
-      // Get borrower info
-      let borrower = null;
-      if (note.borrowerId) {
-        borrower = await storage.getLead(note.organizationId, note.borrowerId);
-      }
-      
-      // The portal is AcreOS-branded but AcreOS collects nothing here — the
-      // lender does, on the lender's own processor (founder ruling
-      // 2026-07-29). The borrower is entitled to know whose money this is
-      // before they hand over a card, so the lender's name ships with the
-      // loan data and is rendered next to the pay button.
-      const lenderOrg = await storage.getOrganization(note.organizationId);
-
+      // Named fields only, the same ones the session read sends: portalView.ts.
       res.json({
-        note: { ...note, property },
-        payments: notePayments,
-        borrower: borrower ? { firstName: borrower.firstName, lastName: borrower.lastName } : null,
-        lenderName: lenderOrg?.name || null,
-        // What the portal still does for this loan (ruling #3): the borrower
-        // is told during the wind-down, and after it, to pay the lender.
-        servicing: await borrowerServicingState(note.organizationId),
+        ...(await buildBorrowerPortalLoan(note, email.toLowerCase(), await borrowerServicingState(note.organizationId))),
         sessionToken, // Also return in response for clients that prefer header-based auth
       });
     } catch (err) {
@@ -744,36 +727,7 @@ export function registerBorrowerRoutes(app: Express): void {
         return Errors.notFound(res, "loan");
       }
 
-      // Get payments for this note
-      const notePayments = await readNotePayments(note.organizationId, note.id);
-      
-      // Get property info if linked
-      let property = null;
-      if (note.propertyId) {
-        property = await storage.getProperty(note.organizationId, note.propertyId);
-      }
-      
-      // Get borrower info
-      let borrower = null;
-      if (note.borrowerId) {
-        borrower = await storage.getLead(note.organizationId, note.borrowerId);
-      }
-      
-      res.json({
-        note: { ...note, property },
-        payments: notePayments,
-        // What the portal still does for this loan (ruling #3).
-        servicing: await borrowerServicingState(note.organizationId),
-        // Assessed and unpaid (ruling #6): the portal payment covers them, so
-        // the statement's amount due is payable here.
-        lateFeesOwedCents: await outstandingServicedLateFeesCents(note.organizationId, note.id),
-        borrower: borrower ? { firstName: borrower.firstName, lastName: borrower.lastName } : null,
-        session: {
-          email: session.email,
-          createdAt: session.createdAt,
-          expiresAt: session.expiresAt,
-        },
-      });
+      res.json(await buildBorrowerPortalLoan(note, session.email, await borrowerServicingState(note.organizationId)));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -1071,12 +1025,12 @@ export function registerBorrowerRoutes(app: Express): void {
         // The other writer (the Connect webhook, or a retried click) posted
         // this session first. Return 200 with the existing payment so the
         // client treats this as success.
-        return res.json({ success: true, payment: result.payment, message: "Payment already recorded" });
+        return res.json({ success: true, payment: portalPayment(result.payment), message: "Payment already recorded" });
       }
 
       res.json({
         success: true,
-        payment: result.payment,
+        payment: portalPayment(result.payment),
         newBalance: result.remainingBalanceCents / 100,
         lateFeeApplied: result.lateFeeCents / 100,
         installment: result.installment,
@@ -1870,6 +1824,7 @@ export function registerBorrowerRoutes(app: Express): void {
       if (statementType === '1098') {
         // 1098 Interest Statement for tax year
         const taxYear = year ? Number(year) : clock.now().getFullYear() - 1;
+        if (!Number.isInteger(taxYear)) return Errors.badRequest(res, "year must be a 4-digit year");
 
         // ONE DERIVATION. This branch used to compute its own Box 1 and set
         // Box 2 to `note.currentBalance` — today's balance, not the principal
@@ -1901,6 +1856,8 @@ export function registerBorrowerRoutes(app: Express): void {
           principalBalance: f.box2OutstandingMortgagePrincipalCents / 100,
           refundOfOverpaidInterest: f.box4RefundOfOverpaidInterestCents / 100,
           loanOriginationDate: f.box3MortgageOriginationDate,
+          propertyIsBorrowerAddress: f.box7PropertyAddressSameAsBorrower,
+          propertyDescription: f.box8PropertyAddressOrDescription,
         };
       } else {
         // Regular account statement
@@ -2107,7 +2064,7 @@ export function registerBorrowerRoutes(app: Express): void {
       const msgs = await storage.getBorrowerMessages(session.organizationId, session.noteId);
       // Mark lender messages as read since borrower is viewing them
       await storage.markBorrowerMessagesRead(session.noteId, "lender");
-      res.json(msgs);
+      res.json(msgs.map(portalMessage));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -2153,7 +2110,7 @@ export function registerBorrowerRoutes(app: Express): void {
         messageId: msg.id,
         content: sanitized,
       });
-      res.status(201).json(msg);
+      res.status(201).json(portalMessage(msg));
     } catch (err) {
       Errors.internal(res, err);
     }
