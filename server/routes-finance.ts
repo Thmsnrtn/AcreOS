@@ -32,7 +32,7 @@ import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
 import { calculateAmortizationSchedule } from "./storage/noteRepo";
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
-import { splitPaymentCents, decimalDollarsToCents, percentStringToBps } from "./services/notePaymentMath";
+import { decimalDollarsToCents } from "./services/notePaymentMath";
 import { receivedAtFor } from "./services/notes/paymentReceivedDate";
 import { isCalendarDate } from "@shared/dates/calendar";
 import {
@@ -1613,37 +1613,13 @@ export function registerFinanceRoutes(app: Express): void {
           achStatus: inFlight.status,
         });
       }
-      // More than the payoff is refused here rather than posted with an
-      // unapplied excess: the lender is recording money by hand and can
-      // record the right amount (the portal cannot un-send a card charge).
-      // The payoff includes late fees owed: the posting rule takes the fee
-      // from money above the installment first, so the guard measures what
-      // is left for principal and interest — otherwise the quoted payoff was
-      // refused as "more than the payoff", and the suggested lower amount
-      // left the note open by the fee (audit of 7cc7345). Assessing first is
-      // what the posting does anyway (idempotent; the daily job would too).
-      const { assessServicedNoteLateFee, outstandingServicedLateFeesCents, feeFromExcessCents } = await import(
-        "./services/notes/servicedLateFees"
-      );
-      await assessServicedNoteLateFee(note, receivedAt);
-      const feeCents = feeFromExcessCents({
-        amountCents,
-        scheduledCents: note.monthlyPayment != null ? decimalDollarsToCents(note.monthlyPayment) : null,
-        outstandingFeeCents: await outstandingServicedLateFeesCents(org.id, note.id),
-      });
-      const guard = splitPaymentCents({
-        paymentAmountCents: amountCents - feeCents,
-        currentBalanceCents: Math.max(0, decimalDollarsToCents(note.currentBalance)),
-        annualRateBps: percentStringToBps(note.interestRate),
-      });
-      if (guard.residueCents > 0) {
-        return Errors.badRequest(res, "This amount is more than the note's payoff. Record the payoff amount, and return or apply the excess outside this form.", {
-          payoffCents: amountCents - guard.residueCents,
-          lateFeesIncludedCents: feeCents,
-        });
-      }
-
-      const { postServicedNotePayment, AchDebitInFlightError } = await import("./services/borrower/portalPaymentPosting");
+      // More than the payoff is refused rather than posted with an unapplied
+      // excess: the lender is recording money by hand and can record the right
+      // amount (the portal cannot un-send a card charge). The posting rule
+      // measures it, under the note's row lock and with the allocation it is
+      // about to post, so the guard and the posting are one number: the payoff
+      // the quote gives for the day the money was received, late fees included.
+      const { postServicedNotePayment, AchDebitInFlightError, MoreThanPayoffError } = await import("./services/borrower/portalPaymentPosting");
       let result: Awaited<ReturnType<typeof postServicedNotePayment>>;
       try {
         result = await postServicedNotePayment({
@@ -1658,8 +1634,15 @@ export function registerFinanceRoutes(app: Express): void {
           // runs under the note's row lock, so a debit claimed after the
           // check above is still seen (DEFECT-0265).
           refuseIfAchDebitInFlight: true,
+          refuseMoreThanPayoff: true,
         });
       } catch (postErr) {
+        if (postErr instanceof MoreThanPayoffError) {
+          return Errors.badRequest(res, "This amount is more than the note's payoff. Record the payoff amount, and return or apply the excess outside this form.", {
+            payoffCents: postErr.payoffCents,
+            lateFeesIncludedCents: postErr.lateFeesIncludedCents,
+          });
+        }
         if (postErr instanceof AchDebitInFlightError) {
           return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", "An autopay debit for this note is still processing. Record a payment once it settles (or fails), so the installment is not paid twice.", {
             achAttemptId: postErr.achAttemptId,
@@ -1698,6 +1681,7 @@ export function registerFinanceRoutes(app: Express): void {
         nextPaymentDate: result.nextPaymentDate,
         remainingBalanceCents: result.remainingBalanceCents,
         lateFeeCents: result.lateFeeCents,
+        unappliedCents: result.unappliedCents,
       });
     } catch (err) {
       Errors.internal(res, err);
