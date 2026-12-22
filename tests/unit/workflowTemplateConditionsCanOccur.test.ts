@@ -187,7 +187,7 @@ describe("each deal template runs at the moment its description names", () => {
 
   it("closing an owner-financed sale creates the three note tasks", async () => {
     const t = byId("tpl_note_setup");
-    h.getActiveWorkflowsByTrigger.mockResolvedValue([{ id: 1, organizationId: 7, isActive: true, ...t }]);
+    h.getActiveWorkflowsByTrigger.mockResolvedValue([{ organizationId: 7, isActive: true, ...t }]);
     const event = emittedFor("deal.stage_changed").find((e) => label(e) === "closed/disposition/financed")!;
     await workflowEngine.triggerWorkflows(event);
     const titles = h.createTask.mock.calls.map((c) => String(c[0].title));
