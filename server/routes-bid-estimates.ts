@@ -371,20 +371,25 @@ export function registerBidEstimateRoutes(app: Express): void {
         const file = req.file;
         if (!file) return Errors.badRequest(res, "No PDF uploaded.");
 
-        // pdf-parse 2.x exports a function default that takes a Buffer. The
-        // module load sits OUTSIDE the parse's try: failing to load it is a
-        // fault of ours (a 500), not a problem with the operator's file.
-        const pdfParseMod: any = await import("pdf-parse");
-        const pdfParse = pdfParseMod.default ?? pdfParseMod;
+        // pdf-parse 2.x exports a PDFParse class and no default export (the
+        // 1.x shape, a default function, is gone). The module load sits
+        // OUTSIDE the parse's try: failing to load it is a fault of ours (a
+        // 500), not a problem with the operator's file. pageJoiner "" keeps
+        // the parser's "-- 1 of N --" page markers out of the text, so a
+        // scanned PDF with no text still reads as too short below.
+        const { PDFParse } = await import("pdf-parse");
+        const parser = new PDFParse({ data: new Uint8Array(file.buffer) });
         let pdfText: string;
         try {
-          const parsed = await pdfParse(file.buffer);
+          const parsed = await parser.getText({ pageJoiner: "" });
           pdfText = String(parsed?.text ?? "").trim();
         } catch (err) {
           // The file is not a PDF the parser can read. The parser's own text
           // is logged, not returned.
           logger.warn("[FF-5/FW-6] PDF parse failed", { orgId, err: String(err) });
           return Errors.badRequest(res, PDF_UNREADABLE_COPY, { code: "pdf_unreadable" });
+        } finally {
+          await parser.destroy().catch(() => undefined);
         }
 
         if (pdfText.length < 30) {

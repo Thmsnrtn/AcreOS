@@ -1,0 +1,15 @@
+## 2026-12-22 — Duet parked lane (fallback): the fix_and_flip bid PDF upload reads real PDFs again
+
+**What I found:** `POST /api/rehabs/:id/bids/extract-pdf` (fix_and_flip FF-5 / FW-6, the "upload a contractor's PDF estimate" path) answered every PDF as unreadable. The route called `(await import("pdf-parse")).default ?? module` as a function. The installed pdf-parse is 2.4.5, which has no default export: its module lists `PDFParse` and its exception classes only. So the call threw inside the parse's `try`, and every upload, readable or not, came back as the fixed-copy 400 `pdf_unreadable`. `tests/unit/bidExtractionAnswersByClass.test.ts` mocks pdf-parse with a default function, so it never saw the real shape.
+
+**What changed (draft PR):** the route reads the PDF with `new PDFParse({ data }).getText({ pageJoiner: "" })` and releases the parser in a `finally`, the same API `server/services/mail/mailLane.ts` and the signature tests use. `pageJoiner: ""` keeps the parser's `-- 1 of N --` page markers out of the text; without it, a scanned PDF of three blank pages reads as more than 30 characters and is sent to the model instead of being answered as a scan. The module load still sits outside the parse's `try`, so a failure to load the parser stays a 500 and is not blamed on the operator's file. The existing test's pdf-parse mock now has the library's real shape (a `PDFParse` class) and its source check looks for the new call.
+
+**Proof:** `tests/unit/bidPdfReadsARealPdf.test.ts` renders PDFs with jsPDF and parses them with the real pdf-parse (5 cases: a text PDF is read and its text reaches the model; page markers stay out; the parser is released; three blank pages are refused as a scan and reach no model; broken bytes stay `pdf_unreadable`). 5/5 fail on main 8766a38, 5/5 pass on the branch. Mutations caught 5/5: dropping `pageJoiner`, dropping the `destroy()`, dropping the 30-character check, replacing the parsed text, and parsing other bytes. The 12 test files that touch the bid routes, pdf-parse or the fix_and_flip drills pass (the three real-database ones run against a local Postgres).
+
+**Ratchet, measured in the same commit by `node scripts/ratchet.mjs --measure`:** colon-any 1204 -> 1203 (the untyped `pdfParseMod: any` goes). The contractor 1099 ratchet PR lowers the same baseline from 1204 too; whichever merges second needs main merged in and the baseline re-measured, which I'll do on that branch.
+
+**Ledger:** this targets no ledger item and claims no status change. fix_and_flip (a) is graded PROVEN from the 2026-12-01 journey walk, and that walk's record (`docs/evidence/2026-12-01/fix-and-flip-journey-walk.md`) does not mention a PDF upload or bid extraction, so the walk and this fault don't contradict each other. The desk grades.
+
+**Not in this PR:** OCR for scanned estimates. The route's own copy already says it's on the roadmap.
+
+**Next:** a built-but-unwired hunt across the ten parked verticals, reported in a note of its own and never deleting anything.
