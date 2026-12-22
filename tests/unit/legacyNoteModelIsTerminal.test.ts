@@ -319,15 +319,26 @@ describe("the house rule the ruling follows is still written down", () => {
     // ACH settlement entry) and routes-finance.ts x1 (the operator Record
     // payment guard). The pin is the measured count, not a floor: a
     // recorder going back to float math lowers it and fails here.
+    //
+    // Re-measured 2026-12-21: one call site. A payment that covers the payoff
+    // quote has to settle the note, so the split is decided by one function,
+    // allocateServicedPayment (notes/servicedPaymentAllocation.ts), which calls
+    // splitPaymentCents for the ordinary installment. Both posters call it, and
+    // the operator route's own copy of the guard is gone: the poster measures
+    // it under the row lock.
+    const poster = stripComments(
+      fs.readFileSync(path.join(ROOT, "server/services/borrower/portalPaymentPosting.ts"), "utf8"),
+    );
+    expect([...poster.matchAll(/\ballocateServicedPayment\s*\(/g)]).toHaveLength(2);
     expect(
       callSites,
-      "the splitPaymentCents call-site count moved from the measured 3 — a " +
+      "the splitPaymentCents call-site count moved from the measured 1 — a " +
         "payment recorder went back to doing its own float math, or a new " +
         "recorder legitimately adopted the shared split (re-measure and " +
         "rewrite this pin in the same commit). The house rule in " +
         "shared/finance/cents.ts is that money is summed and compared in " +
         "integer cents, never in JS floats.",
-    ).toBe(3);
+    ).toBe(1);
 
     const application = fs.readFileSync(
       path.join(ROOT, "server/services/paymentApplication/index.ts"),

@@ -1372,7 +1372,9 @@ export function registerRentLedgerRoutes(app: Express): void {
       const [lease] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
       if (!lease) return Errors.notFound(res, "Lease");
-      if (lease.status !== "active" && lease.status !== "pending_signature") {
+      // Rent still owed on an ended or renewed lease is still owed; only a
+      // draft has no tenancy to collect for.
+      if (lease.status === "draft") {
         return Errors.badRequest(res, "This lease is not in a state that collects rent.", { reason: "lease_not_collectable" });
       }
 

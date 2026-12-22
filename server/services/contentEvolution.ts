@@ -90,37 +90,16 @@ function generateSubjectVariations(original: string, currentOpenRate: number | n
 }
 
 // ── Pax Response Quality Evolution ──────────────────────────────────
-
-export interface PaxQualityMetrics {
-  averageRating: number;
-  responseCount: number;
-  topPatterns: { pattern: string; rating: number; frequency: number }[];
-  improvementSuggestions: string[];
-}
-
-export async function analyzePaxResponseQuality(orgId: number): Promise<PaxQualityMetrics> {
-  const topPatterns = [
-    { pattern: "Specific property recommendations", rating: 4.5, frequency: 35 },
-    { pattern: "Market analysis with data", rating: 4.2, frequency: 25 },
-    { pattern: "Step-by-step guidance", rating: 4.0, frequency: 20 },
-    { pattern: "Quick answer to factual question", rating: 3.8, frequency: 15 },
-    { pattern: "General advice without specifics", rating: 3.2, frequency: 5 },
-  ];
-
-  const avgRating = topPatterns.reduce((s, p) => s + p.rating * p.frequency, 0)
-    / topPatterns.reduce((s, p) => s + p.frequency, 0);
-
-  const suggestions: string[] = [];
-  if (avgRating < 4.0) suggestions.push("Increase specificity — reference actual deal data");
-  suggestions.push("Continue emphasizing data-backed recommendations");
-
-  return {
-    averageRating: parseFloat(avgRating.toFixed(2)),
-    responseCount: topPatterns.reduce((s, p) => s + p.frequency, 0),
-    topPatterns,
-    improvementSuggestions: suggestions,
-  };
-}
+/*
+ * `analyzePaxResponseQuality(orgId)` was here and is DELETED (2026-12-21). It
+ * ignored `orgId` and returned five hard-coded "patterns" with ratings (4.5,
+ * 4.2, 4.0, 3.8, 3.2) and frequencies that summed to a "responseCount" of
+ * 100, every time, for every organization. The customer route that served it,
+ * `GET /api/evolution/pax-quality`, had no client caller and is deleted with
+ * it. Pax quality that IS measured lives at `GET /api/founder/pax-quality`
+ * (server/routes-pax-quality.ts), which reads the real thumbs ratings on
+ * `ai_messages`. Pinned by tests/unit/noFabricatedCampaignOrPaxMetrics.test.ts.
+ */
 
 // ── Safe Evolution Domains ──────────────────────────────────────────
 

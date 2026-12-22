@@ -95,7 +95,7 @@ import { EmptyState } from "@/components/empty-state";
 import { QueryErrorFor } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
+import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CourthouseMode } from "@/components/mobile/CourthouseMode";
 import { CountyWatchesPanel } from "@/components/tax/CountyWatchesPanel";
@@ -125,6 +125,15 @@ interface Listing {
   // V-Tax-1 T3a: the max bid's rights-stack basis and any pre-bid discard.
   maxBidBasis?: MaxBidRecord | null;
   discard?: DiscardRecord | null;
+  /** What was paid, once won. */
+  winningBid?: string | null;
+  /** On a won lot: whether its certificate exists yet. */
+  hasCertificate?: boolean;
+}
+
+/** A won lot whose certificate was never created. */
+function needsCertificate(l: Listing): boolean {
+  return l.status === "won" && l.hasCertificate === false;
 }
 
 // Marcus / Lens 17 ordering: highest-margin first. The filter chips render
@@ -434,7 +443,9 @@ export default function AuctionWorksheetPage() {
         <Card><div className="p-5 space-y-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16" />)}
         </div></Card>
-      ) : isError ? (
+      ) : isError && !(courthouseMode && data) ? (
+        // Mid-auction a failed refresh keeps the lots already loaded: replacing
+        // the card with an error on every dead spot lost the bidder's place.
         <QueryErrorFor q={{ error, refetch, isRefetching }} what="the worksheet" />
       ) : listings.length === 0 ? (
         <EmptyState
@@ -453,20 +464,17 @@ export default function AuctionWorksheetPage() {
           }}
         />
       ) : courthouseMode ? (
-        <CourthouseMode
-          listings={listings.map((l) => ({
-            id: l.id,
-            apn: l.apn,
-            address: l.address,
-            county: l.county,
-            state: l.state,
-            minimumBid: l.minimumBid,
-            assessedValue: l.assessedValue,
-            maxBidCents: l.maxBidCents,
-            walkAwayAboveCents: l.walkAwayAboveCents,
-            status: l.status,
-          }))}
-        />
+        <>
+          {isError && (
+            <p className="text-xs text-acr-warning mb-3" role="status" data-testid="courthouse-stale">
+              Couldn't refresh the worksheet — these are the lots loaded earlier.
+            </p>
+          )}
+          {/* The whole listing: naming fields here dropped the discard and the
+              max bid's basis, so a phone offered discarded lots. */}
+          <CourthouseMode key={auctionId} listings={listings} />
+          <UnfinishedCertificates listings={listings} auctionId={auctionId ? Number(auctionId) : null} />
+        </>
       ) : (
         <div className="space-y-3">
           {listings.map((l) => (
@@ -505,7 +513,7 @@ function ListingRow({
   const isTerminal = listing.status === "won" || listing.status === "lost" || discarded;
 
   return (
-    <Card className={`p-4 ${isTerminal ? "opacity-60" : ""}`}>
+    <Card className={`p-4 ${isTerminal && !needsCertificate(listing) ? "opacity-60" : ""}`}>
       <div className="flex items-start gap-3">
         <button
           onClick={() => setExpanded((v) => !v)}
@@ -551,6 +559,7 @@ function ListingRow({
             {dayOfMode && !isTerminal && (
               <BidActionsRow listing={listing} onWon={() => setWonOpen(true)} />
             )}
+            {needsCertificate(listing) && <FinishCertificateButton listing={listing} onClick={() => setWonOpen(true)} />}
             {!dayOfMode && listing.status !== "won" && listing.status !== "lost" && <DiscardControl listing={listing} />}
           </div>
 
@@ -619,6 +628,54 @@ function ListingRow({
         onOpenChange={setWonOpen}
       />
     </Card>
+  );
+}
+
+function FinishCertificateButton({ listing, onClick }: { listing: Listing; onClick: () => void }) {
+  return (
+    <Button variant="outline" size="sm" className="shrink-0" onClick={onClick} data-testid={`button-finish-certificate-${listing.id}`}>
+      <ScrollText className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+      Finish the certificate
+    </Button>
+  );
+}
+
+/**
+ * Courthouse Mode shows one open lot at a time, so a win whose certificate
+ * still needs a detail had nowhere on the phone to be finished.
+ */
+function UnfinishedCertificates({ listings, auctionId }: { listings: Listing[]; auctionId: number | null }) {
+  // Held here, not read from the list: creating the certificate takes the lot
+  // off the list, and the dialog must stay to show the deadline it was given.
+  const [finishing, setFinishing] = useState<Listing | null>(null);
+  const [open, setOpen] = useState(false);
+  const unfinished = listings.filter(needsCertificate);
+  if (unfinished.length === 0 && !finishing) return null;
+  return (
+    <>
+      {unfinished.length > 0 && (
+        <Card className="p-4 mt-6 space-y-3" data-testid="unfinished-certificates">
+          <h2 className="text-sm font-semibold">
+            {unfinished.length === 1 ? "1 win has no certificate yet" : `${unfinished.length} wins have no certificate yet`}
+          </h2>
+          {unfinished.map((l) => (
+            <div key={l.id} className="flex items-center justify-between gap-3">
+              <span className="font-mono text-sm truncate">{l.apn}</span>
+              <FinishCertificateButton
+                listing={l}
+                onClick={() => {
+                  setFinishing(l);
+                  setOpen(true);
+                }}
+              />
+            </div>
+          ))}
+        </Card>
+      )}
+      {finishing && (
+        <WonBidDialog key={finishing.id} listing={finishing} auctionId={auctionId} open={open} onOpenChange={setOpen} />
+      )}
+    </>
   );
 }
 
@@ -803,6 +860,21 @@ function BidActionsRow({ listing, onWon }: { listing: Listing; onWon: () => void
   );
 }
 
+function OwnerOccupiedCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2 text-xs cursor-pointer">
+      <Checkbox
+        checked={checked}
+        onCheckedChange={(v) => onChange(v === true)}
+        aria-label="Parcel was owner-occupied at the sale"
+      />
+      <span className="text-muted-foreground">
+        Owner-occupied at the sale (several states run a different redemption period).
+      </span>
+    </label>
+  );
+}
+
 /**
  * Won → certificate. One tap records the win AND creates the certificate from
  * the lot's own fields; the operator types one number (what they paid).
@@ -843,7 +915,14 @@ function WonBidDialog({
     },
   });
 
-  const amountCents = dollarsToCents(amount);
+  // A win already on record keeps the amount it was recorded with.
+  const recordedCents = listing.status === "won" ? dollarsToCents(listing.winningBid ?? "") : null;
+  const amountCents = recordedCents ?? dollarsToCents(amount);
+  // Ticked is a statement; an untouched box is not one, so it is not sent.
+  const ownerOccupiedField = ownerOccupied ? { ownerOccupiedAtSale: true } : {};
+  // The win is recorded and no date has been asked for: create the certificate.
+  const finishing =
+    listing.status === "won" && (handoff === null || (handoff.status === "blocked" && !handoff.needsRedemptionDeadline));
   const remaining = budget.data?.remainingCents ?? null;
   const overBudget = amountCents !== null && remaining !== null && amountCents > remaining;
 
@@ -854,7 +933,7 @@ function WonBidDialog({
       }
       return apiPost<{ entry: BidLogEntry; certificate: CertHandoff | null }>(
         `/api/tax-researcher/listings/${listing.id}/bid-log`,
-        { action: "won", amountCents, ...(overMaxReason.trim() ? { overMaxReason: overMaxReason.trim() } : {}) },
+        { action: "won", amountCents, ...(overMaxReason.trim() ? { overMaxReason: overMaxReason.trim() } : {}), ...ownerOccupiedField },
       );
     },
     onSuccess: (data) => {
@@ -880,6 +959,45 @@ function WonBidDialog({
       toast({ title: "Couldn't record the win", description: err.message, variant: "destructive" }),
   });
 
+  const finish = useMutation({
+    mutationFn: async (): Promise<CertHandoff> => {
+      if (amountCents === null || amountCents <= 0) throw new Error("Enter what you actually paid.");
+      try {
+        const res = await apiRequest("POST", `/api/tax-researcher/listings/${listing.id}/won-certificate`, {
+          wonAmountCents: amountCents,
+          ...ownerOccupiedField,
+        });
+        return ((await res.json()) as { certificate: CertHandoff }).certificate;
+      } catch (err) {
+        // "Give me the deadline" is the next step, not a failure.
+        const d = err instanceof ApiError
+          ? (err.body?.details as { needsRedemptionDeadline?: boolean; code?: string; ruleCoverage?: string } | undefined)
+          : undefined;
+        if (!(err instanceof ApiError) || !d?.needsRedemptionDeadline) throw err;
+        return {
+          status: "blocked",
+          code: d.code ?? "",
+          message: err.body?.message ?? err.message,
+          state: listing.state,
+          ruleCoverage: d.ruleCoverage ?? "",
+          needsRedemptionDeadline: true,
+        };
+      }
+    },
+    onSuccess: (cert) => {
+      setHandoff(cert);
+      if (cert.status === "blocked") return;
+      queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tax-certificates"] });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Couldn't create the certificate",
+        description: err instanceof ApiError ? (err.body?.message ?? err.message) : err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      }),
+  });
+
   const supplyDeadline = useMutation({
     mutationFn: async () => {
       if (amountCents === null || amountCents <= 0) {
@@ -893,7 +1011,7 @@ function WonBidDialog({
         {
           wonAmountCents: amountCents,
           redemptionDeadline: deadline,
-          ownerOccupiedAtSale: ownerOccupied,
+          ...ownerOccupiedField,
         },
       );
       return res.certificate;
@@ -921,7 +1039,36 @@ function WonBidDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {handoff === null ? (
+        {finishing ? (
+          <div className="space-y-3" data-testid={`finish-certificate-${listing.id}`}>
+            {handoff?.status === "blocked" && <p className="text-xs text-acr-warning">{handoff.message}</p>}
+            {recordedCents !== null ? (
+              <p className="text-sm">
+                The win is recorded at <span className="tabular-nums">{centsExact(recordedCents)}</span>. Its certificate
+                has not been created yet.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor={`finish-amount-${listing.id}`}>What you paid ($)</Label>
+                <Input id={`finish-amount-${listing.id}`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <p className="text-xs text-muted-foreground">The win was recorded without an amount.</p>
+              </div>
+            )}
+            <OwnerOccupiedCheckbox checked={ownerOccupied} onChange={setOwnerOccupied} />
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>
+                {Verbs.CANCEL}
+              </Button>
+              <Button
+                onClick={() => finish.mutate()}
+                disabled={finish.isPending || amountCents === null || amountCents <= 0}
+                data-testid={`button-create-certificate-${listing.id}`}
+              >
+                {finish.isPending ? "Creating…" : "Create certificate"}
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : handoff === null ? (
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor={`won-amount-${listing.id}`}>Winning bid — what you paid ($)</Label>
@@ -957,16 +1104,7 @@ function WonBidDialog({
               </p>
             )}
 
-            <label className="flex items-start gap-2 text-xs cursor-pointer">
-              <Checkbox
-                checked={ownerOccupied}
-                onCheckedChange={(v) => setOwnerOccupied(v === true)}
-                aria-label="Parcel was owner-occupied at the sale"
-              />
-              <span className="text-muted-foreground">
-                Owner-occupied at the sale (several states run a different redemption period).
-              </span>
-            </label>
+            <OwnerOccupiedCheckbox checked={ownerOccupied} onChange={setOwnerOccupied} />
 
             <DialogFooter>
               <Button variant="ghost" onClick={() => onOpenChange(false)}>
