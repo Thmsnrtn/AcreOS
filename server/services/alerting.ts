@@ -13,6 +13,7 @@ import { getPaxControls } from "./paxControls";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
+import type { AssignedLeadScope } from "../storage/leadScope";
 export interface AgingLead {
   id: number;
   firstName: string;
@@ -391,8 +392,8 @@ export class AlertingService {
     return new Set(existing.map((r) => r.alertType ?? '').filter(Boolean));
   }
 
-  async getAgingLeads(organizationId: number): Promise<AgingLead[]> {
-    const agingLeads = await this.gradeAgingLeads(organizationId);
+  async getAgingLeads(organizationId: number, scope?: AssignedLeadScope): Promise<AgingLead[]> {
+    const agingLeads = await this.gradeAgingLeads(organizationId, scope);
     return agingLeads.sort((a, b) => {
       const urgencyOrder = { urgent: 0, warning: 1, info: 2 };
       return urgencyOrder[a.urgency] - urgencyOrder[b.urgency];
@@ -405,9 +406,9 @@ export class AlertingService {
    * longest were the ones left off. The aging list and the alert job both
    * read this, so they cannot disagree about who is aging.
    */
-  private async gradeAgingLeads(organizationId: number): Promise<AgingLead[]> {
+  private async gradeAgingLeads(organizationId: number, scope?: AssignedLeadScope): Promise<AgingLead[]> {
     const now = clock.nowMs();
-    const candidates = await agingLeadCandidates(organizationId, new Date(now));
+    const candidates = await agingLeadCandidates(organizationId, new Date(now), scope);
     const agingLeads: AgingLead[] = [];
 
     for (const lead of candidates) {

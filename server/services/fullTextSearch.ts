@@ -40,6 +40,7 @@ import { sql } from "drizzle-orm";
 import { leads, properties, deals } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { liveDealAs, liveProperty } from "../storage/liveBook";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 
 export interface SearchResult {
   type: "lead" | "property" | "deal";
@@ -71,15 +72,21 @@ export function isPhoneShaped(input: string): boolean {
   return /[-(). ]/.test(input);
 }
 
+/** The assigned-only narrowing (storage/leadScope.ts) as this file's raw SQL; empty for everyone else. */
+const andInLeadScope = (scope: AssignedLeadScope | undefined) =>
+  scope ? sql`AND ${inLeadScope(scope)}` : sql``;
+
 export const fullTextSearch = {
   /**
    * Search across all entity types for an org.
    * Returns up to `limit` results sorted by relevance rank.
+   * `leadScope` narrows the lead results to one team member's assigned leads.
    */
   async search(
     orgId: number,
     query: string,
-    limit = 20
+    limit = 20,
+    leadScope?: AssignedLeadScope
   ): Promise<SearchResult[]> {
     if (!query || query.trim().length < 2) return [];
 
@@ -130,6 +137,7 @@ export const fullTextSearch = {
         WHERE
           organization_id = ${orgId}
           AND deleted_at IS NULL
+          ${andInLeadScope(leadScope)}
           AND (
             to_tsvector('simple', public.acreos_unaccent_immutable(
               coalesce(first_name,'') || ' ' ||
@@ -251,7 +259,7 @@ export const fullTextSearch = {
         organizationId: orgId,
         error: err instanceof Error ? err.message : String(err),
       });
-      return fullTextSearch.fallbackSearch(orgId, q, limit);
+      return fullTextSearch.fallbackSearch(orgId, q, limit, leadScope);
     }
 
     // Sort by rank descending, deduplicate by type+id
@@ -265,7 +273,8 @@ export const fullTextSearch = {
   async fallbackSearch(
     orgId: number,
     query: string,
-    limit = 20
+    limit = 20,
+    leadScope?: AssignedLeadScope
   ): Promise<SearchResult[]> {
     const pattern = `%${query}%`;
     const results: SearchResult[] = [];
@@ -279,6 +288,7 @@ export const fullTextSearch = {
       FROM leads
       WHERE organization_id = ${orgId}
         AND deleted_at IS NULL
+        ${andInLeadScope(leadScope)}
         AND (
           first_name ILIKE ${pattern} OR
           last_name ILIKE ${pattern} OR

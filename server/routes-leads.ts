@@ -48,7 +48,7 @@ import { createLeadContract } from "@shared/contracts";
 import { emitLeadCreated, emitLeadUpdated, safeEmitLeadEvent } from "./services/leadEvents";
 import { validateResponse } from "./utils/contractResponse";
 import { createUploadMiddleware, validateFileMiddleware } from "./middleware/fileUploadSecurity";
-import { apnMatchForm, createParcelDedupeIndex } from "./services/leads/parcelDedupe";
+import { apnMatchForm, createParcelDedupeIndex, existingLeadBlocksImport, IMPORT_BLOCK_COLUMNS } from "./services/leads/parcelDedupe";
 import { splitOwnerName, ownerNameFromSingleColumn } from "@shared/parcel/ownerName";
 import { CSV_IMPORT_MAX_ROWS_PER_FILE } from "@shared/product-limits";
 import {
@@ -62,6 +62,7 @@ import { leadParcelFactsFromRow } from "@shared/leads/parcelFacts";
 import { parcelStateOfLead, propertyStateNote, stateAtEndOfAddress, stateCodeOf } from "@shared/leads/parcelState";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
 import { routeParam } from "./utils/routeParams";
 
@@ -354,7 +355,7 @@ export function registerLeadRoutes(app: Express): void {
   // Lead Nurturing Endpoints - Must be before /api/leads/:id to avoid route conflict
   api.get("/api/leads/insights", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
-    const insights = await leadNurturerService.getLeadInsights(org.id);
+    const insights = await leadNurturerService.getLeadInsights(org.id, await assignedLeadScopeForRequest(req));
     res.json(insights);
   });
 
@@ -379,7 +380,7 @@ export function registerLeadRoutes(app: Express): void {
 
   api.get("/api/leads/aging", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
-    const agingLeads = await alertingService.getAgingLeads(org.id);
+    const agingLeads = await alertingService.getAgingLeads(org.id, await assignedLeadScopeForRequest(req));
     res.json(agingLeads);
   });
 
@@ -393,7 +394,7 @@ export function registerLeadRoutes(app: Express): void {
     try {
       const org = getOrganization(req);
       const { findDuplicateClusters } = await import("./services/leadDedupeScanner");
-      const all = await findDuplicateClusters(org.id);
+      const all = await findDuplicateClusters(org.id, await assignedLeadScopeForRequest(req));
       // The response carries the largest clusters; the totals count every
       // cluster, so the page never states the length of its page as the
       // book's (DEFECT-0171).
@@ -439,13 +440,14 @@ export function registerLeadRoutes(app: Express): void {
       }
       const { firstName, lastName, email, phone, address } = parsed.data;
 
-      const duplicates = await storage.findDuplicateLeads(org.id, {
+      const leadScope = await assignedLeadScopeForRequest(req);
+      const duplicates = (await storage.findDuplicateLeads(org.id, {
         firstName,
         lastName,
         email,
         phone,
         address,
-      });
+      })).filter((d) => !leadScope || d.assignedTo === leadScope.assignedTo);
       
       res.json({
         hasDuplicates: duplicates.length > 0,
@@ -1849,7 +1851,7 @@ export function registerLeadRoutes(app: Express): void {
         const existingApns = createParcelDedupeIndex();
         if (incomingApns.length > 0) {
           const existing = await db
-            .select({ apn: leads.apn, state: leads.state, county: leads.county })
+            .select({ apn: leads.apn, state: leads.state, county: leads.county, ...IMPORT_BLOCK_COLUMNS })
             .from(leads)
             .where(
               and(
@@ -1860,7 +1862,7 @@ export function registerLeadRoutes(app: Express): void {
               ),
             );
           for (const r of existing) {
-            if ((r.apn ?? "").trim().length > 0) existingApns.add(r.state, r.county, r.apn ?? "");
+            if ((r.apn ?? "").trim().length > 0 && existingLeadBlocksImport(r)) existingApns.add(r.state, r.county, r.apn ?? "");
           }
         }
 
@@ -2141,7 +2143,7 @@ export function registerLeadRoutes(app: Express): void {
       const existingParcels = createParcelDedupeIndex();
       if (incomingApns.length > 0) {
         const existing = await db
-          .select({ apn: leads.apn, state: leads.state, county: leads.county, propertyAddress: leads.propertyAddress, notes: leads.notes })
+          .select({ apn: leads.apn, state: leads.state, county: leads.county, propertyAddress: leads.propertyAddress, notes: leads.notes, ...IMPORT_BLOCK_COLUMNS })
           .from(leads)
           .where(and(
             eq(leads.organizationId, org.id),
@@ -2149,7 +2151,7 @@ export function registerLeadRoutes(app: Express): void {
           ));
         // The PARCEL's state on both sides: `leads.state` is the owner's mailing
         // state, and an owner who moved is still the owner of the same parcel.
-        for (const r of existing) if ((r.apn ?? "").trim()) existingParcels.add(parcelStateOfLead(r) ?? r.state, r.county, r.apn ?? "");
+        for (const r of existing) if ((r.apn ?? "").trim() && existingLeadBlocksImport(r)) existingParcels.add(parcelStateOfLead(r) ?? r.state, r.county, r.apn ?? "");
       }
       const seenParcels = createParcelDedupeIndex();
 

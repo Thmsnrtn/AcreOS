@@ -165,7 +165,8 @@ const SITES: Site[] = [
     file: "server/routes-today.ts",
     start: "sampleParcels = await samplePropertyIds(orgId);",
     end: "const projected30",
-    adopts: [/const activeNotes = openNotes\(realNotes, now\)/, /const lateCount = summarizeNoteBook\(realNotes, await lenderCalendarDay\(orgId\)\)\.lateCount/],
+    // (2026-12-22) The lender's day is read once and both figures use it.
+    adopts: [/const today = await lenderCalendarDay\(orgId\);\s*const activeNotes = openNotes\(realNotes, today\)/, /const lateCount = summarizeNoteBook\(realNotes, today\)\.lateCount/],
     forbids: [/\.status === "late"/, /\.status === "delinquent"/, /\.status === "active"/, /delinquencyStatus/],
   },
   {

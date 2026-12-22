@@ -82,9 +82,11 @@ export function UsageLimitBanner() {
 
   const currentTierName = tierDisplay(data.tier);
   const nextTierName = nextTier ? tierDisplay(nextTier) : null;
+  // The in-app checkout, not /pricing: that page's button is a sign-up link,
+  // which sends a signed-in customer back to Today.
   const upgradeUrl = nextTier
-    ? `/pricing#${nextTier}`
-    : "/settings?tab=billing";
+    ? `/settings#billing?tier=${nextTier}`
+    : "/settings#billing";
 
   const handleDismiss = () => {
     localStorage.setItem(DISMISS_KEY, JSON.stringify({ timestamp: Date.now() }));

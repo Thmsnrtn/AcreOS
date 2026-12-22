@@ -6,7 +6,7 @@
 // unchanged (tests/unit/monolithSplitPreservesPopulation.test.ts).
 
 import { db } from "../db";
-import { eq, and, desc, count, isNull } from "drizzle-orm";
+import { eq, and, desc, count, inArray, isNull, ne, or } from "drizzle-orm";
 import { leads, properties, notes, activityLog, usageEvents } from "@shared/schema";
 import {
   acquiredNotes,
@@ -17,11 +17,25 @@ import { summarizeAcquiredBook } from "../services/finance/acquiredBook";
 import { clock } from "../utils/clock";
 import { liveNote } from "./liveNotes";
 import { openNote } from "./openNotes";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
+
+/** Activity about a lead outside the scope is left out (its description names the lead). */
+export function activityInLeadScope(orgId: number, leadScope: AssignedLeadScope | undefined) {
+  if (!leadScope) return undefined;
+  return or(
+    ne(activityLog.entityType, "lead"),
+    inArray(
+      activityLog.entityId,
+      db.select({ id: leads.id }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope))),
+    ),
+  );
+}
 
 export const workspaceActivityRepo = {
-  // Dashboard Stats
-  async getDashboardStats(orgId: number) {
-    const [leadCount] = await db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
+  // Dashboard Stats. `leadScope` narrows the lead count and the lead entries of
+  // the activity list to one team member's assigned leads.
+  async getDashboardStats(orgId: number, leadScope?: AssignedLeadScope) {
+    const [leadCount] = await db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope)));
     const [propertyCount] = await db.select({ count: count() }).from(properties)
       .where(and(eq(properties.organizationId, orgId), eq(properties.status, "owned")));
     const [noteCount] = await db.select({ count: count() }).from(notes)
@@ -34,7 +48,7 @@ export const workspaceActivityRepo = {
     
     // Get recent activity
     const recentActivity = await db.select().from(activityLog)
-      .where(eq(activityLog.organizationId, orgId))
+      .where(and(eq(activityLog.organizationId, orgId), activityInLeadScope(orgId, leadScope)))
       .orderBy(desc(activityLog.createdAt))
       .limit(10);
     

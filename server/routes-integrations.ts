@@ -14,7 +14,7 @@ import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioCountryCode, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendError } from "./utils/errors";
 import { omitProtectedFields } from "./utils/updatePayload";
-import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
+import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
@@ -1811,7 +1811,7 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const entityType = req.query.entityType as string | undefined;
-      const views = await storage.getSavedViews(org.id, entityType);
+      const views = await storage.getSavedViews(org.id, getUserId(req as AuthenticatedRequest), entityType);
       res.json(views);
     } catch (err) {
       Errors.internal(res, err);
@@ -1822,7 +1822,7 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
-      const view = await storage.getSavedView(org.id, id);
+      const view = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!view) {
         return Errors.notFound(res, "Saved view");
       }
@@ -1871,7 +1871,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
 
-      const existing = await storage.getSavedView(org.id, id);
+      const existing = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
@@ -1904,7 +1904,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
 
-      const existing = await storage.getSavedView(org.id, id);
+      const existing = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
@@ -1937,12 +1937,12 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
 
-      const existing = await storage.getSavedView(org.id, id);
+      const existing = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
 
-      const updated = await storage.setDefaultView(org.id, existing.entityType, id);
+      const updated = await storage.setDefaultView(org.id, getUserId(req as AuthenticatedRequest), existing);
 
       try {
         const user = req.user;
