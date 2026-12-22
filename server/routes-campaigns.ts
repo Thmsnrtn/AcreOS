@@ -1,6 +1,8 @@
 import type { Express } from "express";
 import { isOutreachLanguage, OUTREACH_LANGUAGES } from "@shared/outreach/outreachLanguage";
 import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
+import { campaignReplyRate } from "@shared/outreach/campaignReplies";
+import { listLoggedReplies, withLoggedReplies } from "./storage/campaignReplies";
 import { z } from "zod";
 import crypto from "crypto";
 import {
@@ -43,6 +45,7 @@ import { fillMergeTokens, unfillableMergeTokens, unfillableTokensMessage } from 
 import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 // Delivery-event statuses that record a send which did NOT happen. They are on
@@ -59,7 +62,7 @@ export function registerCampaignRoutes(app: Express): void {
   api.get("/api/campaigns", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const campaigns = await storage.getCampaigns(org.id);
-    res.json(campaigns);
+    res.json(await withLoggedReplies(org.id, campaigns));
   });
   
   // analytics — registered BEFORE /api/campaigns/:id so the literal path wins (2026-07-11 route-order sweep).
@@ -80,7 +83,7 @@ export function registerCampaignRoutes(app: Express): void {
     try {
       const { campaignOverlapDetector } = await import("./services/campaignOverlapDetector");
       const org = req.organization;
-      const report = await campaignOverlapDetector.generateOverlapReport(org.id);
+      const report = await campaignOverlapDetector.generateOverlapReport(org.id, await assignedLeadScopeForRequest(req));
       res.json(report);
     } catch (e: any) {
       Errors.internal(res, e instanceof Error ? e : new Error(e.message));
@@ -91,7 +94,8 @@ export function registerCampaignRoutes(app: Express): void {
     const org = req.organization;
     const campaign = await storage.getCampaign(org.id, Number(routeParam(req.params.id)));
     if (!campaign) return Errors.notFound(res, "Campaign");
-    res.json(campaign);
+    const [withReplies] = await withLoggedReplies(org.id, [campaign]);
+    res.json(withReplies);
   });
 
   api.post("/api/campaigns", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), usageLimitGate("campaigns"), async (req, res) => {
@@ -198,8 +202,19 @@ export function registerCampaignRoutes(app: Express): void {
     const campaign = await storage.getCampaign(org.id, campaignId);
     if (!campaign) return Errors.notFound(res, "Campaign");
 
-    const responsesCount = await storage.getCampaignResponsesCount(campaignId);
-    const responses = await storage.getCampaignResponses(org.id, campaignId);
+    // The count, the list and the campaign row are one read, so they agree.
+    const replies = await listLoggedReplies(org.id, campaignId);
+    const responsesCount = replies.length;
+    const responses = replies.map((r) => ({
+      id: r.leadId,
+      channel: r.channel,
+      responseDate: r.at,
+      content: r.content,
+      isAttributed: true,
+      contactName: null,
+      contactEmail: null,
+      contactPhone: null,
+    }));
 
     // Delivery event status breakdown
     let deliveryBreakdown: Record<string, number> = {};
@@ -221,11 +236,11 @@ export function registerCampaignRoutes(app: Express): void {
     // a 0 nothing measured. The funnel carries only the stages that are
     // counted; `notTracked` says which ones are missing and why.
     const sent = campaign.totalSent || 0;
-    const responded = campaign.totalResponded || 0;
     const spent = Number(campaign.spent || 0);
     
-    const responseRate = sent > 0 ? (responsesCount / sent) * 100 : 0;
-    const costPerResponse = responsesCount > 0 ? spent / responsesCount : 0;
+    const responseRate = campaignReplyRate(responsesCount, sent);
+    // No recorded spend or no logged reply: the cost is unknown, not $0.00.
+    const costPerResponse = responsesCount > 0 && spent > 0 ? spent / responsesCount : null;
     
     const dealsFromCampaign = await db.select({ count: sql<number>`count(*)::int` })
       .from(deals)
@@ -234,18 +249,18 @@ export function registerCampaignRoutes(app: Express): void {
       .where(eq(leads.sourceCampaignId, campaignId));
     
     const dealCount = dealsFromCampaign[0]?.count || 0;
-    const costPerAcquisition = dealCount > 0 ? spent / dealCount : 0;
+    const costPerAcquisition = dealCount > 0 && spent > 0 ? spent / dealCount : null;
     
     res.json({
-      campaign,
+      campaign: { ...campaign, totalResponded: responsesCount },
       metrics: {
         sent,
-        responded,
+        responded: responsesCount,
         responsesCount,
         dealCount,
-        responseRate: responseRate.toFixed(2),
-        costPerResponse: costPerResponse.toFixed(2),
-        costPerAcquisition: costPerAcquisition.toFixed(2),
+        responseRate: responseRate?.toFixed(2) ?? null,
+        costPerResponse: costPerResponse?.toFixed(2) ?? null,
+        costPerAcquisition: costPerAcquisition?.toFixed(2) ?? null,
         spent,
       },
       funnel: [
@@ -1542,24 +1557,11 @@ export function registerCampaignRoutes(app: Express): void {
         return Errors.notFound(res, "Campaign");
       }
 
-      const sevenDaysAgo = clock.now();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-      sevenDaysAgo.setHours(0, 0, 0, 0);
-
-      const rows = await db
-        .select({
-          date: sql<string>`to_char(${campaignResponses.responseDate}, 'YYYY-MM-DD')`,
-          count: sql<number>`count(*)::int`,
-        })
-        .from(campaignResponses)
-        .where(
-          and(
-            eq(campaignResponses.campaignId, campaignId),
-            gte(campaignResponses.responseDate, sevenDaysAgo)
-          )
-        )
-        .groupBy(sql`to_char(${campaignResponses.responseDate}, 'YYYY-MM-DD')`)
-        .orderBy(sql`to_char(${campaignResponses.responseDate}, 'YYYY-MM-DD')`);
+      const perDay = new Map<string, number>();
+      for (const reply of await listLoggedReplies(org.id, campaignId)) {
+        const day = reply.at.slice(0, 10);
+        perDay.set(day, (perDay.get(day) ?? 0) + 1);
+      }
 
       // Fill in zero-count days so the client always gets exactly 7 data points
       const trend: { date: string; count: number }[] = [];
@@ -1567,8 +1569,7 @@ export function registerCampaignRoutes(app: Express): void {
         const d = clock.now();
         d.setDate(d.getDate() - i);
         const dateStr = d.toISOString().slice(0, 10);
-        const found = rows.find((r) => r.date === dateStr);
-        trend.push({ date: dateStr, count: found ? Number(found.count) : 0 });
+        trend.push({ date: dateStr, count: perDay.get(dateStr) ?? 0 });
       }
 
       res.json(trend);

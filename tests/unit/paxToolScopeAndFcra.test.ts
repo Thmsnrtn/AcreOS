@@ -67,6 +67,8 @@ const { getPaxControls, selectFn, memberRow, logWarn } = vi.hoisted(() => {
 
 // The ONE reader of the org's Pax controls (the pause is folded into it) —
 // stubbed unpaused so the gates under test here are the scope and FCRA ones.
+// The caller here sees every lead; the assigned-only rule has its own suite (paxAssignedOnlyLeads.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/paxControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/paxControls")>();
   return { ...actual, getPaxControls };

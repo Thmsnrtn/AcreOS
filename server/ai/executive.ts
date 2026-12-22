@@ -1078,11 +1078,6 @@ function formatFileContent(file: FileAttachment): string {
   return `--- File: ${file.name} ---\n${content.slice(0, 5000)}${content.length > 5000 ? '\n[...truncated...]' : ''}\n--- End of ${file.name} ---`;
 }
 
-async function getConversation(id: number): Promise<AiConversation | undefined> {
-  const [conv] = await db.select().from(aiConversations).where(eq(aiConversations.id, id));
-  return conv;
-}
-
 async function createConversation(data: { organizationId: number; userId: string; title: string; agentRole: string }): Promise<AiConversation> {
   const [conv] = await db.insert(aiConversations).values(data).returning();
   return conv;
@@ -1092,6 +1087,7 @@ async function updateConversation(id: number, updates: Partial<{ title: string }
   await db.update(aiConversations).set({ ...updates, updatedAt: clock.now() }).where(eq(aiConversations.id, id));
 }
 
+/** The messages of a conversation getOrCreateConversation has just proven is this person's. */
 async function getMessages(conversationId: number): Promise<AiMessage[]> {
   return db.select().from(aiMessages).where(eq(aiMessages.conversationId, conversationId)).orderBy(aiMessages.createdAt);
 }
@@ -1208,10 +1204,11 @@ export async function getOrCreateConversation(
   conversationId?: number
 ): Promise<AiConversation> {
   if (conversationId) {
-    const conv = await getConversation(conversationId);
-    if (conv && conv.organizationId === orgId) {
-      return conv;
-    }
+    // This person's own conversation only. Another member's id starts a new
+    // conversation, exactly as an id that does not exist does: continuing it
+    // would put their whole chat, tool results included, in front of the model.
+    const conv = await storage.getAiConversation(orgId, userId, conversationId);
+    if (conv) return conv;
   }
 
   return await createConversation({
@@ -1715,7 +1712,8 @@ export async function processChat(
       const { processConversationMemories } = await import("../services/atlasMemory");
       const allMsgs = await getMessages(conversation.id);
       const msgHistory = allMsgs.map(m => ({ role: m.role, content: m.content || '' }));
-      await processConversationMemories(org.id, msgHistory, client, agentRole || 'atlas');
+      // Under the person the conversation is for; a helper's is its starter's.
+      await processConversationMemories(org.id, toolOptions.userId, msgHistory, client);
     } catch (_) { /* non-blocking */ }
   }));
 

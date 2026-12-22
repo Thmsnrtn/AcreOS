@@ -15,6 +15,7 @@ import { orgHasActiveHold } from "../services/legalHold";
 import { recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 export const auditRepo = {
   // Audit Log (20.1)
@@ -163,7 +164,7 @@ export const auditRepo = {
 
   // TCPA Compliance (20.2). Both lists name live leads only, the population
   // the compliance stats count (server/storage/tcpaConsentFigures.ts).
-  async getLeadsWithoutConsent(this: DatabaseStorage, orgId: number): Promise<Lead[]> {
+  async getLeadsWithoutConsent(this: DatabaseStorage, orgId: number, scope?: AssignedLeadScope): Promise<Lead[]> {
     return await db.select().from(leads)
       .where(and(
         eq(leads.organizationId, orgId),
@@ -171,17 +172,19 @@ export const auditRepo = {
         or(
           eq(leads.tcpaConsent, false),
           sql`${leads.tcpaConsent} IS NULL`
-        )
+        ),
+        inLeadScope(scope)
       ))
       .orderBy(desc(leads.createdAt));
   },
 
-  async getLeadsOptedOut(this: DatabaseStorage, orgId: number): Promise<Lead[]> {
+  async getLeadsOptedOut(this: DatabaseStorage, orgId: number, scope?: AssignedLeadScope): Promise<Lead[]> {
     return await db.select().from(leads)
       .where(and(
         eq(leads.organizationId, orgId),
         sql`${leads.deletedAt} IS NULL`,
-        sql`NOT ${leadNotOptedOutSql()}`
+        sql`NOT ${leadNotOptedOutSql()}`,
+        inLeadScope(scope)
       ))
       .orderBy(desc(leads.optOutDate));
   },
