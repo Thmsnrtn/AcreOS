@@ -217,7 +217,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   bulkUpdateDeals(orgId: number, ids: number[], updates: Partial<InsertDeal>, opts?: { actorUserId?: string | null }): Promise<number>;
   
   // Paginated Deals
-  getDealsPaginated(orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment" }): Promise<PaginatedResult<Deal>>;
+  getDealsPaginated(orgId: number, options: PaginationOptions, filters?: { book?: "client" | "own_investment"; type?: "acquisition" | "disposition" }): Promise<PaginatedResult<Deal>>;
 
   // Notes (Financing)
   getNotes(orgId: number): Promise<Note[]>;

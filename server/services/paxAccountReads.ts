@@ -22,6 +22,8 @@
 import { and, desc, eq, gte, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
+import { campaignRepliesCountedSentence } from "@shared/outreach/campaignReplies";
+import { withLoggedReplies } from "../storage/campaignReplies";
 import {
   activityLog,
   campaigns,
@@ -157,7 +159,8 @@ export async function readCampaignsForPax(
         gte(mailShipments.sentAt, since),
       ),
     );
-  const [rows, orders, shipments] = await Promise.all([rowsQ, ordersQ, shipmentsQ]);
+  const [stored, orders, shipments] = await Promise.all([rowsQ, ordersQ, shipmentsQ]);
+  const rows = await withLoggedReplies(organizationId, stored);
 
   const byMonth = new Map<string, { campaignMail: number; outreachMail: number }>();
   const bump = (d: Date | null, key: "campaignMail" | "outreachMail", n: number) => {
@@ -191,6 +194,8 @@ export async function readCampaignsForPax(
     // No `delivered` (or opens / clicks) per campaign: nothing writes those
     // counters, so a 0 there was never measured. Say so instead.
     notTracked: campaignEngagementNotTrackedSentence(),
+    // `responded` 0 means none logged, not that nobody replied.
+    respondedMeans: campaignRepliesCountedSentence(),
   };
 }
 

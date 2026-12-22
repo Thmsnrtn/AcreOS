@@ -40,12 +40,17 @@ vi.mock("../../server/storage", () => ({
       totalResponded: 8,
       spent: "1200",
     }),
-    getCampaignResponsesCount: async () => 8,
-    getCampaignResponses: async () => [],
   },
   db: {
     select: () => chain(selects.shift() ?? []),
   },
+}));
+
+// 2026-12-21: responses are the logged replies, not the campaign_responses count.
+const reply = (leadId: number) => ({ leadId, at: "2026-10-02T15:00:00.000Z", channel: "text", content: "Call me" });
+vi.mock("../../server/storage/campaignReplies", () => ({
+  listLoggedReplies: async () => Array.from({ length: 8 }, (_, i) => reply(i + 1)),
+  withLoggedReplies: async (_org: number, rows: unknown[]) => rows,
 }));
 
 it("serialises no delivered/opened/clicked figure and no such funnel stage", async () => {
@@ -70,6 +75,8 @@ it("serialises no delivered/opened/clicked figure and no such funnel stage", asy
   for (const k of ["delivered", "opened", "clicked"]) expect(body!.metrics, k).not.toHaveProperty(k);
   expect(body!.metrics.sent).toBe(400);
   expect(body!.metrics.responsesCount).toBe(8);
+  expect(body!.responses).toHaveLength(8);
+  expect(body!.metrics.responseRate).toBe("2.00");
   expect(body!.funnel.map((f: { stage: string }) => f.stage)).toEqual(["Sent", "Responded", "Deal"]);
   expect(body!.notTracked).toMatch(/opens and clicks aren't tracked/);
   // The real delivery-event breakdown (a separate, written table) is untouched.
