@@ -47,7 +47,7 @@ import { MailboxConnect } from "@/components/settings/mailbox-connect";
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
 import { useOrganization } from "@/hooks/use-organization";
 import { QueryErrorState } from "@/components/query-error-state";
-import { planMayListByok } from "@/lib/byok-plan";
+import { planMayListByok, tierInEffect } from "@/lib/byok-plan";
 import { Link } from "wouter";
 
 interface ChannelStatus {
@@ -116,7 +116,7 @@ export default function ByokSettingsPage() {
   // Bring-your-own keys are a paid-plan feature: the server answers 403 to a
   // free org, so do not ask until the plan is known and allows it.
   const { data: organization, isLoading: orgLoading, isError: orgFailed, refetch: refetchOrg } = useOrganization();
-  const byokAllowed = planMayListByok(organization?.subscriptionTier);
+  const byokAllowed = planMayListByok(tierInEffect(organization));
   const { data, isLoading: keysLoading } = useQuery<ByokGetResponse>({
     queryKey: ["/api/byok"],
     enabled: byokAllowed,
@@ -241,6 +241,10 @@ export default function ByokSettingsPage() {
               </Button>
             </CardContent>
           </Card>
+          <KeptKeysCard
+            onRemove={(channel) => revokeMutation.mutate(channel)}
+            removing={revokeMutation.isPending}
+          />
           <MailLaneCard />
         </div>
       ) : (
@@ -399,5 +403,59 @@ export default function ByokSettingsPage() {
         </DialogContent>
       </Dialog>
     </PageShell>
+  );
+}
+
+/**
+ * Keys the org connected on a trial or an earlier plan. They keep working and
+ * the provider keeps billing the org for them, so a Free org must still be able
+ * to see and remove each one. Renders nothing when there are none.
+ */
+function KeptKeysCard({ onRemove, removing }: { onRemove: (channel: string) => void; removing: boolean }) {
+  const { data, isError, refetch } = useQuery<ByokGetResponse>({ queryKey: ["/api/byok"] });
+  if (isError) {
+    return (
+      <QueryErrorState
+        error={new Error("provider keys")}
+        onRetry={() => refetch()}
+        title="Couldn't check for keys you connected earlier"
+        compact
+        testId="byok-kept-keys-error"
+      />
+    );
+  }
+  const kept = (data?.channels ?? []).filter((c) => c.status === "byok");
+  if (kept.length === 0) return null;
+  return (
+    <Card data-testid="byok-kept-keys">
+      <CardHeader>
+        <CardTitle className="text-base">Keys you already connected</CardTitle>
+        <CardDescription>
+          These still work, and the provider still bills you directly. You can remove them at any time. Connecting
+          or replacing a key needs a paid plan.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="divide-y">
+        {kept.map((row) => {
+          const name = CHANNEL_LABELS[row.channel]?.name ?? row.channel;
+          return (
+            <div key={row.channel} className="flex items-center justify-between py-3">
+              <span className="text-sm">
+                <span className="font-medium">{name}</span> · …{row.fingerprint}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove ${name} key`}
+                onClick={() => onRemove(row.channel)}
+                disabled={removing}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }

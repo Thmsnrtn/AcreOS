@@ -44,6 +44,8 @@ export function TrialBanner() {
     );
   }
 
+  // An open trial, stored on Free and running on Pro (founder ruling 16). In
+  // the last days it says what happens next, so the end is not a surprise.
   if (trial.isTrialing && trial.daysRemaining > 0) {
     const urgent = trial.daysRemaining <= 3;
     return (
@@ -61,7 +63,8 @@ export function TrialBanner() {
             aria-hidden="true"
           />
           <span className={urgent ? "text-acr-warn dark:text-acr-warn" : "text-acr-pos dark:text-acr-pos"}>
-            {trial.daysRemaining} day{trial.daysRemaining !== 1 ? "s" : ""} left in your free trial
+            {trial.daysRemaining} day{trial.daysRemaining !== 1 ? "s" : ""} left in your free Pro trial
+            {urgent && ". After that you're on Free: everything you added stays, and adding more needs a plan."}
           </span>
           {urgent && (
             <Badge variant="outline" className="text-xs border-acr-warn text-acr-warn dark:text-acr-warn">

@@ -19,20 +19,17 @@ import {
 import { logger } from "../utils/logger";
 import { creditsForPackPrice, CREDIT_PRICE_CENTS } from "@shared/billing/credit-packs";
 import { clock } from "../utils/clock";
+import { isInTrialWindow } from "./trialWindow";
 
 /** FRAUD-011: the most free usage a trial may consume. */
 const TRIAL_SPENDING_CAP_CENTS = 500;
 /** usage_records.metadata.fundedBy for usage the trial allowance paid for. */
 const TRIAL_ALLOWANCE_FUNDING = "trial_allowance";
 
-/**
- * Whether an org is inside its trial window — the one test the trial credit
- * lane uses (trialAllowanceRemaining) and paxTurnFunding uses to leave trial
- * Pax on that lane (founder decision 2026-10-12: trial behaviour unchanged).
- */
-export function isInTrialWindow(trialEndsAt: Date | string | null | undefined): boolean {
-  return !!trialEndsAt && new Date(trialEndsAt) > clock.now();
-}
+// The one trial-window test (./trialWindow): the trial credit lane uses it
+// here (trialAllowanceRemaining) and paxTurnFunding uses it to leave trial Pax
+// on that lane (founder decision 2026-10-12: trial behaviour unchanged).
+export { isInTrialWindow };
 
 /**
  * The money a mail-credit recharge grants credits for: what the customer paid

@@ -118,7 +118,7 @@ export function Pricing({ copy }: { copy: LandingCopy["pricing"] }) {
       </div>
 
       <div className="lp-pricing-foot">
-        Every self-serve paid plan (Starter and Pro) includes 14 days free, a 30-day money-back guarantee, no setup fees, and migration help from a real human.
+        Every new account starts with 14 days of Pro features and limits, free and with no card. Every self-serve paid plan (Starter and Pro) includes a 30-day money-back guarantee, no setup fees, and migration help from a real human.
       </div>
     </section>
   );

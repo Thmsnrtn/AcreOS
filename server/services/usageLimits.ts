@@ -22,6 +22,7 @@ import {
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
+import { effectiveTierFor, isOnTrial } from "./effectiveTier";
 
 export {
   TIER_LIMITS,
@@ -37,34 +38,39 @@ export interface UsageLimitResult {
   current: number;
   limit: number | null;
   resourceType: ResourceType;
+  /** The tier whose limit applied: Pro during an open trial (effectiveTier.ts). */
   tier: SubscriptionTier;
+  /** True when `tier` comes from a trial, not from a plan the org is on. */
+  onTrial?: boolean;
 }
 
-function normalizeTier(tier: string): SubscriptionTier {
-  // The canonical fold (legacy solo/operator/empire included) — see limitsTierFor.
-  return limitsTierFor(tier);
-}
-
-async function getOrganizationTierAndFounderStatus(organizationId: number): Promise<{ tier: SubscriptionTier; isFounder: boolean; isTrialing: boolean }> {
+/**
+ * `tier` is the EFFECTIVE tier (features and limits: Pro during an open
+ * trial, founder ruling 16). `storedTier` is the plan the org is on, and is
+ * what AI-money reads use: the monthly AI allowance never rises for a trial.
+ */
+async function getOrganizationTierAndFounderStatus(organizationId: number): Promise<{
+  tier: SubscriptionTier;
+  storedTier: SubscriptionTier;
+  isFounder: boolean;
+  onTrial: boolean;
+}> {
   const [org] = await db
     .select({
       subscriptionTier: organizations.subscriptionTier,
-      subscriptionStatus: organizations.subscriptionStatus,
       isFounder: organizations.isFounder,
       trialEndsAt: organizations.trialEndsAt,
     })
     .from(organizations)
     .where(eq(organizations.id, organizationId));
 
-  if (!org) return { tier: "free", isFounder: false, isTrialing: false };
-
-  const isTrialing = org.subscriptionStatus === "trialing" &&
-    !!org.trialEndsAt && org.trialEndsAt > clock.now();
+  if (!org) return { tier: "free", storedTier: "free", isFounder: false, onTrial: false };
 
   return {
-    tier: normalizeTier(org.subscriptionTier),
+    tier: effectiveTierFor(org),
+    storedTier: limitsTierFor(org.subscriptionTier),
     isFounder: org.isFounder || false,
-    isTrialing,
+    onTrial: isOnTrial(org),
   };
 }
 
@@ -176,7 +182,7 @@ export async function checkUsageLimit(
   resourceType: ResourceType,
   options: UsageLimitOptions = {}
 ): Promise<UsageLimitResult> {
-  const { tier, isFounder: orgIsFounder } = await getOrganizationTierAndFounderStatus(organizationId);
+  const { tier, isFounder: orgIsFounder, onTrial } = await getOrganizationTierAndFounderStatus(organizationId);
   const isFounder = options.isFounder ?? orgIsFounder;
   
   // Founders have unlimited access
@@ -233,6 +239,7 @@ export async function checkUsageLimit(
     limit,
     resourceType,
     tier: isFounder ? "enterprise" : tier, // Show enterprise tier for founders
+    ...(onTrial && !isFounder ? { onTrial: true } : {}),
   };
 }
 
@@ -240,7 +247,12 @@ export async function getAllUsageLimits(
   organizationId: number,
   options: UsageLimitOptions = {}
 ): Promise<{
+  /** The tier whose limits apply now: Pro during an open trial. */
   tier: SubscriptionTier;
+  /** The plan the org is on (and billed for): "free" during a trial. */
+  plan: SubscriptionTier;
+  /** True while a free org's trial window is open. */
+  onTrial: boolean;
   usage: Record<ResourceType, { current: number; limit: number | null; percentage: number | null }>;
   isFounder?: boolean;
   /**
@@ -263,7 +275,7 @@ export async function getAllUsageLimits(
     byokSettingsUrl: string;
   };
 }> {
-  const { tier, isFounder: orgIsFounder } = await getOrganizationTierAndFounderStatus(organizationId);
+  const { tier, storedTier, isFounder: orgIsFounder, onTrial } = await getOrganizationTierAndFounderStatus(organizationId);
   const isFounder = options.isFounder ?? orgIsFounder;
   const limits = isFounder ? FOUNDER_TIER_LIMITS : TIER_LIMITS[tier];
 
@@ -287,7 +299,8 @@ export async function getAllUsageLimits(
       aiByokActive = false;
     }
   }
-  const aiThreshold = limits.aiAllowanceCents;
+  // Platform AI money follows the plan the org is on, never the trial's tier.
+  const aiThreshold = (isFounder ? FOUNDER_TIER_LIMITS : TIER_LIMITS[storedTier]).aiAllowanceCents;
   const aiBlocked = !isFounder && !aiByokActive && aiThreshold !== null && aiSpendCents >= aiThreshold;
   const aiWarning = !isFounder && !aiByokActive && !aiBlocked && aiThreshold !== null
     && aiSpendCents >= aiThreshold * AI_TURNS_BYOK_WARN_RATIO;
@@ -311,6 +324,8 @@ export async function getAllUsageLimits(
       byokSettingsUrl: "/settings/byok",
     },
     tier: isFounder ? "enterprise" : tier,
+    plan: isFounder ? "enterprise" : storedTier,
+    onTrial: onTrial && !isFounder,
     isFounder,
     usage: {
       leads: {
@@ -455,11 +470,15 @@ export async function checkAiTurnGate(
   organizationId: number,
   options: UsageLimitOptions = {},
 ): Promise<AiTurnGateResult> {
-  const { tier, isFounder: orgIsFounder } = await getOrganizationTierAndFounderStatus(organizationId);
+  const { tier, storedTier, isFounder: orgIsFounder } = await getOrganizationTierAndFounderStatus(organizationId);
   const isFounder = options.isFounder ?? orgIsFounder;
   const limits = isFounder ? FOUNDER_TIER_LIMITS : TIER_LIMITS[tier];
   const byokAvailable = limits.byokSupport || tier === "starter"; // AI channels open to all paid tiers
-  const threshold = limits.aiAllowanceCents;
+  // The allowance is platform AI money, so it is the STORED plan's: a trial
+  // keeps Free's (none) and is bounded by the trial caps and the per-org AI
+  // cost ceiling instead. Connecting an own AI key is a feature, so that
+  // follows the effective tier.
+  const threshold = (isFounder ? FOUNDER_TIER_LIMITS : TIER_LIMITS[storedTier]).aiAllowanceCents;
 
   if (isFounder) {
     return {
@@ -587,6 +606,7 @@ async function getOrganizationSeatData(organizationId: number): Promise<{
       subscriptionTier: organizations.subscriptionTier,
       seatCount: organizations.seatCount,
       additionalSeats: organizations.additionalSeats,
+      trialEndsAt: organizations.trialEndsAt,
       isFounder: organizations.isFounder 
     })
     .from(organizations)
@@ -594,7 +614,7 @@ async function getOrganizationSeatData(organizationId: number): Promise<{
   
   if (!org) return { tier: "free", seatCount: null, additionalSeats: 0, isFounder: false };
   return {
-    tier: normalizeTier(org.subscriptionTier),
+    tier: effectiveTierFor(org),
     seatCount: org.seatCount,
     additionalSeats: org.additionalSeats || 0,
     isFounder: org.isFounder || false,
