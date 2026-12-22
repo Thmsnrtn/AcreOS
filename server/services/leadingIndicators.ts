@@ -39,6 +39,7 @@ import { db } from "../db";
 import { organizations, leads, notes, properties, userActivationEvents, supportCases } from "@shared/schema";
 import { count, sql, gte, and, eq, lt, ne, inArray, isNull } from "drizzle-orm";
 import { METERED_TIERS, planLimitsFor } from "./planLimits";
+import { effectiveTierFor } from "./effectiveTier";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -301,14 +302,15 @@ export async function computeLeadingIndicators(): Promise<LeadingIndicators> {
     const meteredOrgs = await unscopedForPlatformOps(
       "founder expansion signals: every metered organization is a candidate, so the list itself is company-wide by definition",
     )
-      .select({ id: organizations.id, name: organizations.name, tier: organizations.subscriptionTier })
+      .select({ id: organizations.id, name: organizations.name, tier: organizations.subscriptionTier, trialEndsAt: organizations.trialEndsAt })
       .from(organizations)
       .where(inArray(organizations.subscriptionTier, METERED_TIERS))
       .limit(500);
 
     const expansionSignals: ExpansionSignal[] = [];
     for (const org of meteredOrgs) {
-      const limits = planLimitsFor(org.tier);
+      // A trial org runs on Pro's limits, so it is not "near" Free's.
+      const limits = planLimitsFor(effectiveTierFor({ subscriptionTier: org.tier, trialEndsAt: org.trialEndsAt }));
       if (!limits) continue;
 
       const closest = await closestPlanLimit(org.id);

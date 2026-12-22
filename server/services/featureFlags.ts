@@ -16,6 +16,7 @@ import {
 } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { effectiveTierFor } from "./effectiveTier";
 
 export interface FlagContext {
   userId?: string;
@@ -231,10 +232,10 @@ export function buildFlagContext(req: {
   organization?: any;
   isFounder?: boolean;
 }): FlagContext {
-  const tier = req.organization?.subscriptionTier;
   return {
     userId: req.user?.id ? String(req.user.id) : req.user?.id,
-    tier: typeof tier === "string" ? tier : undefined,
+    // The tier whose features apply now: Pro during an open trial.
+    tier: req.organization ? effectiveTierFor(req.organization) : undefined,
     isFounder: !!req.isFounder || !!req.organization?.isFounder,
     email: req.user?.email || req.user?.email,
   };

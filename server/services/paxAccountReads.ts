@@ -52,6 +52,7 @@ import { writtenSmsConsentSql } from "./leadContactability";
 import { byokTierAllows } from "@shared/billing/byok-tiers";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
 import { clock } from "../utils/clock";
+import { effectiveTierFor } from "./effectiveTier";
 import { resolveViewOnlyAssignedLeads } from "../utils/permissions";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -395,7 +396,10 @@ export async function readPlanLimitsForPax(organizationId: number) {
   ]);
   const exportsFacts = await getPaxProductFacts("exports");
   return {
-    plan: limits.tier,
+    // The plan the org is on. During a trial that is Free, while the limits
+    // below are Pro's; Pax must not tell a trial org it is paying for Pro.
+    plan: limits.plan,
+    limitsAreFrom: limits.onTrial ? `the free 14-day ${limits.tier} trial` : `the ${limits.plan} plan`,
     unmetered: Boolean(limits.isFounder),
     usage: Object.fromEntries(
       Object.entries(limits.usage).map(([k, v]) => [k, { used: v.current, limit: v.limit, percentUsed: v.percentage }]),
@@ -439,11 +443,14 @@ export async function readSendRails(organizationId: number): Promise<SendRails> 
 }
 
 export async function readSendingIdentityForPax(organizationId: number, subscriptionTier: string | null) {
-  const [rails, returnAddress] = await Promise.all([
+  const [rails, returnAddress, org] = await Promise.all([
     readSendRails(organizationId),
     storage.getDefaultMailSenderIdentity(organizationId).catch(() => undefined),
+    storage.getOrganization(organizationId).catch(() => undefined),
   ]);
-  const tier = tierForSubscriptionTier(subscriptionTier);
+  // What the plan may connect is a feature: the tier in effect (Pro during a
+  // trial). The caller's stored tier is the fallback when the org read fails.
+  const tier = tierForSubscriptionTier(org ? effectiveTierFor(org) : subscriptionTier);
   return {
     email: {
       canSendCampaignEmail: rails.emailCanSend,

@@ -3782,7 +3782,11 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
           .where(eq(supportTickets.id, ticketId));
       }
 
-      res.json({ ok: true, resolved: !!resolve });
+      // The shared email step; it never throws, and the reply stands either way.
+      const { emailSupportReplyToCustomer } = await import("./services/customerComms/supportReply");
+      const email = await emailSupportReplyToCustomer({ ticketId, fromFounderDesk: true, content: message, agentName: "Founder" });
+
+      res.json({ ok: true, resolved: !!resolve, emailed: email.emailed, emailNote: email.note });
     } catch (err) {
       Errors.internal(res, err);
     }

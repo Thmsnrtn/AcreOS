@@ -104,8 +104,10 @@ describe("C — nothing asks a free plan for what it cannot have", () => {
       expect(without.some((i) => i.id === "connectServices")).toBe(false);
       expect(without).toHaveLength(withIt.length - 1);
     }
+    // 2026-12-22 (founder ruling 16): the tier in effect, not the stored one,
+    // so a trial org (stored Free, running on Pro) is offered the step.
     expect(src("client/src/components/getting-started-checklist.tsx")).toMatch(
-      /includeConnectServices: planMayConnectProviders\(organization\?\.subscriptionTier\)/,
+      /includeConnectServices: planMayConnectProviders\(tierInEffect\(organization\)\)/,
     );
   });
 

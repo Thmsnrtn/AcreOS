@@ -489,7 +489,9 @@ export const landWalk: WalkSpec = defineWalkSpec({
           offerAmount: String(W.offerAmount),
           deliveryMethod: "direct_mail",
           status: "draft",
-          letterContent: "Dear {name}, we would like to offer {price} for your land in {city}, {state}.",
+          // 2026-12-21: was "{name}", which the letter merge does not fill, so it
+          // would have printed as written; the send route now refuses that.
+          letterContent: "Dear {firstName}, we would like to offer {price} for your land in {city}, {state}.",
         });
         ctx.check(created.status === 201, `POST /api/offer-letters must return 201, got ${fail(created)}`);
         const id = body(created).id;

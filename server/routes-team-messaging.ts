@@ -1,4 +1,3 @@
-import { limitsTierFor } from "@shared/billing/tier-limits";
 import type { Express, Response, NextFunction } from "express";
 import { withdrawnTargets, OCCUPIED_TARGET_STATUSES, MANUAL_POSTING } from "./services/listingWithdrawal";
 import { offerabilityRefusal } from "./services/listability";
@@ -26,8 +25,10 @@ import * as listingSyndication from "./services/listingSyndication";
 import { inArray } from "drizzle-orm";
 import { wsServer } from "./websocket";
 import { clock } from "./utils/clock";
+import { effectiveTierFor } from "./services/effectiveTier";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
+import { offerLetterQueueRefusal } from "@shared/outreach/offerLetterQueue";
 
 export function registerTeamMessagingRoutes(app: Express): void {
   const api = app;
@@ -46,7 +47,17 @@ export function registerTeamMessagingRoutes(app: Express): void {
     const hasAccess = await checkTeamMessagingAccess(org.id);
 
     if (!hasAccess) {
-      return Errors.forbidden(res, "Team messaging requires a plan with 2 or more seats. Upgrade to Starter or higher to access this feature.", { docsSlug: "feature-requires-team-plan" });
+      // After a trial or a downgrade the conversations an org already has stay
+      // readable; only writing needs the seats.
+      if (req.method === "GET") {
+        const [existing] = await db
+          .select({ id: teamConversations.id })
+          .from(teamConversations)
+          .where(eq(teamConversations.organizationId, org.id))
+          .limit(1);
+        if (existing) return next();
+      }
+      return Errors.forbidden(res, "Team messaging requires a plan with 2 or more seats. Upgrade to Pro or higher to access this feature.", { docsSlug: "feature-requires-team-plan" });
     }
     next();
   };
@@ -541,7 +552,12 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid offer letter data", parsed.error.issues);
       }
-      
+
+      if (parsed.data.status === "queued") {
+        const refusal = offerLetterQueueRefusal(parsed.data);
+        if (refusal) return Errors.badRequest(res, refusal);
+      }
+
       const letter = await storage.createOfferLetter({
         ...parsed.data,
         organizationId: org.id,
@@ -780,6 +796,20 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
       
+      // Once a letter is queued its text is what is mailed (or was): changing it
+      // then would leave a record that disagrees with the paper.
+      if (
+        parsed.data.letterContent !== undefined &&
+        parsed.data.letterContent !== existing.letterContent &&
+        existing.status !== "draft"
+      ) {
+        return Errors.badRequest(res, "Only a draft's letter text can be changed. This letter is already queued or sent.");
+      }
+      if (parsed.data.status === "queued") {
+        const refusal = offerLetterQueueRefusal({ ...existing, ...parsed.data });
+        if (refusal) return Errors.badRequest(res, refusal);
+      }
+
       const updated = await storage.updateOfferLetter(id, parsed.data, org.id);
       res.json(updated);
     } catch (error) {
@@ -830,7 +860,12 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Only draft offers can be queued for sending");
       }
       
-      // Queue for sending (in real implementation, this would integrate with Lob)
+      const refusal = offerLetterQueueRefusal(letter);
+      if (refusal) return Errors.badRequest(res, refusal);
+
+      // Queued means mailed: the offer-mail worker
+      // (services/settlementRail/offerMailTransport.ts) prints and charges for it
+      // within minutes, or returns it to draft with the reason on responseNotes.
       const updated = await storage.updateOfferLetter(id, {
         status: "queued",
       }, org.id);
@@ -1135,7 +1170,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
 
         // ── Plan-tier gate: marketplace_syndication is Scale+ only.
         // Lower tiers can still preview (dryRun) but real fan-out is blocked.
-        const tier = limitsTierFor(org.subscriptionTier);
+        const tier = effectiveTierFor(org);
         const tierFeatures: readonly string[] =
           SUBSCRIPTION_TIERS[tier]?.features ?? [];
         const hasSyndicationFeature = tierFeatures.includes(

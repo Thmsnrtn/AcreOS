@@ -33,7 +33,8 @@ import {
 // P1 money-precision: K/M compact bands intentionally kept for the wizard's hero
 // numbers (offers, ROI, monthly payments — readability over cents). Sub-$1K
 // fall-through swapped to canonical usd(noCents) so the precision policy at
-// boundary remains usd().
+// boundary remains usd(). SCREEN ONLY: the letter prints the exact figure, never
+// this ("$3.1K" was printed on letters for a $3,125 offer until 2026-12-21).
 function fmt(n: number | null) {
   // null = not measured. Render the absence, never "$0" (DEFECT-0107).
   if (n === null) return "—";
@@ -237,7 +238,7 @@ function StepCounty({ state, setState, county, setCounty, acres, setAcres, selle
         </div>
         <div>
           <Label htmlFor={acresId}>Parcel size (acres)</Label>
-          <Input id={acresId} type="number" inputMode="decimal" className="tabular-nums" value={acres || ""} onChange={e => setAcres(parseFloat(e.target.value) || 0)} placeholder="e.g. 5" min="0.01" step="0.1" />
+          <Input id={acresId} type="number" inputMode="decimal" className="tabular-nums" value={acres || ""} onChange={e => setAcres(parseFloat(e.target.value) || 0)} placeholder="e.g. 5" min="0.01" step="any" />
         </div>
       </div>
 
@@ -488,11 +489,11 @@ function StepComps({ state, county, acres, comps, setComps, onNext, onBack }: St
           >
             <div>
               <Label htmlFor={ppaId} className="text-xs">Price per acre ($)</Label>
-              <Input id={ppaId} type="number" inputMode="decimal" className="tabular-nums" value={newComp.pricePerAcre} onChange={e => setNewComp(p => ({ ...p, pricePerAcre: e.target.value }))} placeholder="e.g. 1200" />
+              <Input id={ppaId} type="number" step="any" inputMode="decimal" className="tabular-nums" value={newComp.pricePerAcre} onChange={e => setNewComp(p => ({ ...p, pricePerAcre: e.target.value }))} placeholder="e.g. 1200" />
             </div>
             <div>
               <Label htmlFor={acreageId} className="text-xs">Acreage</Label>
-              <Input id={acreageId} type="number" inputMode="decimal" className="tabular-nums" value={newComp.acres} onChange={e => setNewComp(p => ({ ...p, acres: e.target.value }))} placeholder="e.g. 5" />
+              <Input id={acreageId} type="number" step="any" inputMode="decimal" className="tabular-nums" value={newComp.acres} onChange={e => setNewComp(p => ({ ...p, acres: e.target.value }))} placeholder="e.g. 5" />
             </div>
             <div>
               <Label htmlFor={saleDateId} className="text-xs">Sale date</Label>
@@ -1042,7 +1043,7 @@ I am a private investor who purchases land in ${lv.countyName} County, and I wou
 
 ${lv.urgencyLanguage}
 
-I am prepared to offer you ${lv.offerAmountWords.toUpperCase()} (${fmt(lv.offerAmount)}) for your property. This is a CASH offer and I can close within ${lv.closingTimeline}.
+I am prepared to offer you ${lv.offerAmountWords.toUpperCase()} (${usd(lv.offerAmount, { noCents: true })}) for your property. This is a CASH offer and I can close within ${lv.closingTimeline}.
 
 There are NO real estate commissions, NO agent fees, and NO closing costs on your side. The process is simple:
 

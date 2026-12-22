@@ -50,6 +50,7 @@ export function refusePlanLimit(
     planLimitDetails({
       resourceType: result.resourceType,
       tier: result.tier,
+      onTrial: result.onTrial,
       current: result.current,
       limit: result.limit,
       requested: opts.requested,

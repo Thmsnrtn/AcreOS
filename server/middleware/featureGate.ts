@@ -19,6 +19,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { featureFlagService, buildFlagContext } from "../services/featureFlags";
 import { isFounderEmail } from "../services/founder";
+import { effectiveTierFor } from "../services/effectiveTier";
 import { Errors } from "../utils/errors";
 
 export function requireFlag(flagKey: string) {
@@ -30,7 +31,7 @@ export function requireFlag(flagKey: string) {
     // Enterprise-tier orgs continue to bypass legacy reseller / white-label
     // routes (kept for back-compat with the original featureGate). Future
     // flags should not rely on this — set state to "tier:scale" or similar.
-    const tier = req.organization?.subscriptionTier;
+    const tier = effectiveTierFor(req.organization);
     if (tier === "enterprise") return next();
 
     try {
