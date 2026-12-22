@@ -197,7 +197,7 @@ export async function renderScriptToBundle(input: OrchestratorInput): Promise<Or
             displayName: brand.displayName,
             primaryColor: (brand.brandKit as { primaryColor: string }).primaryColor,
             secondaryColor: (brand.brandKit as { secondaryColor: string }).secondaryColor,
-            accentColor: (brand.brandKit as { accentColor?: string }).accentColor ?? "#B8842E",
+            accentColor: (brand.brandKit as { accentColor?: string }).accentColor ?? "#BFE04A",
             fonts: (brand.brandKit as { fonts: { display: string; body: string } }).fonts,
           },
           trackingId,

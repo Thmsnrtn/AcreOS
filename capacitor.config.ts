@@ -4,8 +4,8 @@ import { APP_ORIGIN } from "./shared/brand";
 const isDev = process.env.NODE_ENV === "development";
 
 const config: CapacitorConfig = {
-  appId: "com.acreos.app",
-  appName: "AcreOS",
+  appId: "com.eightychains.app",
+  appName: "Eighty Chains",
   webDir: "dist/public",
   server: {
     androidScheme: "https",
@@ -20,7 +20,7 @@ const config: CapacitorConfig = {
     SplashScreen: {
       launchShowDuration: 2000,
       launchAutoHide: true,
-      backgroundColor: "#F5E6D3",
+      backgroundColor: "#F8F8F3",
       androidSplashResourceName: "splash",
       androidScaleType: "CENTER_CROP",
       showSpinner: false,
@@ -30,7 +30,7 @@ const config: CapacitorConfig = {
     // ── Status Bar ───────────────────────────────────────────────────────────
     StatusBar: {
       style: "Dark",
-      backgroundColor: "#8B4513",
+      backgroundColor: "#123B32",
     },
     // ── Keyboard ─────────────────────────────────────────────────────────────
     Keyboard: {
@@ -43,7 +43,7 @@ const config: CapacitorConfig = {
     // ── Local Notifications (for deal room alerts, bid updates) ───────────────
     LocalNotifications: {
       smallIcon: "ic_stat_icon_config_sample",
-      iconColor: "#8B4513",
+      iconColor: "#123B32",
       sound: "beep.wav",
     },
     // ── Camera ──────────────────────────────────────────────────────────────
@@ -54,9 +54,9 @@ const config: CapacitorConfig = {
       saveToGallery: true,
       // iOS-specific usage descriptions
       iosCameraUsageDescription:
-        "AcreOS needs camera access to capture field photos of properties and land parcels.",
+        "Eighty Chains needs camera access to capture field photos of properties and land parcels.",
       iosPhotoLibraryUsageDescription:
-        "AcreOS needs photo library access to attach existing photos to field visits.",
+        "Eighty Chains needs photo library access to attach existing photos to field visits.",
     },
     // ── Geolocation ─────────────────────────────────────────────────────────
     Geolocation: {
@@ -67,9 +67,9 @@ const config: CapacitorConfig = {
       // Maximum age of cached position (ms)
       maximumAge: 0,
       iosLocationUsageDescription:
-        "AcreOS needs your location to record field visit coordinates and navigate to properties.",
+        "Eighty Chains needs your location to record field visit coordinates and navigate to properties.",
       iosLocationAlwaysUsageDescription:
-        "AcreOS uses background location to track field visit routes while scouting properties.",
+        "Eighty Chains uses background location to track field visit routes while scouting properties.",
     },
     // ── Network ─────────────────────────────────────────────────────────────
     Network: {
@@ -81,29 +81,27 @@ const config: CapacitorConfig = {
     Microphone: {
       // iOS NSMicrophoneUsageDescription — set in Info.plist; shown here for reference
       iosMicrophoneUsageDescription:
-        "AcreOS needs microphone access to enable voice calls with sellers and buyers.",
+        "Eighty Chains needs microphone access to enable voice calls with sellers and buyers.",
       // Android RECORD_AUDIO permission is declared in AndroidManifest.xml
       androidRecordAudioPermission: true,
     },
     // ── App (deep link / URL scheme) ─────────────────────────────────────────
     App: {
-      // Allow deep links like acreos://deal-room/123
+      // Allow deep links like eightychains://deal-room/123
       appUrlOpen: true,
     },
   },
   ios: {
     contentInset: "automatic",
     preferredContentMode: "mobile",
-    useLegacyBridge: false,
-    // Background modes for continuous location tracking during field visits
-    backgroundModes: ["location"],
+    // Background modes are set in ios/App/App/Info.plist (UIBackgroundModes).
   },
   android: {
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,
     // Extra permissions for voice calls — also add RECORD_AUDIO in AndroidManifest.xml
-    appendUserAgent: "AcreOSMobile/1.0",
+    appendUserAgent: "EightyChainsMobile/1.0",
   },
 };
 

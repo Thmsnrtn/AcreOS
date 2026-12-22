@@ -22,7 +22,7 @@ import { Link } from "wouter";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { AcreosLogo } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SkipToContent } from "@/components/skip-to-content";
 import { PublicFooter } from "@/components/public-footer";
@@ -58,7 +58,7 @@ export default function TrustPage() {
             aria-label="Back to AcreOS home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <AcreosLogo size={30} />
+            <EightyChainsLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />

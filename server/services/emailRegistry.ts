@@ -29,13 +29,13 @@
  */
 
 import { db } from "../db";
-import { PRODUCT_NAME } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
 import { outboundEmailLog } from "@shared/schema";
 import { emailService, type EmailResult } from "./emailService";
 import { isSuppressed } from "./emailSuppressions";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { EMAIL_BUTTON_COLOR, emailLogoHtml } from "../utils/emailLogo";
 import { TIER_LIMITS } from "@shared/billing/tier-limits";
 
 export type EmailCategory = "transactional" | "lifecycle";
@@ -58,13 +58,11 @@ function shell(opts: {
   bodyHtml: string;
   ctaText?: string;
   ctaUrl?: string;
-  ctaColor?: string;
 }): string {
-  const color = opts.ctaColor ?? "#16a34a";
   const cta =
     opts.ctaText && opts.ctaUrl
       ? `<div style="margin:28px 0;">
-           <a href="${opts.ctaUrl}" style="background:${color};color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;display:inline-block;">${escapeHtml(opts.ctaText)}</a>
+           <a href="${opts.ctaUrl}" style="background:${EMAIL_BUTTON_COLOR};color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;display:inline-block;">${escapeHtml(opts.ctaText)}</a>
          </div>`
       : "";
   return `<!DOCTYPE html>
@@ -72,8 +70,7 @@ function shell(opts: {
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#1a1a1a;max-width:580px;margin:0 auto;padding:20px;background:#fff;">
   <div style="padding:20px 0 16px;border-bottom:1px solid #e5e7eb;">
-    <span style="display:inline-block;width:24px;height:24px;background:linear-gradient(135deg,#16a34a,#0ea5e9);border-radius:5px;vertical-align:middle;"></span>
-    <span style="font-weight:700;font-size:16px;vertical-align:middle;margin-left:6px;">${PRODUCT_NAME}</span>
+    ${emailLogoHtml()}
   </div>
   <div style="padding:28px 0;">
     <h2 style="font-size:22px;font-weight:700;margin:0 0 16px;">${escapeHtml(opts.heading)}</h2>
@@ -172,7 +169,6 @@ export const EMAIL_KINDS: EmailKindRegistry = {
         ),
         ctaText: "Reset password",
         ctaUrl: p.resetUrl,
-        ctaColor: "#0ea5e9",
       }),
     }),
   },
@@ -195,7 +191,6 @@ export const EMAIL_KINDS: EmailKindRegistry = {
           ),
           ctaText: "Open Pax",
           ctaUrl: `${APP_URL}/pax`,
-          ctaColor: reversed ? "#16a34a" : "#0ea5e9",
         }),
       };
     },
@@ -212,7 +207,6 @@ export const EMAIL_KINDS: EmailKindRegistry = {
         // Render the founder's exact words. paragraphs() escapes + splits on
         // blank lines so the reply reads as written.
         bodyHtml: paragraphs(p.body),
-        ctaColor: "#16a34a",
       }),
     }),
   },
@@ -228,7 +222,6 @@ export const EMAIL_KINDS: EmailKindRegistry = {
           paragraphs(p.answer),
         ctaText: p.articleUrl ? "Read the full article" : undefined,
         ctaUrl: p.articleUrl,
-        ctaColor: "#0ea5e9",
       }),
     }),
   },
@@ -267,7 +260,6 @@ export const EMAIL_KINDS: EmailKindRegistry = {
               .join(""),
           ctaText: "Open Founder Dashboard",
           ctaUrl: `${APP_URL}/founder`,
-          ctaColor: "#18181b",
         }),
       };
     },
@@ -344,7 +336,6 @@ export const EMAIL_KINDS: EmailKindRegistry = {
         ),
         ctaText: "Update payment method",
         ctaUrl: p.updatePaymentUrl ?? `${APP_URL}/settings#billing`,
-        ctaColor: "#f59e0b",
       }),
     }),
   },
@@ -388,7 +379,6 @@ export const EMAIL_KINDS: EmailKindRegistry = {
         ),
         ctaText: "Answer in one tap",
         ctaUrl: p.surveyUrl ?? `${APP_URL}/today?nps=1`,
-        ctaColor: "#0ea5e9",
       }),
     }),
   },
