@@ -50,6 +50,7 @@ import { computeSellerMotivationScore } from "./sellerMotivationEngine";
 import { getCachedLandTrend, getCachedCountySnapshot } from "./usdaNassService";
 import { splitOwnerName } from "@shared/parcel/ownerName";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -574,7 +575,8 @@ function buildNextBestAction(
 
 export async function batchScoreLeadsForOrg(
   organizationId: number,
-  limit = 200
+  limit = 200,
+  leadScope?: AssignedLeadScope
 ): Promise<LeadIntelligenceBatch> {
   const orgLeads = await db
     .select()
@@ -584,6 +586,7 @@ export async function batchScoreLeadsForOrg(
       ne((leads as any).status, "won"),
       ne((leads as any).status, "lost"),
       isNull(leads.deletedAt),
+      inLeadScope(leadScope),
     ))
     .orderBy(desc(leads.createdAt))
     .limit(limit);

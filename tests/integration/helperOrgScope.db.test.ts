@@ -222,8 +222,10 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
   });
 
   it("aiRepo, paxRepo, mailRepo, agentWorkflowsRepo, documentsRepo: children of an org-owned parent", async () => {
-    expect(await storage.getAiMessages(B, ids.conversation)).toEqual([]);
-    expect(await storage.getAiMessages(A, ids.conversation)).toHaveLength(1);
+    // 2026-12-21: a conversation is private to its person, so the helper takes who is asking.
+    expect(await storage.getAiMessages(B, `${tag}-u`, ids.conversation)).toEqual([]);
+    expect(await storage.getAiMessages(A, `${tag}-someone-else`, ids.conversation)).toEqual([]);
+    expect(await storage.getAiMessages(A, `${tag}-u`, ids.conversation)).toHaveLength(1);
     expect(await storage.getPaxProjectFiles(B, ids.project)).toEqual([]);
     expect(await storage.getPaxProjectFiles(A, ids.project)).toHaveLength(1);
     expect(await storage.getMailingOrderPieces(B, ids.order)).toEqual([]);
@@ -353,16 +355,16 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
     } as never).returning();
     try {
       // setDefaultView: as B, A's view is not flipped; as A, it is.
-      expect(await storage.setDefaultView(B, "lead", viewA.id)).toBeUndefined();
+      expect(await storage.setDefaultView(B, `${tag}-u`, viewA)).toBeUndefined();
       expect((await db.select().from(s.savedViews).where(eq(s.savedViews.id, viewA.id)))[0].isDefault).toBe(false);
-      expect((await storage.setDefaultView(A, "lead", viewA.id))?.isDefault).toBe(true);
+      expect((await storage.setDefaultView(A, `${tag}-u`, viewA))?.isDefault).toBe(true);
 
-      // setConversationProject: B cannot point A's conversation at a project.
-      await storage.setConversationProject(B, ids.conversation, ids.project);
+      // setConversationProject (2026-12-21: takes the person too): B cannot point A's conversation at a project.
+      await storage.setConversationProject(B, `${tag}-u`, ids.conversation, ids.project);
       expect(((await db.select().from(s.aiConversations).where(eq(s.aiConversations.id, ids.conversation)))[0] as { activeProjectId: number | null }).activeProjectId ?? null).toBeNull();
-      await storage.setConversationProject(A, ids.conversation, ids.project);
+      await storage.setConversationProject(A, `${tag}-u`, ids.conversation, ids.project);
       expect(((await db.select().from(s.aiConversations).where(eq(s.aiConversations.id, ids.conversation)))[0] as { activeProjectId: number | null }).activeProjectId).toBe(ids.project);
-      await storage.setConversationProject(A, ids.conversation, null);
+      await storage.setConversationProject(A, `${tag}-u`, ids.conversation, null);
 
       // createPaxProjectFile: B's upload to A's project is refused before any
       // write: A's count is unchanged AND no file row is attached to A's project.

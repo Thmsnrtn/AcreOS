@@ -57,7 +57,7 @@
 
 import { db } from "../../db";
 import { appOrigin } from "../../utils/appOrigin";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import {
   periodicStatements,
   DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY,
@@ -633,6 +633,11 @@ export async function notifyStatementGenerated(
     // so we mark it transactional to suppress the marketing-unsubscribe
     // footer that now renders by default on all non-transactional sends.
     transactional: true,
+    // One email per issued statement. The monthly run catches up after a
+    // restart and re-enters this for a row still `pending`; if the restart hit
+    // between SES accepting the mail and the write below, the claim refuses a
+    // second one. An ops regenerate restamps generatedAt, so it can send again.
+    idempotencyKey: `periodic-statement:${statement.id}:${new Date(statement.generatedAt).toISOString()}`,
   });
 
   const now = clock.now();
@@ -739,7 +744,8 @@ export async function notifyStatementGenerated(
       deliveryError: result.error ?? "unknown_send_failure",
       deliveryMethod: "email",
     })
-    .where(eq(periodicStatements.id, statementId));
+    // Never over a `sent` another worker recorded while this one was refused.
+    .where(and(eq(periodicStatements.id, statementId), ne(periodicStatements.deliveryStatus, "sent")));
 
   logger.warn(
     "[periodicStatements/delivery] send failed",

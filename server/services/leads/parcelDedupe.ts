@@ -14,10 +14,32 @@
  * (server/services/importExport.ts).
  */
 import { normalizeParcelRef, parcelKey } from "@shared/parcel/parcelRef";
+import { leads } from "@shared/schema";
+import { leadHasOptedOut, type OptOutFlags } from "../leadContactability";
 
 export interface ParcelDedupeIndex {
   add(state: string | null | undefined, county: string | null | undefined, apn: string): void;
   has(state: string | null | undefined, county: string | null | undefined, apn: string): boolean;
+}
+
+/** The columns `existingLeadBlocksImport` reads. Every existing-lead read an import makes selects them. */
+export const IMPORT_BLOCK_COLUMNS = {
+  deletedAt: leads.deletedAt,
+  doNotContact: leads.doNotContact,
+  optOutDate: leads.optOutDate,
+};
+
+/**
+ * Does a lead this organization already has keep an imported row out? A live
+ * one does. A DELETED one does only if that person opted out: re-creating them
+ * would make them contactable again. Any other deleted lead does not, so
+ * undoing an import and importing the corrected file brings the rows in.
+ *
+ * Import reads therefore stay unfiltered (they must SEE deleted leads) and
+ * decide row by row, here.
+ */
+export function existingLeadBlocksImport(row: OptOutFlags & { deletedAt?: Date | string | null }): boolean {
+  return !row.deletedAt || leadHasOptedOut(row);
 }
 
 const norm = (v: string | null | undefined): string => (v ?? "").trim().replace(/\s+/g, " ").toUpperCase();

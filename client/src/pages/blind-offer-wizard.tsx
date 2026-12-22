@@ -18,6 +18,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { parseSnapshotPrefill, type SnapshotPrefill } from "@shared/blindOfferPrefill";
+import { STATES } from "@shared/us-states";
 import { findStateWarning } from "@/lib/upl-gating";
 import { compExclusion, describeCompExclusion } from "@shared/blindOfferComps";
 import { StateUplBanner } from "@/components/upl-gating-banner";
@@ -169,29 +170,6 @@ const STEPS = [
 
 type Step = typeof STEPS[number]["id"];
 
-// ─── US States ────────────────────────────────────────────────────────────────
-
-const US_STATES = [
-  { code: "AZ", name: "Arizona" }, { code: "NM", name: "New Mexico" },
-  { code: "TX", name: "Texas" }, { code: "FL", name: "Florida" },
-  { code: "NC", name: "North Carolina" }, { code: "TN", name: "Tennessee" },
-  { code: "CO", name: "Colorado" }, { code: "OR", name: "Oregon" },
-  { code: "GA", name: "Georgia" }, { code: "SC", name: "South Carolina" },
-  { code: "MO", name: "Missouri" }, { code: "AR", name: "Arkansas" },
-  { code: "OK", name: "Oklahoma" }, { code: "AL", name: "Alabama" },
-  { code: "MS", name: "Mississippi" }, { code: "LA", name: "Louisiana" },
-  { code: "VA", name: "Virginia" }, { code: "WV", name: "West Virginia" },
-  { code: "KY", name: "Kentucky" }, { code: "IN", name: "Indiana" },
-  { code: "OH", name: "Ohio" }, { code: "MI", name: "Michigan" },
-  { code: "WI", name: "Wisconsin" }, { code: "MN", name: "Minnesota" },
-  { code: "IA", name: "Iowa" }, { code: "KS", name: "Kansas" },
-  { code: "NE", name: "Nebraska" }, { code: "SD", name: "South Dakota" },
-  { code: "ND", name: "North Dakota" }, { code: "MT", name: "Montana" },
-  { code: "ID", name: "Idaho" }, { code: "WA", name: "Washington" },
-  { code: "CA", name: "California" }, { code: "NY", name: "New York" },
-  { code: "PA", name: "Pennsylvania" },
-];
-
 // ─── Carla Mendoza fix (2026-05-27): UPL / assignment-disclosure warnings ────
 //
 // The blind-offer wizard's letter-generator emits "I am a private investor … I
@@ -248,7 +226,7 @@ function StepCounty({ state, setState, county, setCounty, acres, setAcres, selle
               <SelectValue placeholder="Select state…" />
             </SelectTrigger>
             <SelectContent>
-              {US_STATES.map(s => (
+              {STATES.map(s => (
                 <SelectItem key={s.code} value={s.code}>{s.name}</SelectItem>
               ))}
             </SelectContent>

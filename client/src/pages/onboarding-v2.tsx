@@ -40,7 +40,7 @@
  * disclosureRequired === false. See the guard comment at the render boundary.
  */
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { AnimatePresence } from "framer-motion";
 import { motion } from "@/lib/motion-features";
@@ -58,7 +58,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sparkles,
-  Upload,
   Map,
   FileText,
   Loader2,
@@ -70,6 +69,8 @@ import {
   FileSignature,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { plural } from "@/lib/format";
+import { CsvImportSheet } from "@/components/leads/CsvImportSheet";
 import { useLocation } from "wouter";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import {
@@ -79,7 +80,6 @@ import {
 } from "@/lib/motion-tokens";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { clientLogger } from "@/lib/clientLogger";
-import { okOrThrow } from "@/lib/fetch-honesty";
 import type { Persona } from "@shared/models/auth";
 import { derivePersona, type BusinessType, type NoteRole } from "@shared/models/persona-mapping";
 import {
@@ -201,78 +201,6 @@ type StepId = "workspace" | "data" | "ready";
 const STEPS: StepId[] = ["workspace", "data", "ready"];
 
 // ---------------------------------------------------------------------------
-// Inline CSV drop-zone (replaces the window.open → /leads?action=import)
-// One-tap drag-and-drop inside the wizard; no new tabs.
-// ---------------------------------------------------------------------------
-
-function InlineCsvDropZone({
-  onFileSelected,
-}: {
-  onFileSelected: (file: File) => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
-
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      setIsDragging(false);
-      const f = e.dataTransfer.files[0];
-      if (f && (f.name.endsWith(".csv") || f.name.endsWith(".xlsx"))) {
-        onFileSelected(f);
-      }
-    },
-    [onFileSelected],
-  );
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label="Select or drop a CSV or XLSX file to import leads"
-      onDragEnter={() => setIsDragging(true)}
-      onDragLeave={() => setIsDragging(false)}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={handleDrop}
-      onClick={() => inputRef.current?.click()}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          inputRef.current?.click();
-        }
-      }}
-      className={cn(
-        "border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-acr-brand",
-        isDragging
-          ? "border-acr-brand bg-acr-brand-soft/30"
-          : "border-acr-line hover:border-acr-brand/50",
-      )}
-    >
-      <Upload
-        className="w-8 h-8 text-acr-ink-3 mx-auto mb-2"
-        aria-hidden="true"
-      />
-      <p className="text-sm font-medium text-acr-ink">
-        Drop your CSV or XLSX file here
-      </p>
-      <p className="text-xs text-acr-ink-3 mt-1">or click to browse</p>
-      <input
-        ref={inputRef}
-        type="file"
-        accept=".csv,.xlsx"
-        className="hidden"
-        aria-label="Lead import file"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onFileSelected(f);
-        }}
-      />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Main page component
 // ---------------------------------------------------------------------------
 
@@ -316,45 +244,12 @@ export default function OnboardingV2() {
     : null;
 
   // Data-path state (Step 2)
-  const [dataPath, setDataPath] = useState<"sample" | "csv" | null>(null);
-  const [csvFile, setCsvFile] = useState<File | null>(null);
-  const [csvPreview, setCsvPreview] = useState<string[][]>([]);
-  // What the lead-file import actually did (DEFECT-0130). The server answers a
-  // small file synchronously with counts and a large one with 202 + a job id;
-  // this page used to read neither shape and announce "Import complete · 0"
-  // and "Leads imported successfully" either way.
-  type CsvImportOutcome =
-    | { kind: "done"; imported: number; skipped: number; failed: number }
-    | { kind: "queued"; jobId: number; totalRows: number }
-    | { kind: "failed"; message: string };
-  const [csvImport, setCsvImport] = useState<CsvImportOutcome | null>(null);
-  const csvImportDone = csvImport !== null;
-  const queuedJobId = csvImport?.kind === "queued" ? csvImport.jobId : null;
-  useQuery({
-    queryKey: ["/api/import/jobs", queuedJobId],
-    enabled: queuedJobId !== null,
-    refetchInterval: 3000,
-    queryFn: async () => {
-      // A failed read is not a finished job: throw, and the next interval retries.
-      const res = await okOrThrow(await fetch(`/api/import/jobs/${queuedJobId}`, { credentials: "include" }));
-      const job = await res.json();
-      if (job?.status === "completed") {
-        setCsvImport({
-          kind: "done",
-          imported: Number(job.successCount) || 0,
-          skipped: Number(job.duplicatesSkipped) || 0,
-          failed: Number(job.errorCount) || 0,
-        });
-        queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
-        if ((Number(job.successCount) || 0) > 0) {
-          completeStepMutation.mutate({ stepId: 1, data: { dataImported: true, csvImported: true } });
-        }
-      } else if (job?.status === "failed" || job?.status === "cancelled") {
-        setCsvImport({ kind: "failed", message: job.errorMessage || "The import did not finish." });
-      }
-      return job;
-    },
-  });
+  const [dataPath, setDataPath] = useState<"sample" | null>(null);
+  // Their own file goes through the importer the Leads page uses: every row a
+  // county list carries lands or is explained there. `leadsImported` is what
+  // that importer says is in now, net of Undo; null until a file has run.
+  const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
+  const [leadsImported, setLeadsImported] = useState<number | null>(null);
   const [sampleDataLoaded, setSampleDataLoaded] = useState(false);
 
   // ── AI-disclosure gate ────────────────────────────────────────────────────
@@ -495,55 +390,6 @@ export default function OnboardingV2() {
       toast({
         title: "Couldn't load sample data",
         description: `${getErrorMessage(error)} — your workspace is unchanged.`,
-        variant: "destructive",
-      });
-    },
-  });
-
-  const csvImportMutation = useMutation({
-    mutationFn: async (file: File) => {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/import/leads", {
-        method: "POST",
-        body: formData,
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Import failed");
-      return { status: res.status, body: await res.json() };
-    },
-    onSuccess: ({ status, body }: { status: number; body: any }) => {
-      if (status === 202 && body?.jobId) {
-        setCsvImport({ kind: "queued", jobId: Number(body.jobId), totalRows: Number(body.totalRows) || 0 });
-        completeStepMutation.mutate({ stepId: 1, data: { csvImported: true } });
-        toast({
-          title: "Import started",
-          description: `${Number(body.totalRows) || 0} rows are importing in the background. You can keep going.`,
-        });
-        return;
-      }
-      const imported = Number(body?.successCount) || 0;
-      const skipped = Number(body?.duplicatesSkipped) || 0;
-      const failed = Number(body?.errorCount) || 0;
-      setCsvImport({ kind: "done", imported, skipped, failed });
-      queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
-      if (imported > 0) {
-        completeStepMutation.mutate({ stepId: 1, data: { dataImported: true, csvImported: true } });
-      }
-      toast({
-        title: imported > 0 ? "Import complete" : "No new leads imported",
-        description:
-          `${imported} imported` +
-          (skipped ? ` · ${skipped} already in AcreOS` : "") +
-          (failed ? ` · ${failed} rows couldn't be read` : "") +
-          ".",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Couldn't import file",
-        description:
-          "No leads were imported. Check the file format (CSV or XLSX) and try again.",
         variant: "destructive",
       });
     },
@@ -723,26 +569,6 @@ export default function OnboardingV2() {
     });
   }, [stepIndex, disclosureRequired]);
 
-  // ── CSV file selection handler ───────────────────────────────────────────
-  const handleCsvFile = useCallback((file: File) => {
-    setCsvFile(file);
-    setDataPath("csv");
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      if (!text) return;
-      const lines = text
-        .split("\n")
-        .filter(Boolean)
-        .slice(0, 6);
-      const rows = lines.map((line) =>
-        line.split(",").map((cell) => cell.replace(/^"|"$/g, "").trim()),
-      );
-      setCsvPreview(rows);
-    };
-    reader.readAsText(file);
-  }, []);
-
   // ── Advance to next step ─────────────────────────────────────────────────
   const advanceTo = (index: number) => {
     // User navigation owns the position from here — a later status
@@ -818,11 +644,19 @@ export default function OnboardingV2() {
     advanceTo(2);
   };
 
-  // ── Step 2: try CSV upload ───────────────────────────────────────────────
-  const handleCsvUpload = async () => {
-    if (!csvFile) return;
-    await csvImportMutation.mutateAsync(csvFile);
+  const leadsAreIn = leadsImported !== null && leadsImported > 0;
+
+  // ── Step 2: their own leads are in ───────────────────────────────────────
+  const continueWithImportedLeads = () => {
+    completeStepMutation.mutate({ stepId: 1, data: { dataImported: true, csvImported: true } });
     advanceTo(2);
+  };
+
+  // Closing the importer moves on only when leads are actually in. A file
+  // that added nothing (or was undone) leaves them on this step, told so.
+  const handleCsvImportOpenChange = (open: boolean) => {
+    setIsCsvImportOpen(open);
+    if (!open && leadsAreIn) continueWithImportedLeads();
   };
 
   // ── Step 2: skip (no data) ───────────────────────────────────────────────
@@ -868,7 +702,6 @@ export default function OnboardingV2() {
 
   const isPendingData =
     sampleDataMutation.isPending ||
-    csvImportMutation.isPending ||
     completeStepMutation.isPending;
 
   const isPendingComplete = completeMutation.isPending;
@@ -1294,105 +1127,44 @@ export default function OnboardingV2() {
                   </button>
                 </motion.div>
 
-                {/* Secondary: CSV drop-zone (inline — no window.open) */}
-                {dataPath === "csv" ? (
-                  <motion.div variants={staggerItem} className="ob2-secondary-zone">
-                    <p className="ob2-secondary-label">Import your own leads</p>
-                    {!csvFile ? (
-                      <InlineCsvDropZone onFileSelected={handleCsvFile} />
-                    ) : (
-                      <div className="ob2-csv-file">
-                        <span className="ob2-csv-filename">{csvFile.name}</span>
-                        <button
-                          type="button"
-                          className="ob2-csv-change"
-                          onClick={() => {
-                            setCsvFile(null);
-                            setCsvPreview([]);
-                          }}
-                          aria-label={`Remove ${csvFile.name} and choose a different file`}
-                        >
-                          Change file
-                        </button>
-                      </div>
-                    )}
-                    {csvFile && !csvImportDone && (
-                      <Button
-                        className="ob2-btn-secondary w-full mt-3"
-                        onClick={handleCsvUpload}
-                        disabled={csvImportMutation.isPending}
+                {/* Secondary text links — intentionally low-weight */}
+                <motion.div variants={staggerItem} className="ob2-secondary-links">
+                  {dataStepCopy.jobHref && dataStepCopy.jobLabel && (
+                    <>
+                      <a
+                        href={dataStepCopy.jobHref}
+                        className="ob2-link"
+                        data-testid="link-note-role-job"
                       >
-                        {csvImportMutation.isPending ? (
-                          <>
-                            <Loader2
-                              className="w-4 h-4 mr-2 animate-spin"
-                              aria-hidden="true"
-                            />
-                            Importing…
-                          </>
-                        ) : (
-                          <>
-                            <Upload className="w-4 h-4 mr-2" aria-hidden="true" />
-                            Import {csvPreview.length > 1
-                              ? `${csvPreview.length - 1} rows`
-                              : "file"}
-                          </>
-                        )}
-                      </Button>
-                    )}
-                    {csvImportDone && (
-                      <div
-                        className="ob2-success-note"
-                        role="status"
-                        aria-live="polite"
-                      >
-                        <CheckCircle className="w-4 h-4 text-acr-pos" aria-hidden="true" />
-                        {csvImport?.kind === "queued"
-                          ? `Importing ${csvImport.totalRows} rows in the background — you can keep going.`
-                          : csvImport?.kind === "failed"
-                            ? `The import didn't finish: ${csvImport.message}`
-                            : csvImport?.kind === "done"
-                              ? `${csvImport.imported} leads imported` +
-                                (csvImport.skipped ? `, ${csvImport.skipped} already in AcreOS` : "") +
-                                (csvImport.failed ? `, ${csvImport.failed} rows couldn't be read` : "") +
-                                "."
-                              : null}
-                      </div>
-                    )}
-                  </motion.div>
-                ) : (
-                  /* Secondary text links — intentionally low-weight */
-                  <motion.div variants={staggerItem} className="ob2-secondary-links">
-                    {dataStepCopy.jobHref && dataStepCopy.jobLabel && (
-                      <>
-                        <a
-                          href={dataStepCopy.jobHref}
-                          className="ob2-link"
-                          data-testid="link-note-role-job"
-                        >
-                          {dataStepCopy.jobLabel}
-                        </a>
-                        <span className="ob2-link-sep" aria-hidden="true">·</span>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      className="ob2-link"
-                      onClick={() => setDataPath("csv")}
-                      disabled={isPendingData}
-                    >
-                      Import a CSV instead
-                    </button>
-                    <span className="ob2-link-sep" aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      className="ob2-link"
-                      onClick={handleSkipData}
-                      disabled={isPendingData}
-                    >
-                      Set up data later
-                    </button>
-                  </motion.div>
+                        {dataStepCopy.jobLabel}
+                      </a>
+                      <span className="ob2-link-sep" aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="ob2-link"
+                    onClick={() => setIsCsvImportOpen(true)}
+                    disabled={isPendingData}
+                  >
+                    Import a CSV instead
+                  </button>
+                  <span className="ob2-link-sep" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className="ob2-link"
+                    onClick={leadsAreIn ? continueWithImportedLeads : handleSkipData}
+                    disabled={isPendingData}
+                  >
+                    {leadsAreIn ? "Continue" : "Set up data later"}
+                  </button>
+                </motion.div>
+                {leadsImported !== null && !isCsvImportOpen && (
+                  <p className="text-sm text-center text-acr-ink-2" role="status" data-testid="text-csv-import-outcome">
+                    {leadsAreIn
+                      ? `${plural(leadsImported, "lead")} imported from your file.`
+                      : "No new leads came in from that file. Import another file, or set up data later."}
+                  </p>
                 )}
               </motion.div>
             </div>
@@ -1475,10 +1247,8 @@ export default function OnboardingV2() {
               >
                 {sampleDataLoaded
                   ? "Sample data is loaded and Today is live. "
-                  : csvImport?.kind === "done" && csvImport.imported > 0
+                  : leadsAreIn
                     ? "Your leads are imported and Today is live. "
-                    : csvImport?.kind === "queued"
-                      ? "Your leads are importing in the background and will appear on Today as they land. "
                     : "Pax is ready — data can wait on the checklist whenever you need it. You'll approve before anything goes out. "}
                 {vertical?.finish.blurb}
               </motion.p>
@@ -1518,6 +1288,12 @@ export default function OnboardingV2() {
           </motion.main>
         )}
       </AnimatePresence>
+
+      <CsvImportSheet
+        open={isCsvImportOpen}
+        onOpenChange={handleCsvImportOpenChange}
+        onLeadsChanged={(change) => setLeadsImported((n) => (n ?? 0) + change)}
+      />
     </div>
   );
 }

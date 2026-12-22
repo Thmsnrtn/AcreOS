@@ -736,6 +736,9 @@ export class EmailService {
   async sendEmail(options: EmailOptions): Promise<EmailResult> {
     if (options.idempotencyKey && options.organizationId) {
       const { withOutwardAction } = await import("./actions/outwardAction");
+      // What the transport itself said, when it ran and refused. The boundary
+      // carries only the message, and callers act on `errorType`.
+      let refused: EmailResult | null = null;
       return withOutwardAction<EmailResult>(
         {
           organizationId: options.organizationId,
@@ -768,6 +771,7 @@ export class EmailService {
           // corrected-content execution under this key, which is exactly
           // what an unknown outcome must not allow. A THROWN error is
           // unchanged — withOutwardAction records it as ambiguous.
+          refused = result;
           const error = new Error(result.error ?? 'email send failed');
           if (isEmailFailureProvablyUnperformed(result)) {
             return { status: 'failed', error };
@@ -781,6 +785,7 @@ export class EmailService {
         // than an exception, because every existing caller of sendEmail expects
         // an EmailResult and would otherwise crash on a safety refusal.
         return {
+          ...(refused ?? {}),
           success: false,
           error: err instanceof Error ? err.message : String(err),
           retryable: false,

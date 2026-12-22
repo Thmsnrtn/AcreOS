@@ -38,6 +38,7 @@ import rateLimit from "express-rate-limit";
 import { getClientIp, clientIpOrNull } from "./utils/clientIp";
 import { CSV_IMPORT_MAX_ROWS_PER_FILE, BULK_EXPORT_DAILY_CAP } from "@shared/product-limits";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import type { ConsentSource } from "./services/consentEvents";
 
@@ -642,7 +643,7 @@ export function registerImportExportRoutes(app: Express): void {
   api.get("/api/compliance/tcpa/no-consent", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const orgId = req.organization!.id;
-      const leads = await storage.getLeadsWithoutConsent(orgId);
+      const leads = await storage.getLeadsWithoutConsent(orgId, await assignedLeadScopeForRequest(req));
       res.json(leads);
     } catch (error) {
       logger.error("TCPA no-consent error", error);
@@ -653,7 +654,7 @@ export function registerImportExportRoutes(app: Express): void {
   api.get("/api/compliance/tcpa/opted-out", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const orgId = req.organization!.id;
-      const leads = await storage.getLeadsOptedOut(orgId);
+      const leads = await storage.getLeadsOptedOut(orgId, await assignedLeadScopeForRequest(req));
       res.json(leads);
     } catch (error) {
       logger.error("TCPA opted-out error", error);
@@ -858,7 +859,7 @@ export function registerImportExportRoutes(app: Express): void {
       
       // One aggregate over the org's live leads (DEFECT-0171): the total and
       // its parts are counted over the same population, with no cap.
-      res.json(await tcpaConsentFigures(orgId));
+      res.json(await tcpaConsentFigures(orgId, await assignedLeadScopeForRequest(req)));
     } catch (error) {
       logger.error("TCPA stats error", error);
       Errors.internal(res, error);

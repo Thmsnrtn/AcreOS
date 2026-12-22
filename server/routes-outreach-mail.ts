@@ -68,6 +68,8 @@ import { mintQrCode, qrRedirectUrl, qrSigningConfigured } from "./services/mail/
 import { assignTrackingNumberForMailShipment } from "./services/comms/tracking-pool";
 import { registerQrRedirectRoutes } from "./routes/public-qr-redirect";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { inLeadScope, type AssignedLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
@@ -288,6 +290,7 @@ const normCounty = (c: string) => removeCountySuffix(c.trim().toLowerCase()).rep
 async function resolveAudience(
   organizationId: number,
   filter: z.infer<typeof audienceFilterSchema>,
+  leadScope: AssignedLeadScope | undefined,
 ): Promise<Recipient[]> {
   if (filter.leadListIds && filter.leadListIds.length > 0) {
     throw new AudienceRefusal(
@@ -357,7 +360,8 @@ async function resolveAudience(
       outreachLanguageSource: leads.outreachLanguageSource,
     })
     .from(leads)
-    .where(and(...conditions))
+    // A person limited to their assigned leads chooses among those.
+    .where(and(...conditions, inLeadScope(leadScope)))
     .orderBy(asc(leads.id))
     .limit(MAX_AUDIENCE + 1);
 
@@ -582,7 +586,7 @@ export function registerOutreachMailRoutes(app: Express): void {
 
       try {
         const orgId = getOrganizationId(req);
-        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter);
+        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
         const quote = await buildQuote(orgId, recipients, parsed.data.pieceType, parsed.data.speed, parsed.data.copy, parsed.data.language ?? "en");
         res.json(quote);
       } catch (err) {
@@ -626,7 +630,7 @@ export function registerOutreachMailRoutes(app: Express): void {
       }
       try {
         const orgId = getOrganizationId(req);
-        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter);
+        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
         const offset = parsed.data.offset ?? 0;
         const limit = parsed.data.limit ?? 50;
         res.json({
@@ -721,7 +725,7 @@ export function registerOutreachMailRoutes(app: Express): void {
         // ONE audience read. The quote, the cap, the debit and the pieces
         // written all come from this set (it used to be read twice, so the
         // count charged and the pieces queued could differ).
-        const recipients = await resolveAudience(org.id, audienceFilter);
+        const recipients = await resolveAudience(org.id, audienceFilter, await assignedLeadScopeForRequest(req));
         if (recipients.length === 0) {
           return Errors.badRequest(res, "No recipients match this audience filter");
         }

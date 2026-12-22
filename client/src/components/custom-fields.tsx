@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -468,8 +468,14 @@ interface CustomFieldValuesEditorProps {
   compact?: boolean;
 }
 
+/** The part of a stored value this editor reads. */
+type StoredFieldValue = Pick<CustomFieldValue, "definitionId" | "value">;
+
 export function CustomFieldValuesEditor({ entityType, entityId, compact = false }: CustomFieldValuesEditorProps) {
   const { toast } = useToast();
+  const valuesCache = useQueryClient();
+  const valuesKey = ["/api/custom-fields/values", entityType, entityId];
+  // Unsaved drafts only. A field with no draft shows its stored value.
   const [editingValues, setEditingValues] = useState<Record<number, string>>({});
 
   const { data: definitions = [] } = useQuery<CustomFieldDefinition[]>({
@@ -481,8 +487,8 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
     },
   });
 
-  const { data: values = [], refetch: refetchValues } = useQuery<(CustomFieldValue & { definition: CustomFieldDefinition })[]>({
-    queryKey: ["/api/custom-fields/values", entityType, entityId],
+  const { data: values = [], refetch: refetchValues } = useQuery<StoredFieldValue[]>({
+    queryKey: valuesKey,
     queryFn: async () => {
       const res = await fetch(`/api/custom-fields/values/${entityType}/${entityId}`);
       if (!res.ok) throw new Error("Failed to load custom field values");
@@ -500,8 +506,20 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
         value,
       });
     },
-    onSuccess: () => {
-      refetchValues();
+    onSuccess: (_res, sent) => {
+      // The saved value goes on screen first, then the draft is dropped, so the
+      // field never shows a blank (or the old value) over a value that was
+      // saved. If they kept typing while it saved, their newer draft stays.
+      valuesCache.setQueryData<StoredFieldValue[]>(valuesKey, (stored = []) => [
+        ...stored.filter((v) => v.definitionId !== sent.definitionId),
+        { definitionId: sent.definitionId, value: sent.value },
+      ]);
+      setEditingValues((drafts) => {
+        if (drafts[sent.definitionId] !== (sent.value ?? "")) return drafts;
+        const { [sent.definitionId]: _saved, ...rest } = drafts;
+        return rest;
+      });
+      void refetchValues();
       toast({ title: "Custom field saved" });
     },
     onError: (err: Error) => {
@@ -510,13 +528,14 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
   });
 
   const handleValueChange = (definitionId: number, value: string) => {
-    setEditingValues({ ...editingValues, [definitionId]: value });
+    setEditingValues((drafts) => ({ ...drafts, [definitionId]: value }));
   };
 
+  // The draft stays until the server has the value (see onSuccess): a failed
+  // save leaves what they typed, and the Save button, where they were.
   const handleSaveValue = (definitionId: number) => {
     const value = editingValues[definitionId] ?? "";
     saveMutation.mutate({ definitionId, value: value || null });
-    setEditingValues({ ...editingValues, [definitionId]: "" });
   };
 
   const getValueForField = (definitionId: number) => {

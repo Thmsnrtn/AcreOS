@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
+import { IgnoredColumnsNote } from "@/components/leads/IgnoredColumnsNote";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Upload, FileSpreadsheet, MessageSquare, Folder, Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -38,6 +39,7 @@ interface ImportJob {
   duplicatesSkipped: number;
   errorMessage: string | null;
   errors?: Array<{ row: number; error: string }>;
+  result?: { ignoredColumns?: string[] } | null;
   createdAt: string;
 }
 
@@ -135,13 +137,15 @@ export default function DataImportPage() {
       } else if (typeof body?.successCount === "number") {
         const skipped = Number(body.duplicatesSkipped) || 0;
         const failed = Number(body.errorCount) || 0;
+        const ignored = Array.isArray(body.ignoredColumns) ? body.ignoredColumns.join(", ") : "";
         toast({
           title: body.successCount > 0 ? "Import complete" : "No new records imported",
           description:
             `${body.successCount} imported` +
             (skipped ? ` · ${skipped} already in AcreOS` : "") +
             (failed ? ` · ${failed} rows couldn't be read` : "") +
-            ".",
+            "." +
+            (ignored ? ` Columns not imported: ${ignored}.` : ""),
         });
       } else {
         toast({ title: "Import complete" });
@@ -286,6 +290,7 @@ export default function DataImportPage() {
                           {job.duplicatesSkipped.toLocaleString()} duplicates skipped
                         </p>
                       )}
+                      {job.status === "completed" && <IgnoredColumnsNote columns={job.result?.ignoredColumns} />}
                       {job.status === "failed" && job.errorMessage && (
                         <p className="mt-2 text-xs text-acr-error">{job.errorMessage}</p>
                       )}

@@ -58,11 +58,15 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
+import { inLeadScope, leadOfObservation, rowsInLeadScope, type AssignedLeadScope } from "./storage/leadScope";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
+import { acquiredBookToday, type AcquiredBookToday } from "./services/finance/acquiredBook";
+import { orgHoldsNotesCertificatesOrLeases } from "./storage/todayPropertyReads";
 import { routeParam } from "./utils/routeParams";
 const router = Router();
 
@@ -403,7 +407,7 @@ function isTodayOrOverdue(due: Date, now: Date) {
 }
 
 // ── Pax priorities: mirrors /api/dashboard/today-priorities ────────────────
-async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionItem[]> {
+async function gatherPaxPriorities(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
   // A pure note book runs no land mail: /campaigns is hidden for it
   // (sidebar-hidden-routes.ts byOrgInvestorType.notes), so the queue must not
   // tell it to "send a direct mail campaign" and link the hidden page.
@@ -414,6 +418,7 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
       .from(leadsTable)
       .where(and(
         eq(leadsTable.organizationId, orgId),
+        inLeadScope(leadScope),
         // A deleted lead is `deletedAt` (DEFECT-0266), not a status.
         sql`${leadsTable.deletedAt} IS NULL`,
         // `converted` is not a lead status, so that term was inert; the
@@ -426,6 +431,7 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
       .from(leadsTable)
       .where(and(
         eq(leadsTable.organizationId, orgId),
+        inLeadScope(leadScope),
         // A deleted lead is `deletedAt` (DEFECT-0266), not a status.
         sql`${leadsTable.deletedAt} IS NULL`,
         // `converted` is not a lead status, so that term was inert; the
@@ -466,7 +472,7 @@ async function gatherPaxPriorities(orgId: number, now: Date): Promise<DecisionIt
 }
 
 // ── Pax noticed: mirrors /api/pax/insights (observations/stale/expiring) ───
-async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[]> {
+async function gatherPaxNoticed(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
   const items: DecisionItem[] = [];
 
   // Observations (status=detected), re-sorted by severity then recency, top 10.
@@ -476,6 +482,7 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
       severity: paxObservations.severity,
       title: paxObservations.title,
       description: paxObservations.description,
+      metadata: paxObservations.metadata,
       createdAt: paxObservations.createdAt,
     })
     .from(paxObservations)
@@ -487,7 +494,7 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
     .limit(50);
 
   const severityRank: Record<string, number> = { high: 3, medium: 2, low: 1, info: 0 };
-  rawObservations
+  (await rowsInLeadScope(orgId, leadScope, rawObservations, leadOfObservation))
     .sort((a, b) => {
       const rankDiff = (severityRank[b.severity] ?? 0) - (severityRank[a.severity] ?? 0);
       if (rankDiff !== 0) return rankDiff;
@@ -525,7 +532,7 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
       optOutDate: leadsTable.optOutDate,
     })
     .from(leadsTable)
-    .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`));
+    .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`, inLeadScope(leadScope)));
 
   allActiveLeads
     .filter((l) => {
@@ -614,10 +621,10 @@ async function gatherPaxNoticed(orgId: number, now: Date): Promise<DecisionItem[
 }
 
 // ── Pax suggests: mirrors /api/pax/pax-suggestions ─────────────────────────
-async function gatherPaxSuggests(orgId: number, now: Date): Promise<DecisionItem[]> {
+async function gatherPaxSuggests(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
   const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
 
-  const recentObs = await db
+  const detectedObs = await db
     .select({
       id: paxObservations.id,
       type: paxObservations.type,
@@ -635,6 +642,8 @@ async function gatherPaxSuggests(orgId: number, now: Date): Promise<DecisionItem
     ))
     .orderBy(desc(paxObservations.confidenceScore), desc(paxObservations.detectedAt))
     .limit(20);
+
+  const recentObs = await rowsInLeadScope(orgId, leadScope, detectedObs, leadOfObservation);
 
   type Suggestion = {
     id: string; suggestion: string; rationale: string; actionLabel: string; actionUrl: string;
@@ -683,7 +692,7 @@ async function gatherPaxSuggests(orgId: number, now: Date): Promise<DecisionItem
         email: leadsTable.email,
       })
       .from(leadsTable)
-      .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`))
+      .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`, inLeadScope(leadScope)))
       .orderBy(leadsTable.lastContactedAt)
       .limit(50);
 
@@ -862,6 +871,8 @@ interface BriefInputs {
   noteIncomeDue30: number;   // scheduled payments on active notes due in the next 30 days
   leadsUncontacted14d: number; // open leads with no contact in 14+ days
   openDealsValue: number;    // value of open (not closed/cancelled) deals
+  openNotes?: number;        // open notes in the org's own seller-finance book
+  acquired?: AcquiredBookToday; // notes the org BOUGHT: a second book, always named, never added in
   firstClosePrefix?: string | null; // e.g. "Since the 4218 Cactus deal — "
 }
 
@@ -933,6 +944,8 @@ export function composeBrief(persona: Persona | undefined, inputs: BriefInputs):
     leadsUncontacted14d,
     openDealsValue,
     firstClosePrefix,
+    openNotes,
+    acquired,
   } = inputs;
   const money = (n: number) =>
     `$${Math.round(n).toLocaleString("en-US")}`;
@@ -945,7 +958,22 @@ export function composeBrief(persona: Persona | undefined, inputs: BriefInputs):
   // relabeled as something it does not measure; a persona whose own data
   // (e.g. rent) this route does not read gets the shared queue sentence.
   const queue = `Pax has ${plural(paxQueueItems, "item")} in your queue${counterInline}.`;
+  const boughtLate = acquired && acquired.lateCount > 0
+    ? `${plural(acquired.lateCount, "note")} you bought ${acquired.lateCount === 1 ? "is" : "are"} past due.`
+    : null;
+  const isNotePersona = persona === "note_investor" || persona === "note_originator" || persona === "note_servicer";
   const body = (() => {
+  // Two note books, each under its own name: "0 notes late" is untrue of an
+  // investor whose notes are all bought ones.
+  if (isNotePersona && acquired && acquired.activeNotes > 0) {
+    const posted = persona === "note_servicer" ? ` ${plural(postedLast24h, "payment")} posted in the last 24 hours,` : "";
+    const own = (openNotes ?? 0) > 0
+      ? ` Notes you originated: ${lateNotes} late or delinquent,${posted} ${money(noteIncomeDue30)} scheduled over the next 30 days.`
+      : "";
+    // A note with no due date is neither late nor current, so it is named.
+    const undated = acquired.undeterminableCount > 0 ? `, ${acquired.undeterminableCount} with no due date to judge by` : "";
+    return `Notes you bought: ${acquired.lateCount} past due${undated}${counterInline}, ${money(acquired.pendingPayments30)} scheduled over the next 30 days.${own}`;
+  }
   switch (persona) {
     case "note_investor":
     case "note_originator":
@@ -962,14 +990,14 @@ export function composeBrief(persona: Persona | undefined, inputs: BriefInputs):
     case "landlord":
       return `${queue} ${plural(openAlerts, "open alert")}.`;
     default:
-      if (paxQueueItems + openAlerts + lateNotes === 0) {
+      if (paxQueueItems + openAlerts + lateNotes === 0 && !boughtLate) {
         return "Quiet morning — nothing urgent from Pax. Good time to plan the next move.";
       }
       return `${queue} ${plural(openAlerts, "open alert")}.`;
   }
   })();
 
-  return `${prefix}${body}`;
+  return `${prefix}${body}${boughtLate && !isNotePersona ? ` ${boughtLate}` : ""}`;
 }
 
 // ── Pax-composed brief (Karpathy + Chesky upgrade) ──────────────────────────
@@ -1025,6 +1053,9 @@ async function composeBriefWithPax(
     openAlerts: inputs.openAlerts,
     lateOrDelinquentSellerFinanceNotes: inputs.lateNotes,
     notePaymentsScheduledNext30DaysUsd: inputs.noteIncomeDue30,
+    ...(inputs.acquired && inputs.acquired.activeNotes > 0
+      ? { lateNotesYouBought: inputs.acquired.lateCount, paymentsScheduledNext30DaysOnNotesYouBoughtUsd: inputs.acquired.pendingPayments30 }
+      : {}),
     leadsNotContactedIn14Days: inputs.leadsUncontacted14d,
     openDealsValueUsd: inputs.openDealsValue,
   });
@@ -1078,6 +1109,8 @@ interface BuiltQueue {
     staleListings: Property[];
     hasAnyProperty: boolean;
     allNotes: Awaited<ReturnType<typeof storage.getNotes>>;
+    /** The notes the org bought; null when that book could not be read. */
+    acquiredRows: AcquiredBookNote[] | null;
     taskItems: DecisionItem[];
     alertItems: DecisionItem[];
   };
@@ -1112,7 +1145,8 @@ export function buildAcquiredDelinquencyQueueItems(
     }));
 }
 
-async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
+/** `leadScope` is the viewer's: the queue names and counts only leads they may see. */
+async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLeadScope | undefined): Promise<BuiltQueue> {
   const [
     paxPriorities,
     tasks,
@@ -1125,14 +1159,14 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
     hasAnyProperty,
     allNotes,
   ] = await Promise.all([
-    gatherPaxPriorities(orgId, now),
+    gatherPaxPriorities(orgId, now, leadScope),
     storage.getTasks(orgId),
     getActiveAlerts(orgId),
-    gatherPaxNoticed(orgId, now),
-    gatherPaxSuggests(orgId, now),
+    gatherPaxNoticed(orgId, now, leadScope),
+    gatherPaxSuggests(orgId, now, leadScope),
     // Lead figures are SQL over the whole lead book (DEFECT-0171): the capped
     // list dropped the OLDEST leads, which are the ones waiting longest.
-    todayLeadFigures(orgId, now),
+    todayLeadFigures(orgId, now, leadScope),
     // Money figures (the cash strip, late notes, open-deal value) read the
     // WHOLE book (DEFECT-0170): the capped lists drop the OLDEST rows first —
     // exactly the late notes and stuck deals.
@@ -1201,8 +1235,9 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
   // no items rather than breaking Today (the queue-state subtract below
   // follows the same honest-degradation pattern).
   let acquiredItems: DecisionItem[] = [];
+  let acquiredRows: AcquiredBookNote[] | null = null;
   try {
-    const acquiredRows = await db
+    acquiredRows = await db
       .select({
         id: acquiredNotesTable.id,
         noteNumber: acquiredNotesTable.noteNumber,
@@ -1281,6 +1316,7 @@ async function buildActiveQueue(orgId: number, now: Date): Promise<BuiltQueue> {
       staleListings,
       hasAnyProperty,
       allNotes,
+      acquiredRows,
       taskItems,
       alertItems,
     },
@@ -1303,13 +1339,14 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // Single source of truth: the shared builder gathers, merges, ranks, and
     // subtracts resolved/snoozed rows. We reuse its raw gather outputs for the
     // cash strip + brief below, so this costs no extra round-trips.
-    const { items: queue, gathered } = await buildActiveQueue(orgId, now);
+    const { items: queue, gathered } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
     const {
       paxPriorities,
       leadFigures,
       allDeals,
       hasAnyProperty,
       allNotes,
+      acquiredRows,
       alertItems,
     } = gathered;
 
@@ -1437,12 +1474,15 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // "delinquent"), and its late count is Finance's: stored "delinquent" OR a
     // calendar day or more past due. It used to count stored status alone, so
     // a note 40 days past due with status "active" was not late on Today.
-    const activeNotes = openNotes(realNotes, now);
-    const lateCount = summarizeNoteBook(realNotes, await lenderCalendarDay(orgId)).lateCount;
+    // Both books, late and coming due, are measured from the lender's own
+    // calendar day: against the clock, a payment due today was already past.
+    const today = await lenderCalendarDay(orgId);
+    const activeNotes = openNotes(realNotes, today);
+    const lateCount = summarizeNoteBook(realNotes, today).lateCount;
     const within = (days: number) =>
       activeNotes.filter((n) => {
         if (!n.nextPaymentDate) return false;
-        const diff = (new Date(n.nextPaymentDate).getTime() - now.getTime()) / DAY_MS;
+        const diff = (new Date(n.nextPaymentDate).getTime() - today.getTime()) / DAY_MS;
         return diff >= 0 && diff <= days;
       });
     const sumPayments = (arr: typeof activeNotes) =>
@@ -1450,6 +1490,9 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
 
     const projected30 = sumPayments(within(30));
     const projected90 = sumPayments(within(90));
+    // The notes they bought are a second book, reported beside this one and
+    // never added in. null: that book could not be read.
+    const acquired = acquiredRows ? acquiredBookToday(acquiredRows, today) : null;
 
     // ── Honest 90-day histories for KPI sparklines ─────────────────────────
     // We bucket by ~7-day windows over the last 90 days (≈ 13 buckets).
@@ -1549,7 +1592,10 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     }).length;
     const pendingDecisionCount = stalledLeads + waitingCounters + stuckDeals;
 
-    const hasAnyData = leadFigures.hasAnyLead || hasAnyProperty || allDeals.length > 0;
+    // Notes, tax certificates and leases are a book too: their owner may have
+    // no lead, property or deal, and is not a new customer.
+    const hasAnyData = leadFigures.hasAnyLead || hasAnyProperty || allDeals.length > 0 ||
+      allNotes.length > 0 || (await orgHoldsNotesCertificatesOrLeases(orgId));
 
     // ── MorningBrief: persona-typed one-liner above the queue ──────────────
     // Inputs come from the same gather we just did — no extra round-trips.
@@ -1573,16 +1619,20 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       leadsUncontacted14d: stalledLeads,
       firstClosePrefix,
       openDealsValue: pipelineValue,
+      openNotes: activeNotes.length,
+      acquired: acquired ?? undefined,
     };
     // Try Pax-composed first (feature-flagged); fall back to the static template.
     // composeBriefWithPax returns null when the flag is off, on error, or on
     // empty response — never throws, so the route is unconditionally safe.
     // The headline quotes money and the real book; without the book it is
-    // not written at all (the client renders no headline for null).
-    const composed = hasAnyData && bookKnown
+    // not written at all (the client renders no headline for null). Nor is it
+    // when the bought notes could not be read: "0 late" would be a guess.
+    const canWriteHeadline = hasAnyData && bookKnown && acquired !== null;
+    const composed = canWriteHeadline
       ? await composeBriefWithPax(persona, briefInputs, orgId)
       : null;
-    const brief: string | null = hasAnyData && bookKnown
+    const brief: string | null = canWriteHeadline
       ? (composed ?? composeBrief(persona, briefInputs))
       : null;
 
@@ -1601,6 +1651,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       realDeals,
       activeNotes,
       lateNotes: lateCount,
+      acquired,
       paymentsPosted24h: postedOvernight,
       paymentsReadFailed,
       openAlerts,
@@ -1621,6 +1672,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
         openDealsCount: activeDeals.length,
         pendingPayments30: projected30,
         lateCount,
+        acquired,
         // 90-day weekly history. Empty arrays where we can't derive honestly
         // (no snapshot table for pending-payments / late-count over time).
         cashHistory,
@@ -1674,6 +1726,8 @@ async function buildBriefCard(params: {
   realDeals: Array<{ updatedAt?: Date | string | null }>;
   activeNotes: Array<{ nextPaymentDate?: Date | string | null }>;
   lateNotes: number;
+  /** null: the bought notes could not be read. */
+  acquired: AcquiredBookToday | null;
   paymentsPosted24h: number;
   paymentsReadFailed: boolean;
   openAlerts: number;
@@ -1692,6 +1746,7 @@ async function buildBriefCard(params: {
   }).length;
 
   const unreadable: BriefSectionKey[] = params.paymentsReadFailed ? ["changed"] : [];
+  if (!params.acquired) unreadable.push("needsYou");
   let pendingAsksByTool: Record<string, number> = {};
   try {
     pendingAsksByTool = await countPendingActionsByTool(orgId);
@@ -1713,6 +1768,7 @@ async function buildBriefCard(params: {
     leadsCreated24h: params.leadsCreated24h,
     dealsUpdated24h: params.realDeals.filter((d) => within24h(d.updatedAt)).length,
     lateNotes: params.lateNotes,
+    acquiredNotesLate: params.acquired?.lateCount,
     notePaymentsDue7d,
     openAlerts: params.openAlerts,
     leadsUncontacted14d,
@@ -1835,7 +1891,7 @@ router.post("/queue/clear", async (req: AuthenticatedRequest, res: Response) => 
     const userId = getUserId(req);
     const now = clock.now();
 
-    const { items } = await buildActiveQueue(orgId, now);
+    const { items } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
     if (items.length === 0) {
       // Nothing surfaced — idempotent no-op.
       return res.json({ cleared: 0 });

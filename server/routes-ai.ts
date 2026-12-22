@@ -13,9 +13,14 @@ import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } fro
 import { paxTurnScope } from "./services/paxTurnContext";
 import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
+import { preparePaxAttachments } from "./ai/paxAttachments";
+import { resolvePaxMentions } from "./ai/paxMentions";
+import { isTranscriptionConfigured, transcribeAudio } from "./services/audioTranscription";
 import { summariseCostSavings } from "./services/aiCostSavings";
 import { computeNextPromptRun } from "./services/promptSchedule";
 import { storage, db } from "./storage";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { promptTaskAsSeenBy, taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
 import { eq, sql, and } from "drizzle-orm";
 import type { SubscriptionTier } from "./services/usageLimits";
 import { aiLimiter } from "./middleware/rateLimit";
@@ -26,7 +31,7 @@ import { Errors } from "./utils/errors";
 import { isAiProviderConfigured } from "./services/aiRouter";
 import { logger } from "./utils/logger";
 import { createUploadMiddleware } from "./middleware/fileUploadSecurity";
-import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
+import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
@@ -71,6 +76,11 @@ function refuseNoAiProvider(res: Response): void {
     res,
     "Pax isn't available: no AI provider is configured on this deployment. Nothing was sent or charged.",
   );
+}
+
+/** Daily AI cost ceiling exhausted (2026-07 cost audit): a friendly 429, never a 500. */
+function refusePaxPaused(res: Response, error: PaxAiPausedError): void {
+  Errors.limitExceeded(res, { error: "pax_ai_paused", message: error.message, scope: error.scope });
 }
 
 export function registerAIRoutes(app: Express): void {
@@ -185,50 +195,44 @@ export function registerAIRoutes(app: Express): void {
     res.json(Object.values(agentProfiles));
   });
   
-  // Get conversation history
+  // Get conversation history — the signed-in person's own. A Pax conversation
+  // is private to whoever had it, for owners too: every route below passes the
+  // organization AND the person to storage, and someone else's conversation id
+  // answers exactly like one that does not exist (paxChatsArePrivate.realdb).
   api.get("/api/ai/conversations", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const q = (req.query.q as string | undefined)?.trim();
-    if (q) {
-      const { ilike } = await import("drizzle-orm");
-      const { aiConversations: convs } = await import("@shared/schema");
-      const { desc: _desc } = await import("drizzle-orm");
-      const results = await db.select().from(convs)
-        .where(and(eq(convs.organizationId, org.id), ilike(convs.title, `%${q}%`)))
-        .orderBy(_desc(convs.updatedAt))
-        .limit(30);
-      return res.json(results);
-    }
-    const conversations = await storage.getAiConversations(org.id);
-    res.json(conversations);
+    res.json(await storage.getAiConversations(org.id, getUserId(req), q || undefined));
   });
   
   // Get a specific conversation with messages
   api.get("/api/ai/conversations/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
+    const userId = getUserId(req);
     const conversationId = parseInt(routeParam(req.params.id));
-    const conversation = await storage.getAiConversation(org.id, conversationId);
+    const conversation = await storage.getAiConversation(org.id, userId, conversationId);
     
-    if (!conversation || conversation.organizationId !== org.id) {
+    if (!conversation) {
       return Errors.notFound(res, "Conversation");
     }
     
-    const messages = await storage.getAiMessages(org.id, conversationId);
+    const messages = await storage.getAiMessages(org.id, userId, conversationId);
     res.json({ conversation, messages });
   });
   
   // Get messages for a conversation (lightweight, for session restore)
   api.get("/api/ai/conversations/:id/messages", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
+    const userId = getUserId(req);
     const conversationId = parseInt(routeParam(req.params.id));
     const limit = Math.min(parseInt((req.query.limit as string) ?? "20"), 50);
 
-    const conversation = await storage.getAiConversation(org.id, conversationId);
-    if (!conversation || conversation.organizationId !== org.id) {
+    const conversation = await storage.getAiConversation(org.id, userId, conversationId);
+    if (!conversation) {
       return Errors.notFound(res, "Conversation");
     }
 
-    const allMessages = await storage.getAiMessages(org.id, conversationId);
+    const allMessages = await storage.getAiMessages(org.id, userId, conversationId);
     const messages = allMessages.slice(-limit);
 
     res.json({
@@ -438,13 +442,7 @@ export function registerAIRoutes(app: Express): void {
         );
       }
       if (error instanceof PaxAiPausedError) {
-        // Daily AI cost ceiling exhausted (2026-07 cost audit) — friendly
-        // 429 via the house helper. Never a 500.
-        return Errors.limitExceeded(res, {
-          error: "pax_ai_paused",
-          message: error.message,
-          scope: error.scope,
-        });
+        return refusePaxPaused(res, error);
       }
       logger.error(`AI Chat error at step=${step}`, error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -459,7 +457,8 @@ export function registerAIRoutes(app: Express): void {
     files: z.array(z.object({
       name: z.string(),
       content: z.string(),
-      mimeType: z.string(),
+      // A browser reports no type for a file it does not recognise.
+      mimeType: z.string().optional(),
     })).optional(),
     propertyId: z.union([z.number(), z.string()]).optional(),
     mentionedEntities: z.array(z.object({
@@ -502,20 +501,12 @@ export function registerAIRoutes(app: Express): void {
       // failure is a 200 with an error event.
       if (!isAiProviderConfigured()) return refuseNoAiProvider(res);
 
-      // Normalize request shapes into the ChatOptions contract: FileAttachment
-      // carries a numeric `size`, and mentionedEntities require numeric id +
-      // string name/preview.
-      const normalizedFiles = files?.map((f) => ({
-        name: f.name,
-        content: f.content,
-        size: f.content.length,
-      }));
-      const normalizedMentionedEntities = mentionedEntities?.map((m) => ({
-        type: m.type,
-        id: Number(m.id),
-        name: m.name ?? "",
-        preview: "",
-      }));
+      // Read the attachments before anything is counted or charged: a file
+      // Pax cannot read is refused in words, not sent as garbage.
+      step = "attachments";
+      const attachments = await preparePaxAttachments(files ?? [], { pictures: true });
+      if (!attachments.ok) return Errors.unprocessable(res, attachments.message);
+      const resolvedMentions = await resolvePaxMentions(org.id, mentionedEntities);
 
       step = "usage_limit";
       // E2E exemption parity with /api/ai/chat (see there): the inline
@@ -628,9 +619,9 @@ export function registerAIRoutes(app: Express): void {
         signal: controller.signal,
         conversationId,
         agentRole,
-        files: normalizedFiles,
+        files: attachments.files,
         propertyId: streamPropertyId ? Number(streamPropertyId) : undefined,
-        mentionedEntities: normalizedMentionedEntities,
+        mentionedEntities: resolvedMentions,
         activeProjectId: activeProjectId ? Number(activeProjectId) : undefined,
         paxPromptVersion: streamPaxPromptVersion,
         inputRedaction: inputRedactionFor(res),
@@ -699,8 +690,25 @@ export function registerAIRoutes(app: Express): void {
         if (!res.writableEnded) res.end();
         return;
       }
-      logger.error("AI Stream error", error instanceof Error ? error : undefined);
-      res.write(`data: ${JSON.stringify({ type: "error", error: error.message })}\n\n`);
+      logger.error(`AI Stream error at step=${step}`, error instanceof Error ? error : undefined);
+      const providerOutOfCredits =
+        "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
+      if (!res.headersSent) {
+        // Nothing has gone out yet: an ordinary refusal, as /api/ai/chat gives.
+        res.removeHeader("Content-Type");
+        if (error instanceof PaxAiPausedError) {
+          return refusePaxPaused(res, error);
+        }
+        if (error instanceof ProviderCreditError) return Errors.serviceUnavailable(res, providerOutOfCredits);
+        return Errors.internal(res, error);
+      }
+      const reason =
+        error instanceof PaxAiPausedError
+          ? error.message
+          : error instanceof ProviderCreditError
+            ? providerOutOfCredits
+            : "Something went wrong on our side and Pax couldn't finish this answer. Please try again.";
+      res.write(`data: ${JSON.stringify({ type: "error", error: reason })}\n\n`);
       res.end();
     }
   });
@@ -709,13 +717,10 @@ export function registerAIRoutes(app: Express): void {
   api.delete("/api/ai/conversations/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const conversationId = parseInt(routeParam(req.params.id));
-    const conversation = await storage.getAiConversation(org.id, conversationId);
-    
-    if (!conversation || conversation.organizationId !== org.id) {
+    const deleted = await storage.deleteAiConversation(org.id, getUserId(req), conversationId);
+    if (!deleted) {
       return Errors.notFound(res, "Conversation");
     }
-    
-    await storage.deleteAiConversation(conversationId, org.id);
     res.json({ success: true });
   });
 
@@ -728,8 +733,9 @@ export function registerAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       const conversationId = parseInt(routeParam(req.params.id));
-      const conversation = await storage.getAiConversation(org.id, conversationId);
-      if (!conversation || conversation.organizationId !== org.id) {
+      const userId = getUserId(req);
+      const conversation = await storage.getAiConversation(org.id, userId, conversationId);
+      if (!conversation) {
         return Errors.notFound(res, "Conversation");
       }
       const parsed = setConversationProjectSchema.safeParse(req.body);
@@ -737,7 +743,7 @@ export function registerAIRoutes(app: Express): void {
         return Errors.validationFailed(res, parsed.error.issues);
       }
       const { projectId } = parsed.data;
-      await storage.setConversationProject(org.id, conversationId, projectId ?? null);
+      await storage.setConversationProject(org.id, userId, conversationId, projectId ?? null);
       res.json({ success: true });
     } catch (err) {
       Errors.internal(res, err);
@@ -761,7 +767,7 @@ export function registerAIRoutes(app: Express): void {
   const knowledgeUploadSchema = z.object({
     name: z.string().min(1, "File name is required"),
     content: z.string().min(1, "Content is required"),
-    mimeType: z.string().min(1, "MIME type is required"),
+    mimeType: z.string(),
     sizeBytes: z.number().int().min(0).optional(),
   });
 
@@ -781,9 +787,12 @@ export function registerAIRoutes(app: Express): void {
         return Errors.badRequest(res, "Knowledge base file limit (8) reached.");
       }
 
+      const prepared = await preparePaxAttachments([{ name, content, mimeType }], { pictures: false });
+      if (!prepared.ok) return Errors.unprocessable(res, prepared.message);
+
       // Extract text from base64 content via executive helper
       const { formatFileContentFromBase64 } = await import("./ai/executive");
-      let extractedContent = await formatFileContentFromBase64({ name, content, mimeType });
+      let extractedContent = await formatFileContentFromBase64(prepared.files[0]);
       // Cap at 6000 chars
       if (extractedContent.length > 6000) extractedContent = extractedContent.slice(0, 6000) + "\n[truncated]";
 
@@ -847,7 +856,7 @@ export function registerAIRoutes(app: Express): void {
       const type = (req.query.type as string) ?? "all";
       const limit = parseInt((req.query.limit as string) ?? "6");
       if (!q) return res.json([]);
-      const results = await storage.searchPaxEntities(org.id, q, type, limit);
+      const results = await storage.searchPaxEntities(org.id, q, type, limit, await assignedLeadScopeForRequest(req));
       res.json(results);
     } catch (err) {
       Errors.internal(res, err);
@@ -948,7 +957,7 @@ export function registerAIRoutes(app: Express): void {
   const projectFileUploadSchema = z.object({
     fileName: z.string().min(1, "fileName is required"),
     content: z.string().min(1, "content is required"),
-    mimeType: z.string().min(1, "mimeType is required"),
+    mimeType: z.string(),
     sizeBytes: z.number().int().min(0).optional(),
   });
 
@@ -968,8 +977,11 @@ export function registerAIRoutes(app: Express): void {
       }
       const { fileName, content, mimeType, sizeBytes } = parsed.data;
 
+      const prepared = await preparePaxAttachments([{ name: fileName, content, mimeType }], { pictures: false });
+      if (!prepared.ok) return Errors.unprocessable(res, prepared.message);
+
       const { formatFileContentFromBase64 } = await import("./ai/executive");
-      let extractedContent = await formatFileContentFromBase64({ name: fileName, content, mimeType });
+      let extractedContent = await formatFileContentFromBase64(prepared.files[0]);
       if (extractedContent.length > 8000) extractedContent = extractedContent.slice(0, 8000) + "\n[truncated]";
 
       const file = await storage.createPaxProjectFile(org.id, { projectId, fileName, mimeType, sizeBytes: sizeBytes ?? 0, extractedContent, uploadedBy: userId });
@@ -1013,7 +1025,10 @@ export function registerAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       const since = req.query.since ? new Date(req.query.since as string) : new Date(clock.nowMs() - 24 * 60 * 60 * 1000);
-      const results = await storage.getPaxPendingPromptResults(org.id, since);
+      // "Your scheduled prompt finished": the person's own prompts only — each
+      // one links to a conversation, and a conversation is private.
+      const userId = getUserId(req);
+      const results = (await storage.getPaxPendingPromptResults(org.id, since)).filter((t) => t.userId === userId);
       res.json(results.map((t) => ({ id: t.id, name: t.name, lastRunAt: t.lastRunAt, lastRunConversationId: t.lastRunConversationId })));
     } catch (err) {
       Errors.internal(res, err);
@@ -1024,7 +1039,10 @@ export function registerAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       // The retired Pax store's list read createdAt ASC — preserved.
-      res.json(await storage.getPaxPromptTaskViews(org.id, "asc"));
+      // The team sees which prompts run and when; what Pax ANSWERED is in the
+      // conversation of the person who scheduled it, so only they get it here.
+      const userId = getUserId(req);
+      res.json((await storage.getPaxPromptTaskViews(org.id, "asc")).map((v) => promptTaskAsSeenBy(v, userId)));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -1173,7 +1191,8 @@ export function registerAIRoutes(app: Express): void {
           aiMessages.conversationId,
           db.select({ id: aiConversations.id })
             .from(aiConversations)
-            .where(_eq(aiConversations.organizationId, org.id)),
+            // The rater's own conversation: a chat is private to its person.
+            .where(_and(_eq(aiConversations.organizationId, org.id), _eq(aiConversations.userId, getUserId(req)))),
         ),
       );
       const updated = await db.update(aiMessages).set({ rating }).where(scopedToOrg).returning({ id: aiMessages.id });
@@ -1204,11 +1223,10 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       const convId = parseInt(routeParam(req.params.id));
       const format = (req.query.format as string) || "markdown";
-      const { aiConversations, aiMessages: msgs } = await import("@shared/schema");
-      const { eq: _eq, and: _and } = await import("drizzle-orm");
-      const [conv] = await db.select().from(aiConversations).where(_eq(aiConversations.id, convId));
-      if (!conv || conv.organizationId !== org.id) return Errors.notFound(res, "Conversation");
-      const messages = await db.select().from(msgs).where(_eq(msgs.conversationId, convId)).orderBy(msgs.createdAt);
+      const userId = getUserId(req);
+      const conv = await storage.getAiConversation(org.id, userId, convId);
+      if (!conv) return Errors.notFound(res, "Conversation");
+      const messages = await storage.getAiMessages(org.id, userId, convId);
       // Build Markdown
       const md = [
         `# ${conv.title}`,
@@ -1770,8 +1788,9 @@ export function registerAIRoutes(app: Express): void {
       if (req.query.status) options.status = req.query.status as string;
       if (req.query.limit) options.limit = Math.min(100, parseInt(req.query.limit as string));
       
+      const { vaAgentService } = await import("./ai/vaService");
       const actions = await storage.getVaActions(org.id, options);
-      res.json(actions);
+      res.json(await vaAgentService.actionsInLeadScope(org, getUserId(req), actions));
     } catch (error) {
       Errors.internal(res, error);
     }
@@ -1801,6 +1820,11 @@ export function registerAIRoutes(app: Express): void {
       // F-D31 IDOR fix: refuse to approve another org's action. 404 (not 403)
       // hides existence so an attacker can't enumerate action ids.
       if (!action || action.organizationId !== org.id) {
+        return Errors.notFound(res, "Action");
+      }
+      // An action about a lead outside this person's assigned leads does not
+      // exist for them, here and on reject and execute.
+      if ((await vaAgentService.actionsInLeadScope(org, userId, [action])).length === 0) {
         return Errors.notFound(res, "Action");
       }
 
@@ -1838,6 +1862,11 @@ export function registerAIRoutes(app: Express): void {
         return Errors.notFound(res, "Action");
       }
 
+      const { vaAgentService } = await import("./ai/vaService");
+      if ((await vaAgentService.actionsInLeadScope(org, getUserId(req), [action])).length === 0) {
+        return Errors.notFound(res, "Action");
+      }
+
       const updated = await storage.rejectVaAction(actionId, reason || "Rejected by user", org.id);
       res.json(updated);
     } catch (error) {
@@ -1866,7 +1895,7 @@ export function registerAIRoutes(app: Express): void {
         return refusePlanLimit(res, usageCheck);
       }
 
-      const result = await vaAgentService.processAgentTask(org.id, agentType, task);
+      const result = await vaAgentService.processAgentTask(org.id, agentType, task, getUserId(req));
       res.json(result);
     } catch (error) {
       logger.error("VA Task error", error instanceof Error ? error : undefined);
@@ -1882,7 +1911,8 @@ export function registerAIRoutes(app: Express): void {
       const agentType = routeParam(req.params.type) as any;
       
       const status = await vaAgentService.getAgentStatus(org.id, agentType);
-      res.json(status);
+      const seen = (actions: typeof status.pendingActions) => vaAgentService.actionsInLeadScope(org, getUserId(req), actions);
+      res.json({ ...status, pendingActions: await seen(status.pendingActions), recentActions: await seen(status.recentActions) });
     } catch (error) {
       Errors.internal(res, error);
     }
@@ -1899,6 +1929,10 @@ export function registerAIRoutes(app: Express): void {
       // F-D31 IDOR fix: explicit org gate so a customer can't execute another
       // org's approved action.
       if (!action || action.organizationId !== org.id) {
+        return Errors.notFound(res, "Action");
+      }
+
+      if ((await vaAgentService.actionsInLeadScope(org, getUserId(req), [action])).length === 0) {
         return Errors.notFound(res, "Action");
       }
 
@@ -1919,10 +1953,20 @@ export function registerAIRoutes(app: Express): void {
   // customer run vaService.processAutonomousActions — the one path that
   // executed VA actions with no tap and no client caller.
 
+  // A briefing's figures count every lead in the account and it is stored once
+  // for the whole team, so it cannot be narrowed to one person's leads. Someone
+  // limited to their assigned leads is told that, rather than shown the totals.
+  const refuseWholeBookBriefing = async (req: AuthenticatedRequest, res: Response): Promise<boolean> => {
+    if (!(await assignedLeadScopeForRequest(req))) return false;
+    Errors.forbidden(res, "This briefing covers the whole account, and your access covers the leads assigned to you.");
+    return true;
+  };
+
   // Get briefings
   api.get("/api/va/briefings", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
+      if (await refuseWholeBookBriefing(req, res)) return;
       const limit = Math.min(100, parseInt(req.query.limit as string) || 10);
       const briefings = await storage.getVaBriefings(org.id, limit);
       res.json(briefings);
@@ -1934,6 +1978,7 @@ export function registerAIRoutes(app: Express): void {
   // Generate a new briefing
   api.post("/api/va/briefings/generate", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
+      if (await refuseWholeBookBriefing(req, res)) return;
       const { vaAgentService } = await import("./ai/vaService");
       const org = req.organization;
       const usageCheck = await checkUsageLimit(org.id, "ai_requests");
@@ -1951,6 +1996,7 @@ export function registerAIRoutes(app: Express): void {
   // Mark briefing as read
   api.post("/api/va/briefings/:id/read", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
+      if (await refuseWholeBookBriefing(req, res)) return;
       const briefingId = parseInt(routeParam(req.params.id));
       // Tenant-scoped: without the org key this returned (and flipped) another
       // organization's briefing by guessed id (2026-09-04).
@@ -2020,25 +2066,27 @@ export function registerAIRoutes(app: Express): void {
 
   const audioUpload = createUploadMiddleware({ maxSizeMB: 25 });
 
+  // Whether to offer the microphone at all.
+  api.get("/api/ai/voice-input", isAuthenticated, getOrCreateOrg, async (_req, res) => {
+    res.json({ available: isTranscriptionConfigured() });
+  });
+
   api.post("/api/ai/voice/transcribe", isAuthenticated, getOrCreateOrg, audioUpload.single("audio"), async (req, res) => {
+    const file = req.file;
+    if (!file) return Errors.badRequest(res, "No audio file provided");
+    if (!isTranscriptionConfigured()) {
+      return Errors.serviceUnavailable(res, "Voice input isn't available on this workspace right now. Please type your message instead.");
+    }
     try {
-      const file = req.file;
-      if (!file) return Errors.badRequest(res, "No audio file provided");
-      const { requireOpenAIClient } = await import("./utils/openaiClient");
-      const client = requireOpenAIClient();
-      const { Readable } = await import("stream");
-      const audioStream = Readable.from(file.buffer);
-      (audioStream as any).name = file.originalname || "audio.webm";
-      // AI_SPEND_EXEMPTION: whisper_transcription — deliberately unmetered;
-      // see server/services/aiSpendExemptions.ts (P1-5 R2).
-      const transcription = await client.audio.transcriptions.create({
-        file: audioStream as any,
-        model: "whisper-1",
-        response_format: "text",
+      const { text } = await transcribeAudio({
+        data: file.buffer,
+        filename: file.originalname || "audio.webm",
+        mimeType: file.mimetype || "audio/webm",
       });
-      res.json({ transcript: transcription });
+      res.json({ transcript: text });
     } catch (err) {
-      Errors.internal(res, err);
+      logger.error("[pax] voice input could not be transcribed", err);
+      Errors.serviceUnavailable(res, "That recording couldn't be turned into text. Try again, or type your message.");
     }
   });
 
@@ -2068,7 +2116,7 @@ export function registerAIRoutes(app: Express): void {
       const task = await storage.getScheduledTaskByOrg(org.id, taskId);
       if (!task || task.type !== "pax_prompt") return res.json([]);
       const runs = await storage.getScheduledTaskRuns(taskId, org.id, 20);
-      res.json(runs);
+      res.json(taskRunsAsSeenBy(task, runs, getUserId(req)));
     } catch (err) {
       Errors.internal(res, err);
     }

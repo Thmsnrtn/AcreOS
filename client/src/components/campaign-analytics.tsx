@@ -17,6 +17,7 @@ import {
 import { format } from "date-fns";
 import { formatRelative } from "@/lib/format";
 import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
+import { NO_REPLIES_LOGGED, campaignRepliesCountedSentence } from "@shared/outreach/campaignReplies";
 
 interface CampaignAnalyticsProps {
   campaignId: number;
@@ -39,9 +40,10 @@ interface AnalyticsData {
     responded: number;
     responsesCount: number;
     dealCount: number;
-    responseRate: string;
-    costPerResponse: string;
-    costPerAcquisition: string;
+    // Null: nothing logged (or no spend recorded), so there is no figure.
+    responseRate: string | null;
+    costPerResponse: string | null;
+    costPerAcquisition: string | null;
     spent: number;
   };
   funnel: Array<{
@@ -135,10 +137,15 @@ export function CampaignAnalytics({ campaignId }: CampaignAnalyticsProps) {
               className="text-2xl font-bold tabular-nums"
               data-testid="text-response-rate"
             >
-              {metrics.responseRate}%
+              {metrics.responseRate === null ? "—" : `${metrics.responseRate}%`}
             </div>
             <p className="text-xs text-muted-foreground">
-              <span className="tabular-nums">{metrics.responsesCount}</span> response{metrics.responsesCount === 1 ? "" : "s"} from <span className="tabular-nums">{metrics.sent}</span> sent
+              {metrics.responsesCount === 0 ? (
+                <>{NO_REPLIES_LOGGED}, </>
+              ) : (
+                <><span className="tabular-nums">{metrics.responsesCount}</span> response{metrics.responsesCount === 1 ? "" : "s"} from </>
+              )}
+              <span className="tabular-nums">{metrics.sent}</span> sent
             </p>
           </CardContent>
         </Card>
@@ -153,7 +160,7 @@ export function CampaignAnalytics({ campaignId }: CampaignAnalyticsProps) {
               className="text-2xl font-bold tabular-nums"
               data-testid="text-cost-per-response"
             >
-              ${metrics.costPerResponse}
+              {metrics.costPerResponse === null ? "—" : `$${metrics.costPerResponse}`}
             </div>
             <p className="text-xs text-muted-foreground">
               <span className="tabular-nums">${(metrics.spent / 100).toFixed(2)}</span> total spent
@@ -171,7 +178,7 @@ export function CampaignAnalytics({ campaignId }: CampaignAnalyticsProps) {
               className="text-2xl font-bold tabular-nums"
               data-testid="text-cost-per-acquisition"
             >
-              ${metrics.costPerAcquisition}
+              {metrics.costPerAcquisition === null ? "—" : `$${metrics.costPerAcquisition}`}
             </div>
             <p className="text-xs text-muted-foreground">
               <span className="tabular-nums">{metrics.dealCount}</span> deal{metrics.dealCount !== 1 ? 's' : ''} from campaign
@@ -239,7 +246,7 @@ export function CampaignAnalytics({ campaignId }: CampaignAnalyticsProps) {
         <CardContent>
           {responses.length === 0 ? (
             <p className="text-muted-foreground text-center py-8">
-              No responses recorded yet.
+              No responses logged yet. {campaignRepliesCountedSentence()}
             </p>
           ) : (
             <ul className="space-y-3" data-testid="responses-list" aria-label="Recent responses">

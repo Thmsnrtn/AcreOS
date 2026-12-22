@@ -1003,11 +1003,6 @@
     },
     {
       "kind": "export",
-      "id": "server/services/leadResponse.ts::RESPONSE_SOURCES",
-      "reason": "POPULATION CONTRACT + TEST SEAM (gap slice 1, stop-on-reply, 2026-11-10). The canonical list of lead-activity types that count as a seller response. Production consumes it through isResponseActivityType (sequenceProcessor.checkLeadResponded) so no second hard-coded list exists; the constant itself is exported so tests/unit/leadResponseSources.test.ts can enumerate it and prove every member is written by a real inbound seam. REVOCATION: if a production module imports the list directly, remove this entry."
-    },
-    {
-      "kind": "export",
       "id": "server/services/leadResponse.ts::RESPONSE_CALL_OUTCOMES",
       "reason": "POPULATION CONTRACT + TEST SEAM (gap slice 1, stop-on-reply, 2026-11-10). The call outcomes (hot/warm/cold) that count as a lead response; production consumes it through callOutcomeIsResponse (routes-leads contact-event writer). Exported so the outcome line is reviewable in one place and pinnable by tests/unit/leadResponseStopOnReply.test.ts. REVOCATION: if a production module imports the list directly, remove this entry."
     },
