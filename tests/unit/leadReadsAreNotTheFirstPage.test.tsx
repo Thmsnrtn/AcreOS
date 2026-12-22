@@ -142,6 +142,7 @@ const ROOT = resolve(__dirname, "../..");
 const WHOLE_LIST_READERS: Record<string, string> = {
   "client/src/hooks/use-leads.ts": "defines useLeads (reports total/isPartial) and useLeadsPaginated",
   "client/src/components/record-pickers.tsx": "LeadCombobox: searched on the server (q), the chosen lead read by id",
+  "client/src/components/lead-recipient-picker.tsx": "searched on the server (q), explicit pages, a choice survives paging",
   "client/src/pages/offers.tsx": "searched on the server (q), explicit pages, identities read by id",
   "client/src/pages/leads.tsx": "the paginated inventory page itself",
   "client/src/components/campaigns-content.tsx": "counts show the server's total; the send dialog says when its list is partial",
