@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
+import rateLimit from "express-rate-limit";
 import request from "supertest";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,7 +76,7 @@ describe("moving to a new main domain", () => {
       arrayBuffer: async () => new ArrayBuffer(0),
     })) as unknown as typeof fetch;
     const app = express();
-    app.use("/__clerk", createClerkProxyHandler(upstream));
+    app.use("/__clerk", rateLimit({ windowMs: 60_000, max: 1000, standardHeaders: true, legacyHeaders: false }), createClerkProxyHandler(upstream));
     const cookieFor = async (host: string) => {
       const res = await request(app).get("/__clerk/v1/client").set("Host", host);
       expect(res.headers.location, host).toBe(`https://${host}/`);
