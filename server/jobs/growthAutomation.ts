@@ -59,6 +59,7 @@ import { eq, and, gte, lt, lte, desc, count, sql, not, isNull, ne } from "drizzl
 import { subDays, subHours, addDays, format, differenceInDays } from "date-fns";
 import { emailService } from "../services/emailService";
 import { PLAN_LIMITS } from "../services/planLimits";
+import { isOnTrial } from "../services/effectiveTier";
 import { routeComplexTask } from "../services/aiRouter";
 import {
   REFERRAL_REWARD_CENTS,
@@ -162,6 +163,7 @@ async function runUpsellEngine(): Promise<{ sent: number }> {
     id: organizations.id,
     name: organizations.name,
     tier: organizations.subscriptionTier,
+    trialEndsAt: organizations.trialEndsAt,
     status: organizations.subscriptionStatus,
   }).from(organizations)
     .where(and(
@@ -172,6 +174,10 @@ async function runUpsellEngine(): Promise<{ sent: number }> {
 
   for (const org of orgs) {
     if (await wasRecentlyEmailed(org.id)) continue;
+
+    // This email says "you've used X% of your Free plan" and that new records
+    // stop at 100%. During a trial Pro's limits apply, so both would be false.
+    if (isOnTrial({ subscriptionTier: org.tier, trialEndsAt: org.trialEndsAt })) continue;
 
     const limits = PLAN_LIMITS[org.tier as string];
     if (!limits) continue;

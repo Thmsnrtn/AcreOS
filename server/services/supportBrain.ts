@@ -578,9 +578,12 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
       escalationReason: reason,
     });
 
-    const response = `I've reviewed your case and believe it's best handled by our team directly, so I've escalated it to a human. A human will be on this shortly — typically within minutes during business hours, and within a few hours otherwise.
+    // True of the system as it is: the case is flagged to the AcreOS team
+    // (notifyFounderOfTicket below) and stays open. No support staff sit on a
+    // queue, so no response time is stated.
+    const response = `I couldn't settle this one myself, so I've passed your case to the AcreOS team. I can't tell you when they will answer. Your case stays open, and a reply will appear here in this conversation.
 
-In the meantime, is there anything else I can help you with?`;
+If there is anything else that would help them, add it here.`;
 
     await storage.createSupportMessage({
       caseId: supportCase.id,

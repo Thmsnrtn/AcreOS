@@ -505,14 +505,19 @@ registerExecutor("crucible_qa", "flag_quality_issue", async (ctx) => {
 // ─── Forge Revenue Executors (v5) ─────────────────────────────────────────
 
 registerExecutor("forge_revenue", "extend_trial", async (ctx) => {
-  const { orgId, durationDays = 14 } = ctx.input;
+  const { orgId } = ctx.input;
   if (!orgId) return { success: false, detail: "No organization ID provided" };
   const { trialService } = await import("./trialService");
   const status = await trialService.getTrialStatus(orgId);
   if (!status.isTrialing) return { success: false, detail: `Org #${orgId} is not currently trialing` };
-  const newEnd = new Date(clock.nowMs() + durationDays * 24 * 60 * 60 * 1000);
-  await db.update(organizations).set({ trialEndsAt: newEnd }).where(eq(organizations.id, orgId));
-  return { success: true, detail: `Trial extended ${durationDays} days for org #${orgId}`, metrics: { orgId, durationDays }, verifyAfterMs: durationDays * 24 * 60 * 60 * 1000 };
+  // REFUSES. One org, one 14-day trial (A15-09). Since founder ruling 16 an
+  // open trial is full Pro with its own $5 usage allowance, and moving the end
+  // date would hand out both again on an agent's judgement. In-app trials were
+  // never visible to this action before, so nothing here ever extended one.
+  return {
+    success: false,
+    detail: `Trial for org #${orgId} not extended: each organization gets one 14-day trial, and an agent may not extend it.`,
+  };
 });
 
 registerExecutor("forge_revenue", "apply_discount", async (ctx) => {

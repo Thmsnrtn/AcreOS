@@ -1,4 +1,4 @@
-import { limitsTierFor } from "@shared/billing/tier-limits";
+import { effectiveTierFor } from "./services/effectiveTier";
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { insertAgentConfigSchema, type InsertScheduledTask } from "@shared/schema";
@@ -333,7 +333,7 @@ export function registerAIRoutes(app: Express): void {
       if (!reservation.ok) {
         return refusePaxCredits(res, {
           ...reservation.refusal,
-          subscriptionTier: org.subscriptionTier,
+          subscriptionTier: effectiveTierFor(org),
           // Undefined when the gate failed open — the tier table decides then.
           byokAvailable: res.locals.aiTurnGate?.byokAvailable as boolean | undefined,
         });
@@ -539,7 +539,7 @@ export function registerAIRoutes(app: Express): void {
       if (!reservation.ok) {
         return refusePaxCredits(res, {
           ...reservation.refusal,
-          subscriptionTier: org.subscriptionTier,
+          subscriptionTier: effectiveTierFor(org),
           // Undefined when the gate failed open — the tier table decides then.
           byokAvailable: res.locals.aiTurnGate?.byokAvailable as boolean | undefined,
         });
@@ -1485,7 +1485,7 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       const user = req.user;
       const isFounder = user?.id === 'founder' || org?.stripeCustomerId?.includes('founder');
-      const tier: SubscriptionTier = limitsTierFor(org?.subscriptionTier);
+      const tier: SubscriptionTier = effectiveTierFor(org);
       
       const { getAvailableActions, SKILL_ACTIONS } = await import('./services/skill-permissions');
       const { insights, actions, lockedActions } = getAvailableActions(tier, isFounder);
@@ -1518,7 +1518,7 @@ export function registerAIRoutes(app: Express): void {
       const { actionId } = parsed.data;
       
       const isFounder = user?.id === 'founder' || org?.stripeCustomerId?.includes('founder');
-      const tier: SubscriptionTier = limitsTierFor(org?.subscriptionTier);
+      const tier: SubscriptionTier = effectiveTierFor(org);
       
       const { checkSkillPermission } = await import('./services/skill-permissions');
       const result = checkSkillPermission(actionId, tier, isFounder);
@@ -1573,7 +1573,7 @@ export function registerAIRoutes(app: Express): void {
         : classifyIntentSimple(message);
 
       const isFounder = user?.id === 'founder' || org?.stripeCustomerId?.includes('founder');
-      const tier: SubscriptionTier = limitsTierFor(org?.subscriptionTier);
+      const tier: SubscriptionTier = effectiveTierFor(org);
       const trialTokens = await storage.getTrialTokens(org.id);
       
       // Permission check for gated actions
@@ -1637,7 +1637,7 @@ export function registerAIRoutes(app: Express): void {
       const org = req.organization;
       const user = req.user;
       const isFounder = user?.id === 'founder' || org?.stripeCustomerId?.includes('founder');
-      const tier: SubscriptionTier = limitsTierFor(org?.subscriptionTier);
+      const tier: SubscriptionTier = effectiveTierFor(org);
       const trialTokens = await storage.getTrialTokens(org.id);
       
       const { getAvailableActions } = await import('./services/skill-permissions');
@@ -1679,7 +1679,7 @@ export function registerAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       const trialTokens = await storage.getTrialTokens(org.id);
-      const tier: SubscriptionTier = limitsTierFor(org?.subscriptionTier);
+      const tier: SubscriptionTier = effectiveTierFor(org);
       
       res.json({
         trialTokens,

@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+/**
+ * What a customer sees of the full-Pro trial (founder ruling 16): the banner
+ * with the real days left, what happens at the end, keys and messages that
+ * outlive the trial, and public copy that is now true. Real components; only
+ * the network edge is faked.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { TrialBanner } from "../../client/src/components/trial-banner";
+import { SeatBillingSummary } from "../../client/src/components/billing/seat-billing-summary";
+import { Pricing } from "../../client/src/pages/landing/Pricing";
+import PricingPage from "../../client/src/pages/pricing";
+import ByokSettingsPage from "../../client/src/pages/settings/byok";
+import { LANDING_COPY } from "../../client/src/pages/landing/copy";
+
+vi.mock("@/components/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+vi.mock("@/components/theme-toggle", () => ({ ThemeToggle: () => null }));
+vi.mock("@/components/billing/VerticalSelectSection", () => ({ VerticalSelectSection: () => null }));
+vi.mock("@/components/settings/mailbox-connect", () => ({ MailboxConnect: () => null }));
+vi.mock("@/components/settings/mail-lane-card", () => ({ MailLaneCard: () => null }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+if (!window.matchMedia) {
+  window.matchMedia = (query: string) =>
+    ({ matches: false, media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) as unknown as MediaQueryList;
+}
+
+let root: Root | null = null;
+let box: HTMLDivElement;
+let calls: Array<[method: string, url: string]> = [];
+
+async function render(ui: React.ReactElement, replies: Record<string, unknown>) {
+  calls = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push([init?.method ?? "GET", url]);
+    const key = Object.keys(replies).find((k) => url.endsWith(k));
+    return new Response(JSON.stringify(key ? replies[key] : { ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => (await fetch(String(queryKey[0]))).json() } },
+  });
+  box = document.createElement("div");
+  document.body.appendChild(box);
+  root = createRoot(box);
+  await act(async () => { root!.render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>); });
+  for (let i = 0; i < 10; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  return box.textContent ?? "";
+}
+
+afterEach(async () => {
+  await act(async () => { root?.unmount(); });
+  root = null;
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+describe("the trial banner", () => {
+  const status = (daysRemaining: number, isTrialing = true) => ({ "/api/trial/status": { isTrialing, daysRemaining, trialEndsAt: null, eligible: false } });
+
+  it("shows the days left and keeps the upgrade one click away", async () => {
+    const text = await render(<TrialBanner />, status(9));
+    expect(text).toContain("9 days left in your free Pro trial");
+    expect(text).toContain("Upgrade now");
+    expect(text).not.toContain("After that");
+  });
+
+  it("in the last days it says what happens next", async () => {
+    expect(await render(<TrialBanner />, status(2))).toContain(
+      "2 days left in your free Pro trial. After that you're on Free: everything you added stays, and adding more needs a plan.",
+    );
+  });
+
+  it("is gone once the trial is over", async () => {
+    expect(await render(<TrialBanner />, status(0, false))).toBe("");
+  });
+});
+
+describe("seats and keys around the end of a trial", () => {
+  it("the seat summary does not tell a trial org to upgrade before inviting", async () => {
+    const base = { tier: null, seatCount: 2, interval: "monthly", baseCents: 0, seatAddonCents: 0, totalCents: 0, canAddMoreSeats: false };
+    const during = await render(<SeatBillingSummary />, {
+      "/api/team-readiness/billing-summary": { ...base, onTrial: true, description: "Your trial includes 2 seats until it ends. Nothing is billed." },
+    });
+    expect(during).toContain("Teammates you invite now keep their access after the trial");
+    expect(during).not.toContain("upgrade to invite");
+  });
+
+  const free = { id: 1, subscriptionTier: "free", effectiveTier: "free" };
+  const channels = (status: string) => ({ channels: [{ channel: "twilio", status, fingerprint: "1234", lastUsedAt: null, createdAt: null }], history: [] });
+
+  it("a Free org can see and remove a key it connected on the trial", async () => {
+    const text = await render(<ByokSettingsPage />, { "/api/organization": free, "/api/byok": channels("byok") });
+    expect(text).toContain("Provider keys are on paid plans");
+    expect(text).toContain("Keys you already connected");
+    const remove = box.querySelector<HTMLButtonElement>('[aria-label="Remove Twilio key"]')!;
+    await act(async () => { remove.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(calls).toContainEqual(["DELETE", "/api/byok/twilio"]);
+  });
+
+  it("a Free org with no keys sees only the plan card; a trial org gets the connect page", async () => {
+    expect(await render(<ByokSettingsPage />, { "/api/organization": free, "/api/byok": channels("platform") })).not.toContain("Keys you already connected");
+    await act(async () => { root?.unmount(); });
+    const trial = await render(<ByokSettingsPage />, { "/api/organization": { ...free, effectiveTier: "pro" }, "/api/byok": channels("platform") });
+    expect(trial).not.toContain("Provider keys are on paid plans");
+    expect(trial).toContain("Connect");
+  });
+});
+
+describe("public copy says what a new account really gets", () => {
+  it("the 14 days belong to the new account, on Pro; no page says a paid plan starts free", async () => {
+    const landing = await render(<Pricing copy={LANDING_COPY.pricing} />, {});
+    expect(landing).toContain("Every new account starts with 14 days of Pro features and limits, free and with no card.");
+    expect(landing).not.toMatch(/paid plan[^.]*14 days free/);
+    await act(async () => { root?.unmount(); });
+    const pricing = (await render(<PricingPage />, {})).replace(/\s+/g, " ");
+    expect(pricing).toContain("Every new account starts with 14 days of Pro features and limits, free and with no card.");
+    expect(pricing).not.toMatch(/paid plan includes a 14/);
+  });
+
+  it("the served landing copy matches the module and does not promise every feature", () => {
+    const served = readFileSync(path.resolve(__dirname, "../../client/public/landing-copy.json"), "utf8");
+    expect(JSON.parse(served).cta.sub).toBe(LANDING_COPY.cta.sub);
+    expect(LANDING_COPY.cta.sub).toContain("Every Pro feature during the trial.");
+  });
+});
