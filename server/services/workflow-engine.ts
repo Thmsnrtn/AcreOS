@@ -22,6 +22,7 @@ import { recordPaxEffect } from "./paxReceipts";
 import type { PaxStance } from "@shared/pax-controls";
 import { isGapStepStatus } from "@shared/workflows/runGaps";
 import { clock } from "../utils/clock";
+import { omitAbsentReceiptFacts } from "./receiptText";
 
 // Re-export the live-trigger source of truth for server-side consumers and
 // tests. The list itself lives in shared/ so the client (builder + gallery
@@ -2702,8 +2703,8 @@ class WorkflowEngine {
   > {
     const config = action.config;
     const to = this.interpolateTemplate(config.to || "", context.variables).trim();
-    const subject = this.interpolateTemplate(config.subject || "", context.variables);
-    const body = this.interpolateTemplate(config.body || "", context.variables);
+    const subject = this.interpolateTemplate(omitAbsentReceiptFacts(config.subject || "", context.variables), context.variables);
+    const body = this.interpolateTemplate(omitAbsentReceiptFacts(config.body || "", context.variables), context.variables);
 
     // An unresolved placeholder (`{{borrowerEmail}}` with no such variable) is
     // a real configuration failure, not a compliance outcome — fail loudly
@@ -3041,7 +3042,7 @@ class WorkflowEngine {
     context: WorkflowExecutionContext
   ): Promise<{ notificationSent: boolean; notifiedMembers: number } | ActionUnavailableResult> {
     const config = action.config;
-    const message = this.interpolateTemplate(config.message || "", context.variables);
+    const message = this.interpolateTemplate(omitAbsentReceiptFacts(config.message || "", context.variables), context.variables);
 
     const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
     const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", {

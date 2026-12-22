@@ -732,7 +732,9 @@ describe("the predicates carry the org in source, not only at runtime", () => {
   });
 
   it("computeStatementFields carries the org on BOTH payment_applications queries", () => {
-    const fn = body(stmt, "async function computeStatementFields");
+    // 2026-12-21: the cycle read moved to paymentsForStatement (it also shows
+    // payments recorded after the last statement); the YTD read stayed.
+    const fn = body(stmt, "async function computeStatementFields") + body(stmt, "async function paymentsForStatement");
     const scoped = fn.match(/eq\(paymentApplications\.organizationId, organizationId\)/g) ?? [];
     const loanFilters = fn.match(/eq\(paymentApplications\.loanId,/g) ?? [];
     expect(loanFilters.length, "the loan_id predicates moved").toBe(2);

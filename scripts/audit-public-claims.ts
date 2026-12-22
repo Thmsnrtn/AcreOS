@@ -1142,7 +1142,7 @@ function buildSources(): Source[] {
     },
     {
       name: "Bar (g) note register — servicing on schedule, scoped (N-4)",
-      ref: "shared/notes/delinquency.ts (LADDER_STAGES, ladderStageFor) + server/services/borrower/portalPaymentPosting.ts (sendReceipt) + server/services/periodicStatements/predicate.ts (qualifiesForRegZStatement, skipReason) + server/jobs/runScheduledJobs.ts (periodic_statements_monthly) + note-investor-a-rewalk.md step ladder-stages PASS",
+      ref: "shared/notes/delinquency.ts (LADDER_STAGES, ladderStageFor) + server/services/borrower/portalPaymentPosting.ts (sendReceipt) + server/services/periodicStatements/predicate.ts (qualifiesForRegZStatement, skipReason) + server/jobs/periodicStatementsJob.ts (periodic_statements_monthly) + note-investor-a-rewalk.md step ladder-stages PASS",
       content: `
         Notes serviced on schedule: late payments flagged from the payment record — each note's ladder stage
         (current, under 30 days, 30, 60, 90+ days past due) is computed from days past due on its payment

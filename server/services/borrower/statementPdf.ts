@@ -270,7 +270,7 @@ export function renderBorrowerStatementPdf(data: BorrowerStatementData): Buffer 
       doc.line(14, y, pageWidth - 14, y);
       y += 4;
 
-      data.payments.slice(0, 20).forEach((p) => {
+      data.payments.forEach((p) => {
         if (y > 270) {
           doc.addPage();
           y = 20;
