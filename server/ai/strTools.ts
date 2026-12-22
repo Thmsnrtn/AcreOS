@@ -6,6 +6,10 @@
  *   get_str_performance           — occupancy / ADR / RevPAR over a window
  *   get_str_underwriting_decision — the latest recorded STR underwriting call
  *
+ * The one STR record (record_str_stay) lives in its own module,
+ * server/ai/strRecordTools.ts, so this module stays read-only. It borrows the
+ * property and date checks below, which is why they are exported.
+ *
  * They go through the SAME tables and engines the screens use: the
  * `reservations` ledger the Bookings tab lists, the shared metrics read
  * (server/services/rental/strMetricsRead.ts — the one implementation behind
@@ -51,7 +55,7 @@ function coverage(what: string): string {
   return `Coverage: ${what} ${STR_BOOK_NOT_COVERED}`;
 }
 
-const badProperty = (): StrToolOutcome => ({
+export const badProperty = (): StrToolOutcome => ({
   ok: false,
   refusal: {
     what: "That is not a property number",
@@ -60,7 +64,7 @@ const badProperty = (): StrToolOutcome => ({
   },
 });
 
-const noProperty = (): StrToolOutcome => ({
+export const noProperty = (): StrToolOutcome => ({
   ok: false,
   refusal: {
     what: "No property with that number is in this account",
@@ -69,12 +73,12 @@ const noProperty = (): StrToolOutcome => ({
   },
 });
 
-function parsePropertyId(raw: unknown): number | null {
+export function parsePropertyId(raw: unknown): number | null {
   const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-async function propertyInOrg(orgId: number, propertyId: number): Promise<boolean> {
+export async function propertyInOrg(orgId: number, propertyId: number): Promise<boolean> {
   const { db } = await import("../db");
   const [row] = await db
     .select({ id: properties.id })
@@ -85,7 +89,7 @@ async function propertyInOrg(orgId: number, propertyId: number): Promise<boolean
 }
 
 /** A real calendar date, YYYY-MM-DD — `2026-02-31` is refused, not rolled over. */
-function validIsoDate(raw: unknown): string | null {
+export function validIsoDate(raw: unknown): string | null {
   if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
   const d = new Date(`${raw}T00:00:00.000Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw ? null : raw;

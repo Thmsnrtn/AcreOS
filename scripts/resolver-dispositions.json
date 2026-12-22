@@ -105,6 +105,10 @@
       "variant": "get_str_underwriting_decision_view"
     },
     {
+      "tool": "record_str_stay",
+      "disposition": "write-pinned-absent"
+    },
+    {
       "tool": "get_rental_underwriting_decision",
       "disposition": "variant",
       "variant": "get_rental_underwriting_view"
