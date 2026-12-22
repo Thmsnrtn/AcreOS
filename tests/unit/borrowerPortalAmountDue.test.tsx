@@ -43,7 +43,13 @@ async function open(note: Record<string, unknown>, lateFeesOwedCents = 0) {
       nextPaymentDate: "2099-01-01T12:00:00.000Z", amortizationSchedule: [], autoPayEnabled: false, ...note,
     },
     payments: [],
+    borrower: null,
+    lenderName: null,
+    servicing: { phase: "full" },
     lateFeesOwedCents,
+    // (2026-12-21) The portal's answer is a fixed list of fields; these are on it.
+    signedInEmail: "b@example.test",
+    form1098Years: [],
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url) === "/api/borrower/payment") posted.push(JSON.parse(String(init?.body)));

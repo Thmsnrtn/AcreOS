@@ -29,6 +29,7 @@ import type { Clock } from "@shared/tax/clock";
 import { Errors } from "../../utils/errors";
 import { clock as houseClock } from "../../utils/clock";
 import { clockForCertificate } from "./certificateClock";
+import { BECOMES_OWNED_ON_CLOSE } from "@shared/lifecycle/property-statuses";
 
 type CertRow = typeof taxCertificates.$inferSelect;
 
@@ -92,7 +93,7 @@ export async function moveToLand(organizationId: number, certificateId: string, 
       propertyId = existing.id;
       // The parcel is now held: a property still in the acquisition pipeline
       // becomes owned. One already owned, listed or sold keeps its status.
-      if (["prospect", "due_diligence", "offer_sent", "under_contract"].includes(existing.status)) {
+      if (BECOMES_OWNED_ON_CLOSE.includes(existing.status)) {
         await tx.update(properties).set({ status: "owned", updatedAt: houseClock.now() }).where(and(eq(properties.id, existing.id), eq(properties.organizationId, organizationId)));
         // Every property-status writer withdraws listings for land that is no
         // longer held; "owned" is held, so this withdraws nothing — the rule

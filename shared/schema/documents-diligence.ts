@@ -118,6 +118,8 @@ export const dueDiligenceChecklists = pgTable("due_diligence_checklists", {
     verifiedBy?: string;
     autoVerified?: boolean;
     requiresManualReview?: boolean;
+    lookupNote?: string; // what the last lookup found, or why it could not answer
+    researchData?: unknown; // the lookup response behind the status
   }[]>(),
   
   floodZone: jsonb("flood_zone").$type<{

@@ -136,7 +136,7 @@ export class DataSourceLookupService {
       zone: null,
       riskLevel: "unknown" as const,
       source: "FEMA NFHL (unavailable)",
-      details: { message: "Could not reach FEMA's flood service — no flood reading." },
+      details: { message: "FEMA's flood service could not be reached. Try again later." },
     };
   }
 
@@ -177,7 +177,7 @@ export class DataSourceLookupService {
       return {
         success: false,
         source: "National Wetlands Inventory",
-        data: this.getDefaultWetlandsData(),
+        data: this.unavailableWetlandsData(),
         fromCache: false,
       };
     }
@@ -233,14 +233,19 @@ export class DataSourceLookupService {
     };
   }
 
-  private getDefaultWetlandsData(): any {
+  /**
+   * The wetlands service could not be reached. This was `hasWetlands: false`,
+   * which the checklist saved as "No wetlands detected: passed". It is now no
+   * reading: null, not false.
+   */
+  private unavailableWetlandsData() {
     return {
-      hasWetlands: false,
+      status: "unavailable" as const,
+      hasWetlands: null,
       classification: null,
-      percentage: 0,
-      source: "Default (API Unavailable)",
-      lastUpdated: clock.now().toISOString(),
-      details: { message: "Could not reach NWI wetlands service" },
+      percentage: null,
+      source: "National Wetlands Inventory (unavailable)",
+      details: { message: "the National Wetlands Inventory could not be reached. Try again later." },
     };
   }
 
@@ -281,7 +286,12 @@ export class DataSourceLookupService {
       return {
         success: false,
         source: "USDA NRCS Soil Survey",
-        data: { message: "Soil data unavailable" },
+        data: {
+          status: "unavailable",
+          soilType: null,
+          source: "USDA NRCS Soil Survey (unavailable)",
+          details: { message: "the USDA soil survey could not be reached. Try again later." },
+        },
         fromCache: false,
       };
     }
@@ -378,7 +388,14 @@ export class DataSourceLookupService {
       return {
         success: false,
         source: "EPA Envirofacts",
-        data: { nearbySites: [], riskLevel: "unknown" },
+        // No `nearbySites: []`: an empty list reads as "none nearby".
+        data: {
+          status: "unavailable",
+          nearbySites: null,
+          riskLevel: "unknown",
+          source: "EPA Envirofacts (unavailable)",
+          details: { message: "EPA's facility service could not be reached. Try again later." },
+        },
         fromCache: false,
       };
     }

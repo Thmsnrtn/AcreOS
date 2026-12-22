@@ -99,6 +99,8 @@ export function summarizeAcquiredBook(
   rows: AcquiredBookNote[],
   payments: AcquiredBookPayment[],
   now: Date,
+  /** The day late is counted from. The lender's calendar day, where the caller has it. */
+  lateAsOf: Date = now,
 ): AcquiredBookSummary {
   const active = rows.filter(isActive);
   const paidOff = rows.filter((n) => PAID_OFF_STATUSES.has(n.status));
@@ -127,7 +129,7 @@ export function summarizeAcquiredBook(
   let delinquentCount = 0;
   let undeterminableCount = 0;
   for (const n of active) {
-    const days = acquiredDaysDelinquent(n, now);
+    const days = acquiredDaysDelinquent(n, lateAsOf);
     if (days === null) undeterminableCount += 1;
     else if (days > 0) delinquentCount += 1;
   }

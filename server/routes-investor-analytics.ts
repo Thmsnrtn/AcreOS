@@ -26,13 +26,13 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, lt, ne, sql } from "drizzle-orm";
 import { db } from "./db";
-import { properties, rentalLeases, rentPayments, propertyExpenses } from "@shared/schema";
+import { properties, rentalLeases, rentPayments, propertyExpenses, reservations } from "@shared/schema";
 import { rentalUnits } from "@shared/schema/rental";
 import type { PropertyExpenseCategory } from "@shared/rental/propertyExpense";
 import { summarizeMeasuredOpEx, isMeasuredCoverageComplete, decideOperatingExpense, computeNoi } from "@shared/rental/noi";
-import { buildT12Grid, summarizeT12, T12_MONTHS, type T12IncomeRow, type T12MonthRow, type T12Totals } from "@shared/rental/t12";
+import { buildT12Grid, summarizeT12, T12_MONTHS, type T12IncomeRow, type T12MonthRow, type T12StayRow, type T12Totals } from "@shared/rental/t12";
 import { computeOccupancySnapshot, type OccupancySnapshot } from "./routes-rentals";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
@@ -345,7 +345,8 @@ interface T12Response {
   /** The first month of the trailing-12 window (YYYY-MM). */
   windowStartMonth: string;
   /**
-   * "cash" — income is rent RECEIVED (rent_payments) and expense is money SPENT
+   * "cash" — income is rent RECEIVED (rent_payments) plus the recorded payouts of
+   * checked-out stays (dated by check-out), and expense is money SPENT
    * (property_expenses), both bucketed by the month the cash moved. Named on the
    * payload so a reader never mistakes it for an accrual (charged/incurred-basis)
    * grid; the two disagree exactly when a tenant pays late, and the T-12 is the
@@ -356,6 +357,14 @@ interface T12Response {
   months: T12MonthRow[];
   /** Window totals — the "Total" column, a sum of the visible month cells. */
   totals: T12Totals;
+  /** Short-term stays in the window, and the ones the income line leaves out. */
+  stays: {
+    checkedOut: number;
+    /** Checked out with no payout recorded: they add nothing to income. */
+    withoutPayout: number;
+    /** Check-out date has passed but the stay was never marked checked out. */
+    notMarkedCheckedOut: number;
+  };
 }
 
 /**
@@ -368,6 +377,10 @@ interface T12Response {
  * depreciation never enter the grid. This route never touches maintenance_tickets
  * — a maintenance invoice reaches the T-12 only once it has been rolled INTO the
  * expense ledger, so reading the tickets table here would double-count it.
+ *
+ * Short-term stays are their own income line: the recorded net payout of each
+ * checked-out stay. Imported stays land as "booked", so one whose check-out has
+ * passed is counted and reported, not added.
  *
  * Both axes are fetched over the SAME twelve-month window and handed to the pure
  * buildT12Grid, which zero-fills to exactly twelve rows: a month with no rent and
@@ -420,10 +433,31 @@ export async function t12ForProperty(orgId: number, propId: number): Promise<T12
       gte(propertyExpenses.incurredOn, windowStartDate),
     ));
 
-  const months = buildT12Grid(incomeRows, expenseRows, windowStartMonth);
+  const today = now.toISOString().slice(0, 10);
+  const windowEndDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+  const stays = await db
+    .select({ checkOut: reservations.checkOut, payoutCents: reservations.payoutCents, status: reservations.status })
+    .from(reservations)
+    .where(and(
+      eq(reservations.organizationId, orgId),
+      eq(reservations.propertyId, propId),
+      ne(reservations.status, "cancelled"),
+      gte(reservations.checkOut, windowStartDate),
+      lt(reservations.checkOut, windowEndDate),
+    ));
+  const stayRows: T12StayRow[] = stays.filter((s) => s.status === "checked_out");
+
+  const months = buildT12Grid(incomeRows, expenseRows, windowStartMonth, stayRows);
   const totals = summarizeT12(months);
 
-  return { propertyId: propId, windowStartMonth, basis: "cash", months, totals };
+  return {
+    propertyId: propId, windowStartMonth, basis: "cash", months, totals,
+    stays: {
+      checkedOut: stayRows.length,
+      withoutPayout: stayRows.filter((s) => s.payoutCents === null).length,
+      notMarkedCheckedOut: stays.filter((s) => s.status !== "checked_out" && s.checkOut < today).length,
+    },
+  };
 }
 
 export function registerInvestorAnalyticsRoutes(app: Express): void {

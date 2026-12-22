@@ -199,7 +199,9 @@ interface ScheduledPreviewResponse {
   leases: Array<{
     leaseId: string;
     unitLabel: string | null;
-    create: Array<{ chargedForMonth: string }>;
+    create: Array<{ chargedForMonth: string; amountCents: number }>;
+    /** Months before the first one on the ledger: offered, never posted unasked. */
+    earlier?: Array<{ chargedForMonth: string; amountCents: number }>;
     skipped: Array<{ chargedForMonth: string; code: string }>;
     totalToPostCents: number;
   }>;
@@ -803,12 +805,13 @@ function RentDueSection() {
     },
   });
   const post = useMutation({
-    mutationFn: (leaseId: string) =>
+    mutationFn: ({ leaseId, fromMonth }: { leaseId: string; fromMonth?: string }) =>
       apiPost<{ inserted: number; insertedTotalCents: number }>(
         "/api/rent-charges/generate-scheduled",
-        { leaseId, throughDate: preview.data?.throughDate },
+        { leaseId, throughDate: preview.data?.throughDate, fromMonth },
       ),
-    onSuccess: (r) => {
+    onSuccess: (r, { leaseId }) => {
+      setFromByLease((prev) => ({ ...prev, [leaseId]: "" }));
       for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
       toast({
         title: `Posted ${r.inserted} rent charge${r.inserted === 1 ? "" : "s"} (${centsExact(r.insertedTotalCents)}) to the ledger`,
@@ -823,6 +826,8 @@ function RentDueSection() {
       });
     },
   });
+  // The first month to post, when the operator picks one. Blank: the plan's own.
+  const [fromByLease, setFromByLease] = useState<Record<string, string>>({});
   const rows = preview.data?.leases ?? [];
 
   return (
@@ -863,7 +868,11 @@ function RentDueSection() {
           <div className="space-y-3">
             <ul className="space-y-2" data-testid="list-rent-due">
               {rows.map((l) => {
-                const n = l.create.length;
+                const earlier = l.earlier ?? [];
+                const months = [...earlier, ...l.create];
+                const from = fromByLease[l.leaseId] || undefined;
+                const chosen = from ? months.filter((m) => m.chargedForMonth >= from) : l.create;
+                const n = chosen.length;
                 return (
                   <li
                     key={l.leaseId}
@@ -877,9 +886,38 @@ function RentDueSection() {
                       </div>
                       {n > 0 && (
                         <div className="text-muted-foreground">
-                          {n} month{n === 1 ? "" : "s"} · {l.create[0].chargedForMonth.slice(0, 7)}
-                          {n > 1 ? ` → ${l.create[n - 1].chargedForMonth.slice(0, 7)}` : ""} ·{" "}
-                          <span className="font-mono">{centsExact(l.totalToPostCents)}</span>
+                          {n} month{n === 1 ? "" : "s"} · {chosen[0].chargedForMonth.slice(0, 7)}
+                          {n > 1 ? ` → ${chosen[n - 1].chargedForMonth.slice(0, 7)}` : ""} ·{" "}
+                          <span className="font-mono">
+                            {centsExact(from ? chosen.reduce((s, m) => s + m.amountCents, 0) : l.totalToPostCents)}
+                          </span>
+                        </div>
+                      )}
+                      {earlier.length > 0 && (
+                        <div className="text-muted-foreground" data-testid={`rent-due-earlier-${l.leaseId}`}>
+                          {earlier.length} earlier month{earlier.length === 1 ? "" : "s"} ({earlier[0].chargedForMonth.slice(0, 7)}
+                          {earlier.length > 1 ? ` → ${earlier[earlier.length - 1].chargedForMonth.slice(0, 7)}` : ""}), from before
+                          this lease's ledger begins, {earlier.length === 1 ? "is" : "are"} not posted. Post from a month below only
+                          if the tenant still owes it.
+                        </div>
+                      )}
+                      {months.length > 1 && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <Label htmlFor={`rent-due-from-${l.leaseId}`} className="text-xs">Post from</Label>
+                          <select
+                            id={`rent-due-from-${l.leaseId}`}
+                            value={from ?? l.create[0]?.chargedForMonth ?? ""}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setFromByLease((prev) => ({ ...prev, [l.leaseId]: value }));
+                            }}
+                            className="h-8 rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {l.create.length === 0 && <option value="">Choose a month</option>}
+                            {months.map((m) => (
+                              <option key={m.chargedForMonth} value={m.chargedForMonth}>{m.chargedForMonth.slice(0, 7)}</option>
+                            ))}
+                          </select>
                         </div>
                       )}
                       {l.skipped.map((s) => (
@@ -893,7 +931,7 @@ function RentDueSection() {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => post.mutate(l.leaseId)}
+                        onClick={() => post.mutate({ leaseId: l.leaseId, fromMonth: from })}
                         disabled={post.isPending}
                         data-testid={`button-post-rent-${l.leaseId}`}
                       >
@@ -906,7 +944,8 @@ function RentDueSection() {
             </ul>
             <p className="text-xs text-muted-foreground">
               Months start at the lease's start date, or the first month already on its ledger —
-              for an imported rent roll, the month you imported it. A month already paid for
+              for an imported rent roll, the month you imported it. Each day AcreOS posts rent that
+              has come due, but no month from before you added the lease. A month already paid for
               shows as owed until you record the payment.
             </p>
           </div>

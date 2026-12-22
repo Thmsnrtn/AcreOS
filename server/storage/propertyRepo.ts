@@ -16,6 +16,7 @@ import { recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { leadPaintFlagForYear } from "@shared/rental/leadPaint";
 
 /** Search / lookup filters for the paginated property list (DEFECT-0168). */
 interface PropertyListFilters {
@@ -23,6 +24,16 @@ interface PropertyListFilters {
   ids?: number[];
   sellerIds?: number[];
   excludeStatus?: string;
+}
+
+/**
+ * The lead-paint flag is derived from the year built, and the lease gate trusts
+ * it over the year, so a corrected year has to correct the flag with it.
+ */
+function withLeadPaintFlag(updates: Partial<InsertProperty>): Partial<InsertProperty> {
+  return updates.yearBuilt === undefined || updates.requiresLeadPaintDisclosure !== undefined
+    ? updates
+    : { ...updates, requiresLeadPaintDisclosure: leadPaintFlagForYear(updates.yearBuilt) };
 }
 
 export const propertyRepo = {
@@ -113,7 +124,7 @@ export const propertyRepo = {
     const conditions = [eq(properties.id, id)];
     if (organizationId) conditions.push(eq(properties.organizationId, organizationId));
     const [updated] = await db.update(properties)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+      .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
       .where(and(...conditions))
       .returning();
     // Land that is no longer held comes off the market (DEFECT-0181).
@@ -206,7 +217,7 @@ export const propertyRepo = {
     assertWritableLandStatus(updates);
     await assertParentParcelInOrganization(updates, orgId);
     const updated = await db.update(properties)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+      .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
       .where(and(eq(properties.organizationId, orgId), inArray(properties.id, ids)))
       .returning({ id: properties.id, status: properties.status });
     // A bulk status change that ends the holding withdraws the listings

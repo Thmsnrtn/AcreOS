@@ -21,6 +21,7 @@ import {
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
+import { checklistProgress, type DiligenceItem } from "@shared/diligence/checklistLookups";
 
 export const acquisitionRepo = {
   // Target Counties
@@ -190,9 +191,8 @@ export const acquisitionRepo = {
 
   async updateDueDiligenceChecklist(this: DatabaseStorage, id: number, updates: Partial<InsertDueDiligenceChecklist>, organizationId?: number) {
     if (updates.items) {
-      const items = updates.items as any[];
-      const completedCount = items.filter(i => i.status === "passed" || i.status === "failed" || i.status === "skipped").length;
-      updates.completedPercent = Math.round((completedCount / items.length) * 100);
+      // An item saved as passed by a lookup that never answered is not complete.
+      updates.completedPercent = checklistProgress(updates.items as DiligenceItem[]).percent;
       if (updates.completedPercent === 100) {
         updates.status = "completed";
         updates.completedAt = clock.now();

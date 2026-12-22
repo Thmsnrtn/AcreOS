@@ -324,6 +324,30 @@ describe("Rent due (scheduled-preview + generate-scheduled)", () => {
     expect(posts[0].body).toEqual({ leaseId: LEASE_ID, throughDate: "2026-07-11" });
   });
 
+  // Hunt 2026-12-21, finding 2: the daily job posts a sitting tenant's rent only
+  // from the month the lease was entered, so the months before are offered here.
+  it("offers the months before the ledger begins, and posts them only from the month picked", async () => {
+    const month = (m: string) => ({ chargedForMonth: `${m}-01`, dueDate: `${m}-01`, amountCents: 140_000 });
+    installFetch(handler({ preview: { body: {
+      throughDate: "2026-07-11", totalToPostCents: 0, chargeCount: 0,
+      leases: [{ ...PREVIEW.leases[0], create: [], totalToPostCents: 0, earlier: ["2026-03", "2026-04", "2026-05"].map(month) }],
+    } } }));
+    await mountPage();
+    expect(byTestId(`rent-due-earlier-${LEASE_ID}`)!.textContent).toContain("3 earlier months (2026-03 → 2026-05)");
+    expect(byTestId(`button-post-rent-${LEASE_ID}`), "nothing is chosen for them").toBeNull();
+
+    const select = document.getElementById(`rent-due-from-${LEASE_ID}`) as HTMLSelectElement;
+    expect(document.querySelector(`label[for="${select.id}"]`)).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "2026-04-01");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(byTestId(`rent-due-${LEASE_ID}`)!.textContent).toContain("2 months · 2026-04 → 2026-05 · $2,800.00");
+    await click(byTestId(`button-post-rent-${LEASE_ID}`));
+    expect(calls.filter((c) => c.url === "/api/rent-charges/generate-scheduled").map((c) => c.body))
+      .toEqual([{ leaseId: LEASE_ID, throughDate: "2026-07-11", fromMonth: "2026-04-01" }]);
+  });
+
   it("says plainly when there is nothing to post", async () => {
     installFetch(handler({ preview: { body: { throughDate: "2026-07-11", leases: [], totalToPostCents: 0, chargeCount: 0 } } }));
     await mountPage();

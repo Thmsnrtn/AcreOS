@@ -39,15 +39,17 @@ import {
 } from "@shared/schema/reg-z";
 import { lateFeeAssessments, paymentApplications } from "@shared/schema/reg-z";
 import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
+import { openInstallmentCredit } from "../notes/servicedPaymentAllocation";
 import { acquiredNotes, notePayments, type AcquiredNote } from "@shared/schema/notes-vertical";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
-import { installmentDueCents } from "@shared/notes/installmentDue";
+import { installmentDueCents, installmentsDueCents } from "@shared/notes/installmentDue";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
+import { readNotePayments } from "../../storage/wholeBookReads";
 
 // HUD-approved housing counsellor hotline — §1026.41(d)(8) mandates
 // disclosure when the borrower is 45+ days delinquent. The hotline
@@ -325,6 +327,7 @@ export async function generateStatementsForCycle(
         organizationId,
         cycleStart,
         cycleEnd,
+        asOfDate,
         nextDueDate: resolved.dueDate,
         deliveryDeadline: deliveryDeadlineFor(resolved.dueDate),
         regenerate: options.regenerate ?? false,
@@ -605,18 +608,29 @@ function scheduledPeriodsElapsed(
   return monthsApart + (thisMonthHasComeDue ? 1 : 0);
 }
 
+/**
+ * Scheduled payments PAST due on `asOf`, for both books: those that came due
+ * on an earlier day. One due that same day is not past due until the next.
+ * At least one, because only a delinquency block (45+ days) asks.
+ */
+function periodsPastDue(oldestUnpaidDue: Date, asOf: Date, dueDay: number): number {
+  return Math.max(1, scheduledPeriodsElapsed(oldestUnpaidDue, new Date(asOf.getTime() - DAY_MS), dueDay));
+}
+
 interface GenerateOneInput {
   loan: typeof notes.$inferSelect;
   organizationId: number;
   cycleStart: Date;
   cycleEnd: Date;
+  /** Evaluation instant — the delinquency block measures against it. */
+  asOfDate: Date;
   nextDueDate: Date;
   deliveryDeadline: Date;
   regenerate: boolean;
 }
 
 async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
-  const { loan, organizationId, cycleStart, cycleEnd, nextDueDate, deliveryDeadline, regenerate } =
+  const { loan, organizationId, cycleStart, cycleEnd, asOfDate, nextDueDate, deliveryDeadline, regenerate } =
     input;
   const loanId = String(loan.id);
 
@@ -642,6 +656,7 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     organizationId,
     cycleStart,
     cycleEnd,
+    asOfDate,
     nextDueDate,
   });
 
@@ -723,6 +738,7 @@ interface ComputeFieldsInput {
   organizationId: number;
   cycleStart: Date;
   cycleEnd: Date;
+  asOfDate: Date;
   nextDueDate: Date;
 }
 
@@ -904,7 +920,7 @@ async function computeStatementFields(
   // by a loanId FK with no tenant term. `payment_applications.organization_id`
   // is NOT NULL; both predicates now carry it, so a loanId that collides
   // across tenants sums nothing rather than another org's money.
-  const { loan, organizationId, cycleStart, cycleEnd } = input;
+  const { loan, organizationId, cycleStart, cycleEnd, asOfDate, nextDueDate } = input;
 
   // Numeric columns on the legacy notes table are decimal strings;
   // convert to integer cents for our snapshot.
@@ -1057,13 +1073,19 @@ async function computeStatementFields(
   const daysDelinquent = loan.daysDelinquent ?? 0;
   let delinquencyInfo: ComputedFields["delinquencyInfo"];
   if (daysDelinquent >= DELINQUENCY_DISCLOSURE_THRESHOLD_DAYS) {
-    const delinquentSinceDate = new Date(
-      clock.nowMs() - daysDelinquent * 24 * 60 * 60 * 1000,
+    // The same count a purchased note's statement uses, not one installment:
+    // paying the printed amount has to bring the loan current.
+    const periodsUnpaid = periodsPastDue(nextDueDate, asOfDate, loan.firstPaymentDate.getUTCDate());
+    const partPaid = openInstallmentCredit(
+      await readNotePayments(organizationId, loan.id),
+      loan.nextPaymentDate,
+      dollarsToCents(loan.monthlyPayment),
     );
     delinquencyInfo = {
       daysDelinquent,
-      delinquentSinceDate: delinquentSinceDate.toISOString().slice(0, 10),
-      totalAmountDelinquentCents: amountDueCents,
+      delinquentSinceDate: nextDueDate.toISOString().slice(0, 10),
+      totalAmountDelinquentCents:
+        Math.max(0, installmentsDueCents(loan, periodsUnpaid) - partPaid.amountCents) + lateFeesOwedCents,
       housingCounselorPhone: HUD_HOUSING_COUNSELOR_PHONE,
       housingCounselorUrl: HUD_HOUSING_COUNSELOR_URL,
       riskOfForeclosureNotice: daysDelinquent >= 90,
@@ -1195,10 +1217,7 @@ export function buildAcquiredDelinquencyInfo(input: {
   // Amount to bring the loan current: every scheduled payment that has come
   // due since (and including) the oldest unpaid one. At least one, since we
   // only reach here at 45+ days past due.
-  const periodsUnpaid = Math.max(
-    1,
-    scheduledPeriodsElapsed(oldestUnpaidDueDate, asOfDate, note.paymentDueDay),
-  );
+  const periodsUnpaid = periodsPastDue(oldestUnpaidDueDate, asOfDate, note.paymentDueDay);
 
   return {
     daysDelinquent,
