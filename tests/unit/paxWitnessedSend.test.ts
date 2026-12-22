@@ -213,6 +213,12 @@ const SEND_ARGS: Record<string, Record<string, unknown>> = {
     note_id: "7f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f",
     servicing_arrangement: "self_serviced",
   },
+  // Nor is this: a change to a saved subdivision plan's status (2026-12-22)
+  // — the ask must freeze and touch no rail.
+  record_subdivision_plan_change: {
+    plan_id: "7f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e10",
+    status: "county_submitted",
+  },
   // Nor is this: a change to a recorded creative-finance decision, stated
   // with all nine terms anew (2026-12-11) — the ask must freeze and touch
   // no rail, exactly as a send's.

@@ -179,6 +179,8 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_permit_gates: { door: "map", scope: "deal_read" },
   get_subdivision_decision: { door: "deals", scope: "deal_read" },
   get_lot_pricing: { door: "finance", scope: "financial_read" },
+  // A change to a saved subdivision plan's status, name or notes: a deal write, like the permit gates it sits beside.
+  record_subdivision_plan_change: { door: "map", scope: "deal_write" },
   record_tenant_sales_report: { door: "finance", scope: "financial_write" },
   calculate_amortization: { door: "finance", scope: "financial_read" },
   get_cashflow_summary: { door: "finance", scope: "financial_read" },
