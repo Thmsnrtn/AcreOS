@@ -618,7 +618,7 @@ export function registerCampaignRoutes(app: Express): void {
     res.json(enrollments);
   });
 
-  // Get all active enrollments
+  // Get every enrollment still in play: active, and paused (resumable)
   api.get("/api/enrollments/active", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const enrollments = await storage.getActiveEnrollments(org.id);
@@ -647,16 +647,32 @@ export function registerCampaignRoutes(app: Express): void {
       // Check if lead is already enrolled in this sequence
       const existingEnrollments = await storage.getLeadEnrollments(org.id, leadId);
       const alreadyEnrolled = existingEnrollments.find(
-        e => e.sequenceId === sequence.id && e.status === "active"
+        e => e.sequenceId === sequence.id && (e.status === "active" || e.status === "paused")
       );
+      if (alreadyEnrolled?.status === "paused") {
+        // A second row would start the sequence over for someone it was
+        // stopped for, usually because they replied.
+        return Errors.badRequest(
+          res,
+          `Lead is already in this sequence and paused (${alreadyEnrolled.pauseReason || "no reason recorded"}). Resume it from the Enrollments tab.`,
+        );
+      }
       if (alreadyEnrolled) {
         return Errors.badRequest(res, "Lead is already enrolled in this sequence");
+      }
+      // The processor reads active sequences only, so an enrollment in one that
+      // is switched off would sit there and send nothing.
+      if (!sequence.isActive) {
+        return Errors.badRequest(res, "This sequence is switched off, so nothing would send. Edit it, turn it on, then enroll leads.");
       }
       
       // Get first step delay to schedule
       const steps = await storage.getSequenceSteps(org.id, sequence.id);
       const firstStep = steps.find(s => s.stepNumber === 1);
-      const delayDays = firstStep?.delayDays || 0;
+      if (!firstStep) {
+        return Errors.badRequest(res, "This sequence has no steps, so there is nothing to send. Add a step, then enroll leads.");
+      }
+      const delayDays = firstStep.delayDays;
       
       const nextStepScheduledAt = clock.now();
       nextStepScheduledAt.setDate(nextStepScheduledAt.getDate() + delayDays);
