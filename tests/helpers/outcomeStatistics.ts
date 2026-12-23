@@ -179,14 +179,28 @@ export interface OutcomeClaim {
   match: string;
 }
 
+/** The text between tags, in one forward pass, so what is left can't be a tag that joined up. */
+function withoutTags(html: string): string {
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const open = html.indexOf("<", i);
+    const close = open === -1 ? -1 : html.indexOf(">", open);
+    if (close === -1) return out + html.slice(i);
+    out += html.slice(i, open);
+    i = close + 1;
+  }
+}
+
 /** The outcome statistics a text states, one per sentence at most. Pure. */
 export function outcomeStatistics(text: string): OutcomeClaim[] {
   const out: OutcomeClaim[] = [];
-  const plain = text
-    .normalize("NFKC")
-    .replace(/&(?:nbsp|#160);/g, " ")
-    .replace(/&[lr]squo;|’/g, "'")
-    .replace(/\*\*|__|<[^>]*>/g, "");
+  const plain = withoutTags(
+    text
+      .normalize("NFKC")
+      .replace(/&(?:nbsp|#160);/g, " ")
+      .replace(/&[lr]squo;|’/g, "'"),
+  ).replace(/\*\*|__/g, "");
   for (const raw of plain.split(/(?<=[.!?])\s+|\n{2,}|\n\s*(?=[-•*\d])|\s*•\s*|;\s+/)) {
     const sentence = raw.replace(/\s+/g, " ").trim();
     if (!sentence) continue;
