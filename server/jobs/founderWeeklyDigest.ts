@@ -22,6 +22,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import { SUBSCRIPTION_EVENT, tierRank } from "@shared/billing/subscriptionEventVocabulary";
 import {
   organizations,
@@ -715,7 +716,7 @@ function generateDigestEmail(data: WeeklyDigestData, appUrl: string, ranOnItsOwn
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:680px;margin:0 auto;padding:20px;color:#1a1a1a;background:#ffffff;">
 
 <!-- Header -->
-<div style="background:linear-gradient(135deg,#0f2a4a 0%,#1a4a3a 100%);padding:28px;border-radius:12px;margin-bottom:20px;">
+<div style="background:#123B32;padding:28px;border-radius:12px;margin-bottom:20px;">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;">
     <div>
       <h1 style="color:white;margin:0;font-size:20px;">AcreOS Founder Weekly Digest</h1>
@@ -736,11 +737,11 @@ function generateDigestEmail(data: WeeklyDigestData, appUrl: string, ranOnItsOwn
   <h2 style="margin:0 0 16px;font-size:15px;color:#374151;">💰 Revenue & Growth</h2>
   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px;">
     <div style="text-align:center;background:white;padding:12px;border-radius:6px;">
-      <div style="font-size:20px;font-weight:700;color:#1e3a5f;">${data.revenue.mrrCents == null ? "not measured" : fmtCents(data.revenue.mrrCents)}</div>
+      <div style="font-size:20px;font-weight:700;color:#174B40;">${data.revenue.mrrCents == null ? "not measured" : fmtCents(data.revenue.mrrCents)}</div>
       <div style="font-size:10px;color:#6b7280;margin-top:2px;">${LIST_PRICE_MRR_LABEL}</div>
     </div>
     <div style="text-align:center;background:white;padding:12px;border-radius:6px;">
-      <div style="font-size:20px;font-weight:700;color:#1e3a5f;">${data.revenue.mrrCents == null ? "not measured" : fmtCents(data.revenue.mrrCents * 12)}</div>
+      <div style="font-size:20px;font-weight:700;color:#174B40;">${data.revenue.mrrCents == null ? "not measured" : fmtCents(data.revenue.mrrCents * 12)}</div>
       <div style="font-size:10px;color:#6b7280;margin-top:2px;">ARR run-rate (list price)</div>
     </div>
     <div style="text-align:center;background:white;padding:12px;border-radius:6px;">
@@ -810,7 +811,7 @@ function generateDigestEmail(data: WeeklyDigestData, appUrl: string, ranOnItsOwn
       <div style="font-size:10px;color:#6b7280;">Success Rate</div>
     </div>
     <div style="text-align:center;background:white;padding:10px;border-radius:6px;">
-      <div style="font-size:18px;font-weight:700;color:#1e3a5f;">${data.automation.dealMachineDealsFound}</div>
+      <div style="font-size:18px;font-weight:700;color:#174B40;">${data.automation.dealMachineDealsFound}</div>
       <div style="font-size:10px;color:#6b7280;">Deals Found</div>
     </div>
     <div style="text-align:center;background:white;padding:10px;border-radius:6px;">
@@ -888,7 +889,7 @@ ${data.growth.highActivityOrgs.length > 0 ? `
 
 <!-- CTA -->
 <div style="text-align:center;margin:24px 0;">
-  <a href="${appUrl}/founder/intelligence" style="display:inline-block;background:#1e3a5f;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;margin-right:12px;">Open Founder Dashboard →</a>
+  <a href="${appUrl}/founder/intelligence" style="display:inline-block;background:#174B40;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;margin-right:12px;">Open Founder Dashboard →</a>
   <a href="${appUrl}/founder/inbox" style="display:inline-block;background:#f1f5f9;color:#374151;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Decisions Inbox (${data.operations.pendingDecisions})</a>
 </div>
 
@@ -922,7 +923,7 @@ export async function sendFounderWeeklyDigest(): Promise<{ sent: number; failed:
 
   try {
     const data = await collectWeeklyData();
-    const appUrl = process.env.APP_URL || "https://app.acreos.io";
+    const appUrl = appOrigin();
     let ranOnItsOwn: Array<{ moveKind: string; domain: string; undone: boolean }> = [];
     try {
       const { getWeeklyAutopilotDigest } = await import("../services/autopilot/weeklyAutopilotDigest");

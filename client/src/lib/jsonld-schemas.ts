@@ -16,10 +16,11 @@
  */
 
 import { TIER_PRICES_CENTS } from "@shared/billing/tier-pricing";
+import { APP_ORIGIN, PRODUCT_NAME } from "@shared/brand";
 import { PRICING_TIER_COPY } from "@/lib/pricing-copy";
 
-const SITE_URL = "https://acreos.io";
-const ORG_NAME = "AcreOS";
+const SITE_URL = APP_ORIGIN;
+const ORG_NAME = PRODUCT_NAME;
 const ORG_DESCRIPTION =
   "AcreOS is the operating system for property investors — deepest in land: find motivated sellers, analyze parcels, send direct mail, close deals, and manage seller-financed notes.";
 

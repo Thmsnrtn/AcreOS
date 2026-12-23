@@ -11,7 +11,6 @@
  * ticketRoutesCheckTheOpener.test.ts. Skips without ACREOS_REAL_DATABASE_URL.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { randomUUID } from "node:crypto";
 import request from "supertest";
 import type { Express } from "express";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";

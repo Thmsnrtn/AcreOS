@@ -29,6 +29,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { APP_ORIGIN } from "@shared/brand";
 import { Link } from "wouter";
 import { usePageDescription } from "@/hooks/use-document-title";
 import { SkipToContent } from "@/components/skip-to-content";
@@ -126,7 +127,7 @@ export function LandCreditScoreBand({
             <strong>See a Land Credit Score resolve on a parcel you pick — no signup.</strong>
           </p>
           <a
-            href="https://acreos.io/tools/parcel-check?utm_source=embed&utm_medium=iframe&utm_campaign=lcs_embed"
+            href={`${APP_ORIGIN}/tools/parcel-check?utm_source=embed&utm_medium=iframe&utm_campaign=lcs_embed`}
             target="_blank"
             rel="noopener noreferrer"
             className="lp-btn lp-btn-primary lp-btn-lg"
@@ -173,7 +174,7 @@ export function LandCreditScoreBand({
 
 /** The iframe snippet shown on the public LCS page so any site can embed it. */
 const LCS_EMBED_SNIPPET =
-  '<iframe src="https://acreos.io/land-credit-score/embed" width="100%" height="900" frameborder="0" title="The Land Credit Score — AcreOS"></iframe>';
+  `<iframe src="${APP_ORIGIN}/land-credit-score/embed" width="100%" height="900" frameborder="0" title="The Land Credit Score — AcreOS"></iframe>`;
 
 /**
  * One-click "Embed this" box. Reuses the landing.css lp-* tokens so it matches

@@ -288,7 +288,7 @@ function StepCounty({ state, setState, county, setCounty, acres, setAcres, selle
           Block-severity states disable Continue. */}
       <StateUplBanner state={state} />
 
-      <div className="rounded-xl border border-acr-accent bg-acr-accent dark:border-acr-accent/50 dark:bg-acr-accent/10 p-4">
+      <div className="rounded-xl border border-acr-accent bg-acr-accent/10 dark:border-acr-accent/50 dark:bg-acr-accent/10 p-4">
         <div className="flex gap-3">
           <Star className="w-4 h-4 text-acr-accent mt-0.5 flex-shrink-0" aria-hidden="true" />
           <div className="text-sm text-acr-accent dark:text-acr-accent">
@@ -708,7 +708,7 @@ function StepCalculate({ report, refusal, isLoading, error, onRetry, onNext, onB
 
   const tiers = [
     { key: "aggressive", label: "Ultra-motivated (20%)", color: "border-acr-warn bg-acr-warn-soft dark:border-acr-warn-soft dark:bg-acr-warn-soft/10" },
-    { key: "standard", label: "Standard (25%)", color: "border-acr-accent bg-acr-accent dark:border-acr-accent dark:bg-acr-accent/10" },
+    { key: "standard", label: "Standard (25%)", color: "border-acr-accent bg-acr-accent/10 dark:border-acr-accent dark:bg-acr-accent/10" },
     { key: "competitive", label: "Hot market (33%)", color: "border-acr-brand bg-acr-brand-soft dark:border-acr-brand-soft dark:bg-acr-brand-soft/10" },
   ] as const;
 

@@ -12,6 +12,8 @@
  *  - intentionally indexable (we set noindex via robots.txt for the rest)
  */
 
+import { APP_ORIGIN } from "../brand";
+
 export interface PublicRoute {
   /** Path including leading slash. Use `/` for the root. */
   path: string;
@@ -71,4 +73,4 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   { path: "/tools/landlocked", changefreq: "monthly", priority: 0.8, label: "Free landlocked check", prerender: true },
 ];
 
-export const SITE_BASE_URL = "https://acreos.io";
+export const SITE_BASE_URL = APP_ORIGIN;

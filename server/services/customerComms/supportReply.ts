@@ -27,6 +27,7 @@
  * holds that population.
  */
 import { db } from "../../db";
+import { appOrigin } from "../../utils/appOrigin";
 import { and, desc, eq } from "drizzle-orm";
 import { organizations, supportTicketMessages, supportTickets, teamMembers } from "@shared/schema";
 import { users } from "@shared/models/auth";
@@ -109,7 +110,7 @@ async function sendReplyEmail(input: SupportReplyToEmail): Promise<SupportReplyE
   const { allowed } = await filterSuppressed([opener.email]);
   if (allowed.length === 0) return { emailed: false, note: "the ticket opener's address is on the suppression list; the reply is on the ticket only" };
 
-  const link = `${(process.env.APP_URL || "https://app.acreos.io").replace(/\/$/, "")}/help#support`;
+  const link = `${appOrigin()}/help#support`;
   const sent = await sendEmail({
     to: opener.email,
     subject: `Re: ${ticket.subject.replace(/\s+/g, " ")} [ticket #${ticketId}]`,

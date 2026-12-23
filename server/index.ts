@@ -1,6 +1,7 @@
 // Initialize OpenTelemetry BEFORE any other imports (T74)
 // FIRST: refuse blocked outbound sources on every fetch (founder decision 2026-10-11).
 import "./outboundGuard";
+import { APP_ORIGIN, BRAND_EMAIL } from "@shared/brand";
 import { appProcessRunsScheduledJobs } from "./jobs/jobPlacement";
 import { initTracing } from "./tracing";
 // initTracing() is called at startup below — see startupInit()
@@ -123,8 +124,8 @@ async function initStripe() {
   }
 }
 
-// STR-026: canonical host is acreos.io. Any request hitting acreos.fly.dev
-// gets a 301 to the same path on acreos.io before any other middleware runs.
+// STR-026: canonical host is MAIN_DOMAIN (shared/brand.ts). Any request hitting acreos.fly.dev
+// gets a 301 to the same path there before any other middleware runs.
 // Rationale: Clerk's FAPI pins JS versions with a 307 whose Location is
 // absolute to the configured Clerk-Proxy-Url (acreos.io). On acreos.fly.dev
 // that 307 is cross-origin, so browsers CORB-block the Clerk script and
@@ -133,7 +134,7 @@ async function initStripe() {
 app.use((req, res, next) => {
   const host = (req.headers.host || "").toLowerCase();
   if (host === "acreos.fly.dev" || host.endsWith(".acreos.fly.dev")) {
-    return res.redirect(301, `https://acreos.io${req.originalUrl}`);
+    return res.redirect(301, `${APP_ORIGIN}${req.originalUrl}`);
   }
   next();
 });
@@ -523,11 +524,11 @@ app.use("/mcp", mcpLimiter);
   app.get("/.well-known/security.txt", (_req, res) => {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.send([
-      "Contact: mailto:security@acreos.io",
+      `Contact: mailto:${BRAND_EMAIL.security}`,
       "Expires: 2027-03-18T00:00:00.000Z",
       "Preferred-Languages: en",
-      "Canonical: https://acreos.fly.dev/.well-known/security.txt",
-      "Policy: https://acreos.fly.dev/terms",
+      `Canonical: ${APP_ORIGIN}/.well-known/security.txt`,
+      `Policy: ${APP_ORIGIN}/terms`,
     ].join("\n") + "\n");
   });
 

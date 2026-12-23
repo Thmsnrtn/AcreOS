@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { MAIN_DOMAIN } from "@shared/brand";
 import { usePWA } from "@/hooks/use-pwa";
 import { Button } from "@/components/ui/button";
 import { X, Share, Plus, Check } from "lucide-react";
@@ -119,7 +120,7 @@ export function PWAInstallPrompt() {
         <p className="text-sm font-semibold">Open in Safari to install</p>
         <p className="text-xs text-muted-foreground mt-1">
           Adding AcreOS to your Home Screen works from Safari. Open{" "}
-          <span className="font-medium">acreos.io</span> in Safari, then tap
+          <span className="font-medium">{MAIN_DOMAIN}</span> in Safari, then tap
           Share → &ldquo;Add to Home Screen.&rdquo;
         </p>
       </InstallShell>

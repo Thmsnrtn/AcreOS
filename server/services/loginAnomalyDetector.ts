@@ -19,6 +19,7 @@
  */
 
 import { db } from "../db";
+import { APP_ORIGIN, BRAND_EMAIL } from "@shared/brand";
 import { users, userSignInLocations } from "@shared/schema";
 import { chainAndInsertAuditEvent } from "../utils/auditEventsChain";
 import { eq } from "drizzle-orm";
@@ -215,7 +216,7 @@ async function sendNewLocationEmail(opts: {
     const [user] = await db.select().from(users).where(eq(users.id, opts.userId)).limit(1);
     if (!user?.email) return;
     const when = clock.now().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-    const reviewUrl = `${process.env.PUBLIC_APP_URL ?? "https://app.acreos.io"}/account/security`;
+    const reviewUrl = `${process.env.PUBLIC_APP_URL ?? APP_ORIGIN}/account/security`;
     const lines = [
       `A new sign-in to your AcreOS account just happened.`,
       ``,
@@ -227,7 +228,7 @@ async function sendNewLocationEmail(opts: {
       ``,
       `If it wasn't, sign out everywhere and change your password right now: ${reviewUrl}`,
       ``,
-      `If you can't get into your account, email security@acreos.io with the timestamp above.`,
+      `If you can't get into your account, email ${BRAND_EMAIL.security} with the timestamp above.`,
     ];
     await emailService.sendTransactionalEmail("alert", {
       to: user.email,

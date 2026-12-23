@@ -19,6 +19,7 @@
  * Everything is read-only: no route here creates a row or calls upstream.
  */
 import type { Express, NextFunction, Request, Response } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -41,7 +42,7 @@ import { countyGuideJsonLd, esc, renderCountyGuideHtml } from "./services/public
 import { injectRootHtml } from "./routes-public-parcel-report";
 import { routeParam } from "./utils/routeParams";
 
-const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || "https://acreos.io";
+const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || APP_ORIGIN;
 
 // Session id first, then a hash of IP + user agent — never pure IP as the
 // primary key (carrier NAT shares one IP across many phones).
@@ -120,8 +121,8 @@ export function llmsLandSection(guides: Array<{ state: string; countySlug: strin
     "",
     "## Land data (public pages)",
     "",
-    "- [Is this parcel landlocked? (free checker)](https://acreos.io/tools/landlocked): answers from AcreOS's own road-access fact for parcels it keeps, or says why it cannot.",
-    "- Parcel reports live at https://acreos.io/p/{state}/{county}/{parcel-id}. They show only facts that passed AcreOS's accuracy check, each with its source, date and confidence; anything else is marked \"Not available\".",
+    `- [Is this parcel landlocked? (free checker)](${APP_ORIGIN}/tools/landlocked): answers from AcreOS's own road-access fact for parcels it keeps, or says why it cannot.`,
+    `- Parcel reports live at ${APP_ORIGIN}/p/{state}/{county}/{parcel-id}. They show only facts that passed AcreOS's accuracy check, each with its source, date and confidence; anything else is marked "Not available".`,
   ];
   if (guides.length === 0) {
     lines.push("- County guides: none yet. A county gets a guide only once AcreOS has loaded its parcels.");

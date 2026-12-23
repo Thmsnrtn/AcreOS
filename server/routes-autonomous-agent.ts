@@ -33,6 +33,7 @@ import { isAuthenticated, requireFounder } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { autonomousAgentEngine, type AutonomyLevel, type ActionCategory } from "./services/autonomousAgentEngine";
 import { executeAgentTask, type CoreAgentType } from "./services/core-agents";
+import { teamMemberIdOf } from "./services/teamMemberId";
 import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -268,7 +269,7 @@ export function registerAutonomousAgentRoutes(app: Express): void {
           completedAt: clock.now(),
           executionTimeMs,
           requiresReview: !!result.requiresApproval,
-          reviewedBy: Number.isNaN(parseInt(String(user.id), 10)) ? null : parseInt(String(user.id), 10),
+          reviewedBy: await teamMemberIdOf(org.id, user.id),
           reviewedAt: clock.now(),
         })
         .where(and(eq(agentTasks.id, taskId), eq(agentTasks.organizationId, org.id)));

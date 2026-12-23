@@ -229,7 +229,7 @@ function PortfolioImpactSection({ alerts, states }: { alerts: RegulatoryAlert[];
             <dd className="text-xl font-bold text-acr-warn tabular-nums">{warningCount}</dd>
             <dt className="text-xs text-muted-foreground">Warnings</dt>
           </div>
-          <div className="bg-acr-accent dark:bg-acr-accent/20 rounded-card p-2">
+          <div className="bg-acr-accent/10 dark:bg-acr-accent/20 rounded-card p-2">
             <dd className="text-xl font-bold text-acr-accent tabular-nums">{impactedStates.length}</dd>
             <dt className="text-xs text-muted-foreground">States impacted</dt>
           </div>
