@@ -430,16 +430,16 @@ function OriginationStrip() {
         <EmptyState
           icon={FileSignature}
           headline="Originate your first note"
-          subtitle="Your job is creating paper, not buying it. Set your default rate and term, then turn a sale into a seller-financed note. The pipeline lives on Deals — the map is just where the collateral sits."
+          subtitle="Your job is creating paper, not buying it. Turn a sale into a seller-financed note, with the rate and term you set on it. The pipeline lives on Deals — the map is just where the collateral sits."
           cta={{
             label: "Start an origination",
             href: "/deals?action=new",
             "data-testid": "persona-map-start-origination",
           }}
           secondaryCta={{
-            label: "Set origination terms",
-            href: "/settings?tab=tax-compliance",
-            "data-testid": "persona-map-origination-terms",
+            label: "Create a note",
+            href: "/finance?action=new",
+            "data-testid": "persona-map-create-note",
           }}
           actionIcon={FileSignature}
           className="py-6"

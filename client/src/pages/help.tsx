@@ -53,7 +53,7 @@ export default function HelpPage() {
           Help & Support
         </h1>
         <p className="text-muted-foreground mt-2">
-          Find answers to your questions or get help from our support team.
+          Find answers to your questions, or open a ticket and Pax answers first.
         </p>
       </div>
 

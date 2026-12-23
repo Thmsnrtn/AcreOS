@@ -141,7 +141,7 @@ heat/density and glass tints.
 
 | Colorway | Light page / surface / primary / rail | Dark page / surface / primary / rail | Accent |
 |---|---|---|---|
-| **★ Fieldstone** (default, `:root` fallback) | `#F8F8F3` / `#FFFFFF` / `#174B40` / `#123B32` | `#111B18` / `#192823` / `#B6D3BA` / `#0C1512` | brass `#B79A5B` / `#D2B77C` |
+| **★ Fieldstone** (default, `:root` fallback) | `#F8F8F3` / `#FFFFFF` / `#174B40` / `#123B32` | `#111B18` / `#192823` / `#B6D3BA` / `#0C1512` | lime `#6F8B14` / `#BFE04A`, as text `#4F680B` / `#BFE04A` (brass `#B79A5B` / `#D2B77C` is only the second chart series) |
 | **Bedrock** | `#EDE3D0` / `#F7F0DD` / `#A04428` / `#2B2017` | `#13100B` / `#1F1A12` / `#C2604A` / `#0A0805` | dust gold `#B8842E` / `#D9A24A` |
 | **Meridian** | `#FAF8F7` / `#FFFFFF` / `#35283F` / `#2D2235` | `#1B161F` / `#241D2A` / `#DDC5E3` / `#140F18` | copper `#B36E4D` / `#DBA486` |
 
@@ -196,7 +196,7 @@ variables once, for every colorway:
 
 | Role | Face | Where |
 |---|---|---|
-| Display (`--font-display`, `font-display`) | **Fraunces** | Page H1s, a restrained set of section heads, the wordmark |
+| Display (`--font-display`, `font-display`) | **Fraunces** | Page H1s, a restrained set of section heads (the logo's name is drawn, not set in a font) |
 | Interface / body (`--font-sans`) | **Inter** | Body, controls, menus, labels, tables, status, **money** |
 | Mono (`--font-mono`) | JetBrains Mono | Identifiers and code only |
 
@@ -403,13 +403,17 @@ redesign the theme provider also wrote both attributes: its `adaptive` density
 overwrote the reading density on mount, and its default `data-motion="full"`
 switched off the CSS that honours the device setting.)
 
-**One mark.** `ACREOS_MARK_PATHS` in `client/src/components/acreos-logo.tsx` — an
-outer peaked parcel boundary (currentColor) and an inner chevron
-(`--acr-accent`) — is the only AcreOS mark: the rail, auth, public pages, landing
-nav/footer, `favicon.svg`, `favicon-maskable.svg`, `images/acreos-mark.svg` and
-the iOS launch images. `node scripts/generate-icons.mjs` derives every PNG target
-from the manifest and `index.html` links; `installedBrandAssets.test.ts` checks
-each referenced image exists at size in the Fieldstone identity.
+**One logo.** `EIGHTY_CHAINS_MARK_PATHS` in `shared/brandLogo.ts`: land divided
+into parcels (the text color of wherever it sits) with one parcel lit, always
+`#BFE04A`. It is the only product mark: the rail, auth, public pages,
+`favicon.svg`, `favicon-maskable.svg`, `images/eighty-chains-mark.svg`, the
+share card, the email logo and the iOS, Android and desktop icons. In the app
+use `EightyChainsLogo` / `EightyChainsMark` from
+`client/src/components/eighty-chains-logo.tsx`; the name is drawn from outlines
+in `images/eighty-chains-logo.svg`, never typed as text beside the mark.
+`node scripts/generate-icons.mjs` draws every PNG, `.ico` and `.icns` target;
+`installedBrandAssets.test.ts` checks each one exists at size with the current
+mark.
 
 ## 2. Materials — the Tahoe glass kit (house language)
 

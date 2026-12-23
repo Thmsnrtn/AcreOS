@@ -71,7 +71,10 @@ describe("the full export's contents", () => {
     expect(csv).toMatch(/analyzed_document,document_analysis,4,,s3:\/\/b\/doc\.pdf,no \(referenced\)/);
     expect(csv).toMatch(/property_photo,property,8,lot\.jpg,photos\/lot\.jpg,no \(referenced\)/);
     const dialect = new PgDialect();
-    expect(H.wheres.length).toBe(3);
+    // 2026-12-21: four, not three. Files uploaded on a deal, property or note
+    // (uploaded_documents) were on record and missing from the manifest.
+    expect(csv).toMatch(/uploaded_document,property,8,/);
+    expect(H.wheres.length).toBe(4);
     for (const w of H.wheres) expect(dialect.sqlToQuery(w).sql).toMatch(/"organization_id" = \$1/);
   });
 });

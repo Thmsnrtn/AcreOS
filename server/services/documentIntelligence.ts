@@ -40,6 +40,7 @@ import { USER_DATA_SYSTEM_CLAUSE } from '../utils/sanitizePrompt';
 
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
+import { notePaxDelivery } from "./paxTurnContext";
 import { meteredChatCompletion } from "./aiSpendGuard";
 /**
  * Unit 112: uploaded document text is the textbook indirect-injection vector —
@@ -117,7 +118,13 @@ function listFromReply<T>(content: string | null | undefined, key: string): T[] 
     list = undefined;
   }
   if (!Array.isArray(list)) throw new DocumentAnalysisFailedError();
+  noteAnswer(content);
   return list as T[];
+}
+
+/** The model really wrote something: the request is not a failed answer (paxMessageCount.ts). */
+function noteAnswer(content: string | null | undefined): void {
+  if (content?.trim()) notePaxDelivery();
 }
 
 type DocumentType = "deed" | "contract" | "title_report" | "survey" | "note" | "mortgage" | "tax_bill" | "closing_statement";
@@ -328,6 +335,7 @@ export class DocumentIntelligenceService {
           .update(documentAnalysis)
           .set({ rawText: text, ocrConfidence: "1.00", updatedAt: clock.now() })
           .where(this.ownedBy(documentId, organizationId));
+        notePaxDelivery();
         return text;
       } catch (err) {
         if (err instanceof DocumentAnalysisFailedError) throw err;
@@ -372,6 +380,7 @@ export class DocumentIntelligenceService {
       })
       .where(this.ownedBy(documentId, organizationId));
 
+    noteAnswer(extractedText);
     return extractedText;
   }
 
@@ -405,7 +414,10 @@ Return a JSON object with the extracted data. Be precise with amounts, dates, an
 
     try {
       const parsed: unknown = JSON.parse(response.choices[0]?.message?.content ?? "");
-      if (typeof parsed === "object" && parsed !== null) return parsed as ExtractedData;
+      if (typeof parsed === "object" && parsed !== null) {
+        noteAnswer(response.choices[0]?.message?.content);
+        return parsed as ExtractedData;
+      }
     } catch {
       // Not JSON: the same failure as an empty reply.
     }
@@ -591,6 +603,8 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
       }
     }
 
+    // The differences are the answer, with or without the AI's summary.
+    notePaxDelivery();
     return {
       doc1Id: docId1,
       doc2Id: docId2,
@@ -660,6 +674,7 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
 
     const summary = response.choices[0]?.message?.content?.trim();
     if (!summary) throw new DocumentAnalysisFailedError();
+    noteAnswer(summary);
     return summary;
   }
 

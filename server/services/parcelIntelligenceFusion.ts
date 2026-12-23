@@ -147,10 +147,13 @@ export interface LandIntelligenceReport {
   >>;
 
   // The most critical output
-  recommendation: "buy_aggressively" | "buy_selectively" | "conduct_due_diligence" |
-                   "pass" | "dealbreaker";
-  confidenceScore: number; // 0-100
-  landIntelligenceScore: number; // 0-100 composite
+  // Never "buy": this report pulls no comparable sale, so it holds no evidence
+  // for a price (see BlindOfferAnalysis). It used to say "buy_aggressively".
+  recommendation: "conduct_due_diligence" | "pass" | "dealbreaker";
+  /** What the recommendation rests on, in words. */
+  recommendationBasis: string;
+  confidenceScore: number | null; // 0-100; null when no parcel check answered
+  landIntelligenceScore: number | null; // 0-100 composite; null when no parcel check answered
 
   // Deal killers — if any are present, reconsider the deal
   dealKillers: DealKillerFlag[];
@@ -186,8 +189,8 @@ export interface LandIntelligenceReport {
     /** Honest provenance note for the opportunity score. */
     opportunityScoreNote: string;
     trend: string;
-    usdaLandValue: number;
-    landValueCagr5Year: number;
+    usdaLandValue: number | null;
+    landValueCagr5Year: number | null;
     populationGrowthSignal: string;
     isMigrationHotspot: boolean;
     nearestMetroMiles: number | null;
@@ -292,8 +295,8 @@ export async function generateLandIntelligenceReport(
     opportunityScoreNote:
       "County opportunity score needs live market data (sales velocity, days-on-market, active listings) we don't pull on the free tier yet — this assessment is based on USDA land-value baselines and Census demographics only.",
     trend: trend?.trend || "unknown",
-    usdaLandValue: nassData?.pasturePerAcre || 0,
-    landValueCagr5Year: trend?.cagr5Year || 0,
+    usdaLandValue: nassData?.pasturePerAcre || null,
+    landValueCagr5Year: trend?.cagr5Year ?? null,
     populationGrowthSignal: census?.migration?.landDemandSignal || "unknown",
     isMigrationHotspot,
     nearestMetroMiles: null, // Would come from geocoding
@@ -305,7 +308,7 @@ export async function generateLandIntelligenceReport(
     : null;
 
   // Determine recommendation
-  const recommendation = determineRecommendation(dealKillers, lis, offerAnalysis);
+  const recommendation = determineRecommendation(dealKillers, lis);
 
   // Build next steps
   const nextSteps = buildNextSteps(recommendation, dealKillers, opportunitySignals, input);
@@ -353,7 +356,8 @@ export async function generateLandIntelligenceReport(
     processingTimeMs: clock.nowMs() - startTime,
     fieldProvenance,
     recommendation,
-    confidenceScore: Math.round(lis * 0.8 + (dd ? 20 : 0)),
+    recommendationBasis: describeRecommendationBasis(dealKillers, opportunitySignals, unansweredChecks(dd)),
+    confidenceScore: lis === null ? null : Math.round(lis * 0.8 + 20),
     landIntelligenceScore: lis,
     dealKillers,
     hasDealKiller: dealKillers.some(d => d.severity === "dealbreaker"),
@@ -527,7 +531,7 @@ function identifyOpportunitySignals(
     signals.push({
       type: "growing_county",
       strength: countyScore.totalScore > 80 ? "strong" : "moderate",
-      description: `County opportunity score: ${countyScore.totalScore}/100. Strong buyer demand, growing market, favorable conditions for land investing.`,
+      description: `County opportunity score: ${countyScore.totalScore}/100, from the county signals that were measured.`,
     });
   }
 
@@ -612,7 +616,11 @@ function computeLandIntelligenceScore(
   dd: any,
   countyScore: any,
   census: any
-): number {
+): number | null {
+  // No parcel check answered, so nothing about the land was measured.
+  const unanswered = unansweredChecks(dd);
+  if (unanswered.length === PARCEL_CHECKS.length) return null;
+
   // Start at 50
   let score = 50;
 
@@ -636,12 +644,11 @@ function computeLandIntelligenceScore(
   }
 
   // Due diligence bonus (low risk = bonus)
-  if (dd) {
-    if (dd.overallRisk === "low") score += 10;
-    else if (dd.overallRisk === "medium") score += 0;
-    else if (dd.overallRisk === "high") score -= 10;
-    else if (dd.overallRisk === "critical") score -= 25;
-  }
+  // An unanswered check leaves the overall risk "low"; only answers earn it.
+  if (dd.overallRisk === "low") score += unanswered.length === 0 ? 10 : 0;
+  else if (dd.overallRisk === "medium") score += 0;
+  else if (dd.overallRisk === "high") score -= 10;
+  else if (dd.overallRisk === "critical") score -= 25;
 
   return Math.max(0, Math.min(100, Math.round(score)));
 }
@@ -663,15 +670,51 @@ function getOpportunityStrength(
 
 function determineRecommendation(
   dealKillers: DealKillerFlag[],
-  lis: number,
-  offer: BlindOfferAnalysis
+  lis: number | null,
 ): LandIntelligenceReport["recommendation"] {
   if (dealKillers.some(d => d.severity === "dealbreaker")) return "dealbreaker";
   if (dealKillers.some(d => d.severity === "major_risk")) return "pass";
-  if (lis >= 75) return "buy_aggressively";
-  if (lis >= 55) return "buy_selectively";
-  if (lis >= 35) return "conduct_due_diligence";
+  // A good score means the checks look favourable, not that the price does.
+  if (lis === null || lis >= 35) return "conduct_due_diligence";
   return "pass";
+}
+
+/** The parcel checks this report reads, by the name a customer knows. */
+const PARCEL_CHECKS = [
+  ["floodZone", "flood zone"],
+  ["wetlands", "wetlands"],
+  ["environmental", "EPA sites"],
+  ["roadAccess", "road access"],
+] as const;
+
+/** Names of the checks that gave no answer; all of them when none ran. */
+function unansweredChecks(dd: { checks?: Partial<Record<(typeof PARCEL_CHECKS)[number][0], { risk?: string }>> } | null): string[] {
+  return PARCEL_CHECKS
+    .filter(([key]) => {
+      const risk = dd?.checks?.[key]?.risk;
+      return risk === undefined || risk === "unknown";
+    })
+    .map(([, name]) => name);
+}
+
+/** The measured facts behind the recommendation, and what it does not cover. */
+function describeRecommendationBasis(
+  dealKillers: DealKillerFlag[],
+  signals: OpportunitySignal[],
+  unanswered: string[],
+): string {
+  const words = (types: string[]) => types.map((t) => t.replace(/_/g, " ")).join(", ");
+  const parts = [
+    dealKillers.length
+      ? `Problems found: ${words(dealKillers.map((d) => d.type))}.`
+      : unanswered.length < PARCEL_CHECKS.length
+        ? "The parcel checks that answered found no major problem."
+        : "No parcel check answered.",
+    ...(unanswered.length ? [`Unknown: ${unanswered.join(", ")}.`] : []),
+    signals.length ? `Favourable signals: ${words(signals.map((s) => s.type))}.` : "No favourable signal was found.",
+    "The price was not checked: this report has no comparable sales.",
+  ];
+  return parts.join(" ");
 }
 
 function buildNextSteps(
@@ -691,12 +734,14 @@ function buildNextSteps(
     return steps;
   }
 
-  if (recommendation === "buy_aggressively" || recommendation === "buy_selectively") {
-    steps.push("Pull 5-10 comparable sales from LandWatch, Land and Farm, and county assessor records to refine offer price.");
+  if (recommendation === "conduct_due_diligence") {
+    steps.push("Pull 5-10 comparable sales from LandWatch, Land and Farm, and county assessor records before sending an offer.");
     steps.push("Check eBay sold listings for this county — look for 10+ bidders as validation the model works here.");
     // DEFECT-0123: this was `input.acres * 250` — a flat $250/acre offer
     // presented as the letter price for any parcel in any county.
     steps.push("Price the blind offer in the offer wizard from those comps (a quarter of the lowest sale), then send the letter.");
+    steps.push("Run Phase 2 due diligence: order a preliminary title report and verify road access with county records.");
+    steps.push("Call the county planning office to confirm zoning allows your intended use case.");
 
     if (signals.some(s => s.type === "tax_delinquent")) {
       steps.push("Tax delinquency detected — contact before the tax sale deadline. Time-sensitive opportunity.");
@@ -704,13 +749,6 @@ function buildNextSteps(
     if (signals.some(s => s.type === "out_of_state_owner")) {
       steps.push("Out-of-state owner — personalize the letter to acknowledge the distance and offer a hassle-free closing.");
     }
-    steps.push("Prepare parallel buyer marketing: post to Craigslist and Facebook Marketplace the same week you send the offer.");
-  }
-
-  if (recommendation === "conduct_due_diligence") {
-    steps.push("Run Phase 2 due diligence: order a preliminary title report and verify road access with county records.");
-    steps.push("Call the county planning office to confirm zoning allows your intended use case.");
-    steps.push("Run comparable sales analysis before sending an offer.");
   }
 
   if (recommendation === "pass") {
@@ -791,10 +829,10 @@ export async function screenCountiesForCampaign(
 ): Promise<{
   county: string;
   state: string;
-  rank: number;
-  score: number;
+  rank: number | null;
+  score: number | null;
   thesis: string;
-  usdaLandValue: number;
+  usdaLandValue: number | null;
   landValueTrend: string;
   recommendation: string;
 }[]> {
@@ -818,6 +856,8 @@ export async function screenCountiesForCampaign(
       // broken six hundred lines below it.
       const score: number | null = profileData?.opportunityScore ?? null;
       const usdaValue = nassData?.pasturePerAcre ?? null;
+      const signals = profileData?.countySignals ?? [];
+      const measured = signals.filter((s) => s.status !== "not_measured").length;
 
       return {
         county: c.county,
@@ -830,6 +870,9 @@ export async function screenCountiesForCampaign(
         // honest one for a county with no profile on file.
         recommendation:
           score === null ? "Not scored — no county profile on file"
+          // Unmeasured signals leave the score at its midpoint, which would
+          // read as "test with 500 letters". Half measured is the minimum.
+          : measured * 2 < signals.length ? `Too little measured to say (${measured} of ${signals.length} county signals)`
           : score >= 70 ? "Run campaign now"
           : score >= 50 ? "Test with 500 letters"
           : score >= 35 ? "Research further"

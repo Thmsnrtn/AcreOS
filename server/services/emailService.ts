@@ -20,6 +20,7 @@ import { raiseAlert } from "./alertSpine";
 // copy of the rule.
 import type { CounterpartyHit } from "./autopilot/hands/counterpartyMatch";
 import { clock } from "../utils/clock";
+import { EMAIL_BUTTON_COLOR, emailLogoHtml } from "../utils/emailLogo";
 import { isEmailShape } from "@shared/security/emailShape";
 
 /**
@@ -1804,14 +1805,14 @@ export class EmailService {
       <html>
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0;">
+        <div style="background: #123B32; padding: 30px; border-radius: 10px 10px 0 0;">
           <h1 style="color: white; margin: 0; font-size: 24px;">Verify Your Email</h1>
         </div>
         <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
           <p>Hi ${data.name || 'there'},</p>
           <p>Please verify your email address by clicking the button below:</p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.verificationUrl}" style="background: #667eea; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Verify Email</a>
+            <a href="${data.verificationUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Verify Email</a>
           </div>
           <p style="color: #666; font-size: 14px;">If you didn't create an account, you can safely ignore this email.</p>
           <p style="color: #666; font-size: 14px;">This link expires in ${data.expiresIn || '24 hours'}.</p>
@@ -1827,14 +1828,14 @@ export class EmailService {
       <html>
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); padding: 30px; border-radius: 10px 10px 0 0;">
+        <div style="background: #123B32; padding: 30px; border-radius: 10px 10px 0 0;">
           <h1 style="color: white; margin: 0; font-size: 24px;">Reset Your Password</h1>
         </div>
         <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
           <p>Hi ${data.name || 'there'},</p>
           <p>We received a request to reset your password. Click the button below to create a new password:</p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.resetUrl}" style="background: #f5576c; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Reset Password</a>
+            <a href="${data.resetUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Reset Password</a>
           </div>
           <p style="color: #666; font-size: 14px;">If you didn't request this, you can safely ignore this email.</p>
           <p style="color: #666; font-size: 14px;">This link expires in ${data.expiresIn || '1 hour'}.</p>
@@ -1872,7 +1873,7 @@ export class EmailService {
       <html>
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); padding: 30px; border-radius: 10px 10px 0 0;">
+        <div style="background: #123B32; padding: 30px; border-radius: 10px 10px 0 0;">
           <h1 style="color: white; margin: 0; font-size: 24px;">Welcome to AcreOS!</h1>
         </div>
         <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
@@ -1886,7 +1887,7 @@ export class EmailService {
           </ul>
           ${data.dashboardUrl ? `
             <div style="text-align: center; margin: 30px 0;">
-              <a href="${data.dashboardUrl}" style="background: #11998e; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Go to Dashboard</a>
+              <a href="${data.dashboardUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Go to Dashboard</a>
             </div>
           ` : ''}
         </div>
@@ -1936,10 +1937,7 @@ export class EmailService {
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1a1a1a; max-width: 620px; margin: 0 auto; padding: 20px; background: #fff;">
         <div style="padding: 24px 0 16px; border-bottom: 2px solid #18181b;">
-          <div style="display: inline-flex; align-items: center; gap: 8px;">
-            <div style="width: 28px; height: 28px; background: linear-gradient(135deg, #16a34a, #0ea5e9); border-radius: 6px; display: inline-block;"></div>
-            <span style="font-weight: 700; font-size: 18px;">AcreOS</span>
-          </div>
+          ${emailLogoHtml()}
           <p style="margin: 4px 0 0; color: #6b7280; font-size: 13px;">Daily Briefing · ${date}</p>
         </div>
 
@@ -1959,7 +1957,7 @@ export class EmailService {
         </div>
 
         <div style="text-align: center; margin: 32px 0;">
-          <a href="${appOrigin()}/founder" style="background: #18181b; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">Open Founder Dashboard</a>
+          <a href="${appOrigin()}/founder" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">Open Founder Dashboard</a>
         </div>
 
         <p style="text-align: center; color: #9ca3af; font-size: 12px; margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb;">
@@ -1977,15 +1975,14 @@ export class EmailService {
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1a1a1a; max-width: 580px; margin: 0 auto; padding: 20px; background: #fff;">
         <div style="padding: 20px 0 16px; border-bottom: 1px solid #e5e7eb;">
-          <div style="display: inline-block; width: 24px; height: 24px; background: linear-gradient(135deg, #16a34a, #0ea5e9); border-radius: 5px;"></div>
-          <span style="font-weight: 700; font-size: 16px; vertical-align: middle; margin-left: 6px;">AcreOS</span>
+          ${emailLogoHtml()}
         </div>
         <div style="padding: 28px 0;">
           <h2 style="font-size: 22px; font-weight: 700; margin: 0 0 16px;">${data.headline || 'A note from us'}</h2>
           ${(data.body as string || '').split('\n\n').map((p: string) => `<p style="margin: 0 0 16px; line-height: 1.7; color: #374151;">${p}</p>`).join('')}
           ${data.ctaUrl ? `
             <div style="margin: 28px 0;">
-              <a href="${data.ctaUrl}" style="background: #16a34a; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">${data.ctaText || 'Open AcreOS'}</a>
+              <a href="${data.ctaUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">${data.ctaText || 'Open AcreOS'}</a>
             </div>
           ` : ''}
         </div>

@@ -229,6 +229,8 @@ vi.mock("../../server/utils/logger", () => ({
 // channel on proposal (review-queue plumbing, 2026-09-02). Stubbed here so
 // this suite stays a pure state-machine test; the publish contract itself is
 // pinned in tests/unit/pendingActionsQueue.test.ts.
+// No member is limited to their own leads here, so everyone is sent the organization's count.
+vi.mock("../../server/storage", () => ({ storage: { getTeamMembers: async () => [] } }));
 vi.mock("../../server/websocket", () => ({
   wsServer: { broadcastToOrg: (...args: unknown[]) => mem.broadcastToOrg(...args) },
 }));

@@ -121,8 +121,11 @@ describe("the route tells the agent when the customer hangs up", () => {
 
   it("aborts on close, and only when the response has not finished", () => {
     expect(route).toContain("const controller = new AbortController();");
-    expect(route).toMatch(/req\.on\("close", \(\) => \{\s*if \(!res\.writableEnded\) controller\.abort\(\);/);
-    // The conditional is the whole trick: req 'close' fires on a NORMAL end
+    // 2026-12-22: this pinned `req.on("close")`, which fires once the body is
+    // read, before the route listens, so no Stop was ever heard. The behaviour
+    // over a real socket is in paxFailedAnswersAreFree.realdb.test.ts.
+    expect(route).toMatch(/res\.on\("close", \(\) => \{\s*if \(!res\.writableEnded\) controller\.abort\(\);/);
+    // The conditional is the whole trick: res 'close' fires on a NORMAL end
     // too, so an unconditional abort would abort every successful turn on its
     // way out.
   });

@@ -28,14 +28,15 @@
  *    note, never the borrower, and carries no message text. The in-app
  *    row (inside the lender's own authenticated app) carries a short
  *    preview of the message the borrower sent to that lender.
+ *  - FOLLOWS THE ASSIGNED-LEADS RULE. A note whose borrower or property is a
+ *    lead is that lead's business; a note linked to no lead follows no lead rule.
  *  - ORG-SCOPED. Both legs key on the message's own `orgId` — the org the
  *    note belongs to — never on a session or caller scope.
  */
 
-import { storage } from "../storage";
 import { logger } from "../utils/logger";
 import { pushOrgEvent } from "./orgPushFanout";
-import { notificationPrefsService } from "./notificationPreferences";
+import { notifyActiveMembersInApp } from "./orgMemberNotices";
 
 export const BORROWER_MESSAGE_EVENT_ID = "finance.borrower_message";
 
@@ -63,10 +64,13 @@ export async function notifyLenderOfBorrowerMessage(
   if (!Number.isInteger(notice.orgId) || notice.orgId <= 0) return result;
   if (!Number.isInteger(notice.noteId) || notice.noteId <= 0) return result;
 
+  const about = { kind: "record", entityType: "note", entityId: notice.noteId } as const;
+
   // Leg 1 — push (mute-gated inside pushOrgEvent via getPushEligibility).
   try {
     result.pushed = await pushOrgEvent(notice.orgId, {
       family: "borrower_message",
+      about,
       title: "New borrower message",
       body: "A borrower sent a message on one of your notes. Open the note to read and reply.",
       url: `/notes/${notice.noteId}`,
@@ -84,48 +88,20 @@ export async function notifyLenderOfBorrowerMessage(
 
   // Leg 2 — in-app rows for the org's active team members, each by their
   // own stored preference (shouldNotify refuses a global mute first).
-  try {
-    const members = await storage.getTeamMembers(notice.orgId);
-    const preview = notice.content.slice(0, PREVIEW_CHARS);
-    for (const member of members) {
-      if (!member.isActive || !member.userId) continue;
-      try {
-        const allowed = await notificationPrefsService.shouldNotify(
-          member.userId,
-          notice.orgId,
-          BORROWER_MESSAGE_EVENT_ID,
-          "inApp",
-        );
-        if (!allowed) continue;
-        await storage.createNotification({
-          organizationId: notice.orgId,
-          userId: member.userId,
-          type: BORROWER_MESSAGE_EVENT_ID,
-          title: "New borrower message",
-          message: preview,
-          entityType: "note",
-          entityId: notice.noteId,
-          metadata: {
-            source: "borrower_message",
-            noteId: notice.noteId,
-            borrowerMessageId: notice.messageId,
-            actionUrl: `/notes/${notice.noteId}`,
-          },
-        });
-        result.inApp++;
-      } catch (err) {
-        logger.error(
-          "[BorrowerMessageNotify] in-app row failed for a member (message unaffected)",
-          err instanceof Error ? err : undefined,
-        );
-      }
-    }
-  } catch (err) {
-    logger.error(
-      "[BorrowerMessageNotify] in-app leg failed (message unaffected)",
-      err instanceof Error ? err : undefined,
-    );
-  }
+  const inApp = await notifyActiveMembersInApp(notice.orgId, BORROWER_MESSAGE_EVENT_ID, about, {
+    type: BORROWER_MESSAGE_EVENT_ID,
+    title: "New borrower message",
+    message: notice.content.slice(0, PREVIEW_CHARS),
+    entityType: "note",
+    entityId: notice.noteId,
+    metadata: {
+      source: "borrower_message",
+      noteId: notice.noteId,
+      borrowerMessageId: notice.messageId,
+      actionUrl: `/notes/${notice.noteId}`,
+    },
+  });
+  result.inApp = inApp.inApp;
 
   return result;
 }
