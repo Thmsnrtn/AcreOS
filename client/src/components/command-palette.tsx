@@ -212,6 +212,12 @@ const dealStages = [
   { value: 'closed', label: 'Closed' },
 ];
 
+/**
+ * The founder build has no price dialog of its own (its size budget is full):
+ * there, a move that asks for the price opens the deal, where it is asked.
+ */
+const FOUNDER_BUILD = import.meta.env.VITE_ACREOS_BUILD === "founder";
+
 const dealStageLabelOf = (stage: string) => dealStages.find((s) => s.value === stage)?.label ?? stage;
 
 // IA consolidation (Lens 4 Fix 2): the page-destination list is now
@@ -659,8 +665,13 @@ export function CommandPalette() {
   const [pendingDealMove, setPendingDealMove] = useState<{ deal: Deal; stage: "accepted" | "closed" } | null>(null);
 
   const moveDealToStage = (deal: Deal, stage: string, details?: StageDetails) => {
+    if (FOUNDER_BUILD && stageAsksForDetails(stage)) {
+      setOpen(false);
+      setLocation(`/deals/${deal.id}`);
+      return;
+    }
     // A move the stages do not allow goes straight on, to be refused in words.
-    if (!details && stageAsksForDetails(stage) && !validateDealTransition(deal.status, stage)) {
+    if (!FOUNDER_BUILD && !details && stageAsksForDetails(stage) && !validateDealTransition(deal.status, stage)) {
       setPendingDealMove({ deal, stage });
       setOpen(false);
       return;
@@ -835,7 +846,7 @@ export function CommandPalette() {
     // drive the Framer exit spring — preserving the liquid-glass visual
     // identity inside the trapped content rather than on the dialog node.
     <>
-    {pendingDealMove && (
+    {!FOUNDER_BUILD && pendingDealMove && (
       <StageDetailsDialog
         key={`${pendingDealMove.deal.id}-${pendingDealMove.stage}`}
         deals={[{ ...pendingDealMove.deal, label: `${pendingDealMove.deal.property?.county || pendingDealMove.deal.type} #${pendingDealMove.deal.id}` }]}

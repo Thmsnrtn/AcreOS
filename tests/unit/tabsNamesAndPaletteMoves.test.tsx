@@ -208,6 +208,33 @@ describe("moving a deal from ⌘K", () => {
     expect(must<HTMLInputElement>("input-stage-price-41").value).toBe("14250");
   });
 
+  it("in the founder console opens the deal, where the price is asked, and sends nothing", async () => {
+    // Which console this is, is fixed when the code is built, so the palette is
+    // loaded again as the founder build has it.
+    vi.stubEnv("VITE_ACREOS_BUILD", "founder");
+    vi.resetModules();
+    try {
+      const { CommandPalette: FounderPalette } = await import("../../client/src/components/command-palette");
+      const { PaxRailProvider: Rail } = await import("@/contexts/pax-rail-context");
+      const { TooltipProvider: Tips } = await import("@/components/ui/tooltip");
+      const { hook, history } = memoryLocation({ path: "/founder", record: true });
+      await act(async () => root.render(
+        <Router hook={hook}><QueryClientProvider client={queryClient}><Rail><Tips><FounderPalette /></Tips></Rail></QueryClientProvider></Router>,
+      ));
+      await act(async () => { window.dispatchEvent(new CustomEvent("acreos:open-command-palette")); });
+      await settle();
+      await type(document.querySelector<HTMLInputElement>("[cmdk-input]")!, "llano");
+      await click("command-deal-41");
+      await click("command-deal-stage-closed");
+      expect(history.at(-1)).toBe("/deals/41");
+      expect(find("dialog-stage-details")).toBeNull();
+      expect(writes).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("a stage with no price to settle moves at once", async () => {
     await choose("negotiating");
     expect(find("dialog-stage-details")).toBeNull();
