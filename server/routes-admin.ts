@@ -43,6 +43,7 @@ import { isFounderIdentity } from "./services/founder";
 import { caseForCaller, casesForCaller, notFromSomeoneElsesTicket } from "./services/support/ticketAccess";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getUserId, getOrganization, getClerkAuth, type AuthenticatedRequest } from "./types/request";
 
@@ -2841,7 +2842,7 @@ export function registerAdminRoutes(app: Express): void {
       const org = req.organization;
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
-      const alerts = await proactiveMonitor.getAllAlerts(org.id, limit);
+      const alerts = await proactiveMonitor.getAllAlerts(org.id, limit, await leadViewerForRequest(req));
       res.json({ alerts, count: alerts.length });
     } catch (err) {
       Errors.internal(res, err);
@@ -3707,6 +3708,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const details = typeof rawDetails === "string" && rawDetails.trim().length > 0
         ? rawDetails.slice(0, 1000)
         : "Manually resolved";
+      const { alertIsHidden } = await import("./services/portfolioHealth");
+      if (await alertIsHidden(org.id, await leadViewerForRequest(req), alertId)) return Errors.notFound(res, "Alert");
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       const resolved = await proactiveMonitor.autoResolveAlert(alertId, details, "user", {
         organizationId: org.id,

@@ -17,6 +17,7 @@ import { entityComments, notifications, teamMembers } from "@shared/schema";
 import { eq, and, lt, desc } from "drizzle-orm";
 import { logger } from "./utils/logger";
 import { routeParam } from "./utils/routeParams";
+import { broadcastToOrgAbout } from "./services/orgBroadcast";
 
 const router = Router();
 
@@ -159,19 +160,13 @@ router.post("/:entityType/:entityId", isAuthenticated, getOrCreateOrg, async (re
       });
     }
 
-    // Broadcast via WebSocket (non-blocking)
-    try {
-      const { wsServer } = await import("./websocket");
-      if (wsServer) {
-        wsServer.broadcastToOrg(org.id, "entity_comment", {
-          entityType,
-          entityId: entityIdNum,
-          comment,
-        });
-      }
-    } catch {
-      // WebSocket not available — fine, clients will poll
-    }
+    // Live, to the people who may see the record the comment is on. Never throws.
+    void broadcastToOrgAbout(
+      org.id,
+      { kind: "payload", data: { entityType, entityId: entityIdNum, content } },
+      "entity_comment",
+      { entityType, entityId: entityIdNum, comment },
+    );
 
     res.status(201).json({ comment });
   } catch (err) {

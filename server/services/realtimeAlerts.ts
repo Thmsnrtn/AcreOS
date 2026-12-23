@@ -31,6 +31,7 @@ import {
 import { eq, desc, gte, and, sql } from 'drizzle-orm';
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { broadcastToOrgAbout } from "./orgBroadcast";
 
 export interface RealtimeAlert {
   id: string;
@@ -98,7 +99,8 @@ let wsServerRef: any = null;
 /** Deliver an alert to the local WebSocket server (all instances do this on receipt). */
 function deliverToWebSocket(alert: RealtimeAlert): void {
   if (!wsServerRef) return;
-  wsServerRef.broadcastToOrg(alert.organizationId, 'notification', { alert });
+  const { title, message, metadata } = alert;
+  void broadcastToOrgAbout(alert.organizationId, { kind: 'payload', data: { title, message, metadata } }, 'notification', { alert });
 }
 
 // ---------------------------------------------------------------------------

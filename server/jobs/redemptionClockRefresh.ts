@@ -445,6 +445,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       // cannot count as a cert error or skip the remaining certs.
       await pushOrgEvent(row.organizationId, {
         family: "redemption_alert",
+        about: { kind: "payload", data: { certificateId: row.id } },
         title: `Redemption window closes ${closesIn(daysUntil)}`,
         body: `${parcel}: redemption deadline ${recomputed}.`,
         url: "/redemption-clock",

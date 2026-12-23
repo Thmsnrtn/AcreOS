@@ -60,8 +60,8 @@ export function routeFor(key: string): Route | undefined {
 /** Permissions no role that can be assigned-only by default, and no plain member, holds. */
 export const ADMIN_PERMISSIONS = ["canExportData", "canImportData", "canCreateCampaign", "canDeleteLeads"] as const;
 
-/** The shared rule, or one of the two write guards built on it. */
-const NARROWED = /\b(?:assignedLeadScopeForRequest|refuseBulkLeadWrite|assertAssignedLeadWritable|actionsInLeadScope)\(|\bpermissions\??\.viewOnlyAssignedLeads\b/;
+/** The shared rule (alone, or with the login beside it), or one of the two write guards built on it. */
+const NARROWED = /\b(?:assignedLeadScopeForRequest|leadViewerForRequest|refuseBulkLeadWrite|assertAssignedLeadWritable|actionsInLeadScope)\(|\bpermissions\??\.viewOnlyAssignedLeads\b/;
 const ROLE = new RegExp(
   String.raw`\brequireFounder\b|\bisFounderAdmin\b|\bownerOrAdmin\b|requireRole\(\["owner", "admin"\]|requireScope\("tenant_pii_(?:read|write)"\)|requirePermission\("(?:${ADMIN_PERMISSIONS.join("|")})"\)`,
 );

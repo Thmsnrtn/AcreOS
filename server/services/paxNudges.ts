@@ -38,6 +38,7 @@ function pushUrgentNudge(
     : "/pax";
   return pushOrgEvent(orgId, {
     family: "pax_nudge",
+    about: { kind: "payload", data: { entityType: nudge.entityType, entityId: nudge.entityId, content: nudge.content } },
     title: "Pax needs your attention",
     body: nudge.content,
     url,

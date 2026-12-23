@@ -60,7 +60,8 @@ import { ACCOUNT_ALERT_LINKS, accountItems, alertsForToday } from "./services/to
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
 import { inLeadScope, leadOfObservation, rowsInLeadScope, type AssignedLeadScope } from "./storage/leadScope";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import type { LeadViewer } from "./services/noticeLeadScope";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
@@ -1149,8 +1150,9 @@ export function buildAcquiredDelinquencyQueueItems(
     }));
 }
 
-/** `leadScope` is the viewer's: the queue names and counts only leads they may see. */
-async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLeadScope | undefined): Promise<BuiltQueue> {
+/** For the person reading: the queue names and counts only leads they may see. */
+async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): Promise<BuiltQueue> {
+  const leadScope = viewer.scope;
   const [
     paxPriorities,
     tasks,
@@ -1165,7 +1167,7 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
   ] = await Promise.all([
     gatherPaxPriorities(orgId, now, leadScope),
     storage.getTasks(orgId),
-    getActiveAlerts(orgId),
+    getActiveAlerts(orgId, viewer),
     gatherPaxNoticed(orgId, now, leadScope),
     gatherPaxSuggests(orgId, now, leadScope),
     // Lead figures are SQL over the whole lead book (DEFECT-0171): the capped
@@ -1346,7 +1348,8 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // Single source of truth: the shared builder gathers, merges, ranks, and
     // subtracts resolved/snoozed rows. We reuse its raw gather outputs for the
     // cash strip + brief below, so this costs no extra round-trips.
-    const { items: queue, gathered } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
+    const viewer = await leadViewerForRequest(req);
+    const { items: queue, gathered } = await buildActiveQueue(orgId, now, viewer);
     const {
       paxPriorities,
       leadFigures,
@@ -1649,6 +1652,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // headline above stays the one line it always was.
     const briefCard = !bookKnown ? null : await buildBriefCard({
       orgId,
+      viewer,
       now,
       tzOffsetMin: parseTzOffset(req.query.tz),
       hasAnyData,
@@ -1721,6 +1725,7 @@ interface BriefCardPayload {
 
 async function buildBriefCard(params: {
   orgId: number;
+  viewer: LeadViewer;
   now: Date;
   /** parseTzOffset(req.query.tz): null when the client sent no real offset. */
   tzOffsetMin: number | null;
@@ -1756,7 +1761,7 @@ async function buildBriefCard(params: {
   if (!params.acquired) unreadable.push("needsYou");
   let pendingAsksByTool: Record<string, number> = {};
   try {
-    pendingAsksByTool = await countPendingActionsByTool(orgId);
+    pendingAsksByTool = await countPendingActionsByTool(orgId, params.viewer);
   } catch (e) {
     // An unreadable kernel is reported as unreadable — never as "nothing prepared".
     unreadable.push("prepared");
@@ -1898,7 +1903,7 @@ router.post("/queue/clear", async (req: AuthenticatedRequest, res: Response) => 
     const userId = getUserId(req);
     const now = clock.now();
 
-    const { items } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
+    const { items } = await buildActiveQueue(orgId, now, await leadViewerForRequest(req));
     if (items.length === 0) {
       // Nothing surfaced — idempotent no-op.
       return res.json({ cleared: 0 });
