@@ -73,6 +73,18 @@ describe("targeted fix", () => {
     expect(out.valid.find((n) => n.fileRow === 2)!.stated.interestRate?.source.origin).toBe("tape");
   });
 
+  it("a tape that says a note is over is believed; one that says it might be is refused, not guessed", () => {
+    const header = "Loan #,Borrower,Orig Balance,UPB,Note Rate,Term,P&I,Due Day,Note Date,Maturity,Purchase Date,Purchase Price,Loan Status,Original Note,Mortgage/DOT,Assignments";
+    const read = (status: string) => {
+      const { sheet } = readNoteTape(`${header}\nX-1,SYNTHETIC,1000,900,8,120,10,1,2020-01-01,2030-01-01,2026-09-15,500,${status},yes,yes,yes\n`);
+      const out = validateNoteTape({ sheet, mapping: suggestNoteTapeMapping(sheet.headers).mapping });
+      return out.valid[0]?.status ?? out.rejected[0].errors.map((e) => `${e.field}: ${e.message}`).join();
+    };
+    for (const said of ["Foreclosed", "REO", "Deed-in-lieu", "deed in lieu"]) expect(read(said), said).toBe("foreclosed");
+    for (const said of ["Charged off", "charge-off", "WRITTEN OFF"]) expect(read(said), said).toBe("charged_off");
+    for (const said of ["In foreclosure", "Short sale"]) expect(read(said), said).toMatch(/^status: .*not a status this importer recognises.*foreclosed, written off/);
+  });
+
   it("a document marked exception with no recorded exception is refused — an exception is recorded, never assumed", () => {
     const header = "Loan #,Borrower,Orig Balance,UPB,Note Rate,Term,P&I,Due Day,Note Date,Maturity,Purchase Date,Purchase Price,Loan Status,Original Note,Mortgage/DOT,Assignments";
     const { sheet } = readNoteTape(`${header}\nX-1,SYNTHETIC,1000,900,8,120,10,1,2020-01-01,2030-01-01,2026-09-15,500,performing,yes,yes,exception\n`);

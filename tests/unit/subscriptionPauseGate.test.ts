@@ -142,6 +142,9 @@ describe("subscriptionPauseGate — servicing carve-out for notes the org alread
     ["PATCH", "/api/loss-mit-cases/9"],
     ["POST", "/api/loss-mit-cases/9/actions"],
     ["POST", "/api/notes/123/workout-analyses"],
+    ["POST", "/api/notes/123/paid-through"],
+    ["POST", "/api/notes/123/mark-sold"],
+    ["POST", "/api/notes/123/reopen"],
     ["PUT", "/api/notes/123/payments"],
     ["POST", "/api/notes/123/payments/"],
   ];

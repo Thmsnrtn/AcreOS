@@ -45,9 +45,10 @@ const state = {
 
 vi.mock("../../server/db", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    db: {
+  // 2026-12-23: closing a case can also end the note, so PATCH reads the case
+  // under a lock in one transaction before it writes. A refused id must still
+  // never reach the database.
+  const db = {
       select: (_fields?: unknown) => ({
         from: (_table: unknown) => {
           state.touches += 1;
@@ -55,7 +56,10 @@ vi.mock("../../server/db", async (importOriginal) => {
           const chain: any = {
             where: () => chain,
             orderBy: () => chain,
-            limit: () => rows(),
+            limit: () => {
+              const read = rows();
+              return Object.assign(read, { for: () => read });
+            },
             offset: () => rows(),
             then: (onF: any, onR: any) => rows().then(onF, onR),
           };
@@ -83,9 +87,8 @@ vi.mock("../../server/db", async (importOriginal) => {
         };
       },
       delete: () => { throw new Error("delete must not run in these handlers"); },
-    },
-    withTransaction: () => { throw new Error("withTransaction must not run for a refused id"); },
   };
+  return { ...actual, db, withTransaction: (fn: (tx: unknown) => unknown) => fn(db) };
 });
 
 vi.mock("../../server/auth", () => ({
@@ -218,14 +221,16 @@ describe("LM-DEF-1 — non-UUID case ids refuse cleanly on every loss-mit handle
 
 describe("LM-DEF-1 — UUID case ids behave exactly as before", () => {
   it("PATCH /api/loss-mit-cases/:id — a known own-org case is updated and returned", async () => {
+    state.callRows = [[CASE_ROW]];
     state.updateRows = [CASE_ROW];
     const { status, body } = await call("PATCH", "/api/loss-mit-cases/:id", UUID, { summary: "updated" });
     expect(status).toBe(200);
     expect(body.case).toEqual(CASE_ROW);
   });
 
-  it("PATCH /api/loss-mit-cases/:id — an unknown UUID (incl. another org's) 404s through the update", async () => {
-    state.updateRows = [];
+  it("PATCH /api/loss-mit-cases/:id — an unknown UUID (incl. another org's) 404s through the lookup and writes nothing", async () => {
+    state.callRows = [[]];
+    state.updateRows = [CASE_ROW];
     const { status, body } = await call("PATCH", "/api/loss-mit-cases/:id", UUID, { summary: "updated" });
     expect(status).toBe(404);
     expect(body.error).toBe("NOT_FOUND");

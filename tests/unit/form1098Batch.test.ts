@@ -388,6 +388,22 @@ describe("Form 1098 refuses rather than approximating", () => {
     expect(expectRefusal(bought("2025-09-01")).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
   });
 
+  it("a loan whose payment was cut this year still owes the old amount for the months before", () => {
+    // $750 through July 1, then $500. June is missing: at $500 a month the
+    // recorded money would look like enough.
+    const modified = (paid: string[]) =>
+      baseCandidate({
+        source: "acquired", originationDate: "2018-02-01", acquisitionDate: "2025-04-15", firstScheduledPaymentDate: null,
+        installments: {
+          firstDue: "2018-03-01", dueDay: 1, nextDue: "2025-08-01", amountCents: 500_00, interestOnly: false,
+          earlierAmounts: [{ through: "2025-07-01", amountCents: 750_00 }],
+        },
+        ledger: paid.map((date) => ({ date, principalCents: 50_00, interestCents: 700_00 })),
+      });
+    expect(expectRefusal(modified(["2025-05-01", "2025-07-01"])).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+    expect(expectForm(modified(["2025-05-01", "2025-06-01", "2025-07-01"])).box1MortgageInterestReceivedCents).toBe(2_100_00);
+  });
+
   it("an interest-only loan entered mid-year is not whole because its balance never moved", () => {
     // $10,000 at 12%: $100 a month, so balance plus principal is always the original.
     const interestOnly = (paidMonths: string[]) =>

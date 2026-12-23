@@ -25,11 +25,11 @@ import {
   planNoteAging,
   noteStatusForDelinquency,
   isWorseningTransition,
-  TERMINAL_NOTE_STATUSES,
   AGEABLE_NOTE_STATUSES,
   ACQUIRED_NOTE_AGING_JOB_NAME,
   type AgingNoteRow,
 } from "../../server/jobs/acquiredNoteAging";
+import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
 import { EARLY_INTERVENTION_TRIGGER_DAY } from "../../server/services/respa/earlyIntervention";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -66,7 +66,7 @@ function note(over: Partial<AgingNoteRow> = {}): AgingNoteRow {
 }
 
 describe("RULE 1 — terminal states are terminal", () => {
-  for (const status of TERMINAL_NOTE_STATUSES) {
+  for (const status of ENDED_NOTE_STATUSES) {
     it(`a '${status}' note is never touched`, () => {
       const plan = planNoteAging(note({ status, paidThroughDate: "2020-01-15" }), ASOF);
       expect(plan.skipReason).toContain(status);

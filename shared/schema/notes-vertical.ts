@@ -149,7 +149,7 @@ export const acquiredNotes = pgTable(
     delinquencyStatus: text("delinquency_status").notNull().default("current"),
     // Status lifecycle. The note diligence + servicer-feedback loops update
     // this; for the foundation PR we expose the field but don't auto-flip it.
-    status: text("status").notNull().default("performing"), // performing | late | default | paid_off | sold
+    status: text("status").notNull().default("performing"), // NOTE_STATUSES in shared/notes/acquiredNoteStatus.ts
     // Payer (borrower-side) snapshot. Mirrors the lead row so the 1099-INT
     // generator can read either source without a join chain when the lead
     // record is incomplete (e.g. CSV-imported note with partial borrower
