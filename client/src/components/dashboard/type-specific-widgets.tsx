@@ -923,7 +923,7 @@ function LandSourcingWidgets() {
         headline="Start sourcing parcels"
         subtitle="Find raw land by county, pull the owner of record, and comp it. Add your first parcels or owner targets to light up this panel."
         cta={{ label: "Find parcels", href: "/properties", "data-testid": "land-widget-find" }}
-        secondaryCta={{ label: "Owner targets", href: "/leads?type=seller", "data-testid": "land-widget-owners" }}
+        secondaryCta={{ label: "Open leads", href: "/leads", "data-testid": "land-widget-owners" }}
         actionIcon={Search}
       />
     );

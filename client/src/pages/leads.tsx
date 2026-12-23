@@ -815,6 +815,11 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const offerFormId = useId();
   const [isGeneratingOffer, setIsGeneratingOffer] = useState(false);
   const [search, setSearch] = useState(queryFromUrl);
+  // A link followed while this page is already open (the palette's "Find lead
+  // by email") changes only the address: the search box follows it.
+  useEffect(() => {
+    setSearch(queryFromUrl);
+  }, [queryFromUrl]);
   const [stageFilter, setStageFilter] = useState(stageFromUrl);
   const [assigneeFilter, setAssigneeFilter] = useState<string>(assigneeFromUrl);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc" | null>(null);
