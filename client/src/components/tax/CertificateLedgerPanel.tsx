@@ -23,6 +23,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { parseDollarsInput } from "@/lib/dollars-input";
 import { formatDate } from "@/lib/format";
+import { Verbs } from "@/lib/labels";
 import type { CertificateLedger } from "@shared/tax/ledger";
 import {
   REDEMPTION_NOTICE_DRAFT_TEXT,
@@ -98,6 +99,7 @@ function PaymentLine({ p, certificateId, queryKey }: { p: CertificateLedger["sub
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
+  // allow-no-invalidation: refreshLedgerReads refreshes this record and the tax history
   const correct = useMutation({
     mutationFn: async () => { await apiRequest("POST", `${queryKey}/${p.id}/correction`, { source: reason.trim() }); },
     onSuccess: () => {
@@ -120,7 +122,7 @@ function PaymentLine({ p, certificateId, queryKey }: { p: CertificateLedger["sub
           <Input id={id} className="h-8" maxLength={500} placeholder="Typed $9,000 for $900" value={reason} onChange={(e) => setReason(e.target.value)} />
           <p>This takes {usd(p.amountCents)} off the total and keeps the entry on the record. It can be done once. Then record the right payment below.</p>
           <div className="flex justify-end gap-2">
-            <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>{Verbs.CANCEL}</Button>
             <Button type="submit" size="sm" disabled={!reason.trim() || correct.isPending} data-testid="button-confirm-correct-tax-payment">{correct.isPending ? "Saving…" : "Take it off the total"}</Button>
           </div>
         </form>
@@ -255,6 +257,7 @@ function LedgerEntryForm({ certificateId, queryKey }: { certificateId: string; q
   const [note, setNote] = useState("");
   const [source, setSource] = useState("");
 
+  // allow-no-invalidation: refreshLedgerReads refreshes this record and the tax history
   const record = useMutation({
     mutationFn: async () => {
       const body =
