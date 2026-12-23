@@ -34,6 +34,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   decisionSnapshots,
   properties,
+  propertyExpenses,
   rentCharges,
   rentPaymentAllocations,
   rentPayments,
@@ -42,6 +43,12 @@ import {
   tenants,
 } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
+import {
+  PROPERTY_EXPENSE_CATEGORIES,
+  isOperatingCategory,
+  type PropertyExpenseCategory,
+} from "@shared/rental/propertyExpense";
+import { isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "../utils/clock";
 
 export type BuyHoldToolOutcome =
@@ -773,6 +780,138 @@ export async function paxGenerateScheduledRentCharges(
         (result.creditAppliedCents > 0
           ? `; applied $${(result.creditAppliedCents / 100).toFixed(2)} the tenant had already paid ahead`
           : ""),
+    },
+  };
+}
+
+/**
+ * Record ONE operating expense against a property — the multifamily loop's
+ * record change (bar (c)). The same write the expenses tab makes through
+ * POST /api/properties/:id/expenses (routes-property-expenses.ts), under the
+ * same rules:
+ *   - the property must be this org's; a unit, when named, must be this org's
+ *     AND on that property (a unit from another building would misattribute
+ *     the spend);
+ *   - the category is one of PROPERTY_EXPENSE_CATEGORIES and `isOperating` is
+ *     DERIVED from it here, never taken from the caller — a financing cost or
+ *     depreciation can never be slipped into the operating number NOI reads;
+ *   - `incurred_on` is a real calendar day (Feb 30 is refused, not rolled).
+ * MONEY POSTURE: a ledger of money the operator ALREADY spent elsewhere.
+ * Nothing is paid, held, charged or sent.
+ */
+export async function paxRecordPropertyExpense(
+  orgId: number,
+  userId: string | null | undefined,
+  args: Record<string, unknown>,
+): Promise<BuyHoldToolOutcome & { receipt?: { before: unknown; after: unknown; description: string } }> {
+  const nothing = "Nothing was recorded on the expense ledger";
+  const propertyId = typeof args.property_id === "number" ? args.property_id : Number(args.property_id);
+  if (!Number.isInteger(propertyId) || propertyId <= 0) {
+    return {
+      ok: false,
+      refusal: {
+        what: "That is not a property number",
+        why: "An expense is recorded against a property in this account, by its number",
+        unlock: "Ask me for your properties and use the number shown there",
+      },
+    };
+  }
+  const category = args.category;
+  if (typeof category !== "string" || !(PROPERTY_EXPENSE_CATEGORIES as readonly string[]).includes(category)) {
+    return {
+      ok: false,
+      refusal: {
+        what: nothing,
+        why: `An expense needs one of the ledger's categories: ${PROPERTY_EXPENSE_CATEGORIES.join(", ")}`,
+        unlock: "Tell me which category it falls under, then I will record it",
+      },
+    };
+  }
+  const amountCents = typeof args.amount_cents === "number" ? args.amount_cents : Number(args.amount_cents);
+  const incurredOn = typeof args.incurred_on === "string" ? args.incurred_on : "";
+  if (!Number.isInteger(amountCents) || amountCents < 0 || amountCents > 100_000_000_000 || !DATE.test(incurredOn) || !isCalendarDate(incurredOn)) {
+    return {
+      ok: false,
+      refusal: {
+        what: nothing,
+        why: "An expense record needs the amount spent as a whole number of cents and the real day it was incurred (YYYY-MM-DD)",
+        unlock: "Give the amount in cents and the date it was spent, then I will record it",
+      },
+    };
+  }
+  const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const unitId = text(args.unit_id, 200);
+  const { db } = await import("../db");
+  const [property] = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId)))
+    .limit(1);
+  if (!property) {
+    return {
+      ok: false,
+      refusal: {
+        what: "No property with that number is in this account",
+        why: "It may have been removed, or the number came from another list",
+        unlock: "Ask me for your properties and pick the one you mean",
+      },
+    };
+  }
+  if (unitId) {
+    const [unit] = await db
+      .select({ id: rentalUnits.id, propertyId: rentalUnits.propertyId })
+      .from(rentalUnits)
+      .where(and(eq(rentalUnits.id, unitId), eq(rentalUnits.organizationId, orgId)))
+      .limit(1);
+    if (!unit || unit.propertyId !== propertyId) {
+      return {
+        ok: false,
+        refusal: {
+          what: nothing,
+          why: unit
+            ? "That unit belongs to a different property — an expense is filed against the building the unit is in"
+            : "No unit with that id is in this account",
+          unlock: "Leave the unit out to file it against the building, or name a unit on this property",
+        },
+      };
+    }
+  }
+  const typed = category as PropertyExpenseCategory;
+  const isOperating = isOperatingCategory(typed);
+  const [saved] = await db
+    .insert(propertyExpenses)
+    .values({
+      organizationId: orgId,
+      propertyId,
+      unitId,
+      category: typed,
+      amountCents,
+      incurredOn,
+      isOperating,
+      source: "manual",
+      sourceRef: null,
+      vendor: text(args.vendor, 200),
+      description: text(args.description, 500),
+      notes: text(args.notes, 2000),
+    })
+    .returning();
+  void userId;
+  const after = { propertyId, expenseId: saved.id, category: typed, amountCents, incurredOn, isOperating, unitId };
+  return {
+    ok: true,
+    data: {
+      message:
+        "Recorded the expense on the property's ledger. This records money already spent — AcreOS paid nothing, " +
+        "holds nothing and charged no one. " +
+        (isOperating
+          ? "It counts toward the property's operating expenses (and so its NOI)."
+          : "Its category is not an operating cost, so it does not count toward NOI."),
+      ...after,
+    },
+    receipt: {
+      before: { propertyId, expenseId: null },
+      after,
+      description: `Recorded a ${typed} expense of ${amountCents} cents on property ${propertyId}, incurred ${incurredOn} (record only — nothing paid)`,
     },
   };
 }
