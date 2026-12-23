@@ -123,8 +123,8 @@ function fromMarkup(file: string, source: string): ScannedFile {
   let parsed = true;
   const units: ReadableText[] = [];
   const rest = stripHtmlComments(source)
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/(<script\b[^>]*>)([\s\S]*?)<\/script>/gi, (all: string, open: string, body: string) => {
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, "")
+    .replace(/(<script\b[^>]*>)([\s\S]*?)<\/script\b[^>]*>/gi, (all: string, open: string, body: string) => {
       if (/type="application\/(ld\+)?json"/i.test(open)) return all;
       const inner = fromCode(`${file}.js`, body);
       if (!inner.parsed) parsed = false;
