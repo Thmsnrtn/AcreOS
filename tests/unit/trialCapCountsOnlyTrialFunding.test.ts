@@ -128,8 +128,10 @@ describe("hasEnoughCredits during a trial", () => {
 });
 
 describe("recordUsage records trial-funded usage so the cap can count it", () => {
+  // Rewritten 2026-12-22 (founder ruling 20): the action was "ai_chat". The
+  // trial's AI now has its own $20 (trialAiAllowance.ts) and never draws here.
   it("balance cannot pay, trial has room → recorded as trial_allowance, not insufficient", async () => {
-    const r = await usageMeteringService.recordUsage(7, "ai_chat", 1, { feature: "pax" });
+    const r = await usageMeteringService.recordUsage(7, "pdf_generated", 1, { feature: "pdf" });
     expect(r.insufficientCredits).toBe(false);
     expect(r.deducted).toBe(false);
     expect(S.inserts).toEqual([
@@ -137,22 +139,31 @@ describe("recordUsage records trial-funded usage so the cap can count it", () =>
         table: usageRecords,
         values: expect.objectContaining({
           totalCostCents: 2,
-          metadata: expect.objectContaining({ feature: "pax", fundedBy: "trial_allowance" }),
+          metadata: expect.objectContaining({ feature: "pdf", fundedBy: "trial_allowance" }),
         }),
       }),
     ]);
   });
 
+  it("AI never draws on this $5, however much of it is left", async () => {
+    for (const action of ["ai_chat", "ai_image"] as const) {
+      expect((await usageMeteringService.recordUsage(7, action, 1)).insufficientCredits, action).toBe(true);
+      expect(await creditService.deductOrFundFromTrial(7, 2, "x", { actionType: action }), action).toBeNull();
+    }
+    expect(S.inserts).toEqual([]);
+    expect(await creditService.deductOrFundFromTrial(7, 2, "x", { actionType: "pdf_generated" })).toBe("trial");
+  });
+
   it("trial allowance used up → insufficient, nothing recorded", async () => {
     S.capSum = 500;
-    const r = await usageMeteringService.recordUsage(7, "ai_chat", 1);
+    const r = await usageMeteringService.recordUsage(7, "pdf_generated", 1);
     expect(r.insufficientCredits).toBe(true);
     expect(S.inserts).toEqual([]);
   });
 
   it("no trial → insufficient, nothing recorded", async () => {
     S.org = { isFounder: false, trialEndsAt: null };
-    const r = await usageMeteringService.recordUsage(7, "ai_chat", 1);
+    const r = await usageMeteringService.recordUsage(7, "pdf_generated", 1);
     expect(r.insufficientCredits).toBe(true);
     expect(S.inserts).toEqual([]);
   });
