@@ -123,7 +123,7 @@ async function searchByApn(orgId: number, query: string, limit: number, leadScop
       title: row.address || `APN: ${row.apn}`,
       subtitle: [row.city, row.state].filter(Boolean).join(", "),
       rank: rank(row.exact),
-      url: `/properties?id=${row.id}`,
+      url: `/parcels/${row.id}`,
     })),
     ...leadRows.rows.map((row): SearchResult => ({
       type: "lead",
@@ -131,7 +131,7 @@ async function searchByApn(orgId: number, query: string, limit: number, leadScop
       title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
       subtitle: `APN: ${row.apn}`,
       rank: rank(row.exact),
-      url: `/leads?id=${row.id}`,
+      url: `/leads/${row.id}`,
     })),
   ];
 }
@@ -231,7 +231,7 @@ export const fullTextSearch = {
           title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
           subtitle: row.email || row.phone || row.address || "",
           rank: parseFloat(row.rank ?? "0"),
-          url: `/leads?id=${row.id}`,
+          url: `/leads/${row.id}`,
         });
       }
 
@@ -273,7 +273,7 @@ export const fullTextSearch = {
           title: row.address || `APN: ${row.apn}` || `Property #${row.id}`,
           subtitle: [row.city, row.state].filter(Boolean).join(", "),
           rank: parseFloat(row.rank ?? "0"),
-          url: `/properties?id=${row.id}`,
+          url: `/parcels/${row.id}`,
         });
       }
 
@@ -321,7 +321,7 @@ export const fullTextSearch = {
           title: row.propertyAddress || row.escrowNumber || `Deal #${row.id}`,
           subtitle: row.status || "",
           rank: parseFloat(row.rank ?? "0"),
-          url: `/deals?id=${row.id}`,
+          url: `/deals/${row.id}`,
         });
       }
 
@@ -377,7 +377,7 @@ export const fullTextSearch = {
         title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
         subtitle: row.email || row.phone || "",
         rank: 0.5,
-        url: `/leads?id=${row.id}`,
+        url: `/leads/${row.id}`,
       });
     }
 
@@ -397,7 +397,7 @@ export const fullTextSearch = {
         title: row.address || `APN: ${row.apn}`,
         subtitle: [row.city, row.state].filter(Boolean).join(", "),
         rank: 0.4,
-        url: `/properties?id=${row.id}`,
+        url: `/parcels/${row.id}`,
       });
     }
 

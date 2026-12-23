@@ -629,6 +629,8 @@ function AuthPageClerk() {
               <SignUp
                 routing="hash"
                 fallbackRedirectUrl={afterSignIn}
+                // The address typed on the landing page, so it is not asked for twice.
+                initialValues={{ emailAddress: params.get("email") ?? undefined }}
               />
             ) : (
               <div

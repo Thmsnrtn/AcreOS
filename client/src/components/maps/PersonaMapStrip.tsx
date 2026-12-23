@@ -278,9 +278,9 @@ function ParcelToolsStrip({
             </Link>
           </Button>
           <Button asChild size="sm" variant="outline" className="h-7 text-xs hidden md:inline-flex">
-            <Link href="/leads?type=seller">
+            <Link href="/leads">
               <Users className="w-3 h-3 mr-1" aria-hidden="true" />
-              Owner targets
+              Leads
             </Link>
           </Button>
         </>
@@ -693,7 +693,7 @@ function CurbCaptureStrip({
             </Link>
           </Button>
           <Button asChild size="sm" variant="outline" className="h-7 text-xs hidden md:inline-flex">
-            <Link href="/leads?type=seller">
+            <Link href="/leads">
               <ExternalLink className="w-3 h-3 mr-1" aria-hidden="true" />
               {leadLabel}s
             </Link>

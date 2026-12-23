@@ -33,6 +33,7 @@ import { z } from "zod";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { inLeadScope, leadOfObservation, rowsInLeadScope } from "./storage/leadScope";
+import { linkToObservedRecord } from "./services/today/observedRecordLink";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -372,12 +373,11 @@ router.get("/pax-suggestions", async (req, res) => {
 
       if (obs.type === "activity_drop" || obs.type === "anomaly") {
         action = "create_task";
-        actionLabel = "Create Task";
+        actionLabel = "Open pipeline";
         actionUrl = "/pipeline";
       } else if (obs.type === "opportunity" || obs.type === "optimization") {
         action = "view_lead";
-        actionLabel = "View Lead";
-        actionUrl = entityId ? `/leads?highlight=${entityId}` : "/leads";
+        ({ actionLabel, actionUrl } = linkToObservedRecord(obs.metadata));
       } else if (obs.type === "quota_warning" || obs.type === "performance") {
         action = "view_analytics";
         actionLabel = "View Analytics";
@@ -431,8 +431,8 @@ router.get("/pax-suggestions", async (req, res) => {
         suggestion: `Follow up with ${lead.firstName} ${lead.lastName}`,
         rationale: `Last contacted ${daysText}. Re-engaging stale leads improves conversion rates.`,
         action: lead.email ? "send_email" : "create_task",
-        actionLabel: lead.email ? "Send Email" : "Create Task",
-        actionUrl: `/leads?highlight=${lead.id}`,
+        actionLabel: "Open lead",
+        actionUrl: `/leads/${lead.id}`,
         entityId: lead.id,
         entityType: "lead",
         confidence,

@@ -19,7 +19,7 @@ import { ContentReveal } from "@/components/ContentReveal";
 import { useFetchPropertyParcel, useFetchAllParcels } from "@/hooks/use-parcels";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useOrganization } from "@/hooks/use-organization";
-import { useSearch, useLocation } from "wouter";
+import { useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useForm } from "react-hook-form";
@@ -151,7 +151,6 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const refetch = propertiesQuery.refetch;
   const delayedLoading = useDelayedLoading(isLoading, 200);
   const searchString = useSearch();
-  const [, navigate] = useLocation();
   const urlParams = new URLSearchParams(searchString);
 
   // r6 Tasha mobile capture: /maps can hand off a lat/lng via query
@@ -529,19 +528,6 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                 <Button variant="outline" className="min-h-[44px] pointer-fine:md:min-h-8" onClick={handleBulkExportProperties} data-testid="button-bulk-export-properties">
                   <Download className="w-4 h-4 mr-1" /> {Verbs.EXPORT}
                 </Button>
-                {selectedPropertyIds.size >= 2 && (
-                  <Button
-                    variant="outline"
-                    className="min-h-[44px] pointer-fine:md:min-h-8"
-                    onClick={() => {
-                      const ids = Array.from(selectedPropertyIds).slice(0, 4);
-                      navigate(`/properties/compare?ids=${ids.join(",")}`);
-                    }}
-                    data-testid="button-bulk-compare-properties"
-                  >
-                    <Grid3x3 className="w-4 h-4 mr-1" aria-hidden="true" /> Compare
-                  </Button>
-                )}
                 <Select onValueChange={handleBulkStatusChange} disabled={isBulkUpdating}>
                   <SelectTrigger className="min-h-[44px] pointer-fine:md:min-h-8 w-full md:w-[150px]" aria-label="Change status for selected properties" data-testid="select-bulk-status-properties">
                     <SelectValue placeholder={isBulkUpdating ? "Updating..." : "Status"} />
