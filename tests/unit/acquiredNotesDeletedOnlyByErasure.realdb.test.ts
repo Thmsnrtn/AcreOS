@@ -114,7 +114,11 @@ describe.runIf(realDbAvailable)("acquired notes are deleted only by org erasure 
     expect(await counts()).toEqual({ note: 1, observations: 1, events: 1, properties: 1, leads: 1 });
 
     const { clearOrganizationRecords } = await import("../../server/services/orgDataClear");
+    const started = performance.now();
     const clear = await clearOrganizationRecords(orgId);
+    // 2026-12-23: reading the foreign keys alone took 31 s, and the pool stops a
+    // statement at 30 s, so "Clear data" failed. The whole run takes about a second.
+    expect(performance.now() - started, "Clear data takes too long to finish").toBeLessThan(15_000);
     // "Clear data" really ran and really cleared its roots — the note survived a live sweep, not a no-op.
     expect(clear.blocked).toEqual([]);
     expect(clear.cleared.properties).toBe(1);
