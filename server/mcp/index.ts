@@ -231,7 +231,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
     async ({ latitude, longitude }) => {
       try {
         const result = await dataSourceBroker.lookup("natural_hazards", { latitude, longitude });
-        return ok(result.data, "Natural Hazards assessment:");
+        return ok(result.data, "Recent hazard events and mapped flood zone (events are not a risk rating):");
       } catch (e: any) {
         return err(e.message);
       }
@@ -748,7 +748,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // ── 28. FEMA National Risk Index ─────────────────────────────────────────
   tool(
     "get_fema_nri",
-    "Get the official FEMA National Risk Index hazard risk ratings for a location. Returns composite risk score plus individual ratings for riverine flood, hurricane, tornado, hail, wildfire, lightning, earthquake, and drought at the county level. Free – no API key required.",
+    "Get the official FEMA National Risk Index hazard risk ratings for a location. Returns composite risk score plus individual ratings for inland flood, hurricane, tornado, hail, wildfire, lightning, earthquake, and drought at the county level. Free – no API key required.",
     {
       latitude: z.number().describe("Decimal latitude"),
       longitude: z.number().describe("Decimal longitude"),

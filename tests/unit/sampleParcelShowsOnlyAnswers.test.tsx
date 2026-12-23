@@ -23,7 +23,8 @@ const PARTIAL: EnrichmentData = {
   infrastructure: { accessScore: 50 },
   elevation: { elevationFeet: 3912, source: "USGS 3DEP" },
   scores: { overallScore: 58, investmentScore: 61, developmentScore: 50, riskScore: 30 },
-  errors: FAILED(["wetlands", "natural_hazards", "environmental", "climate"]),
+  // 2026-12-21: was natural_hazards; earthquake and wildfire now come from FEMA's index and the Forest Service map.
+  errors: FAILED(["wetlands", "fema_nri", "environmental", "climate"]),
 };
 const NOTHING: EnrichmentData = {
   scores: { overallScore: 55, investmentScore: 60, developmentScore: 50, riskScore: 0 },

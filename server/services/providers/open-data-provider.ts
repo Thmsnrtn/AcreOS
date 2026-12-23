@@ -88,7 +88,7 @@ const SOURCE_BY_CATEGORY: Partial<Record<DataCategory, string>> = {
   zoning: "County GIS",
   satellite: "Open Data",
   infrastructure: "Open Data",
-  natural_hazards: "FEMA NRI",
+  natural_hazards: "USGS, NIFC and FEMA",
   public_lands: "BLM PLSS",
   transportation: "Open Data",
   water_resources: "USGS",

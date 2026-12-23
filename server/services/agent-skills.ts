@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { storage } from "../storage";
 import { dataSourceBroker, type LookupCategory } from "./data-source-broker";
+import { earthquakeAndWildfire, ratingLevel } from "./femaRiskIndex";
 import { lookupParcelByAPN } from "./parcel";
 import { REFUSAL_REASON_COPY } from "@shared/coverageDemand";
 import { getPropertyComps, calculateMarketValue, calculateOfferPrices, calculateDesirabilityScore } from "./comps";
@@ -1861,7 +1862,7 @@ const gisPropertyEnrichmentInputSchema = z.object({
   county: z.string().optional().describe("County name"),
   categories: z.array(z.enum([
     "flood_zone", "wetlands", "soil", "environmental", 
-    "infrastructure", "natural_hazards", "demographics",
+    "infrastructure", "wildfire_hazard", "fema_nri", "demographics",
     "public_lands", "transportation", "water_resources"
   ])).optional().describe("Specific data categories to lookup"),
 });
@@ -2115,46 +2116,51 @@ const gisHazardsLookupSkill: Skill = {
     try {
       const { latitude, longitude, state, county } = gisHazardsLookupInputSchema.parse(params);
       
-      const result = await dataSourceBroker.lookup("natural_hazards", {
-        latitude,
-        longitude,
-        state,
-        county,
+      const where = { latitude, longitude, state, county };
+      const [index, fireMap] = await Promise.all([
+        dataSourceBroker.lookup("fema_nri", where),
+        dataSourceBroker.lookup("wildfire_hazard", where),
+      ]);
+      const rated = index.success ? index.data : {};
+      const { earthquakeRisk, wildfireRisk } = earthquakeAndWildfire({
+        earthquakeRating: rated.earthquakeRisk,
+        wildfireRating: rated.wildfireRisk,
+        whpClass: fireMap.success ? fireMap.data?.whpClass : null,
       });
-      
-      if (!result.success) {
+      const hazards = {
+        earthquakeRisk: earthquakeRisk ?? "unknown",
+        wildfireRisk: wildfireRisk ?? "unknown",
+        tornadoRisk: ratingLevel(rated.tornadoRisk) ?? "unknown",
+        hurricaneRisk: ratingLevel(rated.hurricaneRisk) ?? "unknown",
+        landslideRisk: ratingLevel(rated.landslideRisk) ?? "unknown",
+      };
+      const named = (level: string) =>
+        Object.entries(hazards).filter(([, l]) => l === level).map(([hazard]) => hazard.replace("Risk", ""));
+      const highRisks = named("high");
+      const notRated = named("unknown");
+      if (notRated.length === Object.keys(hazards).length) {
         return {
           success: false,
           error: "Natural hazards lookup failed",
-          data: { fallbacksUsed: result.fallbacksUsed },
+          data: { fallbacksUsed: [...index.fallbacksUsed, ...fireMap.fallbacksUsed] },
         };
       }
-      
-      const hazards = {
-        earthquakeRisk: result.data.earthquake?.riskLevel || "unknown",
-        wildfireRisk: result.data.wildfire?.riskLevel || "unknown",
-        tornadoRisk: result.data.tornado?.riskLevel || "unknown",
-        hurricaneRisk: result.data.hurricane?.riskLevel || "unknown",
-        landslideRisk: result.data.landslide?.riskLevel || "unknown",
-      };
-      
-      const highRisks = Object.entries(hazards)
-        .filter(([_, level]) => level === "high")
-        .map(([hazard, _]) => hazard.replace("Risk", ""));
-      
+
       return {
         success: true,
         data: {
           ...hazards,
           highRiskHazards: highRisks,
-          source: result.source.title,
-          fromCache: result.fromCache,
-          lookupTimeMs: result.lookupTimeMs,
-          rawData: result.data,
+          notRated,
+          basis: "FEMA rates the county, not the parcel. Wildfire is the Forest Service map at the parcel when it answers.",
+          source: [index.success && "FEMA National Risk Index", fireMap.success && "USFS Wildfire Hazard Potential"].filter(Boolean).join(", "),
+          fromCache: index.fromCache && fireMap.fromCache,
+          lookupTimeMs: Math.max(index.lookupTimeMs, fireMap.lookupTimeMs),
+          rawData: { femaNri: index.success ? index.data : null, wildfireHazard: fireMap.success ? fireMap.data : null },
         },
-        message: highRisks.length > 0 
-          ? `High risk for: ${highRisks.join(", ")}`
-          : "No high-risk natural hazards identified",
+        message:
+          (highRisks.length > 0 ? `High risk for: ${highRisks.join(", ")}.` : "No high rating among the hazards that were rated.") +
+          (notRated.length > 0 ? ` No rating for: ${notRated.join(", ")}.` : ""),
       };
     } catch (error: unknown) {
       return {
