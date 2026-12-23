@@ -660,7 +660,9 @@ describe("background AI jobs follow the rule and their spend counts", () => {
       expect(reg, piece).toContain(piece);
     }
     expect(src).toMatch(/generateFollowUp\(lead, \{ origin: "customer" \}\)/);
-    expect(src).toMatch(/trackUsage\(org\.id, "ai_request"\)/);
+    // 2026-12-22 (founder ruling 24): counted through countPaxMessage, which
+    // takes the message back when no follow-up was delivered.
+    expect(src).toMatch(/countPaxMessage\(org\.id, /);
     const nurturer = stripped("server/services/leadNurturer.ts");
     expect(nurturer).toMatch(/allowanceMetered: opts\.origin === "background"/);
     expect(nurturer).toMatch(/generateFollowUp\(lead, \{ origin: "background" \}\)/);

@@ -282,7 +282,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   }): Promise<void>;
   
   // Usage tracking
-  trackUsage(orgId: number, eventType: string, quantity?: number, metadata?: any): Promise<void>;
+  trackUsage(orgId: number, eventType: string, quantity?: number, metadata?: Record<string, unknown>, executor?: Pick<typeof db, "insert">): Promise<number>;
   
   // AI Agent Profiles
   getAiAgentProfiles(): Promise<AiAgentProfile[]>;
