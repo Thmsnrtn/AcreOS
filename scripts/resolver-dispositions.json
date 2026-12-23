@@ -294,6 +294,10 @@
       "disposition": "write-pinned-absent"
     },
     {
+      "tool": "record_lot_sale",
+      "disposition": "write-pinned-absent"
+    },
+    {
       "tool": "remember_fact",
       "disposition": "write-pinned-absent"
     },

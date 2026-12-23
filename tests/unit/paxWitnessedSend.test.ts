@@ -233,6 +233,13 @@ const SEND_ARGS: Record<string, Record<string, unknown>> = {
     choice: "Finance the wrap on the restated terms",
     rationale: "The seller agreed to a lower wrap price, so the operator restated the terms.",
   },
+  // Nor is this: a lot's recorded sale (2026-12-22) — it marks the lot sold
+  // and withdraws its listings, so the ask must freeze and touch no rail.
+  record_lot_sale: {
+    lot_id: "42",
+    sale_price_cents: 4500000,
+    closing_date: "2026-12-15",
+  },
 };
 
 function setStance(stance: "ask_before_sending" | "ask_before_everything") {
