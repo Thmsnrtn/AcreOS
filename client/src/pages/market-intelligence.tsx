@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
+import { useSearch } from "wouter";
 import { DisclaimerBanner } from "@/components/disclaimer-banner";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,8 +37,10 @@ const reassurance = "Your inputs are still on this device — try again.";
 export default function MarketIntelligencePage() {
   useDocumentTitle("Market intelligence");
   const { toast } = useToast();
-  const [county, setCounty] = useState("");
-  const [state, setState] = useState("");
+  // `?county=&state=` (the parcel page) fills the form; the customer runs it.
+  const search = useSearch();
+  const [county, setCounty] = useState(() => new URLSearchParams(search).get("county") ?? "");
+  const [state, setState] = useState(() => new URLSearchParams(search).get("state") ?? "");
   const [submitted, setSubmitted] = useState<{ county: string; state: string } | null>(null);
   const [compareList, setCompareList] = useState<{ county: string; state: string }[]>([]);
 

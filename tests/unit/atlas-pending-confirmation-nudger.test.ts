@@ -93,7 +93,9 @@ describe("atlasPendingConfirmationNudger", () => {
     expect(firstCall[0]).toBe("u_test_1");
     expect(firstCall[1].title).toMatch(/approval/i);
     expect(firstCall[1].body).toContain("approve_trigger");
-    expect(firstCall[1].url).toContain("confirm=abc123");
+    // 2026-12-23: was /founder?thread=…&confirm=…, two parameters nothing reads on
+    // a page without the Atlas chat. The Bridge holds it, with the approval.
+    expect(firstCall[1].url).toBe("/founder/bridge");
     expect(firstCall[1].tag).toBe("atlas-confirm-abc123");
 
     // No caller may pass an organization id here any more: a person-addressed

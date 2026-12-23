@@ -65,7 +65,9 @@ export async function runNudgePass(now = clock.now()): Promise<number> {
       const result = await sendPushToPerson(row.founderUserId, {
         title: "Atlas needs your approval",
         body: `Pending: ${row.toolName}`,
-        url: `/founder?thread=${row.threadId}&confirm=${row.id}`,
+        // The Bridge holds the Atlas chat, where the approval waits. /founder does
+        // not, and nothing reads a thread or confirmation id from the address.
+        url: "/founder/bridge",
         tag: `atlas-confirm-${row.id}`,
       });
 

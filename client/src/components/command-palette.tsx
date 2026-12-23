@@ -579,14 +579,14 @@ export function CommandPalette() {
     const q = query.trim().toLowerCase();
     const leadMatches = (leadsData || []).filter(l =>
       (l.firstName + " " + l.lastName).toLowerCase().includes(q) || (l.email || "").toLowerCase().includes(q)
-    ).slice(0, 5).map(l => ({ name: `Lead: ${l.firstName} ${l.lastName}`, path: `/leads?id=${l.id}` }));
+    ).slice(0, 5).map(l => ({ name: `Lead: ${l.firstName} ${l.lastName}`, path: `/leads/${l.id}` }));
     const typedApn = looseApn(q);
     const propertyMatches = (propertiesData || []).filter(p =>
       (p.county + " " + p.state).toLowerCase().includes(q) || (/\d/.test(typedApn) && looseApn(p.apn).includes(typedApn))
-    ).slice(0, 5).map(p => ({ name: `Property: ${p.county}, ${p.state}`, path: `/properties?id=${p.id}` }));
+    ).slice(0, 5).map(p => ({ name: `Property: ${p.county}, ${p.state}`, path: `/parcels/${p.id}` }));
     const dealMatches = (dealsData || []).filter(d =>
       String(d.id).includes(q)
-    ).slice(0, 5).map(d => ({ name: `Deal #${d.id}`, path: `/deals?id=${d.id}` }));
+    ).slice(0, 5).map(d => ({ name: `Deal #${d.id}`, path: `/deals/${d.id}` }));
     return [...leadMatches, ...propertyMatches, ...dealMatches].slice(0, 8);
   }, [query, serverSearchData, leadsData, propertiesData, dealsData]);
 
@@ -804,17 +804,17 @@ export function CommandPalette() {
     ...(recentItemsData?.leads?.slice(0, 2).map((lead) => ({
       type: "lead" as const,
       name: lead.name,
-      path: `/leads?id=${lead.id}`,
+      path: `/leads/${lead.id}`,
     })) || []),
     ...(recentItemsData?.properties?.slice(0, 2).map((property) => ({
       type: "property" as const,
       name: property.name,
-      path: `/properties?id=${property.id}`,
+      path: `/parcels/${property.id}`,
     })) || []),
     ...(recentItemsData?.deals?.slice(0, 1).map((deal) => ({
       type: "deal" as const,
       name: deal.name,
-      path: `/deals?id=${deal.id}`,
+      path: `/deals/${deal.id}`,
     })) || []),
   ];
 
@@ -1460,7 +1460,7 @@ export function CommandPalette() {
                           key={`entity-${detectedEntity.kind}-${detectedEntity.value}`}
                           onSelect={() =>
                             handleSelect(
-                              `/leads?${detectedEntity.kind === "email" ? "email" : "phone"}=${encodeURIComponent(detectedEntity.value)}`,
+                              `/leads?q=${encodeURIComponent(detectedEntity.value)}`,
                               `entity:${detectedEntity.kind}:${detectedEntity.value}`,
                             )
                           }
