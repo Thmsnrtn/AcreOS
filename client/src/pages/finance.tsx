@@ -236,11 +236,8 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   useEffect(() => {
     if (!linkedNote) return;
     setSelectedNote(linkedNote);
-    const params = new URLSearchParams(financeSearch);
-    params.delete("note");
-    const next = params.toString();
-    navigate(next ? `/finance?${next}` : "/finance", { replace: true });
-  }, [linkedNote, financeSearch, navigate]);
+    navigate("/finance", { replace: true });
+  }, [linkedNote, navigate]);
   const [deletingNote, setDeletingNote] = useState<NoteWithDetails | null>(null);
   // Recording a borrower payment from the Notes list itself. It used to need
   // three taps the persona walks never found (open a note → scroll → Record
