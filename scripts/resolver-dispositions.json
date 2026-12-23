@@ -439,6 +439,10 @@
       "disposition": "write-pinned-absent"
     },
     {
+      "tool": "record_subdivision_plan_change",
+      "disposition": "write-pinned-absent"
+    },
+    {
 "tool": "get_leads",
       "disposition": "variant",
       "variant": "get_leads_view"

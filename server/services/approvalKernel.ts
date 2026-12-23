@@ -68,6 +68,12 @@ export const APPROVAL_REQUIRED_TOOLS: ReadonlySet<string> = new Set([
   // for that note. Not a send — nothing leaves AcreOS — but it is never
   // recorded on Pax's word alone, so the tap gates it exactly like one.
   "set_note_servicing_arrangement",
+  // 2026-12-22: a change to a saved subdivision plan's status, name or notes
+  // (subdivider/developer Pax family). Not a send — nothing leaves AcreOS —
+  // but a move to county_submitted or recorded starts the account's own
+  // automations, so it is never recorded on Pax's word alone: the tap gates
+  // it exactly like one.
+  "record_subdivision_plan_change",
   // 2026-12-11: a change to a recorded creative-finance decision is a new
   // decision recorded through the terms-desk kit — the account's own call,
   // superseding its own earlier call as the latest on file. Not a send —

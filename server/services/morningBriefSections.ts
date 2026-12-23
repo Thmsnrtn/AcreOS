@@ -115,6 +115,8 @@ const PREPARED_TOOL_WORDS: Readonly<Record<string, readonly [string, string]>> =
   // Who services an acquired note — the operator's declaration, parked for
   // a tap like the exit record above (2026-12-04).
   set_note_servicing_arrangement: ["note servicing change", "note servicing changes"],
+  // A change to a saved subdivision plan, parked for a tap like the records above (2026-12-22).
+  record_subdivision_plan_change: ["subdivision plan change", "subdivision plan changes"],
   // A change to a recorded creative-finance decision — all nine terms
   // restated, parked for a tap like the records above (2026-12-11).
   record_creative_finance_decision_change: ["creative finance decision change", "creative finance decision changes"],
