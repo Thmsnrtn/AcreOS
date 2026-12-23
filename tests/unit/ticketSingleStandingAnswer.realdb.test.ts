@@ -40,9 +40,12 @@ import type { Organization } from "@shared/schema";
 const tag = `single-answer-${randomUUID().slice(0, 8)}`;
 // The customer-facing withdrawal, pinned word for word: changing what a customer
 // reads when an answer is taken back is a decision, not a refactor.
+// 2026-12-22 (founder ruling, #1043): it said "A specialist is reviewing this
+// ticket". No people staff support, so it now says what really happens next.
 const WITHDRAWAL_MESSAGE =
   "I'm withdrawing the answer I posted above. On a second check I could not confirm it, " +
-  "so please don't rely on it. A specialist is reviewing this ticket and will follow up here.";
+  "so please don't rely on it. I've passed this ticket to the AcreOS team. I can't tell you when they will answer. " +
+  "The ticket stays open, and a reply will appear here.";
 const FABRICATION = "Serviced Notes: 0 / Acquired Notes: 0 — no active notes in either book.";
 
 /** A gate every pass waits at after reading the ticket and before settling. */

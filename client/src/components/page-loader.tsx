@@ -11,6 +11,8 @@
 // characters, on every WebKit device and five routes) and reported it as a
 // blank route. The testid is the RENDER signal they wait to detach before
 // measuring anything. Keep it stable.
+import { EightyChainsMark } from "@/components/eighty-chains-logo";
+
 export function PageLoader() {
   return (
     <div
@@ -21,11 +23,9 @@ export function PageLoader() {
     >
       <div className="flex flex-col items-center gap-4">
         <div className="relative">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center shadow-md">
-            <span className="text-white font-bold text-xl">A</span>
-          </div>
+          <EightyChainsMark size={40} className="text-foreground" />
           <div
-            className="absolute -inset-1 rounded-xl border-2 border-primary/30 animate-ping"
+            className="absolute -inset-2 border-2 border-primary/30 animate-ping"
             aria-hidden="true"
           />
         </div>

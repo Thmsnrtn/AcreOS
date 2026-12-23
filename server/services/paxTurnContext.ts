@@ -16,12 +16,17 @@
  * under Express leaks the store into later requests on the same server.
  * Without a scope, `markPaxTurn` does nothing and the wall stays shut (fails
  * closed). Dependency-free on purpose: aiAllowance imports it.
+ *
+ * The scope also remembers whether the turn delivered anything the route
+ * itself cannot see: a tool that changed something, or a document answer the
+ * service produced (paxMessageCount.ts, founder ruling 24).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
 interface PaxTurnMark {
   orgId: number | null;
   creditFunded: boolean;
+  delivered: boolean;
 }
 
 const store = new AsyncLocalStorage<PaxTurnMark>();
@@ -29,7 +34,7 @@ const store = new AsyncLocalStorage<PaxTurnMark>();
 /** Route middleware: one Pax-turn scope for this request. */
 export function paxTurnScope() {
   return (_req: unknown, _res: unknown, next: () => void): void => {
-    store.run({ orgId: null, creditFunded: false }, next);
+    store.run({ orgId: null, creditFunded: false, delivered: false }, next);
   };
 }
 
@@ -45,6 +50,17 @@ export function markPaxTurn(orgId: number, creditFunded: boolean): void {
 export function paxTurnMarkFor(orgId: number): { creditFunded: boolean } | null {
   const mark = store.getStore();
   return mark && mark.orgId === orgId ? { creditFunded: mark.creditFunded } : null;
+}
+
+/** This turn changed something, filed an ask, or produced an answer. No scope → no-op. */
+export function notePaxDelivery(): void {
+  const mark = store.getStore();
+  if (mark) mark.delivered = true;
+}
+
+/** Whether anything was noted by `notePaxDelivery` in the current request. */
+export function paxTurnDelivered(): boolean {
+  return store.getStore()?.delivered === true;
 }
 
 /**

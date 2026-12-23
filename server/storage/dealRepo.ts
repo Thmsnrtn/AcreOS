@@ -12,6 +12,7 @@ import {
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
 import { logger } from "../utils/logger";
 import { publishDealLifecycle, recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
+import { recordCommissionOnClose } from "../services/dealCloseCommission";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 
 import { ADMINISTRATIVE_DEAL_STATUSES, OPENING_DEAL_STATUSES, isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
@@ -649,6 +650,19 @@ export const dealRepo = {
           closingDate: before.closingDate,
           ...agreedFor(before.id),
         });
+      }
+
+      // The agent's commission, exactly as a single close records it: after the
+      // move is saved, and only for a deal this call closed, so a repeat of the
+      // same request adds nothing. One at a time: the records are one list.
+      const closedNow = new Map(beforeRows.filter((b) => b.status !== "closed").map((b) => [b.id, b.status]));
+      try {
+        for (const deal of await this.getDealsByIds(orgId, [...closedNow.keys()])) {
+          await recordCommissionOnClose(orgId, closedNow.get(deal.id), deal);
+        }
+      } catch (err) {
+        // The deals are closed; a failed read must not report that they are not.
+        logger.warn(`[storage.bulkUpdateDeals] commissions not recorded for ${closedNow.size} closed deal(s): ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 

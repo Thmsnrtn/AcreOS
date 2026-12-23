@@ -1723,17 +1723,23 @@ const generateSwotReportSkill: Skill = {
       const weaknesses: string[] = [];
       const opportunities: string[] = [];
       const threats: string[] = [];
+      // A field nobody filled in is unknown. It used to be listed as a
+      // weakness ("Limited or no road access" for a parcel nobody checked).
+      const unknown: string[] = [];
 
       const acreage = property.sizeAcres ? parseFloat(property.sizeAcres) : 0;
-      if (acreage >= 5) strengths.push("Good lot size for development or recreational use");
-      if (acreage < 1) weaknesses.push("Small lot size may limit use cases");
+      if (!(acreage > 0)) unknown.push("lot size");
+      else if (acreage >= 5) strengths.push("Good lot size for development or recreational use");
+      else if (acreage < 1) weaknesses.push("Small lot size may limit use cases");
       
       if (property.roadAccess === "paved") strengths.push("Paved road access");
       else if (property.roadAccess === "gravel") strengths.push("Gravel road access");
-      else if (property.roadAccess === "none" || !property.roadAccess) weaknesses.push("Limited or no road access");
+      else if (property.roadAccess === "none") weaknesses.push("Limited or no road access");
+      else if (!property.roadAccess) unknown.push("road access");
 
       if (property.utilities?.electric) strengths.push("Electric utilities available");
-      else weaknesses.push("No electric utilities on site");
+      else if (property.utilities?.electric === false) weaknesses.push("No electric utilities on site");
+      else unknown.push("electric service");
       
       if (property.utilities?.water) strengths.push("Water utilities available");
       if (property.utilities?.sewer) strengths.push("Sewer connection available");
@@ -1771,6 +1777,7 @@ const generateSwotReportSkill: Skill = {
       }
 
       let environmentalData = null;
+      const answered = new Set<LookupCategory>();
       if (includeEnvironmental && property.latitude && property.longitude) {
         try {
           const lat = parseFloat(property.latitude);
@@ -1786,6 +1793,7 @@ const generateSwotReportSkill: Skill = {
                 county: property.county || undefined,
               });
               if (result.success && result.data) {
+                answered.add(category);
                 if (category === "flood_zone" && result.data.riskLevel === "high") {
                   threats.push("Located in high-risk flood zone");
                 } else if (category === "flood_zone" && result.data.riskLevel === "low") {
@@ -1799,20 +1807,22 @@ const generateSwotReportSkill: Skill = {
               // Continue with other lookups
             }
           }
-          environmentalData = { analyzed: true };
+          if (answered.size > 0) environmentalData = { analyzed: true };
         } catch {
           // Continue without environmental data
         }
       }
+      if (!answered.has("flood_zone")) unknown.push("flood zone");
+      if (!answered.has("wetlands")) unknown.push("wetlands");
 
-      let recommendation = "Hold for appreciation";
-      if (strengths.length > weaknesses.length + 1) {
-        recommendation = "Strong buy - property has significant advantages";
-      } else if (weaknesses.length > strengths.length + 1) {
-        recommendation = "Proceed with caution - address weaknesses before acquisition";
-      } else {
-        recommendation = "Neutral - standard investment with balanced risk/reward";
-      }
+      // This report never compares the parcel's price with sales, so it cannot
+      // say "buy". It used to print "Strong buy" from a count of strengths.
+      const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+      const recommendation = [
+        `Found ${count(strengths.length, "strength")}${strengths.length ? ` (${strengths.join(", ")})` : ""} and ${weaknesses.length === 1 ? "1 weakness" : `${weaknesses.length} weaknesses`}${weaknesses.length ? ` (${weaknesses.join(", ")})` : ""}.`,
+        ...(unknown.length ? [`Unknown: ${unknown.join(", ")}.`] : []),
+        "The price was not compared with sales, so this is not advice to buy.",
+      ].join(" ");
 
       const report = await storage.createSwotReport({
         organizationId: context.organizationId,
@@ -1836,6 +1846,7 @@ const generateSwotReportSkill: Skill = {
           opportunities,
           threats,
           recommendation,
+          unknown,
           marketData,
           environmentalData,
           generatedAt: report.createdAt,

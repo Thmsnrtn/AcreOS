@@ -42,7 +42,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
-import { AcreosLogo } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SkipToContent } from "@/components/skip-to-content";
 import { PublicFooter } from "@/components/public-footer";
@@ -156,7 +156,7 @@ function TransparencyChrome({ children }: { children: React.ReactNode }) {
             aria-label="Back to AcreOS home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <AcreosLogo size={30} />
+            <EightyChainsLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />

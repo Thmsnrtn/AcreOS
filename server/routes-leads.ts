@@ -1,6 +1,7 @@
 import type { Express, Response } from "express";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnScope } from "./services/paxTurnContext";
+import { countPaxMessage, type PaxMessage } from "./services/paxMessageCount";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
 import { aiLimiter } from "./middleware/rateLimit";
 import { stampOwnerSuppression } from "./services/trust/ownerSuppression";
@@ -64,6 +65,7 @@ import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
+import { teamMemberIdOf } from "./services/teamMemberId";
 import { routeParam } from "./utils/routeParams";
 
 // Partial update schema for PUT endpoints. The soft-delete fields are server-
@@ -1165,6 +1167,7 @@ export function registerLeadRoutes(app: Express): void {
         }
         const { channel, method, outcome } = parsed.data;
         const now = clock.now();
+        const performedBy = await teamMemberIdOf(org.id, userId);
 
         // 1) Bump lastContactedAt on the lead row. We do this even for
         //    outcome-only follow-ups (so the post-call "wrong number"
@@ -1196,7 +1199,7 @@ export function registerLeadRoutes(app: Express): void {
             outcome: outcome ?? null,
             at: now.toISOString(),
           },
-          performedBy: userId ? Number(userId) || null : null,
+          performedBy,
         } as any);
 
         // 3) Stop-on-reply (gap slice 1). A logged outcome where a human on
@@ -1212,7 +1215,7 @@ export function registerLeadRoutes(app: Express): void {
             type: `${channel}_response`,
             description: `Lead responded by ${channel === "phone" ? "phone" : "text"} (logged outcome: ${outcome})`,
             metadata: { channel, method, source: "tap-to-call", outcome, at: now.toISOString() },
-            performedBy: userId ? Number(userId) || null : null,
+            performedBy,
           });
           await pauseSequencesOnResponse(org.id, leadId);
         }
@@ -1598,6 +1601,7 @@ export function registerLeadRoutes(app: Express): void {
     paxTurnScope(),
     async (req: AuthenticatedRequest, res: Response) => {
       let paxCharge: PaxTurnCharge | null = null;
+      let paxMessage: PaxMessage | null = null;
       try {
         const org = getOrganization(req);
         const leadId = Number(routeParam(req.params.id));
@@ -1608,11 +1612,20 @@ export function registerLeadRoutes(app: Express): void {
         }
 
         const paxLane = await paxTurnFunding(org.id, { gate: res.locals.aiTurnGate });
+
+        // Counted against the plan's monthly message cap, like a chat turn,
+        // and taken back if no follow-up reaches the owner. After the funding
+        // decision, which reads the same count.
+        const counted = await countPaxMessage(org.id, { isFounder: req.isFounder });
+        if (!counted.ok) return refusePlanLimit(res, counted.usage);
+        paxMessage = counted.message;
+
         const reservation = await reservePaxTurn(org.id, paxLane, {
           description: "AI lead follow-up",
           markTurn: true,
         });
         if (!reservation.ok) {
+          await paxMessage.settle("no credits for the turn");
           return refusePaxCredits(res, {
             ...reservation.refusal,
             subscriptionTier: effectiveTierFor(org),
@@ -1621,15 +1634,9 @@ export function registerLeadRoutes(app: Express): void {
         }
         paxCharge = reservation.charge;
 
-        // Counted against the plan's monthly message cap, like a chat turn.
-        try {
-          await storage.trackUsage(org.id, "ai_request");
-        } catch (err) {
-          logger.warn("[lead-nurture] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
-        }
-
         const followUp = await leadNurturerService.generateFollowUp(lead, { origin: "customer" });
-        if (!followUp) {
+        if (!followUp?.message?.trim()) {
+          await paxMessage.settle("no follow-up generated");
           await settlePaxTurn(paxCharge, { delivered: false, reason: "no follow-up generated" });
           paxCharge = null;
           return Errors.internal(res, new Error("Failed to generate follow-up message"));
@@ -1650,6 +1657,8 @@ export function registerLeadRoutes(app: Express): void {
           },
         });
 
+        paxMessage.received(followUp.message);
+        await paxMessage.settle("no follow-up generated");
         res.json({
           subject: followUp.subject,
           message: followUp.message,
@@ -1657,6 +1666,7 @@ export function registerLeadRoutes(app: Express): void {
           creditsUsed: charged,
         });
       } catch (err) {
+        await paxMessage?.settle("lead follow-up failed");
         if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "lead follow-up failed" });
         Errors.internal(res, err);
       }

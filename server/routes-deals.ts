@@ -63,6 +63,7 @@ import { effectiveTierFor } from "./services/effectiveTier";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
+import { recordCommissionOnClose } from "./services/dealCloseCommission";
 
 /**
  * agent_investor item 3 — the assignment/book validation the generic deal
@@ -89,76 +90,6 @@ async function dealAssignmentRefusal(
   }
   return null;
 }
-
-/**
- * AI-DEF-1 — the ONE deal-close commission seam, shared by every close path.
- *
- * Before this helper, `recordDealCommission` was called only from the
- * PUT /api/deals/:id handler, so closing a deal the way operators actually
- * close it — dragging it to Closed on the Kanban board (PATCH
- * /api/deals/:id/stage) or swiping it forward (POST
- * /api/deals/:id/advance-stage) — recorded NO commission, silently (walked
- * live: deal 59 stage-closed → zero records; the identical deal 60
- * PUT-closed → gross 960000¢ / franchise 57600¢ / agent net 582180¢).
- *
- * Every gate of the original PUT seam is preserved:
- *   - only on a genuine transition INTO "closed" (previous status not
- *     already "closed") — together with recordDealCommission's
- *     replace-any-existing-record-for-the-deal behaviour, a deal can never
- *     be double-recorded even if two close paths fire;
- *   - the deal has an assigned agent (`assignedTo != null`);
- *   - the deal is not the agent's own book (`dealBook !== "own_investment"`
- *     — an own-book close is the agent's own P&L, never a brokerage
- *     commission; NULL book = client, what a deal always was);
- *   - the org has EXPLICITLY saved a commission tier config
- *     (`hasCommissionConfig`) — with no config we skip silently, because
- *     recording against a default would fabricate a commission the
- *     operator never set up;
- *   - a positive, finite accepted amount to price off.
- * Fire-and-forget with warn-on-failure, consistent with the other
- * close-seam side effects: a commission failure must NEVER fail the close.
- */
-function maybeRecordDealCommissionOnClose(
-  org: { id: number },
-  previousStatus: string | null | undefined,
-  deal: {
-    id: number;
-    status?: string | null;
-    assignedTo?: number | null;
-    dealBook?: string | null;
-    acceptedAmount?: unknown;
-  } | null | undefined,
-): void {
-  if (!deal) return;
-  if (deal.status !== "closed" || previousStatus === "closed") return;
-  if (deal.assignedTo == null) return;
-  const saleAmount = deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : 0;
-  if (!Number.isFinite(saleAmount) || saleAmount <= 0) return;
-  void (async () => {
-    try {
-      const { hasCommissionConfig, recordDealCommission } = await import("./services/commissionService");
-      // STAGE 1 (migration 0226) — client vs own book: an 'own_investment'
-      // deal is the agent's OWN P&L, never a brokerage commission. Skip it
-      // the same way we skip an unconfigured org — recording a commission
-      // on the operator's own buy/sell would fabricate a number with no
-      // client behind it.
-      if (deal.dealBook === "own_investment") return;
-      if (!(await hasCommissionConfig(org.id))) return; // no config → skip, never fabricate
-      await recordDealCommission(
-        org.id,
-        deal.assignedTo!,
-        deal.id,
-        Math.round(saleAmount * 100),
-      );
-    } catch (err) {
-      logger.warn("[deal-close] commission auto-record failed", {
-        dealId: deal.id,
-        err: err instanceof Error ? err.message : String(err),
-      });
-    }
-  })();
-}
-
 
 // F-D39: small helper used by the due-diligence-item routes below to resolve
 // `(itemId, orgId) → item` only when the item's parent property belongs to
@@ -976,12 +907,12 @@ export function registerDealRoutes(app: Express): void {
       if (validated.status === "closed" && existingDeal.status !== "closed") {
         // Wave 2 pass C — auto-record the closing agent's commission
         // (agent_investor commission wedge). AI-DEF-1: this now goes through
-        // the ONE shared close helper (maybeRecordDealCommissionOnClose,
-        // above) so the stage and advance-stage close paths record exactly
+        // the ONE shared close helper (recordCommissionOnClose,
+        // services/dealCloseCommission.ts) so the stage and advance-stage close paths record exactly
         // what this form path records — same gates, same argument order
         // (orgId, teamMemberId = the deal's assigned agent, dealId,
         // salePriceCents), fire-and-forget so it can never fail the close.
-        maybeRecordDealCommissionOnClose(org, existingDeal.status, deal);
+        void recordCommissionOnClose(org.id, existingDeal.status, deal);
 
         // Everything else a close records — calibration, the lead-scoring
         // conversion, first_deal_closed, the deal_won telemetry row, the
@@ -2463,7 +2394,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // never recorded. The helper gates on the transition INTO closed
       // (plus assignment / book / saved-config / amount), so non-close
       // stage moves and unconfigured orgs record nothing.
-      maybeRecordDealCommissionOnClose(org, existingDeal.status, deal);
+      void recordCommissionOnClose(org.id, existingDeal.status, deal);
 
       res.json(deal);
     } catch (err: any) {
@@ -2776,7 +2707,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // non-cancelled successor), and that close must record the same
       // commission the other close paths record. The helper no-ops for
       // every non-close advance.
-      maybeRecordDealCommissionOnClose({ id: orgId }, existingDeal.status, deal);
+      void recordCommissionOnClose(orgId, existingDeal.status, deal);
 
       const user = req.user;
       const userId = user?.id;

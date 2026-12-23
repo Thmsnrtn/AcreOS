@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { calendarDateToInput } from "@/lib/calendar-date";
 import { Verbs } from "@/lib/labels";
 import { parseCalendarDate } from "@shared/dates/calendar";
-import { readDealAmount } from "@shared/lifecycle/dealStageDetails";
+import { readDealAmount } from "@shared/lifecycle/dealAmount";
 
 export interface StageDetailsDeal {
   id: number;

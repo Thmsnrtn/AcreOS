@@ -37,6 +37,7 @@ import { getPaxControls, paxControlsRefusalMessage, type PaxControlsState } from
 // Per-capability rails (PX-2): the one decision both dispatch switches consult.
 import { decidePaxCall, paxRailWatchRefusalMessage } from "../services/paxRails";
 import { recordPaxEffect } from "../services/paxReceipts";
+import { notePaxDelivery } from "../services/paxTurnContext";
 // PX-3 (register P-1): daily limits, judged against the caller's EFFECTIVE controls.
 import { checkPaxLimit, paxLimitRefusalMessage, recordPaxLimitDenied } from "../services/paxLimits";
 // PX-1 (register P-4): browse receipts, per-turn `web:<host>` provenance and
@@ -2219,6 +2220,7 @@ export async function executeTool(
       // pure projection (services/sendPricing.paxSendCost) the card renders —
       // so what Pax tells the customer and what the card says are one value.
       const artifact = pendingActionArtifact(pending);
+      notePaxDelivery();
       try {
         const { paxSendCost } = await import("../services/sendPricing");
         const cost = paxSendCost(toolName, args);
@@ -4986,6 +4988,13 @@ export async function executeTool(
         return toolRefusal({ what: "That action does not exist", why: "I tried to use an action AcreOS does not have", unlock: "Ask again in other words, and I will use one it does have" });
     }
     })();
+
+    // Something was really done, so the turn is not a failed answer (founder
+    // ruling 24). A helper's own tool calls note theirs; a support ticket is
+    // pause-safe but is still filed.
+    if (outcome.success && toolName !== "spawn_subagent" && (!pauseSafe || toolName === "escalate_to_support")) {
+      notePaxDelivery();
+    }
 
     if (!pauseSafe && !trustedApproval && outcome.success && !receiptWritten) {
       // Never into the tool path: the effect already happened, and a
