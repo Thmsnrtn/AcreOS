@@ -19,6 +19,8 @@ import { Progress } from "@/components/ui/progress";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
 import { IgnoredColumnsNote } from "@/components/leads/IgnoredColumnsNote";
+import { SkippedRowsNote, type SkipReason } from "@/components/leads/SkippedRowsNote";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Upload, FileSpreadsheet, MessageSquare, Folder, Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -39,7 +41,12 @@ interface ImportJob {
   duplicatesSkipped: number;
   errorMessage: string | null;
   errors?: Array<{ row: number; error: string }>;
-  result?: { ignoredColumns?: string[] } | null;
+  result?: {
+    ignoredColumns?: string[];
+    skipReasons?: SkipReason[];
+    /** Documents: when the import was undone. */
+    undoneAt?: string;
+  } | null;
   createdAt: string;
 }
 
@@ -74,7 +81,7 @@ const FLOWS: Array<{
     endpoint: "/api/import/documents",
     title: "Documents ZIP",
     description:
-      "ZIP archive whose entries are matched to leads or properties by filename pattern: lead_{email}.pdf or property_{apn}.pdf.",
+      "ZIP archive whose entries are matched to leads or properties by filename pattern: lead_{email}.pdf or property_{apn}.pdf. Open them under Documents on that lead or property.",
     icon: Folder,
     accept: ".zip,application/zip",
   },
@@ -157,6 +164,28 @@ export default function DataImportPage() {
       toast({ title: "Import failed", description: err.message, variant: "destructive" });
     },
     onSettled: () => setBusyKind(null),
+  });
+
+  const [undoing, setUndoing] = useState<ImportJob | null>(null);
+  const undoMutation = useMutation({
+    mutationFn: async (jobId: number) =>
+      (await (await apiRequest("POST", `/api/import/jobs/${jobId}/undo`)).json()) as { removed: number; keptOnHold: number },
+    onSuccess: ({ removed, keptOnHold }) => {
+      toast({
+        title: "Import undone",
+        description:
+          `${removed.toLocaleString()} ${removed === 1 ? "file" : "files"} removed.` +
+          (keptOnHold ? ` ${keptOnHold.toLocaleString()} kept, because the record is under a legal hold.` : ""),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["import-jobs"] });
+      // Every open Documents list may have lost a file.
+      void queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Couldn't undo the import", description: err.message, variant: "destructive" });
+    },
+    onSettled: () => setUndoing(null),
   });
 
   const inflightJobs = useMemo(
@@ -291,6 +320,25 @@ export default function DataImportPage() {
                         </p>
                       )}
                       {job.status === "completed" && <IgnoredColumnsNote columns={job.result?.ignoredColumns} />}
+                      {job.status === "completed" && <SkippedRowsNote reasons={job.result?.skipReasons} />}
+                      {job.kind === "documents" && job.errors && job.errors.length > 0 && (
+                        <ul className="mt-2 max-h-32 overflow-auto text-xs text-acr-error" aria-label="Files that were not imported">
+                          {job.errors.map((e) => (
+                            <li key={e.row}>{e.error}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {job.result?.undoneAt ? (
+                        <p className="mt-2 text-xs text-muted-foreground">Undone: its files were removed.</p>
+                      ) : (
+                        job.kind === "documents" &&
+                        (job.status === "completed" || job.status === "failed") &&
+                        job.successCount > 0 && (
+                          <Button variant="outline" size="sm" className="mt-2" onClick={() => setUndoing(job)}>
+                            Undo this import
+                          </Button>
+                        )
+                      )}
                       {job.status === "failed" && job.errorMessage && (
                         <p className="mt-2 text-xs text-acr-error">{job.errorMessage}</p>
                       )}
@@ -301,6 +349,15 @@ export default function DataImportPage() {
             )}
           </CardContent>
         </Card>
+        <ConfirmDialog
+          open={undoing !== null}
+          onOpenChange={(open) => !open && setUndoing(null)}
+          title="Undo this documents import?"
+          description={`Its ${(undoing?.successCount ?? 0).toLocaleString()} imported ${undoing?.successCount === 1 ? "file is" : "files are"} removed from the leads and properties they were attached to. Files added any other way stay.`}
+          confirmLabel="Undo import"
+          isLoading={undoMutation.isPending}
+          onConfirm={() => undoing && undoMutation.mutate(undoing.id)}
+        />
       </div>
     </PageShell>
   );

@@ -999,7 +999,7 @@ export function registerDocSystemRoutes(app: Express): void {
         content: generatedContent,
         variables: mergedVars,
         status: "draft",
-        createdBy: user?.id ? parseInt(user.id) : undefined,
+        generatedBy: user?.id,
       });
 
       res.status(201).json(document);

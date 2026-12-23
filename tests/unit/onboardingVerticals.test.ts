@@ -167,7 +167,10 @@ describe("getDataStepCopy — note-role fork", () => {
     const invest = getDataStepCopy(DATA, "note_investor", "invest");
     const originate = getDataStepCopy(DATA, "note_investor", "originate");
     expect(invest.jobHref).toBe("/notes?action=new");
-    expect(originate.jobHref).toBe("/settings?tab=tax-compliance");
+    // 2026-12-21: was the tax settings tab, under "Set origination terms". No
+    // default rate or term exists there or anywhere; the note form asks for both.
+    expect(originate.jobHref).toBe("/finance?action=new");
+    expect(`${originate.dataSub} ${originate.jobLabel}`).not.toMatch(/default rate|origination terms/i);
     expect(invest.dataSub).not.toBe(originate.dataSub);
   });
 

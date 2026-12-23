@@ -27,6 +27,9 @@ import {
   MAX_IMPORT_ROWS,
   ImportTooLargeError,
 } from "./services/migrationJobs";
+import { undoDocumentImport } from "./services/importedDocuments";
+import { importOverPlanLimit } from "./services/importPlanLimit";
+import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { logger } from "./utils/logger";
 import { tcpaConsentFigures } from "./storage/tcpaConsentFigures";
 import { createUploadMiddleware, validateFileMiddleware } from "./middleware/fileUploadSecurity";
@@ -141,7 +144,7 @@ export function registerImportExportRoutes(app: Express): void {
     }
   });
 
-  api.post("/api/import/:entityType/preview", isAuthenticated, getOrCreateOrg, requirePermission("canImportData"), upload.single("file"), validateCSV, async (req, res) => {
+  api.post("/api/import/:entityType/preview", isAuthenticated, getOrCreateOrg, requirePermission("canImportData"), uploadJobCsv.single("file"), validateCSV, async (req, res) => {
     try {
       const entityType = routeParam(req.params.entityType) as "leads" | "properties" | "deals";
       if (!["leads", "properties", "deals"].includes(entityType)) {
@@ -155,13 +158,15 @@ export function registerImportExportRoutes(app: Express): void {
       const csvString = req.file.buffer.toString("utf-8");
       const data = parseCSV(csvString);
 
-      if (data.length > MAX_CSV_IMPORT_ROWS) {
-        return sendError(res, 400, "BAD_REQUEST", `CSV file exceeds maximum of ${MAX_CSV_IMPORT_ROWS} rows. Please split into smaller files.`);
+      // The import's own ceiling: what the preview refuses, the import refuses.
+      if (data.length > MAX_IMPORT_ROWS) {
+        return sendError(res, 400, "BAD_REQUEST", `CSV file exceeds maximum of ${MAX_IMPORT_ROWS.toLocaleString()} rows. Got ${data.length.toLocaleString()}. Please split into smaller files.`);
       }
 
       const preview = previewImport(data, entityType);
       res.json(preview);
     } catch (error) {
+      if (error instanceof CsvInputError) return Errors.badRequest(res, CSV_INPUT_REFUSAL_COPY[error.code], { reason: error.code });
       logger.error("Import preview error", error);
       Errors.internal(res, error);
     }
@@ -204,6 +209,9 @@ export function registerImportExportRoutes(app: Express): void {
       if (intent === "acquired") {
         return Errors.badRequest(res, "Acquired notes are imported through the note-tape import (POST /api/note-tape/preview, then /api/note-tape/commit), which refuses missing terms instead of filling them in.");
       }
+
+      const overLimit = await importOverPlanLimit(org.id, "notes", data.length);
+      if (overLimit) return refusePlanLimit(res, overLimit, { requested: data.length });
 
       const result = await importNotesFromCSV(data, org.id, userFieldMap);
 
@@ -354,6 +362,9 @@ export function registerImportExportRoutes(app: Express): void {
       if (data.length > MAX_IMPORT_ROWS) {
         return sendError(res, 400, "BAD_REQUEST", `CSV file exceeds maximum of ${MAX_IMPORT_ROWS.toLocaleString()} rows. Got ${data.length.toLocaleString()}. Please split into smaller files.`);
       }
+
+      const overLimit = await importOverPlanLimit(org.id, entityType, data.length);
+      if (overLimit) return refusePlanLimit(res, overLimit, { requested: data.length });
 
       // Large-file path: queue a job (Magdalena §1).
       if (data.length > MAX_CSV_IMPORT_ROWS) {
@@ -907,6 +918,38 @@ export function registerImportExportRoutes(app: Express): void {
       res.json(job);
     } catch (error) {
       logger.error("[import/jobs get] error", error);
+      Errors.internal(res, error);
+    }
+  });
+
+  // POST /api/import/jobs/:id/undo — take a documents import's files back out.
+  const UNDO_REFUSALS = {
+    not_documents: "Only a documents import can be undone here. Undo a lead import from the Leads page.",
+    still_running: "This import is still running. Wait for it to finish, then undo it.",
+    already_undone: "This import was already undone.",
+  } as const;
+  api.post("/api/import/jobs/:id/undo", isAuthenticated, getOrCreateOrg, requirePermission("canImportData"), async (req, res) => {
+    try {
+      const org = req.organization!;
+      const id = Number(routeParam(req.params.id));
+      if (!Number.isSafeInteger(id) || id <= 0) return Errors.badRequest(res, "Invalid job ID");
+      const outcome = await undoDocumentImport(org.id, id);
+      if (!outcome.ok) {
+        return outcome.reason === "not_found" ? Errors.notFound(res, "Import") : Errors.badRequest(res, UNDO_REFUSALS[outcome.reason], { reason: outcome.reason });
+      }
+      await storage.createAuditLogEntry({
+        organizationId: org.id,
+        userId: req.user?.id,
+        action: "import_undone",
+        entityType: "documents",
+        entityId: id,
+        changes: { before: {}, after: { removed: outcome.removed, keptOnHold: outcome.keptOnHold }, fields: ["import"] },
+        ipAddress: clientIpOrNull(req),
+        userAgent: req.headers["user-agent"],
+      });
+      res.json({ removed: outcome.removed, keptOnHold: outcome.keptOnHold });
+    } catch (error) {
+      logger.error("[import/jobs undo] error", error);
       Errors.internal(res, error);
     }
   });

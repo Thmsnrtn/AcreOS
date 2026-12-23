@@ -263,7 +263,7 @@ export function HelpContent({ onNavigateToSupport }: HelpContentProps) {
           <div>
             <h3 className="font-semibold">Need More Help?</h3>
             <p className="text-sm text-muted-foreground">
-              Contact our support team for personalized assistance.
+              Open a ticket. Pax answers first, and what Pax cannot settle is passed on and stays open.
             </p>
           </div>
           <Button className="min-h-11 pointer-fine:sm:min-h-9" onClick={onNavigateToSupport} data-testid="button-contact-support">

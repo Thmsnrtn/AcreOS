@@ -113,10 +113,16 @@ export function parcelKeyFor(id: ParcelIdentity): string {
 export function scenarioKeyFor(inputs: Record<string, unknown>): string {
   const norm = (v: unknown) => (v === undefined || v === null || v === "" ? null : String(v).trim());
   const canonical = Object.keys(inputs).sort().map((k) => [k, norm(inputs[k])]);
-  return createHash("sha1").update(JSON.stringify(canonical)).digest("hex");
+  return createHash("sha1").update(JSON.stringify([REPORT_RULES_VERSION, canonical])).digest("hex");
 }
 
 const SCENARIO_FIELD = "_scenarioKey";
+
+/**
+ * Part of every key, so a stored report is never served after what the report
+ * means changes. 2 (2026-12-21): the recommendation no longer says "buy".
+ */
+const REPORT_RULES_VERSION = 2;
 
 /** Attach the scenario key to a report before it is stored. */
 export function withScenarioKey<T extends object>(report: T, scenarioKey: string): T {
@@ -191,7 +197,7 @@ export function staleFields(
  */
 interface ComputedReportLike {
   fieldProvenance?: Record<string, { source: string; fetchedAt: string; classification: string }>;
-  landIntelligenceScore?: number;
+  landIntelligenceScore?: number | null;
   recommendation?: string;
 }
 

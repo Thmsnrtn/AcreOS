@@ -383,7 +383,7 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
           return {
             success: false,
             message:
-              "No credit added. Support credits only return what a failed action cost, and charges for failures the platform detects are refunded automatically. A person will check any charge you think was not.",
+              "No credit added. Support credits only return what a failed action cost, and charges for failures the platform detects are refunded automatically. This case is passed to the Eighty Chains team; if you think a charge was missed, say which one here.",
             data: { amount: 0, refused: "no_failed_charge_to_refund" },
           };
         }
@@ -511,7 +511,7 @@ Eighty Chains Features:
 - Deal pipeline tracking
 
 Keep responses concise, professional, and helpful. Do not use emojis.
-If you cannot resolve the issue, say you will escalate to a human.
+If you cannot resolve the issue, say so plainly and tell the user the case stays open here. Never say that a person, a specialist or a support agent is reviewing it or will reply by a certain time.
 
 ${USER_DATA_SYSTEM_CLAUSE}`;
 
@@ -544,7 +544,7 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
 
       const validated = validatePaxResponse(
         content ||
-          "I apologize, but I am having trouble understanding your request. Let me connect you with a human support agent.",
+          "I couldn't work out an answer to that. Your case stays open. Tell me what you were trying to do and what happened instead, and I will try again.",
         { source: "supportBrain.contextualResponse", organizationId },
       );
       const aiResponse = validated.response;

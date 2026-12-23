@@ -5,7 +5,10 @@
  * THE DEFECT (hunt-signup finding 1). The site promised 14 days with every
  * feature; the org was created on Free and each gate read the stored tier, so
  * a trial had Free's limits. Founder ruling 16 (2026-12-21) makes the trial
- * full Pro, and keeps Eighty Chains-paid consumption on the standing caps.
+ * full Pro, and keeps Eighty Chains-paid consumption on the standing caps. Ruling 20
+ * (2026-12-22) moved two of those to the effective tier: the Pax model, and the
+ * five-letter count. The trial's AI money has its own ceiling, $20 for the
+ * whole trial (server/services/trialAiAllowance.ts), not Pro's allowance.
  *
  * So the stored tier now has two kinds of reader that must not be mixed up:
  *   - a feature/limit gate that reads it raw gives a trial org Free's limits;
@@ -45,19 +48,16 @@ const STORED_TIER_READERS: Record<string, [reads: number, cls: ReaderClass, why:
   // ── money ────────────────────────────────────────────────────────────────
   "server/services/creditPool.ts": [2, "money", "the monthly included credit pool"],
   "server/services/aiCostCeiling.ts": [4, "money", "per-org AI cost ceilings and the background sub-ceiling"],
-  "server/services/paxModelTier.ts": [2, "money", "which paid model serves Pax; a dearer model is Eighty Chains' cost"],
-  "server/services/paxTurnFunding.ts": [3, "money", "who pays for a Pax turn; a trial turn is on the $5 trial allowance"],
+  "server/services/paxTurnFunding.ts": [3, "money", "who pays for a Pax turn; a trial turn is included until checkAiTurnGate says its $20 is spent"],
   "server/middleware/expensiveEndpointGuard.ts": [2, "money", "daily AI budget: Free $0.50, trial $2"],
   "server/middleware/rateLimit.ts": [1, "money", "request quota by plan"],
   "server/middleware/redisRateLimit.ts": [2, "money", "request and AI-call quota by plan"],
   "server/middleware/publicApiRateLimit.ts": [2, "money", "public API quota by plan"],
-  "server/routes-outreach-mail.ts": [1, "money", "the Free plan's five-letter lifetime cap"],
   "server/services/mail/mailFlusher.ts": [1, "money", "books free-plan postage as acquisition cost"],
   "server/services/billing/seatBilling.ts": [3, "money", "add-on seats billed in Stripe"],
   "server/routes-team-readiness.ts": [10, "money", "seat bill preview, and the stored seat_count Stripe is billed from"],
   // ── plan the org is on ───────────────────────────────────────────────────
   "client/src/pages/settings.tsx": [8, "plan", "current plan badge and plan cards: Free during a trial, so it can still upgrade"],
-  "client/src/components/getting-started-checklist.tsx": [1, "plan", "wording of the five-letter cap, which follows the stored plan"],
   "server/routes-billing.ts": [6, "plan", "cancel, pause and resume record the plan being left"],
   "server/routes-subscription.ts": [2, "plan", "the plan a lapsed customer had"],
   "server/webhookHandlers.ts": [16, "plan", "Stripe events write and compare the plan"],
@@ -67,7 +67,9 @@ const STORED_TIER_READERS: Record<string, [reads: number, cls: ReaderClass, why:
   "server/services/annualRenewalNotice.ts": [1, "plan", "the plan about to renew"],
   // ── input to the effective tier ──────────────────────────────────────────
   "server/services/effectiveTier.ts": [2, "input", "the function itself"],
-  "server/services/usageLimits.ts": [4, "input", "loads the column for effectiveTierFor; the stored tier feeds the AI allowance only"],
+  "server/services/usageLimits.ts": [4, "input", "loads the column for effectiveTierFor; the stored tier feeds the monthly AI allowance only"],
+  "server/services/paxModelTier.ts": [1, "input", "loads the column for effectiveTierFor: the Pax model is Pro's in a trial (ruling 20)"],
+  "server/services/trialAiAllowance.ts": [3, "input", "loads the column for isOnTrial; the ended-trial read asks whether the org is on Free"],
   "server/services/trialService.ts": [2, "input", "trial status, through isOnTrial"],
   "server/services/leadingIndicators.ts": [2, "input", "near-limit signal, through effectiveTierFor"],
   "server/ai/tools.ts": [1, "input", "fallback argument; readSendingIdentityForPax reads the effective tier by org id"],
@@ -135,7 +137,10 @@ const STORED_TIER_READERS: Record<string, [reads: number, cls: ReaderClass, why:
 
 /** Every file that asks the effective-tier functions, and how many calls it makes. */
 const EFFECTIVE_TIER_GATES: Record<string, number> = {
-  "server/services/usageLimits.ts": 3, // record limits, AI-key availability, seats
+  "server/services/usageLimits.ts": 4, // record limits, AI-key availability, seats, the trial's AI (ruling 20)
+  "server/services/trialAiAllowance.ts": 2, // the open trial's $20, and the spend of an ended one (ruling 20)
+  "server/services/paxModelTier.ts": 1, // the Pax model: Pro's in a trial (ruling 20)
+  "server/routes-outreach-mail.ts": 1, // the five-letter count, lifted in a trial (ruling 20)
   "server/services/trialService.ts": 1,
   "server/services/paxAccountReads.ts": 1,
   "server/services/featureFlags.ts": 1,

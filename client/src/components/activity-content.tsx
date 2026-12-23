@@ -17,6 +17,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { relative } from "@/lib/format";
+import { useMemberName } from "@/hooks/use-member-name";
 import { Link } from "wouter";
 import type { ActivityLogEntry } from "@shared/schema";
 
@@ -48,6 +49,7 @@ const entityTypeRoutes: Record<string, string> = {
 };
 
 export function ActivityContent() {
+  const memberName = useMemberName();
   const [entityFilter, setEntityFilter] = useState<string>("all");
   const [limit, setLimit] = useState(50);
 
@@ -154,8 +156,8 @@ export function ActivityContent() {
                           <Clock className="w-3 h-3" />
                           {activity.createdAt && relative(activity.createdAt)}
                         </span>
-                        {activity.userId && (
-                          <span>by {activity.userId}</span>
+                        {memberName(activity.userId) && (
+                          <span>by {memberName(activity.userId)}</span>
                         )}
                       </div>
                     </div>

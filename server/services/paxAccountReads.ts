@@ -424,7 +424,11 @@ export async function readPlanLimitsForPax(organizationId: number) {
     usage: Object.fromEntries(
       Object.entries(limits.usage).map(([k, v]) => [k, { used: v.current, limit: v.limit, percentUsed: v.percentage }]),
     ),
-    aiTurnsThisMonth: { used: limits.aiTurns.current, byokThreshold: limits.aiTurns.threshold },
+    // A trial's included AI is for the whole trial, so "this month" would be
+    // wrong; Pax gets the share used, which is what it may say.
+    ...(limits.aiTurns.trial
+      ? { includedAiInTrial: { percentUsed: limits.aiTurns.percentage, countedOver: "the whole trial" } }
+      : { aiTurnsThisMonth: { used: limits.aiTurns.current, byokThreshold: limits.aiTurns.threshold } }),
     seats: {
       used: seats.usedSeats,
       total: seats.totalSeats,

@@ -140,9 +140,9 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
 
   // W2.1 (activation wedge, preserved): every tier can reach the mailer step.
   // Free-tier orgs see wedge-flavored copy for the campaign item — the server
-  // caps the pieces (FREE_TIER_LIFETIME_PIECES on the queue route). That cap is
-  // mail money, so it stays on the stored plan during a trial and so does this.
-  const tier = limitsTierFor(organization?.subscriptionTier);
+  // caps the pieces (FREE_TIER_LIFETIME_PIECES on the queue route). The cap does
+  // not apply during a trial (founder ruling 20), so neither does this wording.
+  const tier = limitsTierFor(tierInEffect(organization));
   const campaignsAllowed = TIER_LIMITS[tier]?.campaigns !== 0;
   const items = campaignsAllowed
     ? verticalItems

@@ -7,9 +7,9 @@
  * trial banner never showed, and no trial notice was ever sent.
  *
  * Pinned here: Pro's limits and features while the window is open; Free's the
- * moment it closes, with every record still there; Eighty Chains-paid consumption
- * (credit pool, AI allowance, AI ceilings, Pax funding) and revenue figures
- * unmoved by the trial; and a paying Stripe-trialing subscriber never reset.
+ * moment it closes, with every record still there; the credit pool, the AI cost
+ * ceilings and revenue figures unmoved by the trial (its own AI terms, founder
+ * ruling 20, are in trialTerms.realdb.test.ts); and a paying Stripe-trialing subscriber never reset.
  *
  * Nothing is sent: the mail transport is replaced, and what reaches it is read.
  */
@@ -186,28 +186,24 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     expect(JSON.stringify(list.body)).toContain(`${tag}-4`);
   });
 
-  it("Eighty Chains-paid consumption and revenue stay on the stored plan during the trial", async () => {
+  // Rewritten 2026-12-22 (founder ruling 20): this also pinned Free's Pax model,
+  // no AI allowance and the credit lane during a trial. Those are the ruling's
+  // new terms now, proved in trialTerms.realdb.test.ts.
+  it("the credit pool, the AI cost ceilings and revenue stay on the stored plan during the trial", async () => {
     const { poolSnapshot } = await import("../../server/services/creditPool");
     const { getEffectiveCeilings } = await import("../../server/services/aiCostCeiling");
-    const { paxTurnFunding } = await import("../../server/services/paxTurnFunding");
-    const { pickPaxModelForOrg } = await import("../../server/services/paxModelTier");
     const { computeUnitEconomicsForOrg } = await import("../../server/services/unitEconomics");
     const { TIER_LIMITS } = usageLimits;
 
     const read = async () => ({
       pool: (await poolSnapshot(orgId)).poolMonthly,
       ceilings: await getEffectiveCeilings(orgId),
-      model: (await pickPaxModelForOrg(orgId)).tier,
-      allowance: (await usageLimits.checkAiTurnGate(orgId)).threshold,
       mrr: (await computeUnitEconomicsForOrg(orgId))?.mrrUsd,
     });
     const during = await read();
     expect(during.pool).toBe(TIER_LIMITS.free.creditPool);
     expect(during.ceilings).toMatchObject({ dailyCents: 200, monthlyCents: 2000 });
-    expect(during.model).toBe("free");
     expect(during.mrr).toBe(0);
-    // A trial Pax turn is on the credit lane, whose free part is capped at $5.
-    expect(await paxTurnFunding(orgId)).toBe("credits");
     // Its own AI key is a feature it may use: that spend is not Eighty Chains'.
     expect((await usageLimits.checkAiTurnGate(orgId)).byokAvailable).toBe(true);
     await closeWindow();

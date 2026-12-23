@@ -1284,9 +1284,11 @@ async function routeAITaskUnbounded(
       await assertWithinAiCostCeiling(config.orgId ?? null, {
         origin: callOrigin,
         failClosed: callOrigin === "background",
+        holdsConcurrencySlot: true,
       });
     } catch (err) {
-      if ((err as { code?: string })?.code === "AI_COST_CEILING_EXCEEDED") throw err;
+      const code = (err as { code?: string })?.code;
+      if (code === "AI_COST_CEILING_EXCEEDED" || code === "AI_CONCURRENCY_EXCEEDED") throw err;
       logger.warn("[AIRouter] cost ceiling check failed — allowing call", {
         metadata: { detail: err instanceof Error ? err.message : err },
       });

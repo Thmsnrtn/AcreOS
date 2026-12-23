@@ -103,6 +103,9 @@ describe("1 — one resolver for the effective assigned-only flag", () => {
     "server/services/paxAccountReads.ts|key|-": { n: 1, why: "Pax team read: the select projection key" },
     "server/services/paxAccountReads.ts|member|teamMembers": { n: 1, why: "Pax team read: the column in the select" },
     "server/services/paxAccountReads.ts|member|m": { n: 1, why: "Pax team read: resolver input (resolveViewOnlyAssignedLeads), never served raw" },
+    // 2026-12-22 (issue #1043, ruling 22): who gets a notice about a lead.
+    "server/services/noticeLeadScope.ts|key|-": { n: 1, why: "notice scope: the member row's type" },
+    "server/services/noticeLeadScope.ts|member|m": { n: 1, why: "notice scope: resolver input (resolveViewOnlyAssignedLeads), never served raw" },
     "server/services/paxProductFacts.ts|member|p": { n: 1, why: "Pax role facts: the ROLE TABLE default from getPermissionsForRole — already a resolved value" },
     "server/routes-organization.ts|string|-": { n: 1, why: "audit `fields` name" },
     "shared/schema.ts|key|-": { n: 1, why: "column declaration" },

@@ -260,8 +260,10 @@ export default function DataExportPage() {
           <div className="flex-1 min-w-[200px]">
             <div className="font-medium text-sm">Full account archive</div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              All your data as a single ZIP file: leads, properties, deals, communications,
-              notes, payments, and an audit log. The archive is built as a background job —
+              Your records as a single ZIP file: leads, properties, deals, communications,
+              notes, payments, rentals and rent ledger, tax certificates, custom fields,
+              campaigns, tasks, and an audit log. Tenants&apos; dates of birth, ID digits and
+              screening records, and your settings, are left out. The archive is built as a background job —
               the download starts automatically when it's ready.
             </p>
             {archiveState === "running" && (

@@ -44,8 +44,12 @@ import { paxTurnMarkFor } from "./paxTurnContext";
  * credits only for a Pax turn (the one AI call a purchased-credit meter pays
  * for), the org's own key only where the plan allows one.
  */
-export function allowanceExhaustedMessage(byokAvailable: boolean, creditsFund: boolean): string {
-  const lead = "You've used this month's included AI.";
+export function allowanceExhaustedMessage(byokAvailable: boolean, creditsFund: boolean, onTrial = false): string {
+  // A trial's AI is for the whole trial (founder ruling 20): next month does
+  // not bring more, a plan does.
+  const lead = onTrial
+    ? "You've used the AI included in your trial. A paid plan comes with its own, from the day you choose one."
+    : "You've used this month's included AI.";
   const tail = "— your data and drafts stay fully accessible.";
   if (creditsFund && byokAvailable) {
     return `${lead} Add credits, or connect your own Anthropic, OpenRouter, or OpenAI key in Settings → Your provider keys, to keep going ${tail}`;
@@ -70,8 +74,9 @@ export class AiAllowanceExhaustedError extends Error {
     public readonly byokAvailable: boolean,
     /** A Pax turn: purchased credits are a way forward too (decision 2026-10-17). */
     public readonly creditsFundThisCall: boolean = false,
+    onTrial = false,
   ) {
-    super(allowanceExhaustedMessage(byokAvailable, creditsFundThisCall));
+    super(allowanceExhaustedMessage(byokAvailable, creditsFundThisCall, onTrial));
     this.addCreditsUrl = creditsFundThisCall ? "/settings#account" : undefined;
     this.name = "AiAllowanceExhaustedError";
   }
@@ -79,7 +84,7 @@ export class AiAllowanceExhaustedError extends Error {
 
 const GATE_TTL_MS = 30_000;
 const MAX_CACHED_ORGS = 5_000;
-const gateCache = new Map<number, { at: number; exhausted: boolean; spent: number; allowance: number; byokAvailable: boolean }>();
+const gateCache = new Map<number, { at: number; exhausted: boolean; spent: number; allowance: number; byokAvailable: boolean; onTrial: boolean }>();
 
 /** Test seam. */
 export function __resetAiAllowanceCacheForTests(): void {
@@ -98,7 +103,11 @@ async function readGate(orgId: number) {
     spent: g.current,
     allowance: g.threshold ?? 0,
     byokAvailable: g.byokAvailable,
+    onTrial: g.onTrial === true,
   };
+  // The trial's allowance is a hard ceiling: a half-minute-old answer would let
+  // calls past it, so a trial is read every time.
+  if (entry.onTrial) return entry;
   if (gateCache.size >= MAX_CACHED_ORGS) {
     const oldest = gateCache.keys().next().value;
     if (oldest !== undefined) gateCache.delete(oldest);
@@ -138,5 +147,5 @@ export async function enforceAiAllowance(orgId: number): Promise<AiByokRouting |
   // bounded by the per-org and platform AI cost ceilings (aiCostCeiling).
   const turn = paxTurnMarkFor(orgId);
   if (turn?.creditFunded) return null;
-  throw new AiAllowanceExhaustedError(orgId, gate.spent, gate.allowance, gate.byokAvailable, turn !== null);
+  throw new AiAllowanceExhaustedError(orgId, gate.spent, gate.allowance, gate.byokAvailable, turn !== null, gate.onTrial);
 }
