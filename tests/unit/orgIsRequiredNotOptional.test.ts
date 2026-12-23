@@ -117,39 +117,25 @@ describe("the route guard the audit found missing", () => {
   // went straight to `if (!ticket) notFound`. Its four siblings in the same file
   // all compare `ticket.organizationId` to `org.id` first. One handler out of
   // five, and it was the one that writes a resolution AND feeds the text to Pax.
-  // MATCHED ON THE SHAPE, NOT THE VARIABLE NAME. The first draft of this
-  // hardcoded `ticket.organizationId` and counted four of the five real guards,
-  // because one handler binds the row as `ticketForGuard`. Pinning a rule to an
-  // identifier someone is free to rename is the same brittleness that let a
-  // trigger survive being renamed `…_RENAMED` — see the two laws in CLAUDE.md.
-  const GUARD = /\w+\.organizationId\s*!==\s*org\.id\s*&&\s*!org\.isFounder/g;
-
-  it("every ticket handler that fetches a ticket by id also compares the org", () => {
-    const src = read("server/routes-support-tickets.ts");
-    const guards = src.match(GUARD) ?? [];
-    expect(
-      guards.length,
-      "the org-scope guard count in routes-support-tickets.ts fell. The " +
-        "resolve-human handler is the one that was missing it.",
-    ).toBeGreaterThanOrEqual(5);
-  });
-
-  it("the resolve-human handler specifically carries it", () => {
-    // Named rather than counted, because a count is satisfied by a guard added
-    // anywhere in the file — including one added twice to a handler that already
-    // had it, which is precisely how a count-only check goes green over the gap.
+  //
+  // 2026-12-22 (founder ruling, #1043): the comparison moved into the read. The
+  // handlers load the ticket through `ticketForCaller`, whose query carries the
+  // organization AND the opener. ticketRoutesCheckTheOpener.test.ts walks every
+  // route taking a ticket or case id; this one still names the handler that was
+  // missing its guard.
+  it("the resolve-human handler loads the ticket through the guard, before it writes", () => {
     const src = read("server/routes-support-tickets.ts");
     const at = src.indexOf('"/api/support/tickets/:id/resolve-human"');
     expect(at, "the resolve-human route moved or was renamed").toBeGreaterThan(-1);
     const handler = src.slice(at, at + 2500);
-    expect(
-      handler,
-      "resolve-human fetches a ticket by bare id and never compares its org. " +
-        "Any authenticated user can write a resolution onto another tenant's " +
-        "ticket, and the text is then fed to an LLM and stored under the victim.",
-    ).toMatch(GUARD);
-    expect(handler, "the handler no longer binds the organization at all").toContain(
-      "req.organization",
-    );
+    const guard = handler.indexOf("await ticketForCaller(req,");
+    expect(guard, "resolve-human no longer asks whose ticket this is").toBeGreaterThan(-1);
+    expect(handler.indexOf("db.update(")).toBeGreaterThan(guard);
+  });
+
+  it("the guard's query carries the organization and the opener", () => {
+    const src = read("server/services/support/ticketAccess.ts");
+    expect(src).toMatch(/eq\(supportTickets\.organizationId, getOrganizationId\(req\)\)/);
+    expect(src).toMatch(/eq\(supportTickets\.userId, getUserId\(req\)\)/);
   });
 });

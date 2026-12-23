@@ -140,14 +140,22 @@ describe("a ticket from another organization is refused at the chokepoint", () =
     expect(block).toMatch(/return (?:\{\s*success: false|toolRefusal\()/);
   });
 
-  it("founders keep cross-org access, matching the rule the resolver route applies", () => {
+  it("founders keep cross-org access, and the resolver route lets only the founder past the opener check", () => {
     const checkAt = src.lastIndexOf("if (typeof ticketId === \"number\"");
     expect(checkAt).toBeGreaterThan(-1);
     expect(src.slice(checkAt, checkAt + 120)).toContain("!org.isFounder");
-    // And that IS the route's rule, so the two doors cannot drift apart.
-    expect(code("server/routes-support-tickets.ts")).toMatch(
-      /ticket\.organizationId !== org\.id && !org\.isFounder/,
+    // 2026-12-22 (issue #1043, ruling 23): the route used the same org flag, so
+    // a teammate in the founder's organization read every customer's ticket. It
+    // now asks who is signed in: the founder reads any ticket, everyone else
+    // only the ones they opened. Behaviour: ticketsArePrivateToTheirOpener.
+    const route = code("server/routes-support-tickets.ts");
+    const at = route.indexOf('"/api/support/tickets/:id/pax-resolve"');
+    expect(route.slice(at, route.indexOf("resolveTicketWithPax(", at))).toMatch(
+      /const ticket = await ticketForCaller\(req, [^;]*;\s*if \(!ticket\) \{\s*return Errors\.notFound/,
     );
+    const guard = code("server/services/support/ticketAccess.ts");
+    expect(guard).toMatch(/req\.isFounder === true \?/);
+    expect(guard).not.toMatch(/organization!?\??\.isFounder|org\.isFounder/);
   });
 });
 

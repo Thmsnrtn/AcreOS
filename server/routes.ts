@@ -365,6 +365,7 @@ import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 // `storage.releaseJobLock(name, instanceId)` could never release a lock
 // held by the jobRuntime path during graceful shutdown.
 import { secretEquals } from "./utils/secretEquals";
+import { withoutOthersTickets } from "./services/support/ticketAccess";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
@@ -959,11 +960,11 @@ export async function registerRoutes(
     const now = clock.nowMs();
     const cached = statsCache.get(key);
     if (cached && now - cached.ts < 30_000) {
-      return res.json(cached.data);
+      return res.json({ ...cached.data, recentActivity: await withoutOthersTickets(req, cached.data.recentActivity) });
     }
     const stats = await storage.getDashboardStats(org.id);
     statsCache.set(key, { ts: now, data: stats });
-    res.json(stats);
+    res.json({ ...stats, recentActivity: await withoutOthersTickets(req, stats.recentActivity) });
   });
 
   // Preview leads that will be affected by bulk delete
