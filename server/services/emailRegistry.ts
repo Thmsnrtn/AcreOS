@@ -29,6 +29,8 @@
  */
 
 import { db } from "../db";
+import { PRODUCT_NAME } from "@shared/brand";
+import { appOrigin } from "../utils/appOrigin";
 import { outboundEmailLog } from "@shared/schema";
 import { emailService, type EmailResult } from "./emailService";
 import { isSuppressed } from "./emailSuppressions";
@@ -38,7 +40,7 @@ import { TIER_LIMITS } from "@shared/billing/tier-limits";
 
 export type EmailCategory = "transactional" | "lifecycle";
 
-const APP_URL = process.env.APP_URL ?? "https://app.acreos.io";
+const APP_URL = appOrigin();
 
 // ---------------------------------------------------------------------------
 // Shared chrome — keeps every template visually consistent and on-voice.
@@ -71,7 +73,7 @@ function shell(opts: {
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#1a1a1a;max-width:580px;margin:0 auto;padding:20px;background:#fff;">
   <div style="padding:20px 0 16px;border-bottom:1px solid #e5e7eb;">
     <span style="display:inline-block;width:24px;height:24px;background:linear-gradient(135deg,#16a34a,#0ea5e9);border-radius:5px;vertical-align:middle;"></span>
-    <span style="font-weight:700;font-size:16px;vertical-align:middle;margin-left:6px;">AcreOS</span>
+    <span style="font-weight:700;font-size:16px;vertical-align:middle;margin-left:6px;">${PRODUCT_NAME}</span>
   </div>
   <div style="padding:28px 0;">
     <h2 style="font-size:22px;font-weight:700;margin:0 0 16px;">${escapeHtml(opts.heading)}</h2>

@@ -21,6 +21,7 @@
  */
 
 import { logger } from "../../utils/logger";
+import { BRAND_EMAIL } from "@shared/brand";
 import { db } from "../../db";
 import {
   solenePageEvents,
@@ -228,7 +229,7 @@ export async function sendSolenePage(input: SendPageInput): Promise<SendPageResu
         const { emailService } = await import("../emailService");
         const result = await emailService.sendEmail({
           to: founderEmail,
-          from: process.env.SOLENE_PAGE_FROM ?? "alerts@acreos.io",
+          from: process.env.SOLENE_PAGE_FROM ?? BRAND_EMAIL.alerts,
           fromName: "Solene (AcreOS autopilot)",
           subject: `[Solene ${severity.toUpperCase()}] ${subject}`,
           html: `<p><strong>${escapeHtml(subject)}</strong></p><pre style="font-family:monospace;white-space:pre-wrap">${escapeHtml(body)}</pre><p style="color:#666;font-size:12px">Sent by email because the push channel ${

@@ -26,6 +26,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import { notifications } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { emailService } from "./emailService";
@@ -154,7 +155,7 @@ export async function notifyOnCall(
   // ── Channel 2: email audit trail ─────────────────────────────────────────
   const founderEmails = getFounderEmails();
   if (founderEmails.length > 0) {
-    const appUrl = process.env.APP_URL || "https://app.acreos.io";
+    const appUrl = appOrigin();
     const color = severity === "P0" ? "#dc2626" : "#d97706";
     const html = `
 <div style="font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:20px;">

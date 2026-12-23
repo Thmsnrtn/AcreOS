@@ -12,6 +12,7 @@
  */
 
 import logger from "../utils/logger";
+import { appOrigin } from "../utils/appOrigin";
 import type { BusinessType } from "./onboarding";
 import { clock } from "../utils/clock";
 import type { PropertyListing } from "@shared/schema";
@@ -884,7 +885,7 @@ export async function buildNormalizedListing(
     contactName: org?.name || "Real Estate Professional",
     contactPhone: org?.phone,
     contactEmail: org?.email,
-    listingUrl: `${process.env.APP_URL || "https://app.acreos.io"}/properties/${property.id}`,
+    listingUrl: `${appOrigin()}/properties/${property.id}`,
     apn: property.apn,
     ...overrides,
   };

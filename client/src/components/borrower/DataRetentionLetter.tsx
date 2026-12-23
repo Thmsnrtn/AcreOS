@@ -16,6 +16,7 @@
  * the code it describes by tests/unit/borrowerErasureLetter.test.ts.
  */
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { MAIN_DOMAIN } from "@shared/brand";
 import { Shield } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import {
@@ -78,7 +79,7 @@ export function DataRetentionLetter(ctx: BorrowerLetterContext) {
             <p>
               The full privacy policy, including the rights listed there, is at{" "}
               <a href="/privacy" className={LINK_CLASS} data-testid="letter-privacy-link">
-                acreos.io/privacy
+                {MAIN_DOMAIN}/privacy
               </a>
               .
             </p>

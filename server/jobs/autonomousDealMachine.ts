@@ -40,6 +40,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import {
   leads,
   deals,
@@ -635,7 +636,7 @@ async function collectEnhancedBriefingData(
 }
 
 function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
-  const appUrl = process.env.APP_URL || "https://app.acreos.io";
+  const appUrl = appOrigin();
 
   const urgencyColors = {
     critical: "#ef4444",

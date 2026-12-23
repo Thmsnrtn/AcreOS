@@ -14,6 +14,7 @@
  */
 
 import { db } from '../db';
+import { BRAND_EMAIL } from "@shared/brand";
 import { organizations, whiteLabelConfigs } from '../../shared/schema';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
@@ -143,7 +144,7 @@ class WhiteLabelService {
       primaryColor: config.primaryColor || '#2563eb',
       accentColor: config.accentColor || '#16a34a',
       customDomain: config.customDomain,
-      supportEmail: config.supportEmail || 'support@acreos.io',
+      supportEmail: config.supportEmail || BRAND_EMAIL.support,
       supportPhone: config.supportPhone,
       footerText: config.footerText || 'Powered by AcreOS',
       // Every flag in RETIRED_FEATURES defaults OFF: a reseller feature set must

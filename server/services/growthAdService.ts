@@ -13,6 +13,7 @@
  */
 
 import type { FounderAdAccount } from "@shared/schema";
+import { APP_ORIGIN } from "@shared/brand";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -216,7 +217,7 @@ class GrowthAdService {
       : `act_${adAccount.adAccountId}`;
 
     // Derive the landing page URL — use META_APP_URL env or fall back to placeholder
-    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || "https://app.acreos.io";
+    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || APP_ORIGIN;
     const landingUrl = `${appUrl}${template.landingPagePath}&utm_campaign=${encodeURIComponent(name)}`;
 
     // Apply country targeting override if provided
@@ -287,7 +288,7 @@ class GrowthAdService {
       ? adAccount.adAccountId
       : `act_${adAccount.adAccountId}`;
 
-    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || "https://app.acreos.io";
+    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || APP_ORIGIN;
     const sep = template.landingPagePath.includes("?") ? "&" : "?";
     const landingUrl = `${appUrl}${template.landingPagePath}${sep}utm_campaign=${encodeURIComponent(name)}`;
 

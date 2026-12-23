@@ -23,6 +23,7 @@
  * the idempotency key carries a hash prefix, not the token.
  */
 import { emailService } from "./emailService";
+import { APP_ORIGIN } from "@shared/brand";
 import { filterSuppressed } from "./emailSuppressions";
 import { shouldSimulate } from "../utils/simulationMode";
 import { hashInviteToken, buildInviteLink } from "../utils/inviteTokens";
@@ -79,7 +80,7 @@ function formatDate(d: Date): string {
 // emailRegistry, unsubscribeTokens, periodicStatements/delivery). Production
 // sets APP_URL from Fly secrets; when it is unset the fallback is taken
 // explicitly and logged at warn on every composed invite, never silently.
-const APP_URL_FALLBACK = "https://app.acreos.io";
+const APP_URL_FALLBACK = APP_ORIGIN;
 function appBaseUrl(): string {
   const configured = (process.env.APP_URL ?? "").trim();
   if (configured) return configured;

@@ -44,6 +44,7 @@
  */
 
 import { createHmac, timingSafeEqual } from "crypto";
+import { appOrigin } from "../../utils/appOrigin";
 import { clock } from "../../utils/clock";
 
 /** Wire-format version, so a future rotation can coexist with printed mail. */
@@ -133,7 +134,7 @@ export function parseQrCode(code: string): { pieceId: number } | null {
 
 /** Absolute URL a piece's QR points at. */
 export function qrRedirectUrl(code: string): string {
-  const base = (process.env.APP_URL || "https://app.acreos.io").replace(/\/$/, "");
+  const base = appOrigin();
   return `${base}/r/${code}`;
 }
 
@@ -150,7 +151,7 @@ export function qrRedirectUrl(code: string): string {
 export function qrLandingUrl(): string {
   const configured = process.env.MAIL_QR_LANDING_URL;
   if (configured && /^https?:\/\//i.test(configured)) return configured;
-  const base = (process.env.APP_URL || "https://app.acreos.io").replace(/\/$/, "");
+  const base = appOrigin();
   return `${base}/tools/parcel-check`;
 }
 
