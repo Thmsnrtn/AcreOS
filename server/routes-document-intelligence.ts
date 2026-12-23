@@ -2,6 +2,9 @@ import { Router, type Request, type Response } from 'express';
 import {
   documentIntelligenceService,
   DocumentNotInOrgError,
+  DocumentNotReadError,
+  DocumentAnalysisFailedError,
+  DOCUMENT_ANALYSIS_COPY,
 } from './services/documentIntelligence';
 import { Errors } from './utils/errors';
 import { getOrganizationId } from './types/request';
@@ -20,7 +23,9 @@ const aiMeter = [usageLimitGate("ai_requests"), aiByokThresholdGate(), paxTurnSc
 
 /**
  * A document id that is not this org's answers 404, not 403 — a probe must not
- * be able to tell "exists, not yours" from "never existed". Everything else
+ * be able to tell "exists, not yours" from "never existed". A document nothing
+ * has read is a 422, and an analysis that failed is a 502: neither may answer
+ * as an empty list, which the page reads as "none found". Everything else
  * keeps the handler's own 500.
  */
 function refuse(res: Response, err: unknown): void {
@@ -28,13 +33,21 @@ function refuse(res: Response, err: unknown): void {
     Errors.notFound(res, 'Document');
     return;
   }
+  if (err instanceof DocumentNotReadError) {
+    Errors.unprocessable(res, DOCUMENT_ANALYSIS_COPY.not_read, { code: "document_not_read" });
+    return;
+  }
+  if (err instanceof DocumentAnalysisFailedError) {
+    Errors.badGateway(res, DOCUMENT_ANALYSIS_COPY[err.reason]);
+    return;
+  }
   Errors.internal(res, err);
 }
 
 /**
  * One AI document request: counted as a Pax message before it runs, taken
- * back if it produced nothing (paxMessageCount.ts). The service swallows a
- * model failure into an empty list, so it notes the answers it really got.
+ * back if it produced nothing (paxMessageCount.ts). The service throws when the
+ * model gave no usable answer, and notes the answers it really got.
  */
 function countAiTurn(work: (req: Request) => Promise<Record<string, unknown>>) {
   return async (req: Request, res: Response): Promise<void> => {

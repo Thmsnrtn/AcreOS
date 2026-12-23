@@ -150,6 +150,13 @@ describe("the Today note widgets render the server's whole-book figures", () => 
     expect(testIds()).toContain(emptyId);
   });
 
+  // Fees and escrow are held by each note; the link opened tax settings (fixed 2026-12-21).
+  it("note_servicer's fee and escrow link opens the notes", async () => {
+    respond = () => new Response(JSON.stringify({ ...FIGURES, activeCount: 0 }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await render("note_servicer");
+    expect(document.querySelector('[data-testid="note-serv-config"]')?.closest("a")?.getAttribute("href")).toBe("/notes");
+  });
+
   it.each([
     ["note_investor", "note-invest-error", "note-invest-import"],
     ["note_originator", "note-orig-error", "note-orig-start"],

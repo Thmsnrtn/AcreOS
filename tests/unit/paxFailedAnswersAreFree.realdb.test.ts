@@ -463,9 +463,16 @@ describeReal("a failed Pax answer does not use a message (real DB)", () => {
     const get = (id: number, what: string) => request(app).get(`/docs/documents/${id}/${what}`);
 
     h.steps = [{ kind: "error" }];
-    expect((await get(read.id, "key-terms")).body).toEqual({ terms: [] });
-    expect((await get(read.id, "risks")).body).toEqual({ risks: [] });
-    expect((await request(app).post(`/docs/documents/${read.id}/process`)).status).toBe(200);
+    // 2026-12-23: a failed reading is an error now, where it used to be an empty
+    // list that read as "none found" (documentAnalysisFailuresAreSaid.test.ts).
+    for (const res of [
+      await get(read.id, "key-terms"),
+      await get(read.id, "risks"),
+      await get(read.id, "summary"),
+      await request(app).post(`/docs/documents/${read.id}/process`),
+    ]) {
+      expect(res.status).toBeGreaterThanOrEqual(500);
+    }
     expect(await used()).toBe(0);
     // Nothing was read out of this one yet, so the AI is not asked.
     h.steps = [{ kind: "text", text: '{"keyTerms":[],"riskFlags":[]}' }];
@@ -479,7 +486,14 @@ describeReal("a failed Pax answer does not use a message (real DB)", () => {
     await db.update(schema.documentAnalysis).set({ rawText: "Buyer pays $9,000" }).where(orm.eq(schema.documentAnalysis.id, read.id));
     expect((await get(read.id, "risks")).body).toEqual({ risks: [] });
     expect(await used()).toBe(1);
-    await request(app).post(`/docs/documents/${read.id}/compare`).send({ compareDocumentId: unread.id });
+    // Nothing was read out of the other one, so there is nothing to compare or count.
+    const compare = () => request(app).post(`/docs/documents/${read.id}/compare`).send({ compareDocumentId: unread.id });
+    expect((await compare()).status).toBeGreaterThanOrEqual(400);
+    expect(await used()).toBe(1);
+    for (const [id, purchasePrice] of [[read.id, 9000], [unread.id, 9500]] as const) {
+      await db.update(schema.documentAnalysis).set({ extractedData: { purchasePrice } }).where(orm.eq(schema.documentAnalysis.id, id));
+    }
+    expect((await compare()).status).toBe(200);
     expect(await used()).toBe(2);
   });
 });

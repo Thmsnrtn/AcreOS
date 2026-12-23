@@ -6,6 +6,7 @@ import { logger } from "../utils/logger";
 import { claimsFromEnrichment } from "./evidence/enrichmentToClaims";
 import { recordClaims } from "./evidence/evidenceStore";
 import { clock } from "../utils/clock";
+import { hazardRisk } from "@shared/property/hazardRisk";
 
 export interface EnrichmentResult {
   propertyId?: number;
@@ -833,24 +834,14 @@ export class PropertyEnrichmentService {
   }
   
   private calculateScores(result: EnrichmentResult): void {
-    let riskScore = 0;
+    // No hazard reading means no risk score, not 0 (shared/property/hazardRisk.ts).
+    const risk = hazardRisk(result.hazards);
     let developmentScore = 50;
     let investmentScore = 50;
     
     if (result.hazards) {
-      if (result.hazards.floodRisk === "high") riskScore += 30;
-      else if (result.hazards.floodRisk === "medium") riskScore += 15;
-      
-      if (result.hazards.wetlandsPresent) riskScore += 20;
-      
-      if (result.hazards.earthquakeRisk === "high") riskScore += 20;
-      else if (result.hazards.earthquakeRisk === "medium") riskScore += 10;
-      
-      if (result.hazards.wildfireRisk === "high") riskScore += 25;
-      else if (result.hazards.wildfireRisk === "medium") riskScore += 12;
-      
-      result.hazards.overallRiskScore = Math.min(100, riskScore);
-      result.hazards.overallRiskLevel = riskScore > 50 ? "high" : riskScore > 25 ? "medium" : "low";
+      result.hazards.overallRiskScore = risk.score ?? undefined;
+      result.hazards.overallRiskLevel = risk.level ?? undefined;
     }
     
     if (result.infrastructure?.accessScore) {
@@ -867,10 +858,16 @@ export class PropertyEnrichmentService {
       else if (result.demographics.medianIncome < 30000) investmentScore -= 10;
     }
     
+    // Investment and overall are worked out from the risk score.
+    if (risk.score === null) {
+      result.scores = { developmentScore: Math.round(developmentScore) };
+      return;
+    }
+    const riskScore = risk.score;
     investmentScore = investmentScore - (riskScore * 0.3) + (developmentScore * 0.2);
     
     result.scores = {
-      riskScore: Math.round(riskScore),
+      riskScore,
       developmentScore: Math.round(developmentScore),
       investmentScore: Math.round(Math.max(0, Math.min(100, investmentScore))),
       overallScore: Math.round((investmentScore + developmentScore - riskScore * 0.5) / 2),

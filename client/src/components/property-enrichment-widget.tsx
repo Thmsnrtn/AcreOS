@@ -30,6 +30,7 @@ import {
   Wheat,
 } from "lucide-react";
 import { DataProvenanceChip, type DataClassification } from "@/components/data-provenance-chip";
+import { hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -229,7 +230,8 @@ function getRiskBadgeVariant(risk?: "low" | "medium" | "high"): "default" | "sec
 function getRiskColor(risk?: "low" | "medium" | "high"): string {
   if (risk === "high") return "text-acr-neg font-medium";
   if (risk === "medium") return "text-acr-warn font-medium";
-  return "text-acr-pos font-medium";
+  if (risk === "low") return "text-acr-pos font-medium";
+  return "text-muted-foreground font-medium";
 }
 
 function formatDistance(miles?: number): string {
@@ -323,6 +325,9 @@ const isKnown = (v: unknown): boolean =>
 
 export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Props) {
   const show = (v: unknown) => !sample || isKnown(v);
+  const risk = hazardRisk(enrichmentData.hazards);
+  const scores = readScores(enrichmentData);
+  const missingLine = missingReadingsLine(risk);
   return (
     <div className="space-y-4">
       {/* Data Completeness */}
@@ -382,33 +387,24 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                 <div className="space-y-1" data-testid="score-overall">
                   <span className="text-muted-foreground text-xs">Overall Score</span>
                   <p className="font-bold text-xl">
-                    {enrichmentData.scores.overallScore ?? "N/A"}
-                    <span className="text-sm font-normal text-muted-foreground">/100</span>
+                    {scores.overallScore ?? "Unknown"}
+                    {scores.overallScore !== undefined && <span className="text-sm font-normal text-muted-foreground">/100</span>}
                   </p>
                 </div>
                 <div className="space-y-1">
                   <span className="text-muted-foreground text-xs">Investment</span>
-                  <p className="font-medium text-lg">{enrichmentData.scores.investmentScore ?? "N/A"}</p>
+                  <p className="font-medium text-lg">{scores.investmentScore ?? "Unknown"}</p>
                 </div>
                 <div className="space-y-1">
                   <span className="text-muted-foreground text-xs">Development</span>
-                  <p className="font-medium">{enrichmentData.scores.developmentScore ?? "N/A"}</p>
+                  <p className="font-medium">{scores.developmentScore ?? "Unknown"}</p>
                 </div>
                 <div className="space-y-1">
                   <span className="text-muted-foreground text-xs">Risk Score</span>
-                  <p
-                    className={`font-medium ${
-                      (enrichmentData.scores.riskScore ?? 0) > 50
-                        ? "text-acr-neg"
-                        : (enrichmentData.scores.riskScore ?? 0) > 25
-                        ? "text-acr-warn"
-                        : "text-acr-pos"
-                    }`}
-                  >
-                    {enrichmentData.scores.riskScore ?? "N/A"}
-                  </p>
+                  <p className={getRiskColor(risk.level ?? undefined)} data-testid="score-risk-value">{scores.riskScore ?? "Unknown"}</p>
                 </div>
               </div>
+              {missingLine && <p className="text-xs text-muted-foreground mt-3" data-testid="scores-missing">{missingLine}</p>}
             </CardContent>
           </Card>
         )}
@@ -523,10 +519,8 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                 {show(enrichmentData.hazards.overallRiskScore) && (
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Overall Risk</span>
-                    <span className={getRiskColor(enrichmentData.hazards.overallRiskLevel)}>
-                      {enrichmentData.hazards.overallRiskScore !== undefined
-                        ? `${enrichmentData.hazards.overallRiskScore}/100 (${enrichmentData.hazards.overallRiskLevel})`
-                        : "N/A"}
+                    <span className={getRiskColor(risk.level ?? undefined)} data-testid="overall-risk-value">
+                      {risk.score === null ? "Unknown" : `${risk.score}/100${risk.level ? ` (${risk.level})` : ""}`}
                     </span>
                   </div>
                 )}

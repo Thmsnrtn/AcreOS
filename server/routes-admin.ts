@@ -2736,13 +2736,11 @@ export function registerAdminRoutes(app: Express): void {
           const counts = await q.getJobCounts(
             "waiting", "active", "completed", "failed", "delayed"
           );
-          const emptyJobs: Awaited<ReturnType<typeof q.getJobs>> = [];
-          const [waiting, active, completed, failed, delayed] = await Promise.all([
+          const [waiting, active, failed, delayed] = await Promise.all([
             q.getJobs(["waiting"], 0, 9),
             q.getJobs(["active"], 0, 9),
             q.getJobs(["failed"], 0, 9),
             q.getJobs(["delayed"], 0, 9),
-            Promise.resolve(emptyJobs),
           ]);
           await q.close();
           return {
