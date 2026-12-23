@@ -105,6 +105,8 @@ describe.runIf(realDbAvailable)("team notices (real DB)", () => {
       s.conversations, s.notifications, s.activityLog, s.activityEvents, s.leadActivities, s.leadEmails, s.inboxMessages, s.importJobs, s.outwardActions,
       s.emailWarmupState, s.paymentApplications, s.payments, s.notes, s.acquiredNotes, s.properties, s.leads, s.teamMembers,
     ]) await db.delete(t).where(mine(t));
+    // An emailed request to stop goes on the list every organization's email reads.
+    await db.delete(s.emailSuppressions).where(orm.like(s.emailSuppressions.email, `%${tag}@example.test`));
     await db.delete(s.organizations).where(orm.eq(s.organizations.id, orgId));
     await db.delete(users).where(orm.inArray(users.id, PEOPLE));
   });
@@ -140,7 +142,7 @@ describe.runIf(realDbAvailable)("team notices (real DB)", () => {
   };
   const email = async (lead: { id: number }, textBody: string, messageId = `<${randomUUID()}@example.test>`) => {
     const { generateReplyToAddress, processInboundEmail } = await import("../../server/services/inboundEmailService");
-    return processInboundEmail({ from: "seller@example.test", to: generateReplyToAddress(lead.id, orgId), subject: "Re: your letter", textBody, messageId });
+    return processInboundEmail({ from: `seller-${tag}@example.test`, to: generateReplyToAddress(lead.id, orgId), subject: "Re: your letter", textBody, messageId });
   };
 
   describe("a seller replies", () => {
@@ -201,6 +203,7 @@ describe.runIf(realDbAvailable)("team notices (real DB)", () => {
     it("a request to stop is not a reply", async () => {
       await text(anaLead.phone, "Please stop texting me");
       await email(anaLead, "Unsubscribe\n\n> On Monday we wrote: do you still own the land?");
+      await email(benLead, "Hello,\n\nPlease take me off your list.");
       expect(await told()).toEqual([]);
       expect(await mailed()).toEqual([]);
       // Our own footer quoted back under a real answer does not make it one.

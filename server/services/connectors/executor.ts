@@ -90,6 +90,16 @@ export async function sendGmail(org: Organization, args: { to: string; subject: 
       unlock: "Leave this owner out of your outreach; there is nothing to override",
     });
   }
+  // This does not go through emailService, which reads the list for every other send.
+  const { recipientIsSuppressed } = await import("../emailSuppressions");
+  if (await recipientIsSuppressed(args.to)) {
+    const { toolRefusal } = await import("@shared/refusal/plainRefusal");
+    return toolRefusal({
+      what: "The email was not sent",
+      why: "This address is on the list of people who are not to be emailed: it unsubscribed, complained or does not accept mail",
+      unlock: "Reach them by letter or phone instead, where they allow it",
+    });
+  }
   const creds = await getCredentials(org.id, "gmail");
   if (!creds?.accessToken) return { success: false, error: "Gmail is not connected." };
 

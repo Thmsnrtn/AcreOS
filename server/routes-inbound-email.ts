@@ -22,6 +22,7 @@ import {
   assertInboundEmailSecretsConfigured,
   isReplay,
 } from "./middleware/inboundEmailSignature";
+import { releaseReplay } from "./middleware/snsVerification";
 import { routeParam } from "./utils/routeParams";
 
 const inboundEmailSchema = z.object({
@@ -82,6 +83,12 @@ export function registerInboundEmailWebhookRoute(app: Express): void {
 
         res.json({ success: true, leadId: result.leadId });
       } catch (error) {
+        // Forget the delivery, or the sender's retry is dropped as a duplicate
+        // and the email (which may be a request to stop) is lost.
+        const { messageId } = req.body as { messageId?: unknown };
+        const sns = req.headers["x-amz-sns-message-id"];
+        const hmac = messageId || req.headers["x-acreos-message-id"];
+        for (const key of [`email:${messageId}`, `hmac:${hmac}`, `sns:${sns}`]) releaseReplay(key);
         Errors.internal(res, error);
       }
     },

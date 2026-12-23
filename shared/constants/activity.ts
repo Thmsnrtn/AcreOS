@@ -20,6 +20,8 @@ export const ACTIVITY_EVENT_TYPES = {
   email_sent: { name: "Email Sent", icon: "Mail", color: "blue" },
   email_opened: { name: "Email Opened", icon: "MailOpen", color: "green" },
   email_clicked: { name: "Email Clicked", icon: "MousePointer", color: "purple" },
+  // By the unsubscribe link, or by replying to an email with a request to stop.
+  email_opted_out: { name: "Unsubscribed from Email", icon: "MailX", color: "amber" },
   sms_sent: { name: "SMS Sent", icon: "MessageSquare", color: "cyan" },
   sms_delivered: { name: "SMS Delivered", icon: "MessageCircle", color: "green" },
   mail_sent: { name: "Direct Mail Sent", icon: "FileText", color: "orange" },
