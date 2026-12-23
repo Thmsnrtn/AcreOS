@@ -3,7 +3,7 @@
  *
  * The reads and the one record change go through the SAME service layer the
  * REST routes use (routes-tax-certificates.ts): `clockForCertificate`,
- * `buildCertificateLedger`, `recordLedgerEntry`, `computeRedemptionAmount`,
+ * `buildCertificateLedger`, `recordLedgerEntry`, `certificateStanding`,
  * and the one shared ledger-entry schema. The organization always comes from
  * the session (`orgId`), never from a model-supplied argument.
  *
@@ -18,7 +18,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { taxCertificates, taxEvents, TAX_CERT_STATUSES } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
-import { computeRedemptionAmount } from "../services/redemptionClock";
+import { certificateStanding } from "../services/tax/certificateStanding";
 import { ledgerEntrySchema, happenedOnOf } from "../services/tax/ledgerEntryInput";
 import { clock } from "../utils/clock";
 
@@ -66,30 +66,6 @@ async function loadCertificate(orgId: number, certificateId: unknown) {
   return row ?? null;
 }
 
-function redemptionAmountFor(row: typeof taxCertificates.$inferSelect, today: string) {
-  const amt = computeRedemptionAmount({
-    state: row.state,
-    saleDate: row.saleDate as unknown as string,
-    asOfDate: today,
-    purchaseAmountCents: row.purchaseAmountCents,
-    bidDownRateBps: row.bidDownRateBps ?? undefined,
-    ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
-  });
-  return {
-    currentRedemptionAmountCents: amt.totalRedemptionCents,
-    currentInterestCents: amt.interestCents,
-    appliedRateBps: amt.appliedRateBps,
-    modelUsed: amt.modelUsed,
-    amountRefusalReason: amt.refusalReason,
-    preliminary: amt.preliminary,
-  };
-}
-
-function daysRemaining(row: typeof taxCertificates.$inferSelect, today: string): number {
-  const deadline = new Date(row.redemptionDeadline as unknown as string);
-  return Math.ceil((deadline.getTime() - new Date(today).getTime()) / 86_400_000);
-}
-
 function shapeCertificate(row: typeof taxCertificates.$inferSelect, today: string) {
   return {
     id: row.id,
@@ -104,8 +80,10 @@ function shapeCertificate(row: typeof taxCertificates.$inferSelect, today: strin
     bidDownRateBps: row.bidDownRateBps ?? null,
     redemptionDeadline: row.redemptionDeadline,
     deadlineSource: row.deadlineSource ?? null,
-    daysRemaining: daysRemaining(row, today),
-    ...redemptionAmountFor(row, today),
+    redeemedAt: row.status === "redeemed" ? row.redeemedAt : null,
+    // What the customer recorded the county paid them; null = not recorded.
+    redeemedAmountCents: row.status === "redeemed" ? row.redeemedAmountCents : null,
+    ...certificateStanding(row, today),
   };
 }
 

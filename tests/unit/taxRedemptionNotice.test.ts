@@ -45,6 +45,7 @@ function gateInput(overrides: Partial<TaxNoticeGateInput> = {}): TaxNoticeGateIn
     procedureFields: fields(),
     today: TODAY,
     computedAmount: { cents: 152_340, citation: "Fla. Stat. §197.542" },
+    subsequentTaxesCents: 0,
     operatorAmount: null,
     ownerName: "Pat Owner",
     ownerAddress: { line1: "12 Palm Way", city: "Tampa", state: "FL", zip: "33602" },
@@ -118,7 +119,7 @@ describe("T-P1 gate — ready paths carry recorded facts only", () => {
     const r = assessTaxNoticeReadiness(
       gateInput({
         computedAmount: { refusalReason: "AcreOS has no encoded redemption rule for WY, so it does not compute an amount. Get the redemption amount from the county." },
-        operatorAmount: { cents: 98_001, source: "county payoff quote dated 2026-11-10" },
+        operatorAmount: { cents: 98_001, source: "county payoff quote dated 2026-11-10", asOf: null },
       }),
     );
     expect(r.ready).toBe(true);

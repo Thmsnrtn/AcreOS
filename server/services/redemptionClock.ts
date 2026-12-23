@@ -345,7 +345,8 @@ export interface RedemptionAmountResult {
   totalRedemptionCents: number | null;
   /** null when no rule is encoded for the state. */
   appliedRateBps: number | null;
-  modelUsed: StateRedemptionRule["interestModel"] | "no_rule";
+  /** "not_active": the certificate was redeemed, deeded or cancelled, so nothing accrues (certificateStanding.ts). */
+  modelUsed: StateRedemptionRule["interestModel"] | "no_rule" | "not_active";
   /** Why there is no amount, in plain words; null when one was computed. */
   refusalReason: string | null;
   // Set when the math is structurally non-trivial; the UI shows

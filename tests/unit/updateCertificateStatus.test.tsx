@@ -114,14 +114,15 @@ describe("Update status on the redemption clock", () => {
     expect(covered(["/api/leads"])).toBe(false);
   });
 
-  it("an amount left blank is not sent as zero, and the form says what AcreOS records instead", async () => {
+  // 2026-12-21: a blank used to be filled with AcreOS's own computed payoff, which then read as money received.
+  it("an amount left blank is sent as not known, never as zero, and the form says so", async () => {
     await mount();
     await openDialog();
     await click(byId("redeemed"));
     await type(byId("date"), "2026-11-03");
-    expect(document.getElementById("cert-status-c1-amount-hint")!.textContent).toMatch(/its own computed payoff .*not what the county paid/);
+    expect(document.getElementById("cert-status-c1-amount-hint")!.textContent).toMatch(/leave it blank, the amount shows as not recorded/);
     await click(at("button-save-certificate-status"));
-    expect(patches).toEqual([{ status: "redeemed", redeemedAt: "2026-11-03" }]);
+    expect(patches).toEqual([{ status: "redeemed", redeemedAt: "2026-11-03", redeemedAmountCents: null }]);
   });
 
   it("Deed held is off through the deadline day, with the reason", async () => {

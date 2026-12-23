@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
+import { parseDollarsInput } from "@/lib/dollars-input";
 import { formatDate } from "@/lib/format";
 import type { CertificateLedger } from "@shared/tax/ledger";
 import {
@@ -30,6 +31,7 @@ import {
   redemptionNoticeRefusalText,
   type RedemptionNoticeDelivery,
 } from "./redemptionNoticeCopy";
+import { OwnerAddressButton } from "./OwnerMailingAddress";
 
 const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 type Kind = "subsequent_tax_paid" | "redemption_notice_recorded" | "foreclosure_filing_deadline";
@@ -38,6 +40,11 @@ const KIND_LABEL: Record<Kind, string> = {
   redemption_notice_recorded: "A redemption notice you sent",
   foreclosure_filing_deadline: "The foreclosure-filing deadline",
 };
+
+/** A payment recorded or taken off changes this record and the costs on the property's tax history. */
+function refreshLedgerReads(ledgerKey: string) {
+  void queryClient.invalidateQueries({ predicate: ({ queryKey: [k] }) => typeof k === "string" && (k === ledgerKey || k.endsWith("/tax-history")) });
+}
 
 export function CertificateLedgerPanel({ certificateId }: { certificateId: string }) {
   const key = `/api/tax-certificates/${certificateId}/ledger`;
@@ -62,7 +69,7 @@ export function CertificateLedgerPanel({ certificateId }: { certificateId: strin
             <>
               <span className="tabular-nums">{usd(l.subsequentTaxes.totalCents)}</span>
               <ul className="text-xs text-muted-foreground">
-                {l.subsequentTaxes.payments.map((p, i) => <li key={i}>{formatDate(p.paidOn)}{p.taxYear ? ` · ${p.taxYear} taxes` : ""} · <span className="tabular-nums">{usd(p.amountCents)}</span> — {p.source}</li>)}
+                {l.subsequentTaxes.payments.map((p, i) => <PaymentLine key={p.id ?? i} p={p} certificateId={certificateId} queryKey={key} />)}
               </ul>
             </>
           )}
@@ -83,10 +90,49 @@ export function CertificateLedgerPanel({ certificateId }: { certificateId: strin
   );
 }
 
+/**
+ * One later-tax payment. A mistyped one is taken off the total by a correcting
+ * entry linked to it; the line stays, struck through, with the reason.
+ */
+function PaymentLine({ p, certificateId, queryKey }: { p: CertificateLedger["subsequentTaxes"]["payments"][number]; certificateId: string; queryKey: string }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const correct = useMutation({
+    mutationFn: async () => { await apiRequest("POST", `${queryKey}/${p.id}/correction`, { source: reason.trim() }); },
+    onSuccess: () => {
+      refreshLedgerReads(queryKey);
+      setOpen(false);
+      toast({ title: `${usd(p.amountCents)} taken off the total`, description: "If you paid a different amount, record it below." });
+    },
+    onError: (err) => toast({ title: "Not taken off", description: err instanceof ApiError ? (err.body?.message ?? err.message) : String(err), variant: "destructive" }),
+  });
+  const what = <>{formatDate(p.paidOn)}{p.taxYear ? ` · ${p.taxYear} taxes` : ""} · <span className="tabular-nums">{usd(p.amountCents)}</span> — {p.source}</>;
+  if (p.corrected) return <li data-testid="tax-payment-corrected"><s>{what}</s> · taken off the total {formatDate(p.corrected.on)}: {p.corrected.reason}</li>;
+  const id = `correct-${certificateId}-${p.id}`;
+  return (
+    <li data-testid="tax-payment">
+      {what}
+      {p.id && !open && <Button type="button" size="sm" variant="ghost" className="ml-1 h-auto px-1 py-0 text-xs underline" aria-label={`Correct the ${usd(p.amountCents)} payment of ${formatDate(p.paidOn)}`} onClick={() => setOpen(true)} data-testid="button-correct-tax-payment">Correct</Button>}
+      {open && (
+        <form className="my-1 space-y-1 rounded-md border p-2" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) correct.mutate(); }}>
+          <Label htmlFor={id} className="text-xs">Why this entry is wrong</Label>
+          <Input id={id} className="h-8" maxLength={500} placeholder="Typed $9,000 for $900" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <p>This takes {usd(p.amountCents)} off the total and keeps the entry on the record. It can be done once. Then record the right payment below.</p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" size="sm" disabled={!reason.trim() || correct.isPending} data-testid="button-confirm-correct-tax-payment">{correct.isPending ? "Saving…" : "Take it off the total"}</Button>
+          </div>
+        </form>
+      )}
+    </li>
+  );
+}
+
 type NoticeOutcome =
   | { kind: "sent"; text: string; expectedDeliveryDate: string | null }
   | { kind: "draft" }
-  | { kind: "refused"; text: string }
+  | { kind: "refused"; text: string; needsAddress?: boolean }
   | { kind: "failed" };
 
 type NoticeLane = "certified_mail" | "mail" | "download";
@@ -108,15 +154,22 @@ function RedemptionNoticeControl({ certificateId, queryKey }: { certificateId: s
   const [lane, setLane] = useState<NoticeLane>("certified_mail");
   const [amount, setAmount] = useState("");
   const [amountSource, setAmountSource] = useState("");
+  const [amountAsOf, setAmountAsOf] = useState("");
   const [outcome, setOutcome] = useState<NoticeOutcome | null>(null);
-  const amountPaired = (amount.trim() === "") === (amountSource.trim() === "");
+  const typed = parseDollarsInput(amount);
+  const amountProblem =
+    typed.kind === "invalid" ? "Enter the amount as dollars and cents, like 1,239.84."
+      : (typed.kind === "blank") !== (amountSource.trim() === "") ? "Give both the amount and where it comes from, or leave both blank."
+        : typed.kind === "blank" && amountAsOf ? "The date is for the county's figure. Enter the figure too, or clear the date."
+          : null;
 
   const send = useMutation({
     mutationFn: async (): Promise<NoticeOutcome> => {
       const body: Record<string, unknown> = { delivery: lane };
-      if (amount.trim() !== "") {
-        body.redemptionAmountCents = Math.round(Number(amount) * 100);
+      if (typed.kind === "amount") {
+        body.redemptionAmountCents = typed.cents;
         body.redemptionAmountSource = amountSource.trim();
+        if (amountAsOf) body.redemptionAmountAsOf = amountAsOf;
       }
       const res = await apiRequest("POST", `/api/tax-certificates/${certificateId}/redemption-notice`, body);
       if (lane === "download") {
@@ -139,7 +192,7 @@ function RedemptionNoticeControl({ certificateId, queryKey }: { certificateId: s
     onError: (err) => {
       if (err instanceof ApiError && err.status === 422) {
         const details = err.body?.details as { reason?: unknown } | undefined;
-        setOutcome({ kind: "refused", text: redemptionNoticeRefusalText(details?.reason, err.body?.message) });
+        setOutcome({ kind: "refused", text: redemptionNoticeRefusalText(details?.reason, err.body?.message), needsAddress: details?.reason === "recipient_incomplete" });
       } else if (err instanceof ApiError && err.status === 400 && err.body?.message) {
         // A delivery-lane refusal (e.g. no verified sender identity): the
         // server's message is written for the operator — show it as-is.
@@ -155,7 +208,8 @@ function RedemptionNoticeControl({ certificateId, queryKey }: { certificateId: s
     <div className="space-y-2 rounded-md border p-3 text-xs" data-testid="redemption-notice-control">
       <h4 className="flex items-center gap-2 text-sm font-semibold"><Send className="h-4 w-4" aria-hidden="true" />Send redemption notice</h4>
       <p className="text-muted-foreground">Drafted from this certificate and the county procedure on record. If the county's requirements are not recorded, the amount cannot be determined, or the owner's address is incomplete, AcreOS refuses and nothing is sent.</p>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <OwnerAddressButton certificateId={certificateId} buttonLabel="Owner's name and address" testId="button-owner-address" />
+      <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor={`${id}-delivery`} className="text-xs">Delivery</Label>
           <select id={`${id}-delivery`} data-testid="notice-delivery" className="h-8 w-full rounded-md border bg-background px-2" value={lane} onChange={(e) => setLane(e.target.value as NoticeLane)}>
@@ -163,23 +217,29 @@ function RedemptionNoticeControl({ certificateId, queryKey }: { certificateId: s
           </select>
         </div>
         <div className="space-y-1">
-          <Label htmlFor={`${id}-amount`} className="text-xs">Redemption amount from the county $ (only if AcreOS cannot compute it)</Label>
+          <Label htmlFor={`${id}-amount`} className="text-xs">The county's payoff figure $ (used on the notice instead of our own)</Label>
           <Input id={`${id}-amount`} data-testid="notice-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-8" />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-amount-as-of`} className="text-xs">Date of the county's figure (if you know it)</Label>
+          <Input id={`${id}-amount-as-of`} data-testid="notice-amount-as-of" type="date" value={amountAsOf} onChange={(e) => setAmountAsOf(e.target.value)} className="h-8" />
         </div>
         <div className="space-y-1">
           <Label htmlFor={`${id}-amount-source`} className="text-xs">Where that amount comes from</Label>
           <Input id={`${id}-amount-source`} data-testid="notice-amount-source" value={amountSource} onChange={(e) => setAmountSource(e.target.value)} className="h-8" />
         </div>
       </div>
-      {!amountPaired && <p className="text-muted-foreground">Give both the amount and where it comes from, or leave both blank.</p>}
+      <p className="text-muted-foreground">Leave the county's figure blank and the notice states our own: the certificate plus interest. Later taxes you recorded are named on the notice, not added in.</p>
+      {amountProblem && <p className="text-muted-foreground" data-testid="notice-amount-problem">{amountProblem}</p>}
       <div className="flex justify-end">
-        <Button size="sm" onClick={() => send.mutate()} disabled={send.isPending || !amountPaired} data-testid="button-send-notice">{send.isPending ? "Working…" : lane === "download" ? "Download draft" : "Send redemption notice"}</Button>
+        <Button size="sm" onClick={() => send.mutate()} disabled={send.isPending || amountProblem !== null} data-testid="button-send-notice">{send.isPending ? "Working…" : lane === "download" ? "Download draft" : "Send redemption notice"}</Button>
       </div>
       {outcome?.kind === "sent" && (
         <p data-testid="notice-outcome" role="status">{outcome.text}{outcome.expectedDeliveryDate ? ` Expected delivery: ${formatDate(outcome.expectedDeliveryDate)}.` : ""}</p>
       )}
       {outcome?.kind === "draft" && <p data-testid="notice-outcome" role="status">{REDEMPTION_NOTICE_DRAFT_TEXT}</p>}
       {outcome?.kind === "refused" && <p data-testid="notice-outcome" role="alert" className="text-destructive">{outcome.text}</p>}
+      {outcome?.kind === "refused" && outcome.needsAddress && <OwnerAddressButton certificateId={certificateId} buttonLabel="Enter the owner's address" testId="button-enter-owner-address" onSaved={() => setOutcome(null)} />}
       {outcome?.kind === "failed" && <p data-testid="notice-outcome" role="alert" className="text-destructive">{REDEMPTION_NOTICE_FAILURE_TEXT}</p>}
     </div>
   );
@@ -206,7 +266,7 @@ function LedgerEntryForm({ certificateId, queryKey }: { certificateId: string; q
       return apiRequest("POST", `/api/tax-certificates/${certificateId}/ledger`, body);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [queryKey] });
+      refreshLedgerReads(queryKey);
       toast({ title: "Recorded on the position record" });
       setDate("");
       setAmount("");

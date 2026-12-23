@@ -128,7 +128,7 @@ function StatusForms({ certificateId, clock, cert, onSaved }: { certificateId: s
         onSubmit={(e) => {
           e.preventDefault();
           if (!outcome || problem) return;
-          save.mutate(outcome === "redeemed" ? { status: outcome, redeemedAt, ...(cents === null ? {} : { redeemedAmountCents: cents }) } : { status: outcome });
+          save.mutate(outcome === "redeemed" ? { status: outcome, redeemedAt, redeemedAmountCents: cents } : { status: outcome });
         }}
       >
         <RadioGroup value={outcome ?? ""} onValueChange={(v) => setOutcome(v as Outcome)} aria-label="What happened to this certificate">
@@ -147,7 +147,7 @@ function StatusForms({ certificateId, clock, cert, onSaved }: { certificateId: s
                 <Input id={`${id}-amount`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby={`${id}-amount-hint`} />
               </div>
               <p id={`${id}-amount-hint`} className="text-xs text-muted-foreground sm:col-span-2">
-                If you leave the amount blank, AcreOS records its own computed payoff for that date, not what the county paid (nothing, if it has no rule for the state). You can correct it here later.
+                Enter what the county actually paid you. If you leave it blank, the amount shows as not recorded. You can add or correct it here later.
               </p>
             </div>
           )}
