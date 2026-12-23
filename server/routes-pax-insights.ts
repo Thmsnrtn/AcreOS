@@ -31,7 +31,8 @@ import { getPaxControls } from "./services/paxControls";
 import { PARKED_STATES } from "@shared/pax-controls";
 import { z } from "zod";
 import { clock } from "./utils/clock";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { asksVisibleTo, type LeadViewer } from "./services/noticeLeadScope";
 import { inLeadScope, leadOfObservation, rowsInLeadScope } from "./storage/leadScope";
 import { linkToObservedRecord } from "./services/today/observedRecordLink";
 import { routeParam } from "./utils/routeParams";
@@ -464,6 +465,24 @@ function parsePendingActionId(raw: string): number | null {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
+/**
+ * True when this person may not see the ask: it is about a lead that is not
+ * theirs or a ticket they did not open. They get the answer a missing ask gets.
+ * `args` is what an edit would turn it into.
+ */
+async function askIsHidden(req: AuthenticatedRequest, id: number, args?: Record<string, unknown>): Promise<boolean> {
+  const viewer = await leadViewerForRequest(req);
+  if (!viewer.scope) return false;
+  const orgId = getOrganization(req).id;
+  const [ask] = await db
+    .select()
+    .from(pendingActions)
+    .where(and(eq(pendingActions.id, id), eq(pendingActions.organizationId, orgId)));
+  if (!ask) return true;
+  const asks = args ? [ask, { ...ask, args }] : [ask];
+  return (await asksVisibleTo(orgId, viewer, asks)).length < asks.length;
+}
+
 // POST /api/pax/pending-actions/:id/approve
 router.post("/pending-actions/:id/approve", async (req: AuthenticatedRequest, res) => {
   try {
@@ -481,7 +500,7 @@ router.post("/pending-actions/:id/approve", async (req: AuthenticatedRequest, re
       .from(pendingActions)
       .where(and(eq(pendingActions.id, pendingActionId), eq(pendingActions.organizationId, org.id)))
       .limit(1);
-    if (!frozen) return Errors.notFound(res, "Pending action");
+    if (!frozen || (await askIsHidden(req, pendingActionId))) return Errors.notFound(res, "Pending action");
 
     const outcome = await approvePendingAction({
       organizationId: org.id,
@@ -551,6 +570,8 @@ router.post("/pending-actions/:id/reject", async (req: AuthenticatedRequest, res
       return Errors.badRequest(res, "Invalid pending action id");
     }
 
+    if (await askIsHidden(req, pendingActionId)) return Errors.notFound(res, "Pending action");
+
     const outcome = await rejectPendingAction({
       organizationId: org.id,
       pendingActionId,
@@ -589,6 +610,7 @@ router.post("/pending-actions/:id/revise", async (req: AuthenticatedRequest, res
       return Errors.validationFailed(res, parsed.error.issues);
     }
     const userId = getUserId(req);
+    if (await askIsHidden(req, pendingActionId, parsed.data.args)) return Errors.notFound(res, "Pending action");
 
     const outcome = await revisePendingAction({
       organizationId: org.id,
@@ -650,9 +672,11 @@ const PARKED_PENDING_ACTION_STATUSES: string[] = PARKED_STATES
  * The org's live asks (parked, unexpired) ordered by expiry — soonest first —
  * plus the asks that expired within the last 7 days, newest expiry first.
  * Org-scoped in BOTH queries (asserted on the rendered SQL by the gates).
+ * A member limited to their own leads gets the ones they may see, picked before
+ * the limit so their list and their count agree.
  */
-async function readNeedsYouRows(organizationId: number, limit: number, now: Date) {
-  const live = await db
+async function readNeedsYouRows(organizationId: number, limit: number, now: Date, viewer: LeadViewer) {
+  const allLive = db
     .select()
     .from(pendingActions)
     .where(
@@ -662,10 +686,9 @@ async function readNeedsYouRows(organizationId: number, limit: number, now: Date
         gt(pendingActions.expiresAt, now),
       ),
     )
-    .orderBy(asc(pendingActions.expiresAt))
-    .limit(limit);
+    .orderBy(asc(pendingActions.expiresAt));
   const expiredSince = new Date(now.getTime() - EXPIRED_LISTING_MS);
-  const expired = await db
+  const allExpired = db
     .select()
     .from(pendingActions)
     .where(
@@ -678,9 +701,12 @@ async function readNeedsYouRows(organizationId: number, limit: number, now: Date
         gte(pendingActions.expiresAt, expiredSince),
       ),
     )
-    .orderBy(desc(pendingActions.expiresAt))
-    .limit(limit);
-  return { live, expired };
+    .orderBy(desc(pendingActions.expiresAt));
+  if (!viewer.scope) return { live: await allLive.limit(limit), expired: await allExpired.limit(limit) };
+  return {
+    live: (await asksVisibleTo(organizationId, viewer, await allLive)).slice(0, limit),
+    expired: (await asksVisibleTo(organizationId, viewer, await allExpired)).slice(0, limit),
+  };
 }
 
 /**
@@ -748,7 +774,7 @@ router.get("/needs-you", async (req: AuthenticatedRequest, res) => {
     // human acting; the stance never gates this read.
     const controls = await getPaxControls(org.id);
     const [{ live, expired }, identities] = await Promise.all([
-      readNeedsYouRows(org.id, limit, now),
+      readNeedsYouRows(org.id, limit, now, await leadViewerForRequest(req)),
       resolveSendingIdentities(org.id),
     ]);
 
@@ -794,7 +820,7 @@ router.get("/needs-you", async (req: AuthenticatedRequest, res) => {
 router.get("/needs-you/count", async (req: AuthenticatedRequest, res) => {
   try {
     const org = getOrganization(req);
-    const count = await countPendingActions(org.id);
+    const count = await countPendingActions(org.id, await leadViewerForRequest(req));
     return res.json({ count });
   } catch (error: unknown) {
     logger.error("Pax needs-you count error", error instanceof Error ? error : undefined);

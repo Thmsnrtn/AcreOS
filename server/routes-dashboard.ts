@@ -6,9 +6,10 @@ import { leads, deals, properties, payments, notes, activityLog, goals, insertGo
 import { gte, lte, count as sqlCount } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { runPortfolioHealthJob, getActiveAlerts, dismissAlert } from "./services/portfolioHealth";
+import { runPortfolioHealthJob, getActiveAlerts, dismissAlert, alertIsHidden } from "./services/portfolioHealth";
 import { logger } from "./utils/logger";
 import { Errors } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
@@ -148,7 +149,7 @@ export function registerDashboardRoutes(app: Express): void {
       const org = req.organization;
       // Refresh alerts on each fetch (lightweight scan)
       await runPortfolioHealthJob(org.id);
-      const alerts = await getActiveAlerts(org.id);
+      const alerts = await getActiveAlerts(org.id, await leadViewerForRequest(req));
       res.json(alerts);
     } catch (err) {
       Errors.internal(res, err);
@@ -159,6 +160,7 @@ export function registerDashboardRoutes(app: Express): void {
     try {
       const org = req.organization;
       const alertId = parseInt(routeParam(req.params.id));
+      if (await alertIsHidden(org.id, await leadViewerForRequest(req), alertId)) return Errors.notFound(res, "Alert");
       if (!(await dismissAlert(org.id, alertId))) return Errors.notFound(res, "Alert");
       res.json({ success: true });
     } catch (err) {
