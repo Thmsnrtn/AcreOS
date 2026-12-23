@@ -118,19 +118,60 @@ function lineOf(source: string, piece: string): number {
   return at < 0 ? 0 : source.slice(0, at).split("\n").length;
 }
 
-/** Markup is read as text and attributes; an inline script is read as code. */
+/**
+ * The `<style>` and `<script>` elements of a page in order: where each starts,
+ * where its opening tag ends, where its body ends and where it ends. An element
+ * that never closes is not one, and is read as text like the rest of the page.
+ */
+function* rawElements(lower: string): Generator<{ name: "style" | "script"; start: number; bodyStart: number; bodyEnd: number; end: number }> {
+  const names = new Set(["style", "script"] as const);
+  let start = lower.indexOf("<s");
+  while (start >= 0 && names.size > 0) {
+    let next = start + 2;
+    const name = [...names].find((n) => lower.startsWith(n, start + 1) && !/[\w-]/.test(lower.charAt(start + 1 + n.length)));
+    if (name) {
+      const bodyStart = lower.indexOf(">", start) + 1;
+      const bodyEnd = bodyStart ? lower.indexOf(`</${name}`, bodyStart) : -1;
+      const end = bodyEnd < 0 ? 0 : lower.indexOf(">", bodyEnd) + 1;
+      if (end) {
+        yield { name, start, bodyStart, bodyEnd, end };
+        next = end;
+      } else {
+        // None closes after here, so looking again from each later one would only be slow.
+        names.delete(name);
+      }
+    }
+    start = lower.indexOf("<s", next);
+  }
+}
+
+/**
+ * Markup is read as text and attributes; an inline script is read as code and a
+ * stylesheet is not read. One pass, keeping the pieces between elements: nothing
+ * is cut out of a string that is then searched again, so a tag inside another
+ * cannot leave half of itself behind (2026-12-23).
+ */
 function fromMarkup(file: string, source: string): ScannedFile {
   let parsed = true;
   const units: ReadableText[] = [];
-  const rest = stripHtmlComments(source)
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, "")
-    .replace(/(<script\b[^>]*>)([\s\S]*?)<\/script\b[^>]*>/gi, (all: string, open: string, body: string) => {
-      if (/type="application\/(ld\+)?json"/i.test(open)) return all;
-      const inner = fromCode(`${file}.js`, body);
-      if (!inner.parsed) parsed = false;
-      units.push(...inner.units.map((u) => ({ ...u, line: lineOf(source, u.text) })));
-      return open;
-    });
+  const page = stripHtmlComments(source);
+  let rest = "";
+  let at = 0;
+  for (const el of rawElements(page.toLowerCase())) {
+    rest += page.slice(at, el.start);
+    at = el.end;
+    if (el.name === "style") continue;
+    const open = page.slice(el.start, el.bodyStart);
+    if (/type="application\/(ld\+)?json"/i.test(open)) {
+      rest += page.slice(el.start, el.end);
+      continue;
+    }
+    rest += open;
+    const inner = fromCode(`${file}.js`, page.slice(el.bodyStart, el.bodyEnd));
+    if (!inner.parsed) parsed = false;
+    units.push(...inner.units.map((u) => ({ ...u, line: lineOf(source, u.text) })));
+  }
+  rest += page.slice(at);
   for (const text of rest.split("\n")) {
     if (text.trim()) units.push({ line: lineOf(source, text), shape: "markup", text });
   }
