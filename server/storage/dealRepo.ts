@@ -18,6 +18,7 @@ import { ADMINISTRATIVE_DEAL_STATUSES, OPENING_DEAL_STATUSES, isDealStatus, vali
 import { BECOMES_OWNED_ON_CLOSE } from "@shared/lifecycle/property-statuses";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, dealReferences } from "./ownedReferences";
+import { contractWasAssignedAway } from "./assignedAway";
 
 /**
  * A deal status write the state machine refuses. Thrown by the repository —
@@ -169,34 +170,41 @@ function dealStatusRefusal(current: string | null | undefined, next: string, opt
  * that has already moved on (owned / listed / sold) or belongs to another
  * org matches no row and is left exactly as it is.
  *
- * Returns true when a property row actually transitioned.
+ * A contract assigned to a buyer closes too, but the buyer took title: that
+ * parcel goes back to "prospect", as Pass leaves it, never to "owned". One the
+ * wholesaler had marked "listed" goes back as well, unless it has a purchase
+ * date, which says the organization did buy it.
+ *
+ * Returns the status the property moved to, or null when no row moved.
  */
-async function markPropertyOwnedOnAcquisitionClose(organizationId: number, propertyId: number): Promise<boolean> {
+async function settlePropertyOnAcquisitionClose(organizationId: number, propertyId: number, dealId: number): Promise<"owned" | "prospect" | null> {
+  const next = (await contractWasAssignedAway(organizationId, dealId, propertyId)) ? "prospect" : "owned";
+  const preHeld = inArray(properties.status, [...BECOMES_OWNED_ON_CLOSE]);
   const rows = await db
     .update(properties)
-    .set({ status: "owned", updatedAt: clock.now() })
+    .set({ status: next, updatedAt: clock.now() })
     .where(
       and(
         eq(properties.id, propertyId),
         eq(properties.organizationId, organizationId),
-        inArray(properties.status, [...BECOMES_OWNED_ON_CLOSE]),
+        next === "owned" ? preHeld : or(preHeld, and(eq(properties.status, "listed"), isNull(properties.purchaseDate))),
       ),
     )
     .returning({ id: properties.id });
-  if (rows.length === 0) return false;
+  if (rows.length === 0) return null;
   // Every property-status writer passes through the listing-withdrawal hook
   // (the soldLandIsWithdrawn census): a status change that ends the holding
-  // withdraws the parcel's listings. "owned" IS held, so this withdraws
-  // nothing — it runs so this writer honours the same rule as every other
+  // withdraws the parcel's listings. "owned" IS held, so there it withdraws
+  // nothing and runs so this writer honours the same rule as every other
   // (same pattern as services/tax/landExit.ts). Its failure must not
   // un-report a transition that already happened, so it is logged, not thrown.
   try {
     const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
-    await withdrawListingsForUnheldProperty(organizationId, propertyId, "owned");
+    await withdrawListingsForUnheldProperty(organizationId, propertyId, next);
   } catch (err) {
     logger.warn(`[dealRepo] L-DEF-2 listing-withdrawal hook failed for property ${propertyId}: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return true;
+  return next;
 }
 
 /**
@@ -205,6 +213,7 @@ async function markPropertyOwnedOnAcquisitionClose(organizationId: number, prope
  * cost to subtract. Fill each one from the deal ONLY where it is blank: a
  * figure somebody entered is never overwritten. The price is the agreed price,
  * never the offer, and a closing date still ahead is a plan, not a purchase.
+ * A contract assigned to a buyer was never a purchase, so it fills neither.
  */
 async function fillBlankPurchaseFromDeal(
   organizationId: number,
@@ -213,6 +222,7 @@ async function fillBlankPurchaseFromDeal(
   const price = deal.acceptedAmount && Number(deal.acceptedAmount) > 0 ? deal.acceptedAmount : null;
   const boughtOn = deal.closingDate && deal.closingDate.getTime() <= clock.now().getTime() ? deal.closingDate : null;
   try {
+    if ((price || boughtOn) && (await contractWasAssignedAway(organizationId, deal.id, deal.propertyId))) return;
     if (price) {
       await db.update(properties).set({ purchasePrice: price, updatedAt: clock.now() })
         .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchasePrice)));
@@ -442,9 +452,9 @@ export const dealRepo = {
       // itself records that the close happened.
       if (updated.status === "closed" && updated.type === "acquisition" && updated.propertyId) {
         try {
-          const transitioned = await markPropertyOwnedOnAcquisitionClose(updated.organizationId, updated.propertyId);
-          if (transitioned) {
-            logger.info(`[storage.updateDeal] L-DEF-2: acquisition deal ${updated.id} closed — property ${updated.propertyId} marked owned`);
+          const movedTo = await settlePropertyOnAcquisitionClose(updated.organizationId, updated.propertyId, updated.id);
+          if (movedTo) {
+            logger.info(`[storage.updateDeal] L-DEF-2: acquisition deal ${updated.id} closed — property ${updated.propertyId} marked ${movedTo}`);
           }
         } catch (err) {
           logger.warn(`[storage.updateDeal] L-DEF-2 property-owned transition failed for deal ${updated.id} (property ${updated.propertyId}): ${err instanceof Error ? err.message : String(err)}`);
@@ -628,7 +638,7 @@ export const dealRepo = {
       for (const before of beforeRows) {
         if (before.status === "closed" || before.type !== "acquisition" || !before.propertyId) continue;
         try {
-          await markPropertyOwnedOnAcquisitionClose(orgId, before.propertyId);
+          await settlePropertyOnAcquisitionClose(orgId, before.propertyId, before.id);
         } catch (err) {
           logger.warn(`[storage.bulkUpdateDeals] L-DEF-2 property-owned transition failed for deal ${before.id} (property ${before.propertyId}): ${err instanceof Error ? err.message : String(err)}`);
         }
