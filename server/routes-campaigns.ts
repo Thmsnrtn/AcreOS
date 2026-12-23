@@ -2148,8 +2148,8 @@ export function registerCampaignRoutes(app: Express): void {
       const confidenceLabel = !hasEnoughData
         ? "Insufficient data (need 50+ sends per variant)"
         : isSignificant
-        ? "Statistically significant (>10% lift with 50+ sends)"
-        : "Not yet significant";
+        ? "Ahead by more than 10%, with 50+ sends each. This is a simple threshold, not a statistical test."
+        : "Too close to call yet";
 
       res.json({
         hasVariants: true,
@@ -2168,7 +2168,7 @@ export function registerCampaignRoutes(app: Express): void {
         recommendation: isSignificant
           ? `Declare "${top.name}" as winner — it has a ${Number((top.responseRate * 100).toFixed(2))}% response rate.`
           : hasEnoughData
-          ? `"${top.name}" is leading but the difference is not yet statistically significant. Continue sending.`
+          ? `"${top.name}" is ahead, but not by enough to pick a winner. Keep sending.`
           : `Not enough data yet. Each variant needs at least 50 sends (current minimum: ${minSends}).`,
       });
     } catch (err: any) {

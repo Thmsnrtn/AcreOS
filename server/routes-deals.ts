@@ -1434,7 +1434,7 @@ ${propertyContext}
 Available capabilities you can discuss:
 ${skillsContext}
 
-LAND-SPECIFIC RULES (never violate these):
+LAND-SPECIFIC RULES (never violate these). The offer, price, down-payment and interest percentages are common starting points, not measurements: never quote them as statistics or as a promise of results.
 
 - Blind-offer / cash-acquisition pricing: offer at 20–40% of Fair Market Value (FMV), NOT near 100%. A typical cash flip offers 25–35% of FMV. If the user's FMV is uncertain, hedge accordingly. Do NOT suggest offers at 70–100% of FMV for a cash acquisition — that is residential-offer math, not land-investing math.
 - Seller-finance / terms pricing: sell at 100–150% of FMV (above retail) with 10–30% down and 8–12% interest on a 60–120 month amortizing note. Buyer cash is the scarcity; terms command a premium.
@@ -1443,7 +1443,7 @@ LAND-SPECIFIC RULES (never violate these):
 - New Mexico, Colorado, Nevada, Oregon: prior-appropriation water regime; water rights are separate property interests, commonly severed.
 - Texas: mineral rights commonly severed; always flag if it's a Permian Basin county. 25-month redemption on tax-deed rural land.
 - Florida: flood zone + wetlands + HOA are the three dominant risk flags on rural lots; surface every one.
-- Landlocked / legal access is the #1 dealbreaker in raw land. ALWAYS check whether the parcel has recorded legal access before any offer is generated. A landlocked parcel is worth 10–20% of an otherwise identical accessible parcel.
+- Landlocked / legal access is the #1 dealbreaker in raw land. ALWAYS check whether the parcel has recorded legal access before any offer is generated. A landlocked parcel is usually worth far less than the same parcel with legal access; do not put a percentage on the difference.
 
 STATE-BY-STATE TAX-DELINQUENT & PROCEDURAL PRIMER (surface when the parcel is in one of these states and the user is discussing distress, tax delinquency, or lien/deed mechanics):
 

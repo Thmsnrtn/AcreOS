@@ -132,6 +132,7 @@ OUTPUT FORMAT — strict JSON, no markdown fence, no commentary:
 
 Every script must:
 - Be specific. No vague pains, no abstract benefits.
+- State no statistic, study, percentage, multiple or customer result unless it appears word for word in the USPs above or in the founder's direction. None is supplied otherwise, so any other figure would be invented. This applies to stat_then_demo too: without a supplied figure, open on the situation.
 - Honor the voice. If a script could be said by a guru influencer, rewrite it.
 - Be safe. No banned phrases, no compliance triggers. The reviewer will reject mechanically.
 - Be platform-aware. The intent string encodes platform + format — write to that.`;
