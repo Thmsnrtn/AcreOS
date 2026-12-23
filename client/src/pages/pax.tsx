@@ -218,12 +218,14 @@ interface UsageLimitsResponse {
     ai_requests: { current: number; limit: number | null; percentage: number | null };
   };
   /**
-   * The shared monthly AI allowance snapshot (founder decision 2026-10-08):
-   * current/threshold are CENTS of included AI used / included this month.
+   * The included-AI snapshot (founder decision 2026-10-08): current/threshold
+   * are CENTS of included AI used / included this month — or, when `trial`,
+   * over the whole trial (founder ruling 20).
    */
   aiTurns?: {
     current: number;
     threshold: number | null;
+    trial?: boolean;
     unit?: "cents";
     percentage: number | null;
     warning: boolean;
@@ -264,6 +266,9 @@ function PaxDailyCapBadge() {
   if (aiTurns?.byokActive) return null;
   if (aiTurns && aiTurns.threshold !== null && (aiTurns.blocked || aiTurns.warning)) {
     const blocked = aiTurns.blocked;
+    const usedLine = aiTurns.trial
+      ? `${Math.min(100, aiTurns.percentage ?? 0)}% of your trial's included AI used`
+      : `${fmtAllowance(aiTurns.current)} of ${fmtAllowance(aiTurns.threshold)} included AI this month`;
     return (
       <div
         className={
@@ -272,7 +277,7 @@ function PaxDailyCapBadge() {
             : "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-acr-warn/40 bg-acr-warn-soft px-3 py-2"
         }
         role={blocked ? "alert" : "status"}
-        aria-label={`Included AI usage: ${fmtAllowance(aiTurns.current)} of ${fmtAllowance(aiTurns.threshold)} this month`}
+        aria-label={`Included AI usage: ${usedLine}`}
       >
         <div className="flex items-center gap-2 text-sm">
           <Sparkles
@@ -280,7 +285,7 @@ function PaxDailyCapBadge() {
             aria-hidden="true"
           />
           <span className={blocked ? "font-medium tabular-nums text-acr-neg" : "font-medium tabular-nums text-acr-warn"}>
-            {fmtAllowance(aiTurns.current)} of {fmtAllowance(aiTurns.threshold)} included AI this month
+            {usedLine}
           </span>
           <span className={blocked ? "text-acr-neg" : "text-acr-warn"}>
             {blocked

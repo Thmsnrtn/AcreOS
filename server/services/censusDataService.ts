@@ -79,6 +79,11 @@ export interface BuildingPermitsData {
   permitsPerCapita: number; // permits per 1,000 residents
 }
 
+interface CountySignal {
+  name: string;
+  status: "favourable" | "unfavourable" | "neutral" | "not_measured";
+}
+
 export interface CountyOpportunityProfile {
   state: string;
   county: string;
@@ -86,9 +91,12 @@ export interface CountyOpportunityProfile {
   migration: CountyMigration | null;
   permits: BuildingPermitsData | null;
   metroProximityMiles: number | null;
-  opportunityScore: number; // 0-100 composite
+  /** 0-100 composite of the signals that were measured; null when none was. */
+  opportunityScore: number | null;
   opportunityFactors: string[];
   warningFactors: string[];
+  /** Every signal the score can use, and what was measured for it. */
+  countySignals: CountySignal[];
   investorThesis: string;
 }
 
@@ -271,7 +279,9 @@ export async function fetchBuildingPermits(
     const headers = rows[0];
     const data = rows[1];
 
-    const permits = parseInt(data[headers.indexOf("BLDGS")]) || 0;
+    const permits = parseInt(data[headers.indexOf("BLDGS")]);
+    // No permit count is not a count of zero: leave it unmeasured.
+    if (!Number.isFinite(permits)) return null;
 
     return {
       state: stateFips,
@@ -389,13 +399,16 @@ export async function buildCountyOpportunityProfile(
   }
 
   // Build opportunity score
-  const { score, factors, warnings, thesis } = scoreOpportunity(
+  const { score, factors, warnings, signals, thesis } = scoreOpportunity(
     demographics,
     permits,
     metroProximityMiles
   );
 
-  const migration: CountyMigration | null = demographics ? {
+  // The ACS query carries no prior-year population, so it stores a placeholder
+  // change of 0. That read as "weak" migration for every county; a change
+  // nobody measured is absent instead.
+  const migration: CountyMigration | null = demographics && demographics.populationChangeFromPriorYear !== 0 ? {
     state: state.toUpperCase(),
     county,
     year: demographics.year,
@@ -419,6 +432,7 @@ export async function buildCountyOpportunityProfile(
     opportunityScore: score,
     opportunityFactors: factors,
     warningFactors: warnings,
+    countySignals: signals,
     investorThesis: thesis,
   };
 }
@@ -427,87 +441,91 @@ function scoreOpportunity(
   demo: CountyDemographics | null,
   permits: BuildingPermitsData | null,
   metroMiles?: number
-): { score: number; factors: string[]; warnings: string[]; thesis: string } {
+): { score: number | null; factors: string[]; warnings: string[]; signals: CountySignal[]; thesis: string } {
   let score = 50; // Base score
   const factors: string[] = [];
   const warnings: string[] = [];
+  const signals: CountySignal[] = [];
+  // Record one signal: its points, and the sentence that goes with a good or bad reading.
+  const signal = (name: string, measured: boolean, points = 0, note?: string, isWarning = points < 0) => {
+    const status = !measured ? "not_measured" : isWarning ? "unfavourable" : points > 0 ? "favourable" : "neutral";
+    signals.push({ name, status });
+    if (!measured) return;
+    score += points;
+    if (note) (isWarning ? warnings : factors).push(note);
+  };
 
   // Metro proximity (2-3 hour drive = sweet spot for weekend land demand)
-  if (metroMiles !== undefined) {
-    if (metroMiles >= 60 && metroMiles <= 200) {
-      score += 15;
-      factors.push(`Ideal distance from metro (${metroMiles} miles — weekend recreational demand)`);
-    } else if (metroMiles < 60) {
-      score += 5;
-      factors.push("Close to metro — higher prices but strong buyer demand");
-    } else {
-      score -= 10;
-      warnings.push(`Remote location (${metroMiles}+ miles) may limit buyer pool`);
-    }
-  }
+  if (metroMiles === undefined || !Number.isFinite(metroMiles)) signal("distance from a metro", false);
+  else if (metroMiles >= 60 && metroMiles <= 200) signal("distance from a metro", true, 15, `Ideal distance from metro (${metroMiles} miles — weekend recreational demand)`);
+  else if (metroMiles < 60) signal("distance from a metro", true, 5, "Close to metro — higher prices but strong buyer demand");
+  else signal("distance from a metro", true, -10, `Remote location (${metroMiles}+ miles) may limit buyer pool`);
 
-  if (demo) {
-    // Population sweet spot: 10,000-75,000 (rural but not too remote)
-    if (demo.population >= 10000 && demo.population <= 75000) {
-      score += 10;
-      factors.push("Ideal county size for land investing (rural but accessible)");
-    } else if (demo.population > 150000) {
-      score -= 5;
-      warnings.push("Large county may have higher competition and prices");
-    } else if (demo.population < 5000) {
-      score -= 10;
-      warnings.push("Very small county — thin buyer pool, harder to sell");
-    }
+  // Population sweet spot: 10,000-75,000 (rural but not too remote)
+  const population = demo?.population ?? 0;
+  if (population <= 0) signal("county size", false);
+  else if (population >= 10000 && population <= 75000) signal("county size", true, 10, "Ideal county size for land investing (rural but accessible)");
+  else if (population > 150000) signal("county size", true, -5, "Large county may have higher competition and prices");
+  else if (population < 5000) signal("county size", true, -10, "Very small county — thin buyer pool, harder to sell");
+  else signal("county size", true);
 
-    // Owner-occupied rate (high = established community, stable demand)
-    if (demo.ownerOccupiedRate > 70) {
-      score += 8;
-      factors.push("High homeownership rate — stable, community-oriented area");
-    }
+  // Owner-occupied rate (high = established community, stable demand).
+  // The Census returns a negative code, and the parser a 0, when it has no figure.
+  const owners = demo?.ownerOccupiedRate ?? 0;
+  if (!(owners > 0)) signal("homeownership", false);
+  else if (owners > 70) signal("homeownership", true, 8, "High homeownership rate — stable, community-oriented area");
+  else signal("homeownership", true);
 
-    // Income levels (not too poor, not too rich for the land model)
-    if (demo.medianHouseholdIncome >= 40000 && demo.medianHouseholdIncome <= 80000) {
-      score += 5;
-      factors.push("Middle-income area — good fit for owner-financed land buyers");
-    }
+  // Income levels (not too poor, not too rich for the land model)
+  const income = demo?.medianHouseholdIncome ?? 0;
+  if (!(income > 0)) signal("household income", false);
+  else if (income >= 40000 && income <= 80000) signal("household income", true, 5, "Middle-income area — good fit for owner-financed land buyers");
+  else signal("household income", true);
 
-    // Poverty rate (very high poverty = buyers may struggle with payments)
-    if (demo.povertyRate > 25) {
-      score -= 8;
-      warnings.push("High poverty rate — owner-finance default risk elevated");
-    }
-  }
+  // Poverty rate (very high poverty = buyers may struggle with payments)
+  const poverty = demo?.povertyRate ?? 0;
+  if (!(poverty > 0)) signal("poverty rate", false);
+  else if (poverty > 25) signal("poverty rate", true, -8, "High poverty rate — owner-finance default risk elevated");
+  else signal("poverty rate", true);
 
   // Building permits (construction = demand, land values rising)
-  if (permits) {
-    if (permits.totalPermits > 200) {
-      score += 12;
-      factors.push("Strong new construction activity — rising land demand");
-    } else if (permits.totalPermits > 50) {
-      score += 6;
-      factors.push("Moderate construction activity — healthy growth");
-    } else if (permits.totalPermits < 10) {
-      warnings.push("Very low building activity — limited development pressure");
-    }
-  }
+  if (!permits) signal("building permits", false);
+  else if (permits.totalPermits > 200) signal("building permits", true, 12, "Strong new construction activity — rising land demand");
+  else if (permits.totalPermits > 50) signal("building permits", true, 6, "Moderate construction activity — healthy growth");
+  else if (permits.totalPermits < 10) signal("building permits", true, 0, "Very low building activity — limited development pressure", true);
+  else signal("building permits", true);
 
-  // Generate thesis
-  const thesis = generateInvestorThesis(score, factors, warnings);
-
-  return { score: Math.max(0, Math.min(100, score)), factors, warnings, thesis };
+  const anyMeasured = signals.some((s) => s.status !== "not_measured");
+  return {
+    score: anyMeasured ? Math.max(0, Math.min(100, score)) : null,
+    factors,
+    warnings,
+    signals,
+    thesis: describeCountySignals(signals),
+  };
 }
 
-function generateInvestorThesis(score: number, factors: string[], warnings: string[]): string {
-  if (score >= 75) {
-    return `Strong buy county. ${factors.slice(0, 2).join(". ")}. This county checks all the boxes for the land investing model: accessible from major metro, right size for a healthy buyer pool, and demographic profile matching owner-financed land buyers. Run a campaign here.`;
-  }
-  if (score >= 55) {
-    return `Selective buy county. Good fundamentals with ${factors.length} positive signals, but ${warnings.length} factors to watch. Test with a small campaign (500-1,000 letters) before scaling.`;
-  }
-  if (score >= 40) {
-    return `Watch list. Some positive characteristics but notable risks: ${warnings.slice(0, 2).join("; ")}. Monitor for 1-2 quarters before committing to a campaign.`;
-  }
-  return `Caution advised. Multiple risk factors: ${warnings.slice(0, 2).join("; ")}. Consider other counties in this state before targeting this one.`;
+/**
+ * What was measured about the county, in one or two sentences. This is county
+ * data only: it holds no parcel and no price, so it can never say "buy". It
+ * used to open with "Strong buy county" and claim every box was checked, even
+ * when some of the boxes had no data.
+ */
+function describeCountySignals(signals: CountySignal[]): string {
+  const names = (status: CountySignal["status"]) => signals.filter((s) => s.status === status).map((s) => s.name);
+  const measured = signals.filter((s) => s.status !== "not_measured").length;
+  const missing = names("not_measured");
+  if (measured === 0) return `Nothing was measured for this county (no ${missing.join(", ")}), so there is no read on it.`;
+
+  const good = names("favourable");
+  const bad = names("unfavourable");
+  const parts = [
+    `${good.length} of ${measured} measured county ${measured === 1 ? "signal is" : "signals are"} favourable${good.length ? `: ${good.join(", ")}` : ""}.`,
+  ];
+  if (bad.length) parts.push(`Unfavourable: ${bad.join(", ")}.`);
+  if (missing.length) parts.push(`Not measured: ${missing.join(", ")}.`);
+  parts.push("This describes the county, not the price of any parcel in it.");
+  return parts.join(" ");
 }
 
 // ---------------------------------------------------------------------------

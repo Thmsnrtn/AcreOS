@@ -37,7 +37,7 @@ interface Props {
 }
 
 const COLOR_PRINCIPAL = "var(--acr-brand)";
-const COLOR_INTEREST = "var(--acr-accent)";
+const COLOR_INTEREST = "var(--acr-chart-b)";
 const COLOR_LATE = "var(--acr-warn)";
 
 function shortMonth(yyyymm: string): string {

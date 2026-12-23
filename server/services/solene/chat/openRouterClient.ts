@@ -18,6 +18,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { APP_ORIGIN } from "@shared/brand";
 import { logger } from "../../../utils/logger";
 
 // ============================================================================
@@ -102,7 +103,7 @@ const DEFAULT_BASE_URL =
   "https://openrouter.ai";
 
 const DEFAULT_REFERER =
-  process.env.SOLENE_CHAT_OPENROUTER_REFERER ?? "https://acreos.io";
+  process.env.SOLENE_CHAT_OPENROUTER_REFERER ?? APP_ORIGIN;
 
 const DEFAULT_TITLE = "AcreOS Solene";
 

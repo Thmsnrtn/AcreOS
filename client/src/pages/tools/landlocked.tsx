@@ -7,6 +7,7 @@
  * renders the server's words; it never infers an answer itself.
  */
 import { useRef, useState } from "react";
+import { APP_ORIGIN } from "@shared/brand";
 import { Link } from "wouter";
 import { ArrowLeft, CheckCircle2, CircleAlert, CircleHelp, Loader2 } from "lucide-react";
 import { usePageMeta } from "@/hooks/use-document-title";
@@ -83,7 +84,7 @@ export default function LandlockedCheckPage() {
   return (
     <main className="min-h-screen bg-background pb-24 lg:pb-0">
       <OpenGraph
-        url="https://acreos.io/tools/landlocked"
+        url={`${APP_ORIGIN}/tools/landlocked`}
         title="Is this parcel landlocked? — AcreOS"
         description="A free road-access check from AcreOS's own verified data, with its source, date and limits."
       />

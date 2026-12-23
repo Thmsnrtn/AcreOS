@@ -1,4 +1,5 @@
 import { useClerk } from "@clerk/react";
+import { OWN_DOMAINS } from "@shared/brand";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthUserView } from "@shared/accountViews";
 import { hasAnyClerkSession } from "@/lib/clerk-session-detect";
@@ -195,7 +196,7 @@ export function useAuth() {
       const name = raw.split("=")[0].trim();
       if (!name) continue;
       if (/^(__session|__client|__clerk)/.test(name)) {
-        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.acreos.io`;
+        for (const d of OWN_DOMAINS) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.${d}`;
         document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
       }
     }

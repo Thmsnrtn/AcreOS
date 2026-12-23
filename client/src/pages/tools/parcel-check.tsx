@@ -17,6 +17,7 @@
  * still named — we never fabricate a value to make the page look complete.
  */
 import { useState, useRef, useEffect, useMemo } from "react";
+import { APP_ORIGIN } from "@shared/brand";
 import { Link } from "wouter";
 import { AnimatePresence } from "framer-motion";
 import { motion } from "@/lib/motion-features";
@@ -51,7 +52,7 @@ const JSON_LD = {
   description: DESCRIPTION,
   applicationCategory: "BusinessApplication",
   operatingSystem: "Any (web)",
-  url: "https://acreos.io/tools/parcel-check",
+  url: `${APP_ORIGIN}/tools/parcel-check`,
   offers: {
     "@type": "Offer",
     price: "0",
@@ -60,7 +61,7 @@ const JSON_LD = {
   publisher: {
     "@type": "Organization",
     name: "AcreOS",
-    url: "https://acreos.io",
+    url: APP_ORIGIN,
   },
 } as const;
 
@@ -337,7 +338,7 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
   return (
     <main className="min-h-screen bg-background pb-24 lg:pb-0">
       <OpenGraph
-        url="https://acreos.io/tools/parcel-check"
+        url={`${APP_ORIGIN}/tools/parcel-check`}
         title={`${TITLE} — AcreOS`}
         description={DESCRIPTION}
       />
@@ -502,7 +503,7 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
                     // Inside an iframe a wouter <Link> would navigate the host's
                     // embed; use a real external anchor opening AcreOS in a new tab.
                     <a
-                      href="https://acreos.io/auth?mode=register&utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed_cta"
+                      href={`${APP_ORIGIN}/auth?mode=register&utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed_cta`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -566,7 +567,7 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
           <p className="mt-8 text-center text-xs text-muted-foreground">
             Powered by{" "}
             <a
-              href="https://acreos.io/tools/parcel-check?utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed"
+              href={`${APP_ORIGIN}/tools/parcel-check?utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed`}
               target="_blank"
               rel="noopener noreferrer"
               className="font-medium underline underline-offset-2 hover:text-foreground"

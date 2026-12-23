@@ -150,7 +150,7 @@ const SEVERITY_STYLES: Record<string, { bg: string; text: string; border: string
 // re-tint when the user switches themes.
 const STATUS_COLORS: Record<string, string> = {
   active: "var(--acr-pos)",
-  delinquent: "var(--acr-accent)",
+  delinquent: "var(--acr-chart-b)",
   paid_off: "var(--acr-brand)",
   defaulted: "var(--acr-neg)",
   pending: "var(--acr-warn)",

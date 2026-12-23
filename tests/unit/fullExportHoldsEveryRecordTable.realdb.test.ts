@@ -1,0 +1,130 @@
+/**
+ * "Export everything" holds the rentals, tax certificates, custom fields,
+ * campaigns and tasks, for this organization only (2026-12-21).
+ *
+ * The Settings copy promised everything an organization holds; the archive had
+ * none of these. Builds the real ZIP on a real database holding two
+ * organizations' rows, and opens it.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import JSZip from "jszip";
+import { realDbAvailable, useRealDb } from "../helpers/realDb";
+
+useRealDb("fullExportHoldsEveryRecordTable.realdb.test.ts");
+vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+
+const tag = `fx${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const MINE = `mine-${tag}`;
+const THEIRS = `theirs-${tag}`;
+let db: typeof import("../../server/db").db;
+let s: typeof import("../../shared/schema");
+let orm: typeof import("drizzle-orm");
+let orgs: number[] = [];
+let zip: JSZip;
+
+/** One row in every exported table, each carrying `mark` in a text column. */
+async function seed(organizationId: number, mark: string) {
+  const one = async (table: unknown, values: Record<string, unknown>) =>
+    ((await db.insert(table as never).values(values as never).returning()) as Array<{ id: never }>)[0].id;
+  const o = { organizationId };
+  const propertyId = await one(s.properties, { ...o, apn: mark, county: "Travis", state: "TX", sizeAcres: "1" });
+  await one(s.leads, { ...o, firstName: "Ada", lastName: mark, email: `ada@${mark}.test` });
+  const tenantId = await one(s.tenants, {
+    ...o, firstName: "Tess", lastName: mark, dateOfBirth: "1980-02-03", governmentIdLast4: "9876", screeningCreditScore: 612, screeningHasPriorEviction: true, screeningIncomeMonthlyCents: 432100,
+  });
+  await one(s.rentalUnits, { ...o, propertyId, label: mark, marketRentCents: 125050 });
+  const leaseId = await one(s.rentalLeases, { ...o, propertyId, startDate: "2026-01-01", monthlyRentCents: 120050, state: "TX", notes: `${mark}, two\nlines` });
+  await one(s.leaseTenants, { ...o, leaseId, tenantId });
+  await one(s.leaseAddendums, { ...o, leaseId, kind: "pets", title: mark });
+  const rentChargeId = await one(s.rentCharges, { ...o, leaseId, chargedForMonth: "2026-02-01", dueDate: "2026-02-01", amountCents: 120050, balanceCents: 5, notes: mark });
+  const paymentId = await one(s.rentPayments, { ...o, leaseId, amountCents: 120045, receivedAt: "2026-02-02", notes: mark, operationKey: `op-${mark}` });
+  await one(s.rentPaymentAllocations, {
+    ...o, paymentId, rentChargeId, leaseId, sequence: 1, appliedToRentCents: 120045, appliedToLateFeeCents: 0, appliedCents: 120045, balanceBeforeCents: 120050, balanceAfterCents: 5, orderRule: mark,
+  });
+  await one(s.securityDeposits, { ...o, leaseId, tenantId, heldCents: 100000, dispositionLetterMarkdown: mark });
+  await one(s.taxCertificates, { ...o, state: "FL", county: "Polk", apn: mark, saleType: "tax_lien", saleDate: "2026-05-01", purchaseAmountCents: 98765, redemptionDeadline: "2028-05-01" });
+  const definitionId = await one(s.customFieldDefinitions, { ...o, entityType: "lead", fieldName: mark, fieldLabel: `=${mark}`, fieldType: "text" });
+  await one(s.customFieldValues, { definitionId, entityId: 1, value: mark });
+  await one(s.campaigns, { ...o, name: mark, type: "email", targetCriteria: { state: "TX" } });
+  await one(s.tasks, { ...o, title: mark, createdBy: "u" });
+}
+
+describe.runIf(realDbAvailable)("the full export", () => {
+  let tables: typeof import("../../server/services/fullExportTables");
+  const text = (name: string) => zip.file(name)!.async("string");
+  const parsed = async (name: string) => (await import("../../server/services/importExport")).parseCSV(await text(name));
+
+  beforeAll(async () => {
+    ({ db } = await import("../../server/db"));
+    s = await import("../../shared/schema");
+    orm = await import("drizzle-orm");
+    tables = await import("../../server/services/fullExportTables");
+    const { runExportJob } = await import("../../server/services/migrationJobs");
+    for (const mark of [MINE, THEIRS]) {
+      const [org] = await db.insert(s.organizations).values({ name: mark, slug: mark, ownerId: mark } as never).returning();
+      orgs.push(org.id);
+      await seed(org.id, mark);
+    }
+    const [job] = await db.insert(s.exportJobs)
+      .values({ organizationId: orgs[0], userId: MINE, kind: "everything", status: "running", params: { includeAttachments: false } } as never).returning();
+    await runExportJob(job);
+    const [done] = await db.select().from(s.exportJobs).where(orm.eq(s.exportJobs.id, job.id));
+    expect(done.status, done.errorMessage ?? "").toBe("completed");
+    zip = await JSZip.loadAsync(done.archiveBytes!);
+  }, 120_000);
+
+  afterAll(async () => {
+    const { pool } = await import("../../server/db");
+    if (orgs.length) {
+      const defs = db.select({ id: s.customFieldDefinitions.id }).from(s.customFieldDefinitions).where(orm.inArray(s.customFieldDefinitions.organizationId, orgs));
+      await db.delete(s.customFieldValues).where(orm.inArray(s.customFieldValues.definitionId, defs)).catch(() => undefined);
+      for (const t of [
+        s.exportJobs, s.rentPaymentAllocations, s.rentPayments, s.rentCharges, s.securityDeposits, s.leaseAddendums, s.leaseTenants, s.rentalLeases, s.rentalUnits, s.tenants,
+        s.taxCertificates, s.customFieldDefinitions, s.campaigns, s.tasks, s.activityLog, s.leads, s.properties,
+      ]) await db.delete(t).where(orm.inArray(t.organizationId, orgs)).catch(() => undefined);
+      await db.delete(s.organizations).where(orm.inArray(s.organizations.id, orgs)).catch(() => undefined);
+    }
+    await pool.end();
+  });
+
+  it("holds one CSV per table, with this organization's row and nobody else's", async () => {
+    expect(tables.FULL_EXPORT_TABLES.map((t) => t.entity)).toEqual([
+      "tenants", "rental-units", "leases", "lease-tenants", "lease-addendums", "rent-charges", "rent-payments", "rent-payment-allocations",
+      "security-deposits", "tax-certificates", "custom-fields", "custom-field-values", "campaigns", "tasks",
+    ]);
+    const counts = JSON.parse(await text("schema.json")).counts;
+    for (const { entity } of tables.FULL_EXPORT_TABLES) {
+      const rows = await parsed(`${entity}.csv`);
+      expect(rows, entity).toHaveLength(1);
+      const csv = await text(`${entity}.csv`);
+      expect(csv, entity).not.toContain(THEIRS);
+      if (entity !== "lease-tenants") expect(csv, entity).toContain(MINE);
+      expect(counts[entity.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())], entity).toBe(1);
+    }
+  });
+
+  it("writes money in dollars and never runs a formula", async () => {
+    expect((await parsed("rent-charges.csv"))[0]).toMatchObject({ amount: "1200.50", balance: "0.05" });
+    expect((await parsed("tax-certificates.csv"))[0]).toMatchObject({ purchaseAmount: "987.65" });
+    expect(await text("custom-fields.csv")).not.toMatch(/(^|,)"?=/m);
+  });
+
+  it("leaves out identity numbers, screening records and internal keys, and says so", async () => {
+    const [tenant] = await parsed("tenants.csv");
+    for (const c of ["dateOfBirth", "governmentIdLast4", "screeningCreditScore", "screeningHasPriorEviction", "screeningHasCriminalRecord", "screeningIncomeMonthly", "screeningCriteriaMet", "organizationId"]) expect(Object.keys(tenant), c).not.toContain(c);
+    expect(await text("tenants.csv")).not.toMatch(/1980-02-03|9876|612|4321/);
+    expect(await text("rent-payments.csv")).not.toContain(`op-${MINE}`);
+    expect(await text("README.md")).toMatch(/Not in this archive: tenants' dates of birth, ID digits and\s+screening records/);
+  });
+
+  it("the README names every file in the archive", async () => {
+    const readme = await text("README.md");
+    for (const name of Object.keys(zip.files).filter((n) => n !== "README.md")) expect(readme, name).toContain(`\`${name}\``);
+  });
+
+  it("still re-imports: the archive's leads and properties go into another organization as they are", async () => {
+    const { importLeads, importProperties } = await import("../../server/services/importExport");
+    expect(await importLeads(await parsed("leads.csv"), orgs[1])).toMatchObject({ successCount: 1, errorCount: 0 });
+    expect(await importProperties(await parsed("properties.csv"), orgs[1])).toMatchObject({ successCount: 1, errorCount: 0 });
+  });
+});

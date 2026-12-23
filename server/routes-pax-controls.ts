@@ -108,6 +108,7 @@ import { getPaxControls, type PaxControlsState } from "./services/paxControls";
 import { countPendingActions } from "./services/approvalKernel";
 import { recordPaxEffect } from "./services/paxReceipts";
 import { listPaxReceipts } from "./services/paxReceiptsReader";
+import { withoutOthersTickets } from "./services/support/ticketAccess";
 import { REMINDER_STATUS } from "./services/financeAgent";
 import { clock } from "./utils/clock";
 
@@ -1060,7 +1061,7 @@ router.get("/receipts", async (req: AuthenticatedRequest, res: Response) => {
       limit: Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
       cursor,
     });
-    return res.json(page);
+    return res.json({ ...page, items: await withoutOthersTickets(req, page.items) });
   } catch (error) {
     logger.error("[pax-controls] GET /receipts failed", error as Error, { orgId: req.organization?.id });
     return Errors.internal(res, error);

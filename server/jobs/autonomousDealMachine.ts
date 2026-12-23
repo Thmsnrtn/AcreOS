@@ -40,6 +40,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import {
   leads,
   deals,
@@ -635,7 +636,7 @@ async function collectEnhancedBriefingData(
 }
 
 function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
-  const appUrl = process.env.APP_URL || "https://app.acreos.io";
+  const appUrl = appOrigin();
 
   const urgencyColors = {
     critical: "#ef4444",
@@ -680,7 +681,7 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
   // counts something that happened.
   const overnightTiles: Array<{ value: number; label: string; color: string }> = [
     { value: data.overnightActivity.hotDealsFound, label: "Hot Deals Found", color: "#dc2626" },
-    { value: data.overnightActivity.newDealsFound, label: "Matched", color: "#1e3a5f" },
+    { value: data.overnightActivity.newDealsFound, label: "Matched", color: "#174B40" },
     ...(data.overnightActivity.leadsAutoEnrolled > 0
       ? [{ value: data.overnightActivity.leadsAutoEnrolled, label: "Leads Added", color: "#059669" }]
       : []),
@@ -710,7 +711,7 @@ ${overnightTiles
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 640px; margin: 0 auto; padding: 20px; color: #1a1a1a; background: #ffffff;">
 
-  <div style="background: linear-gradient(135deg, #0f2a4a 0%, #1a4a3a 100%); padding: 28px; border-radius: 12px; margin-bottom: 20px;">
+  <div style="background: #123B32; padding: 28px; border-radius: 12px; margin-bottom: 20px;">
     <div style="display: flex; justify-content: space-between; align-items: center;">
       <div>
         <h1 style="color: white; margin: 0; font-size: 22px;">☀️ Good Morning, ${data.recipientName}</h1>
@@ -730,7 +731,7 @@ ${overnightTiles
     <h2 style="margin: 0 0 12px; font-size: 15px; color: #374151;">📊 Pipeline Snapshot</h2>
     <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
       <div style="text-align: center; background: white; padding: 10px; border-radius: 6px;">
-        <div style="font-size: 24px; font-weight: 700; color: #1e3a5f;">${data.pipeline.activeDeals}</div>
+        <div style="font-size: 24px; font-weight: 700; color: #174B40;">${data.pipeline.activeDeals}</div>
         <div style="font-size: 11px; color: #6b7280;">Active Deals</div>
       </div>
       <div style="text-align: center; background: white; padding: 10px; border-radius: 6px;">
@@ -773,7 +774,7 @@ ${overnightTiles
   </div>
 
   <div style="text-align: center; margin: 20px 0;">
-    <a href="${appUrl}/dashboard" style="display: inline-block; background: #1e3a5f; color: white; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">Open AcreOS →</a>
+    <a href="${appUrl}/dashboard" style="display: inline-block; background: #174B40; color: white; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">Open AcreOS →</a>
   </div>
 
   <p style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 16px;">

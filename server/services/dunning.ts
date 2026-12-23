@@ -1,4 +1,6 @@
 import type Stripe from "stripe";
+import { MAIN_DOMAIN } from "@shared/brand";
+import { appOrigin } from "../utils/appOrigin";
 import { storage } from "../storage";
 import { db } from "../db";
 import { eq, and, or, desc, sql, count } from "drizzle-orm";
@@ -28,7 +30,7 @@ const DUNNING_CONSOLE_REASON =
 import { subscriptionEndedPatch, subscriptionHasEnded } from "./borrower/servicingPhase";
 import { clock } from "../utils/clock";
 
-const APP_URL = process.env.APP_URL || "https://app.acreos.io";
+const APP_URL = appOrigin();
 
 // ---------------------------------------------------------------------------
 // Dunning email templates
@@ -93,7 +95,7 @@ function dunningEmailTemplates(org: Organization, amountDue: string, updatePayme
       html: `
         <h2>Hi ${org.name},</h2>
         <p>Great news — we've successfully processed your payment of <strong>${amountDue}</strong>. Your account is fully active again.</p>
-        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#16a34a;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
+        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#174B40;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
         <p>Thanks for being an AcreOS customer!</p>
         <p>— The AcreOS Team</p>
       `,
@@ -438,7 +440,7 @@ class DunningService {
       const amountDue = `$${(amountCents / 100).toFixed(2)}`;
       const message =
         `Hi ${org.name}, AcreOS — your card was declined for ${amountDue}. ` +
-        `Update at acreos.io/settings#billing to keep service running.`;
+        `Update at ${MAIN_DOMAIN}/settings#billing to keep service running.`;
 
       const { smsService } = await import("./smsService");
       const result = await smsService.sendSMS({ to: phone, message });

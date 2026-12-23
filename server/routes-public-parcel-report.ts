@@ -25,6 +25,7 @@
  * filters out paid providers (regrid/batchdata/attom). Zero credit deduction.
  */
 import { Router, type Express, type Request, type Response, type NextFunction } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { createHash } from "crypto";
 import fs from "fs";
 import sharp from "sharp";
@@ -50,7 +51,7 @@ import { DISCLAIMER_INFORMATIONAL_SCORE } from "./services/legalDisclaimers";
 import type { PublicParcelReport } from "@shared/schema";
 import { routeParam } from "./utils/routeParams";
 
-const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || "https://acreos.io";
+const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || APP_ORIGIN;
 
 // ── Rate limiting ────────────────────────────────────────────────────────────
 // Primary key: the client's anonymous session id (same acreos_anon_id the

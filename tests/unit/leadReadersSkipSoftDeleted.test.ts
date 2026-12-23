@@ -212,7 +212,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/leads/importSuppressionHook.ts", owner: "loadOutreachSuppression", shape: "builder", n: 1, cls: "compliance", why: "outreach suppression set: opt-outs on deleted rows still suppress" },
   { file: "server/services/migrationJobs.ts", owner: "buildCommunicationsCsv", shape: "builder", n: 1, cls: "deliberate", why: "communications export: message history keeps its lead's name" },
   { file: "server/services/migrationJobs.ts", owner: "processCommunicationsImport", shape: "builder", n: 1, cls: "by-id", why: "attaches imported history to the person's row by email" },
-  { file: "server/services/migrationJobs.ts", owner: "processDocumentImport", shape: "builder", n: 1, cls: "by-id", why: "attaches imported documents to the person's row by email" },
   { file: "server/services/negotiationEnhancements.ts", owner: "quickOfferData", shape: "query", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/noteEvents.ts", owner: "resolveBorrower", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record" },
   { file: "server/services/onboardingEnhancements.ts", owner: "seedSampleLeads", shape: "builder", n: 1, cls: "deliberate", why: "seeds samples only into an org that never had leads: deleted samples must not be re-seeded" },

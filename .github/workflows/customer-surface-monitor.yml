@@ -126,6 +126,9 @@ jobs:
       # fails if ANY project failed — detection strength is unchanged.
       - name: Walk customer-surface journeys
         id: journeys
+        # Shorter than the job's own limit on purpose: a job that runs out of
+        # time is CANCELLED and skips every step below, so nobody is told.
+        timeout-minutes: 35
         run: |
           FAILED=""
           for PROJECT in iphone-14 pixel-5 iphone-se iphone-14-pro-max ipad-mini; do

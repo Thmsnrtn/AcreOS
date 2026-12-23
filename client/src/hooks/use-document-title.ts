@@ -1,18 +1,19 @@
 import { useEffect } from "react";
+import { PRODUCT_NAME } from "@shared/brand";
 
-const BASE_TITLE = "AcreOS — The Operating System for Land Investors";
+const BASE_TITLE = `${PRODUCT_NAME} — The Operating System for Land Investors`;
 
 /**
  * Set document.title for the lifetime of a page component.
  * On unmount, restores the base title.
  *
- *   useDocumentTitle("Pricing");        // "Pricing · AcreOS"
+ *   useDocumentTitle("Pricing");        // "Pricing · Eighty Chains"
  *   useDocumentTitle("Pricing", true);  // "Pricing" (bare — no base)
  */
 export function useDocumentTitle(title: string | null | undefined, bare = false) {
   useEffect(() => {
     if (!title) return;
-    const next = bare ? title : `${title} · AcreOS`;
+    const next = bare ? title : `${title} · ${PRODUCT_NAME}`;
     const prev = document.title;
     document.title = next;
     return () => {

@@ -21,6 +21,7 @@
  */
 
 import { TIER_PRICES_CENTS } from "@shared/billing/tier-pricing";
+import { BRAND_EMAIL } from "@shared/brand";
 import { TIER_LIMITS } from "@shared/billing/tier-limits";
 
 export type PricingTierId = "free" | "starter" | "pro" | "scale";
@@ -68,7 +69,7 @@ function seatLine(tier: PricingTierId): string {
 
 /** Sales-assisted Scale path — single mailto shared by both surfaces. */
 export const SCALE_SALES_MAILTO =
-  "mailto:sales@acreos.io?subject=AcreOS%20Scale%20tier%20inquiry";
+  `mailto:${BRAND_EMAIL.sales}?subject=AcreOS%20Scale%20tier%20inquiry`;
 
 /**
  * Tier 2C — carry which tier + cadence the user clicked into the signup
