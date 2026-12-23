@@ -401,7 +401,7 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
   const SUPPORT_STR_VIEWS = [
     "get_str_stays_view",
     "get_str_performance_view",
-    "get_str_underwriting_decision_view",
+    "get_str_underwriting_decision_view", "get_str_stay_pnl_view",
   ] as const;
   const PRIOR_RESOLVER_NAMES = [
     "search_knowledge_base",

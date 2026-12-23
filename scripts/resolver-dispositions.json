@@ -105,6 +105,11 @@
       "variant": "get_str_underwriting_decision_view"
     },
     {
+      "tool": "get_str_stay_pnl",
+      "disposition": "variant",
+      "variant": "get_str_stay_pnl_view"
+    },
+    {
       "tool": "get_rental_underwriting_decision",
       "disposition": "variant",
       "variant": "get_rental_underwriting_view"

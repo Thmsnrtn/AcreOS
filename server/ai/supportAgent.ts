@@ -830,6 +830,16 @@ export const supportToolDefinitions = {
     }
   },
 
+  get_str_stay_pnl_view: {
+    name: "get_str_stay_pnl_view",
+    description: "Read one recorded short-term-rental stay's P&L in this account, by the same calculation as the per-stay P&L on the Bookings tab: gross booking, channel fee, cleaning fee, taxes, the stay's share of the operating expenses recorded on its property, and the net. An amount shown as null was not recorded — it is not zero — and the net is then null: never compute a net by treating it as zero. Use the stayId from get_str_stays_view. No guest names. Read-only.",
+    parameters: {
+      type: "object",
+      properties: { stay_id: { type: "string", description: "The stay's id (the stayId from get_str_stays_view)" } },
+      required: ["stay_id"]
+    }
+  },
+
   get_lease_cam_status_view: {
     name: "get_lease_cam_status_view",
     description: "Read one lease's CAM status in this account: its recorded CAM terms, the expense pools for its property, and every CAM reconciliation statement generated for it. The result carries a coverage disclosure — if the latest statement rests on only some of the period's months, that thin coverage is stated and must be repeated whenever its figures are quoted; if no statement exists, the result says so and no CAM balance may be quoted. Read-only: this never generates a statement or records anything.",
@@ -2130,6 +2140,7 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
   "get_str_stays_view",
   "get_str_performance_view",
   "get_str_underwriting_decision_view",
+  "get_str_stay_pnl_view",
   "get_note_delinquency_ladder_book",
   "get_notes_book",
   "get_payment_history",
@@ -3545,6 +3556,13 @@ export async function executeSupportTool(
         // The SAME shared read as the chat path's get_str_underwriting_decision.
         const { paxGetStrUnderwritingDecision, strOutcomeToResult } = await import("./strTools");
         return strOutcomeToResult(await paxGetStrUnderwritingDecision(org.id, { property_id: args.property_id }));
+      }
+
+      case "get_str_stay_pnl_view": {
+        // The SAME shared read as the chat path's get_str_stay_pnl and
+        // GET /api/reservations/:id/pnl. Read-only; no guest PII.
+        const { paxGetStrStayPnl, stayPnlOutcomeToResult } = await import("./strStayPnlTools");
+        return stayPnlOutcomeToResult(await paxGetStrStayPnl(org.id, { stay_id: args.stay_id }));
       }
 
       case "get_wholesale_buy_box_view": {

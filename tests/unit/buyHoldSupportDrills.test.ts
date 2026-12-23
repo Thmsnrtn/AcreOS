@@ -380,7 +380,7 @@ describe("BH drill 3 — capability pin, cured: the resolver subset is the prior
       "get_lease_cam_status_view",
       "get_str_stays_view",
       "get_str_performance_view",
-      "get_str_underwriting_decision_view",
+      "get_str_underwriting_decision_view", "get_str_stay_pnl_view",
       "get_permit_gates_view",
       "get_subdivision_decision_view",
       "get_lot_pricing_view",
