@@ -76,11 +76,15 @@ export function isPhoneShaped(input: string): boolean {
 /** The assigned-only narrowing (storage/leadScope.ts) as this file's raw SQL; empty for everyone else. */
 const andInLeadScope = (scope: AssignedLeadScope | undefined) =>
   scope ? sql`AND ${inLeadScope(scope)}` : sql``;
-/** Added to the text rank so the parcel itself is never cut by the row limit: a whole-number match first, then a prefix. */
+/**
+ * Added to the text rank. A whole-number match comes first, so the parcel itself
+ * is never cut by the row limit. The start of a number is an ordinary match:
+ * "5550" also begins street addresses, and must not push them down.
+ */
 const apnRank = (column: SQLWrapper, key: string | null) =>
   key === null
     ? sql``
-    : sql`+ CASE WHEN ${apnKeySql(column)} = ${key} THEN 2 WHEN ${apnMatches(column, key)} THEN 1 ELSE 0 END`;
+    : sql`+ CASE WHEN ${apnKeySql(column)} = ${key} THEN 2 WHEN ${apnMatches(column, key)} THEN 0.05 ELSE 0 END`;
 
 export const fullTextSearch = {
   /**

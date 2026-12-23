@@ -78,6 +78,11 @@ const isParamGet = (e: ts.Expression, key: string): boolean =>
  * door in this app uses: `const [open, setOpen] = useState(<get(key)> === "<value>")`
  * — directly, or through a const initialised to `<get(key)>` — and that state
  * then drives a JSX `open={open}`. Returns the state names that do.
+ *
+ * 2026-12-23: the Deals page opens its dialog through the shared
+ * `useCreateDialog()` instead, which reads `?action=new` itself and nothing
+ * else. That it does is proved by rendering it (paletteVerbsArrive.test.tsx),
+ * so here its first value counts as opened by exactly that param.
  */
 function deepLinkDialogsOf(src: string, key: string, value: string): string[] {
   const sf = parse("page.tsx", src);
@@ -90,12 +95,15 @@ function deepLinkDialogsOf(src: string, key: string, value: string): string[] {
   const states: string[] = [];
   each(sf, (n) => {
     if (!ts.isVariableDeclaration(n) || !ts.isArrayBindingPattern(n.name) || !n.initializer || !ts.isCallExpression(n.initializer)) return;
-    if (n.initializer.expression.getText(sf) !== "useState") return;
+    const first = n.name.elements[0];
+    const state = first && ts.isBindingElement(first) && ts.isIdentifier(first.name) ? first.name.text : null;
+    const hook = n.initializer.expression.getText(sf);
+    if (hook === "useCreateDialog" && key === "action" && value === "new" && state) states.push(state);
+    if (hook !== "useState") return;
     const arg = n.initializer.arguments[0];
     if (!arg || !ts.isBinaryExpression(arg) || arg.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken) return;
     if (!((readsParam(arg.left) && isValue(arg.right)) || (readsParam(arg.right) && isValue(arg.left)))) return;
-    const first = n.name.elements[0];
-    if (first && ts.isBindingElement(first) && ts.isIdentifier(first.name)) states.push(first.name.text);
+    if (state) states.push(state);
   });
   const drivesOpen = new Set<string>();
   each(sf, (n) => {
@@ -151,6 +159,11 @@ describe("canaries: the parsers read each shape they rely on", () => {
     expect(deepLinkDialogsOf(commentOnly, "action", "new")).toEqual([]);
     expect(deepLinkDialogsOf(wrongValue, "action", "new")).toEqual([]);
     expect(deepLinkDialogsOf(neverOpened, "action", "new")).toEqual([]);
+    const shared = `function P() { const [o, setO] = useCreateDialog(); return <M open={o} />; }`;
+    expect(deepLinkDialogsOf(shared, "action", "new")).toEqual(["o"]);
+    expect(deepLinkDialogsOf(shared, "action", "edit")).toEqual([]);
+    expect(deepLinkDialogsOf(shared, "tab", "new")).toEqual([]);
+    expect(deepLinkDialogsOf(shared.replace("open={o}", ""), "action", "new")).toEqual([]);
   });
 });
 
