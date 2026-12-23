@@ -75,7 +75,7 @@ const sub = (id: number, organizationId: number, userId: string, endpoint: strin
 });
 
 /** Rows the fake `users` table returns for the preference read: stored prefs per user. */
-let prefRows: Array<{ id: string; notificationPrefs: Record<string, unknown> | null }> = [];
+let prefRows: Array<{ id: string; notificationPrefs: Record<string, unknown> | null; appearancePreferences?: Record<string, unknown> }> = [];
 const prefRow = (id: string, notificationPrefs: Record<string, unknown> | null) => ({
   id,
   notificationPrefs,
@@ -292,6 +292,34 @@ describe("pushOrgEvent — stored preferences gate the fan-out (founder decision
     expect(sentEndpoints()).toEqual(["https://push.example/ok"]);
   });
 
+  // 2026-12-23: the settings card promised quiet hours and nothing enforced them.
+  it.each([
+    // now is 2026-12-23T03:30Z: 10:30 PM in New York, 7:30 PM in Los Angeles, 3:30 AM in UTC.
+    ["inside, wrapping midnight", { enabled: true, startHour: 22, endHour: 8, timezone: "America/New_York" }, true],
+    ["the same window in a zone where it has not begun", { enabled: true, startHour: 22, endHour: 8, timezone: "America/Los_Angeles" }, false],
+    ["a window within one day, just ended", { enabled: true, startHour: 20, endHour: 22, timezone: "America/New_York" }, false],
+    ["switched off", { enabled: false, startHour: 22, endHour: 8, timezone: "America/New_York" }, false],
+    ["saved before the zone was kept", { enabled: true, startHour: 22, endHour: 23 }, true],
+    ["starts when it ends", { enabled: true, startHour: 22, endHour: 22, timezone: "America/New_York" }, false],
+  ])("quiet hours: %s", async (_name, notificationQuietHours, quiet) => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T03:30:00Z"), toFake: ["Date"] });
+    try {
+      twoUsers();
+      prefRows = [
+        { ...prefRow("uMuted", { overrides: { "finance.payment_missed": { push: true } } }), appearancePreferences: { notificationQuietHours } },
+        prefRow("uOk", {}),
+      ];
+      await loadService();
+      const { pushOrgEvent } = await import("../../server/services/orgPushFanout");
+
+      expect(await pushOrgEvent(7, event)).toBe(true);
+      expect(sentEndpoints().includes("https://push.example/muted")).toBe(!quiet);
+      expect(sentEndpoints()).toContain("https://push.example/ok");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("push off for the family's event skips that family only — the same user receives another family", async () => {
     twoUsers();
     // uOk muted nothing; the second subscription belongs to a user who turned
@@ -332,10 +360,10 @@ describe("pushOrgEvent — stored preferences gate the fan-out (founder decision
   });
 
   it("pax_nudge: no override keeps the shipped push (family default ON), an explicit OFF is honoured", async () => {
-    // pax.needs_you's schema default is push:false (it predates this lane's
-    // proof), but slice 7 shipped urgent-nudge push live — the family default
-    // keeps no-override users receiving, per the named divergence in
-    // orgPushFanout. globalMute still wins over everything.
+    // Slice 7 shipped urgent-nudge push live, so a person who never chose gets
+    // it. Since 2026-12-21 pax.needs_you's schema default says so too (it was
+    // push:false, which drew the switch off for people who were receiving it).
+    // globalMute still wins over everything.
     subscriptionRows = [
       sub(1, 7, "uPlain", "https://push.example/plain"),
       sub(2, 7, "uOff", "https://push.example/off"),

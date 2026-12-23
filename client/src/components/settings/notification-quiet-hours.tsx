@@ -9,16 +9,15 @@ import { Verbs } from "@/lib/labels";
 import { okOrThrow } from "@/lib/fetch-honesty";
 import { clientLogger } from "@/lib/clientLogger";
 import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 /**
- * Notification quiet hours — per-user preference. Phase C.2 of the port.
+ * Quiet hours — per-user preference.
  *
- * Sets a daily window during which in-app / email / SMS notifications are
- * suppressed. Local-time hours; wraps midnight when start > end.
- *
- * Server enforcement is wired progressively as Phase E surfaces touch
- * outbound channels — for now this stores the preference and the matrix
- * UI elsewhere on the notifications tab handles per-event toggles.
+ * A daily window in which no push notification is sent to this person
+ * (server/services/notificationPreferences.ts, getPushEligibility). It does not
+ * stop email or in-app rows, and the card says so. Hours are in the browser's
+ * time zone, saved with them; the window wraps midnight when start > end.
  */
 
 const PREFERENCES_ENDPOINT = "/api/me/preferences";
@@ -42,6 +41,7 @@ function fmtHour(h: number): string {
 }
 
 export function NotificationQuietHours() {
+  const { toast } = useToast();
   const [hours, setHours] = useState<QuietHours>(DEFAULT_QUIET);
   // The controls stay disabled until the saved window has been READ. On a
   // failed read the card used to show the defaults ("off") as the user's
@@ -88,9 +88,10 @@ export function NotificationQuietHours() {
       // NETWORK error, so a 4xx/5xx was treated as a successful save and the
       // "PATCH quiet hours failed" line could never appear for the case that
       // actually loses the setting.
-      apiRequest("PATCH", PREFERENCES_ENDPOINT, { notificationQuietHours: next }).catch((err) => {
-        // eslint-disable-next-line no-console
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      apiRequest("PATCH", PREFERENCES_ENDPOINT, { notificationQuietHours: { ...next, timezone } }).catch((err) => {
         clientLogger.warn("[notifications] PATCH quiet hours failed; local state retained", err);
+        toast({ title: "Quiet hours not saved", description: "Change them again to retry.", variant: "destructive" });
       });
     }, PATCH_DEBOUNCE_MS);
   };
@@ -103,8 +104,8 @@ export function NotificationQuietHours() {
           Quiet hours
         </CardTitle>
         <CardDescription>
-          Suppress notifications during a daily window. Useful for evenings —
-          email, SMS, and in-app stay quiet until the window ends.
+          No push notifications to your phone or computer during these hours.
+          Alerts still appear in the app, and emails still arrive.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

@@ -41,6 +41,7 @@ import {
   leadActivities,
 } from "@shared/schema";
 import { pauseSequencesOnResponse } from "./leadResponse";
+import { tellTeamSellerReplied } from "./teamNotices";
 import { eq, and, desc, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { isTwilioAccountSid, twilioAccountUrl } from "../utils/twilioIds";
@@ -882,6 +883,10 @@ export async function handleIncomingSMS(
       );
     }
     await pauseSequencesOnResponse(organizationId, leadId);
+    // Not awaited: the carrier is waiting for an answer and the reply is stored.
+    if (matchedLead) {
+      void tellTeamSellerReplied({ orgId: organizationId, lead: matchedLead, body, via: { channel: "text", messageId: newMessage.id } });
+    }
   }
 
   return {

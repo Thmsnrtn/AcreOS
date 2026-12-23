@@ -28,6 +28,7 @@ import { logger } from "../utils/logger";
 import { recordSense } from "./autopilot/perception";
 import { eventMeshPublisher } from "./eventMeshPublisher";
 import { emitDurablePaymentEvent } from "./workflow-engine";
+import { tellTeamPaymentsMissed, type MissedPayment } from "./teamNotices";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import {
   BALLOON_WINDOW_DAYS,
@@ -269,6 +270,7 @@ export async function runNotePaymentDueScan(now: Date = clock.now()): Promise<No
     }
   }
 
+  const newlyMissed: MissedPayment[] = [];
   for (const f of findings) {
     if (alreadyPublished.has(f.dedupeKey)) continue;
     try {
@@ -279,7 +281,10 @@ export async function runNotePaymentDueScan(now: Date = clock.now()): Promise<No
       // if the publish fails after staging, the dedupe key stops the retry
       // from staging a second trigger.
       if (f.classification === "overdue") {
-        await emitPaymentMissedForFinding(f);
+        const { staged } = await emitPaymentMissedForFinding(f);
+        // `staged` is true once per missed payment, whatever happens below, so
+        // a retried run tells nobody twice.
+        if (staged) newlyMissed.push({ orgId: f.orgId, noteId: f.noteId, dueDate: f.dueDate, daysLate: Math.abs(f.daysUntilDue) });
       }
       await eventMeshPublisher.publish(
         NOTE_PAYMENT_CHANNEL,
@@ -307,6 +312,8 @@ export async function runNotePaymentDueScan(now: Date = clock.now()): Promise<No
       );
     }
   }
+
+  await tellTeamPaymentsMissed(newlyMissed);
 
   // Aggregate outward senses — counts only (constitutional: no borrower PII
   // in senses). The value is the CURRENT total pressure, recorded once per
