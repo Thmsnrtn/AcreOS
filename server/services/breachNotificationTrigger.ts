@@ -59,6 +59,7 @@
  */
 
 import { db } from "../db";
+import { BRAND_EMAIL } from "@shared/brand";
 import { systemAlerts } from "@shared/schema";
 import { auditLog, AuditActions } from "../utils/auditLog";
 import { logger } from "../utils/logger";
@@ -389,7 +390,7 @@ export async function assessBreachNotification(input: BreachInput): Promise<Brea
   // succeeded, the audit log is where the regulator will look first.
   try {
     await auditLog({
-      actor: { userId: null, email: "system@acreos.io", ip: null, userAgent: null },
+      actor: { userId: null, email: BRAND_EMAIL.system, ip: null, userAgent: null },
       action: "security.breach_notification_assessed",
       target: { type: "settings", id: String(alertId) },
       justification: input.summary,

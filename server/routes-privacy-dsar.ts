@@ -24,6 +24,7 @@
  */
 
 import type { Express, Response } from "express";
+import { MAIN_DOMAIN } from "@shared/brand";
 import { z } from "zod";
 import { db } from "./db";
 import { dsarRequestsLifecycle } from "@shared/schema";
@@ -228,7 +229,7 @@ export function registerPrivacyDsarRoutes(app: Express): void {
           .insert(dsarRequestsLifecycle)
           .values({
             requestType: "access",
-            requesterEmail: `self-test+${clock.nowMs()}@acreos.io`,
+            requesterEmail: `self-test+${clock.nowMs()}@${MAIN_DOMAIN}`,
             slaDeadlineAt: slaDeadline,
             isSelfTest: true,
             auditNotes: "Quarterly DSAR self-test (panel-300 #26)",

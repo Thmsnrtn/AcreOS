@@ -24,6 +24,8 @@
  * code change is required for the entity language itself.
  */
 
+import { MAIN_DOMAIN } from "@shared/brand";
+
 type EntityStatus = "sole-proprietor" | "llc";
 
 // Flip this to "llc" once the MA Certificate of Organization is filed.
@@ -37,7 +39,7 @@ const ENTITY_DEFINITIONS = {
     operatedBy:
       "The Service is operated by AcreOS (\"AcreOS,\" \"we,\" \"us,\" or \"our\"), a sole proprietorship of Thomas Norton based in Massachusetts. A Massachusetts limited liability company is being formed; these Terms will be updated to name it once it is formed.",
     /** Compact descriptor for footers / signature blocks. */
-    footerDescriptor: "AcreOS · operated by Thomas Norton (sole proprietor, Massachusetts) · acreos.io",
+    footerDescriptor: `AcreOS · operated by Thomas Norton (sole proprietor, Massachusetts) · ${MAIN_DOMAIN}`,
     /** Governing-law jurisdiction. Sole proprietor is domiciled in MA. */
     governingState: "Massachusetts",
     /** DPA / contract signature-block entity name. */
@@ -47,7 +49,7 @@ const ENTITY_DEFINITIONS = {
     legalName: "AcreOS LLC",
     operatedBy:
       "The Service is operated by AcreOS LLC (\"AcreOS,\" \"we,\" \"us,\" or \"our\"), a Massachusetts limited liability company.",
-    footerDescriptor: "AcreOS LLC · a Massachusetts limited liability company · acreos.io",
+    footerDescriptor: `AcreOS LLC · a Massachusetts limited liability company · ${MAIN_DOMAIN}`,
     governingState: "Massachusetts",
     contractEntity: "AcreOS LLC, a Massachusetts limited liability company",
   },

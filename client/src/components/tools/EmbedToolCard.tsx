@@ -9,12 +9,13 @@
  * the embed page already renders.
  */
 import { useState } from "react";
+import { APP_ORIGIN } from "@shared/brand";
 import { Copy, Check, Code2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 
 /** Canonical public origin — matches the OpenGraph URLs on the tool pages. */
-const CANONICAL_ORIGIN = "https://acreos.io";
+const CANONICAL_ORIGIN = APP_ORIGIN;
 
 export function EmbedToolCard({
   embedPath,

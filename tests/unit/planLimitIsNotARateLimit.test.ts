@@ -190,11 +190,15 @@ describe("population: every inline plan-cap check answers through refusePlanLimi
     }
     return out;
   }
-  // 2026-12-22 (founder ruling 24): countPaxMessage is a cap check too. It
-  // answers nobody itself; it hands the refusal back, so its callers owe it.
-  const CALL = /\b(?:checkUsageLimit|countPaxMessage)\s*\(/g;
-  const HAS_CALL = /\b(?:checkUsageLimit|countPaxMessage)\s*\(/;
-  const DEFINES = ["usageLimits.ts", "paxMessageCount.ts"].map((f) => path.join("server", "services", f));
+  // 2026-12-22: countPaxMessage (founder ruling 24) and importOverPlanLimit are
+  // cap checks too. They answer nobody themselves; they hand the refusal back,
+  // so their callers owe it.
+  const CALL = /\b(?:checkUsageLimit|importOverPlanLimit|countPaxMessage)\s*\(/g;
+  const HAS_CALL = /\b(?:checkUsageLimit|importOverPlanLimit|countPaxMessage)\s*\(/;
+  const DEFINES = ["usageLimits.ts", "importPlanLimit.ts", "paxMessageCount.ts"].map((f) => path.join("server", "services", f));
+  // A background job has no response to refuse with. It fails the job in the
+  // plan-limit words instead, so for these files that is the answer counted.
+  const JOBS = [path.join("server", "services", "migrationJobs.ts")];
   const callers = walk(path.join(ROOT, "server"))
     .map((abs) => ({ rel: path.relative(ROOT, abs), src: stripComments(fs.readFileSync(abs, "utf8")) }))
     .filter(({ rel }) => !DEFINES.includes(rel))
@@ -204,7 +208,7 @@ describe("population: every inline plan-cap check answers through refusePlanLimi
     const names = callers.map((c) => c.rel).sort();
     // Known members, named so a parse that stops matching one reads as a
     // failure here rather than as that file being clean.
-    for (const known of ["middleware/usageLimitGate.ts", "routes-properties.ts", "routes-leads.ts", "routes-finance.ts", "routes-ai.ts", "routes-deals.ts", "routes-document-intelligence.ts"]) {
+    for (const known of ["middleware/usageLimitGate.ts", "routes-properties.ts", "routes-leads.ts", "routes-finance.ts", "routes-ai.ts", "routes-deals.ts", "routes-document-intelligence.ts", "routes-import-export.ts", "services/migrationJobs.ts"]) {
       expect(names, `${known} is no longer read`).toContain(path.join("server", known));
     }
     expect(callers.length, `only found: ${names.join(", ")}`).toBeGreaterThanOrEqual(6);
@@ -214,9 +218,10 @@ describe("population: every inline plan-cap check answers through refusePlanLimi
     const offenders: string[] = [];
     for (const { rel, src } of callers) {
       const checks = src.match(CALL)?.length ?? 0;
-      const refusals = src.match(/\brefusePlanLimit\s*\(/g)?.length ?? 0;
+      const answer = JOBS.includes(rel) ? /\bimportPlanLimitMessage\s*\(/g : /\brefusePlanLimit\s*\(/g;
+      const refusals = src.match(answer)?.length ?? 0;
       if (rel.endsWith("usageLimitGate.ts")) continue; // defines refusePlanLimit and calls it once
-      if (refusals < checks) offenders.push(`${rel}: ${checks} cap check(s), ${refusals} refusePlanLimit`);
+      if (refusals < checks) offenders.push(`${rel}: ${checks} cap check(s), ${refusals} plan-limit answer(s)`);
       if (/res\.status\(\s*429\s*\)/.test(src)) offenders.push(`${rel}: raw res.status(429)`);
     }
     expect(offenders.join("\n"), "a plan cap answered outside refusePlanLimit").toBe("");

@@ -16,6 +16,8 @@
  * Explores solar leases as a passive income overlay on raw land.
  */
 
+import { BRAND_EMAIL } from "@shared/brand";
+
 export interface SolarPotentialInput {
   lat: number;
   lng: number;
@@ -76,7 +78,7 @@ export async function calculateSolarPotential(
 
   // Fetch NREL NSRDB data
   try {
-    const url = `${NREL_BASE}/nsrdb_psm3_download.json?lat=${lat}&lon=${lng}&api_key=${NREL_API_KEY}&wkt=POINT(${lng}+${lat})&names=2022&leap_day=false&interval=60&utc=false&email=data@acreos.io&mailing_list=false`;
+    const url = `${NREL_BASE}/nsrdb_psm3_download.json?lat=${lat}&lon=${lng}&api_key=${NREL_API_KEY}&wkt=POINT(${lng}+${lat})&names=2022&leap_day=false&interval=60&utc=false&email=${BRAND_EMAIL.data}&mailing_list=false`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);

@@ -3,6 +3,8 @@
  * Generates the OpenAPI 3.0 specification for the AcreOS API.
  */
 
+import { BRAND_EMAIL } from "@shared/brand";
+
 export function generateOpenAPISpec(): Record<string, any> {
   return {
     openapi: '3.0.3',
@@ -11,7 +13,7 @@ export function generateOpenAPISpec(): Record<string, any> {
       version: '1.0.0',
       description:
         'AcreOS platform API — real estate CRM, AVM, portfolio optimizer, and data licensing.',
-      contact: { name: 'AcreOS Support', email: 'support@acreos.io' },
+      contact: { name: 'AcreOS Support', email: BRAND_EMAIL.support },
     },
     servers: [
       { url: '/api', description: 'Production API' },

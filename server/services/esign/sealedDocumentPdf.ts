@@ -44,7 +44,7 @@ import {
   type DocumentIntegrityStatus,
 } from "./contentIntegrity";
 
-const PRIMARY = "#9C4221"; // terracotta — AcreOS brand
+const PRIMARY = "#174B40"; // Fieldstone Pine
 const TEXT = "#1f2937";
 const MUTED = "#6b7280";
 const RULE = "#e5e7eb";

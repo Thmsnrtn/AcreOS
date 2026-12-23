@@ -15,6 +15,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import {
   organizations,
   leads,
@@ -286,7 +287,7 @@ async function triggerRescue(
       headline: "Haven't seen you in a while",
       body: `We noticed you haven't logged into AcreOS recently. We want to make sure you're getting value from the platform.\n\nIs there something you're struggling with? A feature you wish existed? We'd love to hear from you — just reply to this email.\n\nOr log in now to pick up where you left off.`,
       ctaText: "Log back in",
-      ctaUrl: `${process.env.APP_URL ?? "https://app.acreos.io"}/today`,
+      ctaUrl: `${appOrigin()}/today`,
     },
     { to: email, organizationId: orgId },
   );

@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card";
+import { MAIN_DOMAIN } from "@shared/brand";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, History } from "lucide-react";
 import { Link } from "wouter";
@@ -71,7 +72,7 @@ export default function TermsHistory() {
               Every material change to the AcreOS Terms of Service, newest first. The current
               version is always at{" "}
               <Link href="/terms" className="underline-offset-2 hover:underline text-primary">
-                acreos.io/terms
+                {MAIN_DOMAIN}/terms
               </Link>
               .
             </p>

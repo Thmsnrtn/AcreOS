@@ -65,6 +65,7 @@ import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
+import { teamMemberIdOf } from "./services/teamMemberId";
 import { routeParam } from "./utils/routeParams";
 
 // Partial update schema for PUT endpoints. The soft-delete fields are server-
@@ -1166,6 +1167,7 @@ export function registerLeadRoutes(app: Express): void {
         }
         const { channel, method, outcome } = parsed.data;
         const now = clock.now();
+        const performedBy = await teamMemberIdOf(org.id, userId);
 
         // 1) Bump lastContactedAt on the lead row. We do this even for
         //    outcome-only follow-ups (so the post-call "wrong number"
@@ -1197,7 +1199,7 @@ export function registerLeadRoutes(app: Express): void {
             outcome: outcome ?? null,
             at: now.toISOString(),
           },
-          performedBy: userId ? Number(userId) || null : null,
+          performedBy,
         } as any);
 
         // 3) Stop-on-reply (gap slice 1). A logged outcome where a human on
@@ -1213,7 +1215,7 @@ export function registerLeadRoutes(app: Express): void {
             type: `${channel}_response`,
             description: `Lead responded by ${channel === "phone" ? "phone" : "text"} (logged outcome: ${outcome})`,
             metadata: { channel, method, source: "tap-to-call", outcome, at: now.toISOString() },
-            performedBy: userId ? Number(userId) || null : null,
+            performedBy,
           });
           await pauseSequencesOnResponse(org.id, leadId);
         }

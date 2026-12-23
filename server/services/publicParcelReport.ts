@@ -80,6 +80,7 @@ import { publicParcelReportEventsTotal } from "../metrics";
 import { clock } from "../utils/clock";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 import { postureAllowsRedistribution } from "./providers/data-licenses";
+import { EIGHTY_CHAINS_MARK_PATHS, EIGHTY_CHAINS_NAME_PATH, LIT_PARCEL_COLOR, LOGO_FOREST, LOGO_LIMESTONE } from "@shared/brandLogo";
 
 // ── Tunables ─────────────────────────────────────────────────────────────────
 
@@ -894,7 +895,7 @@ function escapeXml(s: string): string {
  * the report's REAL values — the partial grade, the scored dimensions, and
  * the honest "government data only" framing. No fabricated numbers.
  *
- * NOTE on the hex color literals below (#16211a, #7c9a6d, …): these are
+ * NOTE on the hex color literals below (#123B32, #B6D3BA, …): these are
  * INTENTIONAL OG-card paint, not a theming surface. This is a rasterized
  * social-share image (SVG → PNG via sharp), rendered server-side outside the
  * app's light/dark theme — there are no design tokens at the SVG layer. The
@@ -922,22 +923,25 @@ export function buildOgSvg(report: PublicParcelReport): string {
   const dimLines = scoredDims
     .map(
       (d, i) =>
-        `<text x="80" y="${420 + i * 44}" font-size="26" fill="#d6d3cb" font-family="Helvetica, Arial, sans-serif">${escapeXml(
+        `<text x="80" y="${420 + i * 44}" font-size="26" fill="#F2F3EB" font-family="Helvetica, Arial, sans-serif">${escapeXml(
           d.label,
         )} · ${d.score}/100</text>`,
     )
     .join("\n  ");
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#16211a"/>
-  <rect x="0" y="0" width="1200" height="8" fill="#7c9a6d"/>
-  <text x="80" y="120" font-size="34" fill="#9aa896" font-family="Helvetica, Arial, sans-serif">Public parcel report · AcreOS</text>
-  <text x="80" y="196" font-size="58" font-weight="bold" fill="#f3f1ea" font-family="Helvetica, Arial, sans-serif">${escapeXml(title)}</text>
-  <text x="80" y="252" font-size="30" fill="#bcc5b4" font-family="Helvetica, Arial, sans-serif">${escapeXml(apn)}</text>
-  <text x="80" y="356" font-size="96" font-weight="bold" fill="#e8e4d8" font-family="Helvetica, Arial, sans-serif">${escapeXml(score)}</text>
-  <text x="${lcs.partialScore != null ? 80 + String(score).length * 56 + 24 : 80}" y="356" font-size="56" font-weight="bold" fill="#7c9a6d" font-family="Helvetica, Arial, sans-serif">${escapeXml(lcs.partialScore != null ? `(${grade})` : "")}</text>
+  <rect width="1200" height="630" fill="${LOGO_FOREST}"/>
+  <g transform="translate(826 78) scale(1.394)" fill="${LOGO_LIMESTONE}">
+    <g transform="translate(0 1)"><path d="${EIGHTY_CHAINS_MARK_PATHS.land}"/><path d="${EIGHTY_CHAINS_MARK_PATHS.parcel}" fill="${LIT_PARCEL_COLOR}"/></g>
+    <path d="${EIGHTY_CHAINS_NAME_PATH}"/>
+  </g>
+  <text x="80" y="120" font-size="34" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Public parcel report</text>
+  <text x="80" y="196" font-size="58" font-weight="bold" fill="#F2F3EB" font-family="Helvetica, Arial, sans-serif">${escapeXml(title)}</text>
+  <text x="80" y="252" font-size="30" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">${escapeXml(apn)}</text>
+  <text x="80" y="356" font-size="96" font-weight="bold" fill="#F2F3EB" font-family="Helvetica, Arial, sans-serif">${escapeXml(score)}</text>
+  <text x="${lcs.partialScore != null ? 80 + String(score).length * 56 + 24 : 80}" y="356" font-size="56" font-weight="bold" fill="#B6D3BA" font-family="Helvetica, Arial, sans-serif">${escapeXml(lcs.partialScore != null ? `(${grade})` : "")}</text>
   ${dimLines}
-  <text x="80" y="546" font-size="24" fill="#9aa896" font-family="Helvetica, Arial, sans-serif">Based on ${coveredPct}% of scoring weight — government-data dimensions only.</text>
-  <text x="80" y="582" font-size="24" fill="#9aa896" font-family="Helvetica, Arial, sans-serif">Partial Land Credit Score. Full score inside AcreOS.</text>
+  <text x="80" y="546" font-size="24" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Based on ${coveredPct}% of scoring weight — government-data dimensions only.</text>
+  <text x="80" y="582" font-size="24" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Partial Land Credit Score. Full score inside AcreOS.</text>
 </svg>`;
 }

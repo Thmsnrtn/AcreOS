@@ -16,6 +16,7 @@
  * the plain shell — a head-injection bug can never take a page down.
  */
 import fs from "node:fs";
+import { APP_ORIGIN } from "@shared/brand";
 import path from "node:path";
 import type { Express, Request, Response, NextFunction } from "express";
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -68,7 +69,7 @@ function loadShell(): string | null {
 }
 
 function baseUrl(): string {
-  return (process.env.PUBLIC_BASE_URL || "https://acreos.io").replace(/\/+$/, "");
+  return (process.env.PUBLIC_BASE_URL || APP_ORIGIN).replace(/\/+$/, "");
 }
 
 function sendWithHead(res: Response, next: NextFunction, spec: HeadSpec): void {

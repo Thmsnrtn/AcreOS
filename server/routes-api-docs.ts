@@ -138,14 +138,14 @@ ${methods}
   <style>
     :root {
       color-scheme: light dark;
-      --ink: #16130f; --ink-2: #6b6259; --line: #e6e0d8;
-      --bg: #fbf9f6; --card: #ffffff; --brand: #d97541;
+      --ink: #192c28; --ink-2: #526359; --line: #d2d6cf;
+      --bg: #f8f8f3; --card: #ffffff; --brand: #174b40;
       --get: #2f6f4f; --post: #1f5f8b; --put: #8a6a1f; --patch: #8a6a1f; --delete: #a33a2e;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --ink: #f2ede6; --ink-2: #a39a90; --line: #2e2a25;
-        --bg: #14120f; --card: #1b1815; --brand: #e08a5c;
+        --ink: #f2f3eb; --ink-2: #b5c2b9; --line: #353e39;
+        --bg: #111b18; --card: #192823; --brand: #b6d3ba;
         --get: #6fbf90; --post: #6fb0d8; --put: #d6b45f; --patch: #d6b45f; --delete: #e0796a;
       }
     }

@@ -22,6 +22,7 @@
  * window.
  */
 import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { appOrigin } from "../utils/appOrigin";
 import { organizations, subscriptionHistory } from "@shared/schema";
 import { annualRenewalNotice, annualRenewalNoticeDue, maAnnualRenewalNoticeDue } from "@shared/billing/autoRenewalTerms";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
@@ -98,7 +99,7 @@ export async function runAnnualRenewalNotices(opts: { deps?: AnnualNoticeDeps; n
       }
       const planName = (o.tier ?? "AcreOS").charAt(0).toUpperCase() + (o.tier ?? "AcreOS").slice(1);
       const products = items.map((_, idx) => (idx === 0 ? `AcreOS ${planName} plan` : "additional seat add-on"));
-      const notice = annualRenewalNotice({ planName, renewsOn: new Date(renewsAtMs), amountCents: amount, currency: item?.price?.currency, appUrl: process.env.APP_URL || "https://acreos.io", products });
+      const notice = annualRenewalNotice({ planName, renewsOn: new Date(renewsAtMs), amountCents: amount, currency: item?.price?.currency, appUrl: appOrigin(), products });
       // Keyed by org and period: a job that crashes after the send and before the
       // history row replays the next day instead of sending twice.
       await deps.send({ to, ...notice, organizationId: o.id, idempotencyKey: `annual-renewal-notice:${o.id}:${periodEndSec}` });

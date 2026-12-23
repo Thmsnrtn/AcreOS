@@ -176,9 +176,11 @@ async function assertMeteredCallAllowed(meta: MeteredCallMeta): Promise<void> {
     await assertWithinAiCostCeiling(meta.orgId ?? null, {
       origin: meta.origin,
       failClosed: meta.origin === "background",
+      holdsConcurrencySlot: true,
     });
   } catch (err) {
-    if ((err as { code?: string })?.code === "AI_COST_CEILING_EXCEEDED") throw err;
+    const code = (err as { code?: string })?.code;
+    if (code === "AI_COST_CEILING_EXCEEDED" || code === "AI_CONCURRENCY_EXCEEDED") throw err;
     if (meta.origin === "background") throw err;
     logger.warn("[aiSpendGuard] cost ceiling unreadable for a customer-facing call — allowing", {
       metadata: { taskType: meta.taskType, detail: err instanceof Error ? err.message : String(err) },

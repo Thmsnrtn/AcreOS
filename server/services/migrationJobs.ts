@@ -30,7 +30,7 @@ import os from "node:os";
 import fs from "node:fs/promises";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
-import { eq, and, asc, sql, getTableColumns } from "drizzle-orm";
+import { eq, and, asc, isNull, sql, getTableColumns } from "drizzle-orm";
 
 import { db } from "../db";
 import { storage } from "../storage";
@@ -55,6 +55,7 @@ import {
   notePayments,
   documentAnalysis,
   propertyPhotos,
+  uploadedDocuments,
   type ImportJob,
   type ExportJob,
 } from "@shared/schema";
@@ -70,11 +71,18 @@ import {
   exportDealsToCSV,
   exportNotesToCSV,
   importRowError,
+  mergeSkipReasons,
+  type ImportSkipReason,
 } from "./importExport";
+import { DOCUMENT_IMPORTED, importedDocumentMeta, liveImportedDocuments, mimeOf } from "./importedDocuments";
+import { FULL_EXPORT_TABLES, fullExportTableCsv } from "./fullExportTables";
+import { storeObjectDocument } from "./objectDocuments";
+import { importOverPlanLimit, importPlanLimitMessage } from "./importPlanLimit";
 import { exportAcquiredNotesToCSV } from "./notes/acquiredNotesExport";
 
 import { DATA_IMPORT_JOB_MAX_ROWS } from "@shared/product-limits";
 import { clock } from "../utils/clock";
+import { liveProperty } from "../storage/liveBook";
 
 const deflateRaw = promisify(zlib.deflateRaw);
 
@@ -111,6 +119,12 @@ async function readLegacyImportFile(p: string): Promise<Buffer> {
   return fs.readFile(resolved);
 }
 
+function requireDocumentStorage(filename: string): void {
+  if (!documentStoreConfigured()) {
+    throw new Error(`Document storage isn't connected, so ${filename} was not kept`);
+  }
+}
+
 /**
  * Keep an imported document's bytes (DEFECT-0143, founder ruling 2026-09-29
  * #1). This wrote each file to the worker's /tmp — gone on the next deploy and
@@ -126,9 +140,7 @@ async function keepImportedDocument(
   filename: string,
   bytes: Buffer,
 ): Promise<string> {
-  if (!documentStoreConfigured()) {
-    throw new Error(`Document storage isn't connected, so ${filename} was not kept`);
-  }
+  requireDocumentStorage(filename);
   return putOrgObject(organizationId, `imports/${jobId}/${index}-${filename}`, bytes);
 }
 
@@ -538,7 +550,8 @@ function mapExportJobRow(row: any): ExportJob {
 
 // ─── Import worker ───────────────────────────────────────────────────────────
 
-async function runImportJob(job: ImportJob): Promise<void> {
+/** Run one claimed job. Exported so a real-database test can run its own without the shared queue. */
+export async function runImportJob(job: ImportJob): Promise<void> {
   try {
     // The upload lives in the row (DEFECT-0130). Legacy rows queued before
     // migration 0252 still name a local file.
@@ -571,6 +584,13 @@ async function runImportJob(job: ImportJob): Promise<void> {
     let dupes = 0;
     const errorSamples: Array<{ row: number; error: string }> = [];
     const ignoredColumns = new Set<string>();
+    const skipReasons: ImportSkipReason[] = [];
+    let suppressed = 0;
+
+    // Asked again here because leads may have been added while the job waited.
+    // Before the first row, so the file is refused whole.
+    const overLimit = await importOverPlanLimit(job.organizationId, job.kind, total);
+    if (overLimit) throw new Error(importPlanLimitMessage(overLimit, total));
 
     for (let offset = 0; offset < total; offset += IMPORT_CHUNK_SIZE) {
       const chunk = csvData.slice(offset, offset + IMPORT_CHUNK_SIZE);
@@ -578,6 +598,8 @@ async function runImportJob(job: ImportJob): Promise<void> {
       success += chunkResult.successCount;
       errorCount += chunkResult.errorCount;
       dupes += chunkResult.duplicatesSkipped;
+      suppressed += chunkResult.suppressedSkipped ?? 0;
+      mergeSkipReasons(skipReasons, chunkResult.skipReasons, offset);
       for (const c of chunkResult.ignoredColumns ?? []) ignoredColumns.add(c);
       for (const e of chunkResult.errors) {
         if (errorSamples.length < 100) {
@@ -600,6 +622,8 @@ async function runImportJob(job: ImportJob): Promise<void> {
       duplicatesSkipped: dupes,
       errors: errorSamples,
       ignoredColumns: [...ignoredColumns],
+      suppressedSkipped: suppressed,
+      skipReasons,
     });
   } catch (err) {
     logger.error("[migrationJobs] Import job failed", { jobId: job.id, error: err });
@@ -647,6 +671,8 @@ async function runImportChunk(
   duplicatesSkipped: number;
   errors: Array<{ row: number; error: string }>;
   ignoredColumns?: string[];
+  suppressedSkipped?: number;
+  skipReasons?: ImportSkipReason[];
 }> {
   if (job.kind === "leads") {
     const r = await importLeads(chunk, job.organizationId, {
@@ -660,6 +686,8 @@ async function runImportChunk(
       duplicatesSkipped: r.duplicatesSkipped,
       errors: r.errors.map((e) => ({ row: e.row, error: e.error })),
       ignoredColumns: r.ignoredColumns,
+      suppressedSkipped: r.suppressedSkipped,
+      skipReasons: r.skipReasons,
     };
   }
   if (job.kind === "properties") {
@@ -830,19 +858,21 @@ async function processDocumentImport(
       // Filename pattern: lead_{email}.* or property_{apn}.*
       const leadMatch = base.match(/^lead[_-](.+?)\.[^.]+$/i);
       const propMatch = base.match(/^property[_-](.+?)\.[^.]+$/i);
+      if ((leadMatch || propMatch) && entry.data.length === 0) throw new Error(`${base} is empty, so there was nothing to keep`);
       if (leadMatch) {
         const email = leadMatch[1].toLowerCase();
         const [lead] = await db
           .select({ id: leads.id })
           .from(leads)
-          .where(and(eq(leads.organizationId, job.organizationId), eq(leads.email, email)))
+          .where(and(eq(leads.organizationId, job.organizationId), sql`lower(${leads.email}) = ${email}`, isNull(leads.deletedAt)))
+          .orderBy(asc(leads.id))
           .limit(1);
         if (!lead) throw new Error(`No lead with email ${email}`);
         // Persist in the org's document store, then record it (DEFECT-0143).
         const ref = await keepImportedDocument(job.organizationId, job.id, i, base, entry.data);
         await db.insert(activityLog).values({
           organizationId: job.organizationId,
-          action: "document_imported",
+          action: DOCUMENT_IMPORTED,
           entityType: "lead",
           entityId: lead.id,
           description: `Imported document: ${base}`,
@@ -851,20 +881,36 @@ async function processDocumentImport(
         success++;
       } else if (propMatch) {
         const apn = propMatch[1];
-        const [prop] = await db
+        const [prop, another] = await db
           .select({ id: properties.id })
           .from(properties)
-          .where(and(eq(properties.organizationId, job.organizationId), eq(properties.apn, apn)))
-          .limit(1);
+          .where(and(eq(properties.organizationId, job.organizationId), eq(properties.apn, apn), liveProperty()))
+          .limit(2);
         if (!prop) throw new Error(`No property with APN ${apn}`);
-        const ref = await keepImportedDocument(job.organizationId, job.id, i, base, entry.data);
-        await db.insert(activityLog).values({
+        // The same number exists in many counties: a deed on the wrong parcel is worse than a refusal.
+        if (another) throw new Error(`More than one property has APN ${apn}, so ${base} was not attached. Add it from the property's Documents panel`);
+        requireDocumentStorage(base);
+        // The same record, storage and timeline line as an upload from the
+        // property's Documents panel, which is where it is opened.
+        await storeObjectDocument({
           organizationId: job.organizationId,
-          action: "document_imported",
-          entityType: "property",
-          entityId: prop.id,
-          description: `Imported document: ${base}`,
-          metadata: { filename: base, sizeBytes: entry.data.length, ref },
+          kind: "property",
+          parent: { dealId: null, propertyId: prop.id, acquiredNoteId: null },
+          fileName: base,
+          contentType: mimeOf(entry.data),
+          bytes: entry.data,
+          category: null,
+          uploadedBy: job.userId,
+          alsoRecord: async (tx, doc) => {
+            await tx.insert(activityLog).values({
+              organizationId: job.organizationId,
+              action: DOCUMENT_IMPORTED,
+              entityType: "property",
+              entityId: prop.id,
+              description: `Imported document: ${base}`,
+              metadata: { filename: base, sizeBytes: entry.data.length, ref: doc.storageRef, jobId: job.id, documentId: doc.id },
+            });
+          },
         });
         success++;
       } else {
@@ -910,6 +956,8 @@ async function markImportComplete(
     errors: Array<{ row: number; error: string }>;
     /** Kept in the job's `result`: the file's columns no lead field took. */
     ignoredColumns?: string[];
+    suppressedSkipped?: number;
+    skipReasons?: ImportSkipReason[];
   }
 ): Promise<void> {
   const completed = await unscopedForPlatformOps(IMPORT_QUEUE_REASON)
@@ -1003,10 +1051,22 @@ designed to be portable to other CRMs.
 - \`notes.csv\`            — seller-financed (originated) notes
 - \`acquired-notes.csv\`   — acquired notes (paper you bought), in the note-tape column set; re-import it through the note-tape import
 - \`payments.csv\`         — note payments (servicing ledger + acquired-note ledger)
+${FULL_EXPORT_TABLES.map((t) => `- \`${t.entity}.csv\``.padEnd(26) + ` — ${t.describe}`).join("\n")}
 - \`audit-log.csv\`        — audit-event timeline
 - \`files-manifest.csv\`   — every file on record, and whether its bytes are in this archive
-- \`attachments/\`         — original files keyed by entity type + ID
+- \`attachments/\`         — files brought in by a documents import, keyed by entity type + ID
 - \`schema.json\`          — export schema version + entity counts
+
+Money is in dollars. Not in this archive: tenants' dates of birth, ID digits and
+screening records; the bytes of files listed as "no" in \`files-manifest.csv\`
+(open those on their record); and settings, templates and connected accounts.
+
+## Bringing it back into AcreOS
+
+\`leads.csv\`, \`properties.csv\` and \`deals.csv\` can be imported again from
+Settings > Import / Export, and \`acquired-notes.csv\` through the note-tape
+import. The rental, tax certificate, custom field, campaign and task files are a
+record to keep or to load elsewhere; AcreOS has no import for them.
 
 ## Importing into another CRM
 
@@ -1021,7 +1081,8 @@ Organization ID: {orgId}
 Schema version: 1
 `;
 
-async function runExportJob(job: ExportJob): Promise<void> {
+/** Build one claimed export. Exported for the same reason as runImportJob. */
+export async function runExportJob(job: ExportJob): Promise<void> {
   try {
     const params = job.params ?? {};
     const includeAttachments = params.includeAttachments ?? true;
@@ -1068,6 +1129,12 @@ async function runExportJob(job: ExportJob): Promise<void> {
       archiveEntries.push({ name: "payments.csv", data: Buffer.from(csv, "utf8") });
       counts.payments = csv.split("\n").length - 1;
     }
+    for (const table of FULL_EXPORT_TABLES) {
+      if (!requestedTypes.has(table.entity)) continue;
+      const { csv, rows } = await fullExportTableCsv(table, orgId);
+      archiveEntries.push({ name: `${table.entity}.csv`, data: Buffer.from(csv, "utf8") });
+      counts[table.entity.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = rows;
+    }
     if (requestedTypes.has("audit-log")) {
       const csv = await buildAuditLogCsv(orgId);
       archiveEntries.push({ name: "audit-log.csv", data: Buffer.from(csv, "utf8") });
@@ -1079,14 +1146,12 @@ async function runExportJob(job: ExportJob): Promise<void> {
       const docRows = await db
         .select()
         .from(activityLog)
-        .where(
-          and(eq(activityLog.organizationId, orgId), eq(activityLog.action, "document_imported"))
-        );
+        .where(liveImportedDocuments(orgId));
       let attachmentCount = 0;
       let attachmentsMissing = 0;
       for (const row of docRows) {
-        const meta = (row.metadata as { filename?: string; path?: string; ref?: string } | null) ?? null;
-        if (!meta?.ref && !meta?.path) continue;
+        const meta = importedDocumentMeta(row);
+        if (!meta.ref && !meta.path) continue;
         try {
           // Stored documents come back from the org's own namespace; legacy
           // /tmp paths are read if still present (they usually are not) —
@@ -1255,7 +1320,7 @@ async function buildAuditLogCsv(orgId: number): Promise<string> {
 }
 
 /** Every entity the one-click full export carries by default. */
-export const FULL_EXPORT_ENTITY_TYPES = ["leads", "properties", "deals", "communications", "notes", "acquired-notes", "payments", "audit-log", "files-manifest"];
+export const FULL_EXPORT_ENTITY_TYPES = ["leads", "properties", "deals", "communications", "notes", "acquired-notes", "payments", ...FULL_EXPORT_TABLES.map((t) => t.entity), "audit-log", "files-manifest"];
 
 /** Note payments: the servicing ledger (payments) and the acquired-note ledger (note_payments). */
 export async function buildPaymentsCsv(orgId: number): Promise<string> {
@@ -1276,13 +1341,22 @@ export async function buildPaymentsCsv(orgId: number): Promise<string> {
 export async function buildFilesManifestCsv(orgId: number, packed: string[]): Promise<string> {
   const lines = ["source,entityType,entityId,name,reference,inArchive"];
   const packedSet = new Set(packed);
-  const imported = await db.select().from(activityLog).where(and(eq(activityLog.organizationId, orgId), eq(activityLog.action, "document_imported")));
+  const imported = await db.select().from(activityLog).where(liveImportedDocuments(orgId));
+  const listed = new Set<string>();
   for (const row of imported) {
-    const meta = (row.metadata as { filename?: string; path?: string; ref?: string } | null) ?? null;
-    if (!meta?.ref && !meta?.path) continue;
+    const meta = importedDocumentMeta(row);
+    if (!meta.ref && !meta.path) continue;
+    if (meta.documentId) listed.add(meta.documentId);
     const safeName = (meta.filename ?? "file").replace(/[^A-Za-z0-9._-]/g, "_");
     const name = `attachments/${row.entityType}/${row.entityId}/${safeName}`;
     lines.push(["imported_document", row.entityType, row.entityId, csvEscape(meta.filename ?? ""), csvEscape(meta.ref ?? meta.path ?? ""), packedSet.has(name) ? "yes" : "no (bytes missing)"].join(","));
+  }
+  // Files uploaded on a deal, property or note. An imported property file is one too, and is listed above.
+  const uploaded = await db.select().from(uploadedDocuments).where(eq(uploadedDocuments.organizationId, orgId)).orderBy(asc(uploadedDocuments.createdAt));
+  for (const r of uploaded) {
+    if (listed.has(r.id)) continue;
+    const [type, id] = r.dealId ? ["deal", r.dealId] : r.propertyId ? ["property", r.propertyId] : ["acquired_note", r.acquiredNoteId];
+    lines.push(["uploaded_document", type, id, csvEscape(r.fileName ?? ""), csvEscape(r.storageRef ?? ""), "no (referenced)"].join(","));
   }
   const analyzed = await db.select({ id: documentAnalysis.id, fileUrl: documentAnalysis.fileUrl }).from(documentAnalysis).where(eq(documentAnalysis.organizationId, orgId)).orderBy(asc(documentAnalysis.id));
   for (const r of analyzed) if (r.fileUrl) lines.push(["analyzed_document", "document_analysis", r.id, "", csvEscape(r.fileUrl), "no (referenced)"].join(","));

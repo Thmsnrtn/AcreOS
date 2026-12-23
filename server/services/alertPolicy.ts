@@ -15,6 +15,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import { systemAlerts, coerceIrSeverity } from "@shared/schema";
 import { eq, and, gte, desc, sql, count } from "drizzle-orm";
 import { logger } from "../utils/logger";
@@ -79,7 +80,7 @@ class AlertPolicyService {
     this.config = {
       founderEmail: process.env.FOUNDER_EMAIL || process.env.ALERT_EMAIL || "",
       founderPhone: process.env.FOUNDER_PHONE,
-      appUrl: process.env.APP_URL || "https://app.acreos.io",
+      appUrl: appOrigin(),
     };
   }
 

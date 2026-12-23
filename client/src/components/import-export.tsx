@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { IgnoredColumnsNote } from "@/components/leads/IgnoredColumnsNote";
+import { SkippedRowsNote, type SkipReason } from "@/components/leads/SkippedRowsNote";
 import { Verbs } from "@/lib/labels";
 import { 
   Upload, 
@@ -53,11 +54,38 @@ interface ImportResult {
   successCount: number;
   errorCount: number;
   ignoredColumns?: string[];
+  /** Rows not imported on purpose (already a lead, asked not to be contacted), and why. */
+  skipReasons?: SkipReason[];
   errors: Array<{
     row: number;
-    data: Record<string, string>;
     error: string;
   }>;
+}
+
+/** A background import that stopped after some rows were in, so "nothing changed" would be false. */
+class ImportStopped extends Error {}
+
+/**
+ * A big file is imported in the background (202 and a job). Wait for its real
+ * counts: the answer to the upload has none.
+ */
+async function finishedImport(jobId: number): Promise<ImportResult> {
+  const deadline = Date.now() + 10 * 60 * 1000;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const res = await fetch(`/api/import/jobs/${jobId}`, { credentials: "include" });
+    if (!res.ok) throw new ImportStopped("The import is running, but its progress couldn't be read. See Import data for the result.");
+    const job = (await res.json()) as ImportResult & { status: string; errorMessage?: string | null; result?: Partial<ImportResult> | null };
+    if (job.status === "completed") {
+      return { ...job, ignoredColumns: job.result?.ignoredColumns, skipReasons: job.result?.skipReasons };
+    }
+    if (job.status === "failed" || job.status === "cancelled") {
+      const why = job.errorMessage || "The import stopped before it finished.";
+      if (job.successCount > 0) throw new ImportStopped(`${why} ${job.successCount.toLocaleString()} rows were imported before it stopped.`);
+      throw new Error(why);
+    }
+    if (Date.now() > deadline) throw new ImportStopped("The import is still running. See Import data for the result.");
+  }
 }
 
 export function ImportExportManager() {
@@ -129,22 +157,23 @@ export function ImportExportManager() {
         const error = await res.json();
         throw new Error(error.message || "Failed to import");
       }
-      return res.json() as Promise<ImportResult>;
+      const body = await res.json();
+      return res.status === 202 ? finishedImport(body.jobId) : (body as ImportResult);
     },
     onSuccess: (data) => {
       setImportResult(data);
       setPreview(null);
       setSelectedFile(null);
-      queryClient.invalidateQueries({ queryKey: ["/api", selectedImportType] });
+      queryClient.invalidateQueries({ queryKey: [`/api/${selectedImportType}`] });
       toast({
         title: "Import completed",
-        description: `Successfully imported ${data.successCount} of ${data.totalRows} rows.`,
+        description: `Successfully imported ${data.successCount.toLocaleString()} of ${data.totalRows.toLocaleString()} rows.`,
       });
     },
     onError: (error: Error) => {
       toast({
         title: "Couldn't import file",
-        description: `${error.message} — your existing records are unchanged.`,
+        description: error instanceof ImportStopped ? error.message : `${error.message} — your existing records are unchanged.`,
         variant: "destructive",
       });
     },
@@ -187,9 +216,9 @@ export function ImportExportManager() {
   });
 
   // allow-no-invalidation: one-click full export — queues an export job and downloads its ZIP; mutates no cached data
-  // The full export (POST /api/export/everything): leads, properties, deals,
-  // communications, notes, payments, the audit log, attachments and a files
-  // manifest, in one ZIP. Owner/admin only (canExportData). It replaced the
+  // The full export (POST /api/export/everything): every record table in
+  // server/services/migrationJobs.ts and fullExportTables.ts, attachments and a
+  // files manifest, in one ZIP. Owner/admin only (canExportData). It replaced the
   // deprecated JSON backup, which carried neither payments nor files.
   const backupMutation = useMutation({
     mutationFn: async () => {
@@ -214,7 +243,7 @@ export function ImportExportManager() {
     onSuccess: () => {
       toast({
         title: "Export downloaded",
-        description: "Everything your organization holds in AcreOS, in one ZIP.",
+        description: "Your organization's records, in one ZIP. README.md lists what is in it.",
       });
     },
     onError: (error: Error) => {
@@ -413,16 +442,16 @@ export function ImportExportManager() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4">
                     <Badge variant="outline">
-                      Total: {preview.totalRows} rows
+                      Total: {preview.totalRows.toLocaleString()} rows
                     </Badge>
                     <Badge variant="default" className="bg-acr-pos">
                       <Check className="w-3 h-3 mr-1" />
-                      Valid: {preview.validRows}
+                      Valid: {preview.validRows.toLocaleString()}
                     </Badge>
                     {preview.invalidRows > 0 && (
                       <Badge variant="destructive">
                         <X className="w-3 h-3 mr-1" />
-                        Invalid: {preview.invalidRows}
+                        Invalid: {preview.invalidRows.toLocaleString()}
                       </Badge>
                     )}
                   </div>
@@ -436,11 +465,16 @@ export function ImportExportManager() {
                     ) : (
                       <Upload className="w-4 h-4 mr-2" />
                     )}
-                    {Verbs.IMPORT} {preview.validRows} Valid Rows
+                    {Verbs.IMPORT} {preview.validRows.toLocaleString()} Valid Rows
                   </Button>
                 </div>
 
                 <IgnoredColumnsNote columns={preview.ignoredColumns} />
+                {preview.rows.length < preview.totalRows && (
+                  <p className="text-sm text-muted-foreground" data-testid="text-preview-listed">
+                    The counts cover the whole file. Below are its first rows, then later rows with a problem.
+                  </p>
+                )}
 
                 <ScrollArea className="h-[300px] border rounded-md">
                   <Table>
@@ -518,10 +552,11 @@ export function ImportExportManager() {
                   <span className="font-medium">Import Complete</span>
                 </div>
                 <IgnoredColumnsNote columns={importResult.ignoredColumns} />
+                <SkippedRowsNote reasons={importResult.skipReasons} />
                 <div className="flex items-center gap-4 text-sm">
-                  <span>Total: {importResult.totalRows}</span>
+                  <span>Total: {importResult.totalRows.toLocaleString()}</span>
                   <span className="text-acr-pos">
-                    Success: {importResult.successCount}
+                    Success: {importResult.successCount.toLocaleString()}
                   </span>
                   {importResult.errorCount > 0 && (
                     <span className="text-destructive">
@@ -668,8 +703,11 @@ export function ImportExportManager() {
               <div>
                 <h3 className="font-medium text-lg">Export everything</h3>
                 <p className="text-sm text-muted-foreground mt-1">
-                  One ZIP with all your organization&apos;s leads, properties, deals,
-                  messages, notes, payments, the activity log, your files and a manifest of them.
+                  One ZIP with all your organization&apos;s leads, properties, deals, messages,
+                  notes, payments, rentals and rent ledger, tax certificates, custom fields,
+                  campaigns, tasks, the activity log, the files from your documents imports, and
+                  a list of every other file. Tenants&apos; dates of birth, ID digits and screening records,
+                  and your settings, are left out.
                 </p>
               </div>
               <Button

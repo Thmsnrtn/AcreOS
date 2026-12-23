@@ -167,7 +167,7 @@ const PRO_ALLOWANCE = TIER_LIMITS.pro.aiAllowanceCents!;
 
 function resetState() {
   h.org = { subscriptionTier: "pro", trialEndsAt: null };
-  h.gate = { ...h.gate, allowed: true, mode: "platform", current: 0, threshold: PRO_ALLOWANCE, byokAvailable: true };
+  h.gate = { ...h.gate, allowed: true, mode: "platform", current: 0, onTrial: false, threshold: PRO_ALLOWANCE, byokAvailable: true };
   h.capAllowed = true;
   h.balance = 0;
   h.trialActive = false;
@@ -187,7 +187,7 @@ async function resetAllowanceCache() {
 
 /** The rule, through the production entry point with its inputs supplied. */
 async function lane(input: {
-  gate: { mode: "founder" | "byok" | "platform"; threshold: number | null; current: number };
+  gate: { mode: "founder" | "byok" | "platform"; threshold: number | null; current: number; onTrial?: boolean };
   subscriptionTier: string;
   trialEndsAt: Date | null;
   withinMessageCap: boolean;
@@ -203,7 +203,7 @@ describe("the rule: which Pax turns are included", () => {
   const under = (t: "starter" | "pro" | "scale") => ({ mode: "platform" as const, threshold: TIER_LIMITS[t].aiAllowanceCents, current: 0 });
   const spent = (t: "starter" | "pro" | "scale") => ({ mode: "platform" as const, threshold: TIER_LIMITS[t].aiAllowanceCents, current: TIER_LIMITS[t].aiAllowanceCents! });
 
-  it("a paid plan outside its trial, under the cap and the allowance, is included", async () => {
+  it("a paid plan, under the cap and the allowance, is included", async () => {
     for (const t of ["starter", "pro", "scale"] as const) {
       expect(await lane({ gate: under(t), subscriptionTier: t, trialEndsAt: null, withinMessageCap: true }), t).toBe("included");
     }
@@ -211,10 +211,21 @@ describe("the rule: which Pax turns are included", () => {
     expect(await lane({ gate: under("pro"), subscriptionTier: "operator", trialEndsAt: null, withinMessageCap: true })).toBe("included");
   });
 
-  it("past the allowance, past the cap, in a trial, or on Free, the credit lane applies", async () => {
+  // Rewritten 2026-12-22 (founder ruling 20): a trial turn was on the credit
+  // lane, and an org that bought inside its trial window stayed there until the
+  // window closed. A trial now includes $20 of AI, and a plan starts at once.
+  it("a trial is included until its own AI is spent; a plan bought inside the window is included at once", async () => {
+    const trial = (current: number) => ({ mode: "platform" as const, threshold: 2000, current, onTrial: true });
+    expect(await lane({ gate: trial(0), subscriptionTier: "free", trialEndsAt: future(), withinMessageCap: true })).toBe("included");
+    expect(await lane({ gate: trial(1999.99), subscriptionTier: "free", trialEndsAt: future(), withinMessageCap: true })).toBe("included");
+    expect(await lane({ gate: trial(2000), subscriptionTier: "free", trialEndsAt: future(), withinMessageCap: true })).toBe("credits");
+    expect(await lane({ gate: trial(0), subscriptionTier: "free", trialEndsAt: future(), withinMessageCap: false })).toBe("credits");
+    expect(await lane({ gate: under("pro"), subscriptionTier: "pro", trialEndsAt: future(), withinMessageCap: true })).toBe("included");
+  });
+
+  it("past the allowance, past the cap, or on Free, the credit lane applies", async () => {
     expect(await lane({ gate: spent("pro"), subscriptionTier: "pro", trialEndsAt: null, withinMessageCap: true })).toBe("credits");
     expect(await lane({ gate: under("pro"), subscriptionTier: "pro", trialEndsAt: null, withinMessageCap: false })).toBe("credits");
-    expect(await lane({ gate: under("pro"), subscriptionTier: "pro", trialEndsAt: future(), withinMessageCap: true })).toBe("credits");
     expect(await lane({ gate: { mode: "platform", threshold: null, current: 0 }, subscriptionTier: "free", trialEndsAt: null, withinMessageCap: true })).toBe("credits");
     expect(await lane({ gate: under("pro"), subscriptionTier: "pro", trialEndsAt: new Date(Date.now() - DAY), withinMessageCap: true })).toBe("included");
   });
@@ -361,12 +372,19 @@ describe("a real Pax route: /realtime/ask", () => {
     expect(h.charges).toEqual(["balance"]);
   });
 
-  it("a trial turn stays on the credit lane (trial behaviour unchanged)", async () => {
-    h.org = { subscriptionTier: "pro", trialEndsAt: future() };
+  // Rewritten 2026-12-22 (founder ruling 20): a trial turn was on the credit
+  // lane. It is included until the trial's $20 of AI is spent; then only the
+  // org's own credits pay (AI no longer draws on the trial's $5).
+  it("a trial turn charges nothing until the trial's AI is spent, then only the org's credits pay", async () => {
+    h.org = { subscriptionTier: "free", trialEndsAt: future() };
     h.trialActive = true;
-    const res = await ask();
-    expect(res.status).toBe(200);
-    expect(h.charges).toEqual(["trial"]);
+    h.balance = 100;
+    h.gate = { ...h.gate, threshold: 2000, onTrial: true };
+    expect((await ask()).status).toBe(200);
+    expect(h.charges).toEqual([]);
+    h.gate = { ...h.gate, current: 2000 };
+    expect((await ask()).status).toBe(200);
+    expect(h.charges).toEqual(["balance"]);
   });
 });
 

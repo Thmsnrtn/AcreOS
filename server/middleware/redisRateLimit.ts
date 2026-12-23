@@ -20,6 +20,7 @@
  */
 
 import type { Response, NextFunction } from "express";
+import { MAIN_DOMAIN } from "@shared/brand";
 import type { AuthenticatedRequest } from "../types/request";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -231,7 +232,7 @@ export function createApiKeyRateLimit(redisClient: any) {
 
     if (!minuteResult.allowed) {
       return sendErrorWithFields(res, 429, "api_rate_limit_exceeded", `API key rate limit exceeded. Max: ${limits.perMinute} requests/minute.`, {
-        docs: "https://docs.acreos.io/api/rate-limits",
+        docs: `https://docs.${MAIN_DOMAIN}/api/rate-limits`,
       });
     }
 

@@ -15,6 +15,7 @@
  */
 
 import { db } from "../../db";
+import { OWN_DOMAINS, APP_ORIGIN } from "@shared/brand";
 import { brandProfiles, cmoBudget, type BrandProfile } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { logger } from "../../utils/logger";
@@ -74,7 +75,7 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
       "Thomas",
       "I built this",
       "Built by an investor",
-      "thomas@acreos.io",
+      ...OWN_DOMAINS.map((d) => `thomas@${d}`),
       // Compliance (real-estate advertising rules)
       "guaranteed returns",
       "risk-free",
@@ -99,8 +100,8 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
       // an existing (possibly founder-edited) profile row is never rewritten.
       primaryColor: "#123B32",   // forest
       secondaryColor: "#192C28", // ink
-      accentColor: "#B79A5B",    // brass
-      logoPath: "/images/acreos-mark.svg",
+      accentColor: "#BFE04A",    // new-growth lime, for dark grounds only
+      logoPath: "/images/eighty-chains-mark.svg",
       fonts: {
         display: "Fraunces", // serif on landing
         body: "Inter",       // sans body
@@ -128,17 +129,17 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
       cold: {
         hookStyle: "problem_specific",
         ctaLabel: "Start free trial",
-        ctaUrl: "https://acreos.io/auth?mode=register&utm_source=ads&utm_medium=cmo&utm_campaign=cold",
+        ctaUrl: `${APP_ORIGIN}/auth?mode=register&utm_source=ads&utm_medium=cmo&utm_campaign=cold`,
       },
       warm: {
         hookStyle: "feature_proof",
         ctaLabel: "See the 60-second demo",
-        ctaUrl: "https://acreos.io/?utm_source=ads&utm_medium=cmo&utm_campaign=warm#how",
+        ctaUrl: `${APP_ORIGIN}/?utm_source=ads&utm_medium=cmo&utm_campaign=warm#how`,
       },
       retargeting: {
         hookStyle: "objection_handle",
         ctaLabel: "Start free trial",
-        ctaUrl: "https://acreos.io/auth?mode=register&utm_source=ads&utm_medium=cmo&utm_campaign=retargeting",
+        ctaUrl: `${APP_ORIGIN}/auth?mode=register&utm_source=ads&utm_medium=cmo&utm_campaign=retargeting`,
       },
     },
     founderVoiceSamples: [

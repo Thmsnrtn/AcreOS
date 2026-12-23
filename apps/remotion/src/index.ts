@@ -28,9 +28,9 @@ const defaultProps: CmoAdProps = {
   brollClips: [],
   brand: {
     displayName: "AcreOS",
-    primaryColor: "#A04428",
-    secondaryColor: "#1F1810",
-    accentColor: "#B8842E",
+    primaryColor: "#123B32",
+    secondaryColor: "#192C28",
+    accentColor: "#BFE04A",
     fonts: { display: "Fraunces", body: "Inter" },
   },
   trackingId: "stub",
