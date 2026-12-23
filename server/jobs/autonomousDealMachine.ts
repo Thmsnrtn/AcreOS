@@ -799,8 +799,8 @@ function getDailyWisdom(): string {
     "The deals you DON'T do are just as important as the ones you do. Discipline in county selection and pricing prevents 90% of problems.",
     "Passive income from land notes is the most underrated wealth-building strategy in real estate. No toilets, no tenants, no trash.",
     "Your mailing list IS your business. A high-quality tax delinquent list in a good county is worth more than almost any other asset in real estate investing.",
-    "Speed of response matters enormously. A seller who called you after seeing your letter is at peak motivation RIGHT NOW. Call back within the hour.",
-    "The best time to raise your offer is after you've already gotten the seller to say yes at the low price. Rarely needed — but it closes the deal faster.",
+    "Speed of response matters enormously. If a seller calls after seeing your letter, call back the same day and be ready to answer questions.",
+    "Know how you worked out your offer before you call. A seller who understands the number is more likely to trust the buyer.",
     "Consistency compounds. 500 letters a month for 12 months beats 6,000 letters in one month. Predictable deal flow requires predictable input.",
     "An LLC protects you, but more importantly — having a business entity signals professionalism to sellers and title companies. Set it up before your first deal.",
   ];

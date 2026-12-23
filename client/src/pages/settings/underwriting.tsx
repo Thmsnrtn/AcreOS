@@ -42,6 +42,77 @@ interface UnderwritingResponse {
   ownerFinance: OwnerFinanceDefaults;
   isCustomised: boolean;
   suggested: OwnerFinanceDefaults;
+  /** The profit a suggested land offer leaves room for, and whose number it is. */
+  targetProfit: { pct: number; source: "org_rule" | "platform_default" };
+}
+
+/** Its own card and its own Save: it is a different setting from the note terms. */
+function TargetProfitCard({ saved }: { saved: UnderwritingResponse["targetProfit"] }) {
+  const { toast } = useToast();
+  const [draft, setDraft] = useState(String(saved.pct));
+  const pct = draft.trim() === "" ? NaN : Number(draft);
+  const valid = Number.isFinite(pct) && pct >= 0 && pct <= 90;
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", "/api/me/underwriting-defaults", { targetProfitPct: pct });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/me/underwriting-defaults"] });
+      toast({ title: "Target profit saved" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Couldn't save your target profit", description: err.message || "Try again.", variant: "destructive" });
+    },
+  });
+
+  return (
+    <Card className="mt-6" data-testid="target-profit-card">
+      <CardHeader>
+        <CardTitle className="text-section-h2">Target profit on land</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid) save.mutate();
+          }}
+        >
+          <p id="uw-profit-help" className="text-sm text-muted-foreground max-w-2xl">
+            Suggested offers start from what the land is worth, then take off your costs and this profit.
+            {saved.source === "platform_default" && ` ${saved.pct}% is a starting figure. Change it to what you aim for.`}
+          </p>
+          <div className="space-y-1.5 max-w-xs">
+            <Label htmlFor="uw-profit">Profit (% of resale price)</Label>
+            <Input
+              id="uw-profit"
+              type="number"
+              inputMode="decimal"
+              step="1"
+              min={0}
+              max={90}
+              className="tabular-nums"
+              aria-describedby="uw-profit-help"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              data-testid="underwriting-target-profit"
+            />
+          </div>
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              disabled={!valid || save.isPending || (pct === saved.pct && saved.source === "org_rule")}
+              data-testid="target-profit-save"
+            >
+              {save.isPending ? "Saving…" : "Save target profit"}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function UnderwritingSettingsPage() {
@@ -251,6 +322,7 @@ export default function UnderwritingSettingsPage() {
           </div>
         </CardContent>
       </Card>
+      {data && <TargetProfitCard saved={data.targetProfit} />}
     </PageShell>
   );
 }

@@ -1,23 +1,15 @@
 /**
  * Seller Motivation Engine (EPIC 1 + 2 — Data Foundation + Autonomous Deal Machine)
  *
- * Implements the composite Seller Motivation Score used throughout AcreOS:
+ * Scores how likely an owner is to want to sell, so outreach goes to the right
+ * people first. That is all the score is for.
  *
- * Expert Land Investing Wisdom (Art of Passive Income / land investing best practices):
- *
- * THE MOTIVATED SELLER FORMULA:
- * The best land deals come from sellers who have ALL of:
- *   1. Financial pain (tax delinquency, debt pressure)
- *   2. Emotional detachment (out-of-state, inherited, corporate)
- *   3. Time in the market (long ownership = not watching the market)
- *   4. No development intent (no permits = passive holder)
- *   5. "Found money" psychology (paid little, now worth more = easy to let go)
- *
- * THE PRICING FORMULA (expert-validated):
- * - Target purchase price: 25–40% of retail market value
- * - Owner-finance sale price: 80–100% of retail market value
- * - Monthly payment target: $200–$500/month for 3–5 year terms
- * - This creates 300–500% ROI without needing bank financing
+ * It never sets a price (founder decision, 2026-12-23). It used to: an offer of
+ * 28% of value for the highest scores, rising to 65% for the lowest, so the
+ * more trouble an owner was in, the less they were offered, with a made-up
+ * chance of acceptance beside it. The suggested offer now comes from
+ * `fairLandOffer`, which takes the land and the costs and has nowhere to put
+ * the score.
  *
  * OUTREACH TIMING (expert data):
  * - Best response: Tuesday–Thursday, 10am–2pm local time
@@ -44,6 +36,7 @@ import { eq, and, isNull } from "drizzle-orm";
 import { subDays, subYears, differenceInYears, differenceInDays } from "date-fns";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { HARD_SPOT_ADVICE, workOutLandOffer, type LandOffer, type LandOfferRules } from "./fairLandOffer";
 
 // ---------------------------------------------------------------------------
 // Core motivation score factors & computation
@@ -106,10 +99,11 @@ export interface MotivationScoreResult {
   topSignals: string[];
   weakness: string[]; // What's missing that would make it stronger
   recommendedStrategy: string;
-  recommendedOfferPercent: number; // % of ARV to offer
-  estimatedAcceptanceProbability: number;
   outreachPriority: "immediate" | "this_week" | "this_month" | "queue";
-  suggestedOfferPrice?: number;
+  /** Worked out from the land and the customer's rules. Never from the score. */
+  suggestedOffer?: LandOffer;
+  /** Set when the owner may be in a hard spot. Advice only. */
+  advice?: string;
   suggestedFinanceTerms?: {
     downPayment: number;
     monthlyPayment: number;
@@ -123,7 +117,8 @@ export interface MotivationScoreResult {
 }
 
 export function computeSellerMotivationScore(
-  input: SellerMotivationInput
+  input: SellerMotivationInput,
+  rules?: LandOfferRules | null
 ): MotivationScoreResult {
   let score = 0;
   const factors: MotivationScoreResult["factors"] = [];
@@ -136,7 +131,7 @@ export function computeSellerMotivationScore(
     factors.push({
       name: "Pending Tax Sale",
       points: 35,
-      explanation: "Owner faces imminent loss of property — highest urgency",
+      explanation: "A tax sale is pending on this property",
       category: "financial",
     });
   } else if (input.isTaxDelinquent) {
@@ -158,11 +153,11 @@ export function computeSellerMotivationScore(
     factors.push({
       name: "Tax Delinquency",
       points: pts,
-      explanation: `${delinqYears} year(s) delinquent — financial stress confirmed`,
+      explanation: `${delinqYears} year(s) delinquent`,
       category: "financial",
     });
   } else {
-    weakness.push("Not tax delinquent (harder to negotiate discount)");
+    weakness.push("Not tax delinquent");
   }
 
   if (input.hasLiens) {
@@ -170,7 +165,7 @@ export function computeSellerMotivationScore(
     factors.push({
       name: "Liens on Property",
       points: 5,
-      explanation: "Encumbrances motivate seller to clear title fast",
+      explanation: "Liens will need to be cleared at closing",
       category: "financial",
     });
   }
@@ -180,7 +175,7 @@ export function computeSellerMotivationScore(
     factors.push({
       name: "Probate Property",
       points: 8,
-      explanation: "Probate heirs want to liquidate and distribute quickly",
+      explanation: "The estate may be settling its property",
       category: "financial",
     });
   }
@@ -194,11 +189,11 @@ export function computeSellerMotivationScore(
       name: "Out-of-State Owner",
       points: pts,
       explanation:
-        "No local market knowledge; property is 'out of sight, out of mind'",
+        "Lives in another state and may not use the land",
       category: "emotional",
     });
   } else {
-    weakness.push("In-state owner may have local market awareness");
+    weakness.push("Owner lives in the same state");
   }
 
   if (input.isCorporateOwner) {
@@ -207,7 +202,7 @@ export function computeSellerMotivationScore(
       name: "Corporate/Entity Owner",
       points: 8,
       explanation:
-        "LLC/Trust/Corp = purely financial decision, no emotional attachment",
+        "Held by a company or trust",
       category: "emotional",
     });
   }
@@ -218,7 +213,7 @@ export function computeSellerMotivationScore(
       name: "Inherited / Estate Property",
       points: 10,
       explanation:
-        "Zero cost basis — any offer is profit; heirs want quick closure",
+        "Inherited land is sometimes sold rather than kept",
       category: "emotional",
     });
   }
@@ -229,7 +224,7 @@ export function computeSellerMotivationScore(
       name: "Multiple Owners",
       points: 4,
       explanation:
-        "Coordination complexity drives desire to liquidate quickly",
+        "All the owners will need to agree to sell",
       category: "emotional",
     });
   }
@@ -243,7 +238,7 @@ export function computeSellerMotivationScore(
       name: `${ownerYears}-Year Owner`,
       points: 15,
       explanation:
-        "Likely inherited, speculative purchase, or completely forgotten — no current attachment",
+        "Has owned the land for a long time",
       category: "behavioral",
     });
   } else if (ownerYears >= 15) {
@@ -290,7 +285,7 @@ export function computeSellerMotivationScore(
       factors.push({
         name: `${multiple.toFixed(1)}x Value Appreciation`,
         points: 8,
-        explanation: "Paid $X, now worth ${multiple.toFixed(1)}X — any offer feels like windfall",
+        explanation: "Worth much more than the owner paid",
         category: "behavioral",
       });
     } else if (multiple >= 3) {
@@ -314,7 +309,7 @@ export function computeSellerMotivationScore(
     factors.push({
       name: `${input.daysOnMarket} Days on Market`,
       points: 10,
-      explanation: "Over a year listed = seller is stuck and will negotiate",
+      explanation: "Listed for over a year",
       category: "market",
     });
   } else if (input.daysOnMarket && input.daysOnMarket > 180) {
@@ -322,7 +317,7 @@ export function computeSellerMotivationScore(
     factors.push({
       name: `${input.daysOnMarket} Days on Market`,
       points: 6,
-      explanation: "6+ months with no sale = strong motivation to accept offer",
+      explanation: "Listed for over six months",
       category: "market",
     });
   } else if (input.daysOnMarket && input.daysOnMarket > 90) {
@@ -335,7 +330,7 @@ export function computeSellerMotivationScore(
     factors.push({
       name: `${input.priceReductions} Price Reductions`,
       points: 5,
-      explanation: "Multiple cuts = desperate, will negotiate further",
+      explanation: "The asking price has come down several times",
       category: "market",
     });
   }
@@ -346,7 +341,7 @@ export function computeSellerMotivationScore(
       name: "FSBO (No Agent)",
       points: 3,
       explanation:
-        "For Sale By Owner = more direct negotiation, no agent commission buffer",
+        "For sale by the owner, with no agent involved",
       category: "market",
     });
   }
@@ -406,52 +401,19 @@ export function computeSellerMotivationScore(
       : "skip";
 
   // ─── RECOMMENDED STRATEGY ────────────────────────────────────────────────
-  let recommendedStrategy = "";
-  let recommendedOfferPercent = 30;
-
+  // Who to contact and how often. No price: see `suggestedOffer`.
+  let recommendedStrategy: string;
   if (score >= 80) {
-    recommendedStrategy =
-      "Immediate blind offer — send a written offer at 25–35% of ARV without calling first. " +
-      "This seller is highly motivated and an assertive offer letter gets highest response.";
-    recommendedOfferPercent = 28;
+    recommendedStrategy = "Contact first. Send a written offer that explains how you worked it out.";
   } else if (score >= 65) {
-    recommendedStrategy =
-      "Direct mail campaign — 3-touch sequence (letter, postcard, letter). " +
-      "Call after 2nd touch. Offer 30–40% of ARV on first offer, negotiate to 45% max.";
-    recommendedOfferPercent = 33;
+    recommendedStrategy = "Send a letter, then follow up twice. Call after the second.";
   } else if (score >= 50) {
-    recommendedStrategy =
-      "Drip campaign — 5-touch sequence over 3 months. " +
-      "Focus messaging on speed and simplicity. Offer 35–45% of ARV.";
-    recommendedOfferPercent = 40;
+    recommendedStrategy = "Follow up about five times over three months.";
   } else if (score >= 35) {
-    recommendedStrategy =
-      "Low-priority queue — include in broad county mailing. " +
-      "Not worth personalized outreach at this stage.";
-    recommendedOfferPercent = 50;
+    recommendedStrategy = "Include in a county-wide mailing.";
   } else {
-    recommendedStrategy =
-      "Skip — insufficient motivation signals. " +
-      "Re-evaluate if tax delinquency develops or property lists.";
-    recommendedOfferPercent = 65;
+    recommendedStrategy = "Few signs this owner wants to sell. Check again later.";
   }
-
-  // ─── ACCEPTANCE PROBABILITY ──────────────────────────────────────────────
-  // Based on expert land investing response rate data:
-  // A+ grade: ~70% will engage, ~35% will accept at target price
-  // A grade: ~55% engage, ~25% accept
-  // B+ grade: ~35% engage, ~15% accept
-  // B grade: ~20% engage, ~10% accept
-  // C grade: ~10% engage, ~5% accept
-  const acceptanceProb: Record<MotivationScoreResult["grade"], number> = {
-    "A+": 0.32,
-    A: 0.23,
-    "B+": 0.14,
-    B: 0.09,
-    C: 0.04,
-    D: 0.01,
-  };
-  const estimatedAcceptanceProbability = acceptanceProb[grade];
 
   // ─── OUTREACH PRIORITY ───────────────────────────────────────────────────
   const outreachPriority: MotivationScoreResult["outreachPriority"] =
@@ -464,9 +426,13 @@ export function computeSellerMotivationScore(
       : "queue";
 
   // ─── SUGGESTED OWNER FINANCE TERMS ──────────────────────────────────────
+  const worked = input.estimatedCurrentValue
+    ? workOutLandOffer({ landValue: input.estimatedCurrentValue, rules })
+    : null;
+  const suggestedOffer = worked?.ok ? worked.offer : undefined;
   let suggestedFinanceTerms: MotivationScoreResult["suggestedFinanceTerms"] | undefined;
-  if (input.estimatedCurrentValue && input.estimatedCurrentValue > 0) {
-    const purchasePrice = input.estimatedCurrentValue * (recommendedOfferPercent / 100);
+  if (input.estimatedCurrentValue && suggestedOffer) {
+    const purchasePrice = suggestedOffer.amount;
     const salePrice = input.estimatedCurrentValue * 0.85; // Sell at 85% of ARV (slight discount for cash/notes buyer)
     const downPayment = salePrice * 0.1; // 10% down
     const financeAmount = salePrice - downPayment;
@@ -497,36 +463,17 @@ export function computeSellerMotivationScore(
   // ─── PREDICTIVE INSIGHTS ─────────────────────────────────────────────────
   const predictiveInsights: string[] = [];
 
-  if (input.isUpForTaxSale) {
-    predictiveInsights.push(
-      "⚡ Tax sale imminent — act within 30 days or lose the opportunity to government auction"
-    );
-  }
-  if (input.isTaxDelinquent && input.isOutOfState) {
-    predictiveInsights.push(
-      "🎯 Tax delinquent + out-of-state = #1 motivated seller combination in land investing"
-    );
-  }
-  if (ownerYears >= 20 && input.isInherited) {
-    predictiveInsights.push(
-      "💡 Long-held inherited property: owner likely has no idea of current market value — use anchor pricing in your offer"
-    );
-  }
   if (input.countyCompetitionLevel === "low" && score >= 70) {
-    predictiveInsights.push(
-      "🗺️ Low-competition county + high motivation = rare blue-ocean opportunity. Move fast before others discover this county."
-    );
+    predictiveInsights.push("Few other investors are mailing this county.");
   }
-  if (score >= 80 && estimatedAcceptanceProbability > 0.25) {
-    predictiveInsights.push(
-      `📊 ${Math.round(estimatedAcceptanceProbability * 100)}% estimated acceptance probability at ${recommendedOfferPercent}% of ARV`
-    );
+  if (input.nearGrowthCorridor) {
+    predictiveInsights.push("Near a growing area, which can help when you resell.");
   }
-  if (input.nearGrowthCorridor && input.isTaxDelinquent) {
-    predictiveInsights.push(
-      "📈 Growth corridor + delinquency = buy cheap now, appreciate fast. Strong owner-finance play."
-    );
-  }
+
+  const mayBeInAHardSpot = Boolean(
+    input.isUpForTaxSale || input.isTaxDelinquent || input.hasLiens || input.hasJudgments ||
+    input.inProbate || input.isInherited || input.isEstate,
+  );
 
   const topSignals = factors
     .sort((a, b) => b.points - a.points)
@@ -541,12 +488,9 @@ export function computeSellerMotivationScore(
     topSignals,
     weakness,
     recommendedStrategy,
-    recommendedOfferPercent,
-    estimatedAcceptanceProbability,
     outreachPriority,
-    suggestedOfferPrice: input.estimatedCurrentValue
-      ? Math.round(input.estimatedCurrentValue * (recommendedOfferPercent / 100))
-      : undefined,
+    suggestedOffer,
+    advice: mayBeInAHardSpot ? HARD_SPOT_ADVICE : undefined,
     suggestedFinanceTerms,
     predictiveInsights,
   };

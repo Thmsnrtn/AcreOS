@@ -12,7 +12,7 @@
  *
  *   POST /api/data-intel/blind-offer
  *        — Calculate a blind offer for a specific parcel
- *          Body: { state, county, targetAcres, comps?, sellerProfile? }
+ *          Body: { state, county, targetAcres, comps? }
  *
  *   POST /api/data-intel/parcel-intelligence
  *        — Full parcel intelligence report (FEMA + NWI + EPA + soil + USDA + Census)
@@ -254,7 +254,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
 router.post("/blind-offer", async (req: Request, res: Response) => {
   try {
     const { calculateBlindOffer } = await import("./services/blindOfferCalculator");
-    const { state, county, targetAcres, comps, sellerProfile, marketCondition, ownerFinanceGoal, propertyId } = req.body;
+    const { state, county, targetAcres, comps, marketCondition, ownerFinanceGoal, propertyId } = req.body;
 
     if (!state || !county || !targetAcres) {
       return Errors.badRequest(res, "state, county, and targetAcres are required");
@@ -301,7 +301,6 @@ router.post("/blind-offer", async (req: Request, res: Response) => {
       county,
       targetAcres: parseFloat(targetAcres),
       comps: comps || [],
-      sellerProfile,
       marketCondition,
       ownerFinanceGoal: ownerFinanceGoal || false,
       ownerFinanceDefaults,

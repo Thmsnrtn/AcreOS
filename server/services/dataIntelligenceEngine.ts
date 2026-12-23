@@ -344,11 +344,11 @@ export function calculateOpportunityScore(inputs: Partial<OpportunityScoreInputs
   const delinqYears = inputs.taxDelinquencyYears ?? 0;
   if (delinqYears >= 5) {
     motivationScore += 20;
-    flags.push({ type: "positive", signal: `${delinqYears} years tax delinquent`, impact: "Maximum motivation — seller has psychologically surrendered this property" });
+    flags.push({ type: "positive", signal: `${delinqYears} years tax delinquent`, impact: "The owner may be open to selling" });
     confidence += 0.15;
   } else if (delinqYears >= 3) {
     motivationScore += 15;
-    flags.push({ type: "positive", signal: `${delinqYears} years tax delinquent`, impact: "High motivation — near redemption deadline pressure" });
+    flags.push({ type: "positive", signal: `${delinqYears} years tax delinquent`, impact: "The owner may be open to selling" });
     confidence += 0.12;
   } else if (delinqYears >= 2) {
     motivationScore += 10;

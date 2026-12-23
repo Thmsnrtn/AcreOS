@@ -59,13 +59,10 @@ import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 export type LeadPriority = "immediate" | "high" | "medium" | "low" | "dormant";
 export type OutreachChannel = "direct_mail" | "phone" | "email" | "text" | "skip_trace";
 export type MessageAngle =
-  | "tax_relief" // "I can help resolve your tax situation"
   | "hassle_free" // "Simple, no-agent cash offer"
   | "out_of_state" // "I know managing distant property is difficult"
-  | "estate_settlement" // "Settle the estate quickly"
   | "equity_unlock" // "Unlock equity you've built over X years"
-  | "corporate_asset" // "Convert non-productive asset to capital"
-  | "distress_empathy"; // General financial distress empathy
+  | "corporate_asset"; // "Convert non-productive asset to capital"
 
 export interface LeadIntelligenceProfile {
   leadId: number;
@@ -245,9 +242,11 @@ function computeUrgencyLevel(signals: LeadIntelligenceProfile["signals"]): numbe
 // ---------------------------------------------------------------------------
 
 function selectMessageAngle(signals: LeadIntelligenceProfile["signals"]): MessageAngle {
-  // Priority order: tax relief > inherited > out-of-state > corporate > equity > default
-  if (signals.taxDelinquentYears >= 1) return "tax_relief";
-  if (signals.isInherited) return "estate_settlement";
+  // No angle for back taxes or an inheritance. Two letters used to open with
+  // them ("your property has been accruing property tax obligations"); a
+  // seller's troubles are not the buyer's to bring up (founder decision
+  // 2026-12-23). Those owners get the plain letter, whatever else is true.
+  if (signals.taxDelinquentYears >= 1 || signals.isInherited) return "hassle_free";
   if (signals.isOutOfState) return "out_of_state";
   if (signals.isCorporate) return "corporate_asset";
   if (signals.yearsOwned >= 10) return "equity_unlock";
@@ -271,12 +270,6 @@ function hookWithoutPrice(
   signals: LeadIntelligenceProfile["signals"],
 ): string {
   switch (angle) {
-    case "tax_relief":
-      return `${firstName}, I see your property has been accruing property tax obligations for ${signals.taxDelinquentYears} year(s). I specialize in helping property owners resolve tax situations quickly through a cash purchase — no auction, no credit impact, just a clean sale. I'd like to look at your ${county} County parcel and put a firm cash number in front of you.`;
-
-    case "estate_settlement":
-      return `${firstName}, handling inherited property can be overwhelming, especially when the estate needs to be settled. I purchase ${state} land quickly and as-is, with no repairs, no agents, and no complications. Tell me a little about the parcel and I'll come back with a firm cash offer — we can close in 30 days or less.`;
-
     case "out_of_state":
       return `${firstName}, managing property in ${county} County from ${signals.ownerState} can be a headache you didn't sign up for. I make it simple: a firm cash offer, no inspections, no contingencies, and we close on your timeline — wherever you are. Send me the parcel details and I'll put a number together.`;
 
@@ -315,12 +308,6 @@ function generateMessageHook(
   const offerFmt = `$${Math.round(offerPrice).toLocaleString()}`;
 
   switch (angle) {
-    case "tax_relief":
-      return `${firstName}, I see your property has been accruing property tax obligations for ${signals.taxDelinquentYears} year(s). I specialize in helping property owners resolve tax situations quickly through a cash purchase — no auction, no credit impact, just a clean sale. My offer for your ${county} County property is ${offerFmt}.`;
-
-    case "estate_settlement":
-      return `${firstName}, handling inherited property can be overwhelming, especially when the estate needs to be settled. I purchase ${state} land quickly and as-is, with no repairs, no agents, and no complications. My offer is ${offerFmt} — we can close in 30 days or less.`;
-
     case "out_of_state":
       return `${firstName}, managing property in ${county} County from ${signals.ownerState} can be a headache you didn't sign up for. I make it simple: a firm cash offer of ${offerFmt}, no inspections, no contingencies, and we close on your timeline — wherever you are.`;
 
@@ -543,7 +530,7 @@ function buildNextBestAction(
       : "";
 
   if (priority === "immediate" && urgencyLevel >= 60) {
-    return `URGENT: Send blind offer letter today${atOffer}. Tax delinquency creates a countdown — act before this month's tax sale deadline.${noOfferNote}`;
+    return `Contact this owner first${atOffer}. They may be in a hard spot, so be patient and give them time to get advice.${noOfferNote}`;
   }
 
   if (signals.hasResponded && signals.lastContactDaysAgo && signals.lastContactDaysAgo > 30) {
@@ -555,11 +542,11 @@ function buildNextBestAction(
   }
 
   if (signals.touchCount === 1) {
-    return `Send 2nd touch letter (30 days after first). Add urgency language around resolving the property situation.`;
+    return `Send 2nd touch letter (30 days after first). Explain how you worked out your offer.`;
   }
 
   if (signals.touchCount === 2) {
-    return `3rd touch — add a phone call if number available, otherwise send letter #3 with a time-limited offer variation.`;
+    return `3rd touch — add a phone call if number available, otherwise send letter #3 and invite questions.`;
   }
 
   if (signals.touchCount >= 3) {

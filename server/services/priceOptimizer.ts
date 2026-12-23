@@ -10,14 +10,12 @@ import {
   properties,
   deals,
   marketMetrics,
-  sellerIntentPredictions,
   agentEvents,
   type PriceRecommendation,
   type InsertPriceRecommendation,
   type Property,
   type Deal,
   type MarketMetric,
-  type SellerIntentPrediction,
 } from "@shared/schema";
 import { eq, and, desc, gte, sql, avg, count } from "drizzle-orm";
 import { generateWithAutoRouting } from "./aiRouter";
@@ -39,7 +37,6 @@ interface Adjustments {
   utilitiesAdjustment?: AdjustmentFactor;
   terrainAdjustment?: AdjustmentFactor;
   marketTrendAdjustment?: AdjustmentFactor;
-  sellerMotivationAdjustment?: AdjustmentFactor;
   holdingCostAdjustment?: AdjustmentFactor;
 }
 
@@ -116,13 +113,9 @@ export class PriceOptimizerService {
     const adjustments = this.calculateAdjustmentFactors(property, comps);
     const adjustedPrice = this.applyAdjustments(basePrice, property, adjustments);
 
-    let finalPrice = adjustedPrice;
-
-    if (property.sellerId) {
-      finalPrice = await this.incorporateSellerIntent(finalPrice, property.sellerId);
-    }
-
-    finalPrice = await this.incorporateMarketTrends(finalPrice, property.county, property.state);
+    // The land and its market set the price. A motivated seller used to take up
+    // to 8% off here (founder decision 2026-12-23: hardship never lowers it).
+    const finalPrice = await this.incorporateMarketTrends(adjustedPrice, property.county, property.state);
 
     const maxOfferPrice = finalPrice * (1 - margin);
     
@@ -277,21 +270,6 @@ export class PriceOptimizerService {
     const adjustments = this.calculateAdjustmentFactors(property, comps);
     const fairMarketValue = this.applyAdjustments(basePrice, property, adjustments);
 
-    let sellerMotivationFactor = 1.0;
-    if (property.sellerId) {
-      const intentPrediction = await this.getLatestSellerIntent(property.sellerId);
-      if (intentPrediction) {
-        const intentScore = intentPrediction.intentScore;
-        if (intentScore >= 80) {
-          sellerMotivationFactor = 0.90;
-        } else if (intentScore >= 60) {
-          sellerMotivationFactor = 0.95;
-        } else if (intentScore <= 30) {
-          sellerMotivationFactor = 1.05;
-        }
-      }
-    }
-
     const spread = sellerAsk - currentOffer;
     const midpoint = currentOffer + (spread * 0.5);
     
@@ -306,8 +284,6 @@ export class PriceOptimizerService {
       counterSuggestion = currentOffer + (spread * Math.max(0.3, fmvPosition * 0.8));
     }
 
-    counterSuggestion = counterSuggestion * sellerMotivationFactor;
-    
     counterSuggestion = Math.min(counterSuggestion, sellerAsk * 0.95);
     counterSuggestion = Math.max(counterSuggestion, currentOffer * 1.05);
 
@@ -333,13 +309,7 @@ export class PriceOptimizerService {
       priceRangeMax: priceRangeMax.toString(),
       confidence: confidence.toString(),
       comparablesSummary,
-      adjustments: {
-        ...adjustments,
-        sellerMotivationAdjustment: sellerMotivationFactor !== 1.0 ? {
-          factor: sellerMotivationFactor,
-          reason: sellerMotivationFactor < 1 ? "High seller motivation detected" : "Low seller motivation detected",
-        } : undefined,
-      },
+      adjustments,
       strategy,
     };
 
@@ -530,28 +500,6 @@ export class PriceOptimizerService {
     }
 
     return adjustedPrice;
-  }
-
-  async incorporateSellerIntent(price: number, leadId: number): Promise<number> {
-    const intentPrediction = await this.getLatestSellerIntent(leadId);
-
-    if (!intentPrediction) {
-      return price;
-    }
-
-    const intentScore = intentPrediction.intentScore;
-
-    if (intentScore >= 80) {
-      return price * 0.92;
-    } else if (intentScore >= 65) {
-      return price * 0.95;
-    } else if (intentScore >= 50) {
-      return price * 0.98;
-    } else if (intentScore <= 30) {
-      return price * 1.05;
-    }
-
-    return price;
   }
 
   async incorporateMarketTrends(price: number, county: string, state: string): Promise<number> {
@@ -833,15 +781,6 @@ export class PriceOptimizerService {
         eq(priceRecommendations.propertyId, propertyId)
       ))
       .orderBy(desc(priceRecommendations.createdAt));
-  }
-
-  private async getLatestSellerIntent(leadId: number): Promise<SellerIntentPrediction | null> {
-    const [prediction] = await db.select().from(sellerIntentPredictions)
-      .where(eq(sellerIntentPredictions.leadId, leadId))
-      .orderBy(desc(sellerIntentPredictions.createdAt))
-      .limit(1);
-
-    return prediction || null;
   }
 
   private calculateCompsSimilarity(comps: ComparableProperty[], property: Property): number {

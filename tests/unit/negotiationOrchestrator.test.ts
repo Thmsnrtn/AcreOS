@@ -1,113 +1,118 @@
 /**
- * T — Negotiation Orchestrator Unit Tests
+ * The negotiation helper: what it offers, what it says, and the bookkeeping.
  *
- * Tests core negotiation logic:
- * - Confidence score calculation
- * - Counter-offer percentage selection
- * - Tactic selection based on seller profile
- * - Auto-negotiation threshold decisions
- * - Strategy performance metrics
+ * Rewritten 2026-12-23 (founder decision). The first three blocks here used to
+ * test COPIES of three private methods, and pinned the behaviour the founder
+ * ended: "uses 60% for distressed seller with urgency > 70", a "risks of
+ * waiting" tactic, "appeal to emotions and legacy". They now drive the real
+ * service: the offer is arithmetic on the land, and the seller can't move it.
  */
 
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 
-// ── Types mirroring NegotiationOrchestrator ───────────────────────────────────
+const h = vi.hoisted(() => ({ prompts: [] as string[], answer: "" }));
+vi.mock("../../server/db", () => ({ db: {} }));
+vi.mock("../../server/utils/openaiClient", () => ({ requireOpenAIClient: () => ({}), getOpenAIClient: () => null }));
+vi.mock("../../server/services/aiSpendGuard", () => ({
+  meteredChatCompletion: async (_client: unknown, body: { messages: Array<{ content: string }> }) => {
+    h.prompts.push(body.messages.map((m) => m.content).join("\n"));
+    return { choices: [{ message: { content: h.answer } }] };
+  },
+}));
 
-type SellerMotivation = "distressed" | "motivated" | "neutral" | "passive";
-type CommunicationStyle = "analytical" | "amiable" | "driver" | "expressive";
-type IncrementStrategy = "aggressive" | "moderate" | "conservative";
+import { negotiationOrchestrator } from "../../server/services/negotiationOrchestrator";
 
-interface SellerProfile {
-  motivation: SellerMotivation;
-  urgency: number; // 0-100
-  emotionalTriggers: string[];
-  communicationStyle: CommunicationStyle;
-  priceFlexibility: number; // 0-100
-  keyPainPoints: string[];
-}
+type Profile = Parameters<typeof negotiationOrchestrator.recommendOffer>[1];
+const seller = (over: Partial<Profile> = {}): Profile => ({
+  communicationStyle: "analytical", questions: [], mayBeInAHardSpot: false, ...over,
+});
 
-interface NegotiationContext {
-  propertyId: string;
-  askingPrice: number;
-  marketValue: number;
-  comparables: any[];
-  sellerHistory: any[];
-  timeOnMarket: number;
-  competingOffers: number;
-}
+beforeEach(() => { h.prompts = []; h.answer = ""; });
 
-// ── Pure helpers mirroring NegotiationOrchestrator private methods ────────────
+describe("the offer", () => {
+  it("leaves the target profit after every cost, and says how", () => {
+    const r = negotiationOrchestrator.recommendOffer({ landValue: 100_000 }, seller());
+    if (!r.ok) throw new Error(r.reason);
+    // 100,000 − 8,000 resale − 1,000 holding − 25,000 profit = 66,000; ÷ 1.02.
+    expect(r.offer.amount).toBe(64_705);
+    expect(r.offer.howItWasWorkedOut).toContain("$25,000 profit (25% of the value, a starting figure until you set your own in Settings)");
+    const { amount, closingCosts, resaleCosts, holdingCosts, workNeeded } = r.offer;
+    expect(100_000 - amount - closingCosts - resaleCosts - holdingCosts - workNeeded).toBeGreaterThanOrEqual(24_999);
+  });
 
-function calculateConfidence(profile: SellerProfile, context: NegotiationContext): number {
-  let confidence = 50;
+  it("follows the land's condition and the customer's own rules", () => {
+    const at = (over: object) => {
+      const r = negotiationOrchestrator.recommendOffer({ landValue: 100_000, ...over }, seller());
+      if (!r.ok) throw new Error(r.reason);
+      return r.offer;
+    };
+    expect(at({ workNeeded: 10_200 }).amount).toBe(at({}).amount - 10_000);
+    expect(at({ rules: { targetProfitPct: 15 } }).amount).toBeGreaterThan(at({}).amount);
+    expect(at({ rules: { targetProfitPct: 15 } }).targetProfitSource).toBe("org_rule");
+    expect(at({ askingPrice: 40_000 })).toMatchObject({ amount: 40_000, heldAtAskingPrice: true });
+  });
 
-  if (profile.urgency > 70) confidence += 20;
-  else if (profile.urgency < 30) confidence -= 10;
+  it("gives a reason instead of a number when it can't work one out", () => {
+    expect(negotiationOrchestrator.recommendOffer({ landValue: 0 }, seller())).toEqual({ ok: false, reason: "Add what the land is worth to work out an offer." });
+    expect(negotiationOrchestrator.recommendOffer({ landValue: 5_000, workNeeded: 5_000 }, seller())).toEqual({ ok: false, reason: "At this value, the costs and your target profit leave nothing to offer." });
+  });
 
-  if (profile.motivation === "distressed") confidence += 15;
-  else if (profile.motivation === "passive") confidence -= 15;
+  it("is the same for a seller in a hard spot, who gets patience added", () => {
+    const [calm, struggling] = [false, true].map((mayBeInAHardSpot) => {
+      const r = negotiationOrchestrator.recommendOffer({ landValue: 80_000 }, seller({ mayBeInAHardSpot }));
+      if (!r.ok) throw new Error(r.reason);
+      return r;
+    });
+    expect(struggling.offer).toEqual(calm.offer);
+    expect(calm.advice).toBeNull();
+    expect(struggling.advice).toContain("give them time to get advice");
+  });
+});
 
-  if (profile.priceFlexibility > 70) confidence += 15;
-  else if (profile.priceFlexibility < 30) confidence -= 10;
+describe("the talking points", () => {
+  it.each(["analytical", "amiable", "driver", "expressive"] as const)("are honest ones for a seller who is %s", (communicationStyle) => {
+    const r = negotiationOrchestrator.recommendOffer({ landValue: 80_000 }, seller({ communicationStyle }));
+    if (!r.ok) throw new Error(r.reason);
+    const said = r.talkingPoints.join("\n");
+    expect(said).toContain("no commission");
+    expect(said).toContain("how you worked the offer out");
+    expect(said).toContain("no rush");
+    expect(said).not.toMatch(/risks? of waiting|emotion|legacy|vision|market time/i);
+  });
+});
 
-  if (context.timeOnMarket > 90) confidence += 10;
-  else if (context.timeOnMarket < 30) confidence -= 5;
+describe("the script", () => {
+  it("is written around the customer's own offer, and the model isn't told what trouble the seller is in", async () => {
+    h.answer = "Hello, I'd like to buy your land.";
+    const script = await negotiationOrchestrator.generateNegotiationScript("7", 41_500, seller({ mayBeInAHardSpot: true, questions: ["my late husband's medical bills"] }));
+    expect(script).toBe("Hello, I'd like to buy your land.");
+    expect(h.prompts[0]).toContain("The buyer's offer: $41,500");
+    expect(h.prompts[0]).toContain("Be especially patient.");
+    expect(h.prompts[0]).toContain("get advice from a lawyer or someone they trust");
+    expect(h.prompts[0]).not.toContain("medical bills");
+  });
 
-  confidence -= context.competingOffers * 5;
+  it("fails when the model returns nothing", async () => {
+    await expect(negotiationOrchestrator.generateNegotiationScript("7", 41_500, seller())).rejects.toThrow("no negotiation script");
+  });
+});
 
-  return Math.max(10, Math.min(95, confidence));
-}
+describe("reading a seller's messages", () => {
+  it("keeps style, questions and the hard-spot flag, and drops anything else the model adds", async () => {
+    h.answer = JSON.stringify({ communicationStyle: "driver", questions: ["When can you close?", 7], mayBeInAHardSpot: true, motivation: "distressed", priceFlexibility: 90 });
+    expect(await negotiationOrchestrator.analyzeSellerPsychology("7", ["When can you close?"])).toEqual({
+      communicationStyle: "driver", questions: ["When can you close?"], mayBeInAHardSpot: true,
+    });
+    expect(h.prompts[0]).toContain("Do not rate how badly they need to sell or how low they might go.");
+  });
 
-function selectOfferPercentage(profile: SellerProfile, context: NegotiationContext): number {
-  let offerPercentage = 0.75;
+  it("answers neutrally when the model's reply can't be read", async () => {
+    h.answer = "not json";
+    expect(await negotiationOrchestrator.analyzeSellerPsychology("7", ["hi"])).toEqual(seller());
+  });
+});
 
-  if (profile.motivation === "distressed" && profile.urgency > 70) {
-    offerPercentage = 0.60;
-  } else if (profile.motivation === "passive" || profile.urgency < 30) {
-    offerPercentage = 0.85;
-  }
-
-  if (context.timeOnMarket > 90) {
-    offerPercentage -= 0.05;
-  } else if (context.timeOnMarket < 30) {
-    offerPercentage += 0.05;
-  }
-
-  if (context.competingOffers > 2) {
-    offerPercentage += 0.10;
-  }
-
-  return offerPercentage;
-}
-
-function selectTactics(profile: SellerProfile, context: NegotiationContext): string[] {
-  const tactics: string[] = [];
-
-  if (profile.motivation === "distressed") {
-    tactics.push("Emphasize quick close and cash certainty");
-    tactics.push("Highlight risks of waiting (tax implications, maintenance costs)");
-  }
-
-  if (profile.communicationStyle === "analytical") {
-    tactics.push("Provide detailed comps and market data");
-    tactics.push("Use logical argumentation with numbers");
-  } else if (profile.communicationStyle === "amiable") {
-    tactics.push("Build rapport and trust first");
-    tactics.push("Emphasize win-win outcome");
-  } else if (profile.communicationStyle === "driver") {
-    tactics.push("Be direct and results-focused");
-    tactics.push("Emphasize efficiency and speed");
-  } else if (profile.communicationStyle === "expressive") {
-    tactics.push("Use storytelling and vision");
-    tactics.push("Appeal to emotions and legacy");
-  }
-
-  if (context.timeOnMarket > 60) {
-    tactics.push("Reference market time concerns");
-  }
-
-  return tactics;
-}
+// ── Auto-negotiation thresholds and performance (unchanged) ───────────────────
 
 function autoNegotiateDecision(
   counterOffer: number,
@@ -143,279 +148,6 @@ function computeStrategyPerformance(
         : 0,
   };
 }
-
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
-describe("Confidence Score Calculation", () => {
-  const baseContext: NegotiationContext = {
-    propertyId: "p1",
-    askingPrice: 100_000,
-    marketValue: 90_000,
-    comparables: [],
-    sellerHistory: [],
-    timeOnMarket: 60,
-    competingOffers: 0,
-  };
-
-  it("starts at 50 and stays within [10, 95]", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const score = calculateConfidence(profile, baseContext);
-    expect(score).toBeGreaterThanOrEqual(10);
-    expect(score).toBeLessThanOrEqual(95);
-  });
-
-  it("adds 20 points for urgency > 70", () => {
-    const base: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const urgent = { ...base, urgency: 80 };
-    expect(calculateConfidence(urgent, baseContext)).toBeGreaterThan(calculateConfidence(base, baseContext));
-  });
-
-  it("adds 15 points for distressed motivation", () => {
-    const neutral: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const distressed = { ...neutral, motivation: "distressed" as const };
-    expect(calculateConfidence(distressed, baseContext)).toBeGreaterThan(calculateConfidence(neutral, baseContext));
-  });
-
-  it("subtracts 15 points for passive motivation", () => {
-    const neutral: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const passive = { ...neutral, motivation: "passive" as const };
-    expect(calculateConfidence(passive, baseContext)).toBeLessThan(calculateConfidence(neutral, baseContext));
-  });
-
-  it("subtracts 5 points per competing offer", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const noCompetition = calculateConfidence(profile, { ...baseContext, competingOffers: 0 });
-    const threeCompetitors = calculateConfidence(profile, { ...baseContext, competingOffers: 3 });
-    expect(noCompetition - threeCompetitors).toBe(15);
-  });
-
-  it("adds 10 points for time on market > 90 days", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const fresh = calculateConfidence(profile, { ...baseContext, timeOnMarket: 20 });
-    const stale = calculateConfidence(profile, { ...baseContext, timeOnMarket: 120 });
-    expect(stale).toBeGreaterThan(fresh);
-  });
-
-  it("never exceeds 95", () => {
-    const profile: SellerProfile = {
-      motivation: "distressed",
-      urgency: 100,
-      emotionalTriggers: [],
-      communicationStyle: "driver",
-      priceFlexibility: 100,
-      keyPainPoints: [],
-    };
-    expect(calculateConfidence(profile, { ...baseContext, timeOnMarket: 180, competingOffers: 0 })).toBeLessThanOrEqual(95);
-  });
-
-  it("never drops below 10", () => {
-    const profile: SellerProfile = {
-      motivation: "passive",
-      urgency: 0,
-      emotionalTriggers: [],
-      communicationStyle: "amiable",
-      priceFlexibility: 10,
-      keyPainPoints: [],
-    };
-    expect(calculateConfidence(profile, { ...baseContext, competingOffers: 20 })).toBeGreaterThanOrEqual(10);
-  });
-});
-
-describe("Offer Percentage Selection", () => {
-  const baseContext: NegotiationContext = {
-    propertyId: "p1",
-    askingPrice: 100_000,
-    marketValue: 90_000,
-    comparables: [],
-    sellerHistory: [],
-    timeOnMarket: 60,
-    competingOffers: 0,
-  };
-
-  it("defaults to 75% for neutral/motivated seller", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    expect(selectOfferPercentage(profile, baseContext)).toBeCloseTo(0.75);
-  });
-
-  it("uses 60% for distressed seller with urgency > 70", () => {
-    const profile: SellerProfile = {
-      motivation: "distressed",
-      urgency: 80,
-      emotionalTriggers: [],
-      communicationStyle: "driver",
-      priceFlexibility: 70,
-      keyPainPoints: [],
-    };
-    expect(selectOfferPercentage(profile, baseContext)).toBeCloseTo(0.60);
-  });
-
-  it("uses 85% for passive seller", () => {
-    const profile: SellerProfile = {
-      motivation: "passive",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "amiable",
-      priceFlexibility: 40,
-      keyPainPoints: [],
-    };
-    expect(selectOfferPercentage(profile, baseContext)).toBeCloseTo(0.85);
-  });
-
-  it("reduces by 5% for stale listing (>90 days)", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const fresh = selectOfferPercentage(profile, { ...baseContext, timeOnMarket: 20 });
-    const stale = selectOfferPercentage(profile, { ...baseContext, timeOnMarket: 100 });
-    expect(stale).toBeLessThan(fresh);
-    expect(fresh - stale).toBeCloseTo(0.10); // +0.05 for fresh, -0.05 for stale
-  });
-
-  it("adds 10% for >2 competing offers", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const noCompetition = selectOfferPercentage(profile, { ...baseContext, competingOffers: 0 });
-    const competitive = selectOfferPercentage(profile, { ...baseContext, competingOffers: 3 });
-    expect(competitive - noCompetition).toBeCloseTo(0.10);
-  });
-});
-
-describe("Tactic Selection", () => {
-  const baseContext: NegotiationContext = {
-    propertyId: "p1",
-    askingPrice: 100_000,
-    marketValue: 90_000,
-    comparables: [],
-    sellerHistory: [],
-    timeOnMarket: 30,
-    competingOffers: 0,
-  };
-
-  it("includes cash certainty tactic for distressed sellers", () => {
-    const profile: SellerProfile = {
-      motivation: "distressed",
-      urgency: 80,
-      emotionalTriggers: [],
-      communicationStyle: "driver",
-      priceFlexibility: 60,
-      keyPainPoints: [],
-    };
-    const tactics = selectTactics(profile, baseContext);
-    expect(tactics.some(t => t.includes("cash certainty"))).toBe(true);
-  });
-
-  it("includes comps-based tactics for analytical communicators", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "analytical",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const tactics = selectTactics(profile, baseContext);
-    expect(tactics.some(t => t.includes("comps"))).toBe(true);
-  });
-
-  it("includes rapport-building for amiable communicators", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "amiable",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const tactics = selectTactics(profile, baseContext);
-    expect(tactics.some(t => t.includes("rapport"))).toBe(true);
-  });
-
-  it("adds market time tactic for listings over 60 days", () => {
-    const profile: SellerProfile = {
-      motivation: "neutral",
-      urgency: 50,
-      emotionalTriggers: [],
-      communicationStyle: "driver",
-      priceFlexibility: 50,
-      keyPainPoints: [],
-    };
-    const tactics = selectTactics(profile, { ...baseContext, timeOnMarket: 90 });
-    expect(tactics.some(t => t.includes("market time"))).toBe(true);
-  });
-
-  it("includes storytelling for expressive communicators", () => {
-    const profile: SellerProfile = {
-      motivation: "motivated",
-      urgency: 60,
-      emotionalTriggers: [],
-      communicationStyle: "expressive",
-      priceFlexibility: 55,
-      keyPainPoints: [],
-    };
-    const tactics = selectTactics(profile, baseContext);
-    expect(tactics.some(t => t.includes("storytelling"))).toBe(true);
-  });
-});
 
 describe("Auto-Negotiation Decisions", () => {
   it("accepts when seller counter is at or below auto-approve threshold", () => {

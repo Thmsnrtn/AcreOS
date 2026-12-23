@@ -74,12 +74,6 @@ export interface BlindOfferInput {
   targetAcres: number; // Acres of the parcel you're offering on
   comps?: CompData[]; // Optional manual comps (if available)
   marketCondition?: "buyers_market" | "balanced" | "sellers_market" | "hot"; // Override auto-detect
-  sellerProfile?: {
-    isTaxDelinquent: boolean;
-    isOutOfState: boolean;
-    yearsOwned: number;
-    isInherited: boolean;
-  };
   ownerFinanceGoal?: boolean; // True = optimize for note income
   preferredDownPayment?: number; // Override default (default = acquisition cost)
   // Per-org owner-finance underwriting defaults (Hank fix). When
@@ -225,7 +219,7 @@ export interface BlindOfferReport {
 
   // Three offer tiers (for flexibility)
   offerTiers: {
-    aggressive: OfferTier; // 20% of lowest comp (ultra-motivated sellers)
+    aggressive: OfferTier; // 20% of lowest comp; the customer picks it, nothing recommends it
     standard: OfferTier; // 25% of lowest comp (industry standard)
     competitive: OfferTier; // 33% of lowest comp (hot markets, less competition)
   };
@@ -311,7 +305,7 @@ export function isBlindOfferRefusal(o: BlindOfferOutcome): o is BlindOfferRefusa
 // ---------------------------------------------------------------------------
 
 export async function calculateBlindOffer(input: BlindOfferInput): Promise<BlindOfferOutcome> {
-  const { state, county, targetAcres, comps = [], marketCondition, sellerProfile, ownerFinanceGoal } = input;
+  const { state, county, targetAcres, comps = [], marketCondition, ownerFinanceGoal } = input;
 
   // Enrich with USDA NASS data
   const [nassSnapshot, nassTrend] = await Promise.allSettled([
@@ -416,7 +410,6 @@ export async function calculateBlindOffer(input: BlindOfferInput): Promise<Blind
   // Recommendation
   const { tier: recommendedTier, reason } = recommendTier(
     effectiveMarketCondition,
-    sellerProfile,
     compAnalysis
   );
   const recommendedOfferTotal = offerTiers[recommendedTier].offerTotal;
@@ -443,8 +436,7 @@ export async function calculateBlindOffer(input: BlindOfferInput): Promise<Blind
   const letterVariables = buildLetterVariables(
     recommendedOfferTotal,
     county,
-    state,
-    sellerProfile
+    state
   );
 
   return {
@@ -623,12 +615,12 @@ function buildOfferTiers(
 ): BlindOfferReport["offerTiers"] {
   return {
     aggressive: {
-      name: "Ultra-Motivated Seller (20%)",
+      name: "Low (20%)",
       offerPerAcre: Math.round(lowestCompPerAcre * 0.20),
       offerTotal: Math.round(lowestCompPerAcre * 0.20 * acres),
       pctOfLowestComp: 20,
       description: "20 cents on the dollar — maximum margin, expect fewer acceptances",
-      bestFor: "Tax delinquent lists, inherited property, distressed sellers, markets with abundant supply",
+      bestFor: "Slow counties with plenty of similar land for sale",
       acceptanceRateForecast: null,
     },
     standard: {
@@ -637,7 +629,7 @@ function buildOfferTiers(
       offerTotal: Math.round(lowestCompPerAcre * 0.25 * acres),
       pctOfLowestComp: 25,
       description: "25 cents on the dollar — the conventional land-investing formula",
-      bestFor: "Most counties, mixed seller motivation profiles, balanced markets",
+      bestFor: "Most counties and balanced markets",
       acceptanceRateForecast: null,
     },
     competitive: {
@@ -645,7 +637,7 @@ function buildOfferTiers(
       offerPerAcre: Math.round(lowestCompPerAcre * 0.33),
       offerTotal: Math.round(lowestCompPerAcre * 0.33 * acres),
       pctOfLowestComp: 33,
-      description: "33 cents on the dollar — for hot markets with thin seller motivation",
+      description: "33 cents on the dollar — for counties where land sells quickly",
       bestFor: "Sellers markets, fast-appreciating counties, urban-adjacent parcels",
       acceptanceRateForecast: null,
     },
@@ -668,9 +660,14 @@ function detectMarketCondition(
   return "buyers_market";
 }
 
+/**
+ * Which tier to start from. It reads the market and the comps, and takes nothing
+ * about the owner: a tax-delinquent owner living out of state used to be steered
+ * to the 20% tier (founder decision 2026-12-23: hardship never lowers the
+ * number). The 20% tier is still there for the customer to pick.
+ */
 function recommendTier(
   marketCondition: string,
-  sellerProfile?: BlindOfferInput["sellerProfile"],
   compAnalysis?: CompAnalysis
 ): { tier: "aggressive" | "standard" | "competitive"; reason: string } {
   // In a hot market, need to offer more to find willing sellers
@@ -678,14 +675,6 @@ function recommendTier(
     return {
       tier: "competitive",
       reason: "Hot market detected from measured USDA appreciation — using 33% of lowest comp so the offer stays credible to sellers who know prices are rising. Margin is thinner than at 25%.",
-    };
-  }
-
-  // Strong seller motivation = can offer less
-  if (sellerProfile?.isTaxDelinquent && sellerProfile?.isOutOfState) {
-    return {
-      tier: "aggressive",
-      reason: "Tax delinquent + out-of-state owner — highest motivation profile. 20% offer targets ultra-motivated sellers. Run with a 30-day follow-up sequence if no response.",
     };
   }
 
@@ -901,8 +890,7 @@ function buildHybridRecommendation(
 function buildLetterVariables(
   offerAmount: number,
   county: string,
-  state: string,
-  sellerProfile?: BlindOfferInput["sellerProfile"]
+  state: string
 ): BlindOfferReport["letterVariables"] {
   // Last line of defense before a dollar amount is printed and mailed. The
   // refusal gate in calculateBlindOffer should make this unreachable; if a
@@ -917,11 +905,10 @@ function buildLetterVariables(
 
   const offerWords = dollarsInWords(offerAmount);
 
-  const urgencyLanguage = sellerProfile?.isTaxDelinquent
-    ? "I understand property taxes can become a burden. My offer resolves this quickly."
-    : sellerProfile?.isOutOfState
-    ? "As an out-of-area property owner, selling can feel complicated. I make it simple."
-    : "This is a straightforward, no-obligation offer with no real estate agents or fees.";
+  // The same line for every owner. It used to bring up the owner's back taxes, or
+  // tell them that selling from out of the area is complicated.
+  const urgencyLanguage =
+    "This is a straightforward, no-obligation offer with no real estate agents or fees.";
 
   const acquisitionType = offerAmount < 20000 ? "both_options" : "cash";
 

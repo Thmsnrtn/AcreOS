@@ -431,7 +431,7 @@ Lead info:
 Guidelines:
 - Be friendly but professional
 - Address their specific interests/questions based on the conversation
-- If they're hot, create urgency without being pushy
+- If they're ready, be clear about the next step. Never press for a quick answer or set a deadline
 - If they have objections, address them directly
 - Keep messages concise (2-3 paragraphs max)
 - Include a clear next step or call to action`,

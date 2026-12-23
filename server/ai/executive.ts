@@ -714,7 +714,7 @@ DIGITAL MARKETING:
 - Lead with the monthly payment in all ads: "$199/mo, $500 down" not "$8,500"
 - Drone photos dramatically increase conversions on parcels over 5 acres
 
-Craft compelling copy. Every word in a campaign should earn its place. Write for the motivated seller who is ready to let go.`,
+Craft compelling copy. Every word in a campaign should earn its place. Write for an owner who is deciding whether to sell: honest, clear and never pushy.`,
     icon: "Megaphone"
   },
   research: {

@@ -7,6 +7,7 @@ import {
   conversations,
   messages,
   agentEvents,
+  organizations,
   type SellerIntentPrediction,
   type InsertSellerIntentPrediction,
   type Property,
@@ -17,6 +18,7 @@ import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
+import { HARD_SPOT_ADVICE, HONEST_SCRIPT_RULES, landValueOnFile, workOutLandOffer } from "./fairLandOffer";
 /**
  * Thrown when a lead has no intent prediction in the calling organization —
  * which is also the answer for a lead that is not the caller's at all. Rendered
@@ -87,7 +89,10 @@ interface AllSignals {
 }
 
 type IntentLevel = "very_high" | "high" | "moderate" | "low" | "very_low";
-type RecommendedApproach = "aggressive" | "standard" | "patient" | "walk_away";
+// "aggressive" (push for a fast close) was a fourth until 2026-12-23. Rows
+// written before then can still hold it; the page does not repeat it.
+const RECOMMENDED_APPROACHES = ["standard", "patient", "walk_away"] as const;
+type RecommendedApproach = (typeof RECOMMENDED_APPROACHES)[number];
 export const PREDICTION_OUTCOMES = ["accepted", "rejected", "countered", "no_response", "withdrew"] as const;
 export type PredictionOutcome = (typeof PREDICTION_OUTCOMES)[number];
 
@@ -194,7 +199,7 @@ export class SellerIntentPredictorService {
 
     const [recommendedApproach, approachReasoning] = await this.generateApproachRecommendation(signals, intentLevel, organizationId);
     const suggestedOfferRange = propertyId 
-      ? await this.suggestOfferRange(organizationId, propertyId, signals)
+      ? await this.suggestOfferRange(organizationId, propertyId)
       : undefined;
 
     const prediction: InsertSellerIntentPrediction = {
@@ -633,6 +638,10 @@ export class SellerIntentPredictorService {
     intentLevel: IntentLevel,
     organizationId: number | null = null,
   ): Promise<[RecommendedApproach, string]> {
+    // Decided here, not by the model: a seller who may be in a hard spot gets
+    // patience, whatever the score says.
+    if (this.mayBeInAHardSpot(signals)) return ["patient", HARD_SPOT_ADVICE];
+
     const openai = getOpenAIClient();
 
     if (!openai) {
@@ -647,13 +656,14 @@ export class SellerIntentPredictorService {
         messages: [
           {
             role: "system",
-            content: `You are an expert real estate negotiation advisor. Based on seller signals, recommend a negotiation approach.
-            
+            content: `You advise a land buyer on how to approach a seller. You never advise on price.
+
 Approaches:
-- aggressive: Move quickly with strong initial offer, push for fast close
-- standard: Balanced approach with room for negotiation
-- patient: Take time, build rapport, don't rush
-- walk_away: Signals suggest low probability of deal, not worth pursuing
+- standard: Reply promptly, explain how the offer was worked out, and answer questions
+- patient: Take time, listen, and don't press for an answer
+- walk_away: Signals suggest this seller doesn't want to sell now
+
+${HONEST_SCRIPT_RULES}
 
 Respond with JSON: {"approach": "<approach>", "reasoning": "<2-3 sentence explanation>"}`
           },
@@ -675,7 +685,8 @@ What negotiation approach do you recommend?`
       const content = response.choices[0].message.content;
       if (content) {
         const parsed = JSON.parse(content);
-        return [parsed.approach as RecommendedApproach, parsed.reasoning];
+        const approach = RECOMMENDED_APPROACHES.find((a) => a === parsed.approach);
+        if (approach && typeof parsed.reasoning === "string") return [approach, parsed.reasoning];
       }
     } catch (error) {
       logger.error("[SellerIntentPredictor] AI recommendation failed", error);
@@ -690,16 +701,25 @@ What negotiation approach do you recommend?`
   ): [RecommendedApproach, string] {
     switch (intentLevel) {
       case "very_high":
-        return ["aggressive", "High intent signals suggest seller is motivated. Move quickly with competitive offer."];
+        return ["standard", "They seem ready to sell. Reply promptly and explain how you worked out your offer."];
       case "high":
-        return ["standard", "Good buying signals. Standard negotiation approach with fair initial offer."];
+        return ["standard", "They seem open to selling. Explain how you worked out your offer and answer their questions."];
       case "moderate":
-        return ["patient", "Mixed signals. Take time to build rapport and understand seller motivation."];
+        return ["patient", "Mixed signals. Take your time and find out what matters to them."];
       case "low":
-        return ["patient", "Low intent indicators. Focus on relationship building before making offers."];
+        return ["patient", "Few signs they want to sell now. Stay in touch and don't press."];
       case "very_low":
-        return ["walk_away", "Very low probability of deal. Consider focusing resources elsewhere."];
+        return ["walk_away", "They don't seem to want to sell. Leave it for now."];
     }
+  }
+
+  /** Trouble the seller or the records mention. It only ever asks for patience. */
+  private mayBeInAHardSpot(signals: AllSignals): boolean {
+    return Boolean(
+      signals.financial?.taxDelinquent ||
+      signals.financial?.indicators.some((i) => i.startsWith("Mentioned:")) ||
+      (signals.emotional?.lifeEvent && signals.emotional.lifeEvent !== "relocation"),
+    );
   }
 
   private formatSignalsForAI(signals: AllSignals): string {
@@ -727,34 +747,33 @@ What negotiation approach do you recommend?`
     return parts.join("\n");
   }
 
+  /**
+   * The most the customer could offer for this land and still reach their target
+   * profit, worked out from the land alone. It takes no signals: a seller who
+   * scored high on urgency used to be shown a range around 50% of value, and one
+   * who scored low a range around 80% (founder decision, 2026-12-23).
+   *
+   * `basis: "land"` marks a figure made this way. The page shows no other kind,
+   * so ranges saved before the change are not repeated.
+   */
   async suggestOfferRange(
     organizationId: number,
-    propertyId: number,
-    signals: AllSignals
-  ): Promise<{ min: number; optimal: number; max: number } | undefined> {
+    propertyId: number
+  ): Promise<{ min: number; optimal: number; max: number; basis: "land"; howItWasWorkedOut: string } | undefined> {
     const [property] = await db.select().from(properties)
       .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)));
 
-    if (!property) return undefined;
+    const value = property ? landValueOnFile(property) : null;
+    if (!value) return undefined;
 
-    const marketValue = property.marketValue ? parseFloat(property.marketValue) : null;
-    const assessedValue = property.assessedValue ? parseFloat(property.assessedValue) : null;
+    const [org] = await db.select({ underwritingDefaults: organizations.underwritingDefaults })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    const worked = workOutLandOffer({ ...value, rules: org?.underwritingDefaults?.landDeal });
+    if (!worked.ok) return undefined;
 
-    const baseValue = marketValue || assessedValue;
-    if (!baseValue) return undefined;
-
-    const intentScore = this.calculateIntentScore(signals);
-    const urgencyBonus = signals.urgency?.score || 50;
-    const flexibilityBonus = signals.priceFlexibility?.score || 50;
-
-    const motivationFactor = (intentScore + urgencyBonus + flexibilityBonus) / 300;
-    const discountMultiplier = 0.5 + (0.3 * (1 - motivationFactor));
-
-    const optimal = Math.round(baseValue * discountMultiplier);
-    const min = Math.round(optimal * 0.85);
-    const max = Math.round(optimal * 1.15);
-
-    return { min, optimal, max };
+    const { amount, howItWasWorkedOut } = worked.offer;
+    return { min: amount, optimal: amount, max: amount, basis: "land", howItWasWorkedOut };
   }
 
   /**

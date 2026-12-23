@@ -38,10 +38,15 @@ const VERY_HIGH = {
     emotional: { score: 10, indicators: [] },
   },
   recommendedApproach: "aggressive",
+  // Saved before 2026-12-23: priced on the seller's score, so it isn't shown.
   suggestedOfferRange: { min: 41000, optimal: 45000, max: 52000 },
   createdAt: "2026-12-20T12:00:00.000Z",
 };
-const HIGH = { ...VERY_HIGH, id: 9002, leadId: 78, intentScore: 64, intentLevel: "high", signals: null, suggestedOfferRange: null };
+const HIGH = {
+  ...VERY_HIGH, id: 9002, leadId: 78, intentScore: 64, intentLevel: "high", signals: null,
+  recommendedApproach: "patient",
+  suggestedOfferRange: { min: 32500, optimal: 32500, max: 32500, basis: "land", howItWasWorkedOut: "The land is worth about $50,000." },
+};
 const BOOK = { minScore: 60, trackedLeads: 3187, veryHigh: 412, high: 905, averageScore: 57, aboveMinScore: 1317, predictions: [VERY_HIGH, HIGH] };
 
 let root: Root;
@@ -104,8 +109,13 @@ describe("the Seller intent page reads the book", () => {
     expect(t).toContain("Urgency score88/100");
     expect(t).toContain("Found 3 urgency keywords in messages");
     expect(t).toContain("Property is tax delinquent");
-    expect(t).toContain("$41,000");
-    expect(t).toContain("$52,000");
+    // 2026-12-23 (founder decision): an offer is shown only when it came from the
+    // land. The first card's saved range was lowered for the seller's distress.
+    expect(t).not.toContain("$41,000");
+    expect(t).not.toContain("$52,000");
+    expect(t).not.toMatch(/aggressive/i);
+    expect(cards[1]).toContain("$32,500");
+    expect(cards[1]).toContain("The land is worth about $50,000.");
   });
 
   it("says when analysed leads exist but none reach the threshold", async () => {
