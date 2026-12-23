@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll } from "vitest";
 import express from "express";
 import request from "supertest";
 import cookieParser from "cookie-parser";
+import { APP_ORIGIN } from "../../shared/brand";
 // Static imports, deliberately. These were dynamic imports inside a try/catch
 // that fell back to asserting the file existed — see the note below.
 import { csrfProtection, isCsrfExemptPath } from "../../server/middleware/csrf";
@@ -241,7 +242,7 @@ describe("Security Middleware Verification", () => {
     testApp.use(express.json());
     testApp.use((req, res, next) => {
       // Production CORS: only allow configured origins
-      const allowedOrigins = [process.env.APP_URL || "https://app.acreos.io"];
+      const allowedOrigins = [process.env.APP_URL || APP_ORIGIN];
       const origin = req.headers.origin;
       if (origin && allowedOrigins.includes(origin)) {
         res.setHeader("Access-Control-Allow-Origin", origin);

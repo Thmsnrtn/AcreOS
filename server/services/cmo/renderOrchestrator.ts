@@ -1,4 +1,5 @@
 import { videoByteProof } from "./publicationAssets";
+import { APP_ORIGIN } from "@shared/brand";
 /**
  * Render orchestrator — turns a scored script into 3 rendered MP4s
  * (9:16, 1:1, 16:9), persisted with manifest and queued for founder review.
@@ -124,7 +125,7 @@ export async function renderScriptToBundle(input: OrchestratorInput): Promise<Or
   const renders: CmoAdRender[] = [];
   const storage = getStorage();
   const voiceUrl = await storage.url(voResult.storagePath);
-  const ctaUrl = (brand.funnelStages as Record<string, { ctaUrl: string }>)[script.funnelStage]?.ctaUrl ?? "https://acreos.io";
+  const ctaUrl = (brand.funnelStages as Record<string, { ctaUrl: string }>)[script.funnelStage]?.ctaUrl ?? APP_ORIGIN;
 
   for (const aspectRatio of aspectRatios) {
     const variant = ASPECT_RATIOS.find((a) => a.ratio === aspectRatio);

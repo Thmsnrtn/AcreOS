@@ -23,6 +23,7 @@
  */
 
 import { db } from "../db";
+import { APP_ORIGIN, BRAND_EMAIL } from "@shared/brand";
 import { users } from "@shared/schema";
 import { chainAndInsertAuditEvent } from "../utils/auditEventsChain";
 import { eq } from "drizzle-orm";
@@ -131,15 +132,15 @@ async function sendEmailChangeAlert(opts: {
 }): Promise<void> {
   try {
     const when = clock.now().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-    const securityUrl = `${process.env.PUBLIC_APP_URL ?? "https://app.acreos.io"}/account/security`;
+    const securityUrl = `${process.env.PUBLIC_APP_URL ?? APP_ORIGIN}/account/security`;
     const lead =
       opts.role === "old"
         ? "The primary email on your AcreOS account just changed."
         : "Your address is now the primary email on this AcreOS account.";
     const action =
       opts.role === "old"
-        ? "If you didn't make this change, sign in immediately, revoke other sessions, change your password, then email security@acreos.io with the timestamp above. Account-recovery support requires the OLD email — keep this message."
-        : "If you didn't initiate this change, sign in immediately and contact security@acreos.io.";
+        ? `If you didn't make this change, sign in immediately, revoke other sessions, change your password, then email ${BRAND_EMAIL.security} with the timestamp above. Account-recovery support requires the OLD email — keep this message.`
+        : `If you didn't initiate this change, sign in immediately and contact ${BRAND_EMAIL.security}.`;
     const message = [
       lead,
       ``,

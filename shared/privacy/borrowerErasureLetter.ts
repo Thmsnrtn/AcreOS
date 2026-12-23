@@ -35,11 +35,13 @@
  * client/src/components/borrower/DataRetentionLetter.tsx.
  */
 
+import { BRAND_EMAIL } from "../brand";
+
 /** The date this letter's prose was last checked against the code it describes. */
 export const BORROWER_LETTER_REVIEWED_ON = { year: 2026, month: 11, day: 16 } as const;
 
 /** Where a borrower sends a request (the published privacy page's address). */
-export const PRIVACY_REQUEST_EMAIL = "privacy@acreos.io";
+export const PRIVACY_REQUEST_EMAIL = BRAND_EMAIL.privacy;
 
 /**
  * What a borrower's copy contains, in the borrower's words. One entry per

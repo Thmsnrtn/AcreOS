@@ -28,7 +28,8 @@ import { describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-vi.mock("@/hooks/use-white-label", () => ({ useBrandName: () => "AcreOS" }));
+// 2026-12-21: the name comes from shared/brand.ts, as it does in the hook.
+vi.mock("@/hooks/use-white-label", async () => { const { PRODUCT_NAME } = await import("@shared/brand"); return { useBrandName: () => PRODUCT_NAME }; });
 vi.mock("@/components/ReadAloudButton", () => ({ ReadAloudButton: () => null }));
 
 /** pdfkit stand-in that records every line of text it was asked to print. */
@@ -51,6 +52,7 @@ vi.mock("pdfkit", () => {
   return { default: FakePdf };
 });
 
+import { PRODUCT_NAME } from "@shared/brand";
 import { borrowerLegend } from "@shared/notes/borrowerLegend";
 import { RequiredDisclaimer } from "../../client/src/components/required-disclaimer";
 import { renderPeriodicStatementPdf } from "../../server/services/periodicStatements/pdf";
@@ -69,8 +71,8 @@ describe("the legend itself", () => {
   it("names the lender, says what AcreOS is and is not, and sends a wrong figure to the lender", () => {
     const text = borrowerLegend("Linnea Lending LLC");
     expect(text.startsWith("Linnea Lending LLC keeps this loan account.")).toBe(true);
-    expect(text).toContain("AcreOS is the software your lender uses");
-    expect(text).toContain("AcreOS is not your lender or servicer");
+    expect(text).toContain(`${PRODUCT_NAME} is the software your lender uses`);
+    expect(text).toContain(`${PRODUCT_NAME} is not your lender or servicer`);
     expect(text).toContain("it does not hold your payments");
     expect(text).toMatch(/contact Linnea Lending LLC\.$/);
   });
@@ -85,7 +87,7 @@ describe("the legend itself", () => {
 
   it("carries the brand it is given (the portal passes the white-label name)", () => {
     expect(borrowerLegend("L", "Brand Co")).toContain("Brand Co is the software your lender uses");
-    expect(borrowerLegend("L", "Brand Co")).not.toContain("AcreOS");
+    expect(borrowerLegend("L", "Brand Co")).not.toMatch(new RegExp(`AcreOS|${PRODUCT_NAME}`));
   });
 
   it("says none of the operator-addressed things", () => {
@@ -170,7 +172,8 @@ describe("2. the §1026.41 periodic statement", () => {
 
 describe("3. the portal account statement", () => {
   /** jsPDF text, with PDF string escapes undone (as borrowerStatementPdf.test.ts reads it). */
-  const pdfText = (buf: Buffer) => buf.toString("latin1").replace(/\\([()\\])/g, "$1");
+  // 2026-12-21: wrapped lines are joined too, because where a line breaks depends on the product's name.
+  const pdfText = (buf: Buffer) => buf.toString("latin1").replace(/\) Tj\s*T\* \(/g, " ").replace(/\\([()\\])/g, "$1");
   const base: BorrowerAccountStatementData = {
     type: "statement",
     generatedDate: "2026-11-17T15:00:00.000Z",

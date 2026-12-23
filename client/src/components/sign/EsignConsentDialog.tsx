@@ -32,6 +32,7 @@
  */
 
 import { useId, useState } from "react";
+import { BRAND_EMAIL } from "@shared/brand";
 import {
   Dialog,
   DialogContent,
@@ -75,7 +76,7 @@ export function EsignConsentDialog({
   open,
   organizationName = "AcreOS",
   paperCopyFeeUsd = 0,
-  contactSupportEmail = "support@acreos.io",
+  contactSupportEmail = BRAND_EMAIL.support,
   busy = false,
   onAccept,
   onDecline,
