@@ -12,7 +12,9 @@ import { acquiredNotes, leadEmails, leads, notes, type Lead } from "@shared/sche
 import { db } from "../db";
 import { liveNote } from "../storage/liveNotes";
 import { logger } from "../utils/logger";
-import { dispatchTeamNotice, type TeamNoticeItem } from "./notificationDispatcher";
+// Its functions are loaded where a notice is sent: the dispatcher reads the
+// database as it loads, and texting code imports this file.
+import type { TeamNoticeItem } from "./notificationDispatcher";
 import { realNote } from "./onboarding/sampleFilters";
 import { detectOptKeyword, hasStopClause } from "./tcpaCompliance";
 
@@ -60,6 +62,7 @@ export async function tellTeamSellerReplied(reply: {
       if (earlier) return;
     }
 
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
     await dispatchTeamNotice({
       orgId,
       eventId: "lead.responded",
@@ -147,6 +150,7 @@ export async function tellTeamPaymentsMissed(missed: MissedPayment[]): Promise<v
         ];
       });
       if (items.length === 0) continue;
+      const { dispatchTeamNotice } = await import("./notificationDispatcher");
       await dispatchTeamNotice({
         orgId,
         eventId: "finance.payment_missed",
@@ -166,6 +170,7 @@ export async function tellTeamNotePaidOff(note: { orgId: number; noteId: NoteId;
   try {
     const who = (await payersOf(orgId, [noteId])).get(noteId);
     if (who === undefined) return;
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
     await dispatchTeamNotice({
       orgId,
       eventId: "finance.note_paid_off",
@@ -197,6 +202,7 @@ export async function tellTeamLeadsImported(done: {
       ...(done.duplicates > 0 ? [`${plural(done.duplicates, "duplicate")} skipped`] : []),
       ...(done.errors > 0 ? [`${plural(done.errors, "row")} could not be imported`] : []),
     ];
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
     await dispatchTeamNotice({
       orgId: done.orgId,
       eventId: "lead.imported",

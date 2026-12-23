@@ -313,8 +313,9 @@ describe("pushOrgEvent — stored preferences gate the fan-out (founder decision
       const { pushOrgEvent } = await import("../../server/services/orgPushFanout");
 
       expect(await pushOrgEvent(7, event)).toBe(true);
-      expect(sentEndpoints().includes("https://push.example/muted")).toBe(!quiet);
-      expect(sentEndpoints()).toContain("https://push.example/ok");
+      expect(sentEndpoints().sort()).toEqual(
+        quiet ? ["https://push.example/ok"] : ["https://push.example/muted", "https://push.example/ok"],
+      );
     } finally {
       vi.useRealTimers();
     }
