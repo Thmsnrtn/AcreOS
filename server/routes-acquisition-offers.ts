@@ -109,7 +109,7 @@ export function registerAcquisitionOfferRoutes(app: Express): void {
           customerId,
           priceId,
           `${host}/settings?subscription=success`,
-          `${host}/pricing/founding-member?checkout=cancelled`,
+          `${host}/pricing/founding-member`,
           {
             organizationId: String(getOrganizationId(req)),
             offer: "founding_member_yearly",

@@ -71,6 +71,13 @@ describe.runIf(realDbAvailable)("searching by parcel number — real database", 
     expect(await find("5550")).toEqual([`property:${id.street}`, `property:${id.numbered}`]);
   });
 
+  // 2026-12-23: these were /leads?id=, /properties?id=: the whole list opened.
+  it.each(["search", "fallbackSearch"] as const)("%s: each result links to its own record", async (fn) => {
+    const { fullTextSearch } = await import("../../server/services/fullTextSearch");
+    const found = await fullTextSearch[fn](orgId, "123-45-678", 20);
+    expect(found.map((r) => r.url).sort()).toEqual([`/leads/${id.lead}`, `/parcels/${id.dashed}`]);
+  });
+
   it("ran the real search, not the fallback", async () => {
     warn.mockClear();
     await find("123-45-678");

@@ -111,6 +111,17 @@ describe("a borrower who is still signed in is not asked again", () => {
     expect(calls.find((c) => c.url === "/api/borrower/session")!.headers["x-borrower-link"]).toBe(LINK);
   });
 
+  // 2026-12-23: the statement email's link carried a parameter nothing read.
+  it("the statement email's link opens on Statements, a plain visit on the payments", async () => {
+    session = loan();
+    await open("?statement=stmt-1");
+    expect(at("tab-statements")!.getAttribute("data-state")).toBe("active");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await open();
+    expect(at("tab-history")!.getAttribute("data-state")).toBe("active");
+  });
+
   it("with no session, the sign-in form", async () => {
     await open();
     expect(at("input-borrower-email")).not.toBeNull();

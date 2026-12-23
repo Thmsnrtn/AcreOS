@@ -1,4 +1,5 @@
 import { useState, useId } from 'react';
+import { useSearch } from 'wouter';
 import { DisclaimerBanner } from '@/components/disclaimer-banner';
 import { usd } from '@/lib/format';
 import { RequiredDisclaimer } from '@/components/required-disclaimer';
@@ -396,8 +397,12 @@ export default function AVMPage() {
   useDocumentTitle('Valuation model (AVM)');
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  // `?propertyId=` (the parcel page and the map) arrives with the property chosen.
+  const search = useSearch();
 
-  const [selectedPropertyId, setSelectedPropertyId] = useState<string>('');
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string>(
+    () => new URLSearchParams(search).get('propertyId') ?? '',
+  );
   const propertySelectId = useId();
 
   const { data: statsData, isLoading: statsLoading } = useQuery({

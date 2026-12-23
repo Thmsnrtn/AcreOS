@@ -40,18 +40,18 @@ export interface UsePushNotificationsResult {
 
 function resolveNotificationRoute(data?: Record<string, string>): string | null {
   if (!data) return null;
-  const { type, id } = data;
+  const { type } = data;
   switch (type) {
     case 'deal_room':
-      return id ? `/marketplace?dealRoom=${id}` : '/marketplace';
+      return '/marketplace';
     case 'new_bid':
-      return id ? `/marketplace?listing=${id}` : '/marketplace';
+      return '/marketplace';
     case 'message':
       return '/inbox';
     case 'match':
       return '/buyer-network';
     case 'document':
-      return id ? `/marketplace?dealRoom=${id}&tab=documents` : '/marketplace';
+      return '/marketplace';
     default:
       return null;
   }

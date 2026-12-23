@@ -1,4 +1,5 @@
 import { useState, useId } from "react";
+import { useSearch } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -44,7 +45,9 @@ export default function PropertyEnrichmentPage() {
   useDocumentTitle("Property enrichment");
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [propertyId, setPropertyId] = useState("");
+  // `?propertyId=` (the parcel page) arrives with the property chosen.
+  const search = useSearch();
+  const [propertyId, setPropertyId] = useState(() => new URLSearchParams(search).get("propertyId") ?? "");
   const [result, setResult] = useState<PropertyEnrichmentResult | null>(null);
   const propertyInputId = useId();
 

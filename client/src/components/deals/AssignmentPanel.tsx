@@ -39,7 +39,7 @@ import { Link } from "wouter";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import DOMPurify from "isomorphic-dompurify";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRightLeft, Banknote, Copy, FileSignature, FileText, Info, ScrollText, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Banknote, Copy, FileSignature, FileText, Info, Link2, ScrollText, ShieldAlert } from "lucide-react";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { useOrganization } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
@@ -60,6 +60,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Verbs } from "@/lib/labels";
 import { earnestMoneyHrefForDeal } from "@/lib/earnest-money-deal";
+import { PROPERTY_STATUS_LABELS } from "@shared/lifecycle/property-statuses";
 import { isUnreviewedUnrestricted, silentlyPermitsAssignment, unreviewedUnrestrictedSummary } from "@shared/wholesalerRuleReview";
 
 interface Assignment {
@@ -164,6 +165,29 @@ function centsToDollars(cents: number): string {
 }
 
 /**
+ * What cancelling does, said before it happens. It names the buyer and the fee,
+ * and says plainly what becomes of a document that is already out or signed.
+ */
+function cancelDescription(assignment: Assignment, docStatus: string | undefined): string {
+  const buyer = assignment.endBuyerName ?? "this buyer";
+  const base = `${buyer}'s assignment and its ${centsToDollars(assignment.assignmentFeeCents)} fee stop counting. The record stays on this deal as cancelled, and you can then enter another buyer.`;
+  if (assignment.status === "draft" || assignment.status === "doc_generated") return base;
+  const contact = `Eighty Chains does not contact ${buyer}; tell them yourself.`;
+  if (docStatus === "pending_signature") return `${base} The signing links stop working. ${contact}`;
+  if (docStatus === "partially_signed") {
+    return `${base} The signing links stop working. Someone has already signed, and what they signed stays on file. ${contact}`;
+  }
+  if (docStatus === "signed" || docStatus === "final") {
+    return `${base} The signed document stays on file: cancelling here does not undo what was signed. ${contact}`;
+  }
+  // No AcreOS document, or its state is not known yet: promise nothing about it.
+  return `${base} A document you sent or signed outside Eighty Chains is not withdrawn. ${contact}`;
+}
+
+/** The statuses that say the organization took title to the parcel. */
+const TITLE_TAKEN = ["owned", "listed", "sold"];
+
+/**
  * The state-rule banner on a new assignment. G2-2: an `unrestricted` row
  * counsel has not reviewed is a preliminary reading, so it shows the banner
  * like any other restriction; only a reviewed `unrestricted` row is silent.
@@ -194,7 +218,12 @@ export function AssignmentStateRuleBanner({ stateRule }: { stateRule: StateRule 
   );
 }
 
-export function AssignmentPanel({ dealId, propertyId }: { dealId: number; propertyId?: number | null }) {
+export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
+  dealId: number;
+  propertyId?: number | null;
+  dealStatus?: string | null;
+  propertyStatus?: string | null;
+}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data: org } = useOrganization();
@@ -233,6 +262,8 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
   const [contractDate, setContractDate] = useState("");
 
   const active = assignments?.find((a) => a.status !== "cancelled") ?? null;
+  const cancelled = assignments?.filter((a) => a.status === "cancelled") ?? [];
+  const dealClosed = dealStatus === "closed";
 
   const createAssignment = useMutation({
     mutationFn: async () => {
@@ -262,6 +293,38 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/deals/${dealId}/assignments`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/finance/portfolio-summary"] });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't update the assignment", description: err.message, variant: "destructive" }),
+  });
+
+  const cancelAssignment = useMutation({
+    mutationFn: async (assignment: Assignment) => {
+      const res = await apiRequest("PATCH", `/api/deals/${dealId}/assignments/${assignment.id}`, { status: "cancelled" });
+      return res.json() as Promise<Assignment & { documentOutcome?: "withdrawn" | "signed" | "not_out" }>;
+    },
+    onSuccess: (row) => {
+      // The next buyer starts clean: no old name, fee, email or signing links.
+      setSigningLinks([]);
+      setBuyerName("");
+      setFeeDollars("");
+      setBuyerEmail("");
+      setCancelOpen(false);
+      queryClient.invalidateQueries({ queryKey: [`/api/deals/${dealId}/assignments`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/finance/portfolio-summary"] });
+      if (row.generatedDocumentId) {
+        queryClient.invalidateQueries({ queryKey: [`/api/generated-documents/${row.generatedDocumentId}`] });
+        queryClient.invalidateQueries({ queryKey: ["/api/generated-documents"] });
+      }
+      const outcome =
+        row.documentOutcome === "withdrawn" ? "Its signing links no longer work. "
+        : row.documentOutcome === "signed" ? "The signed document stays on file. "
+        : "";
+      toast({ title: "Assignment cancelled", description: `${outcome}Nobody was contacted.` });
+    },
+    onError: (err: Error) => {
+      setCancelOpen(false);
+      toast({ title: "Couldn't cancel the assignment", description: err.message, variant: "destructive" });
     },
   });
 
@@ -365,6 +428,20 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
     },
   });
 
+  // The links of a document already out: the same ones, for whoever has not signed.
+  // allow-no-invalidation: reads the links again; nothing on the server changes
+  const showLinks = useMutation({
+    mutationFn: async (documentId: number) => {
+      const res = await apiRequest("POST", `/api/generated-documents/${documentId}/signing-links`);
+      return res.json() as Promise<{ signingLinks: SigningLink[] }>;
+    },
+    onSuccess: (data) => {
+      setSigningLinks(data.signingLinks);
+      if (data.signingLinks.length === 0) toast({ title: "Everyone has signed", description: "There are no signing links left to send." });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't show the signing links", description: err.message, variant: "destructive" }),
+  });
+
   // The generated document's live status — drives "mark signed".
   const { data: doc } = useQuery<{ id: number; status: string }>({
     queryKey: [`/api/generated-documents/${active?.generatedDocumentId}`],
@@ -387,12 +464,12 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
       <ConfirmDialog
         open={cancelOpen}
         onOpenChange={setCancelOpen}
-        title="Cancel this assignment?"
-        description="The record stays in your books, but it stops counting toward your numbers."
+        title={active ? `Cancel the assignment to ${active.endBuyerName ?? "this buyer"} (${centsToDollars(active.assignmentFeeCents)} fee)?` : "Cancel this assignment?"}
+        description={active ? cancelDescription(active, doc?.status) : ""}
         confirmLabel="Cancel assignment"
         cancelLabel="Keep assignment"
-        isLoading={patchAssignment.isPending}
-        onConfirm={() => { if (active) patchAssignment.mutate({ id: active.id, status: "cancelled" }); setCancelOpen(false); }}
+        isLoading={cancelAssignment.isPending}
+        onConfirm={() => { if (active) cancelAssignment.mutate(active); }}
       />
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between gap-3">
@@ -548,6 +625,20 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
               </div>
             )}
 
+            {active.status === "sent_for_signature" && signingLinks.length === 0 && active.generatedDocumentId &&
+              (doc?.status === "pending_signature" || doc?.status === "partially_signed") && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={showLinks.isPending}
+                onClick={() => active.generatedDocumentId && showLinks.mutate(active.generatedDocumentId)}
+                data-testid="button-show-signing-links"
+              >
+                <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                {showLinks.isPending ? "Getting links…" : "Show signing links"}
+              </Button>
+            )}
+
             {active.status === "sent_for_signature" && doc?.status === "signed" && (
               <Button
                 onClick={() => patchAssignment.mutate({ id: active.id, status: "signed" })}
@@ -564,18 +655,39 @@ export function AssignmentPanel({ dealId, propertyId }: { dealId: number; proper
               </p>
             )}
 
-            {(active.status === "draft" || active.status === "doc_generated") && (
+            {active.status === "signed" && dealClosed && propertyStatus && (
+              <p className="text-sm" data-testid="assignment-closed-outcome">
+                {TITLE_TAKEN.includes(propertyStatus)
+                  ? `This deal is closed and the parcel is marked ${PROPERTY_STATUS_LABELS[propertyStatus as keyof typeof PROPERTY_STATUS_LABELS]}. If the buyer took title instead of you, change the parcel's status to Prospect.`
+                  : `Assigned to ${active.endBuyerName ?? "the end buyer"}; you did not take title.`}
+              </p>
+            )}
+
+            {!dealClosed && (
               <Button
                 variant="ghost"
                 size="sm"
                 className="text-muted-foreground"
-                disabled={patchAssignment.isPending}
+                disabled={patchAssignment.isPending || cancelAssignment.isPending}
                 onClick={() => setCancelOpen(true)}
                 data-testid="button-cancel-assignment"
               >
                 Cancel assignment
               </Button>
             )}
+          </div>
+        )}
+
+        {cancelled.length > 0 && (
+          <div className="space-y-1 border-t border-border pt-3" data-testid="cancelled-assignments">
+            <p className="text-sm font-medium">Cancelled on this deal</p>
+            <ul className="space-y-1 text-sm text-muted-foreground">
+              {cancelled.map((a) => (
+                <li key={a.id}>
+                  {a.endBuyerName ?? "End buyer not named"} · {centsToDollars(a.assignmentFeeCents)} fee
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

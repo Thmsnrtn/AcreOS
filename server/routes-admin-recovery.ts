@@ -836,7 +836,7 @@ export function registerAdminRecoveryRoutes(app: Express): void {
                 process.env.CLERK_FRONTEND_API ??
                 process.env.PUBLIC_BASE_URL ??
                 APP_ORIGIN;
-              url = `${base}/sign-in?__clerk_ticket=${token.token}`;
+              url = `${base}/auth?__clerk_ticket=${token.token}`;
             }
           } else {
             clerkGap = true;

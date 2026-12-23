@@ -185,8 +185,8 @@ export class StripeConnectService {
 
     return stripe.accountLinks.create({
       account: accountId,
-      refresh_url: `${baseUrl}/settings?stripe_refresh=true`,
-      return_url: `${baseUrl}/settings?stripe_connected=true`,
+      refresh_url: `${baseUrl}/settings?tab=billing`,
+      return_url: `${baseUrl}/settings?tab=billing`,
       type: "account_onboarding",
     });
   }
