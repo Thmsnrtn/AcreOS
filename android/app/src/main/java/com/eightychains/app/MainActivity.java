@@ -1,4 +1,4 @@
-package com.acreos.app;
+package com.eightychains.app;
 
 import com.getcapacitor.BridgeActivity;
 

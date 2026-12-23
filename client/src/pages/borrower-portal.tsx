@@ -511,7 +511,7 @@ function BorrowerLandingPage() {
               </div>
             </li>
             <li className="flex items-start gap-3">
-              <div className="p-2 rounded-card bg-acr-accent dark:bg-acr-accent/30 shrink-0">
+              <div className="p-2 rounded-card bg-acr-accent/10 dark:bg-acr-accent/30 shrink-0">
                 <CreditCard className="w-4 h-4 text-acr-accent" aria-hidden="true" />
               </div>
               <div>

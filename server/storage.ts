@@ -181,7 +181,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
     email?: string;
     phone?: string;
     address?: string;
-  }): Promise<Lead[]>;
+  }, limit?: number): Promise<Lead[]>;
   mergeLeads(orgId: number, primaryId: number, duplicateId: number): Promise<Lead>;
 
   // Lead Scoring & Nurturing
@@ -282,7 +282,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   }): Promise<void>;
   
   // Usage tracking
-  trackUsage(orgId: number, eventType: string, quantity?: number, metadata?: any): Promise<void>;
+  trackUsage(orgId: number, eventType: string, quantity?: number, metadata?: Record<string, unknown>, executor?: Pick<typeof db, "insert">): Promise<number>;
   
   // AI Agent Profiles
   getAiAgentProfiles(): Promise<AiAgentProfile[]>;
@@ -524,7 +524,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // server/storage/customizationRepo.ts.
 
   // Tasks (17.1, 17.2)
-  getTasks(orgId: number, filters?: { status?: string; priority?: string; assignedTo?: number; entityType?: string; entityId?: number }): Promise<Task[]>;
+  getTasks(orgId: number, filters?: { status?: string; priority?: string; assignedTo?: number; entityType?: string; entityId?: number; openOnly?: boolean; dueFrom?: Date; dueBefore?: Date }): Promise<Task[]>;
   getTask(orgId: number, id: number): Promise<Task | undefined>;
   createTask(task: InsertTask): Promise<Task>;
   updateTask(id: number, updates: Partial<InsertTask>, organizationId?: number): Promise<Task>;

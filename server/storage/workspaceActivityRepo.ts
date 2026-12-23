@@ -111,13 +111,19 @@ export const workspaceActivityRepo = {
     await db.insert(activityLog).values(entry);
   },
   // Usage tracking
-  async trackUsage(orgId: number, eventType: string, quantity = 1, metadata?: any) {
-    await db.insert(usageEvents).values({
-      organizationId: orgId,
-      eventType,
-      quantity,
-      metadata,
-    });
+  /** Returns the id of the row written. */
+  async trackUsage(
+    orgId: number,
+    eventType: string,
+    quantity = 1,
+    metadata?: Record<string, unknown>,
+    executor: Pick<typeof db, "insert"> = db,
+  ): Promise<number> {
+    const [row] = await executor
+      .insert(usageEvents)
+      .values({ organizationId: orgId, eventType, quantity, metadata })
+      .returning({ id: usageEvents.id });
+    return row.id;
   },
 };
 

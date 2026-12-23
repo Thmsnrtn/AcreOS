@@ -173,13 +173,34 @@ export function registerCRMExtrasRoutes(app: Express): void {
   api.get("/api/tasks", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const orgId = req.organization!.id;
-      const filters: { status?: string; priority?: string; assignedTo?: number; entityType?: string; entityId?: number } = {};
+      const filters: NonNullable<Parameters<typeof storage.getTasks>[1]> = {};
       
       if (req.query.status) filters.status = req.query.status as string;
       if (req.query.priority) filters.priority = req.query.priority as string;
       if (req.query.assignedTo) filters.assignedTo = parseInt(req.query.assignedTo as string);
       if (req.query.entityType) filters.entityType = req.query.entityType as string;
       if (req.query.entityId) filters.entityId = parseInt(req.query.entityId as string);
+
+      // The Tasks page's Overdue / Today / This week tabs. Same day and same
+      // "open" rule as dashboard-summary below, so the two always agree.
+      const { overdue, due_date: due } = req.query;
+      if (due !== undefined && due !== "today" && due !== "week") {
+        return Errors.badRequest(res, "due_date must be today or week");
+      }
+      if (overdue === "true" || due) {
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const today = calendarDayIn(clock.now(), req.organization!.timezone);
+        if (overdue === "true") {
+          filters.openOnly = true;
+          filters.dueBefore = today;
+        } else {
+          // Done tasks are left out unless a status was asked for.
+          filters.openOnly = !filters.status;
+          filters.dueFrom = today;
+          // "This week" is today and the six days after it.
+          filters.dueBefore = new Date(today.getTime() + (due === "week" ? 7 : 1) * DAY_MS);
+        }
+      }
       
       const tasks = await storage.getTasks(orgId, Object.keys(filters).length > 0 ? filters : undefined);
       res.json(tasks);

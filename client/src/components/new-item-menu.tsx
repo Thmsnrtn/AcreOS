@@ -22,7 +22,7 @@ const newItemOptions: NewItemOption[] = [
     label: "New Lead",
     description: "Add a new contact or seller lead",
     href: "/leads?action=new",
-    color: "bg-acr-accent",
+    color: "bg-[var(--acr-accent-text)] !text-acr-bg",
     testId: "new-item-lead",
   },
   {

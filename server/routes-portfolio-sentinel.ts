@@ -16,6 +16,7 @@ import { Router, type Request, type Response } from "express";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { portfolioSentinelService } from "./services/portfolioSentinel";
+import { teamMemberIdOf } from "./services/teamMemberId";
 import { Errors } from "./utils/errors";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
@@ -102,10 +103,8 @@ router.patch("/alerts/:id/ack", isAuthenticated, getOrCreateOrg, async (req: Req
     const user = getUser(req);
     const alertId = parseInt(routeParam(req.params.id));
     if (isNaN(alertId)) return Errors.badRequest(res, "Invalid alert ID");
-    // acknowledgeAlert writes to portfolio_alerts.acknowledged_by (integer).
-    // TODO(tsc): user.id is a string user id; the column/service expect a
-    // numeric id — needs a schema reconciliation.
-    const alert = await portfolioSentinelService.acknowledgeAlert(getOrganizationId(req as AuthenticatedRequest), alertId, Number(user.id), await leadViewerForRequest(req as AuthenticatedRequest));
+    const orgId = getOrganizationId(req as AuthenticatedRequest);
+    const alert = await portfolioSentinelService.acknowledgeAlert(orgId, alertId, await teamMemberIdOf(orgId, user.id), await leadViewerForRequest(req as AuthenticatedRequest));
     if (!alert) return Errors.notFound(res, "Alert");
     res.json({ alert });
   } catch (err) {

@@ -36,7 +36,7 @@ export interface ColorwaySwatch {
   primary: string;
   /** Navigation rail. */
   rail: string;
-  /** Decorative accent (brass / rust-gold / copper). */
+  /** Decorative accent (lime / rust-gold / copper). */
   accent: string;
 }
 
@@ -54,9 +54,9 @@ export const COLORWAYS: readonly ColorwayDef[] = [
   {
     id: "fieldstone",
     name: "Fieldstone",
-    description: "Forest, limestone and sage, with restrained brass",
-    light: { page: "#F8F8F3", surface: "#FFFFFF", primary: "#174B40", rail: "#123B32", accent: "#B79A5B" },
-    dark: { page: "#111B18", surface: "#192823", primary: "#B6D3BA", rail: "#0C1512", accent: "#D2B77C" },
+    description: "Forest, limestone and sage, with new-growth lime",
+    light: { page: "#F8F8F3", surface: "#FFFFFF", primary: "#174B40", rail: "#123B32", accent: "#6F8B14" },
+    dark: { page: "#111B18", surface: "#192823", primary: "#B6D3BA", rail: "#0C1512", accent: "#BFE04A" },
   },
   {
     id: "bedrock",

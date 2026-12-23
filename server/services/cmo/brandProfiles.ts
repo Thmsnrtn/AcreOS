@@ -100,8 +100,8 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
       // an existing (possibly founder-edited) profile row is never rewritten.
       primaryColor: "#123B32",   // forest
       secondaryColor: "#192C28", // ink
-      accentColor: "#B79A5B",    // brass
-      logoPath: "/images/acreos-mark.svg",
+      accentColor: "#BFE04A",    // new-growth lime, for dark grounds only
+      logoPath: "/images/eighty-chains-mark.svg",
       fonts: {
         display: "Fraunces", // serif on landing
         body: "Inter",       // sans body

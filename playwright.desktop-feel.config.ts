@@ -133,6 +133,9 @@ export default defineConfig({
   // 180s per test — desktop contract probes walk 7 routes × multiple
   // hover/focus/keyboard interactions per route.
   timeout: 180_000,
+  // Stops the whole run, with its report written, before the workflow step's
+  // own limit would kill it without one. A normal run takes 15 to 23 minutes.
+  globalTimeout: process.env.CI ? 30 * 60_000 : 0,
   reporter: process.env.CI
     ? [
         ["github"],

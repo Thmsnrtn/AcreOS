@@ -17,6 +17,7 @@
 
 import type { Response } from "express";
 import { Errors, sendError } from "./errors";
+import { AIConcurrencyExceeded } from "../services/aiConcurrency";
 import {
   TIER_LIMITS,
   TIER_UPGRADE_LADDER,
@@ -71,7 +72,7 @@ function tierAllowsOwnAiKey(subscriptionTier: string | null | undefined): boolea
 export function refusePaxCredits(
   res: Response,
   input: {
-    lane: "trial" | "balance" | "founder";
+    lane: "trial" | "balance" | "founder" | "trial_busy";
     requiredCents: number;
     balanceCents: number;
     subscriptionTier: string | null | undefined;
@@ -82,6 +83,11 @@ export function refusePaxCredits(
     byokAvailable: boolean | undefined;
   },
 ): void {
+  if (input.lane === "trial_busy") {
+    // The last of the trial's included AI is in use by a message still running
+    // (trialAiAllowance.ts). Nothing to buy: it is free again in a moment.
+    return Errors.internal(res, new AIConcurrencyExceeded(1, "Pax is still finishing your last message. Try again in a moment."));
+  }
   const byokAvailable = input.byokAvailable ?? tierAllowsOwnAiKey(input.subscriptionTier);
   let message: string;
   let nextStep: { label: string; href: string };

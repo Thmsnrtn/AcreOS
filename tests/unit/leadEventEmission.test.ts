@@ -530,7 +530,10 @@ describe("lead.created fires exactly once on every creation path", () => {
   });
 
   it("importLeads() — a row with no APN keeps the contact match", async () => {
-    H.storageMock.findDuplicateLeads.mockImplementation(async () => [{ id: 1 }]);
+    // 2026-12-21: the match carries the email it matched on, as the real query
+    // returns it. The importer now asks WHICH detail matched, because a shared
+    // name alone is not a duplicate (contactImportKeepsNamesakes.realdb.test.ts).
+    H.storageMock.findDuplicateLeads.mockImplementation(async () => [{ id: 1, email: "c@example.com" }]);
     const result = await importLeads([{ "First Name": "Cal", "Last Name": "Contact", Email: "c@example.com" }], ORG_ID);
     H.storageMock.findDuplicateLeads.mockImplementation(async () => []);
     expect(result.duplicatesSkipped).toBe(1);

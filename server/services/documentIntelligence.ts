@@ -40,6 +40,7 @@ import { USER_DATA_SYSTEM_CLAUSE } from '../utils/sanitizePrompt';
 
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
+import { notePaxDelivery } from "./paxTurnContext";
 import { meteredChatCompletion } from "./aiSpendGuard";
 /**
  * Unit 112: uploaded document text is the textbook indirect-injection vector —
@@ -60,6 +61,11 @@ export class DocumentNotInOrgError extends Error {
     super(`Document ${documentId} not found in this organization`);
     this.name = "DocumentNotInOrgError";
   }
+}
+
+/** The model really wrote something: the request is not a failed answer (paxMessageCount.ts). */
+function noteAnswer(content: string | null | undefined): void {
+  if (content?.trim()) notePaxDelivery();
 }
 
 type DocumentType = "deed" | "contract" | "title_report" | "survey" | "note" | "mortgage" | "tax_bill" | "closing_statement";
@@ -269,6 +275,7 @@ export class DocumentIntelligenceService {
           .update(documentAnalysis)
           .set({ rawText: text, ocrConfidence: "1.00", updatedAt: clock.now() })
           .where(this.ownedBy(documentId, organizationId));
+        notePaxDelivery();
         return text;
       } catch (err) {
         logger.warn("[document-intelligence] data-URL decode failed", { err });
@@ -309,6 +316,7 @@ export class DocumentIntelligenceService {
           })
           .where(this.ownedBy(documentId, organizationId));
 
+        noteAnswer(extractedText);
         return extractedText;
       } catch (error) {
         logger.error(`[document-intelligence] OCR extraction error`, error);
@@ -352,6 +360,7 @@ Return a JSON object with the extracted data. Be precise with amounts, dates, an
 
       const content = response.choices[0]?.message?.content || "{}";
       const parsed = JSON.parse(content) as ExtractedData;
+      noteAnswer(response.choices[0]?.message?.content);
 
       return parsed;
     } catch (error) {
@@ -432,6 +441,7 @@ Return a JSON object with a "keyTerms" array containing objects with:
       const content = response.choices[0]?.message?.content || "{}";
       const parsed = JSON.parse(content);
 
+      noteAnswer(response.choices[0]?.message?.content);
       return parsed.keyTerms || [];
     } catch (error) {
       logger.error(`[document-intelligence] Key terms extraction error`, error);
@@ -482,6 +492,7 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
       const content = response.choices[0]?.message?.content || "{}";
       const parsed = JSON.parse(content);
 
+      noteAnswer(response.choices[0]?.message?.content);
       return parsed.riskFlags || [];
     } catch (error) {
       logger.error(`[document-intelligence] Risk analysis error`, error);
@@ -581,6 +592,8 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
       }
     }
 
+    // The differences are the answer, with or without the AI's summary.
+    notePaxDelivery();
     return {
       doc1Id: docId1,
       doc2Id: docId2,
@@ -650,6 +663,7 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
         max_tokens: 500,
       }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
+      noteAnswer(response.choices[0]?.message?.content);
       return response.choices[0]?.message?.content || "Unable to generate summary.";
     } catch (error) {
       logger.error(`[document-intelligence] Summary generation error`, error);

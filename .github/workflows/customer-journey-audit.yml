@@ -139,6 +139,9 @@ jobs:
       - name: Run customer-journey audit
         id: audit
         if: steps.guard.outputs.skip != 'true'
+        # Shorter than the job's own limit on purpose: a job that runs out of
+        # time is CANCELLED and skips every step below, so nobody is told.
+        timeout-minutes: 45
         run: |
           if [ -n "${{ github.event.inputs.project_filter }}" ]; then
             node scripts/run-customer-journey-audit.mjs \
@@ -166,6 +169,7 @@ jobs:
       # If the Playwright report is missing or shows zero executed tests,
       # fail loudly. A silent zero-test "pass" is worse than a red.
       - name: Verdict gate — refuse green on zero tests
+        id: verdict
         if: always() && steps.guard.outputs.skip != 'true'
         run: |
           node -e "
@@ -185,7 +189,7 @@ jobs:
           "
 
       - name: Page Solene on RED
-        if: steps.audit.outcome == 'failure'
+        if: ${{ !cancelled() && (steps.audit.outcome == 'failure' || steps.verdict.outcome == 'failure') }}
         env:
           SOLENE_PAGE_SECRET: ${{ secrets.SOLENE_PAGE_SECRET }}
         run: |
@@ -210,7 +214,7 @@ jobs:
       # On red: open a GitHub issue tagged customer-journey-broken so the
       # roadmap captures the regression even if Solene's page misses.
       - name: Open issue on RED
-        if: steps.audit.outcome == 'failure'
+        if: ${{ !cancelled() && (steps.audit.outcome == 'failure' || steps.verdict.outcome == 'failure') }}
         uses: actions/github-script@v9
         with:
           script: |
@@ -256,7 +260,7 @@ jobs:
             });
 
       - name: Re-emit audit exit code
-        if: steps.audit.outcome == 'failure'
+        if: ${{ !cancelled() && (steps.audit.outcome == 'failure' || steps.verdict.outcome == 'failure') }}
         run: |
           echo "::error::customer-journey audit exited RED — see issue + artifacts"
           exit 1
