@@ -72,7 +72,7 @@ jobs:
         run: node scripts/stripe-land-smoke-fixture.mjs setup
 
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-playwright.sh chromium
 
       - name: Browser payment (Stripe hosted page)
         run: npx playwright test --config tests/stripe-land-smoke.config.ts

@@ -96,7 +96,7 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-playwright.sh chromium
 
       # RED here used to mean two different things. `exit 1` on an unset
       # TARGET_URL produced the same failure as a broken borrower flow, and
