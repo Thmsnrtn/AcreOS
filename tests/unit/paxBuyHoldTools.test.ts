@@ -263,7 +263,7 @@ describe("reads — coverage, org pinning, PII discipline", () => {
     const none = await executeTool("get_rental_underwriting_decision", { property_id: 3 }, org);
     expect(none.success).toBe(true);
     expect(none.data.decision).toBeNull();
-    expect(none.data.statement).toMatch(/No buy-and-hold or multifamily underwriting decision is recorded/);
+    expect(none.data.statement).toMatch(/No buy-and-hold, multifamily or mobile-home park underwriting decision is recorded/);
   });
 });
 
