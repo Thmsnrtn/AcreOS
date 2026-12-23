@@ -17,6 +17,7 @@ import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../sto
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { leadPaintFlagForYear } from "@shared/rental/leadPaint";
+import { apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
 
 /** Search / lookup filters for the paginated property list (DEFECT-0168). */
 interface PropertyListFilters {
@@ -55,6 +56,7 @@ export const propertyRepo = {
   ): Promise<PaginatedResult<Property>> {
     const q = filters?.q?.trim();
     const like = q ? `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%` : null;
+    const apnKey = q ? apnSearchKey(q) : null;
     const whereClause = and(
       eq(properties.organizationId, orgId),
       sql`${properties.status} != 'deleted'`,
@@ -66,6 +68,7 @@ export const propertyRepo = {
             ilike(properties.address, like),
             ilike(properties.city, like),
             ilike(properties.zip, like),
+            apnKey ? apnMatches(properties.apn, apnKey) : undefined,
           )
         : undefined,
       filters?.ids ? (filters.ids.length > 0 ? inArray(properties.id, filters.ids) : sql`false`) : undefined,

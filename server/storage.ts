@@ -181,7 +181,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
     email?: string;
     phone?: string;
     address?: string;
-  }): Promise<Lead[]>;
+  }, limit?: number): Promise<Lead[]>;
   mergeLeads(orgId: number, primaryId: number, duplicateId: number): Promise<Lead>;
 
   // Lead Scoring & Nurturing

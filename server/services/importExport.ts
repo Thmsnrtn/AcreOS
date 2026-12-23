@@ -28,6 +28,7 @@ import { apnMatchForm, createParcelDedupeIndex, existingLeadBlocksImport, IMPORT
 // Wave B "Wire the engine" — CSV/bulk imports are a lead-creation path, so
 // they must fire lead.created just like the single-create route does.
 import { emitLeadCreated, emitLeadCreatedDurably } from "./leadEvents";
+import { contactDuplicateReason, LEAD_SKIP_REASONS } from "./leads/contactDedupe";
 // 2026-07-29 Wave B completeness audit: the lead importer fired
 // `lead.created`, but the property and deal importers in this same file
 // created rows silently — so a workflow on `property.created` / `deal.created`
@@ -100,6 +101,24 @@ function dateCell(field: string, raw: string | null | undefined): Date | null {
   return new Date(`${iso}T00:00:00.000Z`);
 }
 
+export interface ImportSkipReason {
+  reason: string;
+  count: number;
+  /** The first `SKIPPED_ROWS_LISTED` row numbers, as the file numbers them (the header is row 1). */
+  rows: number[];
+}
+const SKIPPED_ROWS_LISTED = 20;
+
+/** Add `more` to `into`, reason by reason. `rowOffset` is where `more`'s chunk starts in the whole file. */
+export function mergeSkipReasons(into: ImportSkipReason[], more: readonly ImportSkipReason[] = [], rowOffset = 0): void {
+  for (const m of more) {
+    let entry = into.find((e) => e.reason === m.reason);
+    if (!entry) into.push((entry = { reason: m.reason, count: 0, rows: [] }));
+    entry.count += m.count;
+    entry.rows = [...entry.rows, ...m.rows.map((row) => row + rowOffset)].slice(0, SKIPPED_ROWS_LISTED);
+  }
+}
+
 export interface ImportResult {
   totalRows: number;
   successCount: number;
@@ -107,6 +126,8 @@ export interface ImportResult {
   duplicatesSkipped: number;
   /** Rows skipped because the owner asked not to be contacted (suppression hook). */
   suppressedSkipped?: number;
+  /** Why rows were skipped: a fixed sentence, how many, and the first row numbers. Never a row's contents. */
+  skipReasons?: ImportSkipReason[];
   /** Lead files: the columns that held values and went nowhere, by their header. */
   ignoredColumns?: string[];
   errors: Array<{
@@ -120,6 +141,7 @@ export interface ImportPreview {
   totalRows: number;
   validRows: number;
   invalidRows: number;
+  /** The first rows of the file, then any later rows with a problem: at most `PREVIEW_ROWS_LISTED` of each. */
   rows: Array<{
     rowNumber: number;
     data: Record<string, string>;
@@ -477,6 +499,9 @@ const dealImportSchema = insertDealSchema.extend({
   type: z.string().min(1, "Type is required"),
 });
 
+/** The counts cover every row; this many are listed. */
+const PREVIEW_ROWS_LISTED = 100;
+
 export function previewImport(
   csvData: Array<Record<string, string>>,
   entityType: "leads" | "properties" | "deals"
@@ -501,7 +526,9 @@ export function previewImport(
   let validRows = 0;
   let invalidRows = 0;
 
-  const rows = csvData.slice(0, 100).map((rawRow, i) => {
+  const rows: ImportPreview["rows"] = [];
+  let laterInvalidListed = 0;
+  csvData.forEach((rawRow, i) => {
     const row = leadColumns ? leadColumns.read(rawRow) : normalizeRow<Record<string, string>>(rawRow, columnMap);
     const parseResult = validateRow(row, entityType);
 
@@ -511,12 +538,11 @@ export function previewImport(
       invalidRows++;
     }
 
-    return {
-      rowNumber: i + 2,
-      data: rawRow,
-      valid: parseResult.valid,
-      errors: parseResult.errors,
-    };
+    const laterInvalid = i >= PREVIEW_ROWS_LISTED && !parseResult.valid && laterInvalidListed < PREVIEW_ROWS_LISTED;
+    if (laterInvalid) laterInvalidListed++;
+    if (i < PREVIEW_ROWS_LISTED || laterInvalid) {
+      rows.push({ rowNumber: i + 2, data: rawRow, valid: parseResult.valid, errors: parseResult.errors });
+    }
   });
 
   return {
@@ -561,6 +587,9 @@ export interface ImportLeadsOptions {
    */
   durableEvents?: boolean;
 }
+
+/** Existing leads read per contact row. Email and phone matches come first, so only same-name leads past this are unread. */
+const CONTACT_CANDIDATES_READ = 200;
 
 export async function importLeads(
   csvData: Array<Record<string, string>>,
@@ -709,10 +738,15 @@ export async function importLeads(
   const { loadOutreachSuppression } = await import("./leads/importSuppressionHook");
   const isSuppressed = await loadOutreachSuppression(organizationId);
 
+  const skipReasons: ImportSkipReason[] = [];
+  result.skipReasons = skipReasons;
+  const skip = (index: number, reason: string) => mergeSkipReasons(skipReasons, [{ reason, count: 1, rows: [index + 2] }]);
+
   const nonDuplicateRows: typeof validatedRows = [];
   for (const row of validatedRows) {
     if (isSuppressed({ phone: row.data.phone, email: row.data.email, address: row.data.address, zip: row.data.zip }).suppressed) {
       result.suppressedSkipped = (result.suppressedSkipped ?? 0) + 1;
+      skip(row.index, LEAD_SKIP_REASONS.suppressed);
       continue;
     }
     const apn = String(row.data.apn ?? "").trim();
@@ -724,13 +758,21 @@ export async function importLeads(
         (!!row.propertyState && existingParcels.has(row.propertyState, row.data.county, apn));
       if (known || seenParcels.has(row.data.state, row.data.county, apn)) {
         result.duplicatesSkipped++;
+        skip(row.index, known ? LEAD_SKIP_REASONS.parcel : LEAD_SKIP_REASONS.parcelInFile);
         continue;
       }
       seenParcels.add(row.data.state, row.data.county, apn);
     } else if (Object.keys(row.dupCriteria).length > 0) {
-      const duplicates = await storage.findDuplicateLeads(organizationId, row.dupCriteria);
-      if (duplicates.some(existingLeadBlocksImport)) {
+      // Candidates share an email, a phone or a name; contactDuplicateReason
+      // says which of them is the same person.
+      const candidates = await storage.findDuplicateLeads(organizationId, row.dupCriteria, CONTACT_CANDIDATES_READ);
+      let reason: string | null = null;
+      for (const existing of candidates) {
+        if (existingLeadBlocksImport(existing)) reason ??= contactDuplicateReason(row.data, existing);
+      }
+      if (reason) {
         result.duplicatesSkipped++;
+        skip(row.index, reason);
         continue;
       }
     }

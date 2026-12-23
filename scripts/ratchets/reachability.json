@@ -558,6 +558,16 @@
     },
     {
       "kind": "export",
+      "id": "server/services/migrationJobs.ts::runImportJob",
+      "reason": "TEST SEAM (2026-12-21). The worker's body for one claimed import, called by runMigrationJobsTick; importedDocumentsOpen.realdb.test.ts and importPlanLimit.realdb.test.ts run their own job through it, because the queue is shared by every test file on one database. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/migrationJobs.ts::runExportJob",
+      "reason": "TEST SEAM (2026-12-21). The worker's body for one claimed export, called by runMigrationJobsTick; fullExportHoldsEveryRecordTable.realdb.test.ts builds its own archive through it, for the same reason as runImportJob. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "server/services/migrationJobs.ts::buildPaymentsCsv",
       "reason": "TEST-INTROSPECTION SEAM (W1a, 2026-10-09). A full-export builder used by the export-everything job; fullDataExportIsComplete.test.ts drives it to prove the payment rows are org-scoped (both payment tables). REVOCATION: if a production module imports it, remove this entry."
     },
