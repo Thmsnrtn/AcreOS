@@ -253,7 +253,7 @@ export default function OnboardingWalkthrough() {
           <button
             type="button"
             onClick={isLast ? handleComplete : () => setStep(s => s + 1)}
-            className="flex items-center gap-1 px-4 py-2 rounded-card bg-acr-accent hover:bg-acr-accent text-sm font-medium text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="flex items-center gap-1 px-4 py-2 rounded-card bg-primary text-sm font-medium text-primary-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             {isLast ? "Get started" : "Next"}
             {!isLast && <ChevronRight className="w-4 h-4" aria-hidden="true" />}

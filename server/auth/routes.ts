@@ -1,4 +1,5 @@
 import type { Express, Request } from "express";
+import { OWN_DOMAINS } from "@shared/brand";
 import crypto from "crypto";
 import { isAuthenticated, requireFounder } from "./clerkAuth";
 import { isFounderIdentity } from "../services/founder";
@@ -92,7 +93,7 @@ export function registerAuthRoutes(app: Express): void {
     const opts = { path: "/" } as const;
     for (const name of seen) {
       res.clearCookie(name, opts);
-      res.clearCookie(name, { path: "/", domain: ".acreos.io" });
+      for (const d of OWN_DOMAINS) res.clearCookie(name, { path: "/", domain: `.${d}` });
     }
     // Phase 3 Week 11 — log the logout intent. The endpoint is not
     // isAuthenticated-gated, so the user object may be absent; in that

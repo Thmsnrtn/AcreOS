@@ -26,6 +26,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import { notifications } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { emailService } from "./emailService";
@@ -154,7 +155,7 @@ export async function notifyOnCall(
   // ── Channel 2: email audit trail ─────────────────────────────────────────
   const founderEmails = getFounderEmails();
   if (founderEmails.length > 0) {
-    const appUrl = process.env.APP_URL || "https://app.acreos.io";
+    const appUrl = appOrigin();
     const color = severity === "P0" ? "#dc2626" : "#d97706";
     const html = `
 <div style="font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:20px;">
@@ -164,7 +165,7 @@ export async function notifyOnCall(
   </div>
   <pre style="white-space:pre-wrap;font-family:-apple-system,sans-serif;color:#374151;font-size:14px;line-height:1.5;">${escapeHtml(body)}</pre>
   <div style="margin-top:20px;text-align:center;">
-    <a href="${appUrl}/founder/intelligence" style="background:#1e3a5f;color:white;padding:10px 24px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;">Open Founder Cockpit</a>
+    <a href="${appUrl}/founder/intelligence" style="background:#174B40;color:white;padding:10px 24px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;">Open Founder Cockpit</a>
   </div>
   <p style="color:#9ca3af;font-size:11px;margin-top:16px;text-align:center;">
     Sent by AcreOS On-Call. ${severity === "P0" ? "15-minute" : "60-minute"} ack deadline is running.

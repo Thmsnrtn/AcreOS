@@ -32,7 +32,7 @@ Credits apply to AcreOS invoices only.
 
 **Toast on copy:** "Referral link copied! Share it with a fellow investor."
 
-**Link format:** `https://app.acreos.io/signup?ref={USER_REFERRAL_CODE}`
+**Link format:** `https://acreos.io/signup?ref={USER_REFERRAL_CODE}`
 
 ---
 

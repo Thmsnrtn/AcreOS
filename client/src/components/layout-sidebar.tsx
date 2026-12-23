@@ -127,7 +127,7 @@ import { formatDate } from "@/lib/format";
 import { useAuth } from "@/hooks/use-auth";
 import { usePersona, useTerm } from "@/hooks/use-persona";
 import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary-runtime";
-import { useBrandName } from "@/hooks/use-white-label";
+import { useWhiteLabelName } from "@/hooks/use-white-label";
 import { useModals } from "@/stores/modal-store";
 import {
   useState,
@@ -156,7 +156,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { prefetchRoute } from "@/lib/queryClient";
-import { AcreosLogo } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 import { useContextProfile, type InvestorType } from "@/hooks/use-context-profile";
 import { resolveHiddenRoutes, isRouteHidden, type OrgInvestorType } from "@/lib/sidebar-hidden-routes-runtime";
 import { NotificationCenter } from "@/components/notification-center";
@@ -926,7 +926,6 @@ export function Sidebar() {
   const [location] = useLocation();
   const search = useSearch();
   const { logout, isFounder } = useAuth();
-  const brandName = useBrandName();
   const [isOpen, setIsOpen] = useState(false);
   const { isCollapsed, setIsCollapsed } = useSidebarCollapsed();
   const { isRouteEnabled, isLoading: flagsLoading } = useFeatureFlags();
@@ -1123,7 +1122,6 @@ export function Sidebar() {
         location={location}
         isCollapsed={isCollapsed}
         setIsCollapsed={setIsCollapsed}
-        brandName={brandName}
         onLogout={() => logout()}
       />
     );
@@ -1157,22 +1155,12 @@ export function Sidebar() {
       >
         {isCollapsed ? (
           <div className="flex justify-center">
-            <AcreosLogo variant="mark" size={32} />
+            <RailBrand collapsed />
           </div>
         ) : (
           <div className="flex items-center justify-between gap-1 min-w-0">
             <div className="flex items-center gap-1.5 min-w-0 shrink">
-              <RailBrand name={brandName} size={26} />
-              {isFounder && (
-                <Badge
-                  variant="outline"
-                  className="bg-acr-warn/10 text-acr-warn border-acr-warn/30 text-micro px-1.5 py-0 shrink-0"
-                  data-testid="badge-founder"
-                >
-                  <Crown className="w-2.5 h-2.5 mr-0.5" />
-                  Founder
-                </Badge>
-              )}
+              <RailBrand />
             </div>
             <div className="flex items-center gap-0.5 shrink-0">
               <PaxNotificationBadge />
@@ -1181,9 +1169,21 @@ export function Sidebar() {
           </div>
         )}
         {!isCollapsed && (
-          <p className="text-xs text-muted-foreground mt-1">
-            {brandSubtitle}
-          </p>
+          <div className="flex items-center justify-between gap-2 mt-1">
+            <p className="text-xs text-muted-foreground">
+              {brandSubtitle}
+            </p>
+            {isFounder && (
+              <Badge
+                variant="outline"
+                className="bg-acr-warn/10 text-acr-warn border-acr-warn/30 text-micro px-1.5 py-0 shrink-0"
+                data-testid="badge-founder"
+              >
+                <Crown className="w-2.5 h-2.5 mr-0.5" />
+                Founder
+              </Badge>
+            )}
+          </div>
         )}
       </div>
 
@@ -1606,16 +1606,7 @@ export function Sidebar() {
         <div className="p-4 md:p-6">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <RailBrand name={brandName} size={28} />
-            {isFounder && (
-              <Badge
-                variant="outline"
-                className="bg-acr-warn/10 text-acr-warn border-acr-warn/30 text-xs"
-              >
-                <Crown className="w-3 h-3 mr-1" />
-                Founder
-              </Badge>
-            )}
+            <RailBrand />
           </div>
           <div className="flex items-center gap-1">
             <PaxNotificationBadge />
@@ -1623,7 +1614,18 @@ export function Sidebar() {
             <NotificationCenter />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground mt-1">{brandSubtitle}</p>
+        <div className="flex items-center justify-between gap-2 mt-1">
+          <p className="text-xs text-muted-foreground">{brandSubtitle}</p>
+          {isFounder && (
+            <Badge
+              variant="outline"
+              className="bg-acr-warn/10 text-acr-warn border-acr-warn/30 text-xs"
+            >
+              <Crown className="w-3 h-3 mr-1" />
+              Founder
+            </Badge>
+          )}
+        </div>
         </div>
       </div>
 
@@ -2144,13 +2146,11 @@ function NewFounderSidebar({
   location,
   isCollapsed,
   setIsCollapsed,
-  brandName,
   onLogout,
 }: {
   location: string;
   isCollapsed: boolean;
   setIsCollapsed: (v: boolean) => void;
-  brandName: string;
   onLogout: () => void;
 }) {
   const search = useSearch();
@@ -2175,12 +2175,12 @@ function NewFounderSidebar({
         >
           {isCollapsed ? (
             <div className="flex justify-center">
-              <AcreosLogo variant="mark" size={32} />
+              <RailBrand collapsed />
             </div>
           ) : (
             <div className="flex items-center justify-between gap-1 min-w-0">
               <div className="flex items-center gap-1.5 min-w-0 shrink">
-                <RailBrand name={brandName} size={26} />
+                <RailBrand />
                 <Badge
                   variant="outline"
                   className="bg-acr-warn/10 text-acr-warn border-acr-warn/30 text-micro px-1.5 py-0 shrink-0"
@@ -2395,19 +2395,22 @@ function FounderDoorItem({
 }
 
 /**
- * The brand at the top of the navigation rail: the AcreOS mark + Fraunces
- * wordmark (rail ink + the colorway accent, via the rail token scope). A
- * white-label reseller name renders as plain rail-ink text — never the old
- * primary→accent gradient text, which on the dark rail dissolved into it.
- * A div, not an h1: the page under the rail owns the document's heading.
+ * The brand at the top of the navigation rail: the logo in rail ink, or the
+ * mark alone when the rail is collapsed. A white-label workspace shows its own
+ * name (its initial when collapsed) as plain rail-ink text, and never our
+ * logo. A div, not an h1: the page under the rail owns the document's heading.
  */
-function RailBrand({ name, size }: { name: string; size: number }) {
-  if (name === "AcreOS") {
-    return <AcreosLogo variant="full" size={size} className="shrink-0 text-sidebar-foreground" />;
+export function RailBrand({ collapsed }: { collapsed?: boolean }) {
+  const brandName = useWhiteLabelName();
+  if (!brandName) {
+    return <EightyChainsLogo variant={collapsed ? "mark" : "full"} size={collapsed ? 32 : 20} className="text-sidebar-foreground" />;
   }
   return (
-    <div className="font-display text-lg font-semibold leading-none tracking-tight text-sidebar-foreground shrink-0">
-      {name}
+    <div
+      className="font-display text-lg font-semibold leading-none tracking-tight text-sidebar-foreground shrink-0"
+      title={brandName}
+    >
+      {collapsed ? brandName.charAt(0) : brandName}
     </div>
   );
 }

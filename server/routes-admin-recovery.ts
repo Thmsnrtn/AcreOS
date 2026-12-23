@@ -29,6 +29,7 @@
  */
 
 import type { Express, Response } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { z } from "zod";
 import { createClerkClient } from "@clerk/express";
 import { eq, desc, ilike, or, inArray } from "drizzle-orm";
@@ -834,7 +835,7 @@ export function registerAdminRecoveryRoutes(app: Express): void {
               const base =
                 process.env.CLERK_FRONTEND_API ??
                 process.env.PUBLIC_BASE_URL ??
-                "https://acreos.io";
+                APP_ORIGIN;
               url = `${base}/auth?__clerk_ticket=${token.token}`;
             }
           } else {

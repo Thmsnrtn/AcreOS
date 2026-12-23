@@ -17,6 +17,8 @@
  */
 
 import { createHash, createHmac, randomBytes } from "crypto";
+import { MAIN_DOMAIN, APP_ORIGIN, BRAND_EMAIL } from "@shared/brand";
+import { appOrigin } from "../utils/appOrigin";
 import { db } from "../db";
 import { organizationIntegrations, organizations } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
@@ -181,7 +183,7 @@ export function signWebhookPayload(rawJson: string, secret: string): string {
 // Embeddable Widgets
 //
 // Third-party sites can embed AcreOS intelligence with a single script tag:
-// <script src="https://app.acreos.io/embed.js" data-widget="deal-analyzer" data-key="pub_xxx"></script>
+// <script src="<app origin>/embed.js" data-widget="deal-analyzer" data-key="pub_xxx"></script>
 // ---------------------------------------------------------------------------
 
 export interface EmbeddableWidget {
@@ -191,7 +193,7 @@ export interface EmbeddableWidget {
 }
 
 export function generateWidgetEmbedCode(widget: EmbeddableWidget): string {
-  const appUrl = process.env.APP_URL || "https://app.acreos.io";
+  const appUrl = appOrigin();
   const config = JSON.stringify(widget.config).replace(/'/g, "\\'");
 
   return `<!-- AcreOS ${widget.widgetType.replace("_", " ")} Widget -->
@@ -240,14 +242,14 @@ See the Webhooks section for the full event type list.
     `.trim(),
     contact: {
       name: "AcreOS Developer Support",
-      url: "https://docs.acreos.io",
-      email: "api@acreos.io",
+      url: `https://docs.${MAIN_DOMAIN}`,
+      email: BRAND_EMAIL.api,
     },
-    license: { name: "Commercial", url: "https://acreos.io/terms" },
+    license: { name: "Commercial", url: `${APP_ORIGIN}/terms` },
   },
   servers: [
-    { url: "https://api.acreos.io/v1", description: "Production" },
-    { url: "https://api-staging.acreos.io/v1", description: "Staging" },
+    { url: `https://api.${MAIN_DOMAIN}/v1`, description: "Production" },
+    { url: `https://api-staging.${MAIN_DOMAIN}/v1`, description: "Staging" },
   ],
   security: [{ BearerAuth: [] }],
   components: {

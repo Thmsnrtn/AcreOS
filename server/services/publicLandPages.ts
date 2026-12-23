@@ -12,6 +12,7 @@
  * number is computed here that the data did not carry.
  */
 import type { PublicLandFacts } from "./publicParcelReport";
+import { APP_ORIGIN } from "@shared/brand";
 import type { CountyGuide } from "./publicCountyGuide";
 
 export function esc(s: unknown): string {
@@ -193,6 +194,6 @@ export function countyGuideJsonLd(g: CountyGuide, url: string): Record<string, u
       { "@type": "PropertyValue", name: "Parcels kept", value: g.parcelCount },
       ...(g.roadAccess ? [{ "@type": "PropertyValue", name: "Share touching a public road (%)", value: g.roadAccess.publicRoadPct }] : []),
     ],
-    creator: { "@type": "Organization", name: "AcreOS", url: "https://acreos.io" },
+    creator: { "@type": "Organization", name: "AcreOS", url: APP_ORIGIN },
   };
 }
