@@ -19,6 +19,8 @@ import { OfferBatchUnavailableError, assertOfferBatchCreatable } from "./service
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import type { InsertAdPosting, InsertDdAssignment } from "@shared/schema";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 export async function registerVAEngineRoutes(app: Express): Promise<void> {
   const api = app;
@@ -122,7 +124,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       if (!batch) {
         return Errors.notFound(res, "Offer batch");
       }
-      const batchOffers = await storage.getOffersByBatch(org.id, id);
+      const batchOffers = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getOffersByBatch(org.id, id));
       res.json({ ...batch, offersCount: batchOffers.length });
     } catch (error) {
       logger.error("Get offer batch error", error);
@@ -138,7 +140,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       if (!batch) {
         return Errors.notFound(res, "Offer batch");
       }
-      const batchOffers = await storage.getOffersByBatch(org.id, id);
+      const batchOffers = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getOffersByBatch(org.id, id));
       res.json(batchOffers);
     } catch (error) {
       logger.error("Get offers in batch error", error);
@@ -210,7 +212,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.get("/api/offers", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      let orgOffers = await storage.getOffers(org.id);
+      let orgOffers = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getOffers(org.id));
       
       const batchId = req.query.batchId ? parseInt(req.query.batchId as string) : undefined;
       const leadId = req.query.leadId ? parseInt(req.query.leadId as string) : undefined;
@@ -238,7 +240,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const offer = await storage.getOfferById(org.id, id);
-      if (!offer) {
+      if (!offer || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), offer))) {
         return Errors.notFound(res, "Offer");
       }
       res.json(offer);
@@ -306,7 +308,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const existing = await storage.getOfferById(org.id, id);
-      if (!existing) {
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
         return Errors.notFound(res, "Offer");
       }
       const offer = await storage.updateOffer(org.id, id, omitProtectedFields(req.body));
@@ -381,7 +383,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const existing = await storage.getOfferById(org.id, id);
-      if (!existing) {
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
         return Errors.notFound(res, "Offer");
       }
       await storage.deleteOffer(org.id, id);
@@ -399,7 +401,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.get("/api/seller-communications", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      let comms = await storage.getSellerCommunications(org.id);
+      let comms = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getSellerCommunications(org.id));
       
       const leadId = req.query.leadId ? parseInt(req.query.leadId as string) : undefined;
       if (leadId) {
@@ -434,7 +436,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const comm = await storage.getSellerCommunicationById(org.id, id);
-      if (!comm) {
+      if (!comm || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), comm))) {
         return Errors.notFound(res, "Seller communication");
       }
       res.json(comm);

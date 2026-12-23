@@ -56,6 +56,8 @@ function lateChargeClause(note: {
 import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerDocumentRoutes(app: Express): void {
   const api = app;
@@ -68,6 +70,7 @@ export function registerDocumentRoutes(app: Express): void {
     try {
       const { generatePromissoryNote } = await import("./services/documents");
       const org = req.organization;
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId: routeParam(req.params.id) }))) return Errors.notFound(res, "Note");
       
       // Credit pre-check for PDF generation (5 cents per document)
       const pdfCost = await usageMeteringService.calculateCost("pdf_generated", 1);
@@ -103,6 +106,7 @@ export function registerDocumentRoutes(app: Express): void {
     try {
       const { generateWarrantyDeed } = await import("./services/documents");
       const org = req.organization;
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: routeParam(req.params.id) }))) return Errors.notFound(res, "Property");
 
       // Aniyah §2 — block deed auto-doc on Indian-Country / federal trust
       // parcels. Title transfers on these parcels require BIA approval
@@ -150,6 +154,7 @@ export function registerDocumentRoutes(app: Express): void {
       if (!leadId || !propertyId) {
         return Errors.badRequest(res, "leadId and propertyId are required");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       // The offer amount is required, and checked BEFORE the credit is spent.
       // It was optional, and the generator filled the gap with 30% of assessed
@@ -217,6 +222,7 @@ export function registerDocumentRoutes(app: Express): void {
       if (!propertyId) {
         return Errors.badRequest(res, "propertyId is required");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       // Aniyah §2 — block settlement-statement auto-doc on Indian-Country parcels.
       const parcelForSettlement = await storage.getProperty(org.id, Number(propertyId));
@@ -324,6 +330,7 @@ export function registerDocumentRoutes(app: Express): void {
       if (!noteId) {
         return Errors.badRequest(res, "noteId is required");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
       
       // Credit pre-check for PDF generation (5 cents per document)
       const pdfCost = await usageMeteringService.calculateCost("pdf_generated", 1);
@@ -364,6 +371,7 @@ export function registerDocumentRoutes(app: Express): void {
       if (!propertyId) {
         return Errors.badRequest(res, "propertyId is required");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       // Aniyah §2 — block deed auto-doc on Indian-Country parcels.
       const parcelForDeedPost = await storage.getProperty(org.id, Number(propertyId));
@@ -413,6 +421,7 @@ export function registerDocumentRoutes(app: Express): void {
       let documentTitle = "";
       
       if (entityType === "note" && type === "promissory_note") {
+        if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId: Number(entityId) }))) return Errors.notFound(res, "Note");
         const note = await storage.getNote(org.id, Number(entityId));
         if (!note) {
           return Errors.notFound(res, "Note");
@@ -467,6 +476,7 @@ Lender                           Borrower
 ${org.name}                      ${borrowerName}
 `;
       } else if (entityType === "property" && type === "deed") {
+        if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: Number(entityId) }))) return Errors.notFound(res, "Property");
         const property = await storage.getProperty(org.id, Number(entityId));
         if (!property) {
           return Errors.notFound(res, "Property");
@@ -505,6 +515,7 @@ COUNTY OF ${property.county}
 [NOTARY ACKNOWLEDGMENT]
 `;
       } else if (entityType === "lead" && type === "offer_letter") {
+        if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId: Number(entityId) }))) return Errors.notFound(res, "Lead");
         const lead = await storage.getLead(org.id, Number(entityId));
         if (!lead) {
           return Errors.notFound(res, "Lead");

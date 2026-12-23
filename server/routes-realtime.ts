@@ -169,7 +169,9 @@ router.post('/alerts/mark-read', async (req: Request, res: Response) => {
     if (!alertIds.every((id: unknown) => typeof id === 'string')) {
       return Errors.badRequest(res, 'alertIds must be an array of alert id strings');
     }
-    realtimeAlertsService.markRead(org.id, alertIds);
+    // An alert they may not see is, to them, not there: like an unknown id, it is left alone.
+    const theirs = await alertsForLimitedMember(req);
+    realtimeAlertsService.markRead(org.id, theirs ? alertIds.filter((id: string) => theirs.some((a) => a.id === id)) : alertIds);
     res.json({ success: true });
   } catch (err) {
     Errors.internal(res, err);
@@ -197,6 +199,9 @@ router.get('/alerts/count', async (req: Request, res: Response) => {
  */
 router.get('/stats', async (req: Request, res: Response) => {
   try {
+    if ((await leadViewerForRequest(req as AuthenticatedRequest)).scope) {
+      return Errors.forbidden(res, "These figures are not about your leads, and your access covers the leads assigned to you.");
+    }
     const stats = realtimeAlertsService.getStats();
     res.json({ stats });
   } catch (err) {

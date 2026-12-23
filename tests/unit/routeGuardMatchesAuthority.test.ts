@@ -57,6 +57,8 @@ const { getQualificationById, estimateClosingProbability } = vi.hoisted(() => ({
   ),
 }));
 
+// 2026-12-21: these routes also ask whether the caller is limited to their assigned leads. This one is not.
+vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}), assignedLeadScopeForRequest: async () => undefined }));
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (_req: any, _res: any, next: any) => next(),
 }));

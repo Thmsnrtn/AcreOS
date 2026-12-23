@@ -150,6 +150,11 @@ These are the population's known edges. None of them is a claim that no such sur
    count it. The check answers yes or no, and no lead field it read is sent to the caller. The
    routes do return what people typed in a comment, which can name a lead. That was so before the
    check was added.
+
+   Added 2026-12-21, later the same day: the same check, asked through
+   `server/services/recordsForViewer.ts`, now stands in front of documents, offers, messages and
+   reports that are linked to a lead. It too answers yes or no, or drops rows, and sends no lead
+   field it read. Routes that return a lead's details of their own accord keep the entries they had.
 3. **Reads the predicate cannot see:**
    - `storage` reached through an alias;
    - a `db.execute` string built dynamically;

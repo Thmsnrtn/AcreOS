@@ -21,6 +21,8 @@ import { computeNextPromptRun } from "./services/promptSchedule";
 import { storage, db } from "./storage";
 import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
 import { usersToSkip, type NoticeSubject } from "./services/noticeLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
+import { rowsInLeadScope } from "./storage/leadScope";
 import { mayActOnNudge, openNudgesFor } from "./services/paxNudges";
 import { promptTaskAsSeenBy, taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
 import { eq, sql, and } from "drizzle-orm";
@@ -142,7 +144,7 @@ export function registerAIRoutes(app: Express): void {
     if (req.query.channel && typeof req.query.channel === 'string') {
       filters.channel = req.query.channel;
     }
-    const conversations = await storage.getConversations(org.id, filters);
+    const conversations = await rowsInLeadScope(org.id, await assignedLeadScopeForRequest(req), await storage.getConversations(org.id, filters), (c) => c.leadId);
     res.json(conversations);
   });
   
@@ -152,7 +154,7 @@ export function registerAIRoutes(app: Express): void {
     // F-D31 IDOR fix: gate messages by conversation ownership so a user can't
     // read another org's chat by guessing the conversation id.
     const conv = await storage.getConversation(org.id, conversationId);
-    if (!conv) return Errors.notFound(res, "Conversation");
+    if (!conv || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId: conv.leadId }))) return Errors.notFound(res, "Conversation");
     const messages = await storage.getMessages(conversationId);
     res.json(messages);
   });
@@ -165,7 +167,7 @@ export function registerAIRoutes(app: Express): void {
     const org = req.organization;
     const conversationId = Number(routeParam(req.params.id));
     const conv = await storage.getConversation(org.id, conversationId);
-    if (!conv) return Errors.notFound(res, "Conversation");
+    if (!conv || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId: conv.leadId }))) return Errors.notFound(res, "Conversation");
 
     const allowedStatuses = new Set(["active", "closed", "escalated"]);
     const nextStatus = typeof req.body?.status === "string" ? req.body.status : null;

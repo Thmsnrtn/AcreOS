@@ -17,12 +17,15 @@ import { Errors } from "./utils/errors";
 import { fraudCheckForDeal, reportWireChange } from "./services/trust/fraudCheck";
 import { collateralWatchForOrg } from "./services/trust/collateralWatchService";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerTrustCheckRoutes(app: Express): void {
   app.get("/api/deals/:id/fraud-check", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     const dealId = Number(routeParam(req.params.id));
     if (!Number.isInteger(dealId)) return Errors.badRequest(res, "Invalid deal id");
     try {
+      if (!(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
       const result = await fraudCheckForDeal(getOrganizationId(req), dealId);
       if (!result) return Errors.notFound(res, "Deal");
       return res.json(result);

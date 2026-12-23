@@ -3,6 +3,8 @@ import { notes, payments, properties, parcelSnapshots, systemAlerts } from "@sha
 import { eq, and, desc, gte, lt } from "drizzle-orm";
 import { parcelSnapshotVisibleTo } from "../storage/gisRepo";
 import { liveNote } from "../storage/liveNotes";
+import type { LeadViewer } from "./noticeLeadScope";
+import { linkedVisibleTo } from "./recordsForViewer";
 
 export interface LTVSnapshot {
   noteId: number;
@@ -118,15 +120,16 @@ export class LTVMonitorService {
     return { noteId, propertyId, currentBalance: balance, estimatedPropertyValue: propertyValue, ltv, ltvChange30d: 0, riskLevel, alerts };
   }
 
-  // Get LTV snapshots for all notes in an org
-  async getOrgLTVReport(orgId: number): Promise<{
+  // LTV snapshots, and their totals, for the notes in an org this person may see
+  async getOrgLTVReport(orgId: number, viewer: LeadViewer): Promise<{
     snapshots: LTVSnapshot[];
     summary: { avgLTV: number; criticalCount: number; highCount: number; totalExposure: number };
   }> {
-    const orgNotes = await db.select().from(notes).where(and(eq(notes.organizationId, orgId), liveNote()));
+    const orgNotes = await db.select({ noteId: notes.id }).from(notes).where(and(eq(notes.organizationId, orgId), liveNote()));
+    const visibleNotes = await linkedVisibleTo(orgId, viewer, orgNotes);
 
     const snapshots = await Promise.all(
-      orgNotes.map(n => this.getLTVSnapshot(n.id, orgId))
+      visibleNotes.map(n => this.getLTVSnapshot(n.noteId, orgId))
     );
 
     const valid = snapshots.filter(Boolean) as LTVSnapshot[];

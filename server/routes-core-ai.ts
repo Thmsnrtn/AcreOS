@@ -9,6 +9,7 @@ import { logger } from "./utils/logger";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerCoreAIRoutes(app: Express): void {
   const api = app;
@@ -163,6 +164,7 @@ export function registerCoreAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { leadId, propertyId, offerPrice, terms } = req.body;
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { executeAgentTask } = await import('./services/core-agents');
       const result = await executeAgentTask("deals", {

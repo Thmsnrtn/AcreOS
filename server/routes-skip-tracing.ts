@@ -609,6 +609,11 @@ router.get("/stats", async (req: AuthenticatedRequest, res: Response) => {
 const DEFENSE_FILE_ENTRY_LIMIT = 1000;
 router.get("/defense-file", async (req: AuthenticatedRequest, res: Response) => {
   try {
+    // The file is the whole account's record. Part of it, shown as if it were
+    // the file, would be wrong to hand to anyone, so it is refused instead.
+    if (await assignedLeadScopeForRequest(req)) {
+      return Errors.forbidden(res, "This file covers every lookup on the account, and your access covers the leads assigned to you.");
+    }
     const orgId = getOrganizationId(req);
     // Dynamic imports keep db / the gate module out of the route unit-test
     // load graph (same discipline as gateSkipTracePermitted).

@@ -160,7 +160,7 @@ describe("the route hands the org down", () => {
     const src = fs.readFileSync(path.join(ROOT, "server/routes-finance.ts"), "utf8");
     const at = src.indexOf('"/api/finance/ltv/:noteId"');
     expect(at, "the LTV route moved — re-adjudicate this check").toBeGreaterThan(0);
-    const handler = src.slice(at, at + 900);
+    const handler = src.slice(at, at + 1200); // 2026-12-21: was 900; a check on the caller's own leads now stands before the read
     expect(handler).toMatch(/getLTVSnapshot\([\s\S]*?organizationId/);
     expect(
       handler,

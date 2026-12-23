@@ -40,7 +40,7 @@ import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 /** Known gaps. Close one and lower this; never raise it. */
-const OPEN_BASELINE = 34;
+const OPEN_BASELINE = 2;
 
 describe("every REST route that returns leads is held to the assigned-only rule or written down", () => {
   const routes = routeKeys.map((k) => [k, routeFor(k)] as const);

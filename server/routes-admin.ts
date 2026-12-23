@@ -63,6 +63,8 @@ import {
   orgErasureBillingRefusalCopy,
   orgErasureBillingRefusalDetails,
 } from "./services/orgErasureBilling";
+import { visiblePage } from "./services/noticeLeadScope";
+import { auditVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 // ── Zod validation schemas for admin endpoints ────────────────────────────────
 const createSupportCaseSchema = z.object({
   subject: z.string().min(1).max(500),
@@ -413,6 +415,7 @@ export function registerAdminRoutes(app: Express): void {
       const noteId = parseInt(routeParam(req.params.noteId));
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
       const msgs = await storage.getBorrowerMessages(org.id, noteId);
       // Mark borrower messages as read since lender is viewing them
       await storage.markBorrowerMessagesRead(noteId, "borrower");
@@ -435,6 +438,7 @@ export function registerAdminRoutes(app: Express): void {
       }
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
       const msg = await storage.createBorrowerMessage({
         noteId,
         orgId: org.id,
@@ -455,6 +459,7 @@ export function registerAdminRoutes(app: Express): void {
       const noteId = parseInt(routeParam(req.params.noteId));
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
       const count = await storage.countUnreadBorrowerMessages(noteId, "borrower");
       res.json({ count });
     } catch (err) {
@@ -4046,12 +4051,20 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const userId = typeof req.query.userId === "string" && req.query.userId.length > 0 && req.query.userId.length <= 200
         ? req.query.userId
         : undefined;
-      const rows = await db
-        .select()
-        .from(auditLog)
-        .where(and(eq(auditLog.organizationId, org.id), userId ? eq(auditLog.userId, userId) : undefined))
-        .orderBy(desc(auditLog.createdAt))
-        .limit(50);
+      // Someone limited to their assigned leads gets their page of the entries they may see.
+      const viewer = await leadViewerForRequest(req);
+      const rows = await visiblePage(
+        viewer,
+        { limit: 50 },
+        (limit, offset) => db
+          .select()
+          .from(auditLog)
+          .where(and(eq(auditLog.organizationId, org.id), userId ? eq(auditLog.userId, userId) : undefined))
+          .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
+          .limit(limit)
+          .offset(offset),
+        (entries) => auditVisibleTo(org.id, viewer, entries),
+      );
       res.json(rows);
     } catch (err) {
       Errors.internal(res, err);

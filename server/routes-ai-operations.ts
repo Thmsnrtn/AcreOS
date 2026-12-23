@@ -168,6 +168,7 @@ import { Errors, sendErrorWithFields } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerAIOperationsRoutes(app: Express): void {
   const router = createRouter();
@@ -179,6 +180,7 @@ export function registerAIOperationsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { propertyId, priorityLevel } = req.body;
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
       // V-Tax-1 T4b: no due-diligence spend on a parcel still held by a tax position.
       const { refuseRedeemableDeedSpend } = await import("./services/tax/landExit");
       if (!(await refuseRedeemableDeedSpend(res, org.id, propertyId, "A due-diligence dossier"))) return;
@@ -210,7 +212,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       // other would have left the leak reachable under a different path.
       const dossier = await dueDiligencePodService.getDossier(dossierId, getOrganizationId(req));
       
-      if (!dossier) {
+      if (!dossier || !(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId: dossier.propertyId }))) {
         return Errors.notFound(res, "Dossier");
       }
       res.json(dossier);
@@ -461,6 +463,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const { propertyId } = req.body;
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
       const result = await portfolioSentinelService.monitorProperty(org.id, propertyId);
       
       res.json(result);
@@ -533,7 +536,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const org = req.organization;
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
-      const results = await portfolioSentinelService.monitorPortfolio(org.id);
+      const results = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await portfolioSentinelService.monitorPortfolio(org.id));
       
       res.json({ success: true, results, alertsGenerated: results.reduce((sum, r) => sum + r.alertsCreated, 0) });
     } catch (error) {
@@ -720,7 +723,9 @@ export function registerAIOperationsRoutes(app: Express): void {
       const { propertyId } = req.body;
       
       const { buyerMatchingAIService } = await import("./services/buyerMatchingAI");
-      const matches = await buyerMatchingAIService.matchPropertyToBuyers(org.id, propertyId);
+      const viewer = await leadViewerForRequest(req);
+      if (!(await mayOpenRecord(org.id, viewer, { propertyId }))) return Errors.notFound(res, "Property");
+      const matches = await linkedVisibleTo(org.id, viewer, await buyerMatchingAIService.matchPropertyToBuyers(org.id, propertyId));
       
       res.json(matches);
     } catch (error) {
@@ -741,6 +746,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const org = req.organization;
       const { buyerProfileId } = req.body;
       
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { buyerProfileId }))) return Errors.notFound(res, "Buyer profile");
       const { buyerQualificationBotService } = await import("./services/buyerQualificationBot");
       const qualification = await buyerQualificationBotService.startQualification(org.id, buyerProfileId);
       
@@ -762,7 +768,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         qualificationId,
       );
       
-      if (!qualification) {
+      if (!qualification || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { buyerProfileId: qualification.buyerProfileId }))) {
         return Errors.notFound(res, "Qualification");
       }
       res.json(qualification);

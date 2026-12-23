@@ -20,6 +20,7 @@ import { Errors } from "./utils/errors";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 const router = Router();
 
@@ -60,6 +61,7 @@ router.get("/property/:id", isAuthenticated, getOrCreateOrg, async (req: Request
     const org = req.organization;
     const propertyId = parseInt(routeParam(req.params.id));
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
+    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req as AuthenticatedRequest), { propertyId }))) return Errors.notFound(res, "Property");
     const result = await portfolioSentinelService.monitorProperty(org.id, propertyId);
     res.json({ result });
   } catch (err) {
@@ -84,7 +86,7 @@ router.get("/property/:id/alerts", isAuthenticated, getOrCreateOrg, async (req: 
 router.post("/monitor", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const results = await portfolioSentinelService.monitorPortfolio(org.id);
+    const results = await linkedVisibleTo(org.id, await leadViewerForRequest(req as AuthenticatedRequest), await portfolioSentinelService.monitorPortfolio(org.id));
     res.json({ results });
   } catch (err) {
     Errors.internal(res, err);

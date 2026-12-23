@@ -59,7 +59,8 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 import { emitAssignmentPending } from "./services/wholesaleEvents";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
 
@@ -1946,6 +1947,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (!property) {
         return Errors.notFound(res, "Property");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { generateDueDiligenceReport } = await import("./services/dueDiligence");
       const report = await generateDueDiligenceReport(org.id, propertyId, {
@@ -1972,6 +1974,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (!property) {
         return Errors.notFound(res, "Property");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { generateDueDiligenceReport } = await import("./services/dueDiligence");
       const jsPDF = (await import("jspdf")).jsPDF;
@@ -2358,6 +2361,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (!deal) {
         return Errors.notFound(res, "Deal");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
 
       const { generateDueDiligenceReport } = await import("./services/dueDiligence");
       const report = await generateDueDiligenceReport(org.id, deal.propertyId, {
@@ -2526,6 +2530,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       const org = req.organization;
       const deal = await storage.getDeal(org.id, Number(routeParam(req.params.id)));
       if (!deal) return Errors.notFound(res, "Deal");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId: deal.id }))) return Errors.notFound(res, "Deal");
 
       // The deals table has no apn/propertyAddress — those live on the
       // linked property. Hydrate here so the PDF has the real parcel

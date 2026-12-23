@@ -53,6 +53,9 @@ import {
 import { clock } from "./utils/clock";
 import { propertyClassFromStructureType } from "@shared/regulatory/transferTax";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import type { LeadViewer } from "./services/noticeLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 /**
  * Every refusal leaves as HTTP 422 with the machine code in `details` so the
@@ -81,13 +84,14 @@ async function gatherAndAssemble(
   dealId: number,
   kind: ContractKind,
   requestedAssignmentId: number | null,
+  viewer: LeadViewer,
 ): Promise<
   | GatherResult
   | { ok: false; notFound: string }
   | { ok: false; refusal: ContractRefusal }
 > {
   const deal = await storage.getDeal(orgId, dealId);
-  if (!deal) return { ok: false, notFound: "Deal" };
+  if (!deal || !(await mayOpenRecord(orgId, viewer, { dealId }))) return { ok: false, notFound: "Deal" };
   if (!deal.propertyId) return { ok: false, notFound: "Property for this deal" };
 
   const property = await storage.getProperty(orgId, deal.propertyId);
@@ -124,7 +128,9 @@ async function gatherAndAssemble(
       .orderBy(desc(contractAssignments.createdAt))
       .limit(1);
     const row = rows[0];
-    if (!row) return { ok: false, notFound: "Assignment record for this deal" };
+    if (!row || !(await mayOpenRecord(orgId, viewer, { dealId, assignmentId: row.id }))) {
+      return { ok: false, notFound: "Assignment record for this deal" };
+    }
     assignment = {
       id: row.id,
       endBuyerName: row.endBuyerName,
@@ -272,7 +278,7 @@ export function registerContractChainRoutes(app: Express): void {
           return Errors.badRequest(res, "Invalid assignment ID");
         }
 
-        const gathered = await gatherAndAssemble(org.id, dealId, kind, assignmentId);
+        const gathered = await gatherAndAssemble(org.id, dealId, kind, assignmentId, await leadViewerForRequest(req));
         if ("notFound" in gathered) return Errors.notFound(res, gathered.notFound);
         if (!gathered.ok) return refuse(res, gathered.refusal);
 
@@ -345,7 +351,7 @@ export function registerContractChainRoutes(app: Express): void {
             ? body.assignmentId
             : null;
 
-        const gathered = await gatherAndAssemble(org.id, dealId, kind, assignmentId);
+        const gathered = await gatherAndAssemble(org.id, dealId, kind, assignmentId, await leadViewerForRequest(req));
         if ("notFound" in gathered) return Errors.notFound(res, gathered.notFound);
         if (!gathered.ok) return refuse(res, gathered.refusal);
         const { draft } = gathered;
