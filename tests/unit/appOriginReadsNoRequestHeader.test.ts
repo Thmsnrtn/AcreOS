@@ -135,7 +135,9 @@ describe("appOrigin", () => {
     process.env.APP_URL = "https://staging.acreos.example/";
     expect(appOrigin()).toBe("https://staging.acreos.example");
     delete process.env.APP_URL;
-    expect(appOrigin()).toBe("https://app.acreos.io");
+    // 2026-12-21: was the app. host, which has no DNS; the fallback is now the main address.
+    const { APP_ORIGIN } = await import("../../shared/brand");
+    expect(appOrigin()).toBe(APP_ORIGIN);
   });
 
   it("keeps a verified white-label domain only for the organization that owns it", async () => {

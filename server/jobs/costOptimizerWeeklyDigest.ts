@@ -13,6 +13,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import { desc } from "drizzle-orm";
 import { costOptimizationRuns, type CostRecommendation, type CostAutoAppliedAction } from "@shared/schema";
 import { emailService } from "../services/emailService";
@@ -183,7 +184,7 @@ export async function sendCostOptimizerWeeklyDigest(): Promise<{ sent: number; f
   let failed = 0;
   try {
     const payload = await loadLatestRun();
-    const appUrl = process.env.APP_URL || "https://app.acreos.io";
+    const appUrl = appOrigin();
     const { html, text, subject } = generateHtml(payload, appUrl);
 
     for (const email of founderEmails) {

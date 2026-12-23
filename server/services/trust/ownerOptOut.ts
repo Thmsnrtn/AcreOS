@@ -41,6 +41,7 @@
  *      the deadman roster.
  */
 import { randomBytes, randomInt, createHash, timingSafeEqual } from "node:crypto";
+import { appOrigin } from "../../utils/appOrigin";
 import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
@@ -224,7 +225,7 @@ export async function submitOwnerOptOut(input: OwnerOptOutSubmission): Promise<S
 
   let emailed = false;
   if (input.verification === "email" && email) {
-    const base = process.env.APP_URL ?? "https://app.acreos.io";
+    const base = appOrigin();
     const link = `${base}/privacy/owner-request?ref=${encodeURIComponent(ref)}&token=${encodeURIComponent(secret)}`;
     const { emailService } = await import("../emailService");
     // AcreOS answering a request made to AcreOS itself: system lane,

@@ -1,4 +1,5 @@
 import type { CapacitorConfig } from "@capacitor/cli";
+import { APP_ORIGIN } from "./shared/brand";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -12,7 +13,7 @@ const config: CapacitorConfig = {
     // In dev mode, use livereload; in production, serve from bundled assets
     ...(isDev
       ? {}
-      : { url: "https://app.acreos.io", cleartext: false }),
+      : { url: APP_ORIGIN, cleartext: false }),
   },
   plugins: {
     // ── Splash Screen ────────────────────────────────────────────────────────

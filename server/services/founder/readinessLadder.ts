@@ -37,6 +37,7 @@
  * Never throws. Every rung is independently fail-soft.
  */
 import { logger } from "../../utils/logger";
+import { APP_ORIGIN } from "@shared/brand";
 import { clock } from "../../utils/clock";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -485,7 +486,7 @@ function measurePublicAddress(): Measurement {
     return {
       ok: false,
       evidence: "APP_URL is not set, so every generated link falls back to a guess.",
-      action: "Set APP_URL to the production origin (fly secrets set APP_URL=\"https://acreos.io\").",
+      action: `Set APP_URL to the production origin (fly secrets set APP_URL="${APP_ORIGIN}").`,
     };
   }
   if (/localhost|127\.0\.0\.1/.test(raw)) {

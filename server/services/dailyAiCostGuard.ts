@@ -19,6 +19,7 @@
  */
 
 import { db } from "../db";
+import { BRAND_EMAIL } from "@shared/brand";
 import { aiTelemetryEvents } from "@shared/schema";
 import { and, gte, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
@@ -181,7 +182,7 @@ export async function runDailyAiCostGuard(): Promise<void> {
     return;
   }
 
-  const from = process.env.AI_COST_ALERT_FROM ?? "alerts@acreos.io";
+  const from = process.env.AI_COST_ALERT_FROM ?? BRAND_EMAIL.alerts;
   const result = await emailService.sendEmail({
     to,
     from,

@@ -14,6 +14,8 @@
  * hydration risk — the SPA still owns the body; only the head is per-route.
  */
 
+import { APP_ORIGIN } from "@shared/brand";
+
 export interface HeadSpec {
   /** Full document title (already includes the "· AcreOS" suffix if wanted). */
   title: string;
@@ -136,8 +138,8 @@ export function headForFieldNote(note: {
       headline: note.subject,
       datePublished: note.publishedAt ? note.publishedAt.toISOString() : undefined,
       author: { "@type": "Organization", name: "AcreOS" },
-      publisher: { "@type": "Organization", name: "AcreOS", url: "https://acreos.io" },
-      mainEntityOfPage: `https://acreos.io/field-notes/${note.slug}`,
+      publisher: { "@type": "Organization", name: "AcreOS", url: APP_ORIGIN },
+      mainEntityOfPage: `${APP_ORIGIN}/field-notes/${note.slug}`,
       // Full text in structured data — crawlers read this even though the
       // visible body is client-rendered.
       articleBody: bodyText.slice(0, 10_000),

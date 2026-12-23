@@ -40,6 +40,7 @@
  */
 
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
+import { appOrigin } from "../utils/appOrigin";
 import { db } from "../db";
 import {
   organizations,
@@ -53,7 +54,7 @@ import { logger } from "../utils/logger";
 import { orgMayActFilter } from "../services/orgOperating";
 import { clock } from "../utils/clock";
 
-const APP_URL = process.env.APP_URL || "https://app.acreos.io";
+const APP_URL = appOrigin();
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // ── Eligibility windows (exported for the unit tests) ──────────────────────
