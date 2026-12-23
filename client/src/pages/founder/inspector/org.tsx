@@ -152,7 +152,7 @@ export default function OrgInspector() {
           </TabsContent>
           <TabsContent value="activity" className="mt-4">
             <p className="text-sm text-muted-foreground">
-              Activity timeline: see <Link href={`/founder/feed?org=${orgIdNum}`} className="underline">org feed</Link>.
+              Activity timeline: see the <Link href="/founder/feed" className="underline">feed for every org</Link>.
             </p>
           </TabsContent>
           <TabsContent value="synergy" className="mt-4">

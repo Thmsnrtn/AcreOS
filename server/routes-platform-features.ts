@@ -314,7 +314,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
           credentials = EXCLUDED.credentials, is_enabled = true
       `);
 
-      res.redirect("/settings/integrations?connected=google");
+      res.redirect("/settings/integrations");
     } catch (error) {
       Errors.internal(res, error);
     }

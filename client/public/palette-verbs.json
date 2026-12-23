@@ -3,7 +3,7 @@
     "id": "verb:lead-add",
     "label": "Add lead",
     "hint": "Capture a new lead",
-    "path": "/leads?new=true",
+    "path": "/leads?action=new",
     "keywords": [
       "lead",
       "new",
@@ -27,60 +27,10 @@
     "iconKey": "ClipboardList"
   },
   {
-    "id": "verb:lead-mark-contacted",
-    "label": "Mark contacted",
-    "hint": "Log that you spoke or wrote",
-    "path": "/leads?action=mark-contacted",
-    "keywords": [
-      "contacted",
-      "called",
-      "reached",
-      "outreach"
-    ],
-    "scope": "leads",
-    "iconKey": "CheckCircle"
-  },
-  {
-    "id": "verb:lead-qualify",
-    "label": "Qualify",
-    "path": "/leads?action=qualify",
-    "keywords": [
-      "qualify",
-      "score",
-      "vet"
-    ],
-    "scope": "leads",
-    "iconKey": "Filter"
-  },
-  {
-    "id": "verb:lead-dismiss",
-    "label": "Dismiss",
-    "path": "/leads?action=dismiss",
-    "keywords": [
-      "dismiss",
-      "reject",
-      "drop"
-    ],
-    "scope": "leads",
-    "iconKey": "Trash2"
-  },
-  {
-    "id": "verb:lead-assign",
-    "label": "Assign",
-    "path": "/leads?action=assign",
-    "keywords": [
-      "assign",
-      "delegate",
-      "team"
-    ],
-    "scope": "leads",
-    "iconKey": "Users"
-  },
-  {
     "id": "verb:skip-trace",
     "label": "Skip trace",
     "hint": "Look up phone, email, & address",
-    "path": "/leads?action=skip-trace",
+    "path": "/skip-tracing",
     "keywords": [
       "skip",
       "trace",
@@ -94,7 +44,7 @@
   {
     "id": "verb:property-add",
     "label": "Add property",
-    "path": "/properties?new=true",
+    "path": "/properties?action=new",
     "keywords": [
       "parcel",
       "land",
@@ -130,22 +80,9 @@
     "iconKey": "TrendingUp"
   },
   {
-    "id": "verb:property-flag-dd",
-    "label": "Mark for due diligence",
-    "path": "/properties?action=flag-dd",
-    "keywords": [
-      "due",
-      "diligence",
-      "dd",
-      "review"
-    ],
-    "scope": "properties",
-    "iconKey": "Tag"
-  },
-  {
     "id": "verb:deal-new",
     "label": "New deal",
-    "path": "/deals?new=true",
+    "path": "/deals?action=new",
     "keywords": [
       "deal",
       "transaction",
@@ -155,59 +92,10 @@
     "iconKey": "FileText"
   },
   {
-    "id": "verb:deal-advance",
-    "label": "Advance stage",
-    "path": "/deals?action=advance",
-    "keywords": [
-      "advance",
-      "next",
-      "progress",
-      "stage"
-    ],
-    "scope": "deals",
-    "iconKey": "Handshake"
-  },
-  {
-    "id": "verb:deal-close-won",
-    "label": "Close won",
-    "path": "/deals?action=close-won",
-    "keywords": [
-      "won",
-      "closed",
-      "closing",
-      "complete"
-    ],
-    "scope": "deals",
-    "iconKey": "CheckCircle"
-  },
-  {
-    "id": "verb:deal-close-lost",
-    "label": "Close lost",
-    "path": "/deals?action=close-lost",
-    "keywords": [
-      "lost",
-      "dead",
-      "killed"
-    ],
-    "scope": "deals",
-    "iconKey": "Trash2"
-  },
-  {
-    "id": "verb:deal-reopen",
-    "label": "Reopen",
-    "path": "/deals?action=reopen",
-    "keywords": [
-      "reopen",
-      "revive"
-    ],
-    "scope": "deals",
-    "iconKey": "RefreshCw"
-  },
-  {
     "id": "verb:generate-offer",
     "label": "Generate offer",
     "hint": "Draft an offer letter",
-    "path": "/offers?generate=true",
+    "path": "/offers",
     "keywords": [
       "offer",
       "draft",
@@ -220,7 +108,7 @@
   {
     "id": "verb:send-letter",
     "label": "Send letter",
-    "path": "/campaigns?action=send-letter",
+    "path": "/outreach/mail",
     "keywords": [
       "mail",
       "post",
@@ -233,7 +121,8 @@
   {
     "id": "verb:send-text",
     "label": "Send text",
-    "path": "/campaigns?action=send-text",
+    "hint": "From a campaign",
+    "path": "/campaigns",
     "keywords": [
       "sms",
       "text",
@@ -245,7 +134,8 @@
   {
     "id": "verb:send-email",
     "label": "Send email",
-    "path": "/inbox?action=compose",
+    "hint": "From a campaign",
+    "path": "/campaigns",
     "keywords": [
       "email",
       "compose",
@@ -258,7 +148,7 @@
     "id": "verb:make-call",
     "label": "Call",
     "hint": "Place a call from a lead's record",
-    "path": "/leads?action=call",
+    "path": "/leads",
     "keywords": [
       "call",
       "dial",
@@ -280,45 +170,10 @@
     "iconKey": "ListTodo"
   },
   {
-    "id": "verb:archive",
-    "label": "Archive",
-    "path": "/?action=archive",
-    "keywords": [
-      "archive",
-      "hide",
-      "stash"
-    ],
-    "scope": "global",
-    "iconKey": "Archive"
-  },
-  {
-    "id": "verb:restore",
-    "label": "Restore",
-    "path": "/?action=restore",
-    "keywords": [
-      "restore",
-      "unarchive"
-    ],
-    "scope": "global",
-    "iconKey": "RefreshCw"
-  },
-  {
-    "id": "verb:delete",
-    "label": "Delete",
-    "path": "/?action=delete",
-    "keywords": [
-      "delete",
-      "remove",
-      "trash"
-    ],
-    "scope": "global",
-    "iconKey": "Trash2"
-  },
-  {
     "id": "verb:export",
     "label": "Export",
     "hint": "Download CSV / Excel",
-    "path": "/?action=export",
+    "path": "/data-export",
     "keywords": [
       "export",
       "download",
@@ -332,7 +187,7 @@
     "id": "verb:import",
     "label": "Import",
     "hint": "Upload CSV / mapping",
-    "path": "/?action=import",
+    "path": "/import",
     "keywords": [
       "import",
       "upload",

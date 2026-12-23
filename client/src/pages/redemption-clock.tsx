@@ -153,10 +153,11 @@ const STATUS_LABELS: Record<Certificate["status"], string> = {
 export default function RedemptionClockPage() {
   useDocumentTitle("Redemption clock — Eighty Chains");
   const [statusFilter, setStatusFilter] = useState<string>("active");
-  const [stateFilter, setStateFilter] = useState<string>("");
   // `?action=new` (the quiet-title picker links here when the org has no
   // certificates) opens the Add-certificate dialog straight away.
   const clockSearch = useSearch();
+  // `?state=` (a county's "Active certificates" tile) opens filtered to that state.
+  const [stateFilter, setStateFilter] = useState<string>(() => new URLSearchParams(clockSearch).get("state") ?? "");
   const [createOpen, setCreateOpen] = useState(new URLSearchParams(clockSearch).get("action") === "new");
   const [clockFor, setClockFor] = useState<{ id: string; label: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);

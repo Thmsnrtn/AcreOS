@@ -588,7 +588,10 @@ function BorrowerDashboard({
 
   // Controlled tabs — quick actions and the mobile bar switch tabs through
   // state instead of synthetic DOM clicks on the tab triggers.
-  const [activeTab, setActiveTab] = useState("history");
+  // The statement email links here with `?statement=`: open on Statements.
+  const [activeTab, setActiveTab] = useState(() =>
+    new URLSearchParams(window.location.search).has("statement") ? "statements" : "history",
+  );
   
   const [showStatementDialog, setShowStatementDialog] = useState(false);
   const [statementType, setStatementType] = useState<'statement' | '1098'>('statement');

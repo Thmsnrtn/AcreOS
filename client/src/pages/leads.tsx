@@ -1,6 +1,7 @@
 import { PageShell } from "@/components/page-shell";
 import { DoorSections, DEALS_SECTIONS } from "@/components/door-sections";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { useTerm } from "@/hooks/use-persona";
 import { plural, formatDate } from "@/lib/format";
 import { clientLogger } from "@/lib/clientLogger";
@@ -21,7 +22,7 @@ import { InlineError } from "@/components/inline-error";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import { ContentReveal } from "@/components/ContentReveal";
-import { useState, useMemo, useEffect, useRef, useId, useDeferredValue } from "react";
+import { useState, useMemo, useEffect, useRef, useId, useDeferredValue, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { leadFormSchema } from "@shared/forms/entity-forms";
@@ -781,11 +782,7 @@ export default function LeadsPage({ embedded = false }: { embedded?: boolean }) 
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("desktop") === "1";
   if (isMobile && !wantsDesktop) {
-    return (
-      <PageShell embedded={embedded}>
-        <MobileLeadList />
-      </PageShell>
-    );
+    return <PhoneLeadsPage embedded={embedded} />;
   }
   return <LeadsPageDesktop embedded={embedded} />;
 }
@@ -807,7 +804,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const assigneeFromUrl = urlParams.get("assignee") || "all";
   const actionFromUrl = urlParams.get("action");
   
-  const [isCreateOpen, setIsCreateOpen] = useState(actionFromUrl === "new");
+  const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
   const [deletingLead, setDeletingLead] = useState<Lead | null>(null);
   const [offerLetterLead, setOfferLetterLead] = useState<Lead | null>(null);
@@ -818,6 +815,11 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const offerFormId = useId();
   const [isGeneratingOffer, setIsGeneratingOffer] = useState(false);
   const [search, setSearch] = useState(queryFromUrl);
+  // A link followed while this page is already open (the palette's "Find lead
+  // by email") changes only the address: the search box follows it.
+  useEffect(() => {
+    setSearch(queryFromUrl);
+  }, [queryFromUrl]);
   const [stageFilter, setStageFilter] = useState(stageFromUrl);
   const [assigneeFilter, setAssigneeFilter] = useState<string>(assigneeFromUrl);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc" | null>(null);
@@ -855,7 +857,6 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [pendingDiscardClose, setPendingDiscardClose] = useState(false);
   const { toast } = useToast();
 
   const handleSelectAll = (checked: boolean) => {
@@ -1356,46 +1357,13 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                 </DropdownMenuContent>
               </DropdownMenu>
               
-<ResponsiveModal open={isCreateOpen} onOpenChange={(open) => {
-                // Confirm discard if form has any input. window.confirm()
-                // was banned in slice 5l (no focus trap, inconsistent with
-                // Radix dialogs, blocks main thread); route through
-                // <ConfirmDialog> so the discard prompt is accessible.
-                if (!open) {
-                  const formEl = document.querySelector('[data-testid="lead-form"]') as HTMLFormElement | null;
-                  const dirty = formEl?.querySelector('input[name="firstName"],input[name="lastName"],input[name="email"],input[name="phone"]') as HTMLInputElement | null;
-                  if (dirty && dirty.value) {
-                    setPendingDiscardClose(true);
-                    return;
-                  }
-                }
-                setIsCreateOpen(open);
-              }}>
+              <CreateLeadModal open={isCreateOpen} onOpenChange={setIsCreateOpen}>
                 <ResponsiveModalTrigger asChild>
                   <Button className="shadow-lg hover:shadow-primary/25 min-h-[44px]" data-testid="button-add-lead">
                     <Plus className="w-4 h-4 mr-2" aria-hidden="true" /> Add {leadLabel.toLowerCase()}
                   </Button>
                 </ResponsiveModalTrigger>
-                <ResponsiveModalContent className="sm:max-w-[425px]">
-                  <ResponsiveModalHeader>
-                    <ResponsiveModalTitle>Create {leadLabel.toLowerCase()}</ResponsiveModalTitle>
-                  </ResponsiveModalHeader>
-                  <LeadForm onSuccess={() => setIsCreateOpen(false)} />
-                </ResponsiveModalContent>
-              </ResponsiveModal>
-              <ConfirmDialog
-                open={pendingDiscardClose}
-                onOpenChange={(v) => setPendingDiscardClose(v)}
-                title="Discard unsaved changes?"
-                description="You've started entering a lead. Closing this form will discard what you've typed. This can't be undone."
-                confirmLabel="Discard"
-                cancelLabel="Keep editing"
-                variant="destructive"
-                onConfirm={() => {
-                  setPendingDiscardClose(false);
-                  setIsCreateOpen(false);
-                }}
-              />
+              </CreateLeadModal>
             </div>
           </div>
 
@@ -2318,6 +2286,65 @@ function LeadStatusBadge({ status }: { status: string }) {
     <Badge variant="outline" className={`capitalize font-medium border-0 ${styles[status] || styles.new}`}>
       {status}
     </Badge>
+  );
+}
+
+/**
+ * The "create lead" form. `children` is the button that opens it; the phone
+ * list has none, and opens it from a link carrying `?action=new`.
+ */
+function CreateLeadModal({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children?: ReactNode }) {
+  const leadLabel = useTerm("entity.lead");
+  const [pendingDiscardClose, setPendingDiscardClose] = useState(false);
+  return (
+    <>
+      <ResponsiveModal open={open} onOpenChange={(next) => {
+        // Confirm discard if form has any input. window.confirm()
+        // was banned in slice 5l (no focus trap, inconsistent with
+        // Radix dialogs, blocks main thread); route through
+        // <ConfirmDialog> so the discard prompt is accessible.
+        if (!next) {
+          const formEl = document.querySelector('[data-testid="lead-form"]') as HTMLFormElement | null;
+          const typed = formEl?.querySelectorAll<HTMLInputElement>('input[name="firstName"],input[name="lastName"],input[name="email"],input[name="phone"]');
+          if ([...(typed ?? [])].some((input) => input.value)) {
+            setPendingDiscardClose(true);
+            return;
+          }
+        }
+        onOpenChange(next);
+      }}>
+        {children}
+        <ResponsiveModalContent className="sm:max-w-[425px]">
+          <ResponsiveModalHeader>
+            <ResponsiveModalTitle>Create {leadLabel.toLowerCase()}</ResponsiveModalTitle>
+          </ResponsiveModalHeader>
+          <LeadForm onSuccess={() => onOpenChange(false)} />
+        </ResponsiveModalContent>
+      </ResponsiveModal>
+      <ConfirmDialog
+        open={pendingDiscardClose}
+        onOpenChange={(v) => setPendingDiscardClose(v)}
+        title="Discard unsaved changes?"
+        description="You've started entering a lead. Closing this form will discard what you've typed. This can't be undone."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        variant="destructive"
+        onConfirm={() => {
+          setPendingDiscardClose(false);
+          onOpenChange(false);
+        }}
+      />
+    </>
+  );
+}
+
+function PhoneLeadsPage({ embedded }: { embedded: boolean }) {
+  const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
+  return (
+    <PageShell embedded={embedded}>
+      <MobileLeadList />
+      <CreateLeadModal open={isCreateOpen} onOpenChange={setIsCreateOpen} />
+    </PageShell>
   );
 }
 

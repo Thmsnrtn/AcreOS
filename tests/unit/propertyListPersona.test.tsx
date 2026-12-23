@@ -118,7 +118,9 @@ describe("filter tools", () => {
 });
 
 describe("card facts", () => {
-  const house = { id: 7, sizeAcres: "0.17", marketValue: "145000", purchasePrice: "118000", enrichmentData: { scores: { overallScore: 55 } } };
+  // 2026-12-21: the fixture gained a hazard reading. A score saved with none was
+  // worked out from failed lookups and is no longer shown (shared/property/hazardRisk.ts).
+  const house = { id: 7, sizeAcres: "0.17", marketValue: "145000", purchasePrice: "118000", enrichmentData: { hazards: { floodRisk: "low" }, scores: { overallScore: 55 } } };
 
   it("a rental owner's owned house: lot, value, paid, rent — no acres, no per-acre, no distress", async () => {
     const text = await render("landlord", <PropertyCardFacts property={house} monthlyRentCents={115000} daysInPortfolio={30} />);

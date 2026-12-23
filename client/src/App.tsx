@@ -1,5 +1,5 @@
 import React, { Suspense } from "react";
-import { Switch, Route, useLocation } from "wouter";
+import { Switch, Route, useLocation, useSearch } from "wouter";
 // Cross-build-aware Redirect (P1-9 / X-2): the founder pages live in a
 // separate bundle (FounderApp / founder-routes.tsx), so a redirect into
 // /founder/* is a full page load, not a wouter nav. (A link into /founder/*
@@ -1436,6 +1436,12 @@ function AppContent() {
   // NPS feedback collection
   const [npsOpen, setNpsOpen] = React.useState(false);
   const [npsDismissChecked, setNpsDismissChecked] = React.useState(false);
+  // The survey email's button ("Answer in one tap") links to /today?nps=1. The
+  // person asked for the survey, so it opens at once, whatever was dismissed.
+  const npsAsked = new URLSearchParams(useSearch()).get("nps") === "1";
+  React.useEffect(() => {
+    if (user && npsAsked) setNpsOpen(true);
+  }, [user, npsAsked]);
 
   const { data: npsData } = useQuery<{ shouldShow: boolean; trigger: string | null }>({
     queryKey: ["/api/nps/pending"],
@@ -1445,7 +1451,7 @@ function AppContent() {
   });
 
   React.useEffect(() => {
-    if (!npsData?.shouldShow || npsDismissChecked) return;
+    if (!npsData?.shouldShow || npsDismissChecked || npsAsked) return;
     setNpsDismissChecked(true);
 
     // Respect 7-day dismiss window
@@ -1459,7 +1465,7 @@ function AppContent() {
     // Delay showing NPS dialog so it doesn't interrupt page load
     const timer = setTimeout(() => setNpsOpen(true), 3000);
     return () => clearTimeout(timer);
-  }, [npsData, npsDismissChecked]);
+  }, [npsData, npsDismissChecked, npsAsked]);
 
   React.useEffect(() => {
     if (user) {
@@ -1700,11 +1706,11 @@ function AppContent() {
       {/* AI-disclosure v2 (2026-09-02): every EXISTING user sees the reworded
           disclosure exactly once; the onboarding page gates new signups. */}
       {user && <AiDisclosureGate />}
-      {user && npsData?.shouldShow && npsData.trigger && (
+      {user && (npsAsked || (npsData?.shouldShow && npsData.trigger)) && (
         <Suspense fallback={null}>
           <NpsDialog
             open={npsOpen}
-            trigger={npsData.trigger}
+            trigger={npsData?.trigger ?? "email"}
             onClose={() => setNpsOpen(false)}
           />
         </Suspense>

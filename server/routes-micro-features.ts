@@ -39,6 +39,7 @@ export function registerMicroFeatureRoutes(app: Express): void {
       // True only once the image is actually stored (DEFECT-0164 audit): the
       // response said imageAttached: true even when the store threw.
       let imageAttached = false;
+      let photoRead = true;
       try {
         const { documentIntelligenceService } = await import("./services/documentIntelligence");
         const dataUrl = image.startsWith("data:") ? image : `data:image/jpeg;base64,${image}`;
@@ -57,6 +58,7 @@ export function registerMicroFeatureRoutes(app: Express): void {
         // re-supplying a value the service already has.
         extractedText = await documentIntelligenceService.extractText(doc.id, org.id);
       } catch (err) {
+        photoRead = false;
         logger.error("Quick capture OCR failed", err instanceof Error ? err : undefined);
       }
 
@@ -68,7 +70,9 @@ export function registerMicroFeatureRoutes(app: Express): void {
           lead: null,
           extracted,
           imageAttached,
-          message: "No readable contact info found",
+          message: photoRead
+            ? "No readable contact info found"
+            : "We couldn't read this photo, so no lead was added. Try again, or type the details in.",
         });
       }
 

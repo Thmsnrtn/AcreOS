@@ -57,6 +57,7 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 // transitions — see services/wholesaleEvents.ts. deal.contract_signed is
 // emitted by the deal repository's transition hook (dealContractEvidence.ts).
 import { emitAssignmentPending } from "./services/wholesaleEvents";
+import { withdrawAssignmentDocument } from "./services/wholesale/withdrawAssignmentDocument";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
@@ -602,9 +603,40 @@ export function registerDealRoutes(app: Express): void {
       // the deal.assignment_pending transition below (audit Wave 1, wholesaler
       // beta→core). Org-scoped so a cross-tenant guess reads nothing.
       const [beforeAssignment] = await db
-        .select({ status: contractAssignments.status })
+        .select({ status: contractAssignments.status, dealId: contractAssignments.dealId })
         .from(contractAssignments)
         .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)));
+
+      const nextStatus = parsed.data.status;
+      if (beforeAssignment && nextStatus && nextStatus !== beforeAssignment.status) {
+        // A cancelled assignment is history: its document was withdrawn with it.
+        if (beforeAssignment.status === "cancelled") {
+          return Errors.conflict(res, "This assignment was cancelled. Record a new one for the buyer.");
+        }
+        // The deal closed on this assignment, or as a purchase; either way the
+        // close already settled the parcel and the fee.
+        if (nextStatus === "cancelled" || beforeAssignment.status === "signed") {
+          const deal = await storage.getDeal(org.id, beforeAssignment.dealId);
+          if (deal?.status === "closed") {
+            return Errors.conflict(res, "This deal is closed, so its assignment can't be cancelled or changed.");
+          }
+        }
+        if (nextStatus === "cancelled") {
+          // The record and its document move together: a cancelled assignment
+          // must not leave signing links that still work.
+          const cancelled = await withTransaction(async (tx) => {
+            const [row] = await tx
+              .update(contractAssignments)
+              .set({ ...parsed.data, updatedAt: clock.now() })
+              .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)))
+              .returning();
+            if (!row) return null;
+            return { ...row, documentOutcome: await withdrawAssignmentDocument(tx, org.id, row.generatedDocumentId) };
+          });
+          if (!cancelled) return Errors.notFound(res, "Assignment");
+          return res.json(cancelled);
+        }
+      }
 
       const [updated] = await db
         .update(contractAssignments)

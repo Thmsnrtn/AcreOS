@@ -271,10 +271,13 @@ async function notifyLenderOfBorrowerDispute(notice: BorrowerDisputeNotice): Pro
   const copy = NOTICE_COPY[notice.kind];
   const amount = notice.amountCents != null ? ` ($${(notice.amountCents / 100).toFixed(2)})` : "";
 
+  const about = { kind: "record", entityType: "note", entityId: notice.noteId } as const;
+
   try {
     const { pushOrgEvent } = await import("./orgPushFanout");
     result.pushed = await pushOrgEvent(notice.orgId, {
       family: "borrower_dispute",
+      about,
       title: copy.title,
       body: copy.body,
       url: "/finance",
@@ -287,36 +290,23 @@ async function notifyLenderOfBorrowerDispute(notice: BorrowerDisputeNotice): Pro
   }
 
   try {
-    const { storage } = await import("../storage");
-    const { notificationPrefsService } = await import("./notificationPreferences");
-    const members = await storage.getTeamMembers(notice.orgId);
-    for (const member of members) {
-      if (!member.isActive || !member.userId) continue;
-      try {
-        const allowed = await notificationPrefsService.shouldNotify(member.userId, notice.orgId, BORROWER_DISPUTE_EVENT_ID, "inApp");
-        if (!allowed) continue;
-        await storage.createNotification({
-          organizationId: notice.orgId,
-          userId: member.userId,
-          type: BORROWER_DISPUTE_EVENT_ID,
-          title: copy.title,
-          message: `${copy.body} Note #${notice.noteId}${amount}.`,
-          entityType: "note",
-          entityId: notice.noteId,
-          metadata: {
-            source: "borrower_dispute",
-            noteId: notice.noteId,
-            disputeId: notice.disputeId,
-            kind: notice.kind,
-            dueBy: notice.dueBy ? notice.dueBy.toISOString() : null,
-            actionUrl: "/finance",
-          },
-        });
-        result.inApp++;
-      } catch (err) {
-        logger.error("[ConnectDispute] in-app row failed for a member (flag unaffected)", err instanceof Error ? err : undefined);
-      }
-    }
+    const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
+    const inApp = await notifyActiveMembersInApp(notice.orgId, BORROWER_DISPUTE_EVENT_ID, about, {
+      type: BORROWER_DISPUTE_EVENT_ID,
+      title: copy.title,
+      message: `${copy.body} Note #${notice.noteId}${amount}.`,
+      entityType: "note",
+      entityId: notice.noteId,
+      metadata: {
+        source: "borrower_dispute",
+        noteId: notice.noteId,
+        disputeId: notice.disputeId,
+        kind: notice.kind,
+        dueBy: notice.dueBy ? notice.dueBy.toISOString() : null,
+        actionUrl: "/finance",
+      },
+    });
+    result.inApp = inApp.inApp;
   } catch (err) {
     logger.error("[ConnectDispute] in-app leg failed (flag unaffected)", err instanceof Error ? err : undefined);
   }

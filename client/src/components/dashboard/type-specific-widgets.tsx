@@ -923,7 +923,7 @@ function LandSourcingWidgets() {
         headline="Start sourcing parcels"
         subtitle="Find raw land by county, pull the owner of record, and comp it. Add your first parcels or owner targets to light up this panel."
         cta={{ label: "Find parcels", href: "/properties", "data-testid": "land-widget-find" }}
-        secondaryCta={{ label: "Owner targets", href: "/leads?type=seller", "data-testid": "land-widget-owners" }}
+        secondaryCta={{ label: "Open leads", href: "/leads", "data-testid": "land-widget-owners" }}
         actionIcon={Search}
       />
     );
@@ -1141,9 +1141,9 @@ function NoteServicerWidgets() {
         <EmptyState
           icon={ClipboardCheck}
           headline="Import the book you service"
-          subtitle="You service notes for others. Import the serviced book, then set your servicing fee and escrow handling. Delinquency and escrow health surface here."
+          subtitle="You service notes for others. Import the serviced book: the file carries each note's servicing fee, and each note's own page holds its escrow. Delinquency and escrow health surface here."
           cta={{ label: "Import serviced book", href: "/notes?action=new", "data-testid": "note-serv-import" }}
-          secondaryCta={{ label: "Fee & escrow setup", href: "/settings?tab=tax-compliance", "data-testid": "note-serv-config" }}
+          secondaryCta={{ label: "Fees & escrow, by note", href: "/notes", "data-testid": "note-serv-config" }}
           actionIcon={ClipboardCheck}
         />
         <NoteSampleCaption book={book} />

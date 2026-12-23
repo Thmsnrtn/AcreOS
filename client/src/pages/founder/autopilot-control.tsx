@@ -8,7 +8,7 @@
  * safe by construction (every domain starts at OBSERVE).
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "@/lib/motion-features";
 import {
@@ -1644,6 +1644,16 @@ function ConnectionsSection() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [openProvider, setOpenProvider] = useState<string | null>(null);
+
+  // Back from a provider's sign-in page: say how it ended, once.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const failed = params.get("connect_error");
+    if (failed) toast({ title: "Couldn't connect", description: failed, variant: "destructive" });
+    else if (params.get("connected")) toast({ title: "Account connected" });
+    else return;
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [toast]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
   const connections = useQuery<{ providers: ConnectionProvider[] }>({

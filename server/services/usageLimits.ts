@@ -159,7 +159,7 @@ async function getCampaignCount(organizationId: number): Promise<number> {
  * In the month an org buys, the count starts at the purchase: the trial's
  * messages are not the plan's (founder ruling 20).
  */
-async function getMonthlyAiRequestCount(
+export async function getMonthlyAiRequestCount(
   organizationId: number,
   executor: Pick<typeof db, "select"> = db,
 ): Promise<number> {

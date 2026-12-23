@@ -75,6 +75,7 @@ import {
 } from "@/lib/nav-items";
 import { readRecents, recordRecency } from "@/lib/cmdkRecency";
 import { isFrozenRoute } from "@shared/feature-freeze";
+import { looseApn } from "@shared/parcel/parcelRef";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Command,
@@ -307,7 +308,7 @@ const FOUNDER_PAGES: Array<{ name: string; icon: typeof Users; path: string }> =
 ];
 
 // Phase 4 Week 19-20 (cmdk-v2 / Anya §3): the prior 6-action
-// `quickActions` array was superseded by the 30-verb registry whose
+// `quickActions` array was superseded by the verb registry whose
 // records now live in `client/src/data/cmdk-verbs-data.ts` and reach
 // this palette as the served asset /palette-verbs.json (loaded via
 // usePaletteVerbs in `client/src/lib/cmdkVerbs.ts`). The verb registry
@@ -479,7 +480,7 @@ export function CommandPalette() {
   // ── ⌘K v2 derived state ──────────────────────────────────────────────
   // useDeferredValue lets React drop intermediate renders while the user
   // is still typing, keeping keystroke latency well under the 100ms
-  // target on the 30-verb + N-page + N-entity haystack.
+  // target on the verb + N-page + N-entity haystack.
   const deferredInput = useDeferredValue(inputValue);
   const parsed = useMemo(() => parseScope(deferredInput), [deferredInput]);
   const activeScope: Scope | null = parsed.scope;
@@ -578,13 +579,14 @@ export function CommandPalette() {
     const q = query.trim().toLowerCase();
     const leadMatches = (leadsData || []).filter(l =>
       (l.firstName + " " + l.lastName).toLowerCase().includes(q) || (l.email || "").toLowerCase().includes(q)
-    ).slice(0, 5).map(l => ({ name: `Lead: ${l.firstName} ${l.lastName}`, path: `/leads?id=${l.id}` }));
+    ).slice(0, 5).map(l => ({ name: `Lead: ${l.firstName} ${l.lastName}`, path: `/leads/${l.id}` }));
+    const typedApn = looseApn(q);
     const propertyMatches = (propertiesData || []).filter(p =>
-      (p.county + " " + p.state).toLowerCase().includes(q) || String(p.apn || '').toLowerCase().includes(q)
-    ).slice(0, 5).map(p => ({ name: `Property: ${p.county}, ${p.state}`, path: `/properties?id=${p.id}` }));
+      (p.county + " " + p.state).toLowerCase().includes(q) || (/\d/.test(typedApn) && looseApn(p.apn).includes(typedApn))
+    ).slice(0, 5).map(p => ({ name: `Property: ${p.county}, ${p.state}`, path: `/parcels/${p.id}` }));
     const dealMatches = (dealsData || []).filter(d =>
       String(d.id).includes(q)
-    ).slice(0, 5).map(d => ({ name: `Deal #${d.id}`, path: `/deals?id=${d.id}` }));
+    ).slice(0, 5).map(d => ({ name: `Deal #${d.id}`, path: `/deals/${d.id}` }));
     return [...leadMatches, ...propertyMatches, ...dealMatches].slice(0, 8);
   }, [query, serverSearchData, leadsData, propertiesData, dealsData]);
 
@@ -802,17 +804,17 @@ export function CommandPalette() {
     ...(recentItemsData?.leads?.slice(0, 2).map((lead) => ({
       type: "lead" as const,
       name: lead.name,
-      path: `/leads?id=${lead.id}`,
+      path: `/leads/${lead.id}`,
     })) || []),
     ...(recentItemsData?.properties?.slice(0, 2).map((property) => ({
       type: "property" as const,
       name: property.name,
-      path: `/properties?id=${property.id}`,
+      path: `/parcels/${property.id}`,
     })) || []),
     ...(recentItemsData?.deals?.slice(0, 1).map((deal) => ({
       type: "deal" as const,
       name: deal.name,
-      path: `/deals?id=${deal.id}`,
+      path: `/deals/${deal.id}`,
     })) || []),
   ];
 
@@ -1458,7 +1460,7 @@ export function CommandPalette() {
                           key={`entity-${detectedEntity.kind}-${detectedEntity.value}`}
                           onSelect={() =>
                             handleSelect(
-                              `/leads?${detectedEntity.kind === "email" ? "email" : "phone"}=${encodeURIComponent(detectedEntity.value)}`,
+                              `/leads?q=${encodeURIComponent(detectedEntity.value)}`,
                               `entity:${detectedEntity.kind}:${detectedEntity.value}`,
                             )
                           }

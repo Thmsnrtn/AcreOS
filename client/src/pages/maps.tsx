@@ -31,7 +31,6 @@ import {
   Droplets,
   TreePine,
   Phone,
-  MessageSquare,
   FileText,
   DollarSign,
   BarChart3,
@@ -81,6 +80,7 @@ import { WifiOff } from "lucide-react";
 import { ParcelFactsPanel } from "@/components/maps/ParcelFactsPanel";
 import { AreaDataPanel } from "@/components/maps/AreaDataPanel";
 import { RadarChart } from "@/components/ui/chart";
+import { WhenRouteOn } from "@/components/when-route-on";
 
 // ── Slope Aspect Helper ────────────────────────────────────────────────────────
 function getSlopeAspectLabel(azimuth: number): { label: string; full: string; icon: string } {
@@ -1023,26 +1023,22 @@ function PropertyIntelligencePanel({
                 drafted offer + the witnessed-send handoff to Pax. */}
             <InlineBlindOfferComposer property={property} />
             <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-              <Link href={`/negotiation?propertyId=${property.id}`}>
-                <MessageSquare className="w-3 h-3 mr-1" />
-                Negotiate
-              </Link>
-            </Button>
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-              <Link href={`/properties?id=${property.id}`}>
+              <Link href={`/parcels/${property.id}`}>
                 <FileText className="w-3 h-3 mr-1" />
                 Full Profile
               </Link>
             </Button>
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-              <Link href={`/properties?id=${property.id}&tab=analysis`}>
-                <BarChart3 className="w-3 h-3 mr-1" />
-                Run AVM
-              </Link>
-            </Button>
+            <WhenRouteOn route="/avm">
+              <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+                <Link href={`/avm?propertyId=${property.id}`}>
+                  <BarChart3 className="w-3 h-3 mr-1" />
+                  Run AVM
+                </Link>
+              </Button>
+            </WhenRouteOn>
           </div>
           <Button asChild size="sm" variant="default" className="w-full h-8 text-xs">
-            <Link href={`/properties?id=${property.id}`}>
+            <Link href={`/parcels/${property.id}`}>
               <ExternalLink className="w-3 h-3 mr-2" />
               Open Full Property View
             </Link>

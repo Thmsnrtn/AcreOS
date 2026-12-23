@@ -18,8 +18,9 @@
  *
  * Live: the server broadcasts `pax.needs_you` { count } on the org channel
  * from propose / approve / reject / revise / the expiry sweep. On receipt the
- * count is written straight from the payload and the list is refetched. The
- * 5-minute poll is the fallback for a disconnected socket — the same pattern
+ * count is written straight from the payload and the list is refetched. A
+ * member limited to their own leads is sent no count (theirs is smaller than the
+ * organization's), so it is read again too. The 5-minute poll is the fallback for a disconnected socket — the same pattern
  * as the inbox badge in layout-sidebar.tsx.
  *
  * No formatting happens here. The verb / to / from / text / why / origin

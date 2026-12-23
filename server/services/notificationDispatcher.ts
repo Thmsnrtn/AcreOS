@@ -15,6 +15,7 @@
  */
 
 import { wsServer } from "../websocket";
+import { broadcastToOrgAbout } from "./orgBroadcast";
 import { logger } from "../utils/logger";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import {
@@ -314,7 +315,8 @@ export class NotificationDispatcher {
   ): Promise<ChannelDeliveryStatus | undefined> {
     if (!event.orgId) return undefined;
     try {
-      wsServer.broadcastToOrg(event.orgId, "notification", {
+      const said = [event.payload, notification.title, notification.message];
+      const sent = await broadcastToOrgAbout(event.orgId, { kind: "payload", data: said }, "notification", {
         id: notification.id,
         title: notification.title,
         message: notification.message,
@@ -323,7 +325,7 @@ export class NotificationDispatcher {
         actionUrl: this.getActionUrl(event),
         createdAt: notification.createdAt,
       });
-      return "sent";
+      return sent ? "sent" : "failed";
     } catch (err) {
       logger.error(
         `[notification-dispatcher] org broadcast failed for ${event.eventType}`,
@@ -622,7 +624,9 @@ export const notificationDispatcher = new NotificationDispatcher();
 export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDelivery> {
   const delivery: PaxAskDelivery = { inApp: 0, email: 0, skipped: 0, failed: 0 };
   const preferenceId = PAX_EVENT_PREFERENCE[event.type];
-  const { title, message } = paxAskCopy(event);
+  // The count is the organization's. A member limited to their own leads sees
+  // fewer asks than that, so they are told one is waiting and not how many.
+  const copyFor = (member: { limited: boolean }) => paxAskCopy(member.limited ? { ...event, count: undefined } : event);
 
   // Leg 1 — persisted in-app row per active member, by their own preference.
   // Lazy: the preferences service opens the db module; this dispatcher is
@@ -631,20 +635,19 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
     event.pendingActionId != null ? { kind: "pax_ask", pendingActionId: event.pendingActionId } : { kind: "no_record" };
   const { notificationPrefsService } = await import("./notificationPreferences");
   const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
-  const { members, withheld, membersRead, ...inAppLeg } = await notifyActiveMembersInApp(event.orgId, preferenceId, about, {
+  const { members, withheld, membersRead, ...inAppLeg } = await notifyActiveMembersInApp(event.orgId, preferenceId, about, (member) => ({
     type: preferenceId,
-    title,
-    message,
+    ...copyFor(member),
     entityType: event.pendingActionId != null ? "pending_action" : null,
     entityId: event.pendingActionId ?? null,
     metadata: {
       source: "pax_ask",
       eventType: event.type,
       actionUrl: PAX_ASK_ACTION_URL,
-      count: event.count ?? null,
+      count: member.limited ? null : (event.count ?? null),
       pendingActionId: event.pendingActionId ?? null,
     },
-  });
+  }));
   delivery.inApp += inAppLeg.inApp;
   delivery.skipped += inAppLeg.skipped;
   delivery.failed += inAppLeg.failed;
@@ -654,19 +657,23 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
   // someone was left out. With no member list there is no telling who is
   // limited, so an ask about a record goes to nobody by this leg.
   try {
-    const toast = {
+    const toast = (member: { limited: boolean }) => ({
       id: `pax_${event.type}_${event.pendingActionId ?? "count"}_${clock.nowMs()}`,
-      title,
-      message,
+      ...copyFor(member),
       priority: 3,
       eventType: event.type,
       actionUrl: PAX_ASK_ACTION_URL,
       createdAt: clock.now().toISOString(),
-    };
+    });
     if (membersRead ? withheld === 0 : about.kind === "no_record") {
-      wsServer.broadcastToOrg(event.orgId, "notification", toast);
+      const limited = new Set(members.filter((m) => m.limited).map((m) => m.userId));
+      if (limited.size === 0) wsServer.broadcastToOrg(event.orgId, "notification", toast({ limited: !membersRead }));
+      else {
+        wsServer.broadcastToOrg(event.orgId, "notification", toast({ limited: false }), (userId) => !limited.has(userId));
+        wsServer.broadcastToOrg(event.orgId, "notification", toast({ limited: true }), (userId) => limited.has(userId));
+      }
     } else {
-      for (const member of members) wsServer.sendToUser(member.userId, "notification", toast);
+      for (const member of members) wsServer.sendToUser(member.userId, "notification", toast(member));
     }
   } catch (err) {
     logger.warn(
@@ -687,6 +694,7 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
         continue;
       }
       const { emailService } = await import("./emailService");
+      const { title, message } = copyFor(member);
       const result = await emailService.sendEmail({
         to: member.email,
         subject: title,

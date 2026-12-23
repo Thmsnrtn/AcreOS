@@ -757,7 +757,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               {/* W6.1 — the wholesaler's assignment-of-contract flow. Renders
                   only for wholesaler orgs (or when assignment records already
                   exist on this deal) — the panel self-gates. */}
-              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} />
+              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} dealStatus={deal.status} propertyStatus={deal.property?.status} />
 
               {/* Slice 5 (docs/docstore-design-2026-11.md §9) — the customer's
                   OWN PDFs on this deal (PSA, title commitment, deed). Sits
@@ -773,8 +773,8 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               <SellerFollowUpsPanel dealId={deal.id} />
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-medium text-sm md:text-base">Document packages</h3>
-                <Button aria-label="Copy link" asChild size="sm" className="min-h-[44px]" data-testid="button-create-package-from-deal">
-                  <Link href={`/documents?action=create-package&dealId=${deal.id}`}>
+                <Button asChild size="sm" className="min-h-[44px]" data-testid="button-create-package-from-deal">
+                  <Link href={`/documents?action=create-package&dealId=${deal.id}`} aria-label="Create package">
                     <FolderPlus className="w-4 h-4 mr-2" aria-hidden="true" />
                     <span className="sr-only sm:not-sr-only sm:inline">Create package</span>
                     <span className="sm:hidden">New</span>

@@ -1348,7 +1348,7 @@ export function registerBillingRoutes(app: Express): void {
         const { stripeService } = await import("./stripeService");
         const session = await stripeService.createCustomerPortalSession(
           org.stripeCustomerId,
-          `${appOrigin(req, org.id)}/settings?cancelled=true`
+          `${appOrigin(req, org.id)}/settings?tab=billing`
         );
         return res.json({ portalUrl: session.url });
       }

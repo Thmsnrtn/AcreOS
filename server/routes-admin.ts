@@ -43,6 +43,7 @@ import { isFounderIdentity } from "./services/founder";
 import { caseForCaller, casesForCaller, notFromSomeoneElsesTicket } from "./services/support/ticketAccess";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getUserId, getOrganization, getClerkAuth, type AuthenticatedRequest } from "./types/request";
 
@@ -2735,13 +2736,11 @@ export function registerAdminRoutes(app: Express): void {
           const counts = await q.getJobCounts(
             "waiting", "active", "completed", "failed", "delayed"
           );
-          const emptyJobs: Awaited<ReturnType<typeof q.getJobs>> = [];
-          const [waiting, active, completed, failed, delayed] = await Promise.all([
+          const [waiting, active, failed, delayed] = await Promise.all([
             q.getJobs(["waiting"], 0, 9),
             q.getJobs(["active"], 0, 9),
             q.getJobs(["failed"], 0, 9),
             q.getJobs(["delayed"], 0, 9),
-            Promise.resolve(emptyJobs),
           ]);
           await q.close();
           return {
@@ -2841,7 +2840,7 @@ export function registerAdminRoutes(app: Express): void {
       const org = req.organization;
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
-      const alerts = await proactiveMonitor.getAllAlerts(org.id, limit);
+      const alerts = await proactiveMonitor.getAllAlerts(org.id, limit, await leadViewerForRequest(req));
       res.json({ alerts, count: alerts.length });
     } catch (err) {
       Errors.internal(res, err);
@@ -3707,6 +3706,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const details = typeof rawDetails === "string" && rawDetails.trim().length > 0
         ? rawDetails.slice(0, 1000)
         : "Manually resolved";
+      const { alertIsHidden } = await import("./services/portfolioHealth");
+      if (await alertIsHidden(org.id, await leadViewerForRequest(req), alertId)) return Errors.notFound(res, "Alert");
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       const resolved = await proactiveMonitor.autoResolveAlert(alertId, details, "user", {
         organizationId: org.id,

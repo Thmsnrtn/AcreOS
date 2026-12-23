@@ -138,11 +138,7 @@ export default function WelcomeBackPage() {
     // resolved server-side at checkout (a client-passed priceCents must never
     // drive billing; grandfathered pricing is applied by the server from the
     // subscription history).
-    const params = new URLSearchParams({
-      interval: data.lastPlan.billingInterval,
-      from: "welcome_back",
-    });
-    navigate(`/pricing?${params.toString()}#${data.lastPlan.tier}`);
+    navigate(`/pricing?interval=${encodeURIComponent(data.lastPlan.billingInterval)}#${data.lastPlan.tier}`);
   };
 
   if (isLoading) {
