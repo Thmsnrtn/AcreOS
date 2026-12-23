@@ -561,10 +561,13 @@ export function analyzeComps(input: CompData[], now: Date = clock.now()): CompAn
     ? Math.round(domValues.reduce((a, b) => a + b, 0) / domValues.length)
     : null;
 
-  const sourceBreakdown: Record<string, number> = {};
+  // `source` is text from the request, so it is counted in a Map: as a plain
+  // object key, "constructor" counts from a function and "__proto__" is lost.
+  const countBySource = new Map<string, number>();
   for (const comp of comps) {
-    sourceBreakdown[comp.source] = (sourceBreakdown[comp.source] || 0) + 1;
+    countBySource.set(comp.source, (countBySource.get(comp.source) ?? 0) + 1);
   }
+  const sourceBreakdown: Record<string, number> = Object.fromEntries(countBySource);
 
   const compCount = comps.length;
   const isCountyValidated = compCount >= 10; // Validation threshold

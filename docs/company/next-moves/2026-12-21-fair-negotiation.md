@@ -37,6 +37,7 @@ The blind-offer wizard also recommended its 20% tier for an out-of-state owner b
 - Pax's standing instructions carry the rule, and the pressure wording is gone from outreach advice, letter templates and tips.
 - The motivation score itself is unchanged. It still orders who to contact.
 - The price suggestion no longer reads another table by lead id alone, so one tenancy exemption is gone.
+- The blind-offer report counts its sales by source in a `Map`. The code scan flagged the old plain-object count, which used text from the request as a key. It could only garble the sender's own count.
 
 ## Proof
 

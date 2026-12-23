@@ -243,6 +243,22 @@ describe("Comp Analysis — Data Quality Classification", () => {
   });
 });
 
+describe("Comp Analysis — Where the sales came from", () => {
+  it("counts every source by its own name, even one that names a built-in property", () => {
+    const from = (source: string): CompData => ({
+      pricePerAcre: 3000, acres: 10, totalPrice: 30_000, saleDate: RECENT, source,
+    });
+    const { sourceBreakdown } = analyzeComps(
+      ["county_records", "constructor", "__proto__", "county_records", "__proto__"].map(from),
+    );
+    expect(Object.entries(sourceBreakdown)).toEqual([
+      ["county_records", 2],
+      ["constructor", 1],
+      ["__proto__", 2],
+    ]);
+  });
+});
+
 describe("Comp Analysis — Price Statistics", () => {
   it("lowest, median, and highest are correctly extracted", () => {
     const comps: CompData[] = [
