@@ -5,9 +5,9 @@ import {
 } from './services/documentIntelligence';
 import { Errors } from './utils/errors';
 import { getOrganizationId } from './types/request';
-import { usageLimitGate, aiByokThresholdGate } from './middleware/usageLimitGate';
-import { storage } from './storage';
-import { logger } from './utils/logger';
+import { usageLimitGate, aiByokThresholdGate, refusePlanLimit } from './middleware/usageLimitGate';
+import { countPaxMessage, type PaxMessage } from './services/paxMessageCount';
+import { paxTurnScope } from './services/paxTurnContext';
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -16,7 +16,7 @@ const router = Router();
 // meter stack as chat (ai_requests limit + BYOK threshold) and counts the
 // turn. Doc-intel used to bypass ALL metering — no turn count, no pool, not
 // even the platform cost ceiling (raw OpenAI client, no routeAITask).
-const aiMeter = [usageLimitGate("ai_requests"), aiByokThresholdGate()] as const;
+const aiMeter = [usageLimitGate("ai_requests"), aiByokThresholdGate(), paxTurnScope()] as const;
 
 /**
  * A document id that is not this org's answers 404, not 403 — a probe must not
@@ -30,14 +30,29 @@ function refuse(res: Response, err: unknown): void {
   }
   Errors.internal(res, err);
 }
-async function countAiTurn(req: Request): Promise<void> {
-  try {
-    if (req.organization?.id) await storage.trackUsage(req.organization.id, "ai_request");
-  } catch (err) {
-    logger.warn("[document-intelligence] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
-  }
-}
 
+/**
+ * One AI document request: counted as a Pax message before it runs, taken
+ * back if it produced nothing (paxMessageCount.ts). The service swallows a
+ * model failure into an empty list, so it notes the answers it really got.
+ */
+function countAiTurn(work: (req: Request) => Promise<Record<string, unknown>>) {
+  return async (req: Request, res: Response): Promise<void> => {
+    let message: PaxMessage | null = null;
+    try {
+      const counted = await countPaxMessage(getOrganizationId(req), { isFounder: req.isFounder });
+      if (!counted.ok) return refusePlanLimit(res, counted.usage);
+      message = counted.message;
+      const body = await work(req);
+      await message.settle("no document answer");
+      res.json(body);
+    } catch (err) {
+      // Whatever a step produced on the way, the caller got an error.
+      await message?.settle("document analysis failed", false);
+      refuse(res, err);
+    }
+  };
+}
 
 // POST /upload — upload and process a document
 router.post('/upload', async (req: Request, res: Response) => {
@@ -62,18 +77,13 @@ router.post('/upload', async (req: Request, res: Response) => {
 });
 
 // POST /documents/:id/process — run AI analysis pipeline on a document
-router.post('/documents/:id/process', ...aiMeter, async (req: Request, res: Response) => {
-  try {
-    await countAiTurn(req);
-    const analysis = await documentIntelligenceService.processDocument(
-      parseInt(routeParam(req.params.id)),
-      getOrganizationId(req),
-    );
-    res.json({ analysis });
-  } catch (err) {
-    refuse(res, err);
-  }
-});
+router.post('/documents/:id/process', ...aiMeter, countAiTurn(async (req) => {
+  const analysis = await documentIntelligenceService.processDocument(
+    parseInt(routeParam(req.params.id)),
+    getOrganizationId(req),
+  );
+  return { analysis };
+}));
 
 // GET /documents/:id/text — extracted raw text
 //
@@ -85,60 +95,40 @@ router.post('/documents/:id/process', ...aiMeter, async (req: Request, res: Resp
 // `req.query.fileUrl` is gone. The service reads the URL off the stored row —
 // see its header for why forwarding a caller's value was a write primitive, not
 // just an odd parameter.
-router.get('/documents/:id/text', ...aiMeter, async (req: Request, res: Response) => {
-  try {
-    await countAiTurn(req);
-    const text = await documentIntelligenceService.extractText(
-      parseInt(routeParam(req.params.id)),
-      getOrganizationId(req),
-    );
-    res.json({ text });
-  } catch (err) {
-    refuse(res, err);
-  }
-});
+router.get('/documents/:id/text', ...aiMeter, countAiTurn(async (req) => {
+  const text = await documentIntelligenceService.extractText(
+    parseInt(routeParam(req.params.id)),
+    getOrganizationId(req),
+  );
+  return { text };
+}));
 
 // GET /documents/:id/key-terms — extracted contract key terms
-router.get('/documents/:id/key-terms', ...aiMeter, async (req: Request, res: Response) => {
-  try {
-    await countAiTurn(req);
-    const terms = await documentIntelligenceService.extractKeyTerms(
-      parseInt(routeParam(req.params.id)),
-      getOrganizationId(req),
-    );
-    res.json({ terms });
-  } catch (err) {
-    refuse(res, err);
-  }
-});
+router.get('/documents/:id/key-terms', ...aiMeter, countAiTurn(async (req) => {
+  const terms = await documentIntelligenceService.extractKeyTerms(
+    parseInt(routeParam(req.params.id)),
+    getOrganizationId(req),
+  );
+  return { terms };
+}));
 
 // GET /documents/:id/risks — risk flags and red flags
-router.get('/documents/:id/risks', ...aiMeter, async (req: Request, res: Response) => {
-  try {
-    await countAiTurn(req);
-    const risks = await documentIntelligenceService.analyzeRisks(
-      parseInt(routeParam(req.params.id)),
-      getOrganizationId(req),
-    );
-    res.json({ risks });
-  } catch (err) {
-    refuse(res, err);
-  }
-});
+router.get('/documents/:id/risks', ...aiMeter, countAiTurn(async (req) => {
+  const risks = await documentIntelligenceService.analyzeRisks(
+    parseInt(routeParam(req.params.id)),
+    getOrganizationId(req),
+  );
+  return { risks };
+}));
 
 // GET /documents/:id/summary — AI-generated document summary
-router.get('/documents/:id/summary', ...aiMeter, async (req: Request, res: Response) => {
-  try {
-    await countAiTurn(req);
-    const summary = await documentIntelligenceService.generateDocumentSummary(
-      parseInt(routeParam(req.params.id)),
-      getOrganizationId(req),
-    );
-    res.json({ summary });
-  } catch (err) {
-    refuse(res, err);
-  }
-});
+router.get('/documents/:id/summary', ...aiMeter, countAiTurn(async (req) => {
+  const summary = await documentIntelligenceService.generateDocumentSummary(
+    parseInt(routeParam(req.params.id)),
+    getOrganizationId(req),
+  );
+  return { summary };
+}));
 
 // GET /properties/:id/documents — all documents for a property
 router.get('/properties/:id/documents', async (req: Request, res: Response) => {
@@ -178,19 +168,14 @@ router.post('/search', async (req: Request, res: Response) => {
 //
 // Metered for the same reason as /text: compareDocumentVersions writes a gpt-4o
 // summary of the differences whenever there are any.
-router.post('/documents/:id/compare', ...aiMeter, async (req: Request, res: Response) => {
-  try {
-    await countAiTurn(req);
-    const { compareDocumentId } = req.body;
-    const diff = await documentIntelligenceService.compareDocumentVersions(
-      parseInt(routeParam(req.params.id)),
-      parseInt(compareDocumentId),
-      getOrganizationId(req),
-    );
-    res.json({ diff });
-  } catch (err) {
-    refuse(res, err);
-  }
-});
+router.post('/documents/:id/compare', ...aiMeter, countAiTurn(async (req) => {
+  const { compareDocumentId } = req.body;
+  const diff = await documentIntelligenceService.compareDocumentVersions(
+    parseInt(routeParam(req.params.id)),
+    parseInt(compareDocumentId),
+    getOrganizationId(req),
+  );
+  return { diff };
+}));
 
 export default router;
