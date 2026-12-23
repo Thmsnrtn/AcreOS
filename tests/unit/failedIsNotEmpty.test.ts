@@ -219,6 +219,9 @@ const REGISTER: Row[] = [
   { file: "client/src/components/today/OvernightMatches.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/today/ParcelAlerts.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/today/VerticalSurfaces.tsx", doors: ["Today"], uses: 2, violations: 0, blind: 1 },
+  // 2026-12-23: the flags read FlaggedRoute used to make itself, moved here so a
+  // button can ask the same question. The app-wide count is unchanged.
+  { file: "client/src/components/when-route-on.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 1 },
   { file: "client/src/pages/deals.tsx", doors: ["Deals"], uses: 3, violations: 0, blind: 0 },
   // uses 11 -> 9, violations 8 -> 6 (2026-12-14, DEFECT-0169): the two useLeads()
   // reads (borrower join, borrower picker) left; borrowers are read by id and the

@@ -303,6 +303,11 @@ const UPDATERS: Record<string, { keys: string[]; rewritesBody: boolean; note: st
     rewritesBody: false,
     note: "status fields derived from the signatures table (statusPatchFor)",
   },
+  "server/services/wholesale/withdrawAssignmentDocument.ts::withdrawAssignmentDocument": {
+    keys: ["esignStatus", "expiresAt", "status", "updatedAt"],
+    rewritesBody: false,
+    note: "ends the signing links of a cancelled assignment's document: filing status and expiry only",
+  },
   "server/storage/documentsRepo.ts::updateGeneratedDocument": {
     keys: ["*", "updatedAt"],
     rewritesBody: true,

@@ -628,7 +628,7 @@ function EmailMessageDetail({
 
               {lead && (
                 <Link
-                  href={`/leads?id=${lead.id}`}
+                  href={`/leads/${lead.id}`}
                   className="inline-flex items-center gap-1 mt-2 text-sm text-primary hover:underline focus-visible:underline"
                   data-testid="link-to-lead"
                   aria-label={`View lead ${lead.firstName} ${lead.lastName}`}
@@ -868,7 +868,7 @@ function SMSConversationDetail({
 
         {lead && (
           <Link
-            href={`/leads?id=${lead.id}`}
+            href={`/leads/${lead.id}`}
             data-testid="link-to-lead-sms"
             aria-label={`View lead ${leadName}`}
           >

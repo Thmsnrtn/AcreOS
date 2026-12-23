@@ -22,7 +22,8 @@ export const toolKeys = censusKeys.filter((k) => k.startsWith("server/ai/tools.t
 
 export interface Route { key: string; verb: string; fullPath: string; middleware: string; handler: string }
 
-function routesOf(file: string): Map<string, Route> {
+/** Every route a file registers, by its census key, comments stripped. */
+export function routesOf(file: string): Map<string, Route> {
   const src = stripComments(read(file));
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true);
   const mount = ROUTE_MANIFEST.find((m) => `server/${m.file}` === file)?.mountPath ?? "";

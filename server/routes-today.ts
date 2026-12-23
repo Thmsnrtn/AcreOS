@@ -68,6 +68,7 @@ import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
 import { orgToday } from "./utils/orgToday";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
+import { linkToObservedRecord } from "./services/today/observedRecordLink";
 import { acquiredBookToday, type AcquiredBookToday } from "./services/finance/acquiredBook";
 import { orgHoldsNotesCertificatesOrLeases } from "./storage/todayPropertyReads";
 import { routeParam } from "./utils/routeParams";
@@ -662,13 +663,12 @@ async function gatherPaxSuggests(orgId: number, now: Date, viewer: LeadViewer): 
   for (const obs of recentObs) {
     if (suggestions.length >= 3) break;
     const confidence = (obs.confidenceScore ?? 0) / 100;
-    const entityId = (obs.metadata as any)?.relatedEntityId;
     let actionLabel = "Review";
     let actionUrl = "/today";
     if (obs.type === "activity_drop" || obs.type === "anomaly") {
-      actionLabel = "Create Task"; actionUrl = "/pipeline";
+      actionLabel = "Open pipeline"; actionUrl = "/pipeline";
     } else if (obs.type === "opportunity" || obs.type === "optimization") {
-      actionLabel = "View Lead"; actionUrl = entityId ? `/leads?highlight=${entityId}` : "/leads";
+      ({ actionLabel, actionUrl } = linkToObservedRecord(obs.metadata));
     } else if (obs.type === "quota_warning" || obs.type === "performance") {
       actionLabel = "View Analytics"; actionUrl = "/analytics";
     } else if (obs.type === "data_issue" || obs.type === "error_pattern") {
@@ -721,8 +721,8 @@ async function gatherPaxSuggests(orgId: number, now: Date, viewer: LeadViewer): 
         id: `stale-${lead.id}`,
         suggestion: `Follow up with ${lead.firstName} ${lead.lastName}`,
         rationale: `Last contacted ${daysText}. Re-engaging stale leads improves conversion rates.`,
-        actionLabel: lead.email ? "Send Email" : "Create Task",
-        actionUrl: `/leads?highlight=${lead.id}`,
+        actionLabel: "Open lead",
+        actionUrl: `/leads/${lead.id}`,
         // No confidence: this is a deterministic staleness RULE (21 days
         // since last contact), not a model score. The former 0.82 was a
         // fabricated number the client rendered as a threshold (spec §3d).

@@ -15,7 +15,9 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-vi.mock("wouter", async (orig) => ({ ...(await orig<object>()), useLocation: () => ["/lot-pricing?parcelId=1049", () => {}] }));
+// 2026-12-23: this file mocked wouter's useLocation to answer with the query in
+// it. The real one never does, so the page passed here and opened with no parcel
+// for every visitor. The address is now real (see beforeEach).
 vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: () => {} }));
 vi.mock("@/components/page-shell", () => ({ PageShell: ({ children }: any) => <div>{children}</div> }));
 
@@ -27,6 +29,7 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/lot-pricing?parcelId=1049");
   posts.length = 0;
   lockResponse = { lockedGrid: [{}, {}], decisionSnapshotId: 9, decisionRecorded: true, decisionWhy: null };
   vi.stubGlobal("fetch", async (url: string, init?: { method?: string; body?: string }) => {

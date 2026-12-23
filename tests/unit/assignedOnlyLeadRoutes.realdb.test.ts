@@ -342,6 +342,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     ["GET", (r) => `/api/documents/versions/${r.version}`],
     ["GET", (r) => `/api/signatures/${r.signature}`],
     ["POST", () => "/api/signatures", (r) => ({ documentId: r.document, signerName: "Someone", signatureData: "x" })],
+    ["POST", (r) => `/api/generated-documents/${r.document}/signing-links`],
     ["POST", (r) => `/api/generated-documents/${r.document}/request-signature`],
     ["POST", (r) => `/api/generated-documents/${r.document}/send-for-signature`],
     ["POST", (r) => `/api/document-packages/${r.package}/documents`],

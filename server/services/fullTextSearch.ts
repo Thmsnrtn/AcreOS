@@ -175,7 +175,7 @@ export const fullTextSearch = {
           title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
           subtitle: apnKey && row.apn ? `APN: ${row.apn}` : row.email || row.phone || row.address || "",
           rank: parseFloat(row.rank ?? "0"),
-          url: `/leads?id=${row.id}`,
+          url: `/leads/${row.id}`,
         });
       }
 
@@ -218,7 +218,7 @@ export const fullTextSearch = {
           title: row.address || `APN: ${row.apn}` || `Property #${row.id}`,
           subtitle: [row.city, row.state, apnKey && row.address ? `APN: ${row.apn}` : null].filter(Boolean).join(", "),
           rank: parseFloat(row.rank ?? "0"),
-          url: `/properties?id=${row.id}`,
+          url: `/parcels/${row.id}`,
         });
       }
 
@@ -266,7 +266,7 @@ export const fullTextSearch = {
           title: row.propertyAddress || row.escrowNumber || `Deal #${row.id}`,
           subtitle: row.status || "",
           rank: parseFloat(row.rank ?? "0"),
-          url: `/deals?id=${row.id}`,
+          url: `/deals/${row.id}`,
         });
       }
     } catch (err: any) {
@@ -324,7 +324,7 @@ export const fullTextSearch = {
         title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
         subtitle: apnKey && row.apn ? `APN: ${row.apn}` : row.email || row.phone || "",
         rank: 0.5,
-        url: `/leads?id=${row.id}`,
+        url: `/leads/${row.id}`,
       });
     }
 
@@ -345,7 +345,7 @@ export const fullTextSearch = {
         title: row.address || `APN: ${row.apn}`,
         subtitle: [row.city, row.state].filter(Boolean).join(", "),
         rank: 0.4,
-        url: `/properties?id=${row.id}`,
+        url: `/parcels/${row.id}`,
       });
     }
 

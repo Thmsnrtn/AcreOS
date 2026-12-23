@@ -59,6 +59,17 @@ function refuseSignerRequest(res: Parameters<typeof Errors.badRequest>[0], err: 
   throw err;
 }
 
+/** One signer's link, in the one shape every route that hands links out returns. */
+function signingLink(base: string, docId: number, signer: RosterSigner, token: string) {
+  return {
+    signerId: signer.id,
+    name: signer.name,
+    email: signer.email ?? "",
+    role: signer.role ?? "signer",
+    url: `${base}/sign/${docId}?s=${encodeURIComponent(signer.id)}&t=${token}`,
+  };
+}
+
 /**
  * THE canonical "is this an assignment-of-contract document?" predicate for
  * the wholesaler state-rule gate (W-1).
@@ -1410,6 +1421,42 @@ export function registerDocSystemRoutes(app: Express): void {
     }
   });
 
+  // POST /api/generated-documents/:id/signing-links - the links of a document
+  // already out for signature, for whoever still has to sign.
+  //
+  // A link is not stored anywhere: it is computed from the document, the signer
+  // and the signing key, so these are the same links request-signature returned,
+  // with the same expiry. Nothing is written or sent. It is a POST so the
+  // read-only gate refuses a viewer, exactly as it does for request-signature:
+  // a link lets its holder sign.
+  api.post("/api/generated-documents/:id/signing-links", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const id = parseInt(routeParam(req.params.id));
+      if (isNaN(id)) {
+        return Errors.badRequest(res, "Invalid document ID");
+      }
+      const document = await documentFor(req, id);
+      if (!document) {
+        return Errors.notFound(res, "Document");
+      }
+      if (document.esignProvider !== "native" || !["pending_signature", "partially_signed"].includes(document.status)) {
+        return Errors.conflict(res, "This document is not out for signature, so it has no signing links.");
+      }
+      if (document.expiresAt && document.expiresAt.getTime() <= clock.nowMs()) {
+        return Errors.gone(res, "The signing links for this document have expired.");
+      }
+      const progress = await loadSigningProgress(org.id, id, (document.signers || []) as RosterSigner[]);
+      const { makeSigningToken } = await import("./services/signingTokens");
+      const base = appOrigin(req, org.id);
+      logger.info("Signing links shown again", { documentId: id, organizationId: org.id, userId: req.user?.id });
+      res.json({ signingLinks: progress.outstanding.map((s) => signingLink(base, id, s, makeSigningToken(id, s.id))) });
+    } catch (error) {
+      logger.error("Show signing links error", error instanceof Error ? error : undefined);
+      Errors.internal(res, error);
+    }
+  });
+
   // POST /api/generated-documents/:id/request-signature - Request signatures (native system)
   api.post("/api/generated-documents/:id/request-signature", isAuthenticated, getOrCreateOrg, idempotencyMiddleware, async (req, res) => {
     try {
@@ -1543,13 +1590,7 @@ export function registerDocSystemRoutes(app: Express): void {
       // SMS send — we don't auto-email from this endpoint.
       const { makeSigningToken } = await import("./services/signingTokens");
       const base = appOrigin(req, org.id);
-      const signingLinks = formattedSigners.map((s) => ({
-        signerId: s.id,
-        name: s.name,
-        email: s.email,
-        role: s.role,
-        url: `${base}/sign/${id}?s=${encodeURIComponent(s.id)}&t=${makeSigningToken(id, s.id)}`,
-      }));
+      const signingLinks = formattedSigners.map((s) => signingLink(base, id, s, makeSigningToken(id, s.id)));
 
       res.json({
         success: true,

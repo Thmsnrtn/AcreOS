@@ -110,8 +110,8 @@ const INVESTOR_CONFIGS: Record<InvestorType, {
       { id: 'active_negotiations', title: 'Active Negotiations', priority: 4 },
     ],
     quickActions: [
-      { label: 'Import Leads', path: '/leads?import=true', icon: 'upload' },
-      { label: 'Launch Campaign', path: '/campaigns?new=true', icon: 'megaphone' },
+      { label: 'Import Leads', path: '/leads?import=1', icon: 'upload' },
+      { label: 'Open Campaigns', path: '/campaigns', icon: 'megaphone' },
       { label: 'Hunt Deals', path: '/deal-hunter', icon: 'search' },
     ],
   },
@@ -125,7 +125,7 @@ const INVESTOR_CONFIGS: Record<InvestorType, {
       { id: 'delinquency_watch', title: 'Delinquency Watch', priority: 4 },
     ],
     quickActions: [
-      { label: 'Record Payment', path: '/finance?new=true', icon: 'dollar-sign' },
+      { label: 'Open Finance', path: '/finance', icon: 'dollar-sign' },
       { label: 'Cash Flow Forecast', path: '/cash-flow', icon: 'trending-up' },
       { label: 'Land Credit Check', path: '/land-credit', icon: 'shield' },
     ],
@@ -201,7 +201,7 @@ const INVESTOR_CONFIGS: Record<InvestorType, {
     ],
     quickActions: [
       { label: 'Start Learning', path: '/academy', icon: 'graduation-cap' },
-      { label: 'Add Your First Lead', path: '/leads?new=true', icon: 'user-plus' },
+      { label: 'Add Your First Lead', path: '/leads?action=new', icon: 'user-plus' },
       { label: 'Get AI Help', path: '/command-center', icon: 'bot' },
     ],
   },

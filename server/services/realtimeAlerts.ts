@@ -279,7 +279,6 @@ class RealtimeAlertsService {
       message: update.suggestion || 'New negotiation move available',
       priority: 'medium',
       organizationId,
-      actionUrl: `/negotiation?session=${sessionId}`,
       metadata: { sessionId, ...update },
     });
   }
