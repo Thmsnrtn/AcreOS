@@ -86,6 +86,11 @@
       "variant": "get_lot_pricing_view"
     },
     {
+      "tool": "preview_lot_pricing",
+      "disposition": "variant",
+      "variant": "preview_lot_pricing_view"
+    },
+    {
       "tool": "record_tenant_sales_report",
       "disposition": "write-pinned-absent"
     },
