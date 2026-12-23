@@ -347,7 +347,7 @@ async function sendHandoffNotification(
       subject: `Deal Handoff — Deal #${handoff.dealId} has been assigned to you`,
       html: `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
-          <h2 style="color:#1e3a5f;">Deal Handoff Notification</h2>
+          <h2 style="color:#174B40;">Deal Handoff Notification</h2>
           <p>Deal #${handoff.dealId} has been handed off to you (<strong>${handoff.toRole}</strong>).</p>
           ${handoff.notes ? `<p><strong>Notes from outgoing agent:</strong><br>${handoff.notes}</p>` : ""}
           <h3>Required checklist items to complete:</h3>

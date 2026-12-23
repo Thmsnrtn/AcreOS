@@ -32,8 +32,8 @@ export function OpenGraph({
   title,
   description,
   type = "website",
-  image = `${APP_ORIGIN}/images/aerial_view_wide_hor_2dcf51b8.jpg`,
-  imageAlt = "Aerial view of open land — one of many asset types Land Investors hunt, analyze, and close on AcreOS.",
+  image = `${APP_ORIGIN}/images/eighty-chains-share.png`,
+  imageAlt = "The Eighty Chains logo on forest green",
 }: OpenGraphProps) {
   useEffect(() => {
     const head = document.head;

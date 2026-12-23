@@ -73,6 +73,8 @@ import { plural } from "@/lib/format";
 import { CsvImportSheet } from "@/components/leads/CsvImportSheet";
 import { useLocation } from "wouter";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useWhiteLabelName } from "@/hooks/use-white-label";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 import {
   DURATIONS,
   EASINGS,
@@ -205,6 +207,7 @@ const STEPS: StepId[] = ["workspace", "data", "ready"];
 // ---------------------------------------------------------------------------
 
 export default function OnboardingV2() {
+  const whiteLabelName = useWhiteLabelName();
   useDocumentTitle("Welcome to AcreOS");
   const [, navigate] = useLocation();
   const { toast } = useToast();
@@ -791,9 +794,9 @@ export default function OnboardingV2() {
 
       {/* Header */}
       <header className="ob2-header">
-        <div className="ob2-logo" aria-label="AcreOS">
-          <span className="ob2-logo-mark" aria-hidden="true">A</span>
-          AcreOS
+        <div className="ob2-logo">
+          {/* A white-label workspace sets up under its own name, never our logo. */}
+          {whiteLabelName ?? <EightyChainsLogo variant="auto" size={26} />}
         </div>
         <div className="flex items-center gap-4">
           {/* Progress strip */}

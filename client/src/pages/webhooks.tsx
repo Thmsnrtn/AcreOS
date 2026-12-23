@@ -181,7 +181,7 @@ export default function WebhooksPage() {
             <div>
               <p className="text-sm font-medium text-acr-accent dark:text-acr-accent">HMAC-SHA256 signed payloads</p>
               <p className="text-xs text-acr-accent dark:text-acr-accent mt-0.5">
-                All webhook payloads are signed with a secret key. Verify the <code className="bg-acr-accent dark:bg-acr-accent px-1 rounded">X-AcreOS-Signature</code> header to ensure authenticity.
+                All webhook payloads are signed with a secret key. Verify the <code className="bg-acr-accent/15 px-1 rounded">X-AcreOS-Signature</code> header to ensure authenticity.
                 Failed deliveries are automatically retried with exponential backoff (up to <span className="tabular-nums">5</span> attempts).
               </p>
             </div>

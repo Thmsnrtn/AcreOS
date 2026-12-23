@@ -24,7 +24,7 @@ import { useEffect, type ReactNode } from "react";
 import { Link } from "wouter";
 import { ArrowLeft } from "lucide-react";
 
-import { AcreosLogo } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { SkipToContent } from "@/components/skip-to-content";
@@ -117,7 +117,7 @@ export function SeoPageShell({
             aria-label="Back to AcreOS home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <AcreosLogo size={30} />
+            <EightyChainsLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
