@@ -23,6 +23,9 @@ const T = vi.hoisted(() => ({
   payments: { __t: "payments", amount: "p.amount", interestAmount: "p.int", principalAmount: "p.prin", paymentDate: "p.date", organizationId: "p.org", status: "p.status" },
   notes: { __t: "notes", currentBalance: "n.bal", monthlyPayment: "n.mp", organizationId: "n.org", status: "n.status" },
   properties: { __t: "properties" },
+  // The assigned-contract rule reads these (assignedIsNotBought.realdb.test.tsx); none here.
+  contractAssignments: { __t: "contractAssignments" },
+  doubleCloseDeals: { __t: "doubleCloseDeals" },
 }));
 vi.mock("@shared/schema", () => T);
 

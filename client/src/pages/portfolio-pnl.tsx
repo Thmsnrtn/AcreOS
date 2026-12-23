@@ -49,6 +49,8 @@ interface PnLReport {
     cocReturn: number; // netProfit / acquisitionCost, as a 0–1 ratio
     irr: number | null;
   };
+  /** Closed deals whose contract was assigned to a buyer. */
+  dealsAssigned: number;
 }
 
 /** Derive the page's view fields from the real report — no fabrication:
@@ -64,6 +66,7 @@ function toView(report: PnLReport) {
     roi: Number.isFinite(t.cocReturn) ? t.cocReturn * 100 : 0,
     irr: t.irr,
     dealsSold,
+    dealsAssigned: report.dealsAssigned,
     avgSalePrice: dealsSold > 0 ? t.saleProceeds / dealsSold : null,
     byQuarter: report.periods
       .filter((p) => /-Q\d$/.test(p.label))
@@ -216,6 +219,13 @@ export default function PortfolioPnLPage() {
               subtext={view.avgSalePrice != null ? `Avg ${usd(view.avgSalePrice)} each` : undefined}
             />
           </dl>
+
+          {view.dealsAssigned > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="pnl-assigned-note">
+              {view.dealsAssigned} closed deal{view.dealsAssigned === 1 ? " was" : "s were"} assigned to a buyer. You did not
+              buy {view.dealsAssigned === 1 ? "that land" : "those parcels"}, so no purchase cost is counted. Assignment fees are not in these totals.
+            </p>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Card>
