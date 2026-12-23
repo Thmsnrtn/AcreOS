@@ -6,7 +6,7 @@
 // composed prototype). calculateNextOccurrence moved from a private class
 // method to a module-level pure function.
 
-import { and, desc, eq, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { addMonths } from "../utils/dateUtils";
@@ -44,7 +44,7 @@ function calculateNextOccurrence(date: Date | null, rule: string): Date {
 
 export const tasksRepo = {
   // Tasks (17.1, 17.2)
-  async getTasks(this: DatabaseStorage, orgId: number, filters?: { status?: string; priority?: string; assignedTo?: number; entityType?: string; entityId?: number }): Promise<Task[]> {
+  async getTasks(this: DatabaseStorage, orgId: number, filters?: { status?: string; priority?: string; assignedTo?: number; entityType?: string; entityId?: number; openOnly?: boolean; dueFrom?: Date; dueBefore?: Date }): Promise<Task[]> {
     let conditions = [eq(tasks.organizationId, orgId)];
     
     if (filters?.status) {
@@ -61,6 +61,15 @@ export const tasksRepo = {
     }
     if (filters?.entityId !== undefined) {
       conditions.push(eq(tasks.entityId, filters.entityId));
+    }
+    if (filters?.openOnly) {
+      conditions.push(inArray(tasks.status, ["pending", "in_progress"]));
+    }
+    if (filters?.dueFrom) {
+      conditions.push(gte(tasks.dueDate, filters.dueFrom));
+    }
+    if (filters?.dueBefore) {
+      conditions.push(lt(tasks.dueDate, filters.dueBefore));
     }
     
     return await db.select().from(tasks)

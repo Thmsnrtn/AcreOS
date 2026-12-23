@@ -225,8 +225,6 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
   const getRecommendationBadge = (recommendation: string | null | undefined) => {
     if (!recommendation) return null;
     const variants: Record<string, { variant: "default" | "destructive" | "secondary" | "outline"; label: string }> = {
-      strong_buy: { variant: "default", label: "Strong buy" },
-      buy: { variant: "default", label: "Buy" },
       hold: { variant: "secondary", label: "Hold" },
       pass: { variant: "outline", label: "Pass" },
       avoid: { variant: "destructive", label: "Avoid" },

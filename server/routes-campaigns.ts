@@ -30,7 +30,8 @@ import { refuseCreditShortage } from "./utils/firstRunRefusals";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { logger } from "./utils/logger";
 import { checkUsageLimit } from "./services/usageLimits";
-import { usageLimitGate, aiByokThresholdGate } from "./middleware/usageLimitGate";
+import { usageLimitGate, refusePlanLimit, aiByokThresholdGate } from "./middleware/usageLimitGate";
+import { countPaxMessage, type PaxMessage } from "./services/paxMessageCount";
 import { usageMeteringService, creditService } from "./services/credits";
 import { createRateLimiter, RATE_LIMIT_CONFIGS } from "./middleware/rateLimit";
 import { idempotencyMiddleware } from "./middleware/idempotency";
@@ -1583,6 +1584,7 @@ export function registerCampaignRoutes(app: Express): void {
   // ai_requests, never consulted the BYOK threshold, and billed platform
   // COGS invisibly. Same gate stack as chat now.
   api.post("/api/campaigns/:id/optimize", isAuthenticated, getOrCreateOrg, usageLimitGate("ai_requests"), aiByokThresholdGate(), async (req, res) => {
+    let paxMessage: PaxMessage | null = null;
     try {
       const org = req.organization;
       const campaignId = parseInt(routeParam(req.params.id));
@@ -1592,16 +1594,19 @@ export function registerCampaignRoutes(app: Express): void {
         return Errors.notFound(res, "Campaign");
       }
 
-      try {
-        await storage.trackUsage(org.id, "ai_request");
-      } catch (err) {
-        logger.warn("[campaign-optimize] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
-      }
+      const counted = await countPaxMessage(org.id, { isFounder: req.isFounder });
+      if (!counted.ok) return refusePlanLimit(res, counted.usage);
+      paxMessage = counted.message;
 
       const { campaignOptimizerService } = await import("./services/campaignOptimizer");
       // Past the allowance the wall's refusal propagates to the catch below
       // (a 429 naming the way forward), never a silent rules fallback.
       const result = await campaignOptimizerService.optimizeCampaign(campaign, { origin: "customer" });
+
+      // Only AI suggestions use a message: the built-in rules stand in when
+      // the AI failed, and a campaign meeting every benchmark never asks it.
+      if (result.source === "ai") paxMessage.received(result.suggestions.map((s) => s.suggestion).join(" "));
+      await paxMessage.settle(`no AI suggestions (${result.source})`);
 
       res.json({
         success: true,
@@ -1615,6 +1620,7 @@ export function registerCampaignRoutes(app: Express): void {
         suggestions: result.suggestions,
       });
     } catch (error: any) {
+      await paxMessage?.settle("campaign optimization failed");
       logger.error("Campaign optimization error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error(error.message || "Failed to optimize campaign"));
     }

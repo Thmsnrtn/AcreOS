@@ -5,28 +5,11 @@
  * price must be there to close is an open founder decision, so a blank one is
  * written as blank and the money figures say how many deals have none.
  *
- * Pure and browser-safe: the screens and the bulk route read the same rule.
+ * Pure. The typed-amount rule the screens share is in `dealAmount.ts`, without zod.
  */
 import { z } from "zod";
 import { isCalendarDate, parseCalendarDate } from "../dates/calendar";
-
-/** The same ceiling `PUT /api/deals/:id` holds an offer to. */
-const MAX_DEAL_AMOUNT = 1_000_000_000;
-
-export type TypedAmount = { ok: true; value: string | null } | { ok: false; message: string };
-
-/** "$12,500.50" → "12500.50"; blank → null; anything that is not money is refused. */
-export function readDealAmount(typed: string, { allowZero = false }: { allowZero?: boolean } = {}): TypedAmount {
-  const text = typed.replace(/[$,\s]/g, "");
-  if (text === "") return { ok: true, value: null };
-  if (!/^\d*\.?\d{1,2}$|^\d+\.$/.test(text)) {
-    return { ok: false, message: "Enter a dollar amount, like 12500 or 12,500.50." };
-  }
-  const amount = Number(text);
-  if (amount === 0 && !allowZero) return { ok: false, message: "Enter an amount above $0, or leave it blank." };
-  if (amount > MAX_DEAL_AMOUNT) return { ok: false, message: "That is more than the $1,000,000,000 limit." };
-  return { ok: true, value: amount.toFixed(2) };
-}
+import { MAX_DEAL_AMOUNT } from "./dealAmount";
 
 /** One deal's details as a stage move sends them. Absent = left as it is. */
 export const stageDetailsSchema = z.object({

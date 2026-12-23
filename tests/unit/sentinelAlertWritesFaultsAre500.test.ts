@@ -41,6 +41,8 @@ vi.mock("../../server/middleware/getOrCreateOrg", () => ({
     n();
   },
 }));
+// 2026-12-22: /ack records the person's id on the team (whoDidItIsAPerson.realdb.test.ts).
+vi.mock("../../server/services/teamMemberId", () => ({ teamMemberIdOf: async () => 31 }));
 vi.mock("../../server/services/portfolioSentinel", () => {
   const write = (name: string) => async (...args: unknown[]) => {
     h.calls.push([name, ...args]);
@@ -108,6 +110,11 @@ describe.each(WRITES)("PATCH /api/portfolio-sentinel/alerts/:id/%s", (action, bo
     expect(res.body.alert).toEqual({ id: 4 });
     expect(h.calls[0]?.[1]).toBe(7);
   });
+});
+
+it("/ack passes on the person's id on the team, never a number read off their account id", async () => {
+  await request(await app()).patch("/api/portfolio-sentinel/alerts/4/ack");
+  expect(h.calls).toEqual([["ack", 7, 4, 31]]);
 });
 
 describe("PATCH /api/portfolio-sentinel/alerts/:id/resolve", () => {

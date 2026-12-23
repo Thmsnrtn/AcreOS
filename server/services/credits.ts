@@ -21,14 +21,18 @@ import { creditsForPackPrice, CREDIT_PRICE_CENTS } from "@shared/billing/credit-
 import { clock } from "../utils/clock";
 import { isInTrialWindow } from "./trialWindow";
 
-/** FRAUD-011: the most free usage a trial may consume. */
+/**
+ * FRAUD-011: the most free usage a trial may consume, at credit prices, on
+ * everything that is not AI (PDFs, comps, sends). AI has its own $20 of real
+ * cost (trialAiAllowance.ts, founder ruling 20) and never draws on this.
+ */
 const TRIAL_SPENDING_CAP_CENTS = 500;
+/** What the trial's AI allowance pays for, so this one must not. */
+const AI_USAGE_ACTIONS: readonly UsageActionType[] = ["ai_chat", "ai_image"];
 /** usage_records.metadata.fundedBy for usage the trial allowance paid for. */
 const TRIAL_ALLOWANCE_FUNDING = "trial_allowance";
 
-// The one trial-window test (./trialWindow): the trial credit lane uses it
-// here (trialAllowanceRemaining) and paxTurnFunding uses it to leave trial Pax
-// on that lane (founder decision 2026-10-12: trial behaviour unchanged).
+// The one trial-window test (./trialWindow), re-exported for existing callers.
 export { isInTrialWindow };
 
 /**
@@ -259,7 +263,7 @@ export class CreditService {
     const balance = await this.getBalance(organizationId);
     if (balance >= requiredCents) return { allowed: true, lane: "balance" };
 
-    // Users in an active trial get free basic usage (AI chat etc.) when their
+    // Users in an active trial get free basic usage (PDFs, comps etc.) when their
     // balance does not cover it, capped at 500 cents ($5) of trial-funded
     // usage to prevent abuse (FRAUD-011).
     const trialRemaining = await this.trialAllowanceRemaining(organizationId);
@@ -303,6 +307,7 @@ export class CreditService {
       organizationId, amountCents, description, metadata as InsertCreditTransaction["metadata"],
     );
     if (debit) return "balance";
+    if (AI_USAGE_ACTIONS.includes(metadata.actionType)) return null;
     const remaining = await this.trialAllowanceRemaining(organizationId);
     if (remaining === null || amountCents > remaining) return null;
     await db.insert(usageRecords).values({
@@ -507,7 +512,9 @@ export class UsageMeteringService {
         // The org's own balance could not pay. In an active trial the free
         // allowance pays instead, while it lasts — and is RECORDED, so the
         // FRAUD-011 cap counts trial-funded usage and nothing else.
-        const trialRemaining = await this.creditService.trialAllowanceRemaining(organizationId);
+        const trialRemaining = AI_USAGE_ACTIONS.includes(actionType)
+          ? null
+          : await this.creditService.trialAllowanceRemaining(organizationId);
         if (trialRemaining === null || totalCost > trialRemaining) {
           return { record: null, deducted: false, insufficientCredits: true };
         }

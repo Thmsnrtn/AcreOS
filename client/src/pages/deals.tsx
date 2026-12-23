@@ -20,6 +20,7 @@ import { telemetry } from "@/lib/telemetry";
 import { useDealChecklist, useChecklistTemplates, useApplyChecklistTemplate, useUpdateChecklistItem, useStageGate } from "@/hooks/use-checklists";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
 import { DEAL_STAGE_ORDER, dealStageLabel } from "@/lib/personaVocabulary-runtime";
 import { useSearch, useLocation, Link } from "wouter";
@@ -199,7 +200,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
   const { isMobile } = useIsMobile();
   const { toast } = useToast();
   
-  const [isCreateOpen, setIsCreateOpen] = useState(actionFromUrl === "new");
+  const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
   const [deletingDeal, setDeletingDeal] = useState<DealWithProperty | null>(null);
   const { mutate: deleteDeal, isPending: isDeleting } = useDeleteDeal();
   const [isExporting, setIsExporting] = useState(false);

@@ -16,7 +16,7 @@ import { useUpdateDeal } from "@/hooks/use-deals";
 import { calendarDateToInput } from "@/lib/calendar-date";
 import { Verbs } from "@/lib/labels";
 import { parseCalendarDate } from "@shared/dates/calendar";
-import { readDealAmount } from "@shared/lifecycle/dealStageDetails";
+import { readDealAmount } from "@shared/lifecycle/dealAmount";
 import type { Deal, InsertDeal } from "@shared/schema";
 
 type Terms = Pick<Deal, "id" | "offerAmount" | "acceptedAmount" | "closingDate" | "closingCosts" | "titleCompany" | "escrowNumber">;

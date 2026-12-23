@@ -152,3 +152,13 @@ export function useBrandName(): string {
   const { brandName } = useWhiteLabel();
   return brandName || PRODUCT_NAME;
 }
+
+/**
+ * The tenant's own brand name, or undefined on an ordinary workspace. For the
+ * places that draw our logo: a tenant's people see the tenant's name there. A
+ * workspace that saved our own name as its brand still sees our logo.
+ */
+export function useWhiteLabelName(): string | undefined {
+  const { brandName } = useWhiteLabel();
+  return brandName && brandName !== PRODUCT_NAME ? brandName : undefined;
+}

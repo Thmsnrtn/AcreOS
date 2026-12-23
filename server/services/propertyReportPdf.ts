@@ -23,7 +23,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { parcelSnapshotVisibleTo } from "../storage/gisRepo";
 import { clock } from "../utils/clock";
 
-const PRIMARY = "#9C4221"; // terracotta — matches the AcreOS brand
+const PRIMARY = "#174B40"; // Fieldstone Pine
 const TEXT = "#1f2937";
 const MUTED = "#6b7280";
 const RULE = "#e5e7eb";

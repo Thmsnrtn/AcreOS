@@ -440,6 +440,7 @@ export class FinanceAgentService {
       const { pushOrgEvent } = await import("./orgPushFanout");
       await pushOrgEvent(note.organizationId, {
         family: "ladder_ready",
+        about: { kind: "record", entityType: "note", entityId: note.id },
         title: "Borrower reminder ready for your tap",
         body: `A ${String(rung.stage).replace(/_/g, " ")} reminder for note #${note.id} is prepared and waits for your approval. Nothing has been sent.`,
         url: "/finance",

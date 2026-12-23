@@ -36,11 +36,12 @@
 
 import { db } from "../db";
 import { logger } from "../utils/logger";
-import { sql } from "drizzle-orm";
+import { sql, type SQLWrapper } from "drizzle-orm";
 import { leads, properties, deals } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { liveDealAs, liveProperty } from "../storage/liveBook";
 import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
+import { apnKeySql, apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
 
 export interface SearchResult {
   type: "lead" | "property" | "deal";
@@ -75,6 +76,15 @@ export function isPhoneShaped(input: string): boolean {
 /** The assigned-only narrowing (storage/leadScope.ts) as this file's raw SQL; empty for everyone else. */
 const andInLeadScope = (scope: AssignedLeadScope | undefined) =>
   scope ? sql`AND ${inLeadScope(scope)}` : sql``;
+/**
+ * Added to the text rank. A whole-number match comes first, so the parcel itself
+ * is never cut by the row limit. The start of a number is an ordinary match:
+ * "5550" also begins street addresses, and must not push them down.
+ */
+const apnRank = (column: SQLWrapper, key: string | null) =>
+  key === null
+    ? sql``
+    : sql`+ CASE WHEN ${apnKeySql(column)} = ${key} THEN 2 WHEN ${apnMatches(column, key)} THEN 0.05 ELSE 0 END`;
 
 export const fullTextSearch = {
   /**
@@ -108,6 +118,9 @@ export const fullTextSearch = {
     const results: SearchResult[] = [];
     const phoneShape = isPhoneShaped(q);
     const phoneDigits = phoneShape ? digitsOnly(q) : "";
+    // The tsquery cannot match a printed APN: "123-45-678" is one word here and
+    // three tokens in the index. It is compared on its letters and digits.
+    const apnKey = apnSearchKey(q);
 
     try {
       // ── Leads ──────────────────────────────────────────────────────────
@@ -123,6 +136,7 @@ export const fullTextSearch = {
           email,
           phone,
           address,
+          apn,
           ts_rank(
             to_tsvector('simple', unaccent(
               coalesce(first_name,'') || ' ' ||
@@ -132,7 +146,7 @@ export const fullTextSearch = {
               coalesce(address,'')
             )),
             to_tsquery('simple', unaccent(${tsQuery}))
-          ) AS rank
+          ) ${apnRank(leads.apn, apnKey)} AS rank
         FROM leads
         WHERE
           organization_id = ${orgId}
@@ -148,6 +162,7 @@ export const fullTextSearch = {
             ${phoneShape && phoneDigits.length >= 7
               ? sql`OR phone_normalized LIKE ${'%' + phoneDigits + '%'}`
               : sql``}
+            ${apnKey ? sql`OR ${apnMatches(leads.apn, apnKey)}` : sql``}
           )
         ORDER BY rank DESC
         LIMIT ${Math.ceil(limit / 2)}
@@ -158,7 +173,7 @@ export const fullTextSearch = {
           type: "lead",
           id: row.id,
           title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
-          subtitle: row.email || row.phone || row.address || "",
+          subtitle: apnKey && row.apn ? `APN: ${row.apn}` : row.email || row.phone || row.address || "",
           rank: parseFloat(row.rank ?? "0"),
           url: `/leads?id=${row.id}`,
         });
@@ -180,17 +195,18 @@ export const fullTextSearch = {
               coalesce(state,'')
             )),
             to_tsquery('simple', unaccent(${tsQuery}))
-          ) AS rank
+          ) ${apnRank(properties.apn, apnKey)} AS rank
         FROM properties
         WHERE
           organization_id = ${orgId}
           AND ${liveProperty()}
-          AND to_tsvector('simple', public.acreos_unaccent_immutable(
+          AND (to_tsvector('simple', public.acreos_unaccent_immutable(
             coalesce(address,'') || ' ' ||
             coalesce(apn,'') || ' ' ||
             coalesce(city,'') || ' ' ||
             coalesce(state,'')
           )) @@ to_tsquery('simple', unaccent(${tsQuery}))
+            ${apnKey ? sql`OR ${apnMatches(properties.apn, apnKey)}` : sql``})
         ORDER BY rank DESC
         LIMIT ${Math.ceil(limit / 3)}
       `);
@@ -200,7 +216,7 @@ export const fullTextSearch = {
           type: "property",
           id: row.id,
           title: row.address || `APN: ${row.apn}` || `Property #${row.id}`,
-          subtitle: [row.city, row.state].filter(Boolean).join(", "),
+          subtitle: [row.city, row.state, apnKey && row.address ? `APN: ${row.apn}` : null].filter(Boolean).join(", "),
           rank: parseFloat(row.rank ?? "0"),
           url: `/properties?id=${row.id}`,
         });
@@ -277,6 +293,7 @@ export const fullTextSearch = {
     leadScope?: AssignedLeadScope
   ): Promise<SearchResult[]> {
     const pattern = `%${query}%`;
+    const apnKey = apnSearchKey(query);
     const results: SearchResult[] = [];
 
     // The columns are snake_case. This queried "firstName" / "organizationId"
@@ -284,7 +301,7 @@ export const fullTextSearch = {
     // catch and returned nothing (DEFECT-0151). A failure now propagates:
     // "search failed" is not "no results".
     const leadRows = await db.execute<any>(sql`
-      SELECT id, first_name AS "firstName", last_name AS "lastName", email, phone, address
+      SELECT id, first_name AS "firstName", last_name AS "lastName", email, phone, address, apn
       FROM leads
       WHERE organization_id = ${orgId}
         AND deleted_at IS NULL
@@ -295,6 +312,7 @@ export const fullTextSearch = {
           email ILIKE ${pattern} OR
           phone ILIKE ${pattern} OR
           address ILIKE ${pattern}
+          ${apnKey ? sql`OR ${apnMatches(leads.apn, apnKey)}` : sql``}
         )
       LIMIT ${Math.ceil(limit / 2)}
     `);
@@ -304,7 +322,7 @@ export const fullTextSearch = {
         type: "lead",
         id: row.id,
         title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
-        subtitle: row.email || row.phone || "",
+        subtitle: apnKey && row.apn ? `APN: ${row.apn}` : row.email || row.phone || "",
         rank: 0.5,
         url: `/leads?id=${row.id}`,
       });
@@ -315,7 +333,8 @@ export const fullTextSearch = {
       FROM properties
       WHERE organization_id = ${orgId}
         AND ${liveProperty()}
-        AND (address ILIKE ${pattern} OR apn ILIKE ${pattern} OR city ILIKE ${pattern})
+        AND (address ILIKE ${pattern} OR apn ILIKE ${pattern} OR city ILIKE ${pattern}
+          ${apnKey ? sql`OR ${apnMatches(properties.apn, apnKey)}` : sql``})
       LIMIT ${Math.ceil(limit / 3)}
     `);
 

@@ -137,6 +137,35 @@ interface CalculatedScores {
   breakdown: ScoreBreakdown;
 }
 
+/**
+ * What a dossier says instead of "buy". The pods look at title, taxes, the
+ * land, zoning, access, area sales and the owner; none of them reads an asking
+ * price, so the dossier holds nothing that could support buying at one. The
+ * page prints an unlisted recommendation as written, so these are the words
+ * the customer sees.
+ */
+const PRICE_NOT_CHECKED = "Price not checked";
+/** A check went unanswered and nothing bad was found: neither "pass" nor a good word is earned. */
+const NOT_ENOUGH_CHECKED = "Not enough checked";
+
+/** Dossiers saved before 2026-12-21 may still hold "buy" or "strong_buy". */
+function withoutUnpricedBuy(dossier: DueDiligenceDossier): DueDiligenceDossier {
+  return dossier.recommendation === "strong_buy" || dossier.recommendation === "buy"
+    ? { ...dossier, recommendation: PRICE_NOT_CHECKED }
+    : dossier;
+}
+
+/** The five checks, by the name a customer knows, that gave no answer. */
+function unansweredChecks(findings: DossierFindings): string[] {
+  return ([
+    ["title", findings.titleStatus],
+    ["taxes", findings.taxStatus],
+    ["environmental", findings.environmental],
+    ["zoning", findings.zoning],
+    ["access", findings.access],
+  ] as const).filter(([, finding]) => !finding || finding.unverified).map(([name]) => name);
+}
+
 class DueDiligencePodService {
   private generateAgentId(agentType: AgentType): string {
     return `${agentType}-${clock.nowMs()}-${Math.random().toString(36).substring(2, 8)}`;
@@ -749,39 +778,41 @@ class DueDiligencePodService {
       ownerScore: 0,
     };
 
-    if (findings.titleStatus) {
+    // Points are for what was found. A check nobody could answer earns none, the
+    // same as one that is missing; unverified title used to earn 80 of 100.
+    if (findings.titleStatus && !findings.titleStatus.unverified) {
       breakdown.titleScore = findings.titleStatus.clear ? 100 : 
         (findings.titleStatus.issues?.length || 0) === 0 ? 80 : 40;
     }
 
-    if (findings.taxStatus) {
+    if (findings.taxStatus && !findings.taxStatus.unverified) {
       breakdown.taxScore = findings.taxStatus.current ? 100 :
         (findings.taxStatus.yearsDelinquent || 0) <= 1 ? 70 :
         (findings.taxStatus.yearsDelinquent || 0) <= 3 ? 50 : 30;
     }
 
-    if (findings.environmental) {
+    if (findings.environmental && !findings.environmental.unverified) {
       breakdown.environmentalScore = findings.environmental.clean ? 100 :
         (findings.environmental.concerns?.length || 0) <= 1 ? 70 :
         findings.environmental.wetlands ? 40 : 50;
     }
 
-    if (findings.zoning) {
+    if (findings.zoning && !findings.zoning.unverified) {
       breakdown.zoningScore = findings.zoning.current !== "Unknown" ? 
         ((findings.zoning.restrictions?.length || 0) === 0 ? 90 : 70) : 50;
     }
 
-    if (findings.access) {
+    if (findings.access && !findings.access.unverified) {
       breakdown.accessScore = findings.access.legal ? 
         (findings.access.type !== "Unknown" ? 90 : 70) : 30;
     }
 
-    if (findings.comps) {
+    if (findings.comps && (findings.comps.salesCount || findings.comps.pricePerAcre)) {
       breakdown.marketScore = findings.comps.salesCount && findings.comps.salesCount > 3 ? 90 :
         findings.comps.pricePerAcre ? 70 : 50;
     }
 
-    if (findings.owner) {
+    if (findings.owner && (findings.owner.name || findings.owner.motivationSignals?.length)) {
       const signals = findings.owner.motivationSignals?.length || 0;
       breakdown.ownerScore = signals >= 2 ? 90 : signals === 1 ? 70 : 50;
     }
@@ -835,13 +866,7 @@ class DueDiligencePodService {
     const redFlags: string[] = [];
     const greenFlags: string[] = [];
 
-    const unverified = [
-      findings.titleStatus?.unverified ? "title" : null,
-      findings.taxStatus?.unverified ? "taxes" : null,
-      findings.environmental?.unverified ? "environmental" : null,
-      findings.zoning?.unverified ? "zoning" : null,
-      findings.access?.unverified ? "access" : null,
-    ].filter((x): x is string => x !== null);
+    const unverified = unansweredChecks(findings);
     if (unverified.length > 0) {
       redFlags.push(`Not verified (no data source answered): ${unverified.join(", ")}`);
     }
@@ -866,7 +891,7 @@ class DueDiligencePodService {
 
     if (findings.access?.legal) {
       greenFlags.push("Legal access confirmed");
-    } else if (!findings.access?.unverified) {
+    } else if (findings.access && !findings.access.unverified) {
       redFlags.push("Access issues");
     }
 
@@ -874,28 +899,44 @@ class DueDiligencePodService {
       greenFlags.push("Strong motivation signals");
     }
 
+    const problemsFound = redFlags.length - (unverified.length > 0 ? 1 : 0);
+    if (unverified.length > 0 && problemsFound === 0) {
+      return {
+        recommendation: NOT_ENOUGH_CHECKED,
+        reasoning: [
+          `No answer yet on: ${unverified.join(", ")}.`,
+          greenFlags.length > 0 ? `Favourable so far: ${greenFlags.join(", ")}.` : "Nothing favourable was found either.",
+          "The asking price was not compared with sales.",
+        ].join(" "),
+        redFlags,
+        greenFlags,
+      };
+    }
+
     const openai = getOpenAIClient();
     
     if (openai) {
       try {
-        const prompt = `Analyze this property due diligence and provide a buy/pass recommendation.
+        const checkScore = (name: string, score: number) => (unverified.includes(name) ? "not checked" : `${score}/100`);
+        const prompt = `Analyze this property due diligence and say whether the findings give a reason to pass.
 
 Investability Score: ${scores.investabilityScore}/100
 Risk Score: ${scores.riskScore}/100
 
 Score Breakdown:
-- Title: ${scores.breakdown.titleScore}/100
-- Tax: ${scores.breakdown.taxScore}/100
-- Environmental: ${scores.breakdown.environmentalScore}/100
-- Zoning: ${scores.breakdown.zoningScore}/100
-- Access: ${scores.breakdown.accessScore}/100
+- Title: ${checkScore("title", scores.breakdown.titleScore)}
+- Tax: ${checkScore("taxes", scores.breakdown.taxScore)}
+- Environmental: ${checkScore("environmental", scores.breakdown.environmentalScore)}
+- Zoning: ${checkScore("zoning", scores.breakdown.zoningScore)}
+- Access: ${checkScore("access", scores.breakdown.accessScore)}
 - Market: ${scores.breakdown.marketScore}/100
 - Owner: ${scores.breakdown.ownerScore}/100
 
 Red Flags: ${redFlags.join(", ") || "None"}
 Green Flags: ${greenFlags.join(", ") || "None"}
 
-Provide a recommendation (strong_buy, buy, hold, pass, or avoid) and a brief reasoning (2-3 sentences).
+The asking price has NOT been compared with sales, so never advise buying.
+Provide a recommendation (price_not_checked when the findings are favourable, or hold, pass, or avoid) and a brief reasoning (2-3 sentences) naming the findings it rests on.
 Format: RECOMMENDATION: [recommendation]
 REASONING: [reasoning]`;
 
@@ -910,12 +951,12 @@ REASONING: [reasoning]`;
         }, { taskType: "due_diligence", orgId: organizationId, origin: "customer" });
 
         const content = response.choices[0]?.message?.content || "";
-        const recMatch = content.match(/RECOMMENDATION:\s*(strong_buy|buy|hold|pass|avoid)/i);
+        const recMatch = content.match(/RECOMMENDATION:\s*(price_not_checked|hold|pass|avoid)\b/i);
         const reasonMatch = content.match(/REASONING:\s*([\s\S]+)/i);
 
         if (recMatch) {
           return {
-            recommendation: recMatch[1].toLowerCase(),
+            recommendation: recMatch[1].toLowerCase() === "price_not_checked" ? PRICE_NOT_CHECKED : recMatch[1].toLowerCase(),
             reasoning: reasonMatch?.[1]?.trim() || "Based on the due diligence analysis.",
             redFlags,
             greenFlags,
@@ -927,10 +968,8 @@ REASONING: [reasoning]`;
     }
 
     let recommendation: string;
-    if (scores.investabilityScore >= 80 && scores.riskScore <= 20) {
-      recommendation = "strong_buy";
-    } else if (scores.investabilityScore >= 70 && scores.riskScore <= 35) {
-      recommendation = "buy";
+    if (scores.investabilityScore >= 70 && scores.riskScore <= 35) {
+      recommendation = PRICE_NOT_CHECKED;
     } else if (scores.investabilityScore >= 50 && scores.riskScore <= 50) {
       recommendation = "hold";
     } else if (scores.investabilityScore >= 30) {
@@ -939,7 +978,11 @@ REASONING: [reasoning]`;
       recommendation = "avoid";
     }
 
-    const reasoning = `Investability score of ${scores.investabilityScore}/100 with risk score of ${scores.riskScore}/100. ${redFlags.length > 0 ? `Key concerns: ${redFlags.slice(0, 2).join(", ")}.` : "No major concerns identified."}`;
+    const reasoning = [
+      greenFlags.length > 0 ? `${greenFlags.length} favourable: ${greenFlags.join(", ")}.` : "Nothing favourable was found.",
+      redFlags.length > 0 ? `Key concerns: ${redFlags.slice(0, 2).join(", ")}.` : "No major concerns identified.",
+      "The asking price was not compared with sales.",
+    ].join(" ");
 
     return {
       recommendation,
@@ -983,6 +1026,7 @@ Key Findings:
 Red Flags: ${(dossier.redFlags as string[] || []).join(", ") || "None"}
 Green Flags: ${(dossier.greenFlags as string[] || []).join(", ") || "None"}
 
+The asking price has not been compared with sales. Say so, and do not advise buying.
 Write a professional executive summary suitable for an investor.`;
 
         const response = await meteredChatCompletion(openai, {
@@ -1005,13 +1049,13 @@ Write a professional executive summary suitable for an investor.`;
   }
 
   private generateFallbackSummary(dossier: DueDiligenceDossier, propertyInfo: string): string {
-    const recommendation = dossier.recommendation?.toUpperCase() || "PENDING";
+    const recommendation = dossier.recommendation || "No recommendation";
     const investability = dossier.investabilityScore || 0;
     const risk = dossier.riskScore || 0;
     const greenFlags = (dossier.greenFlags as string[] || []).length;
     const redFlags = (dossier.redFlags as string[] || []).length;
 
-    return `${propertyInfo} received a ${recommendation} recommendation with an investability score of ${investability}/100 and risk score of ${risk}/100. The analysis identified ${greenFlags} positive indicators and ${redFlags} areas of concern. ${dossier.recommendationReasoning || "Further review may be warranted based on investor criteria."}`;
+    return `${propertyInfo}: ${recommendation}, with an investability score of ${investability}/100 and risk score of ${risk}/100. The analysis identified ${greenFlags} positive indicators and ${redFlags} areas of concern. ${dossier.recommendationReasoning || "Further review may be warranted based on investor criteria."}`;
   }
 
   async getDossier(dossierId: number, organizationId: number): Promise<DueDiligenceDossier | null> {
@@ -1021,7 +1065,7 @@ Write a professional executive summary suitable for an investor.`;
       .where(and(eq(dueDiligenceDossiers.id, dossierId), eq(dueDiligenceDossiers.organizationId, organizationId)))
       .limit(1);
 
-    return dossier || null;
+    return dossier ? withoutUnpricedBuy(dossier) : null;
   }
 
   async getPropertyDossiers(organizationId: number, propertyId: number): Promise<DueDiligenceDossier[]> {
@@ -1036,7 +1080,7 @@ Write a professional executive summary suitable for an investor.`;
       )
       .orderBy(desc(dueDiligenceDossiers.createdAt));
 
-    return dossiers;
+    return dossiers.map(withoutUnpricedBuy);
   }
 
   private async logAgentEvent(

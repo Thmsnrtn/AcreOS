@@ -290,11 +290,10 @@ export function registerTeamMessagingRoutes(app: Express): void {
         })
         .where(and(eq(teamConversations.id, conversationId), eq(teamConversations.organizationId, org.id)));
 
-      // Broadcast via WebSocket so recipients get the message in real-time
-      wsServer.broadcastToOrg(org.id, "message.new", {
-        conversationId,
-        message,
-      });
+      // Broadcast via WebSocket so recipients get the message in real-time.
+      // Only the conversation's participants may read it, so only they are sent it.
+      const participants = new Set(conversation.participantIds);
+      wsServer.broadcastToOrg(org.id, "message.new", { conversationId, message }, (id) => participants.has(id));
 
       // Parse @mentions and create notifications
       const mentionPattern = /@(\w+)/g;

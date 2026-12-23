@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { AcreosMark } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 
 const SECTION_LINKS = [
   { href: "#how", label: "How it works" },
@@ -47,8 +47,7 @@ export function LandingNav() {
     <nav className="lp-nav" aria-label="Primary">
       <div className="lp-nav-row">
         <Link href="/" className="lp-logo" aria-label="AcreOS home">
-          <AcreosMark size={28} className="lp-logo-mark" />
-          AcreOS
+          <EightyChainsLogo size={26} />
         </Link>
         <div className="lp-nav-links">
           {SECTION_LINKS.map((l) => (

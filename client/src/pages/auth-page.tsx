@@ -13,7 +13,7 @@ import { trackCanonicalEvent } from "@/lib/analytics";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { AcreosLogo } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 
 /**
  * Provider-aware entry. AuthPage's body calls useClerk()/useUser() at the
@@ -548,10 +548,10 @@ function AuthPageClerk() {
         {/* Branding — swaps to white-label tenant name when configured */}
         <div className="flex flex-col items-center gap-3">
           {brandName === "AcreOS" ? (
-            // The one AcreOS mark + Fraunces wordmark (components/acreos-logo).
-            <AcreosLogo variant="full" size={36} className="text-foreground" aria-hidden="true" />
+            // The one logo, outlined lettering included (components/eighty-chains-logo).
+            <EightyChainsLogo size={36} className="text-foreground" aria-hidden="true" />
           ) : (
-            // White-label tenants keep their own name; no AcreOS mark.
+            // White-label tenants keep their own name; the product logo never shows.
             <span className="font-display text-2xl font-semibold tracking-tight" aria-hidden="true">{brandName}</span>
           )}
           <p className="text-sm text-muted-foreground text-center">

@@ -295,8 +295,8 @@
   --acr-brand-ink:      #FFFFFF;
   --acr-brand-soft:     rgba(23,75,64,0.12);
   --acr-brand-soft-ink: #174B40;
-  --acr-accent:         #B79A5B;
-  --acr-accent-text:    #7B6536;
+  --acr-accent:         #6F8B14;
+  --acr-accent-text:    #4F680B;
   --acr-pos:            #2F7A3E;
   --acr-pos-text:       #2C733A;
   --acr-pos-soft:       rgba(47,122,62,0.12);
@@ -323,7 +323,7 @@
   --acr-sidebar-ink-2:  #BFD0C5;
   --acr-sidebar-raised: #1D4C41;
   --acr-sidebar-line:   #2A5A4E;
-  --acr-sidebar-brand:  #B6D3BA;
+  --acr-sidebar-brand:  #BFE04A;
   /* HSL parallel — keep in sync with --acr-* above. */
   --background:                   60 26.3% 96.3%;
   --foreground:                   167 27.5% 13.5%;
@@ -352,12 +352,12 @@
   --sidebar-background:           167 53.2% 15.1%;
   --sidebar-foreground:           67 25.0% 93.7%;
   --sidebar-muted-foreground:     141 15.3% 78.2%;
-  --sidebar-primary:              128 24.8% 77.1%;
+  --sidebar-primary:              73.2 70.8% 58.4%;
   --sidebar-primary-foreground:   154 39.6% 10.4%;
   --sidebar-accent:               166 44.8% 20.6%;
   --sidebar-accent-foreground:    67 25.0% 93.7%;
   --sidebar-border:               165 36.4% 25.9%;
-  --sidebar-ring:                 128 24.8% 77.1%;
+  --sidebar-ring:                 73.2 70.8% 58.4%;
   /* Heat + sequential density (maps, heatmaps) */
   --acr-heat-cold:        #526359;
   --acr-heat-warm:        #B7791F;
@@ -394,8 +394,8 @@
   --acr-brand-ink:      #10251C;
   --acr-brand-soft:     rgba(182,211,186,0.16);
   --acr-brand-soft-ink: #B6D3BA;
-  --acr-accent:         #D2B77C;
-  --acr-accent-text:    #D2B77C;
+  --acr-accent:         #BFE04A;
+  --acr-accent-text:    #BFE04A;
   --acr-pos:            #74C08A;
   --acr-pos-text:       #74C08A;
   --acr-pos-soft:       rgba(116,192,138,0.16);
@@ -422,7 +422,7 @@
   --acr-sidebar-ink-2:  #A9B8AE;
   --acr-sidebar-raised: #1A2A24;
   --acr-sidebar-line:   #22352D;
-  --acr-sidebar-brand:  #B6D3BA;
+  --acr-sidebar-brand:  #BFE04A;
   /* HSL parallel — keep in sync with --acr-* above. */
   --background:                   162 22.7% 8.6%;
   --foreground:                   67 25.0% 93.7%;
@@ -451,12 +451,12 @@
   --sidebar-background:           160 27.3% 6.5%;
   --sidebar-foreground:           67 25.0% 93.7%;
   --sidebar-muted-foreground:     140 9.6% 69.2%;
-  --sidebar-primary:              128 24.8% 77.1%;
+  --sidebar-primary:              73.2 70.8% 58.4%;
   --sidebar-primary-foreground:   154 39.6% 10.4%;
   --sidebar-accent:               158 23.5% 13.3%;
   --sidebar-accent-foreground:    67 25.0% 93.7%;
   --sidebar-border:               155 21.8% 17.1%;
-  --sidebar-ring:                 128 24.8% 77.1%;
+  --sidebar-ring:                 73.2 70.8% 58.4%;
   /* Heat + sequential density (maps, heatmaps) */
   --acr-heat-cold:        #8FA79A;
   --acr-heat-warm:        #E3AC52;
@@ -1745,17 +1745,12 @@ body[data-offline-banner="true"] [data-toast-viewport] {
   max-height: 70vh;
 }
 
-/* Command palette backdrop — homestead warm-tinted scrim per prototype
-   acreos/command-palette.jsx:109. Light: bg-sunken (#F1E9D6) at 60%
-   opacity. Dark: bg-sunken (#120B05) at 60%. Blur 10px (prototype's
-   value, gentler than the prior 20px+saturate Apple-vibrancy treatment). */
+/* Command palette backdrop: the colorway's sunken ground at 60%, over a 10px
+   blur (gentler than the prior 20px+saturate Apple-vibrancy treatment). */
 .command-backdrop {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  background: rgba(241, 233, 214, 0.60);
-}
-.dark .command-backdrop {
-  background: rgba(18, 11, 5, 0.60);
+  background: color-mix(in srgb, var(--acr-bg-sunken) 60%, transparent);
 }
 
 /* Command palette spring open */

@@ -13,7 +13,7 @@
  * $495 transaction fee). Own-book deal 61 PUT-closed recorded nothing.
  *
  * The cure routes all three close paths through ONE shared helper
- * (maybeRecordDealCommissionOnClose in server/routes-deals.ts). This suite
+ * (recordCommissionOnClose in server/services/dealCloseCommission.ts). This suite
  * pins, with the commission service mocked at its boundary:
  *
  *   (a) stage-path close → exactly one record, priced off the walked

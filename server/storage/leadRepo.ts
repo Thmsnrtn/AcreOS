@@ -15,6 +15,7 @@ import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../sto
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { inLeadScope, type AssignedLeadScope } from "./leadScope";
+import { apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
 import { stampOwnerSuppression } from "../services/trust/ownerSuppression";
 import { DEFAULT_GRANT_SOURCE, stampConsentForInsert, stampConsentForUpdate, stripConsentForImport } from "../services/consentStamp";
 import { encrypt, isAnyEncryptedEnvelope } from "../services/fieldEncryption";
@@ -136,6 +137,8 @@ export const leadRepo = {
       if (phoneLike) {
         ors.push(ilike(leads.phoneNormalized, phoneLike));
       }
+      const apnKey = apnSearchKey(q);
+      if (apnKey) ors.push(apnMatches(leads.apn, apnKey));
       conditions.push(or(...ors)!);
     }
     const whereClause = and(...conditions);
@@ -243,6 +246,8 @@ export const leadRepo = {
         sql`(${leads.firstName} || ' ' || ${leads.lastName}) ILIKE ${like}`,
       ];
       if (phoneLike) ors.push(ilike(leads.phoneNormalized, phoneLike));
+      const apnKey = apnSearchKey(q);
+      if (apnKey) ors.push(apnMatches(leads.apn, apnKey));
       conditions.push(or(...ors)!);
     }
     const whereClause = and(...conditions);
@@ -510,27 +515,31 @@ export const leadRepo = {
     email?: string;
     phone?: string;
     address?: string;
-  }): Promise<Lead[]> {
+  }, limit = 20): Promise<Lead[]> {
     // Deleted leads are read too, deliberately: this guards import and
     // lead creation, and a deleted row may carry a STOP's doNotContact — a
     // fresh row would be contactable again (DEFECT-0273's one exception).
     // The import then lets a deleted lead that never opted out go
     // (existingLeadBlocksImport), so those sort LAST: twenty of them must not
-    // use up the limit and hide a live or opted-out match.
+    // use up the limit and hide a live or opted-out match. An email or phone
+    // match sorts before a name match for the same reason: a common name must
+    // not hide the person themselves.
     const conditions: SQL[] = [eq(leads.organizationId, orgId)];
 
     const orConditions: SQL[] = [];
 
     if (criteria.email) {
-      orConditions.push(ilike(leads.email, criteria.email.trim()));
+      orConditions.push(sql`lower(trim(${leads.email})) = ${criteria.email.trim().toLowerCase()}`);
     }
 
     if (criteria.phone) {
       const normalizedPhone = criteria.phone.replace(/\D/g, "");
       if (normalizedPhone.length >= 10) {
-        orConditions.push(sql`REPLACE(REPLACE(REPLACE(${leads.phone}, '-', ''), ' ', ''), '(', '') LIKE '%' || ${normalizedPhone.slice(-10)} || '%'`);
+        // phone_normalized is the stored number's digits, however it was typed.
+        orConditions.push(like(leads.phoneNormalized, `%${normalizedPhone.slice(-10)}%`));
       }
     }
+    const samePerson = or(...orConditions);
 
     // A blank first name is a value: an owner's whole name is kept as the last name.
     if (criteria.firstName !== undefined && criteria.lastName) {
@@ -555,8 +564,12 @@ export const leadRepo = {
 
     return await db.select().from(leads)
       .where(and(...conditions))
-      .orderBy(sql`(${leads.deletedAt} IS NOT NULL AND ${leadNotOptedOutSql()})`)
-      .limit(20);
+      .orderBy(
+        sql`(${leads.deletedAt} IS NOT NULL AND ${leadNotOptedOutSql()})`,
+        ...(samePerson ? [sql`(${samePerson}) IS NOT TRUE`] : []),
+        asc(leads.id),
+      )
+      .limit(limit);
   },
 
   async mergeLeads(this: DatabaseStorage, orgId: number, primaryId: number, duplicateId: number): Promise<Lead> {
