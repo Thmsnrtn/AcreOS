@@ -205,7 +205,10 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "A card refund on money already posted must reverse against its note even if the note was deleted since — real money moved; the books must follow it.",
   },
-  "server/services/borrower/portalPaymentPosting.ts#postServicedNoteAchReversal": {
+  // 2026-12-21: the read moved with its body into the function an ACH return
+  // and a hand-recorded reversal share. The hand reversal checks liveNote()
+  // itself, before it gets here.
+  "server/services/borrower/portalPaymentPosting.ts#reverseWholePayment": {
     sites: 1,
     why: "An ACH return on money already posted must reverse against its note even if the note was deleted since — real money moved; the books must follow it.",
   },

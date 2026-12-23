@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -47,6 +48,7 @@ export function RecordPaymentModal({
   const { toast } = useToast();
   const [amount, setAmount] = useState(note.monthlyPayment?.toString() || '');
   const [method, setMethod] = useState('ach');
+  const [extraPrincipal, setExtraPrincipal] = useState(false);
   // The day the money arrived (DEFECT-0265 (3)). A check entered on the 12th
   // that arrived on the 3rd is dated the 3rd, and the late-fee rule measures
   // from it. Today is the default and is not sent: the server dates an
@@ -68,7 +70,7 @@ export function RecordPaymentModal({
   // The preview is an estimate of a real payment: for an amount that cannot be
   // one it shows nothing rather than a negative split.
   const previewAmount = amountProblem ? null : Number(amount);
-  const interestAmount = previewAmount === null ? null : Math.min(balance * interestRate, previewAmount);
+  const interestAmount = previewAmount === null ? null : extraPrincipal ? 0 : Math.min(balance * interestRate, previewAmount);
   const principalAmount = previewAmount === null || interestAmount === null ? null : Math.max(0, previewAmount - interestAmount);
 
   const handleSubmit = () => {
@@ -80,6 +82,7 @@ export function RecordPaymentModal({
       amount: amount,
       paymentMethod: method,
       ...(receivedDate && receivedDate !== today ? { receivedDate } : {}),
+      ...(extraPrincipal ? { extraPrincipal: true as const } : {}),
     }, {
       onSuccess: onClose,
       // A refused payment says why — the server's own sentence (amount over the
@@ -164,6 +167,23 @@ export function RecordPaymentModal({
                   {shownAmountProblem}
                 </p>
               )}
+            </div>
+
+            <div className="flex items-start gap-3">
+              <Checkbox
+                id="checkbox-extra-principal"
+                className="mt-0.5"
+                checked={extraPrincipal}
+                onCheckedChange={(checked) => { setExtraPrincipal(checked === true); setRefusal(null); }}
+                aria-describedby="extra-principal-hint"
+                data-testid="checkbox-extra-principal"
+              />
+              <div className="space-y-1">
+                <Label htmlFor="checkbox-extra-principal">Extra principal</Label>
+                <p id="extra-principal-hint" className="text-xs text-muted-foreground">
+                  All of it reduces the balance. It does not count as a monthly payment, and the due date stays the same.
+                </p>
+              </div>
             </div>
 
             <div className="space-y-2">

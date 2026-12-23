@@ -989,8 +989,21 @@ async function paymentsForStatement(
     .orderBy(asc(paymentApplications.appliedAt));
 }
 
+/**
+ * The money one application row says came in. Money released from suspense was
+ * received earlier, so it is not received again; a payment taken back (a
+ * refund, a return, a reversal) takes back its unapplied part with the rest.
+ */
+function receivedCents(p: PaymentApplication): number {
+  const applied =
+    p.appliedToPrincipalCents + p.appliedToInterestCents + p.appliedToEscrowCents + p.appliedToFeesCents;
+  return applied + (applied < 0 ? p.appliedToSuspenseCents : Math.max(p.appliedToSuspenseCents, 0));
+}
+
 function paymentLabel(p: PaymentApplication, cycleStart: Date): string {
-  const label = p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
+  const label =
+    receivedCents(p) < 0 ? "Payment reversed"
+      : p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
   return p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label;
 }
 
@@ -1056,22 +1069,12 @@ async function computeStatementFields(
     pastPaymentBreakdown.escrowCents += p.appliedToEscrowCents;
     pastPaymentBreakdown.feesCents += p.appliedToFeesCents;
     pastPaymentBreakdown.unappliedCents += p.appliedToSuspenseCents;
-    pastPaymentBreakdown.totalReceivedCents +=
-      p.appliedToPrincipalCents +
-      p.appliedToInterestCents +
-      p.appliedToEscrowCents +
-      p.appliedToFeesCents +
-      Math.max(p.appliedToSuspenseCents, 0);
+    pastPaymentBreakdown.totalReceivedCents += receivedCents(p);
 
     transactions.push({
       date: new Date(p.appliedAt).toISOString().slice(0, 10),
       label: paymentLabel(p, cycleStart),
-      amountCents:
-        p.appliedToPrincipalCents +
-        p.appliedToInterestCents +
-        p.appliedToEscrowCents +
-        p.appliedToFeesCents +
-        Math.max(p.appliedToSuspenseCents, 0),
+      amountCents: receivedCents(p),
       appliedTo: p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
     });
   }

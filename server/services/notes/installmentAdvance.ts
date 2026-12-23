@@ -84,6 +84,39 @@ export function installmentAdvance(input: InstallmentAdvanceInput): InstallmentA
   return { installments, nextPaymentDate: next };
 }
 
+/**
+ * The advance above, read backwards for a payment being taken back: how many
+ * installments the note moved past from `before` to `after`, and the due date
+ * to go back to. Null when `after` is not a whole number of monthly steps from
+ * `before`: somebody set the date by hand since, and the step is not ours to undo.
+ */
+export function installmentsPaidBetween(input: {
+  before: Date | null;
+  after: Date | null;
+  /** When the payment was received: the date a note with no due date moves from. */
+  paidAt: Date;
+}): InstallmentAdvance | null {
+  const { before, after, paidAt } = input;
+  if (before === null) {
+    if (after === null) return { installments: 0, nextPaymentDate: null };
+    return after.getTime() === addMonths(paidAt, 1).getTime() ? { installments: 1, nextPaymentDate: null } : null;
+  }
+  if (after === null) return null;
+  let installments = 0;
+  let step = before;
+  while (step.getTime() < after.getTime()) {
+    step = addMonths(step, 1);
+    installments++;
+  }
+  return step.getTime() === after.getTime() ? { installments, nextPaymentDate: before } : null;
+}
+
+/** Put the last `count` paid schedule rows back to pending. */
+export function unmarkInstallmentsPaid<T extends { status: string }>(schedule: T[], count: number): T[] {
+  const back = new Set(schedule.flatMap((s, i) => (s.status === "paid" ? [i] : [])).slice(-count));
+  return schedule.map((s, i) => (back.has(i) ? { ...s, status: "pending" } : s));
+}
+
 /** Mark the first `count` pending schedule rows paid. */
 export function markInstallmentsPaid<T extends { status: string }>(schedule: T[], count: number): T[] {
   let left = count;

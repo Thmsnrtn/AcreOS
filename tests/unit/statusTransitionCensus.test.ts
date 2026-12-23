@@ -20,6 +20,10 @@
  *             balance was restored; otherwise the locked status stands.
  *             It cannot activate a pending note — 'pending' is never
  *             the locked status it lifts, and the guard names paid_off.
+ *             A payment the lender takes back by hand (2026-12-21) shares
+ *             the ACH-return site and hands it the status the note had
+ *             before that payment. That cannot activate a pending note
+ *             either: a payment leaves a pending note pending.
  *   GATE      noteRepo.updateNote's two `.set(setValues)` writes (the
  *             set is a variable, so the content rule cannot see it):
  *             the ONLY indirect sites allowed, in the one file that
@@ -150,6 +154,8 @@ describe("status-transition census — every .update(notes) site is classified (
       expect(r.setText).toMatch(/\? ["']active["']/);
       expect(r.setText).toContain(": locked.status");
     }
+    // One of them may be told the status the note had before the payment.
+    expect(reversals.filter((r) => /status:\s*rev\.status \?\?/.test(r.setText))).toHaveLength(1);
   });
 
   it("indirect .set(variable) writes into notes exist ONLY in noteRepo.updateNote, beside the gate call", () => {
