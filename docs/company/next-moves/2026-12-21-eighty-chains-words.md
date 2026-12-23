@@ -45,7 +45,11 @@ name on a white-label page.
 ### Left open
 
 - Terms, privacy policy, data processing agreement, riders, contract clauses and
-  consent wording keep the earlier name until the founder approves the text.
+  consent wording keep the earlier name until the founder approves the text. So do
+  the statements made in the product's name that go with them: the disclaimers on
+  reports and worksheets, the renewal and cancellation notices, the borrower
+  erasure letter, the privacy request and privacy settings wording, and the
+  texting-consent notes. The check in `oldNameStaysGone.test.ts` lists each one.
 - `/compare/acreos-vs-*` page addresses, the newsletter address and the brand's
   internal slug keep the earlier name. Changing a public address needs a redirect.
 - Browser tab titles end in "· Eighty Chains" for white-label organizations too.

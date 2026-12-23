@@ -122,10 +122,10 @@ export function annualRenewalNotice(o: { planName: string; renewsOn: Date; amoun
   const cancelByDate = fmt(o.cancelBy ?? o.renewsOn);
   const chargeDate = fmt(o.chargeOn ?? o.renewsOn);
   const amount = money(o.amountCents, o.currency);
-  const products = (o.products && o.products.length > 0 ? o.products : [`Eighty Chains ${o.planName} plan`]).join(", ");
+  const products = (o.products && o.products.length > 0 ? o.products : [`AcreOS ${o.planName} plan`]).join(", ");
   const cancelUrl = `${o.appUrl}${CANCEL_PATH}`;
   const lines = [
-    `Your Eighty Chains ${o.planName} plan renews automatically on ${date} unless you cancel.`,
+    `Your AcreOS ${o.planName} plan renews automatically on ${date} unless you cancel.`,
     `Renewal term: one year. Amount: ${amount} (plus applicable tax), charged once to your payment method on file.`,
     `Products charged at renewal: ${products}.`,
     `If you do not cancel by ${cancelByDate}, ${amount} (plus applicable tax) will be charged to your payment method on file on ${chargeDate}, and your plan will renew for one year.`,
@@ -133,9 +133,9 @@ export function annualRenewalNotice(o: { planName: string; renewsOn: Date; amoun
     `Questions: ${SUPPORT_CONTACT}, or reply to this email.`,
   ];
   return {
-    subject: `Your Eighty Chains plan renews on ${date} for ${amount}`,
-    html: `<p>${lines[0]}</p><p>${lines[1]}</p><p>${lines[2]}</p><p>${lines[3]}</p><p>To cancel, open <a href="${cancelUrl}">Settings → Billing</a> and choose Cancel subscription — it takes one click and ends the plan at the close of the current year.</p><p>Questions: ${SUPPORT_CONTACT}, or reply to this email.</p><p>— Eighty Chains</p>`,
-    text: lines.join("\n\n") + "\n\n— Eighty Chains",
+    subject: `Your AcreOS plan renews on ${date} for ${amount}`,
+    html: `<p>${lines[0]}</p><p>${lines[1]}</p><p>${lines[2]}</p><p>${lines[3]}</p><p>To cancel, open <a href="${cancelUrl}">Settings → Billing</a> and choose Cancel subscription — it takes one click and ends the plan at the close of the current year.</p><p>Questions: ${SUPPORT_CONTACT}, or reply to this email.</p><p>— AcreOS</p>`,
+    text: lines.join("\n\n") + "\n\n— AcreOS",
   };
 }
 
@@ -145,8 +145,8 @@ export function autoRenewalAcknowledgment(o: { termsText: string; appUrl: string
   const policy = "Cancellation policy: you can cancel any time online; the plan stays active until the end of the period you have paid for, and you are not charged again.";
   const how = `How to cancel: Settings → Billing → Cancel subscription (${cancelUrl}), or email ${SUPPORT_CONTACT}.`;
   return {
-    subject: "Your Eighty Chains subscription: renewal terms and how to cancel",
-    html: `<p>Thanks for subscribing. Please keep this email.</p><p>${o.termsText}</p><p>${policy}</p><p>How to cancel: <a href="${cancelUrl}">Settings → Billing → Cancel subscription</a>, or email ${SUPPORT_CONTACT}.</p><p>— Eighty Chains</p>`,
-    text: `Thanks for subscribing. Please keep this email.\n\n${o.termsText}\n\n${policy}\n\n${how}\n\n— Eighty Chains`,
+    subject: "Your AcreOS subscription: renewal terms and how to cancel",
+    html: `<p>Thanks for subscribing. Please keep this email.</p><p>${o.termsText}</p><p>${policy}</p><p>How to cancel: <a href="${cancelUrl}">Settings → Billing → Cancel subscription</a>, or email ${SUPPORT_CONTACT}.</p><p>— AcreOS</p>`,
+    text: `Thanks for subscribing. Please keep this email.\n\n${o.termsText}\n\n${policy}\n\n${how}\n\n— AcreOS`,
   };
 }

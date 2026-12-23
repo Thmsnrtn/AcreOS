@@ -43,7 +43,7 @@ export function DataRetentionLetter(ctx: BorrowerLetterContext) {
           <Shield className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" /> {letter.title}
         </CardTitle>
         <CardDescription>
-          A plain-English letter about erasure requests from borrowers. It describes how Eighty Chains works as of{" "}
+          A plain-English letter about erasure requests from borrowers. It describes how AcreOS works as of{" "}
           <span className="tabular-nums" data-testid="letter-reviewed-on">{reviewedOn}</span>.
         </CardDescription>
       </CardHeader>

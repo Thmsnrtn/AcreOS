@@ -117,13 +117,14 @@ interface Allowed {
 }
 
 const LEGAL = "legal text a customer agrees to; changes when the founder approves the wording";
+const STATEMENT = "a legal, privacy or renewal statement made in the product's name; changes with the legal text";
 const CONSENT = "consent wording stored as evidence with its version; changes with the legal text";
 
 const ALLOWED: Allowed[] = [
   { file: /^client\/src\/legal\/|^client\/src\/lib\/legal-entity\.ts$/, why: LEGAL },
   { file: /^client\/src\/pages\/terms-history\.tsx$/, why: "record of what each version of the terms said" },
-  { file: /^client\/src\/pages\/terms\.tsx$/, has: "Please read it carefully before using", why: LEGAL },
-  { file: /^client\/src\/pages\/privacy\.tsx$/, has: "is committed to protecting the", why: LEGAL },
+  { file: /^client\/src\/pages\/terms\.tsx$/, why: LEGAL },
+  { file: /^client\/src\/pages\/privacy\.tsx$/, why: LEGAL },
   { file: /^client\/src\/pages\/sub-processors\.tsx$/, has: "Data Processing Addendum (DPA) with", why: LEGAL },
   { file: /^server\/services\/contracts\/contractAssembly\.ts$/, has: "is not a party to this", why: LEGAL },
   { file: /^server\/routes-deal-rooms\.ts$/, has: "Marketplace Seller", why: LEGAL },
@@ -131,7 +132,13 @@ const ALLOWED: Allowed[] = [
   { file: /^client\/src\/components\/sign\/EsignConsentDialog\.tsx$/, why: CONSENT },
   { file: /^client\/src\/pages\/fcra-substantive-form\.tsx$/, has: "obtained through AcreOS triggers", why: CONSENT },
   { file: /^client\/src\/pages\/fcra-substantive-form\.tsx$/, has: "I understand AcreOS retains audit metadata", why: CONSENT },
-  { file: /^shared\/billing\/autoRenewalTerms\.ts$/, has: "Automatic renewal: your", why: CONSENT },
+  { file: /^shared\/billing\/autoRenewalTerms\.ts$/, why: CONSENT },
+  { file: /^server\/services\/legalDisclaimers\.ts$/, why: STATEMENT },
+  { file: /^server\/services\/tcpaCompliance\.ts$/, has: "The carrier treats YES as re-subscribe", why: STATEMENT },
+  { file: /^client\/src\/components\/tcpa-compliance-banner\.tsx$/, has: "automatically suppresses contacts", why: STATEMENT },
+  { file: /^client\/src\/pages\/privacy-settings\.tsx$/, why: STATEMENT },
+  { file: /^client\/src\/components\/borrower\/DataRetentionLetter\.tsx$/, has: "erasure requests from borrowers", why: STATEMENT },
+  { file: /^shared\/privacy\/(borrowerErasureLetter|dsarIdentityPosture)\.ts$/, why: STATEMENT },
   { file: /^shared\/schema\/comms-email\.ts$/, has: "Powered by AcreOS", why: "column default already in the database; inserts pass the new text and reads show it" },
   { file: /^server\/utils\/storedProductName\.ts$/, why: "the exact stored texts it replaces on read" },
   { file: /^shared\/governance\/constitution\.ts$/, has: "to run ads for this AcreOS only", why: "the founder's own words, quoted" },

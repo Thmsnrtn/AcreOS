@@ -304,7 +304,7 @@ const STOP_KEYWORDS = new Set([
 // ─── RE-SUBSCRIBE: START / UNSTOP only — never a bare YES ────────────────────
 // Twilio's Advanced Opt-Out (and the carriers) treat START, YES and UNSTOP as
 // opt-in keywords: when a number that sent STOP later texts YES, Twilio lifts
-// its own block on that sender. Eighty Chains deliberately does NOT follow it on YES:
+// its own block on that sender. AcreOS deliberately does NOT follow it on YES:
 //
 //   - "Yes" is the most common reply a seller sends to anything ("Yes, still
 //     own it", "yes call me"). Read as re-consent it turned an ordinary answer
@@ -315,7 +315,7 @@ const STOP_KEYWORDS = new Set([
 //     clear, affirmative re-consent the TCPA asks for.
 //   - Being STRICTER than the carrier is always consistent with it: Twilio
 //     lifting its block only means a send would no longer be refused at the
-//     carrier; Eighty Chains still refusing to send cannot violate anything. The
+//     carrier; AcreOS still refusing to send cannot violate anything. The
 //     reverse (re-subscribing where the carrier still blocks) would be the
 //     inconsistent direction.
 //
@@ -416,7 +416,7 @@ export type OptSignal = 'opt_out' | 'opt_in' | 'carrier_opt_in';
  * Detect if an inbound SMS is an opt-out or opt-in signal.
  *   - 'opt_out'        — a STOP keyword, or natural-language revocation;
  *   - 'opt_in'         — START / UNSTOP / OPTIN (re-subscribes);
- *   - 'carrier_opt_in' — a bare YES: the carrier re-subscribes, Eighty Chains only records it;
+ *   - 'carrier_opt_in' — a bare YES: the carrier re-subscribes, AcreOS only records it;
  *   - null             — an ordinary message.
  */
 export function detectOptKeyword(messageBody: string): OptSignal | null {
@@ -454,7 +454,7 @@ export async function processOptKeyword(
         entityId: lead.id,
         action: 'tcpa_carrier_opt_in_not_applied',
         description:
-          'Lead replied YES after opting out. The carrier treats YES as re-subscribe; Eighty Chains does not — ' +
+          'Lead replied YES after opting out. The carrier treats YES as re-subscribe; AcreOS does not — ' +
           'the lead stays do-not-contact until they reply START or UNSTOP.',
         metadata: { messageSid, phone, keyword: messageBody.trim(), inboundText: messageBody, channel: 'sms' },
       });

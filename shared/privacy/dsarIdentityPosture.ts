@@ -23,16 +23,16 @@ export const DSAR_IDENTITY_POSTURE = {
   leadSubjectsPerOrganization: true,
   acceptedMethods: [
     "signed_in_account_request",   // the intake came from the subject's own authenticated session (routes-gdpr shim)
-    "operator_email_loop",         // founder confirmed by a reply from the address on file — sent by the founder by hand; Eighty Chains sends nothing
+    "operator_email_loop",         // founder confirmed by a reply from the address on file — sent by the founder by hand; AcreOS sends nothing
     "operator_document_check",     // founder checked a government ID or equivalent out-of-band
     "controller_org_attestation",  // the customer org (the controller for its leads) attested in writing
   ] as const,
   minEvidenceNoteChars: 20,
   /** Quotable statement — PR bodies and the UI quote this verbatim. */
   statement:
-    "Eighty Chains acts on a data-subject request only after a founder records an identity check on that request, " +
+    "AcreOS acts on a data-subject request only after a founder records an identity check on that request, " +
     "and only for a subject whose email on file exactly matches the requester's email. A person without an " +
-    "Eighty Chains account (a lead or borrower) is handled one customer organization at a time: a phone, name or " +
+    "AcreOS account (a lead or borrower) is handled one customer organization at a time: a phone, name or " +
     "address match never qualifies, and the same email in another organization is a separate subject. This " +
     "is the strictest plausible default, pending counsel's identity-verification standard (Q-C1/Q-C2/Q-C3).",
 } as const;
