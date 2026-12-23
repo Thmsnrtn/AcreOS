@@ -23,6 +23,7 @@ import {
   timestamp,
   index,
 } from "drizzle-orm/pg-core";
+import { MAIN_DOMAIN } from "../brand";
 
 // ============================================
 // SOREN_SEO_RANKINGS
@@ -72,4 +73,4 @@ export const SOREN_RANK_CHANGE_THRESHOLD = 10;
  * deterministic — flip via service-level override if a staging host needs
  * to track separately.
  */
-export const SOREN_SEO_HOST = "acreos.io";
+export const SOREN_SEO_HOST = MAIN_DOMAIN;

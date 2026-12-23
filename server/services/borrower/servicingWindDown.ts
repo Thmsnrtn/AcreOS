@@ -19,6 +19,7 @@
  * then the pass stops trying and says so in its result.
  */
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { appOrigin } from "../../utils/appOrigin";
 import { leads, notes, organizations, teamMembers } from "@shared/schema";
 import { db } from "../../db";
 import { logger } from "../../utils/logger";
@@ -224,7 +225,7 @@ async function sendLenderNotice(
 }
 
 function appUrl(): string {
-  return (process.env.APP_URL || "https://app.acreos.io").replace(/\/$/, "");
+  return appOrigin();
 }
 
 function escapeHtml(s: string): string {

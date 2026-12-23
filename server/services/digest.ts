@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { appOrigin } from "../utils/appOrigin";
 import { digestSubscriptions, organizations, leads, campaigns, notes, payments, teamMembers, pendingActions } from '@shared/schema';
 import { eq, and, gte, lte, sql, isNull, or, lt, gt } from 'drizzle-orm';
 import { storage } from '../storage';
@@ -15,7 +16,7 @@ import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
 import { asksVisibleTo, type LeadViewer } from "./noticeLeadScope";
 
 /** Absolute base for the digest's deep links (same source as dunning.ts). */
-const APP_URL = process.env.APP_URL || "https://app.acreos.io";
+const APP_URL = appOrigin();
 
 export interface DigestData {
   organizationId: number;

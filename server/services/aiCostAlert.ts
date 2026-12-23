@@ -22,6 +22,7 @@
  */
 
 import { logger } from "../utils/logger";
+import { BRAND_EMAIL } from "@shared/brand";
 import { clock } from "../utils/clock";
 
 export type AiCeilingTripScope = "platform" | "platform_background" | "org" | "org_background";
@@ -86,7 +87,7 @@ export async function notifyAiCeilingTrip(trip: AiCeilingTrip): Promise<void> {
     }
 
     const { emailService } = await import("./emailService");
-    const from = process.env.AI_COST_ALERT_FROM ?? "alerts@acreos.io";
+    const from = process.env.AI_COST_ALERT_FROM ?? BRAND_EMAIL.alerts;
     const result = await emailService.sendEmail({
       to,
       from,

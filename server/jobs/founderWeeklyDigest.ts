@@ -22,6 +22,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import { SUBSCRIPTION_EVENT, tierRank } from "@shared/billing/subscriptionEventVocabulary";
 import {
   organizations,
@@ -922,7 +923,7 @@ export async function sendFounderWeeklyDigest(): Promise<{ sent: number; failed:
 
   try {
     const data = await collectWeeklyData();
-    const appUrl = process.env.APP_URL || "https://app.acreos.io";
+    const appUrl = appOrigin();
     let ranOnItsOwn: Array<{ moveKind: string; domain: string; undone: boolean }> = [];
     try {
       const { getWeeklyAutopilotDigest } = await import("../services/autopilot/weeklyAutopilotDigest");

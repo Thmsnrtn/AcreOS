@@ -1,4 +1,5 @@
 import { getUncachableStripeClient, getStripeSecretKey } from './stripeClient';
+import { appOrigin } from "./utils/appOrigin";
 import { storage, db } from './storage';
 import { withTransaction } from './db';
 import { SUBSCRIPTION_EVENT } from '@shared/billing/subscriptionEventVocabulary';
@@ -696,10 +697,10 @@ export class WebhookHandlers {
                   <li><strong>Properties:</strong> ${limits.properties}</li>
                   <li><strong>Included AI:</strong> ${limits.ai}</li>
                 </ul>
-                <p><a href="${process.env.APP_URL || 'https://app.acreos.io'}">Go to your dashboard</a></p>
+                <p><a href="${appOrigin()}">Go to your dashboard</a></p>
                 <p>— The AcreOS Team</p>
               `,
-              text: `Welcome to AcreOS ${tierName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${process.env.APP_URL || 'https://app.acreos.io'}`,
+              text: `Welcome to AcreOS ${tierName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${appOrigin()}`,
             });
             logger.info(`[webhook] Welcome email sent to ${userEmail} for ${tierName} plan`);
           }
@@ -742,7 +743,7 @@ export class WebhookHandlers {
         currency: m.auto_renewal_currency || 'usd',
         trialDays: Number(m.auto_renewal_trial_days) || 0,
       });
-      const ack = autoRenewalAcknowledgment({ termsText, appUrl: process.env.APP_URL || 'https://acreos.io' });
+      const ack = autoRenewalAcknowledgment({ termsText, appUrl: appOrigin() });
       const { emailService } = await import('./services/emailService');
       const organizationId = Number(m.organizationId) || undefined;
       // One acknowledgment per checkout session: a redelivered webhook replays, it does not resend.
@@ -777,7 +778,7 @@ export class WebhookHandlers {
       const renewsOn = renewsAtMs
         ? new Date(renewsAtMs).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
         : 'your next billing date';
-      const appUrl = process.env.APP_URL || 'https://acreos.io';
+      const appUrl = appOrigin();
       const billingUrl = `${appUrl}/settings?tab=billing`;
 
       const { emailService } = await import('./services/emailService');
@@ -1013,10 +1014,10 @@ export class WebhookHandlers {
               <h2>Subscription Cancelled</h2>
               <p>Your AcreOS ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.</p>
               <p>Your data is preserved — you can re-subscribe at any time to pick up where you left off.</p>
-              <p><a href="${process.env.APP_URL || 'https://app.acreos.io'}/settings">Re-subscribe</a></p>
+              <p><a href="${appOrigin()}/settings">Re-subscribe</a></p>
               <p>— The AcreOS Team</p>
             `,
-            text: `Your AcreOS ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${process.env.APP_URL || 'https://app.acreos.io'}/settings\n\n— The AcreOS Team`,
+            text: `Your AcreOS ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The AcreOS Team`,
           });
         }
       } catch (emailErr) {

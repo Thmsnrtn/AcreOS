@@ -26,12 +26,13 @@
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { APP_ORIGIN, MAIN_DOMAIN } from "./lib/brand.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 const WELL_KNOWN = resolve(ROOT, "client/public/.well-known");
 
-const CANONICAL = "https://acreos.io";
+const CANONICAL = APP_ORIGIN;
 
 // db.ts throws without DATABASE_URL even though we never query it here.
 if (!process.env.DATABASE_URL) {
@@ -131,7 +132,7 @@ const aiPlugin = {
       "Send Authorization: Bearer <api-key>. Create an API key in AcreOS Settings; the key determines the organization and the readable scopes.",
   },
   openapi_url: `${CANONICAL}/api/docs/openapi.json`,
-  contact_email: "support@acreos.io",
+  contact_email: `support@${MAIN_DOMAIN}`,
   legal_info_url: `${CANONICAL}/terms`,
 };
 

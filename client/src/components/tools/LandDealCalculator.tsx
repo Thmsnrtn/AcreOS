@@ -8,6 +8,7 @@
  * lower-end Android during the 390px verification.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { APP_ORIGIN } from "@shared/brand";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -214,7 +215,7 @@ export function LandDealCalculator({ embed = false }: Props) {
               <p className="pt-2 text-center text-xs text-muted-foreground">
                 Powered by{" "}
                 <a
-                  href="https://acreos.io/tools/calculator?utm_source=embed&utm_medium=iframe"
+                  href={`${APP_ORIGIN}/tools/calculator?utm_source=embed&utm_medium=iframe`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-medium underline underline-offset-2 hover:text-foreground"
@@ -241,7 +242,7 @@ export function LandDealCalculator({ embed = false }: Props) {
               Drop this snippet into any page. Free to use; we'd love a backlink.
             </p>
             <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs">
-              <code data-testid="calc-embed-snippet">{`<iframe src="https://acreos.io/tools/calculator/embed" width="100%" height="700" frameborder="0"></iframe>`}</code>
+              <code data-testid="calc-embed-snippet">{`<iframe src="${APP_ORIGIN}/tools/calculator/embed" width="100%" height="700" frameborder="0"></iframe>`}</code>
             </pre>
             <Button
               type="button"

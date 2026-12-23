@@ -9,6 +9,7 @@
  */
 
 import { useEffect } from "react";
+import { PRODUCT_NAME } from "@shared/brand";
 import { useQuery } from "@tanstack/react-query";
 import { hasAnyClerkSession } from "@/lib/clerk-session-detect";
 import { nullOn404 } from "@/lib/fetch-honesty";
@@ -143,11 +144,11 @@ export function useWhiteLabel() {
 
 /**
  * Returns the brand name for the current tenant, falling back to
- * "AcreOS" when no white-label config is set. Call this wherever you'd
- * otherwise hardcode the string "AcreOS" in user-visible copy so
+ * PRODUCT_NAME when no white-label config is set. Call this wherever you'd
+ * otherwise hardcode the product's name in user-visible copy so
  * reseller (Kim) white-label tenants don't leak the platform brand.
  */
 export function useBrandName(): string {
   const { brandName } = useWhiteLabel();
-  return brandName || "AcreOS";
+  return brandName || PRODUCT_NAME;
 }

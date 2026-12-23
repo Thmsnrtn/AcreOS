@@ -15,6 +15,7 @@
  * cache, so a popular report is one DB read.
  */
 import { useEffect, useRef, useState } from "react";
+import { APP_ORIGIN } from "@shared/brand";
 import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Check, Landmark, Lock, MapPin, Share2 } from "lucide-react";
@@ -391,10 +392,10 @@ export default function PublicParcelReportPage() {
     <main className="min-h-screen bg-background pb-24 lg:pb-0">
       {report && (
         <OpenGraph
-          url={`https://acreos.io/p/${report.state.toLowerCase()}/${report.countySlug}/${encodeURIComponent(report.apn)}`}
+          url={`${APP_ORIGIN}/p/${report.state.toLowerCase()}/${report.countySlug}/${encodeURIComponent(report.apn)}`}
           title={`${title} — AcreOS`}
           description={description}
-          image={`https://acreos.io/p/${report.state.toLowerCase()}/${report.countySlug}/${encodeURIComponent(report.apn)}/og.png`}
+          image={`${APP_ORIGIN}/p/${report.state.toLowerCase()}/${report.countySlug}/${encodeURIComponent(report.apn)}/og.png`}
         />
       )}
 
