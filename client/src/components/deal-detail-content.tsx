@@ -757,7 +757,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               {/* W6.1 — the wholesaler's assignment-of-contract flow. Renders
                   only for wholesaler orgs (or when assignment records already
                   exist on this deal) — the panel self-gates. */}
-              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} />
+              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} dealStatus={deal.status} propertyStatus={deal.property?.status} />
 
               {/* Slice 5 (docs/docstore-design-2026-11.md §9) — the customer's
                   OWN PDFs on this deal (PSA, title commitment, deed). Sits
