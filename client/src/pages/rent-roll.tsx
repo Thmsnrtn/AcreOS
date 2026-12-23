@@ -73,7 +73,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor, QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useOrganization, useUserPermissions } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
@@ -81,6 +81,9 @@ import { queryClient } from "@/lib/queryClient";
 import { useOperationKey } from "@/hooks/use-operation-key";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Verbs } from "@/lib/labels";
+import { DepositReturnDialog, DepositReturnFacts, depositAnsweredLabel } from "@/components/rentals/deposit-return";
+import { LeasePastEndNotice } from "@/components/rentals/lease-past-end";
+import { LeaseActionDialog, type LeaseAction } from "@/components/rentals/lease-row-actions";
 
 import {
   allocatePayment,
@@ -88,6 +91,9 @@ import {
   type OpenChargeForAllocation,
 } from "@shared/rental/paymentAllocation";
 import type { LateFeeProposal } from "@shared/rental/lateFeeProposal";
+import { depositIsAnswered, type DepositReturnRecord } from "@shared/rental/depositReturn";
+import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
+import type { LeasePastEnd } from "@shared/rental/leasePastEnd";
 import {
   computeDepositDeadlineFrom,
   depositDeadlineCountdown,
@@ -108,6 +114,8 @@ interface AgingResponse {
   charges: Array<{
     id: string;
     lease_id: string;
+    /** Property, unit and tenants, named by the server. */
+    lease_label?: string;
     charged_for_month: string;
     due_date: string;
     amount_cents: number;
@@ -142,6 +150,19 @@ interface Lease {
   securityDepositCents: number;
   isSection8: boolean;
   state: string;
+  /** Property, unit and tenants, named by the server. */
+  label?: string;
+  /** Set while the lease is active past its end date. */
+  pastEnd?: LeasePastEnd | null;
+  /** Security plus pet deposit, and what was done with it. */
+  deposit?: { totalCents: number; record: DepositReturnRecord };
+}
+
+/** A lease the operator chose to end or renew from this page. */
+interface ChosenLease {
+  action: LeaseAction;
+  lease: { id: string; status: string; endDate: string | null };
+  name: string;
 }
 
 interface LedgerCharge {
@@ -198,6 +219,7 @@ interface ScheduledPreviewResponse {
   throughDate: string;
   leases: Array<{
     leaseId: string;
+    label?: string;
     unitLabel: string | null;
     create: Array<{ chargedForMonth: string; amountCents: number }>;
     /** Months before the first one on the ledger: offered, never posted unasked. */
@@ -205,6 +227,8 @@ interface ScheduledPreviewResponse {
     skipped: Array<{ chargedForMonth: string; code: string }>;
     totalToPostCents: number;
   }>;
+  /** Active leases past their end date: nothing more is posted on these. */
+  pastEnd?: Array<LeasePastEnd & { leaseId: string; label?: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,6 +329,7 @@ export default function RentRollPage() {
   useDocumentTitle("Rent roll — AcreOS");
   const [selectedLeaseId, setSelectedLeaseId] = useState<string | null>(null);
   const [feeChargeId, setFeeChargeId] = useState<string | null>(null);
+  const [chosenLease, setChosenLease] = useState<ChosenLease | null>(null);
 
   // Commercial orgs run the SAME rent ledger, but the state statutory late-fee
   // surface is residential-only: a commercial late fee is contractual (set by
@@ -521,7 +546,7 @@ export default function RentRollPage() {
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="font-mono text-xs">{c.lease_id.slice(0, 8)}…</div>
+                            <div className="text-sm">{c.lease_label ?? LEASE_NAME_MISSING}</div>
                             <div className="text-xs text-muted-foreground mt-0.5">
                               {String(c.charged_for_month).slice(0, 10)} · due{" "}
                               {String(c.due_date).slice(0, 10)}
@@ -600,7 +625,7 @@ export default function RentRollPage() {
                       <tbody>
                         {charges.map((c) => (
                           <tr key={c.id} className="border-b border-border/40">
-                            <td className="px-3 py-2 font-mono text-xs">{c.lease_id.slice(0, 8)}…</td>
+                            <td className="px-3 py-2">{c.lease_label ?? LEASE_NAME_MISSING}</td>
                             <td className="px-3 py-2">{String(c.charged_for_month).slice(0, 10)}</td>
                             <td className="px-3 py-2">{String(c.due_date).slice(0, 10)}</td>
                             <td
@@ -664,18 +689,19 @@ export default function RentRollPage() {
       ) : null}
 
       {/* Rent due — the leases' own schedules, posted only when you post them. */}
-      <RentDueSection />
+      <RentDueSection onLeaseAction={setChosenLease} />
 
       {/* Lease ledger — allocation, explained, and the record-payment path. */}
       <LeaseLedgerSection
         leases={leases}
-        isLoading={leasesQuery.isLoading}
+        leasesQuery={leasesQuery}
         selectedLeaseId={selectedLeaseId}
         onSelectLease={setSelectedLeaseId}
+        onLeaseAction={setChosenLease}
       />
 
       {/* Security-deposit statutory clock. */}
-      <DepositClockSection leases={leases} isLoading={leasesQuery.isLoading} />
+      <DepositClockSection leases={leases} leasesQuery={leasesQuery} />
 
       {/* Late-fee rule reference — residential ONLY. Commercial late fees are
           contractual (set by the lease), not statutory, so the residential
@@ -774,6 +800,18 @@ export default function RentRollPage() {
           charge={feeCharge}
         />
       )}
+
+      {/* Above the lists, so its result stays after the lease leaves them. */}
+      {chosenLease && (
+        <LeaseActionDialog
+          key={`${chosenLease.action}-${chosenLease.lease.id}`}
+          action={chosenLease.action}
+          lease={chosenLease.lease}
+          name={chosenLease.name}
+          isCommercial={isCommercial}
+          onClose={() => setChosenLease(null)}
+        />
+      )}
     </PageShell>
   );
 }
@@ -794,7 +832,7 @@ export default function RentRollPage() {
  * they land on its ledger. Ledger only — posting records what a tenant owes;
  * it bills, charges and collects nothing.
  */
-function RentDueSection() {
+function RentDueSection({ onLeaseAction }: { onLeaseAction: (chosen: ChosenLease) => void }) {
   const { toast } = useToast();
   const preview = useQuery<ScheduledPreviewResponse>({
     queryKey: ["/api/rent-charges/scheduled-preview"],
@@ -829,6 +867,7 @@ function RentDueSection() {
   // The first month to post, when the operator picks one. Blank: the plan's own.
   const [fromByLease, setFromByLease] = useState<Record<string, string>>({});
   const rows = preview.data?.leases ?? [];
+  const pastEnd = preview.data?.pastEnd ?? [];
 
   return (
     <Card className="mb-6" data-testid="card-rent-due">
@@ -855,7 +894,7 @@ function RentDueSection() {
             description="Nothing was posted. Try again."
             testId="rent-due-query-error"
           />
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && pastEnd.length === 0 ? (
           <EmptyState
             icon={Wallet}
             headline="No rent to post"
@@ -866,6 +905,21 @@ function RentDueSection() {
           />
         ) : (
           <div className="space-y-3">
+            {pastEnd.map((p) => {
+              const name = p.label ?? LEASE_NAME_MISSING;
+              return (
+                <LeasePastEndNotice
+                  key={p.leaseId}
+                  testId={`rent-due-past-end-${p.leaseId}`}
+                  name={name}
+                  showName
+                  pastEnd={p}
+                  onAction={(action) =>
+                    onLeaseAction({ action, name, lease: { id: p.leaseId, status: "active", endDate: p.endDate } })}
+                />
+              );
+            })}
+            {rows.length > 0 && (<>
             <ul className="space-y-2" data-testid="list-rent-due">
               {rows.map((l) => {
                 const earlier = l.earlier ?? [];
@@ -880,10 +934,7 @@ function RentDueSection() {
                     data-testid={`rent-due-${l.leaseId}`}
                   >
                     <div className="text-xs space-y-0.5">
-                      <div>
-                        <span className="font-mono">{l.leaseId.slice(0, 8)}…</span>
-                        {l.unitLabel ? ` · unit ${l.unitLabel}` : ""}
-                      </div>
+                      <div className="text-sm">{l.label ?? LEASE_NAME_MISSING}</div>
                       {n > 0 && (
                         <div className="text-muted-foreground">
                           {n} month{n === 1 ? "" : "s"} · {chosen[0].chargedForMonth.slice(0, 7)}
@@ -948,6 +999,7 @@ function RentDueSection() {
               has come due, but no month from before you added the lease. A month already paid for
               shows as owed until you record the payment.
             </p>
+            </>)}
           </div>
         )}
       </CardContent>
@@ -959,17 +1011,23 @@ function RentDueSection() {
 // Lease ledger — the allocation surface
 // ---------------------------------------------------------------------------
 
+/** The lease list's own state: a failed read must not look like "no leases". */
+type LeasesRead = { isLoading: boolean; isError: boolean; error: unknown; refetch: () => unknown; isRefetching: boolean };
+
 function LeaseLedgerSection({
   leases,
-  isLoading,
+  leasesQuery,
   selectedLeaseId,
   onSelectLease,
+  onLeaseAction,
 }: {
   leases: Lease[];
-  isLoading: boolean;
+  leasesQuery: LeasesRead;
   selectedLeaseId: string | null;
   onSelectLease: (id: string | null) => void;
+  onLeaseAction: (chosen: ChosenLease) => void;
 }) {
+  const selected = leases.find((l) => l.id === selectedLeaseId) ?? null;
   const ledger = useQuery<LedgerResponse>({
     queryKey: ["/api/leases", selectedLeaseId, "ledger"],
     enabled: selectedLeaseId !== null,
@@ -992,11 +1050,13 @@ function LeaseLedgerSection({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-1 max-w-md">
+        <div className="space-y-1 max-w-xl">
           <Label htmlFor="ledger-lease" className="text-xs">
             Lease
           </Label>
-          {isLoading ? (
+          {leasesQuery.isError ? (
+            <QueryErrorFor q={leasesQuery} what="your leases" />
+          ) : leasesQuery.isLoading ? (
             <Skeleton className="h-9" />
           ) : (
             <Select
@@ -1010,14 +1070,23 @@ function LeaseLedgerSection({
                 <SelectItem value="none">No lease selected</SelectItem>
                 {leases.map((l) => (
                   <SelectItem key={l.id} value={l.id}>
-                    {l.id.slice(0, 8)}… · {l.state} · {centsExact(l.monthlyRentCents)}/mo ·{" "}
-                    {l.status}
+                    {l.label ?? LEASE_NAME_MISSING} · {centsExact(l.monthlyRentCents)}/mo ·{" "}
+                    {l.status.replace(/_/g, " ")} · from {l.startDate}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           )}
         </div>
+
+        {selected?.pastEnd && (
+          <LeasePastEndNotice
+            testId={`ledger-past-end-${selected.id}`}
+            name={selected.label ?? LEASE_NAME_MISSING}
+            pastEnd={selected.pastEnd}
+            onAction={(action) => onLeaseAction({ action, name: selected.label ?? LEASE_NAME_MISSING, lease: selected })}
+          />
+        )}
 
         {selectedLeaseId === null ? (
           <p className="text-sm text-muted-foreground">
@@ -1711,7 +1780,11 @@ function RecordPaymentForm({
  *     withholding, so the EARLIER of the two branches is shown as binding.
  *     Being early is never the violation.
  */
-function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading: boolean }) {
+/** A lease's deposit as recorded, or its own amount when the server sent no record. */
+const depositOf = (l: Lease): { totalCents: number; record: DepositReturnRecord } =>
+  l.deposit ?? { totalCents: l.securityDepositCents, record: { returned: null, statement: null, kept: [] } };
+
+function DepositClockSection({ leases, leasesQuery }: { leases: Lease[]; leasesQuery: LeasesRead }) {
   // The statutory rules table is served as data (/deposit-return-rules.json,
   // sourced from @shared/regulatory/depositReturnRules) instead of riding
   // inside this chunk as JS — see client/src/lib/deposit-return-rules.ts.
@@ -1719,13 +1792,16 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
   // skeleton; a failed or malformed asset renders a visible error line,
   // never a silently-empty clock (the static-data discipline).
   const { data: rules, error: rulesError } = useDepositReturnRules();
-  const ended = useMemo(
+  const over = useMemo(
     () =>
       leases
         .filter((l) => l.status === "ended" || l.status === "terminated")
         .sort((a, b) => String(b.endDate ?? "").localeCompare(String(a.endDate ?? ""))),
     [leases],
   );
+  // No deposit, nothing to return: a deadline on $0 is a warning about nothing.
+  const ended = over.filter((l) => depositOf(l).totalCents > 0);
+  const without = over.length - ended.length;
 
   return (
     <Card className="mb-6">
@@ -1739,14 +1815,16 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {rulesError ? (
+        {leasesQuery.isError ? (
+          <QueryErrorFor q={leasesQuery} what="your ended leases" />
+        ) : rulesError ? (
           <p role="alert" className="text-sm text-destructive" data-testid="deposit-rules-load-error">
             We couldn't load the security-deposit deadlines. Check your connection and refresh to try
             again.
           </p>
-        ) : isLoading || !rules ? (
+        ) : leasesQuery.isLoading || !rules ? (
           <Skeleton className="h-24" />
-        ) : ended.length === 0 ? (
+        ) : over.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No ended or terminated leases. The clock starts at move-out; nothing is running.
           </p>
@@ -1765,12 +1843,21 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
             ))}
           </motion.ul>
         )}
+        {!leasesQuery.isError && !rulesError && rules && without > 0 && (
+          <p className="mt-3 text-xs text-muted-foreground" data-testid="deposit-clock-none-recorded">
+            {without} ended lease{without === 1 ? " has" : "s have"} no deposit recorded, so no clock is shown for{" "}
+            {without === 1 ? "it" : "them"}. If you hold one, your state's deadline still applies.
+          </p>
+        )}
       </CardContent>
     </Card>
   );
 }
 
 function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnRulesData }) {
+  const [recording, setRecording] = useState(false);
+  const { totalCents, record } = depositOf(lease);
+  const answered = depositIsAnswered(record);
   const moveOutDate = lease.endDate ? String(lease.endDate).slice(0, 10) : null;
 
   // Both statutory branches. We do not know whether this operator is
@@ -1808,15 +1895,18 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
     >
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="text-xs">
-          <div className="font-mono">{lease.id.slice(0, 8)}…</div>
+          <div className="text-sm">{lease.label ?? LEASE_NAME_MISSING}</div>
           <div className="text-muted-foreground mt-0.5">
-            {lease.state}
-            {lease.unitLabel ? ` · unit ${lease.unitLabel}` : ""} · {lease.status} · deposit held{" "}
-            <span className="font-mono">{centsExact(lease.securityDepositCents)}</span>
+            {lease.state} · {lease.status} · deposit{" "}
+            <span className="font-mono">{centsExact(totalCents)}</span>
           </div>
         </div>
         <div className="text-right">
-          {binding.known ? (
+          {answered ? (
+            <div className="text-sm font-semibold tabular-nums" data-testid={`deposit-answered-${lease.id}`}>
+              {depositAnsweredLabel(record)}
+            </div>
+          ) : binding.known ? (
             <>
               <div
                 className={`text-sm font-semibold tabular-nums ${
@@ -1846,7 +1936,9 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
         </div>
       </div>
 
-      {binding.known ? (
+      {answered ? (
+        <DepositReturnFacts record={record} totalCents={totalCents} />
+      ) : binding.known ? (
         <div className="text-xs text-muted-foreground space-y-1">
           <p>
             <span className="text-foreground font-medium">Basis: </span>
@@ -1886,6 +1978,19 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
         <p className="text-xs text-acr-warning" data-testid={`deposit-unknown-reason-${lease.id}`}>
           {binding.unknownReason}
         </p>
+      )}
+      <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid={`button-deposit-return-${lease.id}`}>
+        {answered ? "Correct this record" : "Record the return or statement"}
+      </Button>
+      {recording && (
+        <DepositReturnDialog
+          leaseId={lease.id}
+          name={lease.label ?? LEASE_NAME_MISSING}
+          totalCents={totalCents}
+          record={record}
+          answered={answered}
+          onClose={() => setRecording(false)}
+        />
       )}
     </div>
   );
@@ -1971,7 +2076,7 @@ function LateFeeProposalDialog({
         <DialogHeader>
           <DialogTitle>Late fee — proposal</DialogTitle>
           <DialogDescription>
-            {String(charge.charged_for_month).slice(0, 7)} · due{" "}
+            {charge.lease_label ?? LEASE_NAME_MISSING} · {String(charge.charged_for_month).slice(0, 7)} · due{" "}
             {String(charge.due_date).slice(0, 10)} · {charge.days_overdue} days late. A proposal is
             not a charge; nothing is posted until you confirm the exact figure.
           </DialogDescription>

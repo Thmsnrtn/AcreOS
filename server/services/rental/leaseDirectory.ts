@@ -1,0 +1,113 @@
+/**
+ * What a list of leases needs beyond the lease row: how to name each one, whether
+ * its end date has passed undecided, and what is recorded about its deposit.
+ *
+ * Every query carries the organization on BOTH sides of a join, so a link to a
+ * row in another account names nobody rather than naming a stranger.
+ */
+import { and, asc, desc, eq, inArray, isNotNull, lt, max } from "drizzle-orm";
+import { db } from "../../db";
+import { leaseTenants, properties, rentCharges, rentalLeases, securityDeposits, tenants } from "@shared/schema";
+import { leaseLabel } from "@shared/rental/leaseLabel";
+import type { LeasePastEnd } from "@shared/rental/leasePastEnd";
+import { STATEMENT_DELIVERY_METHODS, type DepositReturnRecord, type StatementDeliveryMethod } from "@shared/rental/depositReturn";
+import type { TenantNameParts } from "@shared/rental/tenantName";
+import { leaseOnLiveProperty } from "./rentChargeGenerator";
+
+/** "12 Oak St · unit 3B · Sam Ortiz and Lee Chan", by lease id. */
+export async function leaseLabels(organizationId: number, leaseIds: readonly string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(leaseIds)];
+  if (ids.length === 0) return new Map();
+  const [places, people] = await Promise.all([
+    db.select({
+      id: rentalLeases.id,
+      unitLabel: rentalLeases.unitLabel,
+      address: properties.address,
+      city: properties.city,
+      county: properties.county,
+      state: properties.state,
+      apn: properties.apn,
+    }).from(rentalLeases)
+      .leftJoin(properties, and(eq(properties.id, rentalLeases.propertyId), eq(properties.organizationId, organizationId)))
+      .where(and(eq(rentalLeases.organizationId, organizationId), inArray(rentalLeases.id, ids))),
+    db.select({
+      leaseId: leaseTenants.leaseId,
+      firstName: tenants.firstName,
+      lastName: tenants.lastName,
+      companyName: tenants.companyName,
+      isEntity: tenants.isEntity,
+    }).from(leaseTenants)
+      .innerJoin(tenants, and(eq(tenants.id, leaseTenants.tenantId), eq(tenants.organizationId, organizationId)))
+      .where(and(eq(leaseTenants.organizationId, organizationId), inArray(leaseTenants.leaseId, ids)))
+      .orderBy(desc(leaseTenants.isPrimary), asc(leaseTenants.createdAt), asc(leaseTenants.id)),
+  ]);
+  const byLease = new Map<string, TenantNameParts[]>();
+  for (const { leaseId, ...name } of people) byLease.set(leaseId, [...(byLease.get(leaseId) ?? []), name]);
+  return new Map(places.map((p) => [p.id, leaseLabel(p, byLease.get(p.id) ?? [])]));
+}
+
+/** Active leases whose last day is before `today` (YYYY-MM-DD where the organization is). */
+export async function leasesPastEnd(organizationId: number, today: string): Promise<Map<string, LeasePastEnd>> {
+  const rows = await db
+    .select({ id: rentalLeases.id, endDate: rentalLeases.endDate, rentPostedThrough: max(rentCharges.chargedForMonth) })
+    .from(rentalLeases)
+    .leftJoin(rentCharges, and(
+      eq(rentCharges.leaseId, rentalLeases.id),
+      eq(rentCharges.organizationId, organizationId),
+      eq(rentCharges.chargeType, "base_rent"),
+    ))
+    .where(and(
+      eq(rentalLeases.organizationId, organizationId),
+      eq(rentalLeases.status, "active"),
+      isNotNull(rentalLeases.endDate),
+      lt(rentalLeases.endDate, today),
+      leaseOnLiveProperty(),
+    ))
+    .groupBy(rentalLeases.id, rentalLeases.endDate)
+    .orderBy(asc(rentalLeases.endDate));
+  return new Map(rows.flatMap((r) =>
+    r.endDate === null ? [] : [[r.id, { endDate: r.endDate, rentPostedThrough: r.rentPostedThrough }] as const]));
+}
+
+type DepositRow = typeof securityDeposits.$inferSelect;
+type LeaseAmounts = Pick<typeof rentalLeases.$inferSelect, "id" | "securityDepositCents" | "petDepositCents">;
+
+export interface LeaseDepositView {
+  /** Security plus pet deposit on record. 0: none recorded, so no clock runs. */
+  totalCents: number;
+  record: DepositReturnRecord;
+}
+
+const deliveryMethod = (v: string | null): StatementDeliveryMethod | null =>
+  STATEMENT_DELIVERY_METHODS.find((m) => m === v) ?? null;
+
+export function depositView(lease: LeaseAmounts, row: DepositRow | undefined): LeaseDepositView {
+  return {
+    totalCents: (row?.heldCents ?? lease.securityDepositCents) + lease.petDepositCents,
+    record: {
+      // refundCents alone is a figure somebody worked out; the date is what says it was paid.
+      returned: row?.refundedAt ? { on: row.refundedAt, amountCents: row.refundCents ?? 0 } : null,
+      statement: row?.dispositionLetterDeliveredAt
+        ? {
+            on: row.dispositionLetterDeliveredAt.toISOString().slice(0, 10),
+            method: deliveryMethod(row.dispositionLetterDeliveryMethod),
+          }
+        : null,
+      kept: row?.deductions ?? [],
+    },
+  };
+}
+
+/** What is recorded about each lease's deposit, by lease id. */
+export async function leaseDeposits(
+  organizationId: number,
+  leases: readonly LeaseAmounts[],
+): Promise<Map<string, LeaseDepositView>> {
+  if (leases.length === 0) return new Map();
+  const rows = await db.select().from(securityDeposits).where(and(
+    eq(securityDeposits.organizationId, organizationId),
+    inArray(securityDeposits.leaseId, leases.map((l) => l.id)),
+  ));
+  const byLease = new Map(rows.map((r) => [r.leaseId, r]));
+  return new Map(leases.map((l) => [l.id, depositView(l, byLease.get(l.id))]));
+}

@@ -132,6 +132,11 @@ export function postJson<T>(url: string, body: unknown): Promise<T> {
   return sendJson("POST", url, body);
 }
 
+/** The same for a PUT that replaces a whole record. */
+export function putJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson("PUT", url, body);
+}
+
 async function sendJson<T>(method: "POST" | "PUT", url: string, body: unknown): Promise<T> {
   const res = await fetch(url, { method, credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => {
     throw new Error("We couldn't reach AcreOS, so nothing was saved. Check your connection and try again.");

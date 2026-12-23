@@ -305,6 +305,7 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   "server/jobs/autonomousHealthMonitor.ts": "internal",
   "server/jobs/growthAutomation.ts": "internal",
   "server/jobs/redemptionClockRefresh.ts": "internal",
+  "server/services/leaseExpiryDetector.ts": "internal", // was this ended lease already raised?
 };
 
 describe("every reader of system_alerts has a declared audience", () => {

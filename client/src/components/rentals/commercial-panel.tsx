@@ -51,6 +51,7 @@ import {
   PROPERTY_EXPENSE_CATEGORY_LABELS,
   isOperatingCategory,
 } from "@shared/rental/propertyExpense";
+import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
 import { effectiveBaseRentForMonth, type RentScheduleStepInput } from "@shared/rental/rentEscalation";
 
 type LeaseType = CommercialLeaseType;
@@ -149,7 +150,7 @@ export function CommercialPanel() {
             id="commercial-lease"
             label="Lease"
             value={leaseId}
-            options={all.map((l) => [l.id, `Property #${l.propertyId}${l.unitLabel ? ` · ${l.unitLabel}` : ""} · ${l.status.replace(/_/g, " ")}`])}
+            options={all.map((l) => [l.id, `${l.label ?? LEASE_NAME_MISSING} · ${l.status.replace(/_/g, " ")}`])}
             onChange={setLeaseId}
           />
           <p className="mt-3 text-sm">
