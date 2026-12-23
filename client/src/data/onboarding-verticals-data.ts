@@ -258,9 +258,10 @@ export const NOTE_ROLE_DATA_OVERRIDES: Partial<Record<NoteRole, NoteRoleDataOver
   originate: {
     dataTitle: ["Set up", "origination."],
     dataSub:
-      "Your job is creating paper. Set your default rate and term, then turn deals into seller-financed notes — or load sample data first to see the pipeline.",
-    jobLabel: "Set origination terms",
-    jobHref: "/settings?tab=tax-compliance",
+      "Your job is creating paper. Write a seller-financed note with its own rate and term — or load sample data first to see the pipeline.",
+    // The new-note form. There is no default rate or term to set anywhere.
+    jobLabel: "Create your first note",
+    jobHref: "/finance?action=new",
   },
 };
 

@@ -18,7 +18,8 @@ afterAll(() => {
 });
 
 import { calendarDayIn, parseCalendarDate } from "@shared/dates/calendar";
-import { bulkStageDetailsSchema, readDealAmount } from "@shared/lifecycle/dealStageDetails";
+import { readDealAmount } from "@shared/lifecycle/dealAmount";
+import { bulkStageDetailsSchema } from "@shared/lifecycle/dealStageDetails";
 import { taskDueLabel, taskDueState } from "../../server/routes-today";
 
 const DAY = (iso: string) => new Date(`${iso}T00:00:00.000Z`);

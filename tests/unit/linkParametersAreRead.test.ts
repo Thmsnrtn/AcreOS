@@ -36,12 +36,10 @@ const APP_SHELL = ["client/src/App.tsx", "client/src/lib/acquisition-utm.ts"];
  * This list may only shrink: fix the link and delete the line.
  */
 const EXCEPTIONS: Record<string, string> = {
-  "client/src/components/dashboard/TasksDueWidget.tsx /tasks?overdue": "PR #1659 makes the Tasks page read it; delete this line when that lands",
-  "client/src/components/dashboard/TasksDueWidget.tsx /tasks?due_date": "PR #1659 owns this widget and the Tasks page",
   "client/src/pages/marketplace.tsx /marketplace?listing": "the marketplace is frozen (no marketplace before ~25 customers); its share link opens the list",
   "client/src/components/tools/LandDealCalculator.tsx /tools/calculator?(built elsewhere)": "encodeInputsToQuery loops over the inputs; landDealCalculator.test.ts pins that every one survives the round trip",
 };
-const EXCEPTION_BASELINE = 4;
+const EXCEPTION_BASELINE = 2;
 
 /** Files whose `/path?…` strings are requests to somebody else's API. */
 const OTHER_APIS: Record<string, string> = {

@@ -190,6 +190,9 @@ jobs:
       - name: Borrower cookie-session E2E
         id: e2e
         if: steps.guard.outputs.skip != 'true'
+        # Shorter than the job's own limit on purpose: a job that runs out of
+        # time is CANCELLED and skips every step below, so nobody is told.
+        timeout-minutes: 15
         run: |
           npx playwright test \
             --config=tests/e2e-borrower/playwright.config.ts
@@ -211,6 +214,7 @@ jobs:
       # If the Playwright report is missing or shows zero executed tests,
       # fail loudly. A silent zero-test "pass" is worse than a red.
       - name: Verdict gate — refuse green on zero tests
+        id: verdict
         if: always() && steps.guard.outputs.skip != 'true'
         run: |
           node -e "
@@ -230,7 +234,7 @@ jobs:
           "
 
       - name: Open issue on RED
-        if: steps.e2e.outcome == 'failure'
+        if: ${{ !cancelled() && (steps.e2e.outcome == 'failure' || steps.verdict.outcome == 'failure') }}
         uses: actions/github-script@v9
         with:
           script: |
@@ -279,7 +283,7 @@ jobs:
             });
 
       - name: Re-emit E2E exit code
-        if: steps.e2e.outcome == 'failure'
+        if: ${{ !cancelled() && (steps.e2e.outcome == 'failure' || steps.verdict.outcome == 'failure') }}
         run: |
           echo "::error::borrower cookie-session E2E exited RED — see issue + artifacts"
           exit 1

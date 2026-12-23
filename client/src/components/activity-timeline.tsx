@@ -27,6 +27,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { EmptyState } from "@/components/empty-state";
 import type { ActivityEvent, ActivityEventType } from "@shared/schema";
 import { ACTIVITY_EVENT_TYPES } from "@shared/constants/activity";
+import { useMemberName } from "@/hooks/use-member-name";
 
 const eventTypeIcons: Record<ActivityEventType, typeof Mail> = {
   email_sent: Mail,
@@ -79,9 +80,11 @@ const eventTypeColors: Record<ActivityEventType, string> = {
 
 interface TimelineEventProps {
   event: ActivityEvent;
+  /** The teammate who did it, or null when there is no name to show. */
+  byName: string | null;
 }
 
-function TimelineEvent({ event }: TimelineEventProps) {
+function TimelineEvent({ event, byName }: TimelineEventProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const eventType = event.eventType as ActivityEventType;
   const Icon = eventTypeIcons[eventType] || FileText;
@@ -120,10 +123,10 @@ function TimelineEvent({ event }: TimelineEventProps) {
                 <time dateTime={eventDate.toISOString()} title={format(eventDate, "PPpp")}>
                   {relative(eventDate)}
                 </time>
-                {event.userId && (
+                {byName && (
                   <>
                     <span>by</span>
-                    <span className="font-medium">{event.userId}</span>
+                    <span className="font-medium" data-testid={`timeline-event-by-${event.id}`}>{byName}</span>
                   </>
                 )}
               </div>
@@ -202,6 +205,8 @@ interface ActivityTimelineProps {
 
 export function ActivityTimeline({ entityType, entityId, className, endpointOverride }: ActivityTimelineProps) {
   const [selectedEventTypes, setSelectedEventTypes] = useState<Set<ActivityEventType>>(new Set());
+
+  const memberName = useMemberName();
 
   const eventTypesParam = selectedEventTypes.size > 0
     ? `?eventTypes=${Array.from(selectedEventTypes).join(",")}`
@@ -325,7 +330,7 @@ export function ActivityTimeline({ entityType, entityId, className, endpointOver
             >
               {events.map((event) => (
                 <motion.li key={event.id} variants={staggerItem}>
-                  <TimelineEvent event={event} />
+                  <TimelineEvent event={event} byName={memberName(event.userId)} />
                 </motion.li>
               ))}
             </motion.ol>

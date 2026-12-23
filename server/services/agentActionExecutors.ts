@@ -511,9 +511,9 @@ registerExecutor("forge_revenue", "extend_trial", async (ctx) => {
   const status = await trialService.getTrialStatus(orgId);
   if (!status.isTrialing) return { success: false, detail: `Org #${orgId} is not currently trialing` };
   // REFUSES. One org, one 14-day trial (A15-09). Since founder ruling 16 an
-  // open trial is full Pro with its own $5 usage allowance, and moving the end
-  // date would hand out both again on an agent's judgement. In-app trials were
-  // never visible to this action before, so nothing here ever extended one.
+  // open trial is full Pro with its own usage and AI allowances, and moving the
+  // end date would hand out more of it on an agent's judgement. In-app trials
+  // were never visible to this action before, so nothing here ever extended one.
   return {
     success: false,
     detail: `Trial for org #${orgId} not extended: each organization gets one 14-day trial, and an agent may not extend it.`,

@@ -47,7 +47,7 @@ import { Dialog, DialogTitle } from "@/components/ui/dialog";
 import { useRespectfulTransition } from "@/lib/motion-tokens";
 import type { Lead as SchemaLead, Property, Deal as SchemaDeal } from "@shared/schema";
 import { LEAD_STATUSES } from "@shared/lifecycle/lead-statuses";
-import type { LeadStatus } from "@shared/lifecycle/pipeline-status";
+import { validateDealTransition, type LeadStatus } from "@shared/lifecycle/pipeline-status";
 import { useAuth } from "@/hooks/use-auth";
 import { usePersonaMode } from "@/hooks/use-persona-mode";
 import { telemetry } from "@/lib/telemetry";
@@ -55,6 +55,8 @@ import { queryClient, apiRequest, prefetchRoute, fetchJsonArray } from "@/lib/qu
 import { okOrThrow } from "@/lib/fetch-honesty";
 import { useToast } from "@/hooks/use-toast";
 import { useProviderStatus } from "@/hooks/use-provider-status";
+import { useUpdateDeal } from "@/hooks/use-deals";
+import { StageDetailsDialog, stageAsksForDetails, type StageDetails } from "@/components/deals/StageDetailsDialog";
 import {
   detectEntity,
   looksLikeQuestion,
@@ -168,6 +170,9 @@ interface Deal {
   id: number;
   status: string;
   type: string;
+  offerAmount?: string | null;
+  acceptedAmount?: string | null;
+  closingDate?: string | null;
   property?: {
     county?: string;
     state?: string;
@@ -207,6 +212,14 @@ const dealStages = [
   { value: 'in_escrow', label: 'In escrow' },
   { value: 'closed', label: 'Closed' },
 ];
+
+/**
+ * The founder build has no price dialog of its own (its size budget is full):
+ * there, a move that asks for the price opens the deal, where it is asked.
+ */
+const FOUNDER_BUILD = import.meta.env.VITE_ACREOS_BUILD === "founder";
+
+const dealStageLabelOf = (stage: string) => dealStages.find((s) => s.value === stage)?.label ?? stage;
 
 // IA consolidation (Lens 4 Fix 2): the page-destination list is now
 // derived from ALL_NAV_ITEMS (client/src/lib/nav-items.ts), the same
@@ -646,33 +659,36 @@ export function CommandPalette() {
     },
   );
 
-  // Mutation for updating deal stage — optimistic with rollback.
-  const updateDealMutation = useOptimisticUpdate<{ id: number; status: string }>(
-    {
-      mutationFn: async ({ id, status }) => {
-        const res = await apiRequest("PUT", `/api/deals/${id}`, { status });
-        if (!res.ok) throw new Error("Failed to update deal");
-        return res.json();
-      },
-      listKeys: [["/api/deals"]],
-      detailKey: ({ id }) => ["/api/deals", id],
-      getId: ({ id }) => id,
-      buildPatch: ({ status }) => ({ status }),
-      extraInvalidateKeys: [["/api/recent-items"]],
-    },
-    {
-      onSuccess: (_, variables) => {
-        const stageLabel = dealStages.find(s => s.value === variables.status)?.label || variables.status;
-        toast({
-          title: "Deal updated",
-          description: `Stage changed to ${stageLabel}`,
-        });
-        telemetry.actionCompleted('command_palette_deal_stage_update', { newStage: variables.status });
+  // The deal page's own update: optimistic with rollback, and a refusal is
+  // shown in the server's words (a refused close names the items still open).
+  const updateDealMutation = useUpdateDeal();
+  // A move to Accepted or Closed waiting for the agreed price, asked for here
+  // as everywhere else a deal is moved.
+  const [pendingDealMove, setPendingDealMove] = useState<{ deal: Deal; stage: "accepted" | "closed" } | null>(null);
+
+  const moveDealToStage = (deal: Deal, stage: string, details?: StageDetails) => {
+    if (FOUNDER_BUILD && stageAsksForDetails(stage)) {
+      setOpen(false);
+      setLocation(`/deals/${deal.id}`);
+      return;
+    }
+    // A move the stages do not allow goes straight on, to be refused in words.
+    if (!FOUNDER_BUILD && !details && stageAsksForDetails(stage) && !validateDealTransition(deal.status, stage)) {
+      setPendingDealMove({ deal, stage });
+      setOpen(false);
+      return;
+    }
+    updateDealMutation.mutate({ ...details, id: deal.id, status: stage }, {
+      onSuccess: () => {
+        toast({ title: "Deal updated", description: `Stage changed to ${dealStageLabelOf(stage)}` });
+        telemetry.actionCompleted('command_palette_deal_stage_update', { newStage: stage });
+        queryClient.invalidateQueries({ queryKey: ["/api/recent-items"] });
+        setPendingDealMove(null);
         setSelectedDealId(null);
         setOpen(false);
       },
-    },
-  );
+    });
+  };
 
   // Global ⌘K toggle only. Escape-to-close is now owned by Radix
   // DismissableLayer (see <DialogPrimitive.Content onEscapeKeyDown>),
@@ -831,6 +847,18 @@ export function CommandPalette() {
     // portal/overlay/content nodes alive so AnimatePresence can still
     // drive the Framer exit spring — preserving the liquid-glass visual
     // identity inside the trapped content rather than on the dialog node.
+    <>
+    {!FOUNDER_BUILD && pendingDealMove && (
+      <StageDetailsDialog
+        key={`${pendingDealMove.deal.id}-${pendingDealMove.stage}`}
+        deals={[{ ...pendingDealMove.deal, label: `${pendingDealMove.deal.property?.county || pendingDealMove.deal.type} #${pendingDealMove.deal.id}` }]}
+        stage={pendingDealMove.stage}
+        stageLabel={dealStageLabelOf(pendingDealMove.stage)}
+        isPending={updateDealMutation.isPending}
+        onConfirm={([details]) => moveDealToStage(pendingDealMove.deal, pendingDealMove.stage, details)}
+        onClose={() => setPendingDealMove(null)}
+      />
+    )}
     <Dialog open={open} onOpenChange={setOpen}>
       <AnimatePresence>
         {open && (
@@ -1085,7 +1113,7 @@ export function CommandPalette() {
                       {dealStages.map((stage) => (
                         <CommandItem
                           key={stage.value}
-                          onSelect={() => updateDealMutation.mutate({ id: selectedDeal.id, status: stage.value })}
+                          onSelect={() => moveDealToStage(selectedDeal, stage.value)}
                           disabled={selectedDeal.status === stage.value || updateDealMutation.isPending}
                           className="cursor-pointer"
                           data-testid={`command-deal-stage-${stage.value}`}
@@ -1659,5 +1687,6 @@ export function CommandPalette() {
         )}
       </AnimatePresence>
     </Dialog>
+    </>
   );
 }
