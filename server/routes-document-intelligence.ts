@@ -2,6 +2,9 @@ import { Router, type Request, type Response } from 'express';
 import {
   documentIntelligenceService,
   DocumentNotInOrgError,
+  DocumentNotReadError,
+  DocumentAnalysisFailedError,
+  DOCUMENT_ANALYSIS_COPY,
 } from './services/documentIntelligence';
 import { Errors } from './utils/errors';
 import { getOrganizationId } from './types/request';
@@ -20,12 +23,22 @@ const aiMeter = [usageLimitGate("ai_requests"), aiByokThresholdGate()] as const;
 
 /**
  * A document id that is not this org's answers 404, not 403 — a probe must not
- * be able to tell "exists, not yours" from "never existed". Everything else
+ * be able to tell "exists, not yours" from "never existed". A document nothing
+ * has read is a 422, and an analysis that failed is a 502: neither may answer
+ * as an empty list, which the page reads as "none found". Everything else
  * keeps the handler's own 500.
  */
 function refuse(res: Response, err: unknown): void {
   if (err instanceof DocumentNotInOrgError) {
     Errors.notFound(res, 'Document');
+    return;
+  }
+  if (err instanceof DocumentNotReadError) {
+    Errors.unprocessable(res, DOCUMENT_ANALYSIS_COPY.not_read, { code: "document_not_read" });
+    return;
+  }
+  if (err instanceof DocumentAnalysisFailedError) {
+    Errors.badGateway(res, DOCUMENT_ANALYSIS_COPY[err.reason]);
     return;
   }
   Errors.internal(res, err);

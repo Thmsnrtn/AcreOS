@@ -542,15 +542,15 @@ function ServicingStrip({ propertyLabel }: { propertyLabel: string }) {
         <EmptyState
           icon={ClipboardCheck}
           headline="Import the book you service"
-          subtitle="You service notes for others — start by importing the serviced book, then set your servicing fee and escrow handling. Collateral appears on the map color-coded by days late, but the book is where you work."
+          subtitle="You service notes for others — start by importing the serviced book. The file carries each note's servicing fee, and each note's own page holds its escrow. Collateral appears on the map color-coded by days late, but the book is where you work."
           cta={{
             label: "Import serviced book",
             href: "/notes?action=new",
             "data-testid": "persona-map-import-serviced",
           }}
           secondaryCta={{
-            label: "Fee & escrow setup",
-            href: "/settings?tab=tax-compliance",
+            label: "Fees & escrow, by note",
+            href: "/notes",
             "data-testid": "persona-map-fee-escrow",
           }}
           actionIcon={ClipboardCheck}

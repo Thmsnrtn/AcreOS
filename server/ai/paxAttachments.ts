@@ -73,7 +73,8 @@ function decodeText(b: Buffer): string | null {
   return /[\u0000-\u0008\u000e-\u001a\u001c-\u001f]/.test(text) ? null : text;
 }
 
-async function readPdf(b: Buffer): Promise<{ text: string; unread: string }> {
+/** The text of a PDF's first pages. Throws when the file is not a PDF it can read. `unread` says what was left out. */
+export async function readPdf(b: Buffer): Promise<{ text: string; unread: string }> {
   const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(b) });
   try {

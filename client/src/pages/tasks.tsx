@@ -29,6 +29,7 @@ import { PropertyCombobox } from "@/components/property-combobox";
 import { DealCombobox, LeadCombobox } from "@/components/record-pickers";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { taskFormSchema } from "@shared/forms/entity-forms";
@@ -80,7 +81,7 @@ const reassurance = "Your task data is unchanged — try again.";
 export default function TasksPage() {
   useDocumentTitle("Tasks");
   const { toast } = useToast();
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);

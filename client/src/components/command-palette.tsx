@@ -73,6 +73,7 @@ import {
 } from "@/lib/nav-items";
 import { readRecents, recordRecency } from "@/lib/cmdkRecency";
 import { isFrozenRoute } from "@shared/feature-freeze";
+import { looseApn } from "@shared/parcel/parcelRef";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Command,
@@ -294,7 +295,7 @@ const FOUNDER_PAGES: Array<{ name: string; icon: typeof Users; path: string }> =
 ];
 
 // Phase 4 Week 19-20 (cmdk-v2 / Anya §3): the prior 6-action
-// `quickActions` array was superseded by the 30-verb registry whose
+// `quickActions` array was superseded by the verb registry whose
 // records now live in `client/src/data/cmdk-verbs-data.ts` and reach
 // this palette as the served asset /palette-verbs.json (loaded via
 // usePaletteVerbs in `client/src/lib/cmdkVerbs.ts`). The verb registry
@@ -466,7 +467,7 @@ export function CommandPalette() {
   // ── ⌘K v2 derived state ──────────────────────────────────────────────
   // useDeferredValue lets React drop intermediate renders while the user
   // is still typing, keeping keystroke latency well under the 100ms
-  // target on the 30-verb + N-page + N-entity haystack.
+  // target on the verb + N-page + N-entity haystack.
   const deferredInput = useDeferredValue(inputValue);
   const parsed = useMemo(() => parseScope(deferredInput), [deferredInput]);
   const activeScope: Scope | null = parsed.scope;
@@ -566,8 +567,9 @@ export function CommandPalette() {
     const leadMatches = (leadsData || []).filter(l =>
       (l.firstName + " " + l.lastName).toLowerCase().includes(q) || (l.email || "").toLowerCase().includes(q)
     ).slice(0, 5).map(l => ({ name: `Lead: ${l.firstName} ${l.lastName}`, path: `/leads?id=${l.id}` }));
+    const typedApn = looseApn(q);
     const propertyMatches = (propertiesData || []).filter(p =>
-      (p.county + " " + p.state).toLowerCase().includes(q) || String(p.apn || '').toLowerCase().includes(q)
+      (p.county + " " + p.state).toLowerCase().includes(q) || (/\d/.test(typedApn) && looseApn(p.apn).includes(typedApn))
     ).slice(0, 5).map(p => ({ name: `Property: ${p.county}, ${p.state}`, path: `/properties?id=${p.id}` }));
     const dealMatches = (dealsData || []).filter(d =>
       String(d.id).includes(q)

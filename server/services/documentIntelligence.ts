@@ -62,6 +62,64 @@ export class DocumentNotInOrgError extends Error {
   }
 }
 
+/** What a person is told when a document has not been read or analyzed. */
+export const DOCUMENT_ANALYSIS_COPY = {
+  not_read: "This document hasn't been read yet. Run the analysis first.",
+  no_answer: "The analysis didn't finish, so nothing is known about this document yet. Try again.",
+  no_file: "This document has no file to read. Add it again with its file.",
+  no_text: "We couldn't find any text in this document. Check that the file opens and is readable, then try again.",
+} as const;
+
+/**
+ * The document has no extracted text, so nothing has read it. An empty list
+ * here used to be shown as "no risks".
+ */
+export class DocumentNotReadError extends Error {
+  constructor() {
+    super(DOCUMENT_ANALYSIS_COPY.not_read);
+    this.name = "DocumentNotReadError";
+  }
+}
+
+/** The AI could not read or analyze the document. Never an empty answer. */
+export class DocumentAnalysisFailedError extends Error {
+  constructor(readonly reason: "no_answer" | "no_file" | "no_text" = "no_answer") {
+    super(DOCUMENT_ANALYSIS_COPY[reason]);
+    this.name = "DocumentAnalysisFailedError";
+  }
+}
+
+/**
+ * No AI provider is configured. `Errors.internal` detects the code and answers
+ * 503 "temporarily unavailable".
+ */
+function requireAi() {
+  const openai = getOpenAIClient();
+  if (!openai) throw Object.assign(new Error("No AI provider is configured"), { code: "NO_AI_PROVIDER" });
+  return openai;
+}
+
+/** Written into `rawText` before 2026-12-21 when the text could not be read. It is not the document's text. */
+const UNREAD_PLACEHOLDER = "[Placeholder: Text extraction from ";
+
+/** The document's own text, or null when nothing has read it. */
+function readText(doc: Pick<DocumentAnalysis, "rawText">): string | null {
+  const text = doc.rawText?.trim();
+  return !text || text.startsWith(UNREAD_PLACEHOLDER) ? null : text;
+}
+
+/** The list a model was asked for. A reply without it is a failed reply, not "none found". */
+function listFromReply<T>(content: string | null | undefined, key: string): T[] {
+  let list: unknown;
+  try {
+    list = (JSON.parse(content ?? "") as Record<string, unknown> | null)?.[key];
+  } catch {
+    list = undefined;
+  }
+  if (!Array.isArray(list)) throw new DocumentAnalysisFailedError();
+  return list as T[];
+}
+
 type DocumentType = "deed" | "contract" | "title_report" | "survey" | "note" | "mortgage" | "tax_bill" | "closing_statement";
 
 interface UploadDocumentParams {
@@ -265,99 +323,93 @@ export class DocumentIntelligenceService {
       try {
         const b64 = fileUrl.slice("data:text/plain;base64,".length);
         const text = Buffer.from(b64, "base64").toString("utf-8");
+        if (!text.trim()) throw new DocumentAnalysisFailedError("no_text");
         await db
           .update(documentAnalysis)
           .set({ rawText: text, ocrConfidence: "1.00", updatedAt: clock.now() })
           .where(this.ownedBy(documentId, organizationId));
         return text;
       } catch (err) {
+        if (err instanceof DocumentAnalysisFailedError) throw err;
         logger.warn("[document-intelligence] data-URL decode failed", { err });
       }
     }
 
-    const openai = getOpenAIClient();
-    if (openai && fileUrl) {
-      try {
-        const response = await meteredChatCompletion(openai, {
-          model: "openai/gpt-4o",
-          messages: [
+    if (!fileUrl) throw new DocumentAnalysisFailedError("no_file");
+    // A failed read throws. It used to store a placeholder sentence as the
+    // document's text, which the risk and key-term passes then read and found
+    // nothing in.
+    const openai = requireAi();
+    const response = await meteredChatCompletion(openai, {
+      model: "openai/gpt-4o",
+      messages: [
+        {
+          role: "user",
+          content: [
             {
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: "Extract all text content from this document image. Return the raw text exactly as it appears.",
-                },
-                {
-                  type: "image_url",
-                  image_url: { url: fileUrl },
-                },
-              ],
+              type: "text",
+              text: "Extract all text content from this document image. Return the raw text exactly as it appears.",
+            },
+            {
+              type: "image_url",
+              image_url: { url: fileUrl },
             },
           ],
-          max_tokens: 4000,
-        }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
+        },
+      ],
+      max_tokens: 4000,
+    }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
-        const extractedText = response.choices[0]?.message?.content || "";
+    const extractedText = response.choices[0]?.message?.content?.trim() ?? "";
+    if (!extractedText) throw new DocumentAnalysisFailedError("no_text");
 
-        await db
-          .update(documentAnalysis)
-          .set({
-            rawText: extractedText,
-            ocrConfidence: "0.85",
-            updatedAt: clock.now(),
-          })
-          .where(this.ownedBy(documentId, organizationId));
+    await db
+      .update(documentAnalysis)
+      .set({
+        rawText: extractedText,
+        ocrConfidence: "0.85",
+        updatedAt: clock.now(),
+      })
+      .where(this.ownedBy(documentId, organizationId));
 
-        return extractedText;
-      } catch (error) {
-        logger.error(`[document-intelligence] OCR extraction error`, error);
-      }
-    }
-
-    return `[Placeholder: Text extraction from ${fileUrl || "document"} pending. OpenAI Vision can be used for OCR.]`;
+    return extractedText;
   }
 
   async parseDocument(documentId: number, organizationId: number): Promise<ExtractedData> {
     const doc = await this.requireDoc(documentId, organizationId);
 
-    const rawText = doc.rawText || "";
+    const rawText = readText(doc);
     const documentType = doc.documentType as DocumentType;
-
-    const openai = getOpenAIClient();
-    if (!openai || !rawText) {
-      return this.getDefaultExtractedData(documentType);
-    }
+    if (!rawText) throw new DocumentNotReadError();
+    const openai = requireAi();
 
     const prompt = this.getParsingPrompt(documentType);
 
-    try {
-      const response = await meteredChatCompletion(openai, {
-        model: "openai/gpt-4o",
-        messages: [
-          {
-            role: "system",
-            content: `${USER_DATA_SYSTEM_CLAUSE}\n\nYou are a legal document parser specializing in real estate documents. ${prompt}
-            
+    const response = await meteredChatCompletion(openai, {
+      model: "openai/gpt-4o",
+      messages: [
+        {
+          role: "system",
+          content: `${USER_DATA_SYSTEM_CLAUSE}\n\nYou are a legal document parser specializing in real estate documents. ${prompt}
+          
 Return a JSON object with the extracted data. Be precise with amounts, dates, and names.`,
-          },
-          {
-            role: "user",
-            content: `Parse the following ${documentType} document and extract the relevant information:\n\n${wrapUntrusted(rawText, `document:${documentType}`, { maxLength: MAX_DOC_CHARS })}`,
-          },
-        ],
-        response_format: { type: "json_object" },
-        max_tokens: 2000,
-      }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
+        },
+        {
+          role: "user",
+          content: `Parse the following ${documentType} document and extract the relevant information:\n\n${wrapUntrusted(rawText, `document:${documentType}`, { maxLength: MAX_DOC_CHARS })}`,
+        },
+      ],
+      response_format: { type: "json_object" },
+      max_tokens: 2000,
+    }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
-      const content = response.choices[0]?.message?.content || "{}";
-      const parsed = JSON.parse(content) as ExtractedData;
-
-      return parsed;
-    } catch (error) {
-      logger.error(`[document-intelligence] Parsing error for document ${documentId}`, error);
-      return this.getDefaultExtractedData(documentType);
+    try {
+      const parsed: unknown = JSON.parse(response.choices[0]?.message?.content ?? "");
+      if (typeof parsed === "object" && parsed !== null) return parsed as ExtractedData;
+    } catch {
+      // Not JSON: the same failure as an empty reply.
     }
+    throw new DocumentAnalysisFailedError();
   }
 
   private getParsingPrompt(documentType: DocumentType): string {
@@ -375,118 +427,73 @@ Return a JSON object with the extracted data. Be precise with amounts, dates, an
     return prompts[documentType] || "Extract all relevant parties, dates, and amounts from this document.";
   }
 
-  private getDefaultExtractedData(documentType: DocumentType): ExtractedData {
-    const defaults: Record<DocumentType, ExtractedData> = {
-      deed: { grantorName: undefined, granteeName: undefined, legalDescription: undefined },
-      contract: { buyerName: undefined, sellerName: undefined, purchasePrice: undefined },
-      title_report: { parties: [] },
-      survey: { legalDescription: undefined },
-      note: { principalAmount: undefined, interestRate: undefined, term: undefined },
-      mortgage: { principalAmount: undefined, interestRate: undefined, collateralDescription: undefined },
-      tax_bill: { taxYear: undefined, assessedValue: undefined, taxAmount: undefined },
-      closing_statement: { buyerName: undefined, sellerName: undefined, purchasePrice: undefined },
-    };
-
-    return defaults[documentType] || {};
-  }
-
   async extractKeyTerms(documentId: number, organizationId: number): Promise<KeyTerm[]> {
     const doc = await this.requireDoc(documentId, organizationId);
 
-    // `!doc` is unreachable now — requireDoc throws. An empty return is still
-    // right for a document that has no extracted text yet, and only for that:
-    // it used to also be the answer for a document that was not yours, which
-    // is indistinguishable from "yours, not processed".
-    if (!doc.rawText) {
-      return [];
-    }
+    // An empty list means the AI read the document and found none. No text yet,
+    // no AI, and a failed call each throw instead.
+    const rawText = readText(doc);
+    if (!rawText) throw new DocumentNotReadError();
+    const openai = requireAi();
 
-    const openai = getOpenAIClient();
-    if (!openai) {
-      return [];
-    }
-
-    try {
-      const response = await meteredChatCompletion(openai, {
-        model: "openai/gpt-4o",
-        messages: [
-          {
-            role: "system",
-            content: `${USER_DATA_SYSTEM_CLAUSE}\n\nYou are a legal document analyzer. Extract key terms and clauses from real estate documents.
-            
+    const response = await meteredChatCompletion(openai, {
+      model: "openai/gpt-4o",
+      messages: [
+        {
+          role: "system",
+          content: `${USER_DATA_SYSTEM_CLAUSE}\n\nYou are a legal document analyzer. Extract key terms and clauses from real estate documents.
+          
 Return a JSON object with a "keyTerms" array containing objects with:
 - term: the name/type of the term (e.g., "Purchase Price", "Closing Date", "Earnest Money")
 - value: the actual value or text
 - importance: "high", "medium", or "low"
 - pageNumber: if identifiable, otherwise null`,
-          },
-          {
-            role: "user",
-            content: `Extract key terms from this ${doc.documentType} document:\n\n${wrapUntrusted(doc.rawText ?? "", `document:${doc.documentType}`, { maxLength: MAX_DOC_CHARS })}`,
-          },
-        ],
-        response_format: { type: "json_object" },
-        max_tokens: 1500,
-      }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
+        },
+        {
+          role: "user",
+          content: `Extract key terms from this ${doc.documentType} document:\n\n${wrapUntrusted(rawText, `document:${doc.documentType}`, { maxLength: MAX_DOC_CHARS })}`,
+        },
+      ],
+      response_format: { type: "json_object" },
+      max_tokens: 1500,
+    }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
-      const content = response.choices[0]?.message?.content || "{}";
-      const parsed = JSON.parse(content);
-
-      return parsed.keyTerms || [];
-    } catch (error) {
-      logger.error(`[document-intelligence] Key terms extraction error`, error);
-      return [];
-    }
+    return listFromReply<KeyTerm>(response.choices[0]?.message?.content, "keyTerms");
   }
 
   async analyzeRisks(documentId: number, organizationId: number): Promise<RiskFlag[]> {
     const doc = await this.requireDoc(documentId, organizationId);
 
-    // `!doc` is unreachable now — requireDoc throws. An empty return is still
-    // right for a document that has no extracted text yet, and only for that:
-    // it used to also be the answer for a document that was not yours, which
-    // is indistinguishable from "yours, not processed".
-    if (!doc.rawText) {
-      return [];
-    }
+    // An empty list means the AI read the document and found none. No text yet,
+    // no AI, and a failed call each throw instead.
+    const rawText = readText(doc);
+    if (!rawText) throw new DocumentNotReadError();
+    const openai = requireAi();
 
-    const openai = getOpenAIClient();
-    if (!openai) {
-      return [];
-    }
-
-    try {
-      const response = await meteredChatCompletion(openai, {
-        model: "openai/gpt-4o",
-        messages: [
-          {
-            role: "system",
-            content: `${USER_DATA_SYSTEM_CLAUSE}\n\nYou are a legal risk analyst specializing in real estate documents. Identify potential issues, red flags, and concerns.
-            
+    const response = await meteredChatCompletion(openai, {
+      model: "openai/gpt-4o",
+      messages: [
+        {
+          role: "system",
+          content: `${USER_DATA_SYSTEM_CLAUSE}\n\nYou are a legal risk analyst specializing in real estate documents. Identify potential issues, red flags, and concerns.
+          
 Return a JSON object with a "riskFlags" array containing objects with:
 - issue: description of the potential problem
 - severity: "low", "medium", "high", or "critical"
 - recommendation: suggested action to address the issue
 
 Look for: missing signatures, unclear terms, unusual clauses, title issues, lien concerns, deadline conflicts, ambiguous language, missing disclosures.`,
-          },
-          {
-            role: "user",
-            content: `Analyze this ${doc.documentType} for potential risks and red flags:\n\n${wrapUntrusted(doc.rawText ?? "", `document:${doc.documentType}`, { maxLength: MAX_DOC_CHARS })}`,
-          },
-        ],
-        response_format: { type: "json_object" },
-        max_tokens: 1500,
-      }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
+        },
+        {
+          role: "user",
+          content: `Analyze this ${doc.documentType} for potential risks and red flags:\n\n${wrapUntrusted(rawText, `document:${doc.documentType}`, { maxLength: MAX_DOC_CHARS })}`,
+        },
+      ],
+      response_format: { type: "json_object" },
+      max_tokens: 1500,
+    }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
-      const content = response.choices[0]?.message?.content || "{}";
-      const parsed = JSON.parse(content);
-
-      return parsed.riskFlags || [];
-    } catch (error) {
-      logger.error(`[document-intelligence] Risk analysis error`, error);
-      return [];
-    }
+    return listFromReply<RiskFlag>(response.choices[0]?.message?.content, "riskFlags");
   }
 
   async getDocumentsByProperty(
@@ -534,10 +541,13 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
       this.requireDoc(docId2, organizationId),
     ]);
 
+    // Two documents nothing has read have no fields to differ in.
+    if (!doc1.extractedData || !doc2.extractedData) throw new DocumentNotReadError();
+
     const differences: DocumentComparison["differences"] = [];
 
-    const extracted1 = doc1.extractedData || {};
-    const extracted2 = doc2.extractedData || {};
+    const extracted1 = doc1.extractedData;
+    const extracted2 = doc2.extractedData;
 
     const allKeys = Array.from(new Set([...Object.keys(extracted1), ...Object.keys(extracted2)]));
 
@@ -620,10 +630,9 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
   async generateDocumentSummary(documentId: number, organizationId: number): Promise<string> {
     const doc = await this.requireDoc(documentId, organizationId);
 
-    const openai = getOpenAIClient();
-    if (!openai) {
-      return `${doc.documentType} document: ${doc.documentName}. Process with AI for detailed summary.`;
-    }
+    const rawText = readText(doc);
+    if (!rawText) throw new DocumentNotReadError();
+    const openai = requireAi();
 
     const context = {
       type: doc.documentType,
@@ -631,30 +640,27 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
       extractedData: doc.extractedData,
       keyTerms: doc.keyTerms,
       riskFlags: doc.riskFlags,
-      rawText: doc.rawText?.substring(0, 3000),
+      rawText: rawText.substring(0, 3000),
     };
 
-    try {
-      const response = await meteredChatCompletion(openai, {
-        model: "openai/gpt-4o",
-        messages: [
-          {
-            role: "system",
-            content: `You are a real estate document analyst. Provide a clear, concise executive summary of the document in 3-5 sentences. Highlight key terms, parties involved, important dates, and any notable concerns.`,
-          },
-          {
-            role: "user",
-            content: `Summarize this ${doc.documentType}:\n\n${JSON.stringify(context, null, 2)}`,
-          },
-        ],
-        max_tokens: 500,
-      }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
+    const response = await meteredChatCompletion(openai, {
+      model: "openai/gpt-4o",
+      messages: [
+        {
+          role: "system",
+          content: `You are a real estate document analyst. Provide a clear, concise executive summary of the document in 3-5 sentences. Highlight key terms, parties involved, important dates, and any notable concerns.`,
+        },
+        {
+          role: "user",
+          content: `Summarize this ${doc.documentType}:\n\n${JSON.stringify(context, null, 2)}`,
+        },
+      ],
+      max_tokens: 500,
+    }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
-      return response.choices[0]?.message?.content || "Unable to generate summary.";
-    } catch (error) {
-      logger.error(`[document-intelligence] Summary generation error`, error);
-      return `${doc.documentType} document: ${doc.documentName}. Summary generation failed.`;
-    }
+    const summary = response.choices[0]?.message?.content?.trim();
+    if (!summary) throw new DocumentAnalysisFailedError();
+    return summary;
   }
 
   async searchDocuments(

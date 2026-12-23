@@ -32,6 +32,8 @@
  *   • Phone normalization — query digits-only against `phone_normalized`
  *     so "555-123-4567" matches "5551234567", "(555) 123-4567", etc.
  *     Migration 0051 adds the generated column + trigram index.
+ *   • Parcel numbers — matched by `searchByApn`, a query of its own: an OR in
+ *     the documents' WHERE would stop the planner using their indexes.
  */
 
 import { db } from "../db";
@@ -41,6 +43,7 @@ import { leads, properties, deals } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { liveDealAs, liveProperty } from "../storage/liveBook";
 import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
+import { looseApn } from "@shared/parcel/parcelRef";
 
 export interface SearchResult {
   type: "lead" | "property" | "deal";
@@ -75,6 +78,74 @@ export function isPhoneShaped(input: string): boolean {
 /** The assigned-only narrowing (storage/leadScope.ts) as this file's raw SQL; empty for everyone else. */
 const andInLeadScope = (scope: AssignedLeadScope | undefined) =>
   scope ? sql`AND ${inLeadScope(scope)}` : sql``;
+
+/** `looseApn` (shared/parcel) as SQL, over this table's own apn column. */
+const looseApnSql = sql`upper(regexp_replace(coalesce(apn,''), '[^A-Za-z0-9]', '', 'g'))`;
+
+/**
+ * Leads and properties whose parcel number is, or begins with, the one typed,
+ * whatever punctuation either side carries. The word index cannot answer this:
+ * it splits "123-45-678" into three words, while the typed form is one.
+ */
+async function searchByApn(orgId: number, query: string, limit: number, leadScope?: AssignedLeadScope): Promise<SearchResult[]> {
+  const typed = looseApn(query);
+  if (typed.length < 4 || !/\d/.test(typed)) return [];
+  const startsWithTyped = sql`${looseApnSql} LIKE ${typed + "%"}`;
+  const exact = sql`(${looseApnSql} = ${typed})`;
+
+  const props = await db.execute<{ id: number; address: string | null; apn: string; city: string | null; state: string | null; exact: boolean }>(sql`
+    SELECT id, address, apn, city, state, ${exact} AS exact
+    FROM properties
+    WHERE organization_id = ${orgId}
+      AND ${liveProperty()}
+      AND ${startsWithTyped}
+    ORDER BY exact DESC, id DESC
+    LIMIT ${Math.ceil(limit / 3)}
+  `);
+  const leadRows = await db.execute<{ id: number; firstName: string | null; lastName: string | null; apn: string; exact: boolean }>(sql`
+    SELECT id, first_name AS "firstName", last_name AS "lastName", apn, ${exact} AS exact
+    FROM leads
+    WHERE organization_id = ${orgId}
+      AND deleted_at IS NULL
+      ${andInLeadScope(leadScope)}
+      AND ${startsWithTyped}
+    ORDER BY exact DESC, id DESC
+    LIMIT ${Math.ceil(limit / 3)}
+  `);
+
+  // A whole parcel number is the strongest match there is; the start of one is
+  // an ordinary match ("1200" also begins street addresses).
+  const rank = (isExact: boolean) => (isExact ? 1 : 0.05);
+  return [
+    ...props.rows.map((row): SearchResult => ({
+      type: "property",
+      id: row.id,
+      title: row.address || `APN: ${row.apn}`,
+      subtitle: [row.city, row.state].filter(Boolean).join(", "),
+      rank: rank(row.exact),
+      url: `/properties?id=${row.id}`,
+    })),
+    ...leadRows.rows.map((row): SearchResult => ({
+      type: "lead",
+      id: row.id,
+      title: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown",
+      subtitle: `APN: ${row.apn}`,
+      rank: rank(row.exact),
+      url: `/leads?id=${row.id}`,
+    })),
+  ];
+}
+
+/** One entry per record, keeping its best rank; best first. */
+function bestFirst(results: SearchResult[], limit: number): SearchResult[] {
+  const byRecord = new Map<string, SearchResult>();
+  for (const r of results) {
+    const key = `${r.type}:${r.id}`;
+    const seen = byRecord.get(key);
+    if (!seen || r.rank > seen.rank) byRecord.set(key, r);
+  }
+  return [...byRecord.values()].sort((a, b) => b.rank - a.rank).slice(0, limit);
+}
 
 export const fullTextSearch = {
   /**
@@ -253,6 +324,8 @@ export const fullTextSearch = {
           url: `/deals?id=${row.id}`,
         });
       }
+
+      results.push(...(await searchByApn(orgId, q, limit, leadScope)));
     } catch (err: any) {
       // GIN indexes exist (migration 0010); fall back to ILIKE on unexpected error
       logger.warn("[fullTextSearch] tsvector search failed; using ILIKE fallback", {
@@ -262,9 +335,7 @@ export const fullTextSearch = {
       return fullTextSearch.fallbackSearch(orgId, q, limit, leadScope);
     }
 
-    // Sort by rank descending, deduplicate by type+id
-    results.sort((a, b) => b.rank - a.rank);
-    return results.slice(0, limit);
+    return bestFirst(results, limit);
   },
 
   /**
@@ -330,6 +401,7 @@ export const fullTextSearch = {
       });
     }
 
-    return results.slice(0, limit);
+    results.push(...(await searchByApn(orgId, query, limit, leadScope)));
+    return bestFirst(results, limit);
   },
 };
