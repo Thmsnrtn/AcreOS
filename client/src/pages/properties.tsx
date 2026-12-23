@@ -1,5 +1,6 @@
 import { PageShell } from "@/components/page-shell";
 import type { EnrichmentData } from "@/components/property-enrichment-widget";
+import { hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
 import { usePersona, useTerm } from "@/hooks/use-persona";
 import { propertyListTools, applyPropertyListFilters } from "@/lib/propertyListFit";
 import { PropertyListHeading, FetchBoundariesButton, PropertyListFilterTools, PropertyCardFacts } from "@/components/properties/property-list-parts";
@@ -78,12 +79,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, MapPin, Ruler, DollarSign, Trash2, Loader2, Map as MapIcon, RefreshCw, FileText, Download, Upload, CheckCircle, AlertCircle, AlertTriangle, ClipboardCheck, Calculator, BarChart2, X, CheckSquare, Droplets, Leaf, Building2, Flame, Users, Brain, Shield, Zap, Mountain, TreePine, Car, TrendingUp, Thermometer, Cloud, Waves, Wheat, Factory, Grid3x3, ThumbsUp, ThumbsDown, List as ListIcon, Filter as FilterIcon, ChevronDown, ChevronUp } from "lucide-react";
+import { Plus, MapPin, Ruler, DollarSign, Trash2, Loader2, Map as MapIcon, RefreshCw, FileText, Download, Upload, CheckCircle, AlertCircle, AlertTriangle, ClipboardCheck, Calculator, BarChart2, X, CheckSquare, Droplets, Leaf, Building2, Flame, Users, Brain, Shield, Mountain, TreePine, Car, TrendingUp, Thermometer, Cloud, Waves, Wheat, Factory, Grid3x3, ThumbsUp, ThumbsDown, List as ListIcon, ChevronDown, ChevronUp } from "lucide-react";
 import { LandCreditBadge } from "@/components/land-credit-badge";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { serverSentence } from "@/lib/error-utils";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { DealCalculator } from "@/components/deal-calculator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FirstHelloEmpty, EmptyFilter } from "@/components/empty-state";
@@ -151,7 +153,6 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const searchString = useSearch();
   const [, navigate] = useLocation();
   const urlParams = new URLSearchParams(searchString);
-  const actionFromUrl = urlParams.get("action");
 
   // r6 Tasha mobile capture: /maps can hand off a lat/lng via query
   // params after the user taps "Use my location." If these are present
@@ -172,7 +173,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   // viewMode means a map-mode mount simply skips restoration. Disabled when
   // embedded in /pipeline (several list pages share one route's scroll).
   useScrollRestoration(!isLoading && viewMode === "list", { enabled: !embedded });
-  const [isCreateOpen, setIsCreateOpen] = useState(actionFromUrl === "new" || addFromLocation);
+  const [isCreateOpen, setIsCreateOpen] = useCreateDialog(addFromLocation);
   const [deletingProperty, setDeletingProperty] = useState<Property | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -217,8 +218,8 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
       distress: distressFilter,
       statusOf: (p) => p.status,
       distressScoreOf: (p) => {
-        const enrichment = p.enrichmentData as any;
-        return enrichment?.scores?.overallScore ?? enrichment?.scores?.investmentScore ?? null;
+        const scores = readScores(p.enrichmentData as EnrichmentData | null);
+        return scores.overallScore ?? scores.investmentScore ?? null;
       },
       gisActive: !!(gisFilters.excludeFloodZones || gisFilters.nearInfrastructure || gisFilters.lowHazardRiskOnly || gisFilters.minimumInvestmentScore > 0),
       gisPasses: (property) => applyGisFiltersToProperty(property, property.dueDiligenceData as Record<string, any> | null, gisFilters),
@@ -2294,6 +2295,9 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
   const { toast } = useToast();
   
   const enrichmentData = (property.enrichmentData as EnrichmentData | null) || (property.dueDiligenceData as EnrichmentData | null);
+  const risk = hazardRisk(enrichmentData?.hazards);
+  const scores = readScores(enrichmentData);
+  const missingLine = missingReadingsLine(risk);
   const hasData = enrichmentData && (
     enrichmentData.hazards ||
     enrichmentData.environment ||
@@ -2459,23 +2463,22 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div className="space-y-1" data-testid="score-overall">
                     <span className="text-muted-foreground text-xs">Overall Score</span>
-                    <p className="font-bold text-xl">{enrichmentData.scores.overallScore ?? "N/A"}<span className="text-sm font-normal text-muted-foreground">/100</span></p>
+                    <p className="font-bold text-xl">{scores.overallScore ?? "Unknown"}{scores.overallScore !== undefined && <span className="text-sm font-normal text-muted-foreground">/100</span>}</p>
                   </div>
                   <div className="space-y-1" data-testid="score-investment">
                     <span className="text-muted-foreground text-xs">Investment</span>
-                    <p className="font-medium text-lg">{enrichmentData.scores.investmentScore ?? "N/A"}</p>
+                    <p className="font-medium text-lg">{scores.investmentScore ?? "Unknown"}</p>
                   </div>
                   <div className="space-y-1" data-testid="score-development">
                     <span className="text-muted-foreground text-xs">Development</span>
-                    <p className="font-medium">{enrichmentData.scores.developmentScore ?? "N/A"}</p>
+                    <p className="font-medium">{scores.developmentScore ?? "Unknown"}</p>
                   </div>
                   <div className="space-y-1" data-testid="score-risk">
                     <span className="text-muted-foreground text-xs">Risk Score</span>
-                    <p className={`font-medium ${(enrichmentData.scores.riskScore ?? 0) > 50 ? "text-acr-neg" : (enrichmentData.scores.riskScore ?? 0) > 25 ? "text-acr-warn" : "text-acr-pos"}`}>
-                      {enrichmentData.scores.riskScore ?? "N/A"}
-                    </p>
+                    <p className={`font-medium ${getRiskColor(risk.level ?? undefined)}`}>{scores.riskScore ?? "Unknown"}</p>
                   </div>
                 </div>
+                {missingLine && <p className="text-xs text-muted-foreground mt-3" data-testid="scores-missing">{missingLine}</p>}
                 <p className="text-xs text-muted-foreground mt-3 pt-3 border-t">
                   Derived from the data below — not an appraisal. Use alongside your own diligence.
                 </p>
@@ -2503,8 +2506,12 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                   </div>
                   <div className="flex items-center justify-between" data-testid="wetlands-present">
                     <span className="text-muted-foreground">Wetlands Present</span>
-                    <span className={enrichmentData.hazards.wetlandsPresent ? "text-acr-warn" : "text-acr-pos"}>
-                      {enrichmentData.hazards.wetlandsPresent ? `Yes (${enrichmentData.hazards.wetlandsPercentage}%)` : "No"}
+                    <span className={enrichmentData.hazards.wetlandsPresent == null ? "text-muted-foreground" : enrichmentData.hazards.wetlandsPresent ? "text-acr-warn" : "text-acr-pos"}>
+                      {enrichmentData.hazards.wetlandsPresent == null
+                        ? "Unknown"
+                        : enrichmentData.hazards.wetlandsPresent
+                          ? enrichmentData.hazards.wetlandsPercentage != null ? `Yes (${enrichmentData.hazards.wetlandsPercentage}%)` : "Yes"
+                          : "No"}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground pt-1">FEMA NFHL</p>
@@ -2539,10 +2546,8 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                   </div>
                   <div className="flex items-center justify-between" data-testid="overall-risk">
                     <span className="text-muted-foreground">Overall Risk</span>
-                    <span className={getRiskColor(enrichmentData.hazards.overallRiskLevel)}>
-                      {enrichmentData.hazards.overallRiskScore !== undefined 
-                        ? `${enrichmentData.hazards.overallRiskScore}/100 (${enrichmentData.hazards.overallRiskLevel})`
-                        : "N/A"}
+                    <span className={getRiskColor(risk.level ?? undefined)}>
+                      {risk.score === null ? "Unknown" : `${risk.score}/100${risk.level ? ` (${risk.level})` : ""}`}
                     </span>
                   </div>
                 </div>

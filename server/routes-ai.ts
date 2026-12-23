@@ -11,6 +11,7 @@ import { usageLimitGate, aiByokThresholdGate, refusePlanLimit } from "./middlewa
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
 import { paxTurnScope } from "./services/paxTurnContext";
+import { countPaxMessage, type PaxMessage } from "./services/paxMessageCount";
 import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
 import { preparePaxAttachments } from "./ai/paxAttachments";
@@ -295,10 +296,11 @@ export function registerAIRoutes(app: Express): void {
   api.post("/api/ai/chat", isAuthenticated, getOrCreateOrg, aiLimiter, requirePaxDisclosure, paxChatGuard, usageLimitGate("ai_requests"), aiByokThresholdGate({ creditsFundTurn: true }), paxTurnScope(), async (req, res) => {
     // STR-016: step tags let us see in Fly logs exactly which pre-processing
     // dependency failed when the handler 500s. Non-essential side effects
-    // (trackUsage, recordUsage) are wrapped so they can't block the user's
+    // (counting the message, recordUsage) are wrapped so they can't block the user's
     // response.
     let step: string = "init";
     let paxCharge: PaxTurnCharge | null = null;
+    let paxMessage: PaxMessage | null = null;
     try {
       step = "parse";
       const org = req.organization;
@@ -326,6 +328,14 @@ export function registerAIRoutes(app: Express): void {
         return refusePlanLimit(res, usageCheck);
       }
 
+      // Counted now, taken back below if nothing is delivered (founder ruling
+      // 24). E2E turns write no usage event: the monthly cap counts exactly
+      // these rows, and fixture traffic is exempt from it.
+      step = "count_message";
+      const counted = await countPaxMessage(org.id, { usage: usageCheck, exempt: e2eExempt });
+      if (!counted.ok) return refusePlanLimit(res, counted.usage);
+      paxMessage = counted.message;
+
       step = "credit_check";
       // Credit pre-check for AI chat. If credit/rate lookup throws, fail open
       // rather than 500 — founders, trial users, and insufficient-credit cases
@@ -340,6 +350,7 @@ export function registerAIRoutes(app: Express): void {
       // 2026-10-17). Included, own-key and founder turns take nothing.
       const reservation = await reservePaxTurn(org.id, paxLane, { description: "AI Chat Request x1", markTurn: true });
       if (!reservation.ok) {
+        await paxMessage.settle("no credits for the turn");
         return refusePaxCredits(res, {
           ...reservation.refusal,
           subscriptionTier: effectiveTierFor(org),
@@ -348,20 +359,6 @@ export function registerAIRoutes(app: Express): void {
         });
       }
       paxCharge = reservation.charge;
-
-      step = "track_usage";
-      // Non-blocking: never fail the chat over a telemetry write.
-      // E2E turns write no ai_request usage event: the monthly cap counts
-      // exactly these rows, so fixture traffic must not move the counter it
-      // is exempt from. The turn's cost record (settlePaxTurn → usageRecords)
-      // and ai_call_log still capture it for observability.
-      if (!e2eExempt) {
-        try {
-          await storage.trackUsage(org.id, "ai_request");
-        } catch (err) {
-          logger.warn("[AI Chat] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
-        }
-      }
 
       step = "constitutional_check";
       // Beatrice P1 — customer-side constitutional pre-call gate. The
@@ -382,6 +379,7 @@ export function registerAIRoutes(app: Express): void {
           // reads WHY and what Pax can do instead, as Pax's reply — not a bare
           // "refused by the constitutional pre-call check".
           const refusal = await paxRefusalFor(org.id, guard.immutableNumber ?? null, message);
+          await paxMessage.settle("refused before the model was asked");
           if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "constitutional refusal" });
           paxCharge = null;
           return res.json({
@@ -413,6 +411,17 @@ export function registerAIRoutes(app: Express): void {
         e2eTestTraffic: e2eExempt,
       });
 
+      // An empty answer with nothing done is a failed one: not counted, not
+      // charged, and said so. If the caller hung up, the answer is still in
+      // the conversation, so it counts.
+      if (!result.noAnswer) paxMessage.received(result.response);
+      await paxMessage.settle("empty answer");
+      if (!paxMessage.delivered) {
+        if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "empty answer" });
+        paxCharge = null;
+        return Errors.serviceUnavailable(res, "Pax couldn't produce an answer this time. Try again.");
+      }
+
       step = "record_usage";
       // The charge was taken before the turn; this writes the usage record.
       // settlePaxTurn logs and counts a failure — never silent.
@@ -435,6 +444,7 @@ export function registerAIRoutes(app: Express): void {
       res.json(result);
     } catch (error: any) {
       // The turn was not delivered: return a charge taken for it.
+      await paxMessage?.settle(`error at ${step}`);
       if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: `error at ${step}` });
       if (error instanceof ProviderCreditError) {
         logger.error(`[AI Chat] provider out of credits at step=${step}`, error);
@@ -490,6 +500,7 @@ export function registerAIRoutes(app: Express): void {
     // STR-016: mirror the resilience pattern from /api/ai/chat.
     let step: string = "init";
     let paxCharge: PaxTurnCharge | null = null;
+    let paxMessage: PaxMessage | null = null;
     try {
       step = "parse";
       const org = req.organization;
@@ -522,6 +533,14 @@ export function registerAIRoutes(app: Express): void {
         return refusePlanLimit(res, usageCheck);
       }
 
+      // Counted now, taken back below if nothing is delivered (founder ruling
+      // 24). E2E turns write no usage event: the monthly cap counts exactly
+      // these rows, and fixture traffic is exempt from it.
+      step = "count_message";
+      const counted = await countPaxMessage(org.id, { usage: usageCheck, exempt: e2eExempt });
+      if (!counted.ok) return refusePlanLimit(res, counted.usage);
+      paxMessage = counted.message;
+
       step = "credit_check";
       // Who pays for this turn (founder decision 2026-10-12) — parity with
       // /api/ai/chat: included and BYOK turns never wait on purchased credits.
@@ -533,6 +552,7 @@ export function registerAIRoutes(app: Express): void {
       // 2026-10-17). Included, own-key and founder turns take nothing.
       const reservation = await reservePaxTurn(org.id, paxLane, { description: "AI Chat Request x1", markTurn: true });
       if (!reservation.ok) {
+        await paxMessage.settle("no credits for the turn");
         return refusePaxCredits(res, {
           ...reservation.refusal,
           subscriptionTier: effectiveTierFor(org),
@@ -542,15 +562,6 @@ export function registerAIRoutes(app: Express): void {
       }
       paxCharge = reservation.charge;
 
-      step = "track_usage";
-      // E2E turns write no ai_request usage event (parity with /api/ai/chat).
-      if (!e2eExempt) {
-        try {
-          await storage.trackUsage(org.id, "ai_request");
-        } catch (err) {
-          logger.warn("[AI Chat Stream] trackUsage failed (continuing)", err instanceof Error ? err : undefined);
-        }
-      }
       step = "constitutional_check";
       // Beatrice P1 — customer-side constitutional pre-call gate (parity
       // with the non-streaming /api/ai/chat path above). On hard-block we
@@ -569,6 +580,7 @@ export function registerAIRoutes(app: Express): void {
           // lines with a `type`) dropped it and showed "How can I help?" —
           // the refusal never reached the customer at all.
           const refusal = await paxRefusalFor(org.id, guard.immutableNumber ?? null, message);
+          await paxMessage.settle("refused before the model was asked");
           if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "constitutional refusal" });
           paxCharge = null;
           res.setHeader("Content-Type", "text/event-stream");
@@ -611,13 +623,16 @@ export function registerAIRoutes(app: Express): void {
       // automation is not recallable. Someone who pressed Stop because they
       // saw Pax about to do the wrong thing watched it happen (2026-09-04).
       //
-      // `req.on("close")` also fires on a NORMAL end, so the abort is
+      // It listens on `res`: the REQUEST closes as soon as its body has been
+      // read, before this line runs, so `req.on("close")` never heard a Stop
+      // (2026-12-22). `res` "close" also fires on a NORMAL end, so the abort is
       // conditional on the response not having finished — otherwise every
       // successful turn would abort itself on the way out.
       const controller = new AbortController();
-      req.on("close", () => {
+      res.on("close", () => {
         if (!res.writableEnded) controller.abort();
       });
+      if (res.destroyed) controller.abort();
 
       const streamPaxPromptVersion = parsePaxPromptVersion(req.query.paxPrompt);
       const stream = processChatStream(message, org, userId, {
@@ -645,7 +660,10 @@ export function registerAIRoutes(app: Express): void {
         // half of the stop: the signal ends the current turn's work and this
         // ends the iteration rather than writing into a socket nobody holds.
         if (controller.signal.aborted) break;
+        // Settled before "done" goes out: the page re-reads its count on it.
+        if (event.type === "done") await paxMessage.settle("empty answer");
         res.write(`data: ${JSON.stringify(event)}\n\n`);
+        paxMessage.sent(event);
         if ((event as any).type === "done") {
           streamCompleted = true;
           streamProvider = (event as any).provider;
@@ -659,8 +677,9 @@ export function registerAIRoutes(app: Express): void {
       // Settle the reserved charge: a completed stream is delivered (usage
       // recorded); a stopped or incomplete one is refunded, as before it was
       // simply not charged.
+      await paxMessage.settle(controller.signal.aborted ? "stopped before any answer" : "stream ended without an answer");
       if (paxCharge) {
-        await settlePaxTurn(paxCharge, streamCompleted
+        await settlePaxTurn(paxCharge, streamCompleted && paxMessage.delivered
           ? {
               delivered: true,
               metadata: {
@@ -680,6 +699,7 @@ export function registerAIRoutes(app: Express): void {
       res.end();
     } catch (error: any) {
       // Not delivered (cancelled or failed): return a charge taken for it.
+      await paxMessage?.settle("stream error or cancel");
       if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "stream error or cancel" });
       // A cancelled turn is not a failure. The provider SDK throws on abort,
       // and logging that as "AI Stream error" would bury real ones under every

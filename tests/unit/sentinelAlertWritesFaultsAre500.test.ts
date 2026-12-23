@@ -42,7 +42,9 @@ vi.mock("../../server/middleware/getOrCreateOrg", () => ({
   },
 }));
 // 2026-12-21: the writes also ask who is limited to their assigned leads. This caller is not.
-vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}) }));
+vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({ of: "the caller" }) }));
+// 2026-12-22: /ack records the person's id on the team (whoDidItIsAPerson.realdb.test.ts).
+vi.mock("../../server/services/teamMemberId", () => ({ teamMemberIdOf: async () => 31 }));
 vi.mock("../../server/services/portfolioSentinel", () => {
   const write = (name: string) => async (...args: unknown[]) => {
     h.calls.push([name, ...args]);
@@ -110,6 +112,12 @@ describe.each(WRITES)("PATCH /api/portfolio-sentinel/alerts/:id/%s", (action, bo
     expect(res.body.alert).toEqual({ id: 4 });
     expect(h.calls[0]?.[1]).toBe(7);
   });
+});
+
+it("/ack passes on the person's id on the team, never a number read off their account id", async () => {
+  await request(await app()).patch("/api/portfolio-sentinel/alerts/4/ack");
+  // 2026-12-23: with who is asking last, so a limited member is held to their own leads.
+  expect(h.calls).toEqual([["ack", 7, 4, 31, { of: "the caller" }]]);
 });
 
 describe("PATCH /api/portfolio-sentinel/alerts/:id/resolve", () => {

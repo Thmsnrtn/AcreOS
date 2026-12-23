@@ -390,7 +390,7 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
                 <p className="text-xs text-muted-foreground mt-1 m-0">40-50% of market value</p>
                 <DataProvenanceChip source="AcreOS comp analysis" classification="estimate" className="mt-1" />
               </li>
-              <li className="p-3 rounded-md bg-acr-accent dark:bg-acr-accent/20 border border-acr-accent dark:border-acr-accent">
+              <li className="p-3 rounded-md bg-acr-accent/10 dark:bg-acr-accent/20 border border-acr-accent dark:border-acr-accent">
                 <div className="flex items-center gap-2 mb-1">
                   <Badge variant="outline" className="bg-acr-accent/15 dark:bg-acr-accent/40 text-acr-accent dark:text-acr-accent border-acr-accent dark:border-acr-accent">
                     Standard

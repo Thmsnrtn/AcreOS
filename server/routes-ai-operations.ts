@@ -69,7 +69,6 @@ const portfolioMonitorSchema = z.object({
 const portfolioAlertUpdateSchema = z.object({
   action: z.enum(["acknowledge", "resolve", "dismiss"], { message: "action is required" }),
   resolution: z.string().optional(),
-  userId: z.string().optional(),
 });
 
 // Documents
@@ -165,9 +164,10 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { logger } from "./utils/logger";
 import { BuyerMatchPropertyNotFoundError, BuyerMatchRefusal } from "./services/buyerMatchRefusal";
 import { Errors, sendErrorWithFields } from "./utils/errors";
-import { getOrganizationId } from "./types/request";
+import { getOrganizationId, getUserId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { teamMemberIdOf } from "./services/teamMemberId";
 import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerAIOperationsRoutes(app: Express): void {
@@ -508,13 +508,13 @@ export function registerAIOperationsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const alertId = parseInt(routeParam(req.params.id));
-      const { action, resolution, userId } = req.body;
+      const { action, resolution } = req.body;
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
       const viewer = await leadViewerForRequest(req);
       let alert;
       if (action === "acknowledge") {
-        alert = await portfolioSentinelService.acknowledgeAlert(org.id, alertId, userId, viewer);
+        alert = await portfolioSentinelService.acknowledgeAlert(org.id, alertId, await teamMemberIdOf(org.id, getUserId(req)), viewer);
       } else if (action === "resolve") {
         alert = await portfolioSentinelService.resolveAlert(org.id, alertId, resolution, viewer);
       } else if (action === "dismiss") {

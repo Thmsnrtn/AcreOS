@@ -3,7 +3,8 @@ import { QueryErrorFor } from "@/components/query-error-state";
 import { refusalMessage } from "@/lib/error-utils";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -29,6 +30,7 @@ import { PropertyCombobox } from "@/components/property-combobox";
 import { DealCombobox, LeadCombobox } from "@/components/record-pickers";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { taskFormSchema } from "@shared/forms/entity-forms";
@@ -55,6 +57,7 @@ import {
 } from "lucide-react";
 import { calendarDateToInput, formatCalendarDate } from "@/lib/calendar-date";
 import type { Task } from "@shared/schema";
+import type { TeamMemberView } from "@shared/accountViews";
 
 
 type TaskFormValues = z.infer<typeof taskFormSchema>;
@@ -75,16 +78,37 @@ const statusIcons = {
 
 type FilterTab = "all" | "my" | "overdue" | "today" | "week";
 
+/** The tab a link asks for (`/tasks?overdue=true`, `/tasks?due_date=today`). */
+function tabFromSearch(search: string): FilterTab | null {
+  const params = new URLSearchParams(search);
+  if (params.get("overdue") === "true") return "overdue";
+  const due = params.get("due_date");
+  return due === "today" || due === "week" ? due : null;
+}
+
+const emptyTabHeadline: Record<FilterTab, string> = {
+  all: "Nothing on your list yet",
+  my: "Nothing is assigned to you",
+  overdue: "Nothing is overdue",
+  today: "Nothing is due today",
+  week: "Nothing is due in the next 7 days",
+};
+
 const reassurance = "Your task data is unchanged — try again.";
 
 export default function TasksPage() {
   useDocumentTitle("Tasks");
   const { toast } = useToast();
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const search = useSearch();
+  const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
-  const [activeTab, setActiveTab] = useState<FilterTab>("all");
+  const [activeTab, setActiveTab] = useState<FilterTab>(() => tabFromSearch(search) ?? "all");
+  useEffect(() => {
+    const asked = tabFromSearch(search);
+    if (asked) setActiveTab(asked);
+  }, [search]);
   const [filters, setFilters] = useState<{ status?: string; priority?: string }>({});
   const filterStatusId = useId();
   const filterPriorityId = useId();
@@ -97,11 +121,22 @@ export default function TasksPage() {
   if (activeTab === "week") queryParams.set("due_date", "week");
   const queryString = queryParams.toString();
 
-  const { data: tasks, isLoading, isError, error, refetch, isRefetching } = useQuery<Task[]>({
-    queryKey: activeTab === "my" ? ["/api/tasks/my"] : ["/api/tasks", queryString],
+  const listQuery = useQuery<Task[]>({
+    queryKey: ["/api/tasks", queryString],
+    // The default fetcher joins a key with "/", which asked for
+    // "/api/tasks/overdue=true": every tab and filter but "All" was a 404.
+    queryFn: async () => (await apiRequest("GET", queryString ? `/api/tasks?${queryString}` : "/api/tasks")).json(),
+    enabled: activeTab !== "my",
   });
+  const myQuery = useQuery<Task[]>({ queryKey: ["/api/tasks/my"], enabled: activeTab === "my" });
+  const { data, isLoading, isError, error, refetch, isRefetching } = activeTab === "my" ? myQuery : listQuery;
+  // "My tasks" has no filters on the server, so the two on the page apply here.
+  const tasks = activeTab === "my"
+    ? data?.filter((t) => (!filters.status || t.status === filters.status) && (!filters.priority || t.priority === filters.priority))
+    : data;
+  const isFiltered = Boolean(filters.status || filters.priority);
 
-  const { data: teamMembers } = useQuery<{ id: number; userId: string; name: string }[]>({
+  const { data: teamMembers } = useQuery<TeamMemberView[]>({
     queryKey: ["/api/team"],
   });
 
@@ -383,7 +418,7 @@ export default function TasksPage() {
                   <SelectItem value="unassigned">Unassigned</SelectItem>
                   {teamMembers?.map((member) => (
                     <SelectItem key={member.id} value={member.id.toString()}>
-                      {member.name || member.userId}
+                      {member.displayName || member.email || "Team member"}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -579,7 +614,7 @@ export default function TasksPage() {
               ) : !tasks?.length ? (
                 <EmptyState
                   icon={CheckSquare}
-                  headline="Nothing on your list yet"
+                  headline={isFiltered ? "No task matches these filters" : emptyTabHeadline[activeTab]}
                   subtitle="Add a task and link it to a lead, deal, or parcel — Pax surfaces the task on Today the morning it's due."
                   cta={{
                     label: "Add a Task",
@@ -594,6 +629,10 @@ export default function TasksPage() {
                   testId="empty-state-tasks"
                 />
               ) : (
+                <>
+                <p className="px-4 pt-4 text-sm text-muted-foreground" role="status" data-testid="text-task-count">
+                  <span className="tabular-nums">{tasks.length}</span> {tasks.length === 1 ? "task" : "tasks"}
+                </p>
                 <ul className="divide-y list-none p-0 m-0" aria-label="Tasks">
                   {tasks.map((task) => {
                     const StatusIcon = statusIcons[task.status as keyof typeof statusIcons] || Clock;
@@ -702,6 +741,7 @@ export default function TasksPage() {
                     );
                   })}
                 </ul>
+                </>
               )}
             </CardContent>
           </Card>

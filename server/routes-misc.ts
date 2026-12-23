@@ -33,6 +33,7 @@ import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assig
 import { mayOpenRecord } from "./services/recordsForViewer";
 import { rowsInLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
+import { assertEntityBelongsToOrg } from "./utils/orgScope";
 
 /**
  * P9-2d (coordinator ruling, Option A): the single-key settings routes
@@ -130,6 +131,7 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const leadId = parseInt(routeParam(req.params.id));
       const { message, conversationId } = req.body;
+      if (!Number.isInteger(leadId) || !(await assertEntityBelongsToOrg("lead", leadId, org.id))) return Errors.notFound(res, "Lead");
       const signals = await leadQualificationService.analyzeMessageForSignals(
         org.id,
         leadId,

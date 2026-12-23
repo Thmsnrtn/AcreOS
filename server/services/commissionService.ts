@@ -345,6 +345,11 @@ async function saveCommissionRecordsStore(
 // Core CRUD
 // ---------------------------------------------------------------------------
 
+function commissionStatus(paidCents: number, totalOwedCents: number): CommissionRecord["status"] {
+  if (paidCents <= 0) return "owed";
+  return paidCents >= totalOwedCents ? "paid" : "partial";
+}
+
 /**
  * Record a new commission when a deal closes.
  * Call this from the deal "closed" status transition handler.
@@ -423,6 +428,13 @@ export async function recordDealCommission(
     }
   }
 
+  // The deal may already have a record (closed, reopened, closed again). What
+  // was already paid to this agent on it carries over; it used to reset to 0,
+  // so a commission that had been paid read as owed in full.
+  const alreadyPaidCents = records
+    .filter((r) => r.dealId === dealId && r.teamMemberId === teamMemberId)
+    .reduce((sum, r) => sum + r.paidCents, 0);
+
   const record: CommissionRecord = {
     id: `comm_${dealId}_${teamMemberId}_${clock.nowMs()}`,
     organizationId,
@@ -434,8 +446,8 @@ export async function recordDealCommission(
     commissionAmountCents,
     flatBonusCents,
     totalOwedCents,
-    paidCents: 0,
-    status: "owed",
+    paidCents: alreadyPaidCents,
+    status: commissionStatus(alreadyPaidCents, totalOwedCents),
     createdAt: clock.now(),
     updatedAt: clock.now(),
     ...splitFields,
@@ -468,12 +480,7 @@ export async function recordCommissionPayment(
   records[idx] = {
     ...rec,
     paidCents: newPaid,
-    status:
-      newPaid >= rec.totalOwedCents
-        ? "paid"
-        : newPaid > 0
-        ? "partial"
-        : "owed",
+    status: commissionStatus(newPaid, rec.totalOwedCents),
     updatedAt: clock.now(),
   };
 
@@ -517,6 +524,15 @@ export async function removeCommissionsForDeals(
   logger.info(
     `[Commission] Removed ${removed} commission record(s) for deleted deal(s) in org ${organizationId}`
   );
+  return removed;
+}
+
+/** Remove a reopened deal's commission, unless something was paid on it. */
+export async function removeUnpaidCommissionForDeal(organizationId: number, dealId: number): Promise<number> {
+  const records = await getCommissionRecordsStore(organizationId);
+  const kept = records.filter((r) => r.dealId !== dealId || r.paidCents > 0);
+  const removed = records.length - kept.length;
+  if (removed > 0) await saveCommissionRecordsStore(organizationId, kept);
   return removed;
 }
 

@@ -14,6 +14,7 @@ import {
 } from "./services/inboundEmailService";
 import { sendEmail } from "./services/emailService";
 import { db } from "./storage";
+import { assertEntityBelongsToOrg } from "./utils/orgScope";
 import { leadEmails, leads } from "@shared/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import {
@@ -98,6 +99,7 @@ export function registerInboundEmailRoutes(app: Express): void {
         const orgId = getOrganizationId(req);
         const leadId = parseInt(routeParam(req.params.leadId), 10);
         if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
+        if (!(await assertEntityBelongsToOrg("lead", leadId, orgId))) return Errors.notFound(res, "Lead");
 
         const emails = await getLeadEmailThread(leadId, orgId);
         res.json(emails);
@@ -115,10 +117,13 @@ export function registerInboundEmailRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res) => {
       try {
         const orgId = getOrganizationId(req);
-        const { emailIds } = req.body;
-        if (!Array.isArray(emailIds)) return Errors.badRequest(res, "emailIds must be an array");
+        const leadId = parseInt(routeParam(req.params.leadId), 10);
+        if (isNaN(leadId)) return Errors.badRequest(res, "Invalid lead ID");
+        const emailIds = z.array(z.number().int().positive()).safeParse(req.body?.emailIds);
+        if (!emailIds.success) return Errors.badRequest(res, "emailIds must be a list of email numbers");
+        if (!(await assertEntityBelongsToOrg("lead", leadId, orgId))) return Errors.notFound(res, "Lead");
 
-        await markEmailsRead(emailIds, orgId);
+        await markEmailsRead(emailIds.data, orgId, leadId);
         res.json({ success: true });
       } catch (error) {
         Errors.internal(res, error);
@@ -160,6 +165,9 @@ export function registerInboundEmailRoutes(app: Express): void {
         });
         const parsed = schema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+        // The reply is sent and filed under this lead, so the lead comes first.
+        if (!(await assertEntityBelongsToOrg("lead", leadId, org.id))) return Errors.notFound(res, "Lead");
 
         const { to, subject, body } = parsed.data;
         const replyTo = generateReplyToAddress(leadId, org.id);

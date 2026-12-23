@@ -8,7 +8,7 @@ import { assertWritableLandStatus } from "../utils/landStatus";
 import { assertParentParcelInOrganization, assertParentParcelSharesOrganization } from "../utils/parentParcel";
 import { db } from "../db";
 import {
-  properties, deals,
+  properties, deals, dueDiligenceChecklists,
   type Property, type InsertProperty,
 } from "@shared/schema";
 import { assertNotUnderLegalHold } from "../services/legalHold";
@@ -17,6 +17,8 @@ import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../sto
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { leadPaintFlagForYear } from "@shared/rental/leadPaint";
+import { checklistProgress, reopenPointLookups, type DiligenceItem } from "@shared/diligence/checklistLookups";
+import { apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
 
 /** Search / lookup filters for the paginated property list (DEFECT-0168). */
 interface PropertyListFilters {
@@ -34,6 +36,32 @@ function withLeadPaintFlag(updates: Partial<InsertProperty>): Partial<InsertProp
   return updates.yearBuilt === undefined || updates.requiresLeadPaintDisclosure !== undefined
     ? updates
     : { ...updates, requiresLeadPaintDisclosure: leadPaintFlagForYear(updates.yearBuilt) };
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Numeric columns come back as text: "30.10" and "30.1" are one place. */
+const sameCoordinate = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Number(a) === Number(b));
+
+/** The flood, wetlands, soil and EPA checks were about the old point: they need a check again. */
+async function reopenChecklistForNewLocation(tx: Tx, organizationId: number, propertyId: number): Promise<void> {
+  const checklists = await tx.select().from(dueDiligenceChecklists)
+    .where(and(eq(dueDiligenceChecklists.organizationId, organizationId), eq(dueDiligenceChecklists.propertyId, propertyId)))
+    .for("update");
+  for (const checklist of checklists) {
+    const items: DiligenceItem[] = checklist.items ?? [];
+    const next = reopenPointLookups(items);
+    if (next === items) continue;
+    const { percent } = checklistProgress(next);
+    await tx.update(dueDiligenceChecklists)
+      .set({
+        items: [...next],
+        completedPercent: percent,
+        ...(checklist.status === "completed" && percent < 100 ? { status: "in_progress", completedAt: null } : {}),
+        updatedAt: clock.now(),
+      })
+      .where(and(eq(dueDiligenceChecklists.id, checklist.id), eq(dueDiligenceChecklists.organizationId, organizationId)));
+  }
 }
 
 export const propertyRepo = {
@@ -55,6 +83,7 @@ export const propertyRepo = {
   ): Promise<PaginatedResult<Property>> {
     const q = filters?.q?.trim();
     const like = q ? `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%` : null;
+    const apnKey = q ? apnSearchKey(q) : null;
     const whereClause = and(
       eq(properties.organizationId, orgId),
       sql`${properties.status} != 'deleted'`,
@@ -66,6 +95,7 @@ export const propertyRepo = {
             ilike(properties.address, like),
             ilike(properties.city, like),
             ilike(properties.zip, like),
+            apnKey ? apnMatches(properties.apn, apnKey) : undefined,
           )
         : undefined,
       filters?.ids ? (filters.ids.length > 0 ? inArray(properties.id, filters.ids) : sql`false`) : undefined,
@@ -123,10 +153,21 @@ export const propertyRepo = {
     else await assertParentParcelSharesOrganization(updates, id);
     const conditions = [eq(properties.id, id)];
     if (organizationId) conditions.push(eq(properties.organizationId, organizationId));
-    const [updated] = await db.update(properties)
+    const write = async (on: Pick<Tx, "update">) => (await on.update(properties)
       .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
       .where(and(...conditions))
-      .returning();
+      .returning())[0];
+    const updated = updates.latitude === undefined && updates.longitude === undefined
+      ? await write(db)
+      : await db.transaction(async (tx) => {
+          const [before] = await tx.select({ latitude: properties.latitude, longitude: properties.longitude })
+            .from(properties).where(and(...conditions)).for("update");
+          const after = await write(tx);
+          if (before && after && !(sameCoordinate(before.latitude, after.latitude) && sameCoordinate(before.longitude, after.longitude))) {
+            await reopenChecklistForNewLocation(tx, after.organizationId, after.id);
+          }
+          return after;
+        });
     // Land that is no longer held comes off the market (DEFECT-0181).
     if (updated && updates.status !== undefined) {
       const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");

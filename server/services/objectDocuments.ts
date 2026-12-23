@@ -69,6 +69,10 @@ export interface DocumentParent {
   acquiredNoteId: string | null;
 }
 
+/** Where a stored document is downloaded, and what its timeline event links to. */
+export const documentDownloadPath = (segment: DocumentObjectKindDef["segment"], parentId: number | string, documentId: string): string =>
+  `/api/${segment}/${parentId}/documents/${documentId}/download`;
+
 /** True only when DOCUMENTS_S3_BUCKET + AWS credentials are present. */
 export function documentStorageAvailable(): boolean {
   return documentStoreConfigured();
@@ -159,6 +163,8 @@ export async function storeObjectDocument(input: {
   bytes: Buffer;
   category: string | null;
   uploadedBy: string;
+  /** A second record that must exist exactly when this one does, written in the same transaction. */
+  alsoRecord?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], row: UploadedDocument) => Promise<void>;
 }): Promise<UploadedDocument> {
   const { organizationId, kind, parent, fileName, contentType, bytes, category, uploadedBy } = input;
   const def = documentObjectKindDef(kind);
@@ -167,7 +173,9 @@ export async function storeObjectDocument(input: {
   // The route generates the document id itself, so the key is known before
   // anything is written — no placeholder row, no post-write UPDATE.
   const documentId = randomUUID();
-  const key = `documents/${def.segment}/${parentId}/${documentId}.pdf`;
+  // An upload is always a PDF; an imported file keeps its own extension.
+  const extension = contentType === "application/pdf" ? ".pdf" : (/\.[a-z0-9]{1,8}$/i.exec(fileName)?.[0].toLowerCase() ?? "");
+  const key = `documents/${def.segment}/${parentId}/${documentId}${extension}`;
 
   // BYTES FIRST. putOrgObject prefixes org/<orgId>/ and returns the full
   // s3://<bucket>/org/<orgId>/documents/... reference — the stored ref is never
@@ -192,6 +200,8 @@ export async function storeObjectDocument(input: {
       })
       .returning();
 
+    await input.alsoRecord?.(tx, row);
+
     // Deals and properties get a real activity_events row. `document_uploaded`
     // has existed in shared/constants/activity.ts with an icon and a colour and
     // NO production writer; this is what makes it real.
@@ -208,7 +218,7 @@ export async function storeObjectDocument(input: {
         def.timelineEntityType,
         parentId,
         row.fileName,
-        `/api/${def.segment}/${parentId}/documents/${row.id}/download`,
+        documentDownloadPath(def.segment, parentId, row.id),
         uploadedBy,
       );
     }

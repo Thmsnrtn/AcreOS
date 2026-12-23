@@ -12,7 +12,7 @@ import {
   type PortfolioAlert,
   type Property,
 } from "@shared/schema";
-import { eq, and, desc, gte, inArray, lte, or, isNull, sql } from "drizzle-orm";
+import { eq, and, desc, gte, inArray, or, sql } from "drizzle-orm";
 import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 
@@ -565,14 +565,14 @@ class PortfolioSentinelService {
     return (await this.propertiesVisibleTo(organizationId, viewer, on)).length > 0;
   }
 
-  async acknowledgeAlert(organizationId: number, alertId: number, userId: number, viewer: LeadViewer = {}): Promise<PortfolioAlert | null> {
+  async acknowledgeAlert(organizationId: number, alertId: number, teamMemberId: number | null, viewer: LeadViewer = {}): Promise<PortfolioAlert | null> {
     if (!(await this.maySeeAlert(organizationId, alertId, viewer))) return null;
     const [updated] = await db
       .update(portfolioAlerts)
       .set({
         status: "acknowledged",
         acknowledgedAt: clock.now(),
-        acknowledgedBy: userId,
+        acknowledgedBy: teamMemberId,
         updatedAt: clock.now(),
       })
       .where(and(eq(portfolioAlerts.id, alertId), eq(portfolioAlerts.organizationId, organizationId)))

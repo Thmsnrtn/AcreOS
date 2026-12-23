@@ -26,14 +26,14 @@ interface ChatMessage {
 }
 
 const AGENT_BUBBLE_CLASSES: Record<string, string> = {
-  blue: "bg-acr-accent dark:bg-acr-accent/40 border-acr-accent dark:border-acr-accent/30",
+  blue: "bg-acr-accent/10 dark:bg-acr-accent/40 border-acr-accent dark:border-acr-accent/30",
   emerald: "bg-acr-pos-soft dark:bg-acr-pos-soft/40 border-acr-pos-soft dark:border-acr-pos-soft/30",
   amber: "bg-acr-warn-soft dark:bg-acr-warn-soft/40 border-acr-warn-soft dark:border-acr-warn-soft/30",
   purple: "bg-acr-brand-soft dark:bg-acr-brand-soft/40 border-acr-brand-soft dark:border-acr-brand-soft/30",
   red: "bg-acr-neg-soft dark:bg-acr-neg-soft/40 border-acr-neg-soft dark:border-acr-neg-soft/30",
   slate: "bg-muted dark:bg-acr-bg-sunken/40 border-border dark:border-border/30",
-  indigo: "bg-acr-accent dark:bg-acr-accent/40 border-acr-accent dark:border-acr-accent/30",
-  cyan: "bg-acr-accent dark:bg-acr-accent/40 border-acr-accent dark:border-acr-accent/30",
+  indigo: "bg-acr-accent/10 dark:bg-acr-accent/40 border-acr-accent dark:border-acr-accent/30",
+  cyan: "bg-acr-accent/10 dark:bg-acr-accent/40 border-acr-accent dark:border-acr-accent/30",
   orange: "bg-acr-warn-soft dark:bg-acr-warn-soft/40 border-acr-warn-soft dark:border-acr-warn-soft/30",
   pink: "bg-acr-brand-soft dark:bg-acr-brand-soft/40 border-acr-brand-soft dark:border-acr-brand-soft/30",
 };

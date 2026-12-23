@@ -95,7 +95,7 @@ function dunningEmailTemplates(org: Organization, amountDue: string, updatePayme
       html: `
         <h2>Hi ${org.name},</h2>
         <p>Great news — we've successfully processed your payment of <strong>${amountDue}</strong>. Your account is fully active again.</p>
-        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#16a34a;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
+        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#174B40;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
         <p>Thanks for being an AcreOS customer!</p>
         <p>— The AcreOS Team</p>
       `,

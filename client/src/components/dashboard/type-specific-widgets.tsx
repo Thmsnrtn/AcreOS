@@ -1065,9 +1065,9 @@ function NoteOriginatorWidgets() {
         <EmptyState
           icon={FileSignature}
           headline="Originate your first note"
-          subtitle="Your job is creating paper, not buying it. Set your default rate and term, then turn a deal into a seller-financed note. The pipeline lives on Deals."
+          subtitle="Your job is creating paper, not buying it. Turn a deal into a seller-financed note, with the rate and term you set on it. The pipeline lives on Deals."
           cta={{ label: "Start an origination", href: "/deals?action=new", "data-testid": "note-orig-start" }}
-          secondaryCta={{ label: "Set terms", href: "/settings?tab=tax-compliance", "data-testid": "note-orig-terms" }}
+          secondaryCta={{ label: "Create a note", href: "/finance?action=new", "data-testid": "note-orig-create-note" }}
           actionIcon={FileSignature}
         />
         <NoteSampleCaption book={book} />
@@ -1141,9 +1141,9 @@ function NoteServicerWidgets() {
         <EmptyState
           icon={ClipboardCheck}
           headline="Import the book you service"
-          subtitle="You service notes for others. Import the serviced book, then set your servicing fee and escrow handling. Delinquency and escrow health surface here."
+          subtitle="You service notes for others. Import the serviced book: the file carries each note's servicing fee, and each note's own page holds its escrow. Delinquency and escrow health surface here."
           cta={{ label: "Import serviced book", href: "/notes?action=new", "data-testid": "note-serv-import" }}
-          secondaryCta={{ label: "Fee & escrow setup", href: "/settings?tab=tax-compliance", "data-testid": "note-serv-config" }}
+          secondaryCta={{ label: "Fees & escrow, by note", href: "/notes", "data-testid": "note-serv-config" }}
           actionIcon={ClipboardCheck}
         />
         <NoteSampleCaption book={book} />

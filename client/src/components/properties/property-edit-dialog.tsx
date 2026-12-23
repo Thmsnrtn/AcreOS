@@ -115,6 +115,8 @@ function PropertyEditFields({ property, onDone }: { property: EditableProperty; 
       queryClient.invalidateQueries({ queryKey: ["/api/properties"], predicate: (q) => !isPaidCompsRead(q.queryKey) });
       queryClient.invalidateQueries({ queryKey: [`/api/properties/${property.id}`] });
       queryClient.invalidateQueries({ queryKey: ["/api/today"] });
+      // New coordinates put the flood and wetlands checks back to "needs a check".
+      queryClient.invalidateQueries({ queryKey: ["/api/due-diligence", property.id] });
       toast({ title: "Property saved" });
       onDone();
     },
