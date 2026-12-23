@@ -56,6 +56,7 @@ import { groundInAttachments } from "./paxAttachments";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "../services/aiSpendGuard";
+import { reportAiCreditRefusal } from "../services/aiProviderCredit";
 // Tahoe Andrei (2026-06-07): live runtime eval gate. The critical `pax_inbox`
 // forbidden-trait cases + gateOutputOrThrow ran only in CI, never on the live
 // Pax turn — so a paraphrased hallucination ("minimal flood risk" after a
@@ -304,10 +305,22 @@ Return ONLY valid JSON: {"score": <number 1-10>, "reasons": ["<reason>"], "impro
 // The route handler converts this into a 402 response so the client sees a
 // clear "AI provider out of credits" signal instead of a generic 500.
 export class ProviderCreditError extends Error {
-  constructor(public readonly affordableTokens: number | null, public readonly providerMessage: string) {
+  constructor(
+    public readonly affordableTokens: number | null,
+    public readonly providerMessage: string,
+    /** The turn ran on the customer's own AI key: the empty balance is theirs. */
+    public readonly onOwnKey = false,
+  ) {
     super(providerMessage);
     this.name = "ProviderCreditError";
   }
+}
+
+/** What the customer reads when the AI provider refuses for lack of credit. */
+export function outOfCreditMessage(onOwnKey: boolean): string {
+  return onOwnKey
+    ? "Your own AI key is out of credit. Add credit with your AI provider, or remove the key in Settings."
+    : "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
 }
 
 /**
@@ -484,13 +497,16 @@ function extractAffordableTokens(message: string): number | null {
 // typed ProviderCreditError so the handler can return 402 to the client.
 async function createChatCompletionWithCreditRetry(
   client: OpenAI,
-  params: OpenAI.ChatCompletionCreateParamsNonStreaming
+  params: OpenAI.ChatCompletionCreateParamsNonStreaming,
+  call: { provider: string; byok: boolean },
 ): Promise<OpenAI.ChatCompletion> {
   try {
     return await client.chat.completions.create(params);
   } catch (error: any) {
     const status = error?.status ?? error?.response?.status;
     const msg = String(error?.message ?? "");
+    // The first refusal already means the balance is all but gone.
+    reportAiCreditRefusal(error, call);
     if (status === 402 && /credit|afford/i.test(msg)) {
       const affordable = extractAffordableTokens(msg);
       // Leave 50t headroom for the response safety margin; floor at 256.
@@ -504,7 +520,7 @@ async function createChatCompletionWithCreditRetry(
         const retryMsg = String(retryErr?.message ?? "");
         const retryStatus = retryErr?.status ?? retryErr?.response?.status;
         if (retryStatus === 402) {
-          throw new ProviderCreditError(extractAffordableTokens(retryMsg), retryMsg);
+          throw new ProviderCreditError(extractAffordableTokens(retryMsg), retryMsg, call.byok);
         }
         throw retryErr;
       }
@@ -1566,7 +1582,7 @@ export async function processChat(
       messages: _payloadMessages,
       tools: tools.length > 0 ? tools : undefined,
       max_tokens: 2048
-    });
+    }, { provider, byok: !!byokChannel });
   } catch (error: any) {
     logger.error(`[AI Chat] ${provider} API error`, error);
     // Propagate ProviderCreditError so the handler can surface a 402 with
@@ -1684,7 +1700,7 @@ export async function processChat(
         messages: chatMessages,
         tools: tools.length > 0 ? tools : undefined,
         max_tokens: 2048
-      });
+      }, { provider, byok: !!byokChannel });
     } catch (error: any) {
       logger.error(`[AI Chat] ${provider} API error during tool loop`, error);
       // The calls before this one were paid for: record them, or a failed turn
@@ -2140,6 +2156,7 @@ export async function* processChatStream(
     } catch (error: any) {
       const status = error?.status ?? error?.response?.status;
       const msg = String(error?.message ?? "");
+      reportAiCreditRefusal(error, { provider, byok: !!streamByokChannel });
       if (status === 402 && /credit|afford/i.test(msg)) {
         const affordable = extractAffordableTokens(msg);
         const retryMax = affordable && affordable > 300 ? Math.max(256, affordable - 50) : 256;
@@ -2162,7 +2179,7 @@ export async function* processChatStream(
           yield {
             type: "error",
             code: "provider_credits_insufficient",
-            content: "The AI provider is temporarily out of credits. Please try again shortly.",
+            content: outOfCreditMessage(!!streamByokChannel),
           } as any;
           return;
         }

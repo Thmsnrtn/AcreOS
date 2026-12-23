@@ -47,6 +47,7 @@ import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
 import { storedAiOrigin } from "./aiAllowanceRule";
 import { withAiConcurrencySlot } from "./aiConcurrency";
+import { reportAiCreditRefusal } from "./aiProviderCredit";
 
 /**
  * Throws AiCostCeilingExceededError (code AI_COST_CEILING_EXCEEDED) when the
@@ -387,6 +388,7 @@ async function meteredChatCompletionUnbounded(
     );
     return response;
   } catch (err) {
+    reportAiCreditRefusal(err, { provider: "openrouter", byok: meta.byok });
     recordMeteredCall(
       meta,
       { model: params.model, promptTokens: 0, cachedInputTokens: 0, completionTokens: 0, latencyMs: clock.nowMs() - started, responseId: null, error: err, inputChars: requestInputChars(params) },
@@ -471,6 +473,7 @@ async function meteredAnthropicMessageUnbounded<R extends { id?: string; usage?:
     );
     return response;
   } catch (err) {
+    reportAiCreditRefusal(err, { provider: "anthropic", byok: meta.byok });
     recordMeteredCall(
       meta,
       { model: params.model, promptTokens: 0, cachedInputTokens: 0, completionTokens: 0, latencyMs: clock.nowMs() - started, responseId: null, error: err, inputChars: requestInputChars(params as { messages?: unknown; system?: unknown }) },
@@ -532,6 +535,7 @@ export async function meteredEmbeddingsCreate(
     });
     return response;
   } catch (err) {
+    reportAiCreditRefusal(err, { provider: "openai", byok: meta.byok });
     const estCents = estimateFailedCallCostCents(params.model, inputChars);
     recordExternalAiSpend({
       orgId: meta.orgId ?? null,
