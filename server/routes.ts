@@ -1798,6 +1798,10 @@ export async function registerRoutes(
           const restored = await storage.updateDeal(state.id, { status: state.previousStage }, undefined, org.id, { backwardUndo: true, actorUserId: req.user?.id ?? null });
           const { emitDealStageChanged } = await import("./services/dealEvents");
           emitDealStageChanged(org.id, deal, restored);
+          if (deal.status === "closed") {
+            const { withdrawCommissionOnUndo } = await import("./services/dealCloseCommission");
+            await withdrawCommissionOnUndo(org.id, deal.id);
+          }
           restoredCount++;
         } catch (err: any) {
           errors.push({ id: state.id, error: err.message || "Unknown error" });
