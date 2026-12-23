@@ -56,7 +56,8 @@ beforeEach(() => {
       return reply(unknown ? { error: { code: 400, message: "Invalid query parameters" } } : { features: h.county ? [{ attributes: h.county }] : [] });
     }
     if (url.includes("WildfireHazardPotentialClassified")) return h.whp === null ? reply({}, 503) : reply({ value: h.whp });
-    if (url.includes("earthquake.usgs.gov") || url.includes("arcgis")) return reply({ features: [] });
+    const { hostname, pathname } = new URL(url);
+    if (hostname === "earthquake.usgs.gov" || pathname.includes("/arcgis/")) return reply({ features: [] });
     return reply({}, 503);
   }) as unknown as typeof fetch;
 });
