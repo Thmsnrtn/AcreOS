@@ -97,6 +97,8 @@ const H = vi.hoisted(() => {
     },
     autoResolveAlert: vi.fn(async () => true),
     dbSelectRows: [] as unknown[],
+    // Per-read answers, taken in order before dbSelectRows (a writer that reads twice).
+    dbSelectQueue: [] as unknown[][],
   };
 });
 
@@ -125,13 +127,14 @@ vi.mock("../../server/db", () => {
     from: () => chain,
     leftJoin: () => chain,
     where: () => chain,
-    limit: async () => H.dbSelectRows,
+    limit: async () => (H.dbSelectQueue.length ? H.dbSelectQueue.shift() : H.dbSelectRows),
     insert: () => chain,
     // Chainable, as drizzle's insert is: the sales-report writer (the lease /
     // commercial family) composes insert → values → onConflictDoUpdate →
     // returning, exactly as its REST route does.
     values: () => chain,
     onConflictDoUpdate: () => chain,
+    onConflictDoNothing: () => chain,
     update: () => chain,
     set: () => chain,
     transaction: async (fn: any) => fn(chain),
@@ -266,6 +269,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   record_rent_payment: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", amount_cents: 150000, received_at: "2026-01-15", method: "ach" },
   append_holding_cost_entry: { rehab_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", entry_date: "2026-01-15", category: "taxes", amount_cents: 12000, note: "County tax bill" },
   generate_scheduled_rent_charges: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", through_date: "2026-02-01" },
+  record_str_stay: { property_id: 3, check_in: "2026-03-06", check_out: "2026-03-09", channel: "airbnb", gross_booking_cents: 64000 },
   mark_land_listing_listed: { listing_id: 9 },
   move_note_acquisition_stage: { acquisition_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e", stage: "diligence" },
   record_tenant_sales_report: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", period_start: "2026-01-01", period_end: "2026-01-31", gross_sales_cents: 12500000 },
@@ -297,6 +301,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   H.flags.throwInHook = false;
   H.dbSelectRows = [];
+  H.dbSelectQueue = [];
   H.logActivity.mockImplementation(async () => undefined);
 });
 
@@ -345,6 +350,11 @@ describe("each executed member yields exactly one activity_log row with agentTyp
     // The lease / commercial family's sales-report record does the same.
     if (name === "record_rent_payment" || name === "generate_scheduled_rent_charges" || name === "record_tenant_sales_report") {
       H.dbSelectRows = [{ id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", organizationId: 7, propertyId: 3, unitId: "unit-1", unitLabel: "3B", status: "active", startDate: "2026-01-01", endDate: null, monthlyRentCents: 150000, rentDueDayOfMonth: 1, securityDepositCents: 150000, state: "TX" }];
+    }
+    // The stay record loads the property, finds no same stay, then inserts and returns the new row.
+    if (name === "record_str_stay") {
+      H.dbSelectQueue = [[{ id: 3 }], []];
+      H.dbSelectRows = [{ id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e10" }];
     }
     // The wholesale reply tool loads the recipient, then updates it and returns the row.
     if (name === "record_buyer_blast_response") H.dbSelectRows = [{ id: BLAST_RECIPIENT_ID, organizationId: 7, blastId: "b1", status: "sent", responseNotes: null }];
