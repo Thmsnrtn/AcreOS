@@ -141,6 +141,7 @@ function NoteDialog({
   children: ReactNode;
 }) {
   const { toast } = useToast();
+  // allow-no-invalidation: refreshNoteReads refreshes every note read
   const save = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", path, body);

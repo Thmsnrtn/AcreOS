@@ -88,6 +88,7 @@ export function CloseLossMitCaseDialog({ caseId, note, onClose }: { caseId: stri
   const badPayment = paymentCents === null || (paymentCents === 0 && note.paymentAmountCents !== 0);
   const badNumbers = rateBps === null || badPayment;
 
+  // allow-no-invalidation: refreshNoteReads refreshes every note read
   const submit = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("PATCH", `/api/loss-mit-cases/${caseId}`, { status: outcome, ...(modified ? { terms } : {}) });
