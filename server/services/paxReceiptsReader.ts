@@ -24,7 +24,7 @@
  * row, captured at write time), no side effects.
  */
 
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { activityLog, paxSends } from "@shared/schema";
 import { PAX_RECEIPT_WORDS } from "@shared/pax-glossary";
@@ -65,7 +65,11 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const RECEIPT_KIND = "pax_effect";
 
-/** Opaque, order-preserving cursor: the last row's (createdAt, id). */
+/**
+ * Opaque cursor: the last row's (createdAt, id). The time here is in
+ * milliseconds and the column keeps microseconds, so the next page starts from
+ * the stored time of the row the id names; this one is for a row since deleted.
+ */
 function encodeCursor(row: { createdAt: Date | null; id: number }): string {
   const at = row.createdAt instanceof Date ? row.createdAt.getTime() : 0;
   return Buffer.from(`${at}:${row.id}`, "utf8").toString("base64url");
@@ -141,10 +145,10 @@ export async function listPaxReceipts(
         eq(activityLog.organizationId, organizationId),
         eq(activityLog.agentType, "pax"),
         after
-          ? or(
-              lt(activityLog.createdAt, after.at),
-              and(eq(activityLog.createdAt, after.at), lt(activityLog.id, after.id)),
-            )
+          ? sql`(${activityLog.createdAt}, ${activityLog.id}) < (coalesce((${db
+              .select({ at: activityLog.createdAt })
+              .from(activityLog)
+              .where(and(eq(activityLog.organizationId, organizationId), eq(activityLog.id, after.id)))}), ${sql.param(after.at, activityLog.createdAt)}), ${after.id})`
           : undefined,
       ),
     )

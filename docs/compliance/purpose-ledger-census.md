@@ -143,6 +143,13 @@ These are the population's known edges. None of them is a claim that no such sur
 2. **Cross-file chains of two or more hops that never pass through the data-access layer**
    (surface → service A → service B → `db.select().from(leads)`). Chains through the
    `storage.ts` facade are no longer in this class (see "The storage facade is transparent").
+
+   Added 2026-12-21: the comment routes are in this class. `server/routes-comments.ts` asks
+   `noticeLeadScope.ts` whether a limited member may see a thread, through a small function in its
+   own file, and that check reads lead ids, names and assignees two steps away. The census does not
+   count it. The check answers yes or no, and no lead field it read is sent to the caller. The
+   routes do return what people typed in a comment, which can name a lead. That was so before the
+   check was added.
 3. **Reads the predicate cannot see:**
    - `storage` reached through an alias;
    - a `db.execute` string built dynamically;

@@ -31,9 +31,10 @@ import { getPaxControls } from "./services/paxControls";
 import { PARKED_STATES } from "@shared/pax-controls";
 import { z } from "zod";
 import { clock } from "./utils/clock";
-import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
-import { asksVisibleTo, type LeadViewer } from "./services/noticeLeadScope";
-import { inLeadScope, leadOfObservation, rowsInLeadScope } from "./storage/leadScope";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { aboutVisibleTo, asksVisibleTo, observationsVisibleTo, type LeadViewer } from "./services/noticeLeadScope";
+import { inLeadScope } from "./storage/leadScope";
+import { mayActOnNudge } from "./services/paxNudges";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -91,7 +92,8 @@ router.get("/insights", async (req, res) => {
   try {
     const org = req.organization;
     const now = clock.now();
-    const leadScope = await assignedLeadScopeForRequest(req);
+    const viewer = await leadViewerForRequest(req);
+    const leadScope = viewer.scope;
 
     // ── 1. Pax observations (status = 'detected', ordered severity desc, createdAt desc, limit 10) ──
     const rawObservations = await db
@@ -123,7 +125,7 @@ router.get("/insights", async (req, res) => {
       .limit(50); // fetch more so we can re-sort by severity client-side
 
     const severityRank: Record<string, number> = { high: 3, medium: 2, low: 1, info: 0 };
-    const observations = (await rowsInLeadScope(org.id, leadScope, rawObservations, leadOfObservation))
+    const observations = (await observationsVisibleTo(org.id, viewer, rawObservations))
       .sort((a, b) => {
         const rankDiff = (severityRank[b.severity] ?? 0) - (severityRank[a.severity] ?? 0);
         if (rankDiff !== 0) return rankDiff;
@@ -182,7 +184,7 @@ router.get("/insights", async (req, res) => {
     // where the offer was placed within the past 72 hours (recent, active offer window).
     const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
 
-    const recentDeals = await db
+    const recentOffers = await db
       .select({
         id: deals.id,
         propertyId: deals.propertyId,
@@ -198,6 +200,8 @@ router.get("/insights", async (req, res) => {
         )
       )
       .orderBy(desc(deals.offerDate));
+    // An offer is on a property, and a property is someone's lead.
+    const recentDeals = await aboutVisibleTo(org.id, viewer, recentOffers, (d) => ({ kind: "record", entityType: "deal", entityId: d.id }));
 
     // Fetch property addresses for the expiring-offer deals
     const propertyIds = [...new Set(recentDeals.map((d) => d.propertyId).filter(Boolean))];
@@ -291,7 +295,8 @@ router.get("/pax-suggestions", async (req, res) => {
     const org = req.organization;
     const now = clock.now();
     const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
-    const leadScope = await assignedLeadScopeForRequest(req);
+    const viewer = await leadViewerForRequest(req);
+    const leadScope = viewer.scope;
 
     // Fetch recent observations with confidence > 70 (stored as 0-100 integer)
     const detectedObs = await db
@@ -317,7 +322,7 @@ router.get("/pax-suggestions", async (req, res) => {
       .orderBy(desc(paxObservations.confidenceScore), desc(paxObservations.detectedAt))
       .limit(20);
 
-    const recentObs = await rowsInLeadScope(org.id, leadScope, detectedObs, leadOfObservation);
+    const recentObs = await observationsVisibleTo(org.id, viewer, detectedObs);
 
     // Also pull stale leads (not contacted in > 21 days) as potential action items
     const twentyOneDaysAgo = new Date(now.getTime() - 21 * 24 * 60 * 60 * 1000);
@@ -835,6 +840,7 @@ router.patch("/nudges/:nudgeId/snooze", async (req, res) => {
     const { hours = 24 } = req.body; // default snooze 24 hours
 
     const snoozedUntil = new Date(clock.nowMs() + hours * 60 * 60 * 1000);
+    if (!(await mayActOnNudge(org.id, await leadViewerForRequest(req), nudgeId))) return res.json({ success: true, snoozedUntil });
 
     await db.update(paxNudges)
       .set({
@@ -858,6 +864,7 @@ router.patch("/nudges/:nudgeId/action", async (req, res) => {
   try {
     const org = req.organization;
     const nudgeId = parseInt(routeParam(req.params.nudgeId));
+    if (!(await mayActOnNudge(org.id, await leadViewerForRequest(req), nudgeId))) return res.json({ success: true });
 
     await db.update(paxNudges)
       .set({

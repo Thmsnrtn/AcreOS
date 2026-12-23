@@ -17,7 +17,7 @@ import { paxObserver } from "./paxObserver";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { customerAlertOnly, toCustomerAlert } from "./customerAlerts";
-import { alertsVisibleTo, type LeadViewer } from "./noticeLeadScope";
+import { alertsVisibleTo, visiblePage, type LeadViewer } from "./noticeLeadScope";
 
 export type AlertType = 'api_error' | 'sync_failure' | 'quota_warning' | 'data_issue' | 'service_degraded' | 'activity_drop' | 'error_pattern' | 'anomaly_detected';
 export type AlertSeverity = 'info' | 'warning' | 'critical';
@@ -306,15 +306,23 @@ class ProactiveMonitorService {
    * Get all alerts for an organization (including resolved), as its CUSTOMER
    * may see them (GET /api/monitor/alerts)
    */
-  async getAllAlerts(orgId: number, limit = 50, viewer?: LeadViewer): Promise<SystemAlert[]> {
+  async getAllAlerts(orgId: number, limit = 50, viewer: LeadViewer = {}): Promise<SystemAlert[]> {
     try {
-      const rows = await db
-        .select()
-        .from(systemAlerts)
-        .where(and(eq(systemAlerts.organizationId, orgId), customerAlertOnly()))
-        .orderBy(desc(systemAlerts.createdAt))
-        .limit(limit);
-      return (viewer ? await alertsVisibleTo(orgId, viewer, rows) : rows).map(toCustomerAlert);
+      const alerts = await visiblePage(
+        viewer,
+        { limit },
+        async (take, skip) => {
+          const page = db
+            .select()
+            .from(systemAlerts)
+            .where(and(eq(systemAlerts.organizationId, orgId), customerAlertOnly()))
+            .orderBy(desc(systemAlerts.createdAt), desc(systemAlerts.id))
+            .limit(take);
+          return skip ? page.offset(skip) : page;
+        },
+        (rows) => alertsVisibleTo(orgId, viewer, rows),
+      );
+      return alerts.map(toCustomerAlert);
     } catch (error) {
       logger.error('[proactiveMonitor] Error getting all alerts', error);
       return [];

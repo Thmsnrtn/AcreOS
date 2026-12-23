@@ -19,7 +19,9 @@ import { isTranscriptionConfigured, transcribeAudio } from "./services/audioTran
 import { summariseCostSavings } from "./services/aiCostSavings";
 import { computeNextPromptRun } from "./services/promptSchedule";
 import { storage, db } from "./storage";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { usersToSkip, type NoticeSubject } from "./services/noticeLeadScope";
+import { mayActOnNudge, openNudgesFor } from "./services/paxNudges";
 import { promptTaskAsSeenBy, taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
 import { eq, sql, and } from "drizzle-orm";
 import type { SubscriptionTier } from "./services/usageLimits";
@@ -1273,22 +1275,7 @@ export function registerAIRoutes(app: Express): void {
 
   api.get("/api/ai/nudges", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization;
-      const user = req.user;
-      const userId = user?.id || user?.id;
-      const { paxNudges } = await import("@shared/schema");
-      const { eq: _eq, and: _and, isNull, or: _or, lte: _lte, sql: _sql } = await import("drizzle-orm");
-      const now = clock.now();
-      const nudges = await db.select().from(paxNudges)
-        .where(_and(
-          _eq(paxNudges.organizationId, org.id),
-          isNull(paxNudges.dismissedAt),
-          // Exclude snoozed nudges (snoozedUntil IS NULL OR snoozedUntil < NOW)
-          _or(isNull(paxNudges.snoozedUntil), _lte(paxNudges.snoozedUntil, now))
-        ))
-        .orderBy(paxNudges.priority, paxNudges.createdAt)
-        .limit(5);
-      res.json(nudges);
+      res.json(await openNudgesFor(req.organization.id, await leadViewerForRequest(req)));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -1297,8 +1284,10 @@ export function registerAIRoutes(app: Express): void {
   api.post("/api/ai/nudges/:id/dismiss", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const { paxNudges } = await import("@shared/schema");
-      const { eq: _eq } = await import("drizzle-orm");
-      const { and: _and } = await import("drizzle-orm");
+      const { eq: _eq, and: _and } = await import("drizzle-orm");
+      const nudgeId = parseInt(routeParam(req.params.id));
+      const orgId = getOrganizationId(req as AuthenticatedRequest);
+      if (!(await mayActOnNudge(orgId, await leadViewerForRequest(req), nudgeId))) return res.json({ success: true });
       // Tenant-scoped: keyed on id alone, this dismissed any organization's
       // nudge — a caller could silence every other tenant's Pax nudges by
       // walking the id space (2026-09-04).
@@ -1307,8 +1296,8 @@ export function registerAIRoutes(app: Express): void {
         .set({ dismissedAt: clock.now() })
         .where(
           _and(
-            _eq(paxNudges.id, parseInt(routeParam(req.params.id))),
-            _eq(paxNudges.organizationId, getOrganizationId(req as AuthenticatedRequest)),
+            _eq(paxNudges.id, nudgeId),
+            _eq(paxNudges.organizationId, orgId),
           ),
         );
       res.json({ success: true });
@@ -2138,7 +2127,8 @@ export function registerAIRoutes(app: Express): void {
   // ============================================
 
   // Map of orgId → Set of SSE response objects
-  const obsClients = new Map<number, Set<any>>();
+  // Each open stream, and who is reading it.
+  const obsClients: ObservationStreams = new Map();
   (global as any).__paxObsClients = obsClients;
 
   api.get("/api/pax/observations/stream", isAuthenticated, getOrCreateOrg, (req, res) => {
@@ -2150,18 +2140,18 @@ export function registerAIRoutes(app: Express): void {
     res.flushHeaders();
 
     const MAX_CLIENTS_PER_ORG = 10;
-    if (!obsClients.has(org.id)) obsClients.set(org.id, new Set());
+    if (!obsClients.has(org.id)) obsClients.set(org.id, new Map());
     const orgSet = obsClients.get(org.id)!;
 
     // Evict oldest client if at cap (oldest = first inserted, but Set doesn't track order;
     // if at cap, reject this new connection gracefully instead of evicting silently)
     if (orgSet.size >= MAX_CLIENTS_PER_ORG) {
       // Remove the first (oldest) client to make room
-      const oldest = orgSet.values().next().value;
+      const oldest = orgSet.keys().next().value;
       try { oldest?.end(); } catch {}
-      orgSet.delete(oldest);
+      if (oldest) orgSet.delete(oldest);
     }
-    orgSet.add(res);
+    orgSet.set(res, getUserId(req as AuthenticatedRequest));
 
     // Heartbeat every 25s
     const heartbeat = setInterval(() => {
@@ -2176,12 +2166,20 @@ export function registerAIRoutes(app: Express): void {
 
 }
 
-// Push a new observation to all connected SSE clients for an org
-export function pushObservationSSE(orgId: number, observation: any) {
-  const clients: Set<any> | undefined = (global as any).__paxObsClients?.get(orgId);
-  if (!clients || clients.size === 0) return;
+type ObservationStreams = Map<number, Map<Response, string>>;
+
+/**
+ * Push something Pax noticed to the org's open streams. A member limited to
+ * their assigned leads is skipped when `about` is someone else's lead. Throws
+ * when nobody can say who is limited; both callers treat a push as best-effort.
+ */
+export async function pushObservationSSE(orgId: number, observation: Record<string, unknown>, about: NoticeSubject): Promise<void> {
+  const streams = (global as { __paxObsClients?: ObservationStreams }).__paxObsClients?.get(orgId);
+  if (!streams || streams.size === 0) return;
+  const skip = await usersToSkip(orgId, about);
   const payload = `data: ${JSON.stringify(observation)}\n\n`;
-  for (const res of clients) {
+  for (const [res, userId] of streams) {
+    if (skip.has(userId)) continue;
     try { res.write(payload); } catch {}
   }
 }

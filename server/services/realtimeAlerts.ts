@@ -96,11 +96,13 @@ async function initRedis(): Promise<boolean> {
 const notificationQueues = new Map<number, RealtimeAlert[]>(); // orgId → alerts
 let wsServerRef: any = null;
 
+/** What an alert says, read for who may be sent it and who may list it. */
+export const realtimeAlertWords = ({ title, message, metadata }: RealtimeAlert) => ({ title, message, metadata });
+
 /** Deliver an alert to the local WebSocket server (all instances do this on receipt). */
 function deliverToWebSocket(alert: RealtimeAlert): void {
   if (!wsServerRef) return;
-  const { title, message, metadata } = alert;
-  void broadcastToOrgAbout(alert.organizationId, { kind: 'payload', data: { title, message, metadata } }, 'notification', { alert });
+  void broadcastToOrgAbout(alert.organizationId, { kind: 'payload', data: realtimeAlertWords(alert) }, 'notification', { alert });
 }
 
 // ---------------------------------------------------------------------------

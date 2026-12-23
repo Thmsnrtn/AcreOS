@@ -41,6 +41,8 @@ vi.mock("../../server/middleware/getOrCreateOrg", () => ({
     n();
   },
 }));
+// 2026-12-21: the writes also ask who is limited to their assigned leads. This caller is not.
+vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}) }));
 vi.mock("../../server/services/portfolioSentinel", () => {
   const write = (name: string) => async (...args: unknown[]) => {
     h.calls.push([name, ...args]);

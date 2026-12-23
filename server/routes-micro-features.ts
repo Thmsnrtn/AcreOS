@@ -21,6 +21,9 @@ import { estimateClosingCosts } from "./services/closingCostEstimator";
 import { isPropertyClass, PROPERTY_CLASSES } from "@shared/regulatory/transferTax";
 import { routeParam } from "./utils/routeParams";
 import { mapboxToken } from "./utils/mapboxToken";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { visiblePage } from "./services/noticeLeadScope";
+import { activityVisibleTo } from "./services/activityForViewer";
 
 export function registerMicroFeatureRoutes(app: Express): void {
 
@@ -158,18 +161,27 @@ export function registerMicroFeatureRoutes(app: Express): void {
       const { activityLog } = await import("@shared/schema");
       const { eq, and, desc } = await import("drizzle-orm");
 
-      const events = await db
-        .select()
-        .from(activityLog)
-        .where(
-          and(
-            eq(activityLog.organizationId, org.id),
-            eq(activityLog.entityType, entityType),
-            eq(activityLog.entityId, id)
+      // Someone who sees only their assigned leads gets the entries they may see,
+      // and none on a record that is not theirs, as on one that does not exist.
+      const viewer = await leadViewerForRequest(req);
+      const events = await visiblePage(
+        viewer,
+        { limit: 100 },
+        (limit, offset) => db
+          .select()
+          .from(activityLog)
+          .where(
+            and(
+              eq(activityLog.organizationId, org.id),
+              eq(activityLog.entityType, entityType),
+              eq(activityLog.entityId, id)
+            )
           )
-        )
-        .orderBy(desc(activityLog.createdAt))
-        .limit(100);
+          .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+          .limit(limit)
+          .offset(offset),
+        (rows) => activityVisibleTo(org.id, viewer, rows),
+      );
 
       res.json({ events });
     } catch (error) {

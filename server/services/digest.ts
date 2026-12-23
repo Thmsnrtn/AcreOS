@@ -11,6 +11,8 @@ import { withLoggedReplies } from "../storage/campaignReplies";
 import { campaignReplyRate } from "@shared/outreach/campaignReplies";
 import { clock } from "../utils/clock";
 import { assertWritablePatch } from "../utils/patch";
+import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
+import { asksVisibleTo, type LeadViewer } from "./noticeLeadScope";
 
 /** Absolute base for the digest's deep links (same source as dunning.ts). */
 const APP_URL = process.env.APP_URL || "https://app.acreos.io";
@@ -31,8 +33,8 @@ export interface DigestData {
    */
   campaigns: {
     sent: number;
-    /** Leads with a logged reply (shared/outreach/campaignReplies.ts). */
-    responded: number;
+    /** Leads with a logged reply (shared/outreach/campaignReplies.ts). Null for a reader who sees only their assigned leads. */
+    responded: number | null;
     /** Null when no reply is logged: that is not a measured 0%. */
     responseRate: number | null;
   };
@@ -56,8 +58,10 @@ export interface DigestData {
   /**
    * "What Pax did" over the period — three COUNTS over activity_log receipts
    * (agent_type = 'pax') and the append-only pax_sends audit; never a tally.
+   * Null, and left out of the email, for a reader who sees only their assigned
+   * leads: these are counts over everyone's.
    */
-  paxDid: { recordChanges: number; rulesRan: number; approvedSends: number };
+  paxDid: { recordChanges: number; rulesRan: number; approvedSends: number } | null;
   /** The org's IANA zone, for printing the expiry line; null when unknown. */
   timeZone: string | null;
   recommendations: string[];
@@ -160,14 +164,15 @@ export class DigestService {
     return subs.map(s => ({ userId: s.userId, organizationId: s.organizationId! }));
   }
 
-  async generateWeeklyDigest(organizationId: number): Promise<DigestData> {
+  /** `viewer`: who it is for. Someone who sees only their assigned leads gets figures over those, or none. */
+  async generateWeeklyDigest(organizationId: number, viewer: LeadViewer = {}): Promise<DigestData> {
     const end = clock.now();
     const start = clock.now();
     start.setDate(start.getDate() - 7);
 
     // DEFECT-0171: every lead, note and payment figure below is counted over
     // the whole book, not the newest 5000 rows the capped list getters return.
-    const book = await weeklyDigestFigures(organizationId, start);
+    const book = await weeklyDigestFigures(organizationId, start, viewer.scope);
     const segmentCounts = book.bySegment;
     const topSources = book.topSources;
 
@@ -183,24 +188,33 @@ export class DigestService {
     // Pax: what is waiting on a tap right now, and what Pax / the org's rules
     // did over the period — every number a query over real rows.
     const now = clock.now();
-    const [waitingRow] = await db
-      .select({
-        count: sql<number>`count(*)::int`,
-        oldest: sql<Date | null>`min(${pendingActions.expiresAt})`,
-      })
-      .from(pendingActions)
-      .where(
-        and(
-          eq(pendingActions.organizationId, organizationId),
-          eq(pendingActions.status, "pending"),
-          gt(pendingActions.expiresAt, now),
-        ),
+    const waiting = and(
+      eq(pendingActions.organizationId, organizationId),
+      eq(pendingActions.status, "pending"),
+      gt(pendingActions.expiresAt, now),
+    );
+    let paxWaiting: DigestData["paxWaiting"];
+    if (viewer.scope) {
+      const asks = await asksVisibleTo(
+        organizationId,
+        viewer,
+        await db.select().from(pendingActions).where(waiting).orderBy(pendingActions.expiresAt),
       );
-    const paxWaiting = {
-      count: Number(waitingRow?.count ?? 0),
-      oldestExpiresAt: waitingRow?.oldest instanceof Date ? waitingRow.oldest : null,
-    };
-    const paxDid = await countPaxEffects(organizationId, start);
+      paxWaiting = { count: asks.length, oldestExpiresAt: asks[0]?.expiresAt ?? null };
+    } else {
+      const [waitingRow] = await db
+        .select({
+          count: sql<number>`count(*)::int`,
+          oldest: sql<Date | null>`min(${pendingActions.expiresAt})`,
+        })
+        .from(pendingActions)
+        .where(waiting);
+      paxWaiting = {
+        count: Number(waitingRow?.count ?? 0),
+        oldestExpiresAt: waitingRow?.oldest instanceof Date ? waitingRow.oldest : null,
+      };
+    }
+    const paxDid = viewer.scope ? null : await countPaxEffects(organizationId, start);
     const [orgRow] = await db
       .select({ timezone: organizations.timezone })
       .from(organizations)
@@ -224,8 +238,9 @@ export class DigestService {
         topSources,
       },
       campaigns: {
-        ...campaignStats,
-        responseRate: campaignReplyRate(campaignStats.responded, campaignStats.sent),
+        sent: campaignStats.sent,
+        responded: viewer.scope ? null : campaignStats.responded,
+        responseRate: viewer.scope ? null : campaignReplyRate(campaignStats.responded, campaignStats.sent),
       },
       finance: {
         paymentsReceived: book.paymentsReceived,
@@ -299,10 +314,10 @@ export class DigestService {
         <div class="stat-value">${digest.campaigns.sent}</div>
         <div class="stat-label">Sent</div>
       </div>
-      <div class="stat">
+      ${digest.campaigns.responded === null ? '' : `<div class="stat">
         <div class="stat-value">${digest.campaigns.responded}</div>
         <div class="stat-label">Responses logged</div>
-      </div>
+      </div>`}
     </div>
     
     <div class="section">
@@ -320,7 +335,7 @@ export class DigestService {
     <div class="section">
       <h2>Pax</h2>
       <p><a href="${APP_URL}/today">${this.formatPaxWaitingLine(digest)}</a></p>
-      <div class="stat">
+      ${digest.paxDid === null ? '' : `<div class="stat">
         <div class="stat-value">${digest.paxDid.recordChanges}</div>
         <div class="stat-label">Record changes on its own</div>
       </div>
@@ -331,7 +346,7 @@ export class DigestService {
       <div class="stat">
         <div class="stat-value">${digest.paxDid.approvedSends}</div>
         <div class="stat-label">Sends you approved</div>
-      </div>
+      </div>`}
       <p><a href="${APP_URL}/today">${PAX_LABELS.receipts} →</a></p>
     </div>
 
@@ -377,15 +392,15 @@ export class DigestService {
 
     for (const sub of subscriptions) {
       try {
-        const digest = await this.generateWeeklyDigest(sub.organizationId);
-        const html = this.formatDigestEmail(digest);
-        
         const [org] = await db
           .select()
           .from(organizations)
           .where(eq(organizations.id, sub.organizationId));
         
         if (org) {
+          const scope = await assignedLeadScopeForUser(org, sub.userId);
+          const digest = await this.generateWeeklyDigest(sub.organizationId, scope ? { scope, userId: sub.userId } : {});
+          const html = this.formatDigestEmail(digest);
           const { emailService } = await import('./emailService');
           
           // Get user email from team members table using userId

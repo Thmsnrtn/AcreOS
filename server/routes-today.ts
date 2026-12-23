@@ -59,9 +59,9 @@ import { logger } from "./utils/logger";
 import { ACCOUNT_ALERT_LINKS, accountItems, alertsForToday } from "./services/today/accountItems";
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
-import { inLeadScope, leadOfObservation, rowsInLeadScope, type AssignedLeadScope } from "./storage/leadScope";
+import { inLeadScope, type AssignedLeadScope } from "./storage/leadScope";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
-import type { LeadViewer } from "./services/noticeLeadScope";
+import { observationsVisibleTo, type LeadViewer } from "./services/noticeLeadScope";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
@@ -477,7 +477,8 @@ async function gatherPaxPriorities(orgId: number, now: Date, leadScope?: Assigne
 }
 
 // ── Pax noticed: mirrors /api/pax/insights (observations/stale/expiring) ───
-async function gatherPaxNoticed(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
+async function gatherPaxNoticed(orgId: number, now: Date, viewer: LeadViewer): Promise<DecisionItem[]> {
+  const leadScope = viewer.scope;
   const items: DecisionItem[] = [];
 
   // Observations (status=detected), re-sorted by severity then recency, top 10.
@@ -499,7 +500,7 @@ async function gatherPaxNoticed(orgId: number, now: Date, leadScope?: AssignedLe
     .limit(50);
 
   const severityRank: Record<string, number> = { high: 3, medium: 2, low: 1, info: 0 };
-  (await rowsInLeadScope(orgId, leadScope, rawObservations, leadOfObservation))
+  (await observationsVisibleTo(orgId, viewer, rawObservations))
     .sort((a, b) => {
       const rankDiff = (severityRank[b.severity] ?? 0) - (severityRank[a.severity] ?? 0);
       if (rankDiff !== 0) return rankDiff;
@@ -626,7 +627,8 @@ async function gatherPaxNoticed(orgId: number, now: Date, leadScope?: AssignedLe
 }
 
 // ── Pax suggests: mirrors /api/pax/pax-suggestions ─────────────────────────
-async function gatherPaxSuggests(orgId: number, now: Date, leadScope?: AssignedLeadScope): Promise<DecisionItem[]> {
+async function gatherPaxSuggests(orgId: number, now: Date, viewer: LeadViewer): Promise<DecisionItem[]> {
+  const leadScope = viewer.scope;
   const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
 
   const detectedObs = await db
@@ -648,7 +650,7 @@ async function gatherPaxSuggests(orgId: number, now: Date, leadScope?: AssignedL
     .orderBy(desc(paxObservations.confidenceScore), desc(paxObservations.detectedAt))
     .limit(20);
 
-  const recentObs = await rowsInLeadScope(orgId, leadScope, detectedObs, leadOfObservation);
+  const recentObs = await observationsVisibleTo(orgId, viewer, detectedObs);
 
   type Suggestion = {
     id: string; suggestion: string; rationale: string; actionLabel: string; actionUrl: string;
@@ -1168,8 +1170,8 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
     gatherPaxPriorities(orgId, now, leadScope),
     storage.getTasks(orgId),
     getActiveAlerts(orgId, viewer),
-    gatherPaxNoticed(orgId, now, leadScope),
-    gatherPaxSuggests(orgId, now, leadScope),
+    gatherPaxNoticed(orgId, now, viewer),
+    gatherPaxSuggests(orgId, now, viewer),
     // Lead figures are SQL over the whole lead book (DEFECT-0171): the capped
     // list dropped the OLDEST leads, which are the ones waiting longest.
     todayLeadFigures(orgId, now, leadScope),
@@ -1721,6 +1723,8 @@ interface BriefCardPayload {
   headline: string | null;
   sections: BriefSections;
   dismissed: boolean;
+  /** Whether this person may open past briefs. They hold the whole organization's figures. */
+  archive: boolean;
 }
 
 async function buildBriefCard(params: {
@@ -1793,10 +1797,13 @@ async function buildBriefCard(params: {
   //     sections still go back);
   //   - the request carried no real offset (e.g. CashStrip's shared-cache
   //     fetch): without the viewer's zone there is no "their day" to key a
-  //     row by, and a UTC guess files tomorrow's row every US evening.
-  if (!params.hasAnyData || params.tzOffsetMin === null) {
+  //     row by, and a UTC guess files tomorrow's row every US evening;
+  //   - the viewer sees only their assigned leads. The day has one row, for the
+  //     whole organization, and these sections are counted over theirs.
+  const archive = !params.viewer.scope;
+  if (!archive || !params.hasAnyData || params.tzOffsetMin === null) {
     const date = params.tzOffsetMin === null ? null : localBriefDate(now, params.tzOffsetMin);
-    return { id: null, date, headline: params.headline, sections, dismissed: false };
+    return { id: null, date, headline: params.headline, sections, dismissed: false, archive };
   }
   const date = localBriefDate(now, params.tzOffsetMin);
 
@@ -1819,11 +1826,11 @@ async function buildBriefCard(params: {
         },
       })
       .returning({ id: paxMorningBriefs.id, dismissedAt: paxMorningBriefs.dismissedAt });
-    return { id: row?.id ?? null, date, headline: params.headline, sections, dismissed: row?.dismissedAt != null };
+    return { id: row?.id ?? null, date, headline: params.headline, sections, dismissed: row?.dismissedAt != null, archive };
   } catch (e) {
     // The archive is bookkeeping; never break Today for it.
     logger.warn("Today: brief archive write failed", { error: e instanceof Error ? e.message : String(e) });
-    return { id: null, date, headline: params.headline, sections, dismissed: false };
+    return { id: null, date, headline: params.headline, sections, dismissed: false, archive };
   }
 }
 

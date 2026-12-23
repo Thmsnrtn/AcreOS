@@ -92,16 +92,24 @@ export async function withoutOthersTickets<T extends { entityType: string; entit
   req: AuthenticatedRequest,
   rows: T[],
 ): Promise<T[]> {
+  return withoutTicketsNotOpenedBy(getOrganizationId(req), getUserId(req), rows);
+}
+
+/** The same, where there is no request. */
+export async function withoutTicketsNotOpenedBy<T extends { entityType: string; entityId: number }>(
+  organizationId: number,
+  userId: string,
+  rows: T[],
+): Promise<T[]> {
   const named = [...new Set(rows.filter((r) => r.entityType === "support_ticket").map((r) => r.entityId))];
   if (named.length === 0) return rows;
-  const organizationId = getOrganizationId(req);
   const opened = await db
     .select({ id: supportTickets.id })
     .from(supportTickets)
     .where(
       and(
         eq(supportTickets.organizationId, organizationId),
-        eq(supportTickets.userId, getUserId(req)),
+        eq(supportTickets.userId, userId),
         inArray(supportTickets.id, named),
       ),
     );

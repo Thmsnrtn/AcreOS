@@ -57,6 +57,7 @@ import type { PaxSearchRefusalReason, PaxSearchStep } from "../services/paxBrows
 import { userHasScope } from "../middleware/roleScope";
 import { scopeForIntent, PII_SCOPES } from "../services/appIntents/intentScopes";
 import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
+import type { LeadViewer } from "../services/noticeLeadScope";
 import { PAX_LEAD_RULES, paxToolReachesLeads, refuseLeadOutsideScope } from "./paxLeadScope";
 // Wave B "Wire the engine" — a lead Pax creates is a lead like any other, and
 // a status Pax moves is a status change like any other. Both fire the same
@@ -2110,6 +2111,7 @@ export async function executeTool(
     const leadScope = paxToolReachesLeads(toolName)
       ? await assignedLeadScopeForUser(org, options?.userId)
       : undefined;
+    const leadViewer: LeadViewer = leadScope ? { scope: leadScope, userId: options?.userId ?? "" } : {};
     if (leadScope) {
       const outside = await refuseLeadOutsideScope(toolName, args, org.id, leadScope);
       if (outside) return outside;
@@ -3147,7 +3149,7 @@ export async function executeTool(
       }
       
       case "get_dashboard_stats": {
-        const stats = await storage.getDashboardStats(org.id, leadScope);
+        const stats = await storage.getDashboardStats(org.id, leadViewer);
         return { success: true, data: stats };
       }
       
@@ -3202,7 +3204,7 @@ export async function executeTool(
         const { readTeamActivityForPax } = await import("../services/paxAccountReads");
         return {
           success: true,
-          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null, leadScope }),
+          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null, viewer: leadViewer }),
         };
       }
 
