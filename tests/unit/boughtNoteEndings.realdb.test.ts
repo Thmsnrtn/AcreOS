@@ -317,6 +317,20 @@ describe.runIf(realDbAvailable)("how a bought note changes and ends — real dat
     });
   });
 
+  it("in the evening, today is still the organization's day, not tomorrow in UTC", async () => {
+    // 9 pm on December 1 in New York, the default time zone, is December 2 in UTC.
+    setSimulatedClockOffset(Date.parse("2026-12-02T02:00:00Z") - Date.now());
+    const tomorrow = await post(`/api/notes/${await makeNote()}/mark-sold`, { saleDate: "2026-12-02" });
+    expect(tomorrow.status, JSON.stringify(tomorrow.body)).toBeGreaterThanOrEqual(400);
+    expect(tomorrow.body.message).toContain("in the future");
+
+    const id = await makeNote();
+    const closed = await patchCase(await openCase(id), { status: "closed_foreclosed" });
+    expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+    const rows = await db.select().from(noteFieldObservations).where(and(eq(noteFieldObservations.noteId, id), eq(noteFieldObservations.field, "status")));
+    expect(rows.map((r) => r.asOf)).toEqual(["2026-12-01"]);
+  });
+
   describe("the paid-through date", () => {
     it("corrected: due date, days late and status are right at once, and the old date is kept with the reason", async () => {
       setDay("2026-12-20");

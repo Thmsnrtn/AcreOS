@@ -9,11 +9,11 @@
  * rule (`planNoteAging`), the same one the payment route's status comes from.
  */
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { acquiredNotes, noteFieldObservations, noteLossMitCases } from "@shared/schema";
+import { acquiredNotes, noteFieldObservations, noteLossMitCases, organizations } from "@shared/schema";
 import type { AcquiredNote, LossMitStatus, NoteLossMitCase } from "@shared/schema/notes-vertical";
 import { CASE_OUTCOME_ENDS_NOTE, isEndedNoteStatus, noteStatusLabel, type EndedNoteStatus, type NoteEnding } from "@shared/notes/acquiredNoteStatus";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
-import { parseCalendarDate } from "@shared/dates/calendar";
+import { calendarDayIn, parseCalendarDate } from "@shared/dates/calendar";
 import { db, withTransaction } from "../../db";
 import { clock } from "../../utils/clock";
 import { emitAgingTransitionEvent, planNoteAging } from "../../jobs/acquiredNoteAging";
@@ -35,7 +35,6 @@ type Outcome<T> = ({ ok: true } & T) | Refused;
 
 const refuse = (message: string, details?: Record<string, unknown>): Refused => ({ ok: false, kind: "refused", message, details });
 const NOT_FOUND: Refused = { ok: false, kind: "not_found", message: "Note" };
-const todayIso = () => clock.now().toISOString().slice(0, 10);
 const saidStatus = (status: string) => noteStatusLabel(status).toLowerCase();
 
 interface Actor {
@@ -43,6 +42,12 @@ interface Actor {
   noteId: string;
   /** The signed-in person making the change. */
   actor: string;
+}
+
+/** Today where the organization is. Read in the caller's transaction. */
+async function orgDay(tx: Tx, orgId: number): Promise<string> {
+  const [org] = await tx.select({ timezone: organizations.timezone }).from(organizations).where(eq(organizations.id, orgId)).limit(1);
+  return calendarDayIn(clock.now(), org?.timezone).toISOString().slice(0, 10);
 }
 
 async function lockNote(tx: Tx, orgId: number, noteId: string): Promise<AcquiredNote | null> {
@@ -73,6 +78,7 @@ interface Recorded {
 /** One history row per changed fact. A null value reads "asked, and not known". */
 async function record(tx: Tx, who: Actor, rows: Recorded[], how: { via: string; basis: string; asOf?: string; ref?: Record<string, unknown> }): Promise<void> {
   if (rows.length === 0) return;
+  const asOf = how.asOf ?? (await orgDay(tx, who.orgId));
   await tx.insert(noteFieldObservations).values(
     rows.map((r) => ({
       organizationId: who.orgId,
@@ -82,7 +88,7 @@ async function record(tx: Tx, who: Actor, rows: Recorded[], how: { via: string; 
       value: r.value,
       source: "edit" as const,
       sourceRef: { via: how.via, ...how.ref, ...(r.previous === undefined ? {} : { previous: r.previous }) },
-      asOf: how.asOf ?? todayIso(),
+      asOf,
       confidence: "high" as const,
       confidenceBasis: how.basis,
       decayClass: r.field in NOTE_TAPE_FIELD ? NOTE_TAPE_FIELD[r.field as keyof typeof NOTE_TAPE_FIELD].decay : "months",
@@ -135,7 +141,7 @@ export async function markNoteSold(input: Actor & { saleDate: string; salePriceC
     const note = await lockNote(tx, input.orgId, input.noteId);
     if (!note) return NOT_FOUND;
     if (isEndedNoteStatus(note.status)) return refuse(`This note is already ${saidStatus(note.status)}. Reopen it first if that is wrong.`);
-    if (input.saleDate > todayIso()) return refuse("The sale date is in the future. Mark the note sold once the sale has closed.", { field: "saleDate" });
+    if (input.saleDate > (await orgDay(tx, input.orgId))) return refuse("The sale date is in the future. Mark the note sold once the sale has closed.", { field: "saleDate" });
     if (input.saleDate < note.acquisitionDate) return refuse("The sale date is before you bought this note.", { field: "saleDate" });
     const after = await endNote(tx, input, note, "sold", { reason: input.reason }, input.saleDate);
     await record(
@@ -345,7 +351,7 @@ async function applyModification(
       { ...field("effectiveDate"), mustBe: settledTo },
     );
   }
-  if (newRate === undefined && start > todayIso() && start !== settledTo) {
+  if (newRate === undefined && start !== settledTo && start > (await orgDay(tx, who.orgId))) {
     return refuse("The new terms take effect when you save them, so the start date can't be in the future.", field("effectiveDate"));
   }
   if (start < note.originationDate) return refuse("The start date is before this note was made.", field("effectiveDate"));

@@ -15,6 +15,7 @@ An investor who bought a note had no way to tell the app that its story had chan
 
 - **One list says when a bought note is over:** `shared/notes/acquiredNoteStatus.ts` (paid off, sold, foreclosed, written off). Every reader asks it. `boughtNoteEndedStatuses.test.ts` fails on a hand-typed copy.
 - **Closing a case changes the note in the same transaction.** Foreclosure and deed-in-lieu make it foreclosed. Charge-off and short sale make it written off. The case keeps which one it was. "Modified" asks for the new terms and keeps the old ones in the note's history.
+- **Dates use the organization's own day.** An ending recorded at 9 pm in New York is dated that day, not the next one.
 - **A new rate starts on the day interest is paid up to, and no other day.** A note holds one rate, so a later start would reprice days that belong to the old one. The refusal names the day and says to record the payment first.
 - **New card on the note page:** correct the paid-through date (with a reason), mark sold (price optional, shown as "not recorded" when unknown), and reopen an ended note. The status is always worked out from the date, never picked.
 - **Ended notes:** no aging, late-fee advisory, statements, insurance or escrow reminders, and no payoff quote or letter (a paid-off note still quotes zero). The balance stays as history.
@@ -25,7 +26,7 @@ An investor who bought a note had no way to tell the app that its story had chan
 ## Proof
 
 - New: `boughtNoteEndings.realdb` (23 tests, real routes and database), `boughtNoteEndingsUi` (10, real components), `boughtNoteEndedStatuses` (14, every source file). Added cases in `form1098Batch`, `noteTapeGolden`, `subscriptionPauseGate`.
-- 25 mutations, one behaviour each (ending not applied, terms not written, rate start not checked, tenant predicate dropped, a hand-typed list added, and so on): all went red.
+- 27 mutations, one behaviour each (ending not applied, terms not written, rate start not checked, tenant predicate dropped, a hand-typed list added, and so on): all went red.
 - 133 neighbour test files that read notes, plus the 31 gate files, pass. `acquiredNotesDeletedOnlyByErasure` sits at its 30-second limit with or without this change (its Clear data query is slow by itself); that is fixed separately.
 
 `npm run check`: rc 0
