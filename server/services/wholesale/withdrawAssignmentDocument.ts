@@ -25,18 +25,25 @@ export async function withdrawAssignmentDocument(
   documentId: number | null,
 ): Promise<AssignmentDocumentOutcome> {
   if (!documentId) return "not_out";
-  const mine = and(eq(generatedDocuments.id, documentId), eq(generatedDocuments.organizationId, organizationId));
   const now = clock.now();
   // Each write names the status it read, so a signature landing in between is
   // never overwritten.
   const unsigned = await tx.update(generatedDocuments)
     .set({ status: "cancelled", esignStatus: "cancelled", expiresAt: now, updatedAt: now })
-    .where(and(mine, eq(generatedDocuments.status, "pending_signature")))
+    .where(and(
+      eq(generatedDocuments.id, documentId),
+      eq(generatedDocuments.organizationId, organizationId),
+      eq(generatedDocuments.status, "pending_signature"),
+    ))
     .returning({ id: generatedDocuments.id });
   if (unsigned.length > 0) return "withdrawn";
   const partly = await tx.update(generatedDocuments)
     .set({ expiresAt: now, updatedAt: now })
-    .where(and(mine, eq(generatedDocuments.status, "partially_signed")))
+    .where(and(
+      eq(generatedDocuments.id, documentId),
+      eq(generatedDocuments.organizationId, organizationId),
+      eq(generatedDocuments.status, "partially_signed"),
+    ))
     .returning({ id: generatedDocuments.id });
   if (partly.length > 0) return "withdrawn";
   const signed = await tx.select({ id: generatedDocuments.id })

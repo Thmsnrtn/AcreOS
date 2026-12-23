@@ -15,6 +15,7 @@
  *
  * SYNTHETIC data only; every run uses its own tagged organizations.
  */
+import rateLimit from "express-rate-limit";
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -111,7 +112,7 @@ describe.runIf(realDbAvailable)("contracts assigned to a buyer — real database
     (await import("../../server/routes-buyer-blasts")).registerBuyerBlastRoutes(app);
     const { isAuthenticated } = await import("../../server/auth");
     const { getOrCreateOrg } = await import("../../server/middleware/getOrCreateOrg");
-    app.use("/api/bulk", isAuthenticated, getOrCreateOrg, (await import("../../server/routes-bulk")).default);
+    app.use("/api/bulk", rateLimit({ windowMs: 60_000, limit: 10_000 }), isAuthenticated, getOrCreateOrg, (await import("../../server/routes-bulk")).default);
   });
 
   afterAll(async () => {
