@@ -180,13 +180,35 @@ jobs:
   # The ratchet still runs WHOLE over the full suite (it is a global
   # measurement — sharding it would change what it measures). It moved to
   # its own job so it runs in parallel with, not behind, the lint job.
+  #
+  # WHERE IT RUNS (2026-12-05). On a pull request this job runs on an
+  # ephemeral Fly runner (label fly-ci, the same rails test.yml's suites use);
+  # on every other event — a push to main, and the deploy gate's
+  # workflow_call — it stays on the GitHub-hosted pool. Measured that day:
+  # 342 runs queued behind the account's hosted-runner slots while the Fly
+  # pool sat idle at a cap of 40, and this job, at about 35 hosted minutes a
+  # head, was the largest single occupant of those slots. It needs no
+  # database, no Docker daemon and no secret, which is what makes it movable;
+  # the Build job below needs Docker and stays hosted. The deploy path is
+  # untouched on purpose: deploy workflows stay GitHub-hosted, so a Fly outage
+  # can slow a pull request but can never block a production gate.
+  # Pinned by tests/unit/ciCoverageRunsOnFlyForPullRequests.test.ts.
   coverage:
     name: Coverage ratchet (blocking)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted", "fly-ci"]') || 'ubuntu-latest' }}
+    timeout-minutes: 90
 
     steps:
+      - name: Report machine
+        run: |
+          echo "RUNNER_NAME=${RUNNER_NAME:-unknown}"
+          echo "hostname: $(hostname)"
+          echo "cpus: $(nproc)"
+          grep -E 'MemTotal' /proc/meminfo || true
+          echo "FLY_MACHINE_ID=${FLY_MACHINE_ID:-unset}"
+
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
