@@ -302,6 +302,28 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
       expect((await state(id)).paidThrough).toBe("2026-12-01");
     });
 
+    it("escrow in the next full payment does not turn a waiting part payment into a second month", async () => {
+      const id = await makeNote();
+      setDay("2026-11-01");
+      await pay(id, { principalCents: 70_000 });
+      setDay("2026-11-05");
+      const full = await pay(id, { principalCents: MONTH, escrowCents: 20_000 });
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", balance: BALANCE - 70_000 - MONTH });
+      await bounce(id, full);
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-10-01", nextDue: "2026-11-01", balance: BALANCE - 70_000 });
+      await pay(id, { principalCents: 11_250 });
+      expect((await state(id)).paidThrough).toBe("2026-11-01");
+    });
+
+    it("nor does escrow that came with the part payment", async () => {
+      const id = await makeNote();
+      setDay("2026-11-01");
+      await pay(id, { principalCents: 70_000, escrowCents: 10_000 });
+      setDay("2026-11-05");
+      await pay(id, { principalCents: MONTH + 1_250 });
+      expect((await state(id)).paidThrough).toBe("2026-11-01");
+    });
+
     it("three partials applied in one entry: one month paid", async () => {
       const id = await makeNote();
       setDay("2026-11-01");
