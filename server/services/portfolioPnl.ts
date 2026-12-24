@@ -23,6 +23,7 @@ import { ACTIVE_DEAL_STATUSES, CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pi
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
+import { dealsAssignedAway } from "../storage/assignedAway";
 export interface PnlPeriod {
   label: string; // "2025-Q3" or "2025-09"
   acquisitionCost: number;
@@ -48,6 +49,8 @@ export interface PortfolioPnlReport {
     cocReturn: number; // (netProfit / acquisitionCost)
     irr: number | null; // annualized IRR estimate
   };
+  /** Closed deals whose contract was assigned to a buyer: no purchase, and the fee is not in these totals. */
+  dealsAssigned: number;
   pipeline: {
     stage: string;
     count: number;
@@ -117,6 +120,8 @@ export async function getPortfolioPnl(
   // deal — so an acquisition's agreed price was counted as sale proceeds.
   const closedDeals = await db
     .select({
+      id: deals.id,
+      propertyId: deals.propertyId,
       type: deals.type,
       offerAmount: deals.offerAmount,
       acceptedAmount: deals.acceptedAmount,
@@ -132,6 +137,10 @@ export async function getPortfolioPnl(
         lte(deals.closingDate, toDate)
       )
     );
+
+  // A contract assigned to a buyer closes, but the organization never paid its
+  // price: counting it charged a wholesaler for land they did not buy.
+  const assignedAway = await dealsAssignedAway(orgId, closedDeals.filter((d) => d.type === "acquisition"));
 
   // Interest income from note payments
   const notePayments = await db
@@ -182,7 +191,7 @@ export async function getPortfolioPnl(
   for (const deal of closedDeals) {
     // The date range filters on closingDate, so a row here has one; a null
     // would be skipped rather than dated "today".
-    if (!deal.closedAt) continue;
+    if (!deal.closedAt || assignedAway.has(deal.id)) continue;
     const date = new Date(deal.closedAt);
     const label = periodLabel(date, granularity);
     const period = ensurePeriod(label);
@@ -284,6 +293,7 @@ export async function getPortfolioPnl(
       cocReturn,
       irr,
     },
+    dealsAssigned: assignedAway.size,
     pipeline: pipelineRows.map(r => ({
       stage: r.stage ?? "unknown",
       count: Number(r.dealCount),

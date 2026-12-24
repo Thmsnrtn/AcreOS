@@ -29,13 +29,14 @@ import { firstDealMentorBrief, nextFirstDealStep, type FirstDealState } from "..
 import { stripComments } from "../helpers/stripComments";
 
 const ROOT = path.resolve(__dirname, "../..");
-const deal = (o: Partial<{ id: number; type: string; propertyId: number; acceptedAmount: string | null; closingCosts: string | null }>) => ({
+const deal = (o: Partial<{ id: number; type: string; propertyId: number; acceptedAmount: string | null; closingCosts: string | null; assignedAway: boolean }>) => ({
   id: 1,
   type: "disposition",
   propertyId: 1,
   acceptedAmount: null,
   closingCosts: null,
   closingDate: null,
+  assignedAway: false,
   ...o,
 });
 
@@ -53,10 +54,25 @@ describe("customer outcome — real records, refuse not fabricate", () => {
       ],
       ownerFinancedPropertyIds: [],
     });
-    expect(o.dealsClosed).toEqual({ total: 3, acquisitions: 1, dispositions: 2, other: 0 });
+    expect(o.dealsClosed).toEqual({ total: 3, acquisitions: 1, dispositions: 2, assigned: 0, other: 0 });
     expect(o.realisedProfit).toEqual({ status: "shown", cents: 1200050 - 500000 - 30000 - 45000 + (600000 - 200000), salesCounted: 2 });
     expect(o.closingCostsRecordedOn).toBe(2);
     expect(o.included).toMatch(/closed deals only/);
+  });
+
+  it("a contract assigned to a buyer is closed, not bought, and is nobody's cost basis (2026-12-23)", () => {
+    const o = computeCustomerOutcome({
+      closedDeals: [
+        deal({ id: 1, type: "acquisition", propertyId: 10, acceptedAmount: "80000", closingCosts: "300", assignedAway: true }),
+        deal({ id: 2, type: "disposition", propertyId: 10, acceptedAmount: "12000" }),
+      ],
+      properties: [{ id: 10, purchasePrice: "5000", soldPrice: null }],
+      ownerFinancedPropertyIds: [],
+    });
+    expect(o.dealsClosed).toEqual({ total: 2, acquisitions: 0, dispositions: 1, assigned: 1, other: 0 });
+    expect(o.realisedProfit).toEqual({ status: "shown", cents: 700000, salesCounted: 1 });
+    expect(o.closingCostsRecordedOn).toBe(0);
+    expect(o.included).toMatch(/assigned to a buyer is not a purchase/);
   });
 
   it("a sale with NO cost basis refuses the whole figure — never $0, never a partial total", () => {

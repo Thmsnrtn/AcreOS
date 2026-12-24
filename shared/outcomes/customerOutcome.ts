@@ -6,7 +6,8 @@
  *
  * WHAT COUNTS
  *   Deals closed — deals whose status is a closed status
- *     (CLOSED_DEAL_STATUSES), not soft-deleted, split by side.
+ *     (CLOSED_DEAL_STATUSES), not soft-deleted, split by side. A contract
+ *     assigned to a buyer is closed but never bought: it is counted on its own.
  *   Realised profit — per property with a CLOSED DISPOSITION (a sale):
  *     sale price  = the disposition deal's accepted amount, else the
  *                   property's recorded sold price;
@@ -32,6 +33,8 @@ export interface OutcomeDealRecord {
   acceptedAmount: string | number | null;
   closingCosts: string | number | null;
   closingDate: Date | string | null;
+  /** The contract was assigned to a buyer, so the customer never took title. */
+  assignedAway: boolean;
 }
 
 export interface OutcomePropertyRecord {
@@ -48,7 +51,7 @@ export interface CustomerOutcomeInput {
 }
 
 export interface CustomerOutcome {
-  dealsClosed: { total: number; acquisitions: number; dispositions: number; other: number };
+  dealsClosed: { total: number; acquisitions: number; dispositions: number; assigned: number; other: number };
   realisedProfit:
     | { status: "shown"; cents: number; salesCounted: number }
     | { status: "refused"; reason: string; salesMissingCostBasis: number; propertyIds: number[] }
@@ -69,14 +72,16 @@ function centsOrNull(v: string | number | null | undefined): number | null {
 
 const CUSTOMER_OUTCOME_LABEL =
   "Counted from your closed deals only. Realised profit = each closed sale's price minus that property's purchase price " +
-  "and the closing costs recorded on its buy and sell deals. Owner-financed sales are left out (their profit arrives with the note payments).";
+  "and the closing costs recorded on its buy and sell deals. Owner-financed sales are left out (their profit arrives with the note payments). " +
+  "A contract you assigned to a buyer is not a purchase or a sale, so its fee is left out too.";
 
 export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOutcome {
   const ownerFinanced = input.ownerFinancedPropertyIds instanceof Set
     ? input.ownerFinancedPropertyIds
     : new Set(input.ownerFinancedPropertyIds as number[]);
   const props = new Map(input.properties.map((p) => [p.id, p]));
-  const acquisitions = input.closedDeals.filter((d) => d.type === "acquisition");
+  const acquisitions = input.closedDeals.filter((d) => d.type === "acquisition" && !d.assignedAway);
+  const assigned = input.closedDeals.filter((d) => d.type === "acquisition" && d.assignedAway).length;
   const dispositions = input.closedDeals.filter((d) => d.type === "disposition");
   const acqByProperty = new Map<number, OutcomeDealRecord>();
   for (const a of acquisitions) if (!acqByProperty.has(a.propertyId)) acqByProperty.set(a.propertyId, a);
@@ -121,7 +126,8 @@ export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOut
     total: input.closedDeals.length,
     acquisitions: acquisitions.length,
     dispositions: dispositions.length,
-    other: input.closedDeals.length - acquisitions.length - dispositions.length,
+    assigned,
+    other: input.closedDeals.length - acquisitions.length - dispositions.length - assigned,
   };
   const excluded = { ownerFinancedSales, salesMissingSalePrice };
 
