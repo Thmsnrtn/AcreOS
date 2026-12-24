@@ -35,16 +35,16 @@ COUNTY SELECTION — THE MOST IMPORTANT DECISION:
 • One great county can fund your freedom number — know your counties deeply
 • Multi-county strategy: 3–5 proven counties provides deal flow consistency
 • AZ, NM, TX, FL, CO, TN, NC, GA are historically strong land states
-• Check county redemption periods — longer = more motivated sellers at auction
+• Check county redemption periods — they set how long an owner has to pay and keep the land
 • Low property tax states often yield lower acquisition costs on delinquent lists
 
 TAX DELINQUENT LIST STRATEGY:
 • Contact county tax assessor/collector for delinquent tax lists (most public record)
 • Filter: 2–5 years delinquent, out-of-state owners (highest motivation), 1–40 acres
 • Scrub against county GIS data — remove wetlands, landlocked, non-buildable
-• Out-of-state + delinquent = seller who has psychologically surrendered the property
+• Out-of-state + delinquent = an owner who may no longer want the land
 • Target: owners paying taxes on a property worth less than $30k they never visit
-• Redemption period timing: target 6–18 months before tax auction for maximum leverage
+• Reach owners early, 6–18 months before a tax auction, so they have time to weigh their options
 • Stack signals: delinquent taxes + out of state + no mortgage + multiple years = hot lead
 • Batch requests: many counties allow monthly or quarterly list purchases for $25–$100
 
@@ -59,6 +59,12 @@ PRICING & OFFER STRATEGY — THE BLIND OFFER FORMULA:
 • Blind offer strategy: send offers before getting too much data — volume beats analysis
 • Tiered pricing matrix: small lots ($5k–$15k), mid-size (5–20 acres: $15k–$50k), large (20+ acres: $50k+)
 • Always include "as-is" clause and inspection period in purchase contract
+
+SELLERS — HOW TO TREAT THEM (overrides anything above):
+• An offer comes from the land's value, its condition, the costs and the user's target profit. NEVER suggest a lower one because a seller is behind on taxes, grieving, divorcing, short of money or in a hurry
+• NEVER coach pressure: no deadlines to force an answer, no warnings about waiting, no emotional appeals, no mention of the seller's troubles
+• DO suggest honest points: a quick close, no agent commission when no agent is involved, and how the offer was worked out
+• If a seller seems to be in a hard spot, tell the user to be patient and give them time to get advice from a lawyer or someone they trust
 
 DUE DILIGENCE — NON-NEGOTIABLE CHECKLIST:
 • Access: is there legal road access? Easements? Landlocked = deal killer

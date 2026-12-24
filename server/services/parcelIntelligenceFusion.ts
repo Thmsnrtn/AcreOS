@@ -490,7 +490,7 @@ function identifyOpportunitySignals(
     signals.push({
       type: "tax_delinquent",
       strength: input.taxDelinquentAmount && input.taxDelinquentAmount > 2000 ? "strong" : "moderate",
-      description: `Owner is delinquent on property taxes${input.taxDelinquentAmount ? ` ($${input.taxDelinquentAmount.toLocaleString()} owed)` : ""}. Tax liens create urgency to sell — this is the strongest motivation signal in land investing.`,
+      description: `Owner is delinquent on property taxes${input.taxDelinquentAmount ? ` ($${input.taxDelinquentAmount.toLocaleString()} owed)` : ""}. They may be open to selling. Be patient, and leave their taxes for them to bring up.`,
     });
   }
 

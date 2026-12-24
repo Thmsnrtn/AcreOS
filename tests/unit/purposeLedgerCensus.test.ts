@@ -1006,7 +1006,7 @@ const DISPATCH_MEMBERS: Record<string, { kind: UnitKind; min: number; modelFacin
   "server/services/paxAskSummary.ts": { kind: "case", min: 18, modelFacing: false },
   "server/services/workflow-engine.ts": { kind: "case", min: 19, modelFacing: false },
   "server/services/depreciationService.ts": { kind: "case", min: 12, modelFacing: false },
-  "server/services/leadIntelligenceEngine.ts": { kind: "case", min: 10, modelFacing: false },
+  "server/services/leadIntelligenceEngine.ts": { kind: "case", min: 6, modelFacing: false }, // 10 until 2026-12-23: the tax-relief and estate-settlement angles went (hardship ruling)
   "server/services/onboarding/sampleSeeder.ts": { kind: "case", min: 14, modelFacing: false },
   "server/services/propertyEnrichment.ts": { kind: "case", min: 23, modelFacing: false },
 };

@@ -264,7 +264,7 @@ router.post("/seller-motivation/score", async (req: Request, res: Response) => {
   try {
     const { computeSellerMotivationScore } = await import("./services/sellerMotivationEngine");
     const input = sellerMotivationSchema.parse(req.body);
-    const result = computeSellerMotivationScore(input);
+    const result = computeSellerMotivationScore(input, req.organization?.underwritingDefaults?.landDeal);
     res.json(result);
   } catch (err) {
     answerWriteFailure(res, err, "seller-motivation");

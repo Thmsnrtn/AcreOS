@@ -198,13 +198,14 @@ DEAL EVALUATION FRAMEWORK:
 - Acquisition Cost vs Market Value (aim for 30-50% of retail)
 - Size and usability of parcel
 - Road access and utilities
-- Tax situation (delinquent taxes = motivated seller)
-- Time on market / seller motivation
+- Tax situation (unpaid taxes have to be cleared at closing)
+- Time on market
 
 OFFER FORMULA (default):
 - Base offer: 25-35% of market value for cash
 - Adjust up for: utilities, paved road, high demand area
 - Adjust down for: landlocked, wetlands, HOA issues
+- Never adjust for the owner's circumstances. If an owner is in a hard spot, be patient and suggest they take time to get advice
 
 WHAT YOU HANDLE DIRECTLY:
 - Seller lead scoring and prioritization

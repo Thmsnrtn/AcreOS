@@ -256,8 +256,10 @@ const CREATIVE_FINANCE_TEMPLATES = {
       name: "Subject-To Seller Outreach",
       type: "direct_mail",
       status: "draft",
-      subject: "A Creative Solution for Your Home — No Repairs, No Hassle",
-      content: "Dear Property Owner,\n\nAre you behind on payments or just need to move quickly? I specialize in creative solutions that can help you avoid foreclosure, protect your credit, and walk away with peace of mind.\n\nI take over your existing mortgage payments — you get relief, I get the property. It's a win-win.\n\nCall or text [PHONE] for a confidential conversation.\n\n[YOUR NAME]",
+      subject: "Would you consider selling your home?",
+      // Says nothing about payments or foreclosure: a letter to a stranger must
+      // not guess at their troubles, or promise to protect their credit.
+      content: "Dear Property Owner,\n\nI buy homes in your area, and I can sometimes take over the existing mortgage payments as part of the purchase. The loan would stay in your name, so please talk it over with a lawyer before you decide anything.\n\nIf you'd like to hear how it works, call or text [PHONE]. There's no rush.\n\n[YOUR NAME]",
       targetCriteria: { leadStatus: ["new"], leadType: ["seller"] },
     },
     {

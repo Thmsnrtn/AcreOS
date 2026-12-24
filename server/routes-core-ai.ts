@@ -431,39 +431,25 @@ export function registerCoreAIRoutes(app: Express): void {
   // NEGOTIATION COACHING (wires negotiationOrchestrator to the UI)
   // ──────────────────────────────────────────────
 
-  // GET /api/ai/negotiation/counter-offer — recommend a counter-offer amount + tactics
+  // GET /api/ai/negotiation/counter-offer — what to offer, worked out from the land
   api.get("/api/ai/negotiation/counter-offer", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { propertyId, askingPrice, offeredPrice, timeOnMarket, competingOffers } = req.query;
-      if (!propertyId || !askingPrice) {
-        return Errors.badRequest(res, "propertyId and askingPrice are required");
+      // The asking price used to stand in for the land's value, and an invented
+      // "motivated" seller set the percentage. No value, no offer.
+      const landValue = Number(req.query.landValue);
+      if (!Number.isFinite(landValue) || landValue <= 0) {
+        return Errors.badRequest(res, "Add what the land is worth to work out an offer");
       }
-
       const { negotiationOrchestrator } = await import("./services/negotiationOrchestrator");
-      const orgId = String(req.organization?.id ?? "");
-      const recommendation = await negotiationOrchestrator.generateCounterOffer(
-        orgId,
-        "counter-offer",
+      const recommendation = negotiationOrchestrator.recommendOffer(
         {
-          propertyId: String(propertyId),
-          askingPrice: Number(askingPrice),
-          marketValue: Number(askingPrice), // fallback
-          comparables: [],
-          sellerHistory: [],
-          timeOnMarket: timeOnMarket ? Number(timeOnMarket) : 60,
-          competingOffers: competingOffers ? Number(competingOffers) : 0,
+          landValue,
+          askingPrice: Number(req.query.askingPrice) || null,
+          workNeeded: Number(req.query.workNeeded) || null,
+          rules: req.organization?.underwritingDefaults?.landDeal,
         },
-        {
-          motivation: "motivated",
-          urgency: 50,
-          emotionalTriggers: [],
-          communicationStyle: "analytical",
-          priceFlexibility: 20,
-          keyPainPoints: [],
-        },
-        []
+        { communicationStyle: "analytical", questions: [], mayBeInAHardSpot: false },
       );
-
       res.json(recommendation);
     } catch (err) {
       logger.error("Counter offer error", err);
@@ -471,76 +457,47 @@ export function registerCoreAIRoutes(app: Express): void {
     }
   });
 
-  // POST /api/ai/negotiation/analyze-seller — analyze seller psychology from messages
+  // POST /api/ai/negotiation/analyze-seller — how a seller likes to talk, from messages
   api.post("/api/ai/negotiation/analyze-seller", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { messages, propertyId } = req.body;
+      const { messages } = req.body;
       if (!messages || !Array.isArray(messages)) {
         return Errors.badRequest(res, "messages array is required");
       }
 
       const { negotiationOrchestrator } = await import("./services/negotiationOrchestrator");
-      const orgId = String(req.organization?.id ?? "");
+      const { HARD_SPOT_ADVICE } = await import("./services/fairLandOffer");
       const profile = await negotiationOrchestrator.analyzeSellerPsychology(
-        orgId,
-        propertyId ? String(propertyId) : "unknown",
+        String(req.organization?.id ?? ""),
         messages
       );
 
-      res.json(profile);
+      res.json({ ...profile, advice: profile.mayBeInAHardSpot ? HARD_SPOT_ADVICE : null });
     } catch (err) {
       logger.error("Analyze seller error", err);
       Errors.internal(res, err);
     }
   });
 
-  // POST /api/ai/negotiation/script — generate a negotiation script for an active offer
+  // POST /api/ai/negotiation/script — a script for the offer the customer made
   api.post("/api/ai/negotiation/script", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { sellerMessages, askingPrice, offerAmount, sellerMotivation } = req.body;
-      if (!askingPrice || !offerAmount) {
-        return Errors.badRequest(res, "askingPrice and offerAmount are required");
+      const { sellerMessages } = req.body;
+      const offerAmount = Number(req.body.offerAmount);
+      if (!Number.isFinite(offerAmount) || offerAmount <= 0) {
+        return Errors.badRequest(res, "Add an offer amount to this deal first");
       }
 
       const { negotiationOrchestrator } = await import("./services/negotiationOrchestrator");
+      const { HARD_SPOT_ADVICE } = await import("./services/fairLandOffer");
+      const orgId = String(req.organization?.id ?? "");
+      const sellerProfile = Array.isArray(sellerMessages) && sellerMessages.length > 0
+        ? await negotiationOrchestrator.analyzeSellerPsychology(orgId, sellerMessages)
+        : { communicationStyle: "analytical" as const, questions: [], mayBeInAHardSpot: false };
 
-      // Build a seller profile from the provided context
-      const scriptOrgId = String(req.organization?.id ?? "");
-      const sellerProfile = sellerMessages?.length
-        ? await negotiationOrchestrator.analyzeSellerPsychology(scriptOrgId, "active", sellerMessages)
-        : {
-            motivation: sellerMotivation ?? "motivated",
-            urgency: 50,
-            emotionalTriggers: [],
-            communicationStyle: "analytical",
-            priceFlexibility: 20,
-            keyPainPoints: [],
-          };
+      const script = await negotiationOrchestrator.generateNegotiationScript(orgId, offerAmount, sellerProfile);
 
-      const counterOffer = await negotiationOrchestrator.generateCounterOffer(
-        scriptOrgId,
-        "active",
-        {
-          propertyId: "active",
-          askingPrice: Number(askingPrice),
-          marketValue: Number(askingPrice),
-          comparables: [],
-          sellerHistory: [],
-          timeOnMarket: 60,
-          competingOffers: 0,
-        },
-        sellerProfile as any,
-        []
-      );
-
-      const script = await negotiationOrchestrator.generateNegotiationScript(
-        scriptOrgId,
-        "active",
-        sellerProfile as any,
-        counterOffer
-      );
-
-      res.json({ script, counterOffer, sellerProfile });
+      res.json({ script, advice: sellerProfile.mayBeInAHardSpot ? HARD_SPOT_ADVICE : null });
     } catch (err) {
       logger.error("Negotiation script error", err);
       Errors.internal(res, err);

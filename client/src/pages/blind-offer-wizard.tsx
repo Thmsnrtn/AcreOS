@@ -65,13 +65,6 @@ interface Comp {
   notes?: string;
 }
 
-interface SellerProfile {
-  isTaxDelinquent: boolean;
-  isOutOfState: boolean;
-  isInherited: boolean;
-  yearsOwned: number;
-}
-
 interface OfferReport {
   status: "ok";
   state: string;
@@ -195,19 +188,16 @@ interface StepCountyProps {
   setCounty: (v: string) => void;
   acres: number;
   setAcres: (v: number) => void;
-  sellerProfile: SellerProfile;
-  setSellerProfile: React.Dispatch<React.SetStateAction<SellerProfile>>;
   onNext: () => void;
 }
 
-function StepCounty({ state, setState, county, setCounty, acres, setAcres, sellerProfile, setSellerProfile, onNext }: StepCountyProps) {
+function StepCounty({ state, setState, county, setCounty, acres, setAcres, onNext }: StepCountyProps) {
   const warning = findStateWarning(state);
   const isBlocked = warning?.severity === "block";
   const canProceed = state && county && acres > 0 && !isBlocked;
   const stateId = useId();
   const countyId = useId();
   const acresId = useId();
-  const yearsId = useId();
   return (
     <form
       className="space-y-6"
@@ -241,47 +231,6 @@ function StepCounty({ state, setState, county, setCounty, acres, setAcres, selle
           <Input id={acresId} type="number" inputMode="decimal" className="tabular-nums" value={acres || ""} onChange={e => setAcres(parseFloat(e.target.value) || 0)} placeholder="e.g. 5" min="0.01" step="any" />
         </div>
       </div>
-
-      <fieldset className="border-0 p-0 m-0">
-        <legend className="font-semibold text-sm mb-3">Seller profile (optional — improves offer tier recommendation)</legend>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {([
-            { key: "isTaxDelinquent", label: "Tax-delinquent owner" },
-            { key: "isOutOfState", label: "Out-of-state owner" },
-            { key: "isInherited", label: "Inherited property" },
-          ] as const).map(({ key, label }) => {
-            const cbId = `seller-${key}`;
-            const checked = !!sellerProfile[key];
-            return (
-              <label key={key} htmlFor={cbId} className={`flex items-center gap-2 p-3 min-h-11 rounded-card border cursor-pointer transition-colors ${checked ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40 active:bg-muted/50"}`}>
-                <input
-                  id={cbId}
-                  type="checkbox"
-                  checked={checked}
-                  onChange={e => setSellerProfile((p) => ({ ...p, [key]: e.target.checked }))}
-                  className="sr-only"
-                />
-                <span aria-hidden="true" className={`w-4 h-4 rounded border flex items-center justify-center ${checked ? "bg-primary border-primary" : "border-input"}`}>
-                  {checked && <CheckCircle className="w-3 h-3 text-primary-foreground" aria-hidden="true" />}
-                </span>
-                <span className="text-xs font-medium">{label}</span>
-              </label>
-            );
-          })}
-          <div>
-            <Label htmlFor={yearsId} className="text-xs">Years owned</Label>
-            <Input
-              id={yearsId}
-              type="number"
-              inputMode="numeric"
-              className="mt-1 tabular-nums"
-              value={sellerProfile.yearsOwned || ""}
-              onChange={e => setSellerProfile((p) => ({ ...p, yearsOwned: parseInt(e.target.value) || 0 }))}
-              placeholder="Years"
-            />
-          </div>
-        </div>
-      </fieldset>
 
       {/* Carla Mendoza fix: surface state-specific UPL / assignment-
           disclosure warnings the MOMENT the operator picks a state.
@@ -707,7 +656,7 @@ function StepCalculate({ report, refusal, isLoading, error, onRetry, onNext, onB
   }
 
   const tiers = [
-    { key: "aggressive", label: "Ultra-motivated (20%)", color: "border-acr-warn bg-acr-warn-soft dark:border-acr-warn-soft dark:bg-acr-warn-soft/10" },
+    { key: "aggressive", label: "Low (20%)", color: "border-acr-warn bg-acr-warn-soft dark:border-acr-warn-soft dark:bg-acr-warn-soft/10" },
     { key: "standard", label: "Standard (25%)", color: "border-acr-accent bg-acr-accent/10 dark:border-acr-accent dark:bg-acr-accent/10" },
     { key: "competitive", label: "Hot market (33%)", color: "border-acr-brand bg-acr-brand-soft dark:border-acr-brand-soft dark:bg-acr-brand-soft/10" },
   ] as const;
@@ -1052,7 +1001,7 @@ There are NO real estate commissions, NO agent fees, and NO closing costs on you
 3. We close at a title company of your choice within ${lv.closingTimeline}
 4. You receive your money
 ${assignmentDisclosure}
-This offer is valid for 21 days from the date of this letter. There is no obligation — simply call or email to accept or to ask any questions.
+This offer is valid for 21 days from the date of this letter. If you need longer, or would like a lawyer or someone you trust to look it over first, just tell me. There is no obligation — simply call or email to accept or to ask any questions.
 
 Please contact me at:
 [Your Name]
@@ -1298,12 +1247,6 @@ export default function BlindOfferWizardPage() {
   const [county, setCounty] = useState(prefill.county ?? "");
   const [acres, setAcres] = useState(prefill.acres ?? 0);
   const [comps, setComps] = useState<Comp[]>([]);
-  const [sellerProfile, setSellerProfile] = useState<SellerProfile>({
-    isTaxDelinquent: false,
-    isOutOfState: false,
-    isInherited: false,
-    yearsOwned: 0,
-  });
   const [outcome, setOutcome] = useState<OfferOutcome | null>(null);
   // Only an "ok" outcome is an offer. A refusal never reaches the exit or
   // letter steps as a report (DEFECT-0107).
@@ -1330,7 +1273,6 @@ export default function BlindOfferWizardPage() {
           saleDate: c.saleDate,
           notes: c.notes,
         })),
-        sellerProfile,
       });
       const data = (await resp.json()) as OfferOutcome;
       setOutcome(data);
@@ -1424,7 +1366,6 @@ export default function BlindOfferWizardPage() {
             state={state} setState={setState}
             county={county} setCounty={setCounty}
             acres={acres} setAcres={setAcres}
-            sellerProfile={sellerProfile} setSellerProfile={setSellerProfile}
             onNext={() => goToStep("comps")}
           />
         )}
