@@ -29,7 +29,6 @@
  */
 
 import { db } from "../db";
-import { PRODUCT_NAME } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
 import { outboundEmailLog } from "@shared/schema";
 import { emailService, type EmailResult } from "./emailService";
