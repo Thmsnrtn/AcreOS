@@ -91,7 +91,7 @@ describe.runIf(realDbAvailable)("corrections on a carried note (real DB, real ro
     });
     for (const t of [
       regz.periodicStatements, regz.paymentApplications, regz.lateFeeAssessments, schema.activityLog,
-      schema.payments, schema.notes, schema.leads, schema.teamMembers,
+      schema.payments, schema.notes, schema.leads, schema.teamMembers, schema.notifications,
     ]) await db.delete(t).where(mine(t));
     await db.delete(schema.organizations).where(d.inArray(schema.organizations.id, [orgId, otherOrgId]));
   });
