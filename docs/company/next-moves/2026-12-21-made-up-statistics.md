@@ -25,5 +25,4 @@ Two screens also showed a forecast without saying it was built on assumptions: t
 ### Left open
 
 - Made-up figures remain in code no screen calls: market pulse, lead intelligence, prospect intelligence, the data intelligence engine, parcel intelligence, the disposition optimizer, seller motivation and the direct-mail template list. The gate goes red if a screen starts calling one of them.
-- "Scored leads convert 3× faster" in the Today suggestions is being removed on another branch. Delete its entry in the gate's allowed list once that lands.
 - The negotiation script still lowers the offer for a distressed seller and suggests appeals to emotion. That is a policy question, so it was reported and not rewritten.
