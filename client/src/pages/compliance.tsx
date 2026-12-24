@@ -239,7 +239,7 @@ export default function CompliancePage() {
               icon={CheckCircle}
               tone="celebratory"
               headline="All clear — no compliance alerts."
-              subtitle="AcreOS is actively monitoring your portfolio for regulatory changes."
+              subtitle="Eighty Chains is actively monitoring your portfolio for regulatory changes."
               // TODO(cta): system-monitored state — no user action available
               cta={{ label: "", _noOp: true }}
               testId="empty-state-compliance-alerts"

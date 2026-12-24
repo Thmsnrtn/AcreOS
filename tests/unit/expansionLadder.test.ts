@@ -105,7 +105,7 @@ describe("the public API stays unmounted until the ladder says otherwise", () =>
  * `routes-epic-services.ts`, mounted at `/api` behind plain `isAuthenticated`,
  * carried
  *
- *     GET  /developer/openapi          a document titled "AcreOS Public API"
+ *     GET  /developer/openapi          a document titled "Eighty Chains Public API"
  *     POST /developer/api-keys         minted an `acr_…` secret for ANY customer
  *     GET  /developer/widget-embed/:t  handed out `pub_<orgId>_<base64(orgId)>`
  *                                      as a "publicApiKey" — the org id encoded
@@ -176,7 +176,7 @@ describe("no mounted route hands a customer an API key", () => {
     });
     expect(
       offenders,
-      "a route serves ACREOS_OPENAPI_SPEC — a document titled 'AcreOS Public API' " +
+      "a route serves ACREOS_OPENAPI_SPEC — a document titled 'Eighty Chains Public API' " +
         "instructing developers to authenticate with `Bearer acr_…`. Publishing " +
         "the spec IS launching the API, whether or not a verifier exists.",
     ).toEqual([]);

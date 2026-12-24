@@ -33,13 +33,13 @@ import type { InputProvenance, WorkoutRunRecord } from "@shared/notes/workoutRun
 
 type RunWithReproduction = WorkoutRunRecord & { reproduction?: { status: string } };
 
-const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Corrected during import", warehouse: "AcreOS parcel record", edit: "Edited on the note" };
+const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Corrected during import", warehouse: "Eighty Chains parcel record", edit: "Edited on the note" };
 const BASIS_LABEL: Record<string, string> = {
   recorded: "recorded on the note",
   operator_stated: "stated by you for this run",
   operator_set: "set by you for this run",
   operator_entered: "entered by you",
-  warehouse: "AcreOS parcel record",
+  warehouse: "Eighty Chains parcel record",
 };
 const INPUT_LABEL: Record<string, { label: string; kind: "cents" | "bps" | "months" }> = {
   upbCents: { label: "Unpaid principal balance", kind: "cents" },
@@ -105,7 +105,7 @@ function CostEditor({ id, rows, onChange }: { id: string; rows: CostRow[]; onCha
 type FieldDef = { k: string; label: string; hint?: string };
 const TOP_FIELDS: FieldDef[] = [
   { k: "discount", label: "Discount rate (% a year) — required", hint: "Set by you for this run. There is no default." },
-  { k: "arrears", label: "Arrears owed now ($)", hint: "AcreOS records no arrears amount; state it. 0 is a value." },
+  { k: "arrears", label: "Arrears owed now ($)", hint: "Eighty Chains records no arrears amount; state it. 0 is a value." },
   { k: "servicing", label: "Servicing cost per month ($)", hint: "0 is a value; blank is not stated." },
   { k: "remaining", label: "Remaining term (months)", hint: "Used only if the note records none." },
   { k: "value", label: "Collateral value basis ($)", hint: "Blank uses the parcel record's market value, when there is one." },
@@ -120,7 +120,7 @@ const SCENARIOS: Array<{ key: ScenarioKey; label: string; fields: FieldDef[]; co
     label: "Foreclosure",
     fields: [{ k: "fcTimeline", label: "Timeline (months)" }, { k: "fcCitation", label: "Where the timeline comes from (optional)" }],
     costs: true,
-    note: "AcreOS holds no cited per-state foreclosure timeline or cost data. Enter your own; the run labels them as entered by you.",
+    note: "Eighty Chains holds no cited per-state foreclosure timeline or cost data. Enter your own; the run labels them as entered by you.",
   },
   { key: "co", label: "Charge-off / hold for exit", fields: [{ k: "coRecovery", label: "Recovery ($, 0 is a value)" }, { k: "coHorizon", label: "Horizon (months)" }] },
 ];
@@ -399,7 +399,7 @@ export function NoteWorkoutAnalysisPanel({ noteId }: { noteId: string }) {
           <EmptyState
             icon={Calculator}
             headline="No comparison recorded"
-            subtitle="State a discount rate and the scenarios to weigh — modification, forbearance, deed-in-lieu, foreclosure or charge-off — and AcreOS lays out each one's cash flows beside holding the note as it is."
+            subtitle="State a discount rate and the scenarios to weigh — modification, forbearance, deed-in-lieu, foreclosure or charge-off — and Eighty Chains lays out each one's cash flows beside holding the note as it is."
             cta={{ label: "New comparison", onClick: () => setComposing({ supersedes: null }) }}
           />
         )

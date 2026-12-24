@@ -58,8 +58,8 @@ export default function DealRoomSharePage() {
   const [loading, setLoading] = useState(true);
 
   usePageMeta(
-    "A deal in motion on AcreOS",
-    "Real-estate operators close deals on AcreOS — multi-party document rooms, audit-logged signatures, ESIGN-integrity-grade trust. Want this for your own deals?",
+    "A deal in motion on Eighty Chains",
+    "Real-estate operators close deals on Eighty Chains — multi-party document rooms, audit-logged signatures, ESIGN-integrity-grade trust. Want this for your own deals?",
   );
 
   useEffect(() => {
@@ -88,7 +88,7 @@ export default function DealRoomSharePage() {
     <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
       <div className="max-w-3xl mx-auto p-4 md:p-8 pb-24">
         <header className="mb-8 flex items-center justify-between">
-          <Link href="/" className="font-semibold text-lg tracking-tight">AcreOS</Link>
+          <Link href="/" className="font-semibold text-lg tracking-tight">Eighty Chains</Link>
           <Button asChild size="sm" variant="outline">
             <a href={withRef("/auth?utm_source=deal-room-share&utm_campaign=loop&utm_content=header_cta", room?.refCode)}>
               Sign up free
@@ -103,7 +103,7 @@ export default function DealRoomSharePage() {
             <CardContent className="py-12 text-center">
               <p className="text-muted-foreground">{error}</p>
               <Button asChild className="mt-4" variant="outline">
-                <Link href="/">Back to AcreOS</Link>
+                <Link href="/">Back to Eighty Chains</Link>
               </Button>
             </CardContent>
           </Card>
@@ -160,7 +160,7 @@ export default function DealRoomSharePage() {
                   Want this for your own deals?
                 </h2>
                 <p className="text-muted-foreground mb-4">
-                  AcreOS gives land investors, note investors, and property operators
+                  Eighty Chains gives land investors, note investors, and property operators
                   the same deal-room infrastructure that closes 6-figure transactions
                   here. Multi-party documents, audit-logged signatures, ESIGN-integrity
                   guards — the full back-office of a serious operation, without the
@@ -174,7 +174,7 @@ export default function DealRoomSharePage() {
                   </li>
                   <li className="flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 mt-0.5 text-primary flex-shrink-0" aria-hidden="true" />
-                    Audit-log immutable: even AcreOS staff can't edit the trail.
+                    Audit-log immutable: even Eighty Chains staff can't edit the trail.
                   </li>
                   <li className="flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 mt-0.5 text-primary flex-shrink-0" aria-hidden="true" />
@@ -188,7 +188,7 @@ export default function DealRoomSharePage() {
                     </a>
                   </Button>
                   <Button asChild size="lg" variant="outline">
-                    <Link href="/why">Why AcreOS?</Link>
+                    <Link href="/why">Why Eighty Chains?</Link>
                   </Button>
                 </div>
               </CardContent>
@@ -197,7 +197,7 @@ export default function DealRoomSharePage() {
             {/* Footer */}
             <p className="text-xs text-muted-foreground text-center">
               Sharing was enabled by the operator. To request removal of this shared
-              view, the operator can revoke the share link from their AcreOS account.
+              view, the operator can revoke the share link from their Eighty Chains account.
               <br />
               <Link href="/legal/privacy" className="underline-offset-2 hover:underline">Privacy policy</Link>
               {" · "}

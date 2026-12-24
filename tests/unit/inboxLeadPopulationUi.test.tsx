@@ -75,7 +75,8 @@ it("keeps an inaccessible identity unavailable, including during search, without
 it("retains an opened conversation identity when its list window changes", async () => {
   await mount(); await select();
   await act(async () => { h.client.setQueryData(listKey, { emails: [], smsConversations: [] }); });
-  expect(container.querySelector('[data-testid="link-to-lead-sms"]')?.getAttribute("href")).toBe("/leads?id=9001");
+  // 2026-12-23: was "/leads?id=9001", which opened the whole Leads list.
+  expect(container.querySelector('[data-testid="link-to-lead-sms"]')?.getAttribute("href")).toBe("/leads/9001");
   expect(h.client.getQueryData(["/api/leads", "by-id", 9001])).toEqual(lead);
 });
 
@@ -84,6 +85,9 @@ it("deduplicates email and SMS references without fetching unrelated book rows",
   await mount();
   expect(h.api.mock.calls.filter(([method]) => method === "GET").map(([, url]) => url)).toEqual(["/api/leads/9001"]);
   expect(h.book).not.toHaveBeenCalled();
+  // 2026-12-23: an opened email's lead link opens that lead too.
+  await act(async () => container.querySelector<HTMLElement>('[data-testid="button-open-email-5"]')!.click()); await flush();
+  expect(container.querySelector('[data-testid="link-to-lead"]')?.getAttribute("href")).toBe("/leads/9001");
 });
 it("refuses a mismatched returned identity rather than enabling a reply to it", async () => {
   h.api.mockImplementation(async () => response({ ...lead, id: 123 }));

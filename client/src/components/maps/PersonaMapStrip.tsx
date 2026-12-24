@@ -278,9 +278,9 @@ function ParcelToolsStrip({
             </Link>
           </Button>
           <Button asChild size="sm" variant="outline" className="h-7 text-xs hidden md:inline-flex">
-            <Link href="/leads?type=seller">
+            <Link href="/leads">
               <Users className="w-3 h-3 mr-1" aria-hidden="true" />
-              Owner targets
+              Leads
             </Link>
           </Button>
         </>
@@ -334,7 +334,7 @@ function PortfolioYieldStrip() {
         <EmptyState
           icon={TrendingUp}
           headline="Import your note portfolio"
-          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and AcreOS tracks the book and its yield. The map stays available, but it isn't where notes live."
+          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and Eighty Chains tracks the book and its yield. The map stays available, but it isn't where notes live."
           cta={{
             label: "Import notes",
             href: "/notes?action=new",
@@ -693,7 +693,7 @@ function CurbCaptureStrip({
             </Link>
           </Button>
           <Button asChild size="sm" variant="outline" className="h-7 text-xs hidden md:inline-flex">
-            <Link href="/leads?type=seller">
+            <Link href="/leads">
               <ExternalLink className="w-3 h-3 mr-1" aria-hidden="true" />
               {leadLabel}s
             </Link>

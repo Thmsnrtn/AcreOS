@@ -73,14 +73,14 @@ function escapeHtml(s: string): string {
 function generateHtml(d: DigestPayload | null, appUrl: string): { html: string; text: string; subject: string } {
   if (!d) {
     return {
-      subject: "AcreOS Weekly Spend Report — No data yet",
+      subject: "Eighty Chains Weekly Spend Report — No data yet",
       text:
         "The cost optimiser has not produced a run yet. The first nightly run will land within 24 hours; " +
         "next Monday's digest will include the full report.\n\n" +
         `Open dashboard: ${appUrl}/founder/cost-optimizer`,
       html: `<!doctype html>
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:680px;margin:0 auto;padding:20px;color:#1a1a1a;">
-  <h1 style="font-size:18px;">AcreOS Weekly Spend Report</h1>
+  <h1 style="font-size:18px;">Eighty Chains Weekly Spend Report</h1>
   <p>The cost optimiser has not produced a run yet. The first nightly run will land within 24 hours; next Monday's digest will include the full report.</p>
   <p><a href="${appUrl}/founder/cost-optimizer" style="color:#174B40;">Open cost-optimiser dashboard →</a></p>
 </body></html>`,
@@ -110,9 +110,9 @@ function generateHtml(d: DigestPayload | null, appUrl: string): { html: string; 
 
   const marginColor = d.profitMarginPct < 20 ? "#dc2626" : d.profitMarginPct < 40 ? "#d97706" : "#059669";
 
-  const subject = `AcreOS Weekly Spend — ${fmtUsd(d.totalAiCostUsd)} AI · ${d.profitMarginPct.toFixed(1)}% margin`;
+  const subject = `Eighty Chains Weekly Spend — ${fmtUsd(d.totalAiCostUsd)} AI · ${d.profitMarginPct.toFixed(1)}% margin`;
   const text =
-    `AcreOS Weekly Spend Report\n\n` +
+    `Eighty Chains Weekly Spend Report\n\n` +
     `Customers: ${d.customerCount} | MRR: ${fmtUsd(d.mrrUsd)} | AI cost: ${fmtUsd(d.totalAiCostUsd)} | ` +
     `Fly est: ${fmtUsd(d.totalFlyCostUsd)} | Profit margin: ${d.profitMarginPct.toFixed(1)}%\n\n` +
     `${d.summary}\n\n` +
@@ -124,7 +124,7 @@ function generateHtml(d: DigestPayload | null, appUrl: string): { html: string; 
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:680px;margin:0 auto;padding:20px;color:#1a1a1a;background:#fff;">
 
 <div style="background:#123B32;padding:24px;border-radius:12px;margin-bottom:20px;color:white;">
-  <h1 style="margin:0;font-size:20px;">AcreOS Weekly Spend Report</h1>
+  <h1 style="margin:0;font-size:20px;">Eighty Chains Weekly Spend Report</h1>
   <p style="margin:6px 0 0;font-size:13px;color:rgba(255,255,255,0.7);">Generated ${d.runAt ? new Date(d.runAt).toISOString().slice(0, 10) : "—"}</p>
 </div>
 
@@ -162,7 +162,7 @@ ${open.length === 0 ? `<div style="font-size:13px;color:#6b7280;">No open recomm
 </div>
 
 <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:18px;">
-  AcreOS Self-Tuning Cost Optimiser · weekly digest · sent only to verified founder addresses.
+  Eighty Chains Self-Tuning Cost Optimiser · weekly digest · sent only to verified founder addresses.
 </p>
 </body></html>`;
 

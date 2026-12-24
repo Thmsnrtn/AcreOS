@@ -1,5 +1,5 @@
 """
-AcreOS ML Pipeline — Land Valuation Model
+Eighty Chains ML Pipeline — Land Valuation Model
 ==========================================
 XGBoost-based model for estimating the market value of raw land parcels.
 Supports training with Optuna hyperparameter tuning, SHAP explanations,
@@ -405,7 +405,7 @@ def cmd_predict(args: argparse.Namespace) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="AcreOS Land Valuation Model")
+    parser = argparse.ArgumentParser(description="Eighty Chains Land Valuation Model")
     subparsers = parser.add_subparsers(dest="command")
 
     # train

@@ -139,7 +139,7 @@ function statusTone(s: string): "default" | "secondary" | "outline" | "destructi
 }
 
 export default function LeasesPage() {
-  useDocumentTitle("Leases — AcreOS");
+  useDocumentTitle("Leases — Eighty Chains");
   const { toast } = useToast();
   // `?tab=units` deep-links the inventory surface (and `?tab=bookings` the short-term-rental
   // Bookings ledger — the STR onboarding finish lands there) — the occupancy refusal
@@ -484,7 +484,7 @@ export default function LeasesPage() {
                   {yearBuilt.kind === "invalid"
                     ? "Enter a four-digit year, or leave it blank."
                     : yearBuilt.kind === "blank"
-                      ? "Leave blank if you don't know. AcreOS then can't check the lead-paint rule for homes built before 1978."
+                      ? "Leave blank if you don't know. Eighty Chains then can't check the lead-paint rule for homes built before 1978."
                       : yearBuilt.year < LEAD_PAINT_CUTOFF_YEAR
                         ? "Built before 1978: you will confirm the lead-paint disclosure when you activate this lease. The year is saved to the property."
                         : "The year is saved to the property."}

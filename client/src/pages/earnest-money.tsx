@@ -115,7 +115,7 @@ function refundWindow(h: Hold): { days: number; label: string } | null {
 }
 
 export default function EarnestMoneyPage() {
-  useDocumentTitle("Earnest money — AcreOS");
+  useDocumentTitle("Earnest money — Eighty Chains");
   const forDealId = dealIdFromSearch(useSearch());
   const [statusFilter, setStatusFilter] = useState<string>("active");
   const [createOpen, setCreateOpen] = useState(false);
@@ -184,7 +184,7 @@ export default function EarnestMoneyPage() {
               Call the title company at a phone number you looked up
               independently (their website — NEVER the email signature on
               the wire instructions). Confirm bank, routing, and account
-              verbally. AcreOS will not unlock disbursement until this is
+              verbally. Eighty Chains will not unlock disbursement until this is
               confirmed in the closing checklist.
             </p>
           </div>

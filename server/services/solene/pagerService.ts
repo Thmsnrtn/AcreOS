@@ -230,7 +230,7 @@ export async function sendSolenePage(input: SendPageInput): Promise<SendPageResu
         const result = await emailService.sendEmail({
           to: founderEmail,
           from: process.env.SOLENE_PAGE_FROM ?? BRAND_EMAIL.alerts,
-          fromName: "Solene (AcreOS autopilot)",
+          fromName: "Solene (Eighty Chains autopilot)",
           subject: `[Solene ${severity.toUpperCase()}] ${subject}`,
           html: `<p><strong>${escapeHtml(subject)}</strong></p><pre style="font-family:monospace;white-space:pre-wrap">${escapeHtml(body)}</pre><p style="color:#666;font-size:12px">Sent by email because the push channel ${
             topic === null ? "is unconfigured (SOLENE_PAGE_TOPIC unset)" : "failed"

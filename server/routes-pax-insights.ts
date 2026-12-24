@@ -34,6 +34,7 @@ import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
 import { asksVisibleTo, type LeadViewer } from "./services/noticeLeadScope";
 import { inLeadScope, leadOfObservation, rowsInLeadScope } from "./storage/leadScope";
+import { linkToObservedRecord } from "./services/today/observedRecordLink";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -76,8 +77,8 @@ router.get("/greeting", async (req, res) => {
     const sampleClause = sampleDataLoaded ? " I've set up some sample data to get you started." : "";
 
     const message = orgState
-      ? `Welcome to AcreOS!${sampleClause} Based on your location in ${orgState}, here are some active land markets I'm watching for you.`
-      : `Welcome to AcreOS!${sampleClause} Ask me anything about your leads, properties, or deals — I'm here to help you move faster.`;
+      ? `Welcome to Eighty Chains!${sampleClause} Based on your location in ${orgState}, here are some active land markets I'm watching for you.`
+      : `Welcome to Eighty Chains!${sampleClause} Ask me anything about your leads, properties, or deals — I'm here to help you move faster.`;
 
     return res.json({ message, isFirstSession: true });
   } catch (error: any) {
@@ -373,12 +374,11 @@ router.get("/pax-suggestions", async (req, res) => {
 
       if (obs.type === "activity_drop" || obs.type === "anomaly") {
         action = "create_task";
-        actionLabel = "Create Task";
+        actionLabel = "Open pipeline";
         actionUrl = "/pipeline";
       } else if (obs.type === "opportunity" || obs.type === "optimization") {
         action = "view_lead";
-        actionLabel = "View Lead";
-        actionUrl = entityId ? `/leads?highlight=${entityId}` : "/leads";
+        ({ actionLabel, actionUrl } = linkToObservedRecord(obs.metadata));
       } else if (obs.type === "quota_warning" || obs.type === "performance") {
         action = "view_analytics";
         actionLabel = "View Analytics";
@@ -432,8 +432,8 @@ router.get("/pax-suggestions", async (req, res) => {
         suggestion: `Follow up with ${lead.firstName} ${lead.lastName}`,
         rationale: `Last contacted ${daysText}. Re-engaging stale leads improves conversion rates.`,
         action: lead.email ? "send_email" : "create_task",
-        actionLabel: lead.email ? "Send Email" : "Create Task",
-        actionUrl: `/leads?highlight=${lead.id}`,
+        actionLabel: "Open lead",
+        actionUrl: `/leads/${lead.id}`,
         entityId: lead.id,
         entityType: "lead",
         confidence,

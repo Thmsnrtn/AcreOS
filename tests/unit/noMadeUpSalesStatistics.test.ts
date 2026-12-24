@@ -60,7 +60,7 @@ const REACHES_NOBODY: Array<{ file: string; importers: string[]; clientPaths: Re
 ];
 
 /** Sentences the predicate matches that state no outcome nobody measured. */
-const ALLOWED: Array<{ file: string; says: string; why: string; mayBeGone?: true }> = [
+const ALLOWED: Array<{ file: string; says: string; why: string }> = [
   { file: "server/ai/paxExecutivePrompt.ts", says: "leave callback number twice", why: "how to leave a voicemail" },
   { file: "server/ai/vaService.ts", says: "Response rate (target: 1-3%)", why: "a target the operator sets, on a founder-only panel" },
   { file: "server/routes-campaigns.ts", says: "Winner must have >10% better response rate", why: "the rule this button applies to the customer's own counts" },
@@ -82,12 +82,6 @@ const ALLOWED: Array<{ file: string; says: string; why: string; mayBeGone?: true
   { file: "content/learn/land-flipping/texas.json", says: "25% premium in the first year", why: "statutory redemption premium" },
   { file: "content/learn/note-investing/florida.json", says: "premium changes of 20-50%", why: "insurance premiums, not a sales result" },
   { file: "content/learn/note-investing/texas.json", says: "caps interest at 18%", why: "a usury statute" },
-  {
-    file: "server/services/today/paxPriorities.ts",
-    says: "convert 3× faster",
-    why: "being removed on another branch in the same hunk; delete this entry once that lands",
-    mayBeGone: true,
-  },
 ];
 
 function listClientish(dir: string): string[] {
@@ -179,7 +173,7 @@ describe("no made-up sales statistics", () => {
   it("every allowed sentence still exists, and every excluded path still matches something", () => {
     const files = population();
     const stale = ALLOWED.filter(
-      (a) => !a.mayBeGone && !files.some((f) => f.claims.some((c) => allowedBy(f.file, c.sentence).includes(a))),
+      (a) => !files.some((f) => f.claims.some((c) => allowedBy(f.file, c.sentence).includes(a))),
     );
     expect(stale.map((a) => `${a.file}: ${a.says}`)).toEqual([]);
     expect(FOUNDER_ONLY.filter((f) => !files.some((x) => f.path.test(x.file))).map((f) => String(f.path))).toEqual([]);

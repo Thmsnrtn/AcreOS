@@ -923,7 +923,7 @@ function LandSourcingWidgets() {
         headline="Start sourcing parcels"
         subtitle="Find raw land by county, pull the owner of record, and comp it. Add your first parcels or owner targets to light up this panel."
         cta={{ label: "Find parcels", href: "/properties", "data-testid": "land-widget-find" }}
-        secondaryCta={{ label: "Owner targets", href: "/leads?type=seller", "data-testid": "land-widget-owners" }}
+        secondaryCta={{ label: "Open leads", href: "/leads", "data-testid": "land-widget-owners" }}
         actionIcon={Search}
       />
     );
@@ -994,7 +994,7 @@ function NoteInvestorWidgets() {
         <EmptyState
           icon={TrendingUp}
           headline="Import your note portfolio"
-          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and AcreOS tracks the book and its yield."
+          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and Eighty Chains tracks the book and its yield."
           cta={{ label: "Import notes", href: "/notes?action=new", "data-testid": "note-invest-import" }}
           secondaryCta={{ label: "Open the book", href: "/finance", "data-testid": "note-invest-book" }}
           actionIcon={TrendingUp}

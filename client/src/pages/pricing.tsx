@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -88,7 +88,7 @@ const FEATURES: Feature[] = [
     name: "Campaigns",
     // W2.1: the free tier ships a 5-piece lifetime first send (the wedge) —
     // a bare ✗ here contradicted the in-app checklist on the very page meant
-    // to convert. It is a cap, not free postage: AcreOS mails nothing free
+    // to convert. It is a cap, not free postage: Eighty Chains mails nothing free
     // (founder decisions 2026-10-17 A + B), so the cell says what happens.
     free: "Up to 5 letters (own Lob/PostGrid or purchased credits)",
     starter: fmtCountOrCross(TIER_LIMITS.starter.campaigns),
@@ -159,7 +159,9 @@ export default function PricingPage() {
   // Default to annual so this surface matches the landing Pricing section
   // (landing/Pricing.tsx defaults annual=true). Prospects who saw $41 on the
   // landing must not see $49 the moment they hit Settings → Billing.
-  const [annual, setAnnual] = useState(true);
+  // `?interval=` (the welcome-back page) opens on the interval last paid for.
+  const interval = new URLSearchParams(useSearch()).get("interval");
+  const [annual, setAnnual] = useState(interval !== "monthly");
   usePageMeta(
     "Pricing",
     "Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
@@ -170,7 +172,7 @@ export default function PricingPage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/pricing`}
-        title="Pricing · AcreOS"
+        title="Pricing · Eighty Chains"
         description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
         type="product"
       />

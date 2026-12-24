@@ -53,7 +53,7 @@ async function upload(csv: string) {
     await new Promise((r) => setTimeout(r, 50));
   });
 }
-const chosen = (col: string) => q(`[aria-label="AcreOS field for ${col}"]`)?.textContent;
+const chosen = (col: string) => q(`[aria-label="Eighty Chains field for ${col}"]`)?.textContent;
 
 describe("Import notes — I originated these notes", () => {
   it("detects the dates under a servicer's own header names and sends them mapped", async () => {

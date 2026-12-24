@@ -95,7 +95,7 @@ describe("the registry writes a demand event for every lookup it answers (defaul
     expect(recorded.at(-1)).toMatchObject({ intentClass: "parcel_data", answeringLayer: "vendor", costCents: 10, confidenceServed: 72 });
   });
 
-  it("a vendor on the org's own key: layer vendor_byok, cost to AcreOS 0", async () => {
+  it("a vendor on the org's own key: layer vendor_byok, cost to Eighty Chains 0", async () => {
     mod.providerRegistry.register("parcel_data", provider("regrid-like", 10) as any, 1);
     connectedProviders = new Set(["regrid-like"]);
     resolvedKey = "org-key";

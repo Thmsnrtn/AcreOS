@@ -79,7 +79,7 @@ describe("growth_automation email copy advertises only what ships", () => {
     // If the parser stopped visiting template literals, every claim below would
     // pass over nothing. The win-back subject lines are known members.
     expect(literals.length).toBeGreaterThan(50);
-    expect(literals.some((l) => l.includes("AcreOS product update"))).toBe(true);
+    expect(literals.some((l) => l.includes("Eighty Chains product update"))).toBe(true);
     expect(literals.some((l) => l.includes("<li>"))).toBe(true);
   });
 

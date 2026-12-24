@@ -732,7 +732,7 @@ function getOpenRouterClient(): OpenAI | null {
       maxRetries: 1,
       defaultHeaders: {
         "HTTP-Referer": "https://acreos.fly.dev",
-        "X-Title": "AcreOS",
+        "X-Title": "Eighty Chains",
       },
     });
   }

@@ -2,14 +2,14 @@
  * The counterparty email lane refuses an owner who opted out platform-wide
  * (W5a) — before warm-up, identity resolution or SES. A transactional
  * counterparty notice (a periodic statement on an existing loan) is servicing,
- * not outreach, and is not stopped by the opt-out; system mail (AcreOS to its
+ * not outreach, and is not stopped by the opt-out; system mail (Eighty Chains to its
  * own users) is not checked against it.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const suppressedSet = new Set<string>();
 const ownerRefusal = vi.fn(async (_c: string, ids: { email?: string }) =>
-  (ids.email ?? "").toLowerCase() === "owner@example.com" ? "Not sent: this owner asked AcreOS to stop all contact (platform-wide opt-out)." : null,
+  (ids.email ?? "").toLowerCase() === "owner@example.com" ? "Not sent: this owner asked Eighty Chains to stop all contact (platform-wide opt-out)." : null,
 );
 vi.mock("../../server/services/trust/ownerSuppression", () => ({ ownerContactRefusal: ownerRefusal }));
 

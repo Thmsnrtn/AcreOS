@@ -599,7 +599,7 @@ export function TcpaConsentToggle({ lead }: { lead: Lead }) {
         </label>
         <p className="text-xs text-muted-foreground" data-testid={`text-consent-attestation-scope-${lead.id}`}>
           Your attestation lets you call this lead. A marketing text needs consent the lead gave in writing
-          that AcreOS captured, such as their opt-in reply to your text.
+          that Eighty Chains captured, such as their opt-in reply to your text.
         </p>
         <div className="flex items-center gap-2">
           <Button
@@ -793,7 +793,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const leadsLabel = useTerm("entity.lead.plural");
   const leadLabel = useTerm("entity.lead");
   const offerLabel = useTerm("entity.offer");
-  useDocumentTitle(`${leadsLabel} — AcreOS`);
+  useDocumentTitle(`${leadsLabel} — Eighty Chains`);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [, setLocation] = useLocation();
@@ -815,6 +815,11 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const offerFormId = useId();
   const [isGeneratingOffer, setIsGeneratingOffer] = useState(false);
   const [search, setSearch] = useState(queryFromUrl);
+  // A link followed while this page is already open (the palette's "Find lead
+  // by email") changes only the address: the search box follows it.
+  useEffect(() => {
+    setSearch(queryFromUrl);
+  }, [queryFromUrl]);
   const [stageFilter, setStageFilter] = useState(stageFromUrl);
   const [assigneeFilter, setAssigneeFilter] = useState<string>(assigneeFromUrl);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc" | null>(null);
@@ -827,7 +832,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const [isImportOpen, setIsImportOpen] = useState(actionFromUrl === "import");
   const [isTaxDelinquentImportOpen, setIsTaxDelinquentImportOpen] = useState(false);
   // Hank fix — column auto-mapping + APN dedupe importer. Distinct from
-  // the legacy `isImportOpen` dialog, which expects fixed AcreOS headers.
+  // the legacy `isImportOpen` dialog, which expects fixed Eighty Chains headers.
   // `?import=1` (Today's first-deal step "Import a list") opens the importer.
   const [isSmartCsvOpen, setIsSmartCsvOpen] = useState(() => new URLSearchParams(searchString).get("import") === "1");
   const [importFile, setImportFile] = useState<File | null>(null);

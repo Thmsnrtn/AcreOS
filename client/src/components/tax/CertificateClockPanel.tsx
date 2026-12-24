@@ -1,11 +1,11 @@
 /**
  * The redemption clock for one certificate — V-Tax-1 T2b. One job: the clock
  * first (countdown, the rule the deadline rests on, the next action), then
- * the lock and what clears it, the capital tied up, marketability in AcreOS,
+ * the lock and what clears it, the capital tied up, marketability in Eighty Chains,
  * and the cross-check against the county's procedure object.
  *
  * A locked deed is a taught state — what cannot be done yet and what clears
- * the lock — never a confident blank. AcreOS never declares a deadline law or
+ * the lock — never a confident blank. Eighty Chains never declares a deadline law or
  * a title marketable; it states what the date rests on.
  */
 import { useQuery } from "@tanstack/react-query";
@@ -91,7 +91,7 @@ function ClockBody({ c }: { c: Clock }) {
           <p className="text-xs text-muted-foreground">Anything spent on the parcel before expiry is not returned on redemption.</p>
         </div>
         <div data-testid="clock-marketable">
-          <p className="text-xs text-muted-foreground">Eligible to market in AcreOS</p>
+          <p className="text-xs text-muted-foreground">Eligible to market in Eighty Chains</p>
           <p className="text-sm font-medium">{c.marketable.eligible ? "yes" : "no"}</p>
           <p className="text-xs text-muted-foreground">{c.marketable.reason}</p>
         </div>

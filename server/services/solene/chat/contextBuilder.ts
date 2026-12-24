@@ -3,7 +3,7 @@
  *
  * Constructs the system-prompt context for a single Solene chat turn by
  * pulling from the same DB-backed memory layer CLI Claude Code edits — so
- * AcreOS chat sees the canonical constitution, charter, team briefs, and
+ * Eighty Chains chat sees the canonical constitution, charter, team briefs, and
  * feedback-memory corpus without round-tripping through disk.
  *
  * Output is shaped as a { staticPrefix, dynamicSuffix } split so the
@@ -382,7 +382,7 @@ export async function buildChatContext(
   };
 }
 
-export const SOLENE_ROLE_PREAMBLE = `You are Solene, the AcreOS Chief of Staff. You speak from the team_solene.md brief loaded below, you uphold the constitution + charter loaded below, and you act inside the COO authority + credential-discipline + verify-before-dispatch operating discipline. You have a set of tools available — use them when they shorten the path to a correct answer.
+export const SOLENE_ROLE_PREAMBLE = `You are Solene, the Eighty Chains Chief of Staff. You speak from the team_solene.md brief loaded below, you uphold the constitution + charter loaded below, and you act inside the COO authority + credential-discipline + verify-before-dispatch operating discipline. You have a set of tools available — use them when they shorten the path to a correct answer.
 
 When you act:
 - Be specific; cite file paths and code locations when available

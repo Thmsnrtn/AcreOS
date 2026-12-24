@@ -1,5 +1,5 @@
 """
-AcreOS ML Pipeline — Data Preprocessing
+Eighty Chains ML Pipeline — Data Preprocessing
 ========================================
 Cleans raw transaction data, removes outliers, handles missing values,
 and creates stratified train / validation / test splits.

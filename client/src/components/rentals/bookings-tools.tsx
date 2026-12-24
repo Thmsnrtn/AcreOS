@@ -149,7 +149,7 @@ export function ImportStaysForm({ propertyId, onDone }: { propertyId: number; on
               {preview.problems.length > 5 && <li>…and {preview.problems.length - 5} more.</li>}
             </ul>
           )}
-          {tooMany && <Refusal lines={[`This file has ${ready} readable stays, and AcreOS imports up to ${STAY_IMPORT_MAX_ROWS} at a time. Split the file and import each part.`]} testId="import-too-many" />}
+          {tooMany && <Refusal lines={[`This file has ${ready} readable stays, and Eighty Chains imports up to ${STAY_IMPORT_MAX_ROWS} at a time. Split the file and import each part.`]} testId="import-too-many" />}
         </div>
       )}
 

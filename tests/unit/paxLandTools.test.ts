@@ -228,7 +228,7 @@ describe("listings reads — coverage and channel honesty", () => {
     const r = await executeTool("get_land_listings", { organization_id: 999 }, org);
     expect(r.success).toBe(true);
     expect(r.data.coverage).toMatch(/this account's own land listings only/);
-    expect(r.data.coverage).toMatch(/AcreOS has not posted/);
+    expect(r.data.coverage).toMatch(/Eighty Chains has not posted/);
     expect(r.data.listings[0]).toMatchObject({ id: 9, status: "draft" });
     expect(r.data.listings[0].channels).toEqual([{ platform: "craigslist", status: "manual_posting", listingUrl: null, postedAt: null }]);
     const p = H.wheres.filter((w) => w.table === "property_listings").flatMap((w) => params(w.cond));
@@ -287,7 +287,7 @@ describe("mark_land_listing_listed — attestation write, receipted, route refus
     H.updateReturns.property_listings = [{ ...listingRow, status: "listed", publishedAt: new Date("2026-11-24T12:00:00Z") }];
     const r = await executeTool(WRITE, { listing_id: 9, organization_id: 999 }, org, { userId: "u-1", origin: "chat" });
     expect(r.success).toBe(true);
-    expect(r.data.message).toMatch(/AcreOS did not post it/);
+    expect(r.data.message).toMatch(/Eighty Chains did not post it/);
     expect(H.updates).toHaveLength(1);
     expect(H.updates[0].table).toBe("property_listings");
     expect(H.updates[0].values.status).toBe("listed");

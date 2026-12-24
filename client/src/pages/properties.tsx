@@ -19,7 +19,7 @@ import { ContentReveal } from "@/components/ContentReveal";
 import { useFetchPropertyParcel, useFetchAllParcels } from "@/hooks/use-parcels";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useOrganization } from "@/hooks/use-organization";
-import { useSearch, useLocation } from "wouter";
+import { useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useForm } from "react-hook-form";
@@ -151,7 +151,6 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const refetch = propertiesQuery.refetch;
   const delayedLoading = useDelayedLoading(isLoading, 200);
   const searchString = useSearch();
-  const [, navigate] = useLocation();
   const urlParams = new URLSearchParams(searchString);
 
   // r6 Tasha mobile capture: /maps can hand off a lat/lng via query
@@ -529,19 +528,6 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                 <Button variant="outline" className="min-h-[44px] pointer-fine:md:min-h-8" onClick={handleBulkExportProperties} data-testid="button-bulk-export-properties">
                   <Download className="w-4 h-4 mr-1" /> {Verbs.EXPORT}
                 </Button>
-                {selectedPropertyIds.size >= 2 && (
-                  <Button
-                    variant="outline"
-                    className="min-h-[44px] pointer-fine:md:min-h-8"
-                    onClick={() => {
-                      const ids = Array.from(selectedPropertyIds).slice(0, 4);
-                      navigate(`/properties/compare?ids=${ids.join(",")}`);
-                    }}
-                    data-testid="button-bulk-compare-properties"
-                  >
-                    <Grid3x3 className="w-4 h-4 mr-1" aria-hidden="true" /> Compare
-                  </Button>
-                )}
                 <Select onValueChange={handleBulkStatusChange} disabled={isBulkUpdating}>
                   <SelectTrigger className="min-h-[44px] pointer-fine:md:min-h-8 w-full md:w-[150px]" aria-label="Change status for selected properties" data-testid="select-bulk-status-properties">
                     <SelectValue placeholder={isBulkUpdating ? "Updating..." : "Status"} />
@@ -1557,9 +1543,9 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
 
                       OUR number and the COUNTY's number are different claims and
                       they get different chips. Ours can say when we made it —
-                      `enrichedAt` is exactly the vintage of an AcreOS estimate.
+                      `enrichedAt` is exactly the vintage of an Eighty Chains estimate.
                       The county's cannot: `parcelData.lastUpdated` is `new Date()`
-                      at the moment AcreOS called the parcel API
+                      at the moment Eighty Chains called the parcel API
                       (server/services/parcel.ts), not the county's recording or
                       assessment date, and `enrichedAt`/`updatedAt` are likewise
                       when WE touched the row. Beside "County assessor" with the
@@ -1570,7 +1556,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                       it still names the source and keeps the dot. */}
                   {currentProperty.marketValue ? (
                     <DataProvenanceChip
-                      source={currentProperty.enrichedAt ? "AcreOS estimate" : "User entered"}
+                      source={currentProperty.enrichedAt ? "Eighty Chains estimate" : "User entered"}
                       sourceAsOf={currentProperty.enrichedAt || currentProperty.updatedAt}
                       classification={currentProperty.enrichedAt ? "estimate" : null}
                     />
@@ -1853,7 +1839,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                     <p className="font-medium">{formatCurrency(currentProperty.marketValue)}</p>
                     {currentProperty.marketValue && Number(currentProperty.marketValue) > 0 && (
                       <DataProvenanceChip
-                        source={currentProperty.enrichedAt ? "AcreOS estimate" : "User entered"}
+                        source={currentProperty.enrichedAt ? "Eighty Chains estimate" : "User entered"}
                         sourceAsOf={currentProperty.enrichedAt || currentProperty.updatedAt}
                         classification={currentProperty.enrichedAt ? "estimate" : null}
                       />
@@ -2103,8 +2089,8 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                 <div className="text-xs text-muted-foreground pt-2">
                   {/* Fetch time, said as fetch time. This read "Parcel data last
                       updated", which a reader takes as the county's vintage; it is
-                      when AcreOS called the API. Honest and useful once labelled. */}
-                  Parcel data fetched by AcreOS: {formatDate(parcelData.lastUpdated)}
+                      when Eighty Chains called the API. Honest and useful once labelled. */}
+                  Parcel data fetched by Eighty Chains: {formatDate(parcelData.lastUpdated)}
                 </div>
               )}
             </div>

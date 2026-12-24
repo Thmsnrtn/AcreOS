@@ -188,10 +188,10 @@ export const founderDigestService = {
     const bullets = await generateDigestBullets(data);
 
     const allClear = data.openDecisions === 0 && data.jobFailures24h === 0;
-    const subject = `AcreOS Daily — ${clock.now().toLocaleDateString("en-US", { month: "short", day: "numeric" })} — ${allClear ? "All Clear" : `${data.openDecisions} item${data.openDecisions === 1 ? "" : "s"} need attention`}`;
+    const subject = `Eighty Chains Daily — ${clock.now().toLocaleDateString("en-US", { month: "short", day: "numeric" })} — ${allClear ? "All Clear" : `${data.openDecisions} item${data.openDecisions === 1 ? "" : "s"} need attention`}`;
 
     const html = `
-      <h2>AcreOS Daily Briefing</h2>
+      <h2>Eighty Chains Daily Briefing</h2>
       <ul>
         <li>💰 ${bullets.revenueBullet}</li>
         <li>⚙️ ${bullets.systemHealthBullet}</li>

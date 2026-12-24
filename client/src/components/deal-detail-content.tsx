@@ -119,7 +119,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   const [pendingWireItemId, setPendingWireItemId] = useState<string | null>(null);
   // Entering escrow records "contract signed" only with evidence: a signed
   // document on the deal, or the operator's attestation that the agreement
-  // was signed outside AcreOS (DEFECT-0232 — the server accepted the
+  // was signed outside Eighty Chains (DEFECT-0232 — the server accepted the
   // attestation, and no screen could send it).
   const [escrowPending, setEscrowPending] = useState(false);
   const [escrowAttested, setEscrowAttested] = useState(false);
@@ -757,13 +757,13 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               {/* W6.1 — the wholesaler's assignment-of-contract flow. Renders
                   only for wholesaler orgs (or when assignment records already
                   exist on this deal) — the panel self-gates. */}
-              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} />
+              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} dealStatus={deal.status} propertyStatus={deal.property?.status} />
 
               {/* Slice 5 (docs/docstore-design-2026-11.md §9) — the customer's
                   OWN PDFs on this deal (PSA, title commitment, deed). Sits
                   above the generated packages because `uploaded_documents` is
                   the mirror of `generated_documents`: what the customer
-                  brought, versus what AcreOS produced. */}
+                  brought, versus what Eighty Chains produced. */}
               <DocumentsPanel objectType="deal" objectId={deal.id} />
 
               {/* Wholesale §6.2 — seller follow-up drafts built from the org's
@@ -773,8 +773,8 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               <SellerFollowUpsPanel dealId={deal.id} />
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-medium text-sm md:text-base">Document packages</h3>
-                <Button aria-label="Copy link" asChild size="sm" className="min-h-[44px]" data-testid="button-create-package-from-deal">
-                  <Link href={`/documents?action=create-package&dealId=${deal.id}`}>
+                <Button asChild size="sm" className="min-h-[44px]" data-testid="button-create-package-from-deal">
+                  <Link href={`/documents?action=create-package&dealId=${deal.id}`} aria-label="Create package">
                     <FolderPlus className="w-4 h-4 mr-2" aria-hidden="true" />
                     <span className="sr-only sm:not-sr-only sm:inline">Create package</span>
                     <span className="sm:hidden">New</span>
@@ -1153,7 +1153,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               <DialogHeader>
                 <DialogTitle>Move to escrow</DialogTitle>
                 <DialogDescription>
-                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside AcreOS, you can say so here — it is recorded as your attestation, not as a signature.
+                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside Eighty Chains, you can say so here — it is recorded as your attestation, not as a signature.
                 </DialogDescription>
               </DialogHeader>
               <div className="flex items-start gap-2 py-2">
@@ -1164,7 +1164,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                   data-testid="checkbox-contract-attested"
                 />
                 <Label htmlFor="escrow-attest" className="text-sm leading-snug">
-                  The purchase agreement is signed (outside AcreOS).
+                  The purchase agreement is signed (outside Eighty Chains).
                 </Label>
               </div>
               <DialogFooter>

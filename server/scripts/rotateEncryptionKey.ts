@@ -154,7 +154,7 @@ async function rotateTable(tableConfig: EncryptedTable): Promise<void> {
 
 async function main(): Promise<void> {
   logger.info("=".repeat(60));
-  logger.info("AcreOS Field Encryption Key Rotation");
+  logger.info("Eighty Chains Field Encryption Key Rotation");
   logger.info("=".repeat(60));
   logger.info(`Old key: ${OLD_KEY_HEX.slice(0, 8)}...${OLD_KEY_HEX.slice(-8)} (redacted)`);
   logger.info(`New key: ${NEW_KEY_HEX.slice(0, 8)}...${NEW_KEY_HEX.slice(-8)} (redacted)`);

@@ -283,7 +283,7 @@ describe("COM drill 3 — 'Pax told me X': the CAM read carries its thin-coverag
       "Thin coverage: the latest CAM statement for this lease rests on recorded expenses for 3 months of its period — " +
       "not the whole period. State that whenever the statement's figures are quoted; a true-up built on partial months can move when the missing months are entered.",
     );
-    expect(r.data.coverage).toContain("the lease itself governs any dispute about it, and AcreOS does not settle one.");
+    expect(r.data.coverage).toContain("the lease itself governs any dispute about it, and Eighty Chains does not settle one.");
     expect(C.writes).toEqual([]);
   });
 

@@ -215,9 +215,12 @@ describe("no server-emitted link points at a route a flag can hide", () => {
     const at = src.indexOf("export function FlaggedRoute(");
     expect(at, "FlaggedRoute is gone").toBeGreaterThan(-1);
     const body = src.slice(at, src.indexOf("\n}", at));
-    // The off branch: `if (!isRouteEnabled(route)) { … }` (or a one-line return).
-    const off = /if \(!isRouteEnabled\(route\)\)\s*(\{[\s\S]*?\n  \}|return [^;]*;)/.exec(body);
+    // 2026-12-23: WhenRouteOn asks the flags now (buttons use it too), so the
+    // off branch is the `otherwise` it is handed, and WhenRouteOn must choose it.
+    const off = /otherwise=\{\s*([\s\S]*?)\n      \}/.exec(body);
     expect(off, "no off-flag branch found in FlaggedRoute").toBeTruthy();
+    const when = stripComments(fs.readFileSync(path.join(ROOT, "client/src/components/when-route-on.tsx"), "utf8"));
+    expect(when, "WhenRouteOn no longer withholds a page that is off").toContain("isRouteEnabled(route) ? children : otherwise");
     expect(off![1], "the off branch does not render the not-available view").toMatch(/<FeatureNotAvailable\s*\/>/);
     expect(off![1], "the off branch renders the page").not.toMatch(/<Component\b/);
     // …and that view is the lazily loaded not-available module, not the page.

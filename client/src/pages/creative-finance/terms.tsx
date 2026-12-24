@@ -46,7 +46,7 @@ export default function CreativeFinanceTermsPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             Enter the wrap you are proposing and the existing loan as you know it. The engine shows
             the spread you keep each month and through the balloon. The existing-loan figures are
-            recorded as your statement — AcreOS has not checked them with the servicer. This is
+            recorded as your statement — Eighty Chains has not checked them with the servicer. This is
             arithmetic on terms, not a legal or lending determination. Record your call and pick
             when you'll know how it went.
           </p>

@@ -57,7 +57,7 @@ function finding(sev: Severity, area: string, title: string, evidence: string, i
   const id = `A-LC-${crypto.createHash("sha1").update(title).digest("hex").slice(0, 6)}`;
   ++findingSeq;
   findingIds.push(id);
-  recordFinding({ sim: SIM, id, product: "AcreOS", sev, area, title, evidence: evidence.slice(0, 1500), impact, repro });
+  recordFinding({ sim: SIM, id, product: "Eighty Chains", sev, area, title, evidence: evidence.slice(0, 1500), impact, repro });
 }
 function skip(step: string, reason: string) {
   skipRows.push({ step, reason });
@@ -262,7 +262,7 @@ async function main() {
     await q(`INSERT INTO users (clerk_user_id, email, persona, first_name, last_name, tos_accepted_at, privacy_accepted_at)
              VALUES ('e2e_test_user','e2e_test_user@persona-test.local','land_investor','E2E','Customer',now(),now()) ON CONFLICT (clerk_user_id) DO NOTHING`);
     recordMetric(SIM, "setup/seeded-default-e2e-user", { note: "cookie-less webhooks were 401 api_response_error (Clerk SDK) until e2e_test_user existed" });
-    finding("P3", "test-env", "Under E2E auth, a cookie-less /api POST with the default identity unseeded fails with a Clerk SDK error code, not an AcreOS one", "POST /api/webhooks/inbound-email and /twilio/sms without cookies → 401 {error:'api_response_error', message:'Unauthorized'} (thrown by clerkClient.users.getUser on a dummy key) until a users row for e2e_test_user exists", "Not a production path, but it means any CI job that exercises inbound webhooks without seeding the default identity gets a misleading failure.");
+    finding("P3", "test-env", "Under E2E auth, a cookie-less /api POST with the default identity unseeded fails with a Clerk SDK error code, not an Eighty Chains one", "POST /api/webhooks/inbound-email and /twilio/sms without cookies → 401 {error:'api_response_error', message:'Unauthorized'} (thrown by clerkClient.users.getUser on a dummy key) until a users row for e2e_test_user exists", "Not a production path, but it means any CI job that exercises inbound webhooks without seeding the default identity gets a misleading failure.");
   }
 
   await section("setup", "provision", async () => {

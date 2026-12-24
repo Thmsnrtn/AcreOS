@@ -127,7 +127,7 @@ function renderEmailHtml(summary: DailyCostSummary, thresholdUsd: number): strin
       .join("");
 
   return `
-<p><strong>AcreOS AI spend in last 24h: ${fmt(summary.totalCostUsd)}</strong>
+<p><strong>Eighty Chains AI spend in last 24h: ${fmt(summary.totalCostUsd)}</strong>
   (threshold: ${fmt(thresholdUsd)}).</p>
 <h3>By provider</h3>
 <table border="1" cellpadding="6" cellspacing="0">
@@ -186,8 +186,8 @@ export async function runDailyAiCostGuard(): Promise<void> {
   const result = await emailService.sendEmail({
     to,
     from,
-    fromName: "AcreOS AI cost guard",
-    subject: `[AcreOS] AI spend over threshold — $${summary.totalCostUsd.toFixed(2)} in last 24h`,
+    fromName: "Eighty Chains AI cost guard",
+    subject: `[Eighty Chains] AI spend over threshold — $${summary.totalCostUsd.toFixed(2)} in last 24h`,
     html: renderEmailHtml(summary, thresholdUsd),
   });
 

@@ -38,7 +38,7 @@
  * is P3-3 (Tom's decision, 2026-11-16): the rent-checkout routes create a
  * card checkout that is a DIRECT charge on the landlord's OWN connected
  * Stripe account — scoped through prepareCustomerMoneyCall, which refuses
- * any platform-take key — so AcreOS still never holds rent, takes no cut,
+ * any platform-take key — so Eighty Chains still never holds rent, takes no cut,
  * and is never merchant of record (founder ruling "be the rail, not the
  * provider", 2026-07-29, unchanged). An org with no connected processor is
  * refused with a reason; there is no platform fallback. Copy must stay
@@ -692,7 +692,7 @@ export function proposeLateFeeForUnitCount(args: {
   state: string;
   /**
    * What the lease-derived floor for this same property would be. Supplied by
-   * the route so an exact count can be compared against what AcreOS would have
+   * the route so an exact count can be compared against what Eighty Chains would have
    * proposed while still ignorant — the disclosure in the ≥ 4 branch depends on
    * it. Omit and the comparison degrades to "no movement to report", which is
    * the safe reading for a caller that cannot compute the floor.
@@ -708,7 +708,7 @@ export function proposeLateFeeForUnitCount(args: {
     unitCountBasis: units.basis,
   });
 
-  // What AcreOS proposes when this same figure is read as a FLOOR — i.e. exactly
+  // What Eighty Chains proposes when this same figure is read as a FLOOR — i.e. exactly
   // what shipped before the units table existed. Kept as the reference point
   // for the non-regression rail below, and returned verbatim when the count is
   // in fact only a floor.
@@ -722,7 +722,7 @@ export function proposeLateFeeForUnitCount(args: {
 
   if (units.basis === "lease_derived_floor") return stamp(floorPath);
 
-  // What AcreOS WOULD have proposed for this same property before its units
+  // What Eighty Chains WOULD have proposed for this same property before its units
   // were modelled — the lease-derived floor is still derivable, and comparing
   // against it is the only way to know whether an exact count moved the money.
   const floorCount = args.leaseDerivedFloor ?? units.count;
@@ -752,10 +752,10 @@ export function proposeLateFeeForUnitCount(args: {
   //
   // The behaviour is nevertheless RIGHT, and suppressing it would be worse.
   // §92.019's higher percentage IS the applicable law for a 6-plex; $200 was
-  // AcreOS hedging under uncertainty, not a benefit the tenant was owed. The
+  // Eighty Chains hedging under uncertainty, not a benefit the tenant was owed. The
   // count already moves on its own as tenancies accumulate — a floor going
   // 3 → 4 flips the branch today, with no units table involved — so pinning
-  // fees to whatever AcreOS happened to know first would be arbitrary, not
+  // fees to whatever Eighty Chains happened to know first would be arbitrary, not
   // protective. And nothing is charged either way: this is a proposal an
   // operator confirms.
   //
@@ -768,7 +768,7 @@ export function proposeLateFeeForUnitCount(args: {
       return stamp(
         floorPath,
         ` This property's ${units.count} units are on record, so the 4-plus statutory branch ` +
-          `applies exactly. Before the units were modelled AcreOS could only prove ` +
+          `applies exactly. Before the units were modelled Eighty Chains could only prove ` +
           `${largeBranchFromFloor.unitCount} of them and hedged to the lower branch — this ` +
           `proposal is higher for that reason, not because anything about the tenancy changed.`,
       );
@@ -811,7 +811,7 @@ export function proposeLateFeeForUnitCount(args: {
     return stamp(
       floorPath,
       " This property's units are on record and the under-4 statutory branch applies, but that " +
-        "branch proposes MORE than the figure AcreOS proposes when the unit count is unknown — the " +
+        "branch proposes MORE than the figure Eighty Chains proposes when the unit count is unknown — the " +
         "lower figure was kept. Modelling a property's units never raises a tenant's fee.",
     );
   }
@@ -1057,12 +1057,12 @@ export function registerRentLedgerRoutes(app: Express): void {
         throughDate,
         ...preview,
         // Partial first/final periods are NOT generated: proration is a lease
-        // term AcreOS does not hold, and inventing a convention would overcharge
-        // somebody. They come back per-lease as `skipped`; AcreOS has no
+        // term Eighty Chains does not hold, and inventing a convention would overcharge
+        // somebody. They come back per-lease as `skipped`; Eighty Chains has no
         // manual-charge route yet, so the operator records them on their own books.
         prorationPolicy:
-          "Partial first/final periods are never generated — AcreOS does not hold the lease's " +
-          "proration convention and will not invent one. AcreOS cannot post a manual charge yet, so record those periods at the agreed amount on your own books.",
+          "Partial first/final periods are never generated — Eighty Chains does not hold the lease's " +
+          "proration convention and will not invent one. Eighty Chains cannot post a manual charge yet, so record those periods at the agreed amount on your own books.",
       });
     } catch (err) {
       return Errors.internal(res, err);
@@ -1365,10 +1365,10 @@ export function registerRentLedgerRoutes(app: Express): void {
   // ── P3-3: collect rent by card, on the landlord's OWN Stripe account ─────
   //
   // The operator creates a hosted Checkout for what the lease still owes and
-  // shares its URL with the tenant (on the operator's own identity — AcreOS
+  // shares its URL with the tenant (on the operator's own identity — Eighty Chains
   // does not send it). The charge is a DIRECT charge on the landlord's
   // connected account: the landlord is merchant of record, the funds never
-  // touch AcreOS, and no fee field exists (prepareCustomerMoneyCall asserts
+  // touch Eighty Chains, and no fee field exists (prepareCustomerMoneyCall asserts
   // it). An org with no usable connected processor is refused with the
   // routing module's typed reason — never a platform fallback.
   app.post("/api/leases/:id/rent-checkout", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
@@ -1448,7 +1448,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   // Post a completed rent checkout — the browser-return half of the ONE
   // posting rule (the Connect webhook is the other half; whichever arrives
   // second is told `already_recorded`). The session is retrieved SCOPED to
-  // the landlord's account: an unscoped retrieve looks in AcreOS's account,
+  // the landlord's account: an unscoped retrieve looks in Eighty Chains' account,
   // finds nothing, and would tell a tenant who really paid that they hadn't.
   app.post("/api/leases/:id/rent-checkout/verify", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -1957,7 +1957,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   // damages, often 2-3x) was invisible and unset. An empty countdown reads to
   // an operator as "no clock is running".
   //
-  // MONEY POSTURE: AcreOS never holds, transmits or refunds a tenant deposit.
+  // MONEY POSTURE: Eighty Chains never holds, transmits or refunds a tenant deposit.
   // These routes write dates and text onto a ledger row; the refund is issued
   // by the landlord on their own rails (founder ruling #15).
   app.get("/api/leases/:id/security-deposit", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
@@ -2017,7 +2017,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           generatedAt: deposit.dispositionLetterGeneratedAt,
           version: deposit.dispositionLetterVersion,
           // Never asserted as sent — stamped only when the operator records
-          // their own delivery (AcreOS has no counterparty send rail).
+          // their own delivery (Eighty Chains has no counterparty send rail).
           deliveredAt: deposit.dispositionLetterDeliveredAt,
           deliveryMethod: deposit.dispositionLetterDeliveryMethod,
           markdown: deposit.dispositionLetterMarkdown,
@@ -2062,7 +2062,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   //
   // Every state that lets a landlord withhold any part of a deposit conditions
   // that right on delivering a WRITTEN, ITEMISED statement inside the statutory
-  // window. AcreOS could reconcile deductions and then produced nothing to
+  // window. Eighty Chains could reconcile deductions and then produced nothing to
   // send — the exact posture that loses the withholding right.
   //
   // It renders recorded facts only. Anything missing is a BLOCKING refusal
@@ -2188,7 +2188,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         moveOut,
         // Stated on the wire so no client can imply otherwise.
         delivery:
-          "AcreOS does not send this letter. Deliver it on your own identity, then record how and " +
+          "Eighty Chains does not send this letter. Deliver it on your own identity, then record how and " +
           "when you delivered it — nothing here claims it was sent.",
       });
     } catch (err) {
@@ -2823,7 +2823,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         return Errors.badRequest(res, result.refusedReason);
       }
 
-      // Proposal only — nothing is posted. AcreOS has no manual-charge route yet,
+      // Proposal only — nothing is posted. Eighty Chains has no manual-charge route yet,
       // so a fee the operator chooses to charge is recorded on their own books.
       return res.json({
         proposal: result,
@@ -3314,7 +3314,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         unit: updated,
         // Stated on the wire so no client can imply otherwise.
         record:
-          "This records what you asserted about the home's ownership and title. AcreOS does not verify " +
+          "This records what you asserted about the home's ownership and title. Eighty Chains does not verify " +
           "the title with any DMV or registry and asserts no lien — it is your record, not a registration.",
       });
     } catch (err) {

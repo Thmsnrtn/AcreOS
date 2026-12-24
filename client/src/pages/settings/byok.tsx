@@ -3,8 +3,8 @@
  *
  * Pillar 5 cross-cutting (2026-05-22). Per-channel credential management
  * for Pro+ customers who want to plug their own provider accounts in
- * behind AcreOS. When a credential is active for a channel, that
- * channel's spend bypasses the AcreOS credit pool — the customer pays
+ * behind Eighty Chains. When a credential is active for a channel, that
+ * channel's spend bypasses the Eighty Chains credit pool — the customer pays
  * the provider directly.
  *
  * Surface:
@@ -14,7 +14,7 @@
  *   - Revoke button when BYOK active → DELETE /api/byok/:channel
  *
  * Plain-language explainer at the top: "When you use your own keys, your
- * spend on that channel doesn't draw from your AcreOS credit pool — you
+ * spend on that channel doesn't draw from your Eighty Chains credit pool — you
  * pay the provider directly."
  */
 
@@ -162,7 +162,7 @@ export default function ByokSettingsPage() {
       <div className="mb-4">
         <h1 className="text-hero">Your provider keys</h1>
         <p className="text-sm text-muted-foreground">
-          Use your own API keys for any channel — your spend goes straight to the provider, not through AcreOS credits.
+          Use your own API keys for any channel — your spend goes straight to the provider, not through Eighty Chains credits.
         </p>
       </div>
       <Card>
@@ -175,15 +175,15 @@ export default function ByokSettingsPage() {
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
             Texts and email to your sellers always go out on your own
-            connected accounts. Printed mail can go out on AcreOS's Lob
+            connected accounts. Printed mail can go out on Eighty Chains' Lob
             account for credits, under your verified return address, or on
-            your own Lob or PostGrid key. Other paid actions run on AcreOS's
-            provider accounts and use your AcreOS credit pool unless you
+            your own Lob or PostGrid key. Other paid actions run on Eighty Chains'
+            provider accounts and use your Eighty Chains credit pool unless you
             paste your own key here.
           </p>
           <p>
             <strong>When you use your own keys, your spend on that channel
-            doesn't draw from your AcreOS credit pool — you pay the
+            doesn't draw from your Eighty Chains credit pool — you pay the
             provider directly.</strong> We keep doing the orchestration; you
             keep your existing volume discounts and invoices.
           </p>
@@ -231,7 +231,7 @@ export default function ByokSettingsPage() {
                 Provider keys are on paid plans
               </CardTitle>
               <CardDescription>
-                Your plan runs on AcreOS's own provider accounts, so there is nothing to connect here yet.
+                Your plan runs on Eighty Chains' own provider accounts, so there is nothing to connect here yet.
                 Paid plans can bring their own AI key, and Pro and above can bring their own SMS, mail and data accounts.
               </CardDescription>
             </CardHeader>

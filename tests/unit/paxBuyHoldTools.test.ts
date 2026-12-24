@@ -315,7 +315,7 @@ describe("record changes — through the existing writers, receipted, record-onl
     H.rows.rental_leases = [leaseRow];
     const r = await executeTool("record_rent_payment", { ...good, organization_id: 999 }, org, { userId: "u-1", origin: "chat" });
     expect(r.success).toBe(true);
-    expect(r.data.message).toMatch(/AcreOS charged nothing and holds nothing/);
+    expect(r.data.message).toMatch(/Eighty Chains charged nothing and holds nothing/);
     expect(H.paymentInputs).toHaveLength(1);
     expect(H.paymentInputs[0]).toMatchObject({ organizationId: 7, leaseId: LEASE_ID, amountCents: 150000 });
     expect("stripePaymentIntentId" in H.paymentInputs[0]).toBe(false);

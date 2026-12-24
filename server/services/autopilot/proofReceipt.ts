@@ -51,7 +51,7 @@ export const GENESIS_RECEIPT_HASH = "GENESIS";
  * it, stating the action was machine-prepared and human-authorized.
  */
 export const ART50_DISCLOSURE =
-  "Prepared by AcreOS automated operations and executed only under explicit human approval (EU AI Act Art. 50 transparency).";
+  "Prepared by Eighty Chains automated operations and executed only under explicit human approval (EU AI Act Art. 50 transparency).";
 
 /**
  * The brain's SEALED forecast at decision time — a commitment, not a record.
@@ -82,7 +82,7 @@ export interface CauseAllocation {
 export interface ProofReceiptInput {
   /** What was done, e.g. "send_email" | "run_ad_campaign". */
   actionKind: string;
-  /** On whose behalf — platform (AcreOS itself) or a customer org (move #2). */
+  /** On whose behalf — platform (Eighty Chains itself) or a customer org (move #2). */
   scope: TenantScope;
   /** sha256 of the action payload (the frozen, witnessed content). */
   payloadHash: string;

@@ -38,7 +38,7 @@ export interface SeoPageShellProps {
   /** data-testid for the h1. */
   titleTestId?: string;
   /**
-   * Base for document.title and og:title (shell appends " · AcreOS").
+   * Base for document.title and og:title (shell appends " · Eighty Chains").
    * Defaults to `title` — override when the SERP title differs from the
    * on-page h1 (e.g. /glossary mirrors META_BY_PATH in script/prerender.ts).
    */
@@ -103,7 +103,7 @@ export function SeoPageShell({
 
       <OpenGraph
         url={canonicalUrl}
-        title={`${headTitle} · AcreOS`}
+        title={`${headTitle} · Eighty Chains`}
         description={description}
         type={ogType}
       />
@@ -114,7 +114,7 @@ export function SeoPageShell({
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to AcreOS home"
+            aria-label="Back to Eighty Chains home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <EightyChainsLogo variant="auto" size={26} />

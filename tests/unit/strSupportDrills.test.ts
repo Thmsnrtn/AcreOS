@@ -11,7 +11,7 @@
  * on the same mock) and the clock is pinned to 2026-12-19:
  *
  *   Drill 1 (money moment): "Airbnb paid me $520 for a $600 stay, so why
- *   does AcreOS say I made $330?" The real per-stay P&L subtracts the
+ *   does Eighty Chains say I made $330?" The real per-stay P&L subtracts the
  *   recorded channel fee, the pass-through cleaning fee and taxes, and the
  *   stay's share of the property's OPERATING expenses (the mortgage interest
  *   row is excluded). The real metrics route measures October from the
@@ -292,7 +292,7 @@ describe("STR drill 3 — 'Pax told me X': the support reads return the recorded
     expect(r.data.stays[1]).toMatchObject({ stayId: STAY_1, grossBookingCents: 60_000, nights: 3, checkIn: "2026-10-10" });
     expect(JSON.stringify(r.data)).not.toContain("STR guest");
     expect(r.data.coverage).toContain("An amount shown as null was not recorded — it is not zero. Guest names are not included.");
-    expect(r.data.coverage).toContain("AcreOS has no live channel sync and suggests no market rate.");
+    expect(r.data.coverage).toContain("Eighty Chains has no live channel sync and suggests no market rate.");
     expect(r.data.statement).toBeUndefined();
     expect(C.writes).toEqual([]);
   });

@@ -170,7 +170,7 @@ export function AppearanceControls({ compact = false }: { compact?: boolean }) {
           </h3>
           {!compact && (
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Three finishes on the same AcreOS — the layout and type never change.
+              Three finishes on the same Eighty Chains — the layout and type never change.
             </p>
           )}
         </div>

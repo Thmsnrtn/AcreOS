@@ -17,7 +17,7 @@ import { LegalHoldBanner } from "@/components/legal-hold-banner";
 const FOUNDER_BUILD = import.meta.env.VITE_ACREOS_BUILD === "founder";
 
 /**
- * Read document.title and strip the " · AcreOS" suffix that useDocumentTitle
+ * Read document.title and strip the " · Eighty Chains" suffix that useDocumentTitle
  * appends. Falls back to "Main content" when nothing useful is set yet.
  * Re-runs on each render — the consumer's useDocumentTitle effect runs in the
  * same commit, so the value is current by the second render in practice.
@@ -34,7 +34,7 @@ function deriveTitle(explicit: string | undefined): string {
   if (explicit) return explicit;
   if (typeof document === "undefined") return "Main content";
   const t = document.title || "";
-  const stripped = t.replace(/\s·\sAcreOS$/, "").trim();
+  const stripped = t.replace(/\s·\sEighty Chains$/, "").trim();
   return stripped || "Main content";
 }
 

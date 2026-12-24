@@ -262,7 +262,7 @@ registerTool({
 registerTool({
   name: "repo_search",
   description:
-    "Search the AcreOS repo for code matching a query. Optional fileGlob narrows results by path (e.g. '*.ts'). Read-only.",
+    "Search the Eighty Chains repo for code matching a query. Optional fileGlob narrows results by path (e.g. '*.ts'). Read-only.",
   category: "inquiry",
   destructive: false,
   tier: 1,
@@ -295,7 +295,7 @@ registerTool({
 registerTool({
   name: "read_file",
   description:
-    "Read a file from the AcreOS repo at an optional ref (branch/tag/sha). Output capped at 4 KB. Read-only.",
+    "Read a file from the Eighty Chains repo at an optional ref (branch/tag/sha). Output capped at 4 KB. Read-only.",
   category: "inquiry",
   destructive: false,
   tier: 1,

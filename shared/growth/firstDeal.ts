@@ -159,7 +159,7 @@ export function firstDealMentorBrief(step: FirstDealStep): string {
     lines.push(`- Closing checklist: ${step.checklist.map((c) => `${c.label} — ${c.done ? "recorded" : "not recorded"}`).join("; ")}.`);
   }
   lines.push(
-    `When the user asks what to do next, how to get their first deal, or seems stuck, coach them toward THIS step as a mentor: one concrete action, why it matters, and how to do it in AcreOS. Never claim a step is done that the records above do not show, and never quote response rates or timelines as facts.`,
+    `When the user asks what to do next, how to get their first deal, or seems stuck, coach them toward THIS step as a mentor: one concrete action, why it matters, and how to do it in Eighty Chains. Never claim a step is done that the records above do not show, and never quote response rates or timelines as facts.`,
   );
   return lines.join("\n");
 }

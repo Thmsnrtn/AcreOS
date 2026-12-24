@@ -126,9 +126,9 @@ async function collectWarnings(
     const { interestRate, state } = req.body ?? {};
     if (interestRate && state) {
       // Founder ruling 2026-08-24: unresolved jurisdiction evidence must fail to
-      // INDETERMINATE, not guess. Three AcreOS tables describe this cap and
+      // INDETERMINATE, not guess. Three Eighty Chains tables describe this cap and
       // disagree for 28 of 51 jurisdictions, so where they conflict this gate
-      // reports that AcreOS cannot tell — it does not pick one and call the rate
+      // reports that Eighty Chains cannot tell — it does not pick one and call the rate
       // lawful or usurious.
       const { usuryConsensus } = await import("../services/usuryConsensus");
       const consensus = usuryConsensus(state);
@@ -137,9 +137,9 @@ async function collectWarnings(
           type: "usury",
           severity: "warning",
           message:
-            `AcreOS cannot determine ${state}'s usury limit for this note. ${consensus.reason}`,
+            `Eighty Chains cannot determine ${state}'s usury limit for this note. ${consensus.reason}`,
           recommendation:
-            "Confirm the governing cap with counsel before setting this rate. AcreOS is not " +
+            "Confirm the governing cap with counsel before setting this rate. Eighty Chains is not " +
             "asserting that the rate is either lawful or usurious.",
         });
       } else {

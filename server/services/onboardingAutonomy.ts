@@ -280,7 +280,7 @@ async function handleWelcome(
       sent: false,
       reason: "no_owner_email",
       description:
-        "Hi from Pax, your AcreOS assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
+        "Hi from Pax, your Eighty Chains assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
     };
   }
 
@@ -307,7 +307,7 @@ async function handleWelcome(
     sent,
     suppressed,
     description:
-      "Hi from Pax, your AcreOS assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
+      "Hi from Pax, your Eighty Chains assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
   };
 }
 
@@ -456,16 +456,16 @@ async function handleActivationVerdict(
         const baseUrl = process.env.PUBLIC_APP_URL ?? APP_ORIGIN;
         const subject =
           status === "active"
-            ? "30 days in — your AcreOS pulse"
+            ? "30 days in — your Eighty Chains pulse"
             : status === "at_risk"
               ? "Hey, can we help unblock something?"
-              : "Was AcreOS the wrong fit? (Open invitation)";
+              : "Was Eighty Chains the wrong fit? (Open invitation)";
         const body =
           status === "active"
-            ? `30 days in — ${leadCount} leads, ${dealCount} deals. You're using AcreOS the way it was meant to be used.\n\nIf there's anyone in your network who's still juggling spreadsheets, here's a referral link: ${baseUrl}/referrals\n\nReply to this email with "good" or "bad" — I read every response.`
+            ? `30 days in — ${leadCount} leads, ${dealCount} deals. You're using Eighty Chains the way it was meant to be used.\n\nIf there's anyone in your network who's still juggling spreadsheets, here's a referral link: ${baseUrl}/referrals\n\nReply to this email with "good" or "bad" — I read every response.`
             : status === "at_risk"
               ? `30 days in. We see ${leadCount} leads, ${dealCount} deal — and want to know what's blocking you from going further.\n\nReply to this email or grab 15 minutes with me directly: ${baseUrl}/founder/office-hours\n\nWe also extended your trial by 14 days, no action needed on your end.`
-              : `It's been 30 days and we don't see any activity yet. That's our problem, not yours.\n\nReply with one sentence — "wrong tool", "wrong time", "wrong vertical", or "I just got busy" — and we'll respond accordingly.\n\nIf you'd like to keep the door open, here's an extra 30 days on us: ${baseUrl}/account/extend\n\n— ${process.env.FOUNDER_EMAIL ?? "the AcreOS team"}`;
+              : `It's been 30 days and we don't see any activity yet. That's our problem, not yours.\n\nReply with one sentence — "wrong tool", "wrong time", "wrong vertical", or "I just got busy" — and we'll respond accordingly.\n\nIf you'd like to keep the door open, here's an extra 30 days on us: ${baseUrl}/account/extend\n\n— ${process.env.FOUNDER_EMAIL ?? "the Eighty Chains team"}`;
         try {
           const { emailService } = await import("./emailService");
           await emailService.sendTransactionalEmail("alert", {
@@ -475,7 +475,7 @@ async function handleActivationVerdict(
               alertTitle: subject,
               alertMessage: body,
               actionUrl: `${baseUrl}/today`,
-              actionText: status === "churned" ? "Extend trial" : "Open AcreOS",
+              actionText: status === "churned" ? "Extend trial" : "Open Eighty Chains",
             },
           });
         } catch (err) {

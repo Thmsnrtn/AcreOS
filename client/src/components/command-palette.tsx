@@ -2,11 +2,11 @@
  * Prototype reference: /acreos/command-palette.jsx → CommandPalette
  *
  * Key patterns from prototype:
- * - Three top-level groups: Navigate / Actions / Ask AcreOS
+ * - Three top-level groups: Navigate / Actions / Ask Eighty Chains
  * - Per-item two-letter chord shortcuts (e.g., "G H" go-home, "N D" new-deal)
  * - Bottom footer with discoverable keyboard hints (↑↓ navigate, ↵ open, ⌘J ask)
- * - Empty state offers "Ask AcreOS '<query>'" — press ↵ to send to AcreOS Intelligence
- * - Placeholder: "Search or ask AcreOS…"
+ * - Empty state offers "Ask Eighty Chains '<query>'" — press ↵ to send to Eighty Chains Intelligence
+ * - Placeholder: "Search or ask Eighty Chains…"
  * - max-width 560px, top 14vh, max-height 70vh, blur backdrop
  *
  * Patterns extrapolated (not in prototype):
@@ -17,7 +17,7 @@
  * - Backdrop and dialog use Framer Motion spring rather than the prototype's CSS keyframes
  *
  * Phase 2A.2 visual application:
- * - Placeholder updated to "Search or ask AcreOS…" / "Ask AcreOS anything…"
+ * - Placeholder updated to "Search or ask Eighty Chains…" / "Ask Eighty Chains anything…"
  * - Modal: max-w-[560px] (was 640), top-[14vh] (was 20%)
  * - Background: .palette-modal (flat homestead surface) replaces .glass-panel
  *   .floating-window for this palette only — other glass-panel surfaces
@@ -31,8 +31,8 @@
  * - Two-letter chord shortcuts per item ("G H", "N D", etc.) — absent because
  *   production has many more nav targets than the prototype's curated set
  *   (would need a per-item chord registry; lower priority)
- * - Empty state copy: "Ask AcreOS '<query>'" with "Press ↵ to send as a
- *   question to AcreOS Intelligence" — production currently relies on the
+ * - Empty state copy: "Ask Eighty Chains '<query>'" with "Press ↵ to send as a
+ *   question to Eighty Chains Intelligence" — production currently relies on the
  *   AI-mode toggle pattern instead
  */
 import { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } from "react";
@@ -579,14 +579,14 @@ export function CommandPalette() {
     const q = query.trim().toLowerCase();
     const leadMatches = (leadsData || []).filter(l =>
       (l.firstName + " " + l.lastName).toLowerCase().includes(q) || (l.email || "").toLowerCase().includes(q)
-    ).slice(0, 5).map(l => ({ name: `Lead: ${l.firstName} ${l.lastName}`, path: `/leads?id=${l.id}` }));
+    ).slice(0, 5).map(l => ({ name: `Lead: ${l.firstName} ${l.lastName}`, path: `/leads/${l.id}` }));
     const typedApn = looseApn(q);
     const propertyMatches = (propertiesData || []).filter(p =>
       (p.county + " " + p.state).toLowerCase().includes(q) || (/\d/.test(typedApn) && looseApn(p.apn).includes(typedApn))
-    ).slice(0, 5).map(p => ({ name: `Property: ${p.county}, ${p.state}`, path: `/properties?id=${p.id}` }));
+    ).slice(0, 5).map(p => ({ name: `Property: ${p.county}, ${p.state}`, path: `/parcels/${p.id}` }));
     const dealMatches = (dealsData || []).filter(d =>
       String(d.id).includes(q)
-    ).slice(0, 5).map(d => ({ name: `Deal #${d.id}`, path: `/deals?id=${d.id}` }));
+    ).slice(0, 5).map(d => ({ name: `Deal #${d.id}`, path: `/deals/${d.id}` }));
     return [...leadMatches, ...propertyMatches, ...dealMatches].slice(0, 8);
   }, [query, serverSearchData, leadsData, propertiesData, dealsData]);
 
@@ -804,17 +804,17 @@ export function CommandPalette() {
     ...(recentItemsData?.leads?.slice(0, 2).map((lead) => ({
       type: "lead" as const,
       name: lead.name,
-      path: `/leads?id=${lead.id}`,
+      path: `/leads/${lead.id}`,
     })) || []),
     ...(recentItemsData?.properties?.slice(0, 2).map((property) => ({
       type: "property" as const,
       name: property.name,
-      path: `/properties?id=${property.id}`,
+      path: `/parcels/${property.id}`,
     })) || []),
     ...(recentItemsData?.deals?.slice(0, 1).map((deal) => ({
       type: "deal" as const,
       name: deal.name,
-      path: `/deals?id=${deal.id}`,
+      path: `/deals/${deal.id}`,
     })) || []),
   ];
 
@@ -905,7 +905,7 @@ export function CommandPalette() {
               <div className="relative">
                 <CommandInput
                   ref={inputRef}
-                  placeholder={showAIMode ? "Ask AcreOS anything…" : "Search or ask AcreOS…"}
+                  placeholder={showAIMode ? "Ask Eighty Chains anything…" : "Search or ask Eighty Chains…"}
                   value={inputValue}
                   onValueChange={(val) => { setInputValue(val); setSearch(val); setQuery(val); }}
                   onKeyDown={(e) => {
@@ -1460,7 +1460,7 @@ export function CommandPalette() {
                           key={`entity-${detectedEntity.kind}-${detectedEntity.value}`}
                           onSelect={() =>
                             handleSelect(
-                              `/leads?${detectedEntity.kind === "email" ? "email" : "phone"}=${encodeURIComponent(detectedEntity.value)}`,
+                              `/leads?q=${encodeURIComponent(detectedEntity.value)}`,
                               `entity:${detectedEntity.kind}:${detectedEntity.value}`,
                             )
                           }

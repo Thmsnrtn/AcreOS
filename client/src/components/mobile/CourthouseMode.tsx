@@ -180,7 +180,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
     },
     onSuccess: (r, vars) => {
       if (r.queued) {
-        toast({ title: "Kept on this phone — not recorded yet", description: "Reopen AcreOS with signal to send it. If it's refused then, you'll be told." });
+        toast({ title: "Kept on this phone — not recorded yet", description: "Reopen Eighty Chains with signal to send it. If it's refused then, you'll be told." });
       } else if (vars.action === "won" && r.certificate?.status === "blocked") {
         toast({ title: "Win recorded", description: "The certificate needs one more detail — tap Finish the certificate on the auction worksheet." });
       }
@@ -233,7 +233,7 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
         </div>
         <h2 className="text-base font-semibold mb-1">Worksheet cleared</h2>
         <p className="text-sm text-muted-foreground max-w-xs">
-          You've worked through all {order.length} listings (skipped ones have nothing recorded). {!online && "Actions kept on this phone are sent when you reconnect with AcreOS open."}
+          You've worked through all {order.length} listings (skipped ones have nothing recorded). {!online && "Actions kept on this phone are sent when you reconnect with Eighty Chains open."}
         </p>
         <Button
           variant="outline"

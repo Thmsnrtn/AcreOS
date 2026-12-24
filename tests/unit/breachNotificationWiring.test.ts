@@ -478,7 +478,7 @@ describe("breach-notification trigger — vocabulary covers the header's five ev
     for (const line of [
       "DB credential leak with row-level access",
       "Production backup with PII shared externally",
-      "Compromised vendor (sub-processor) that holds AcreOS PII",
+      "Compromised vendor (sub-processor) that holds Eighty Chains PII",
       "Unauthorized employee access to non-scoped tenants",
       "Lost laptop holding unencrypted PII",
     ]) {

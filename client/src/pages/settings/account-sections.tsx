@@ -116,7 +116,7 @@ export function ReferralSettings() {
                   {Object.keys(stats.terms.milestones)
                     .map((n) => `${n}th`)
                     .join(" and ")}{" "}
-                  successful referral. Credits apply to AcreOS invoices only.
+                  successful referral. Credits apply to Eighty Chains invoices only.
                 </p>
               </div>
             </div>

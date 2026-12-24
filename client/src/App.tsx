@@ -1,5 +1,5 @@
 import React, { Suspense } from "react";
-import { Switch, Route, useLocation } from "wouter";
+import { Switch, Route, useLocation, useSearch } from "wouter";
 // Cross-build-aware Redirect (P1-9 / X-2): the founder pages live in a
 // separate bundle (FounderApp / founder-routes.tsx), so a redirect into
 // /founder/* is a full page load, not a wouter nav. (A link into /founder/*
@@ -246,7 +246,7 @@ const ParcelCheckEmbedPage = React.lazy(() =>
 // per-report head meta for crawlers.
 const PublicParcelReportPage = React.lazy(() => import("@/pages/public-parcel-report"));
 // W3 acquisition engine — public, no auth: the free landlocked checker and
-// the county guides (only where AcreOS keeps parcels; server-rendered too).
+// the county guides (only where Eighty Chains keeps parcels; server-rendered too).
 const LandlockedCheckPage = React.lazy(() => import("@/pages/tools/landlocked"));
 const OwnerRequestPage = React.lazy(() => import("@/pages/owner-request"));
 const PublicCountyGuidePage = React.lazy(() => import("@/pages/public-county-guide"));
@@ -1207,7 +1207,7 @@ function Router() {
       {/* /fee-dashboard deleted 2026-07-29 (founder ruling "be the rail, not the
           provider"): a platform escrow/payout console — settlements, escrow
           release, manual payout trigger — over stub endpoints that returned
-          zeros and fabricated ids. AcreOS never holds customer money, so the
+          zeros and fabricated ids. Eighty Chains never holds customer money, so the
           surface has nothing honest to show. */}
 
       {/* AI / Intelligence — additional */}
@@ -1334,7 +1334,7 @@ function Router() {
       <Route path="/settings/pax">
         {() => <ProtectedRoute component={PaxControlsPage} />}
       </Route>
-      {/* Quinn item #5 — "How AcreOS sources data" disclosure. Linked from
+      {/* Quinn item #5 — "How Eighty Chains sources data" disclosure. Linked from
           Settings and from each datum's provenance "i" affordance. */}
       <Route path="/data-sources">
         {() => <ProtectedRoute component={DataSourcesPage} />}
@@ -1436,6 +1436,12 @@ function AppContent() {
   // NPS feedback collection
   const [npsOpen, setNpsOpen] = React.useState(false);
   const [npsDismissChecked, setNpsDismissChecked] = React.useState(false);
+  // The survey email's button ("Answer in one tap") links to /today?nps=1. The
+  // person asked for the survey, so it opens at once, whatever was dismissed.
+  const npsAsked = new URLSearchParams(useSearch()).get("nps") === "1";
+  React.useEffect(() => {
+    if (user && npsAsked) setNpsOpen(true);
+  }, [user, npsAsked]);
 
   const { data: npsData } = useQuery<{ shouldShow: boolean; trigger: string | null }>({
     queryKey: ["/api/nps/pending"],
@@ -1445,7 +1451,7 @@ function AppContent() {
   });
 
   React.useEffect(() => {
-    if (!npsData?.shouldShow || npsDismissChecked) return;
+    if (!npsData?.shouldShow || npsDismissChecked || npsAsked) return;
     setNpsDismissChecked(true);
 
     // Respect 7-day dismiss window
@@ -1459,7 +1465,7 @@ function AppContent() {
     // Delay showing NPS dialog so it doesn't interrupt page load
     const timer = setTimeout(() => setNpsOpen(true), 3000);
     return () => clearTimeout(timer);
-  }, [npsData, npsDismissChecked]);
+  }, [npsData, npsDismissChecked, npsAsked]);
 
   React.useEffect(() => {
     if (user) {
@@ -1599,7 +1605,7 @@ function AppContent() {
       localStorage.setItem('hint_cmdk_shown', '1');
       setTimeout(() => {
         toast({
-          title: 'Press ⌘K to do anything in AcreOS',
+          title: 'Press ⌘K to do anything in Eighty Chains',
           description: 'Search, run actions, ask Pax — all from one place.',
         });
       }, 800);
@@ -1683,7 +1689,7 @@ function AppContent() {
         )}
       {user && <Suspense fallback={null}><BetaActivationDetector /></Suspense>}
       {/* Hide the global PaxCopilotRail on /ai because that page has
-          its own main-area chat UI ("AcreOS Assistant"). r3 Gabriel
+          its own main-area chat UI ("Eighty Chains Assistant"). r3 Gabriel
           caught the dual-chat-UI confusion (UX-R3-001). Also hidden on
           /founder/*: the founder's conversational surface is Atlas
           (the /founder shell + AtlasDock on subpages) — mounting the
@@ -1700,11 +1706,11 @@ function AppContent() {
       {/* AI-disclosure v2 (2026-09-02): every EXISTING user sees the reworded
           disclosure exactly once; the onboarding page gates new signups. */}
       {user && <AiDisclosureGate />}
-      {user && npsData?.shouldShow && npsData.trigger && (
+      {user && (npsAsked || (npsData?.shouldShow && npsData.trigger)) && (
         <Suspense fallback={null}>
           <NpsDialog
             open={npsOpen}
-            trigger={npsData.trigger}
+            trigger={npsData?.trigger ?? "email"}
             onClose={() => setNpsOpen(false)}
           />
         </Suspense>

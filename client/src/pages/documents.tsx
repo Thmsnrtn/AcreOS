@@ -80,18 +80,25 @@ type GenerateDocFormValues = z.infer<typeof generateDocFormSchema>;
 export default function DocumentsPage() {
   useDocumentTitle("Documents");
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState("templates");
   const [templateFilter, setTemplateFilter] = useState<"all" | "my" | "system">("all");
   // /documents?action=new opens the create-template dialog — wires the
   // global FAB / new-item-menu's "New Document" entry to a real action
   // instead of a no-op landing.
   const searchString = useSearch();
-  const actionFromUrl = new URLSearchParams(searchString).get("action");
+  const urlParams = new URLSearchParams(searchString);
+  const actionFromUrl = urlParams.get("action");
+  // A deal's "Create package" and "View" package links: the first opens the
+  // dialog with that deal chosen, the second opens that package.
+  const dealIdFromUrl = Number(urlParams.get("dealId")) || undefined;
+  const createPackageFromUrl = actionFromUrl === "create-package";
+  const packageIdFromUrl = Number(urlParams.get("packageId")) || null;
+  const [activeTab, setActiveTab] = useState(createPackageFromUrl || packageIdFromUrl ? "packages" : "templates");
   const [isCreateTemplateOpen, setIsCreateTemplateOpen] = useState(actionFromUrl === "new");
   useEffect(() => {
-    if (actionFromUrl === "new") {
+    if (actionFromUrl === "new" || createPackageFromUrl) {
       const params = new URLSearchParams(searchString);
       params.delete("action");
+      if (createPackageFromUrl) params.delete("dealId");
       const next = params.toString();
       window.history.replaceState(null, "", next ? `/documents?${next}` : "/documents");
     }
@@ -108,12 +115,12 @@ export default function DocumentsPage() {
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
   const [versionHistoryTarget, setVersionHistoryTarget] = useState<{ id: number; type: "template" | "generated"; name: string } | null>(null);
   const [signaturesFor, setSignaturesFor] = useState<GeneratedDocument | null>(null);
-  const [isCreatePackageOpen, setIsCreatePackageOpen] = useState(false);
+  const [isCreatePackageOpen, setIsCreatePackageOpen] = useState(createPackageFromUrl);
   const [isPackageDetailOpen, setIsPackageDetailOpen] = useState(false);
   const [selectedPackage, setSelectedPackage] = useState<DocumentPackage | null>(null);
   const [packageName, setPackageName] = useState("");
   const [packageDescription, setPackageDescription] = useState("");
-  const [packageDealId, setPackageDealId] = useState<number | undefined>();
+  const [packageDealId, setPackageDealId] = useState<number | undefined>(createPackageFromUrl ? dealIdFromUrl : undefined);
   const [packagePropertyId, setPackagePropertyId] = useState<number | undefined>();
   const [selectedTemplatesForPackage, setSelectedTemplatesForPackage] = useState<number[]>([]);
   const [templateToDelete, setTemplateToDelete] = useState<DocumentTemplate | null>(null);
@@ -395,6 +402,17 @@ export default function DocumentsPage() {
     setSelectedPackage(pkg);
     setIsPackageDetailOpen(true);
   };
+
+  // `?packageId=` opens that package once the list has loaded, then leaves the
+  // address, so closing the dialog does not bring it back.
+  useEffect(() => {
+    if (!packageIdFromUrl || packagesLoading || overviewError) return;
+    const pkg = packages.find((p) => p.id === packageIdFromUrl);
+    if (pkg) handleViewPackage(pkg);
+    else toast({ title: "Package not found", description: "It may have been deleted.", variant: "destructive" });
+    window.history.replaceState(null, "", "/documents");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packageIdFromUrl, packagesLoading, overviewError]);
 
   const templateForm = useForm<TemplateFormValues>({
     resolver: zodResolver(documentTemplateFormSchema) as any,

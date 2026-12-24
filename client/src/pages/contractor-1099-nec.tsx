@@ -66,7 +66,7 @@ function csrf(): Record<string, string> {
 }
 
 export default function Contractor1099NecPage() {
-  useDocumentTitle("1099-NEC batch — AcreOS");
+  useDocumentTitle("1099-NEC batch — Eighty Chains");
   const { toast } = useToast();
   const [taxYear, setTaxYear] = useState(String(new Date().getFullYear() - 1));
 
