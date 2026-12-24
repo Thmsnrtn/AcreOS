@@ -2,7 +2,7 @@
  * Service status — which channels are ready and what each send costs.
  *
  * C1 legibility (2026-07-09): rewritten in consequence language. This
- * card answers two customer questions — "can AcreOS do X for me right
+ * card answers two customer questions — "can Eighty Chains do X for me right
  * now?" and "what does one X cost?" — using only what the server
  * actually reports (/api/organization/providers). The old version
  * leaked internal routing trivia (model names, $/M-token prices) as
@@ -142,7 +142,7 @@ export function ProviderSettings() {
             AI
           </CardTitle>
           <CardDescription>
-            Pax, deal analysis, and drafting. AcreOS picks the cheapest AI that can handle each job, so
+            Pax, deal analysis, and drafting. Eighty Chains picks the cheapest AI that can handle each job, so
             routine work never runs up your bill.
           </CardDescription>
         </CardHeader>

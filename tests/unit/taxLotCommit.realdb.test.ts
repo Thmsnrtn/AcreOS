@@ -6,7 +6,7 @@
  *     raw text; owner names are not copied;
  *   - an amount the list does not state is null on the lot and has no value
  *     observation — only a recorded "blank on the list";
- *   - the parcel is matched (to an AcreOS-held public-record parcel), searched
+ *   - the parcel is matched (to a public-record parcel Eighty Chains holds), searched
  *     with no match, or — never linked on a guess;
  *   - a county watch per county, created with no terms (unknown), once;
  *   - triage reads the matched parcel's public-record value, and the watch's
@@ -86,7 +86,7 @@ describe.runIf(realDbAvailable)("tax-list commit, watches and triage — real da
     const owed = (await db.execute(sql`SELECT kind FROM tax_lot_observations WHERE listing_id = ${lot2} AND field = 'totalTaxOwed'`)).rows as Array<{ kind: string }>;
     expect(owed).toEqual([{ kind: "searched_none" }]);
     const p2 = (await db.execute(sql`SELECT kind, source_ref FROM tax_lot_observations WHERE listing_id = ${lot2} AND field = 'parcel.apid'`)).rows as Array<Record<string, any>>;
-    expect(p2).toEqual([expect.objectContaining({ kind: "searched_none", source_ref: expect.objectContaining({ reason: expect.stringMatching(/no AcreOS-held public-record parcel/) }) })]);
+    expect(p2).toEqual([expect.objectContaining({ kind: "searched_none", source_ref: expect.objectContaining({ reason: expect.stringMatching(/no public-record parcel Eighty Chains holds/) }) })]);
   });
 
   it("one watch per county, with no terms; a second import creates none", async () => {

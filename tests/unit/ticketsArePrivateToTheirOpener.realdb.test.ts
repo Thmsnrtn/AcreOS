@@ -203,7 +203,7 @@ describe.runIf(realDbAvailable)("tickets and cases are private to their opener (
     H.resolve.mockReset().mockResolvedValue({ autoResolved: false, escalated: true, confidence: 0, resolutionType: "custom", response: "a specialist will follow up shortly", toolsUsed: [] });
     const r = await as(OPENER, "post", `/api/support/tickets/${await newTicket()}/pax-resolve`);
     expect(r.body.escalated).toBe(true);
-    expect(r.body.response).toMatch(/passed this ticket to the AcreOS team.*can't tell you when/);
+    expect(r.body.response).toMatch(/passed this ticket to the Eighty Chains team.*can't tell you when/);
     expect(r.body.response).not.toMatch(/specialist|human|shortly|soon|hours?|minutes?/i);
   });
 

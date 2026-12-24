@@ -49,6 +49,7 @@ import { clock } from "./utils/clock";
 import { createInsertSchema } from "@shared/db/createInsertSchema";
 import { z } from "zod";
 import { routeParam } from "./utils/routeParams";
+import { currentBrandNames } from "./utils/storedProductName";
 
 const brandUpdateSchema = createInsertSchema(brandProfiles, {
   oneLiner: z.string().trim().min(1).max(1000),
@@ -136,7 +137,7 @@ export function registerCmoRoutes(app: Express) {
     const [budget] = await db.select().from(cmoBudget).where(eq(cmoBudget.brandProfileId, brand.id));
 
     res.json({
-      brandProfile: brand,
+      brandProfile: currentBrandNames(brand),
       pending: pendingItems.map((item) => {
         const references = (item.contextBundle as { renders?: Array<{ id: string }> } | null)?.renders ?? [];
         const reviewRenders = references.map((r) => rendersById.get(r.id)).filter((r): r is typeof renders[number] => Boolean(r));
@@ -203,7 +204,7 @@ export function registerCmoRoutes(app: Express) {
     const profile = await db.query.brandProfiles.findFirst({
       where: eq(brandProfiles.slug, "acreos"),
     });
-    res.json({ profile });
+    res.json({ profile: profile && currentBrandNames(profile) });
   });
 
   app.patch("/api/founder/cmo/brand-profile", isAuthenticated, requireFounder, async (req: AuthenticatedRequest, res) => {

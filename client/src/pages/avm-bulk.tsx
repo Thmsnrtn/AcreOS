@@ -8,7 +8,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { DisclaimerBanner } from "@/components/disclaimer-banner";
 
 /**
- * Bulk AVM — values every property the org already OWNS in AcreOS.
+ * Bulk AVM — values every property the org already OWNS in Eighty Chains.
  *
  * This page used to offer a CSV upload ("Required columns: address, county,
  * state, acreage") and animate a setInterval progress bar to 90% while it
@@ -84,7 +84,7 @@ export default function AvmBulk() {
       <div>
         <h1 className="text-2xl font-bold">Bulk AVM valuation</h1>
         <p className="text-muted-foreground">
-          Run the AVM on every property you own in AcreOS. Properties without enough comparable sales are refused, not guessed.
+          Run the AVM on every property you own in Eighty Chains. Properties without enough comparable sales are refused, not guessed.
         </p>
       </div>
 

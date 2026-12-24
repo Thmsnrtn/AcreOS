@@ -88,7 +88,7 @@ function csrfHeader(): Record<string, string> {
 }
 
 export default function LotPricingPage() {
-  useDocumentTitle("Lot pricing — AcreOS");
+  useDocumentTitle("Lot pricing — Eighty Chains");
   // useLocation() is the path only, so the parcel in `?parcelId=` was never
   // found there and this page always opened with no parcel.
   const search = useSearch();

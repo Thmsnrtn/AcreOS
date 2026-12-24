@@ -1,5 +1,5 @@
 /**
- * Do AcreOS's own usury sources agree about a state? If not, say so.
+ * Do Eighty Chains' own usury sources agree about a state? If not, say so.
  *
  * ── THE FOUNDER RULING THIS IMPLEMENTS (2026-08-24) ─────────────────────────
  * "Treat the 25-state disagreement as external legal proof debt. Do not choose a
@@ -19,18 +19,18 @@
  * `tests/unit/usuryConsistency.test.ts` has pinned those disagreements since
  * 2026-08-01. Nothing acted on them, because acting meant deciding which table
  * is right — a legal determination, and the one thing the
- * minimum-necessary-responsibility posture says AcreOS must not make.
+ * minimum-necessary-responsibility posture says Eighty Chains must not make.
  *
  * The ruling above resolves that deadlock without resolving the law: where the
- * sources conflict, AcreOS states that it cannot determine the cap. That is a
- * true statement about AcreOS's evidence, and it requires no legal opinion.
+ * sources conflict, Eighty Chains states that it cannot determine the cap. That is a
+ * true statement about Eighty Chains' evidence, and it requires no legal opinion.
  *
  * ── WHAT THIS DELIBERATELY DOES NOT DO ──────────────────────────────────────
  * It does not pick a winner, average, or take the most conservative value.
  * Taking the lowest cap would look prudent and would still be a legal claim —
  * "this rate is usurious in your state" is an assertion whether it errs high or
  * low, and an operator who priced a note off it would be relying on a number
- * AcreOS invented from a disagreement.
+ * Eighty Chains invented from a disagreement.
  *
  * It is also NOT the canonical source the same ruling calls for: "single,
  * versioned, source-backed and jurisdiction/effective-date aware; reconcile and
@@ -90,7 +90,7 @@ function fromRmloAdvisor(state: string): Cap | undefined {
 }
 
 /**
- * The consensus of AcreOS's sources for one state.
+ * The consensus of Eighty Chains' sources for one state.
  *
  * A state no source knows is INDETERMINATE, not "no cap": absence of a row is
  * absence of evidence, and rendering it as "uncapped" would be the same
@@ -110,7 +110,7 @@ export function usuryConsensus(stateCode: string): UsuryConsensus {
   if (known.length === 0) {
     return {
       status: "indeterminate",
-      reason: `No usury source in AcreOS covers ${state || "this state"}.`,
+      reason: `No usury source in Eighty Chains covers ${state || "this state"}.`,
       sources,
     };
   }
@@ -125,7 +125,7 @@ export function usuryConsensus(stateCode: string): UsuryConsensus {
   return {
     status: "indeterminate",
     reason:
-      `AcreOS's own sources disagree about ${state}'s general usury cap (${rendered}), ` +
+      `Eighty Chains' own sources disagree about ${state}'s general usury cap (${rendered}), ` +
       `so it cannot say whether a rate is lawful there. Verify the governing statute ` +
       `with counsel for this transaction.`,
     sources,

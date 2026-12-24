@@ -3,7 +3,7 @@ import { parseCalendarDate } from "@shared/dates/calendar";
 /**
  * Redemption-clock math for tax certificates / deeds.
  *
- * Marcus's deal-killer: "If AcreOS tells me 'redemption window closes
+ * Marcus's deal-killer: "If Eighty Chains tells me 'redemption window closes
  * 2027-05-01' and the actual statutory deadline was 2027-04-15 because
  * Alabama counts from the *first Monday after the sale* and not the sale
  * date, I lose a $40,000 property. Once. Not twice."
@@ -288,7 +288,7 @@ export function computeRedemptionDeadline(input: ComputeDeadlineInput): string |
   // during the tolled period.
   //
   // What this function still does NOT do: move the date. Computing a tolled
-  // deadline needs the owner's service periods, which AcreOS does not hold,
+  // deadline needs the owner's service periods, which Eighty Chains does not hold,
   // and inventing one would be a guessed legal date — the same failure in the
   // other direction. The date returned here is the UNTOLLED deadline; moving
   // it stays a founder decision with attorney input, and it carries criminal
@@ -315,7 +315,7 @@ export function computeRedemptionDeadline(input: ComputeDeadlineInput): string |
  * petition-filed gates.
  */
 const SCRA_TOLLING_HOLD_REASON =
-  "SCRA tolling is flagged on this certificate: the redemption period is tolled while the owner is on active duty (50 U.S.C. §3936), so the deadline AcreOS computed has not legally run. Foreclosure steps are held until the tolling flag is cleared.";
+  "SCRA tolling is flagged on this certificate: the redemption period is tolled while the owner is on active duty (50 U.S.C. §3936), so the deadline Eighty Chains computed has not legally run. Foreclosure steps are held until the tolling flag is cleared.";
 
 export function scraTollingHold(scraTolling: boolean | null | undefined): string | null {
   return scraTolling === true ? SCRA_TOLLING_HOLD_REASON : null;
@@ -376,7 +376,7 @@ export function computeRedemptionAmount(input: ComputeAmountInput): RedemptionAm
   // No rule encoded for the state: there is no amount. Until 2026-10-28 this
   // returned 12% simple annual as "the closest median rule" — a national
   // default the tax package forbids (founder decision 2026-10-28). Interest
-  // or penalty is set by each state's statute; without it AcreOS states no
+  // or penalty is set by each state's statute; without it Eighty Chains states no
   // figure and says why, rather than inventing one.
   if (!rule) {
     return {
@@ -389,7 +389,7 @@ export function computeRedemptionAmount(input: ComputeAmountInput): RedemptionAm
       totalRedemptionCents: null,
       appliedRateBps: null,
       modelUsed: "no_rule",
-      refusalReason: `AcreOS has no encoded redemption rule for ${input.state.toUpperCase()}, so it does not compute an amount. Get the redemption amount from the county.`,
+      refusalReason: `Eighty Chains has no encoded redemption rule for ${input.state.toUpperCase()}, so it does not compute an amount. Get the redemption amount from the county.`,
       preliminary: true,
     };
   }

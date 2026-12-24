@@ -5,7 +5,7 @@
  * free/government data only — county records plus FEMA flood, USDA soil,
  * USGS elevation, and USFWS wetlands — topped with the honest PARTIAL Land
  * Credit Score. The partial framing IS the product: dimensions that need
- * data only available inside AcreOS render LOCKED with the missing
+ * data only available inside Eighty Chains render LOCKED with the missing
  * sub-factors named, never a guessed value.
  *
  * The server pre-injects real head meta (title/og/canonical/OG image) for
@@ -49,7 +49,7 @@ interface ReportDto {
   refreshedAt: string | null;
 }
 
-// `land`: AcreOS's own accuracy-gated facts when it keeps this parcel (W3).
+// `land`: Eighty Chains' own accuracy-gated facts when it keeps this parcel (W3).
 type ReportResponse =
   | { found: true; generated: boolean; path: string; report: ReportDto; land?: PublicLandFacts | null }
   | { found: false; reason: "no_free_source" | "daily_capacity"; message: string; land?: PublicLandFacts | null };
@@ -209,7 +209,7 @@ function ScoreHero({ report, onShare, shared }: {
           <p className="mt-3 max-w-xl text-sm text-muted-foreground">
             Scored from {lcs.scoredDimensions} of {lcs.totalDimensions} dimensions —
             based on {weightCoveredPct(lcs)}% of scoring weight (government-data
-            dimensions only). The full Land Credit Score runs inside AcreOS, where
+            dimensions only). The full Land Credit Score runs inside Eighty Chains, where
             paid county and market data fills the locked dimensions.
           </p>
         </div>
@@ -263,7 +263,7 @@ function DimensionRow({ dim }: { dim: PublicLcs["dimensions"][number] }) {
         <p className="mt-2 text-xs text-muted-foreground">
           Weight {dim.weight}% · from {dim.sources.length ? dim.sources.join(", ") : "government data"}
           {dim.missing.length > 0 && (
-            <> · partial — {dim.missing.join(", ")} need data inside AcreOS</>
+            <> · partial — {dim.missing.join(", ")} need data inside Eighty Chains</>
           )}
         </p>
       </div>
@@ -285,7 +285,7 @@ function DimensionRow({ dim }: { dim: PublicLcs["dimensions"][number] }) {
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         Weight {dim.weight}% · needs {dim.missing.join(", ")} — data sources available
-        inside AcreOS. No value is shown because none was measured.
+        inside Eighty Chains. No value is shown because none was measured.
       </p>
     </div>
   );
@@ -378,7 +378,7 @@ export default function PublicParcelReportPage() {
   }
 
   // Referral loop (S2d): a share link may carry ?ref=CODE (appended when an
-  // AcreOS user shares the report). Propagate it into the signup CTA so the
+  // Eighty Chains user shares the report). Propagate it into the signup CTA so the
   // server-side UTM flush attributes the signup to the sharer — previously
   // the comment here INTENDED a ref pattern but the href never carried one.
   const inboundRef = typeof window !== "undefined"
@@ -393,7 +393,7 @@ export default function PublicParcelReportPage() {
       {report && (
         <OpenGraph
           url={`${APP_ORIGIN}/p/${report.state.toLowerCase()}/${report.countySlug}/${encodeURIComponent(report.apn)}`}
-          title={`${title} — AcreOS`}
+          title={`${title} — Eighty Chains`}
           description={description}
           image={`${APP_ORIGIN}/p/${report.state.toLowerCase()}/${report.countySlug}/${encodeURIComponent(report.apn)}/og.png`}
         />
@@ -406,7 +406,7 @@ export default function PublicParcelReportPage() {
             className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            AcreOS
+            Eighty Chains
           </Link>
           <Link
             href={signupHref}
@@ -515,7 +515,7 @@ export default function PublicParcelReportPage() {
                 data-testid="report-outside-accuracy-check"
               >
                 <h2 id="report-unverified-heading" className="text-base font-semibold text-foreground">
-                  Federal data snapshot — not covered by AcreOS's accuracy check
+                  Federal data snapshot — not covered by Eighty Chains' accuracy check
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   The score and government data below come straight from free federal sources
@@ -630,7 +630,7 @@ export default function PublicParcelReportPage() {
               ) : (
                 <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
                   {report.facts.parcel.countyAttributes === "not-redistributable"
-                    ? "This county's data terms don't allow republishing assessor attributes on a public page. Inside AcreOS, the same attributes load live from the county source."
+                    ? "This county's data terms don't allow republishing assessor attributes on a public page. Inside Eighty Chains, the same attributes load live from the county source."
                     : "County assessor attributes weren't available for this parcel."}
                 </p>
               )}
@@ -646,7 +646,7 @@ export default function PublicParcelReportPage() {
                 Run the full Land Credit Score
               </h2>
               <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-                AcreOS scores all {report.lcs.totalDimensions} dimensions — location,
+                Eighty Chains scores all {report.lcs.totalDimensions} dimensions — location,
                 legal, financial, and market data join the government layers above —
                 across every parcel in a buy-box. Built for property investors — deepest in land.
               </p>

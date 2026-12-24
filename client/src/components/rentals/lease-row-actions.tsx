@@ -167,7 +167,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               <p>
                 Return it or send the itemized statement by <strong>{deposit.deadlineDate}</strong>
                 {deposit.citation ? ` (${deposit.citation})` : ""}, counted from {deposit.moveOutDate}. Preliminary, not
-                attorney-reviewed. AcreOS has not sent anything to the tenant.
+                attorney-reviewed. Eighty Chains has not sent anything to the tenant.
               </p>
             ) : (
               <p>{deposit.unknownReason}</p>
@@ -186,7 +186,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
                 <>
                   <p>
                     These charges are for months after the lease ended. They stay on the ledger and still count as owed,
-                    because AcreOS has no way to void a rent charge yet. Leave them out if the tenant does not owe them.
+                    because Eighty Chains has no way to void a rent charge yet. Leave them out if the tenant does not owe them.
                   </p>
                   <ul className="list-disc pl-5">
                     {chargesAfterEnd.map((c) => <li key={c.id}>{chargeLine(c)}</li>)}
@@ -196,7 +196,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               {partial && (
                 <p>
                   A full month was posted for {partial.chargedForMonth.slice(0, 7)}, the month the tenant left
-                  ({formatCents(partial.amountCents)}). AcreOS does not prorate it: what is owed for those days depends on your lease.
+                  ({formatCents(partial.amountCents)}). Eighty Chains does not prorate it: what is owed for those days depends on your lease.
                 </p>
               )}
             </section>
@@ -292,7 +292,7 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
           {r.heldCreditCents > 0 && (
             <p>
               {formatCents(r.heldCreditCents)} the tenant paid ahead is held on the old lease. It covers rent still to come there;
-              AcreOS does not move what is left to the new lease.
+              Eighty Chains does not move what is left to the new lease.
             </p>
           )}
         </div>
@@ -303,7 +303,7 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
   return (
     <Shell
       title="Renew this lease"
-      description={`${name}. Records a renewal you have already agreed with your tenant. AcreOS sends and signs nothing. Tenants, deposit, late-fee and other terms carry over.`}
+      description={`${name}. Records a renewal you have already agreed with your tenant. Eighty Chains sends and signs nothing. Tenants, deposit, late-fee and other terms carry over.`}
       onClose={onClose}
       footer={
         <>

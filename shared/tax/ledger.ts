@@ -8,15 +8,15 @@
  *   - Subsequent taxes the operator paid are recorded facts (amount, year,
  *     date, receipt). Whether they are reimbursed on redemption, and with what
  *     interest, is the county procedure's subsequent-tax rule: shown with its
- *     source, never added into the redemption amount by AcreOS.
+ *     source, never added into the redemption amount by Eighty Chains.
  *   - A payment recorded by mistake is taken off by a CORRECTING entry linked
  *     to it (`detail.correctsEntryId`, the same amount negative). Both stay on
  *     the record; the payment shows as corrected and the total nets it out.
- *   - Interest accrues only where AcreOS has an encoded rule for the state,
+ *   - Interest accrues only where Eighty Chains has an encoded rule for the state,
  *     and covers the certificate amount only; otherwise it is "not computed",
  *     with why.
  *   - A redemption notice is one of two records, told apart on the entry:
- *     a notice the OPERATOR sent outside AcreOS and recorded after the fact
+ *     a notice the OPERATOR sent outside Eighty Chains and recorded after the fact
  *     (`sentByOperator`), or a notice drafted and sent IN-PRODUCT through
  *     the Settlement & Documents Rail (P3-2 / T-P1), recorded from the mail
  *     provider's receipt (`sentViaRail`, with the provider's id).
@@ -99,7 +99,7 @@ export function certificateLedger(i: LedgerInput): CertificateLedger {
       const providerId = typeof e.detail.providerId === "string" ? e.detail.providerId : null;
       // T-DEF-4: carry the rail's simulation marker. Three-way, never a boolean:
       // true = test mode / sim_ id (NOT mailed); false = a real send or the operator's own word
-      // about a send outside AcreOS; null = a rail row that carries no marker either way.
+      // about a send outside Eighty Chains; null = a rail row that carries no marker either way.
       const simulated: boolean | null = !viaRail ? false : e.detail.testMode === true || (providerId?.startsWith("sim_") ?? false) ? true : e.detail.testMode === false ? false : null;
       return {
         sentOn: e.eventDate,
@@ -128,7 +128,7 @@ export function certificateLedger(i: LedgerInput): CertificateLedger {
       totalCents: subsequentTaxTotalCents(taxEntries),
       reimbursement: i.subsequentTaxRule
         ? { status: "stated", text: `${i.subsequentTaxRule.value} — county procedure v${i.subsequentTaxRule.version}, ${i.subsequentTaxRule.source}, as of ${i.subsequentTaxRule.asOf}` }
-        : { status: "not_stated", why: "the county procedure does not state its subsequent-tax rule, so AcreOS says nothing about whether these are reimbursed" },
+        : { status: "not_stated", why: "the county procedure does not state its subsequent-tax rule, so Eighty Chains says nothing about whether these are reimbursed" },
     },
     interest:
       i.interest.interestCents == null

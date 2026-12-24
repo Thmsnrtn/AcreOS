@@ -17,7 +17,7 @@
 
 /** What a customer is told. Neutral voice: it reads correctly quoted to the investor or held as persona knowledge. */
 export const NOTE_1099_INT_STATEMENT =
-  "AcreOS keeps each borrower's interest totals, but it does not produce a 1099-INT yet: that output is withheld " +
+  "Eighty Chains keeps each borrower's interest totals, but it does not produce a 1099-INT yet: that output is withheld " +
   "until a tax review settles which information return applies, and a request to generate one is refused with that reason. " +
   "Which form applies, and whether the note holder files one at all, is a question for the investor's tax adviser.";
 

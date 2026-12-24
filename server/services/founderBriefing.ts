@@ -189,7 +189,7 @@ async function writeNarrativeWithAI(
 
   const lines = week ? founderWeekLines(week) : null;
   const prompt = [
-    `You are the AcreOS autonomous operating system delivering a daily briefing to the founder.`,
+    `You are the Eighty Chains autonomous operating system delivering a daily briefing to the founder.`,
     `Be specific with numbers and use ONLY the numbers given below. Never invent a number, an action or a result.`,
     `Report OUTCOMES (customers won or lost, revenue change, what customers achieved), not activity.`,
     `Where a figure says "not measured", say it is not measured — never guess it.`,

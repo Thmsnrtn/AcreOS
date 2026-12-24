@@ -1,7 +1,7 @@
 /**
  * Buyer blasts (W-4) — push-to-buyer-list one-click outreach.
  *
- * Trey: "Hit a button, AcreOS pulls matched cash buyers from
+ * Trey: "Hit a button, Eighty Chains pulls matched cash buyers from
  * buyer_property_matches, sends an email + SMS with property card and
  * photos, tracks who opens, who replies, who books a walkthrough. […]
  * This is the single feature that flips me from $20 trial to $49/mo paying."
@@ -116,7 +116,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
         // parcel must not be re-offered from stale matches (DEFECT-0174).
         const notOfferable = offerabilityRefusal(prop.status);
         if (notOfferable) return Errors.badRequest(res, notOfferable);
-        // V-Tax-1 T4b: nor a parcel still held by a tax position (not yet marketable in AcreOS).
+        // V-Tax-1 T4b: nor a parcel still held by a tax position (not yet marketable in Eighty Chains).
         if (!(await refuseRedeemableDeedSpend(res, orgId, propertyId, "A buyer blast"))) return;
 
         // Pull matched buyers ≥ minMatchScore.
@@ -228,7 +228,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
           : "Nothing can be sent yet: buyer blasts go out under your own sending identity, " +
             "and this organization has no connected email account or verified sending domain yet. " +
             "Connect your email account or verify your sending domain (Settings → Connections), " +
-            "then send again — AcreOS does not email your buyers from its own address.";
+            "then send again — Eighty Chains does not email your buyers from its own address.";
 
         if (dryRun) {
           // Preview: return who would be reached without creating the

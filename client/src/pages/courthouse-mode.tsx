@@ -46,7 +46,7 @@ interface Listing {
 }
 
 export default function CourthouseModePage() {
-  useDocumentTitle("Courthouse Mode — AcreOS");
+  useDocumentTitle("Courthouse Mode — Eighty Chains");
 
   const [location, setLocation] = useLocation();
   const url = new URL(window.location.origin + location);

@@ -152,7 +152,7 @@ describe("W-5 + W-7/B-8: wholesaler and landlord vocabulary", () => {
   it("wholesaler and landlord note subtitles drop the borrower-reminder clause; note personas keep it", () => {
     for (const p of ["wholesaler", "landlord"] as const) {
       const t = getTerm("notes.empty.subtitle", p)
-      expect(t).toMatch(/^Originate or import a note — AcreOS keeps the amortization schedule/)
+      expect(t).toMatch(/^Originate or import a note — Eighty Chains keeps the amortization schedule/)
       expect(t).not.toMatch(/payment reminder/i)
     }
     // The prepare-only reminder is real for the note personas (founder decision 2026-09-02).

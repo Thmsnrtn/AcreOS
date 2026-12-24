@@ -198,7 +198,7 @@ describeReal("Form 1098, from the lender's list to the borrower's copy (real DB)
     await pay(whole.id, "2025-03-01", "488.18", "833.33");
     const { line } = await list();
     expect(line(imported.id)).toMatchObject({ status: "missing", missingCodes: ["LEDGER_COVERAGE_INCOMPLETE"], box1Cents: null });
-    expect(line(imported.id).missing[0]).toContain("payments made before this loan was entered in AcreOS are not recorded here");
+    expect(line(imported.id).missing[0]).toContain("payments made before this loan was entered in Eighty Chains are not recorded here");
 
     const res = await issue([`NOTE-${whole.id}`, `NOTE-${imported.id}`]);
     expect(res.status).toBe(422);

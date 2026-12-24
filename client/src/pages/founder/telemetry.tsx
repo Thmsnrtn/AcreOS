@@ -47,7 +47,7 @@ function csrf(): Record<string, string> {
 }
 
 export default function FounderTelemetryPage() {
-  useDocumentTitle("API telemetry — AcreOS");
+  useDocumentTitle("API telemetry — Eighty Chains");
   const { toast } = useToast();
 
   const { data, isLoading, error, refetch } = useQuery<TelemetryResponse>({

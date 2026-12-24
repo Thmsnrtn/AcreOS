@@ -5,11 +5,11 @@
  * operator recorded, and the foreclosure-filing deadline — each with its basis.
  *
  * A notice recorded here by hand is a RECORD of one the operator sent
- * outside AcreOS. A notice can also be sent in-product through the
+ * outside Eighty Chains. A notice can also be sent in-product through the
  * Settlement & Documents Rail (the control below the position record):
  * those entries are written from the mail provider's receipt and carry
  * its id. Whether subsequent taxes are reimbursed is the county
- * procedure's rule, shown with its source, never added in by AcreOS.
+ * procedure's rule, shown with its source, never added in by Eighty Chains.
  */
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -79,7 +79,7 @@ export function CertificateLedgerPanel({ certificateId }: { certificateId: strin
         <dt className="text-muted-foreground">Notices you sent</dt>
         <dd data-testid="ledger-notices">
           {l.notices.length === 0 ? <span className="text-muted-foreground">none recorded</span> : (
-            <ul className="text-xs">{l.notices.map((n, i) => <li key={i}>{formatDate(n.sentOn)} · {n.method}{n.note ? ` · ${n.note}` : ""} — {n.source}{n.viaRail ? <> · {n.simulated === true ? "simulated — not mailed" : n.simulated === false ? "sent through AcreOS" : "sent through AcreOS — mailing status not recorded"}{n.providerId ? <> · provider id {n.providerId}</> : null}</> : null}</li>)}</ul>
+            <ul className="text-xs">{l.notices.map((n, i) => <li key={i}>{formatDate(n.sentOn)} · {n.method}{n.note ? ` · ${n.note}` : ""} — {n.source}{n.viaRail ? <> · {n.simulated === true ? "simulated — not mailed" : n.simulated === false ? "sent through Eighty Chains" : "sent through Eighty Chains — mailing status not recorded"}{n.providerId ? <> · provider id {n.providerId}</> : null}</> : null}</li>)}</ul>
           )}
         </dd>
         <dt className="text-muted-foreground">Foreclosure-filing deadline</dt>
@@ -209,7 +209,7 @@ function RedemptionNoticeControl({ certificateId, queryKey }: { certificateId: s
   return (
     <div className="space-y-2 rounded-md border p-3 text-xs" data-testid="redemption-notice-control">
       <h4 className="flex items-center gap-2 text-sm font-semibold"><Send className="h-4 w-4" aria-hidden="true" />Send redemption notice</h4>
-      <p className="text-muted-foreground">Drafted from this certificate and the county procedure on record. If the county's requirements are not recorded, the amount cannot be determined, or the owner's address is incomplete, AcreOS refuses and nothing is sent.</p>
+      <p className="text-muted-foreground">Drafted from this certificate and the county procedure on record. If the county's requirements are not recorded, the amount cannot be determined, or the owner's address is incomplete, Eighty Chains refuses and nothing is sent.</p>
       <OwnerAddressButton certificateId={certificateId} buttonLabel="Owner's name and address" testId="button-owner-address" />
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">

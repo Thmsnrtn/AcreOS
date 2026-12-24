@@ -197,7 +197,7 @@ describe("POST /api/cam-pools/:poolId/reconciliations/generate — a record, or 
     h.rowsByTable.set(rentCharges, [{ amountCents: 20_000 }]);
     const res = await runGenerate({ estimatedBilledCents: 25_000 });
     expect(res.statusCode).toBe(400);
-    expect(res.body.message).toMatch(/AcreOS reconciles against the ledger/);
+    expect(res.body.message).toMatch(/Eighty Chains reconciles against the ledger/);
     expect(h.inserts).toHaveLength(0);
   });
 

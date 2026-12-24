@@ -14,7 +14,7 @@ export default function FeatureNotAvailable() {
       <EmptyState
         icon={Clock}
         headline="This feature isn't available"
-        subtitle="Everything else in AcreOS works as usual — pick up where you left off on Today."
+        subtitle="Everything else in Eighty Chains works as usual — pick up where you left off on Today."
         cta={{ label: "Go to Today", href: "/today", "data-testid": "flagged-route-go-today" }}
         actionIcon={null}
         testId="flagged-route-unavailable"

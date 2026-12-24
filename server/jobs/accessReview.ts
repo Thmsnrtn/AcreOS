@@ -127,8 +127,8 @@ export async function runQuarterlyAccessReview(): Promise<{
   if (FOUNDER_EMAILS.length > 0) {
     const html = renderAccessReviewHtml(reviewed, stale);
     const subject = stale.length > 0
-      ? `[AcreOS access review] ${stale.length} stale admin(s) flagged`
-      : `[AcreOS access review] All ${reviewed.length} admins active`;
+      ? `[Eighty Chains access review] ${stale.length} stale admin(s) flagged`
+      : `[Eighty Chains access review] All ${reviewed.length} admins active`;
     for (const to of FOUNDER_EMAILS) {
       try {
         await emailService.sendEmail({
@@ -224,7 +224,7 @@ function renderAccessReviewHtml(all: AdminReviewRow[], stale: AdminReviewRow[]):
     .map(rowHtml)
     .join("");
   return `<html><body style="font-family:system-ui,sans-serif;">
-    <h2>AcreOS Quarterly Access Review</h2>
+    <h2>Eighty Chains Quarterly Access Review</h2>
     <p>This is SOC 2 evidence — review and revoke any unnecessary privileged access.</p>
     <p><b>${all.length}</b> owner/admin role(s) across all organizations.
        <b>${stale.length}</b> flagged stale (no activity in &gt; ${STALE_THRESHOLD_DAYS} days).</p>

@@ -40,7 +40,7 @@ describe("EL-P6-E §4B items 1–2 — install prompt makes no offline promise",
 
 describe("EL-P6-E §4B item 3 — offline indicator", () => {
   it("queued changes are 'kept on this device', with the reopen-to-send instruction", () => {
-    expect(indicator).toContain("kept on this device. Reconnect and open AcreOS to send them.");
+    expect(indicator).toContain("kept on this device. Reconnect and open Eighty Chains to send them.");
     expect(indicator).toContain("Changes you make now are kept on this device until you reconnect.");
     expect(indicator).not.toContain("they'll sync when you're back");
     expect(indicator).not.toContain("Changes will sync when reconnected.");
@@ -50,7 +50,7 @@ describe("EL-P6-E §4B item 3 — offline indicator", () => {
 describe("EL-P6-E §4B item 4 — DriveMode queued tail", () => {
   it("QUEUED_TAIL is the conformed sentence (toast + notice inherit it)", () => {
     expect(driveMode).toContain(
-      'QUEUED_TAIL = "will be sent when this phone is back online with AcreOS open — check Leads afterwards to confirm."',
+      'QUEUED_TAIL = "will be sent when this phone is back online with Eighty Chains open — check Leads afterwards to confirm."',
     );
     expect(driveMode).not.toContain("will save automatically");
   });
@@ -59,11 +59,11 @@ describe("EL-P6-E §4B item 4 — DriveMode queued tail", () => {
 describe("EL-P6-E §4B item 5 — CourthouseMode", () => {
   it("the queued toast says kept-on-this-phone, not recorded yet", () => {
     expect(courthouse).toContain('title: "Kept on this phone — not recorded yet"');
-    expect(courthouse).toContain("Reopen AcreOS with signal to send it. If it's refused then, you'll be told.");
+    expect(courthouse).toContain("Reopen Eighty Chains with signal to send it. If it's refused then, you'll be told.");
   });
 
   it("the completion + status lines use the conformed wording", () => {
-    expect(courthouse).toContain("Actions kept on this phone are sent when you reconnect with AcreOS open.");
+    expect(courthouse).toContain("Actions kept on this phone are sent when you reconnect with Eighty Chains open.");
     expect(courthouse).toContain("Offline — actions are kept on this phone until you reconnect");
     expect(courthouse).not.toContain("Actions saved offline are recorded when you reconnect.");
   });
@@ -71,7 +71,7 @@ describe("EL-P6-E §4B item 5 — CourthouseMode", () => {
 
 describe("EL-P6-E §4B item 6 — service worker 202 receipt (landed after OFF-DEF, never alongside)", () => {
   it("the queued receipt message is the conformed one", () => {
-    expect(sw).toContain("message: 'Kept on this device — not yet saved to AcreOS'");
+    expect(sw).toContain("message: 'Kept on this device — not yet saved to Eighty Chains'");
     expect(sw).not.toContain("Saved offline — will sync when online");
   });
 });

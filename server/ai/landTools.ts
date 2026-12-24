@@ -25,7 +25,7 @@
  * NOT here, by design (FD5 + the BYO-credentials seam): posting a listing to
  * any portal. Portal channels run on the customer's OWN account and
  * `channelCredentialStore.resolve` answers null for every org today, so no
- * portal is connectable; a tool that implied AcreOS posted would lie. The
+ * portal is connectable; a tool that implied Eighty Chains posted would lie. The
  * honest tools are read + paste text + mark-listed on the operator's word.
  * Nothing here sends mail, a message, or an offer.
  *
@@ -47,7 +47,7 @@ const LISTING_STATUSES = ["draft", "listed", "active", "pending", "sold", "withd
 const PASSPORT_NOT_COVERED =
   "It does not include parcels in any other account, tax-sale listings, or a fresh data lookup — Pax reads the passport recorded for this account, and fields that were never looked up are listed as gaps, never filled in.";
 const LISTING_NOT_COVERED =
-  "It does not include external MLS listings, marketplace listings, or any other account's listings, and AcreOS has not posted any of these anywhere — a channel status below is exactly what is recorded.";
+  "It does not include external MLS listings, marketplace listings, or any other account's listings, and Eighty Chains has not posted any of these anywhere — a channel status below is exactly what is recorded.";
 
 function positiveInt(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
@@ -227,7 +227,7 @@ export async function paxGetLandListing(orgId: number, listingId: unknown): Prom
     data: {
       coverage:
         `Coverage: ONE listing in THIS account, with the channel status recorded on it. ` +
-        `A status of "listed" is the operator's own word that they posted it; "active" means a channel accepted a posting through AcreOS. ` +
+        `A status of "listed" is the operator's own word that they posted it; "active" means a channel accepted a posting through Eighty Chains. ` +
         LISTING_NOT_COVERED,
       listing: { ...shapeListing(row), description: row.description ?? null, viewCount: row.viewCount ?? 0, inquiryCount: row.inquiryCount ?? 0 },
     },
@@ -236,7 +236,7 @@ export async function paxGetLandListing(orgId: number, listingId: unknown): Prom
 
 /**
  * The ready-to-paste Craigslist text for one listing. Returns text for the
- * operator to post THEMSELVES — AcreOS posts nothing (Craigslist is manual).
+ * operator to post THEMSELVES — Eighty Chains posts nothing (Craigslist is manual).
  */
 export async function paxGetListingPasteText(orgId: number, listingId: unknown): Promise<LandToolOutcome> {
   const listing = await loadListing(orgId, listingId);
@@ -264,7 +264,7 @@ export async function paxGetListingPasteText(orgId: number, listingId: unknown):
     data: {
       coverage:
         "Coverage: ready-to-paste Craigslist text built from THIS account's listing, exactly as the publish screen builds it. " +
-        "AcreOS has NOT posted anything — Craigslist has no posting API here; the customer pastes this themselves, then can ask me to mark the listing as listed.",
+        "Eighty Chains has NOT posted anything — Craigslist has no posting API here; the customer pastes this themselves, then can ask me to mark the listing as listed.",
       listingId: listing.id,
       pasteText: result.preformattedText,
       manualInstructions: result.manualInstructions ?? null,
@@ -358,7 +358,7 @@ export async function paxGetLandPayoffQuote(
 /**
  * Record the operator's word that a listing is on the market — the same
  * attestation write as POST /api/listings/:id/mark-listed. Touches ONLY
- * status + publishedAt; channel records keep saying what AcreOS itself did.
+ * status + publishedAt; channel records keep saying what Eighty Chains itself did.
  */
 export async function paxMarkLandListingListed(
   orgId: number,
@@ -382,8 +382,8 @@ export async function paxMarkLandListingListed(
       ok: false,
       refusal: {
         what: "That listing was not marked as listed",
-        why: "It is already active — a channel accepted its posting through AcreOS, and marking it listed would understate that",
-        unlock: "Nothing to do: the listing is already live through AcreOS",
+        why: "It is already active — a channel accepted its posting through Eighty Chains, and marking it listed would understate that",
+        unlock: "Nothing to do: the listing is already live through Eighty Chains",
       },
     };
   }
@@ -410,7 +410,7 @@ export async function paxMarkLandListingListed(
     ok: true,
     data: {
       message:
-        "Marked as listed on the operator's word: this records that the customer posted the listing themselves. AcreOS did not post it to any channel.",
+        "Marked as listed on the operator's word: this records that the customer posted the listing themselves. Eighty Chains did not post it to any channel.",
       listingId: row.id,
       alreadyListed: false,
       listing: shapeListing(updated),

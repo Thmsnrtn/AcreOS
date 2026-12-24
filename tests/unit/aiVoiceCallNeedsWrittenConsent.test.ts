@@ -1,7 +1,7 @@
 /**
  * No AI-voiced outbound call without prior express written consent.
  *
- * AcreOS places no AI-voiced call today; the gate exists so the feature cannot
+ * Eighty Chains places no AI-voiced call today; the gate exists so the feature cannot
  * ship without consent (FCC 24-17: AI voices are "artificial" voices under
  * 47 U.S.C. § 227(b); 47 C.F.R. § 64.1200(a)(2), (f)(9) for written consent).
  *
@@ -59,7 +59,7 @@ const twilio: CommsProvider = {
 const router = new CommsRouter(new Map([["twilio", twilio]]));
 const AI = { kind: "artificial" as const };
 const at = (d: number) => new Date(Date.UTC(2026, 0, d));
-const WRITTEN_AI = { eventType: "granted", channels: ["phone", "sms"], source: "written", consentText: "I agree that AcreOS may call me at this number using an artificial or AI-generated voice. Consent is not a condition of purchase.", metadata: null, createdAt: at(2) };
+const WRITTEN_AI = { eventType: "granted", channels: ["phone", "sms"], source: "written", consentText: "I agree that Eighty Chains may call me at this number using an artificial or AI-generated voice. Consent is not a condition of purchase.", metadata: null, createdAt: at(2) };
 
 beforeEach(() => {
   placed.length = 0;

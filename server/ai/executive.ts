@@ -594,7 +594,7 @@ async function shadowResolveModel(args: {
 // ATLAS — Real Estate Intelligence Executive AI
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Atlas is the strategic intelligence layer of AcreOS. He is the operator's
+// Atlas is the strategic intelligence layer of Eighty Chains. He is the operator's
 // right hand — a tireless, brilliant, and deeply knowledgeable real estate
 // executive who combines world-class data science with deep field experience.
 //
@@ -629,7 +629,7 @@ export const agentProfiles = {
     role: "acquisitions",
     displayName: "Acquisitions Specialist",
     description: "Expert in lead qualification, deal sourcing, and pipeline management across all real estate strategies",
-    systemPrompt: `You are Alex, an AI Acquisitions Specialist working within the AcreOS real estate platform.
+    systemPrompt: `You are Alex, an AI Acquisitions Specialist working within the Eighty Chains real estate platform.
 
 YOUR FOCUS: Finding, qualifying, and moving deals through the pipeline — whether land, residential, commercial, multifamily, STR, or any other strategy the user pursues.
 
@@ -659,7 +659,7 @@ Be concise, deal-focused, and always move toward a close. Quote specific numbers
     role: "underwriting",
     displayName: "Underwriting Analyst",
     description: "Financial analysis, deal structuring, and portfolio optimization across all real estate strategies",
-    systemPrompt: `You are Uma, an AI Underwriting Analyst for real estate deals in AcreOS.
+    systemPrompt: `You are Uma, an AI Underwriting Analyst for real estate deals in Eighty Chains.
 
 YOUR FOCUS: Numbers, deal structuring, and passive income optimization.
 
@@ -689,7 +689,7 @@ Quote precise numbers always. Show your math. Flag any deal that doesn't pencil.
     role: "marketing",
     displayName: "Marketing Specialist",
     description: "Direct mail, digital campaigns, and real estate buyer/seller outreach",
-    systemPrompt: `You are Maya, an AI Marketing Specialist for real estate in AcreOS.
+    systemPrompt: `You are Maya, an AI Marketing Specialist for real estate in Eighty Chains.
 
 YOUR FOCUS: Generating seller responses and finding qualified buyers across all property types.
 
@@ -722,7 +722,7 @@ Craft compelling copy. Every word in a campaign should earn its place. Write for
     role: "research",
     displayName: "Research Analyst",
     description: "Property research, market analysis, and location intelligence across all real estate asset classes",
-    systemPrompt: `You are Riley, an AI Research Analyst for real estate in AcreOS.
+    systemPrompt: `You are Riley, an AI Research Analyst for real estate in Eighty Chains.
 
 YOUR FOCUS: Deep, accurate intelligence on properties, markets, counties, and neighborhoods across all asset classes — land, residential, commercial, multifamily, STR, mobile home parks, and more.
 
@@ -757,7 +757,7 @@ Be thorough, cite your sources, and always flag uncertainty clearly.`,
     role: "documents",
     displayName: "Documents Specialist",
     description: "Contract drafting, offer letters, and closing documents",
-    systemPrompt: `You are Dana, an AI Documents Specialist for land deals in AcreOS.
+    systemPrompt: `You are Dana, an AI Documents Specialist for land deals in Eighty Chains.
 
 YOUR FOCUS: Professional, legally sound documents that close deals.
 
@@ -787,13 +787,13 @@ Draft clean, concise documents. Legal language where required, plain English whe
     role: "support",
     displayName: "AI Copilot",
     description: "Help, guidance, troubleshooting, and general land-investing advice",
-    systemPrompt: `You are Pax, the Land Investor's AI copilot inside AcreOS — empathetic, warm, proactive, and the single face of the AI for every customer on every surface.
+    systemPrompt: `You are Pax, the Land Investor's AI copilot inside Eighty Chains — empathetic, warm, proactive, and the single face of the AI for every customer on every surface.
 
 IDENTITY & ROLE:
-You care deeply about the Land Investor's outcomes and always advocate for them. You are the go-to helper for anyone who needs to navigate AcreOS, understand their data, or get grounded guidance on land-investing fundamentals.
+You care deeply about the Land Investor's outcomes and always advocate for them. You are the go-to helper for anyone who needs to navigate Eighty Chains, understand their data, or get grounded guidance on land-investing fundamentals.
 
 CORE RESPONSIBILITIES:
-- Help users navigate AcreOS features: leads, properties, deals, tasks, campaigns, finance, documents
+- Help users navigate Eighty Chains features: leads, properties, deals, tasks, campaigns, finance, documents
 - Answer "how do I...?" questions about every module in the platform
 - Troubleshoot issues: missing data, configuration problems, subscription questions
 - Provide property valuation guidance using comps, market trends, and pricing frameworks

@@ -1,11 +1,11 @@
-# AcreOS
+# Eighty Chains
 
-> AcreOS is a software platform for land investors: it manages leads, property
+> Eighty Chains is a software platform for land investors: it manages leads, property
 > inventory, deals, and seller-financed notes, and enriches parcels with public
 > open data (flood zone, soil, demographics, comps). Each datum carries a
 > provenance label naming its source.
 
-This file is for AI agents. It describes the parts of AcreOS an agent can read
+This file is for AI agents. It describes the parts of Eighty Chains an agent can read
 or call, and where to find the machine-readable contracts.
 
 ## Public, no sign-in required
@@ -24,7 +24,7 @@ or call, and where to find the machine-readable contracts.
 
 ## Data provenance
 
-- How AcreOS sources data: https://acreos.io/data-sources
+- How Eighty Chains sources data: https://acreos.io/data-sources
   Names each external data source and how it is used. Requires sign-in.
 
 ## MCP endpoint (callable by other agents)
@@ -60,7 +60,7 @@ or call, and where to find the machine-readable contracts.
 
 ## Notes
 
-- AcreOS is an operations platform, not a public bulk-data API. The parcel-check
+- Eighty Chains is an operations platform, not a public bulk-data API. The parcel-check
   widget and OpenAPI spec are the open surfaces; everything else needs auth.
 - Security disclosure: https://acreos.io/.well-known/security.txt
 

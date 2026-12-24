@@ -114,7 +114,7 @@ describe("Update status on the redemption clock", () => {
     expect(covered(["/api/leads"])).toBe(false);
   });
 
-  // 2026-12-21: a blank used to be filled with AcreOS's own computed payoff, which then read as money received.
+  // 2026-12-21: a blank used to be filled with Eighty Chains's own computed payoff, which then read as money received.
   it("an amount left blank is sent as not known, never as zero, and the form says so", async () => {
     await mount();
     await openDialog();

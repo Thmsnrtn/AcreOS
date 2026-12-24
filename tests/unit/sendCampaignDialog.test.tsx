@@ -299,7 +299,7 @@ describe("email campaign", () => {
     expect(text("text-send-stopped")).toContain("no verified sending domain or connected email account yet");
     expect(text("text-send-stopped")).toContain("11 leads not tried.");
     expect(text("text-send-sent")).toBe("0 emails sent.");
-    expect(text("text-send-charged")).toBe("No AcreOS credits charged.");
+    expect(text("text-send-charged")).toBe("No Eighty Chains credits charged.");
     expect(requests).toHaveLength(1);
     expect(S.emails).toEqual([]);
   });
@@ -367,10 +367,10 @@ describe("text campaign", () => {
     expect(skipped).toContain("1: No TCPA consent on record");
     expect(skipped).toContain("is not written (source: phone)");
     expect(skipped).toContain("1: Already sent this campaign");
-    expect(text("text-send-charged")).toBe("No AcreOS credits charged.");
+    expect(text("text-send-charged")).toBe("No Eighty Chains credits charged.");
   });
 
-  it("no connected number: the server's sentence, and nothing is sent on AcreOS's account", async () => {
+  it("no connected number: the server's sentence, and nothing is sent on Eighty Chains' account", async () => {
     S.leads = [lead(1)];
     S.smsNumber = false;
     await open("sms");

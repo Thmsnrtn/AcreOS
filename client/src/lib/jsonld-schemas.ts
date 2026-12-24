@@ -1,5 +1,5 @@
 /**
- * JSON-LD payload builders for AcreOS public pages.
+ * JSON-LD payload builders for Eighty Chains public pages.
  *
  * Each helper returns a Schema.org-shaped object suitable for passing
  * directly to <JsonLd data={...} />. Keep these centralised so we don't
@@ -22,7 +22,7 @@ import { PRICING_TIER_COPY } from "@/lib/pricing-copy";
 const SITE_URL = APP_ORIGIN;
 const ORG_NAME = PRODUCT_NAME;
 const ORG_DESCRIPTION =
-  "AcreOS is the operating system for property investors — deepest in land: find motivated sellers, analyze parcels, send direct mail, close deals, and manage seller-financed notes.";
+  "Eighty Chains is the operating system for property investors — deepest in land: find motivated sellers, analyze parcels, send direct mail, close deals, and manage seller-financed notes.";
 
 export function organizationSchema() {
   return {
@@ -62,9 +62,9 @@ export function productLandingSchema() {
   return {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: "AcreOS",
+    name: "Eighty Chains",
     description: ORG_DESCRIPTION,
-    brand: { "@type": "Brand", name: "AcreOS" },
+    brand: { "@type": "Brand", name: "Eighty Chains" },
     url: SITE_URL,
     image: `${SITE_URL}/images/aerial_view_wide_hor_2dcf51b8.jpg`,
     offers: {
@@ -102,9 +102,9 @@ export function pricingProductSchema() {
   return {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: "AcreOS",
+    name: "Eighty Chains",
     description: ORG_DESCRIPTION,
-    brand: { "@type": "Brand", name: "AcreOS" },
+    brand: { "@type": "Brand", name: "Eighty Chains" },
     url: `${SITE_URL}/pricing`,
     offers,
   } as const;
@@ -114,9 +114,9 @@ export function securityPageSchema() {
   return {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    name: "Security at AcreOS",
+    name: "Security at Eighty Chains",
     description:
-      "How AcreOS protects property-investor data — encryption, access controls, audit logging, and incident response.",
+      "How Eighty Chains protects property-investor data — encryption, access controls, audit logging, and incident response.",
     url: `${SITE_URL}/security`,
     isPartOf: { "@type": "WebSite", name: ORG_NAME, url: SITE_URL },
     mainEntity: {
@@ -125,7 +125,7 @@ export function securityPageSchema() {
       url: SITE_URL,
       mainEntityOfPage: {
         "@type": "CreativeWork",
-        name: "AcreOS Security Practices",
+        name: "Eighty Chains Security Practices",
         url: `${SITE_URL}/security`,
       },
     },
@@ -168,7 +168,7 @@ export function glossarySchema(terms: DefinedTermInput[]) {
   return {
     "@context": "https://schema.org",
     "@type": "DefinedTermSet",
-    name: "AcreOS Property Investor Glossary",
+    name: "Eighty Chains Property Investor Glossary",
     description:
       "Plain-English definitions for the vocabulary land investors encounter — yellow letter, skip trace, AVM, executory contract, and more.",
     url: `${SITE_URL}/glossary`,

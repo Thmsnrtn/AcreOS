@@ -101,7 +101,7 @@ const REFUSAL_TITLE: Record<string, string> = {
   STATE_NOT_CONFIGURED: "No reviewed template for this state",
   OFFER_NOT_ACCEPTED: "This offer isn't accepted yet",
   DEAL_TYPE_NOT_SUPPORTED: "Not for a deal where you are selling",
-  MISSING_REQUIRED_FIELDS: "AcreOS won't guess contract terms",
+  MISSING_REQUIRED_FIELDS: "Eighty Chains won't guess contract terms",
   DISCLOSURE_MISSING: "A statutory disclosure is required here",
   OPERATOR_REVIEW_REQUIRED: "A person has to review this first",
   REVIEW_STALE: "This contract changed since you reviewed it",
@@ -114,7 +114,7 @@ const REFUSAL_TITLE: Record<string, string> = {
 function ContractRefusalNotice({ refusal }: { refusal: ContractRefusal }) {
   const title =
     (refusal.code && REFUSAL_TITLE[refusal.code]) ||
-    "AcreOS will not generate this document";
+    "Eighty Chains will not generate this document";
   const stateLabel = refusal.stateName || refusal.state || null;
 
   return (
@@ -262,7 +262,7 @@ export function ContractReviewDialog({
       setSigningLinks(data.signingLinks ?? []);
       toast({
         title: "Signing links issued.",
-        description: "AcreOS emailed no one — copy each link into your own email or text.",
+        description: "Eighty Chains emailed no one — copy each link into your own email or text.",
       });
     },
     onError: (error: Error) => {
@@ -401,7 +401,7 @@ export function ContractReviewDialog({
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <p className="text-xs text-muted-foreground">
                 Legal signing is a founder-only hard-stop
-                {preview.hardStop ? ` (${preview.hardStop})` : ""}. AcreOS never
+                {preview.hardStop ? ` (${preview.hardStop})` : ""}. Eighty Chains never
                 signs, emails, or dispatches a contract on its own — every step
                 below is a click you make.
               </p>

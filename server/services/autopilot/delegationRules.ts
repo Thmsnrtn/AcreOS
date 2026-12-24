@@ -33,7 +33,7 @@ import type { AutopilotDomain } from "./policyGate";
 
 /** The email of the user who owns `organizationId` (organizations.owner_id is users.id). */
 export async function ownerEmailOf(organizationId: number): Promise<string | null> {
-  const db = unscopedForPlatformOps("Delegated-release recipient rule: AcreOS system mail may only go to the owner of the org it names");
+  const db = unscopedForPlatformOps("Delegated-release recipient rule: Eighty Chains system mail may only go to the owner of the org it names");
   const [org] = await db.select({ ownerId: organizations.ownerId }).from(organizations).where(eq(organizations.id, organizationId)).limit(1);
   if (!org) return null;
   const [u] = await db.select({ email: users.email }).from(users).where(eq(users.id, org.ownerId)).limit(1);

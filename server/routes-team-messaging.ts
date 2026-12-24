@@ -1040,7 +1040,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       // Only land the org holds can be offered (DEFECT-0174).
       const notOfferable = offerabilityRefusal(property.status);
       if (notOfferable) return Errors.badRequest(res, notOfferable);
-      // V-Tax-1 T4b: nor land still held by a tax position (not yet marketable in AcreOS).
+      // V-Tax-1 T4b: nor land still held by a tax position (not yet marketable in Eighty Chains).
       if (!(await refuseRedeemableDeedSpend(res, org.id, parsed.data.propertyId, "Listing this property"))) return;
       // Assignment compliance (Leg 3, coordinator ruling 2026-11-05): creating
       // a listing for a property held under an assignable contract is gated
@@ -1310,20 +1310,20 @@ export function registerTeamMessagingRoutes(app: Express): void {
               platform: p,
               status: "missing_credentials",
               error: "Marketplace syndication requires a Scale plan or higher",
-              manualInstructions: `Channel publishing is on the Scale plan and up. Even there, ${listingSyndication.PLATFORMS[p].name} posts only on your own ${listingSyndication.PLATFORMS[p].name} account, which AcreOS can't connect yet — post this listing there yourself.`,
+              manualInstructions: `Channel publishing is on the Scale plan and up. Even there, ${listingSyndication.PLATFORMS[p].name} posts only on your own ${listingSyndication.PLATFORMS[p].name} account, which Eighty Chains can't connect yet — post this listing there yourself.`,
             });
             continue;
           }
 
           // 3. Account gate: an API channel posts on the org's OWN account
-          // (founder decision 2026-10-20 #3), never on AcreOS env keys.
+          // (founder decision 2026-10-20 #3), never on Eighty Chains env keys.
           const cfg = listingSyndication.PLATFORMS[p];
           if (!(await listingSyndication.customerAccountConnected(org.id, p))) {
             earlyResults.push({
               platform: p,
               status: "missing_credentials",
               error: `${cfg.name} is not connected to your own account`,
-              manualInstructions: `Automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and AcreOS can't connect one yet. Post this listing on ${cfg.name} yourself.`,
+              manualInstructions: `Automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and Eighty Chains can't connect one yet. Post this listing on ${cfg.name} yourself.`,
             });
             continue;
           }
@@ -1553,9 +1553,9 @@ export function registerTeamMessagingRoutes(app: Express): void {
   // operator's word, not a channel's — the same attestation pattern as
   // confirm-removed. The write touches ONLY status + publishedAt (the
   // on-market date the forecasting code reads for days-on-market):
-  // syndicationTargets keep saying exactly what AcreOS itself did
+  // syndicationTargets keep saying exactly what Eighty Chains itself did
   // (manual_posting, needs_credentials, …), and `active` keeps its strict
-  // meaning — a provider accepted a posting through AcreOS. No publish run
+  // meaning — a provider accepted a posting through Eighty Chains. No publish run
   // is required first. Sold/withdrawn listings refuse (off the market);
   // an already-`active` listing refuses too — downgrading it to `listed`
   // would understate a provider-proven fact. Re-marking a `listed` listing
@@ -1571,7 +1571,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, `This listing is ${listing.status}; a listing that is off the market cannot be marked as listed.`);
       }
       if (listing.status === "active") {
-        return Errors.badRequest(res, "This listing is already active — a channel accepted its posting through AcreOS.");
+        return Errors.badRequest(res, "This listing is already active — a channel accepted its posting through Eighty Chains.");
       }
       if (listing.status === "listed") return res.json(listing);
       const updated = await storage.updatePropertyListing(

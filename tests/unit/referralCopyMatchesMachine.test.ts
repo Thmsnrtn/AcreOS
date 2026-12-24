@@ -138,7 +138,7 @@ describe("growthAutomation referral invite", () => {
     expect(joined).toContain("first paid invoice lands");
     expect(joined).toContain("stayed a subscriber for");
     expect(joined).toContain("account credit");
-    expect(joined).toContain("Credits apply to AcreOS invoices only");
+    expect(joined).toContain("Credits apply to Eighty Chains invoices only");
   });
 
   it("links to the live referral surface, not the dead /referrals route", () => {
@@ -175,7 +175,7 @@ describe("content/marketing/referral-copy.md", () => {
     expect(copy).toContain("first paid invoice");
     expect(copy).toContain(`${terms.holdDays} days`);
     for (const m of terms.milestones) expect(copy).toContain(m.usd);
-    expect(copy).toContain("AcreOS invoices only");
+    expect(copy).toContain("Eighty Chains invoices only");
   });
 
   it("promises neither of the two phantom programs", () => {

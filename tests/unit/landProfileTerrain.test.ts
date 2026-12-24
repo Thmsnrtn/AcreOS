@@ -136,7 +136,7 @@ describe("LandProfile buildable % — modeled base, refined by real slope", () =
     expect(profile.buildablePercentage?.value).toBe(85);
     expect(profile.buildablePercentage?.classification).toBe("modeled");
     expect(profile.buildablePercentage?.confidence).toBe(50);
-    expect(profile.buildablePercentage?.source).toBe("AcreOS (modeled from land cover)");
+    expect(profile.buildablePercentage?.source).toBe("Eighty Chains (modeled from land cover)");
   });
 
   it("real moderate slope down-weights the estimate and says so in the source", () => {
@@ -147,7 +147,7 @@ describe("LandProfile buildable % — modeled base, refined by real slope", () =
     expect(profile.buildablePercentage?.classification).toBe("modeled");
     expect(profile.buildablePercentage?.confidence).toBe(60);
     expect(profile.buildablePercentage?.source).toBe(
-      "AcreOS (modeled from land cover + USGS 3DEP slope)",
+      "Eighty Chains (modeled from land cover + USGS 3DEP slope)",
     );
   });
 

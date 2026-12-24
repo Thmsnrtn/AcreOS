@@ -39,9 +39,9 @@ export { isInTrialWindow };
  * The money a mail-credit recharge grants credits for: what the customer paid
  * NET OF TAX, never more than the pack they chose (risk-money audit M5,
  * #1099). Checkout runs with Stripe Tax, so `amount_total` includes the tax
- * AcreOS collects and remits — granting on it gave a $200 pack with 8% tax
+ * Eighty Chains collects and remits — granting on it gave a $200 pack with 8% tax
  * $216 of credits, and house mail's price only covers its cost per credit of
- * money AcreOS KEEPS. A discount can only lower the grant; nothing raises it
+ * money Eighty Chains KEEPS. A discount can only lower the grant; nothing raises it
  * above the pack price.
  */
 export function mailCreditGrantBasisCents(
@@ -258,7 +258,7 @@ export class CreditService {
     if (await this.isFounder(organizationId)) return { allowed: true, lane: "founder" };
 
     // The org's own credit (purchased packs, allowances, top-ups) pays first,
-    // and is never limited by the trial cap — that cap bounds what AcreOS
+    // and is never limited by the trial cap — that cap bounds what Eighty Chains
     // gives away free, not what a customer spends of their own.
     const balance = await this.getBalance(organizationId);
     if (balance >= requiredCents) return { allowed: true, lane: "balance" };
@@ -749,7 +749,7 @@ export class UsageMeteringService {
           payment_method: paymentMethodId,
           off_session: true,
           confirm: true,
-          description: `AcreOS credit auto-top-up ($${(amountCents / 100).toFixed(2)})`,
+          description: `Eighty Chains credit auto-top-up ($${(amountCents / 100).toFixed(2)})`,
           metadata: { organizationId: String(organizationId), kind: "auto_top_up" },
         },
         { idempotencyKey: `auto-topup:${organizationId}:${hourBucket}` },
@@ -763,7 +763,7 @@ export class UsageMeteringService {
     // two debits committing together (a campaign, parallel sends) both pass
     // it, both call Stripe with the same hour key, Stripe hands both the SAME
     // PaymentIntent, and each used to credit it. The second credit was
-    // "purchased" credit that house mail spends on AcreOS's Lob account.
+    // "purchased" credit that house mail spends on Eighty Chains' Lob account.
     let credited: boolean;
     try {
       credited = await this.creditAutoTopUpOnce(organizationId, intent.id, amountCents);
@@ -792,7 +792,7 @@ export class UsageMeteringService {
         if (recipientEmail) {
           await emailService.sendEmail({
             to: recipientEmail,
-            subject: `Receipt: $${(amountCents / 100).toFixed(2)} AcreOS credit top-up`,
+            subject: `Receipt: $${(amountCents / 100).toFixed(2)} Eighty Chains credit top-up`,
             html: `<p>Hi ${org.name},</p><p>Your credit balance dropped below your auto-top-up threshold, so we charged your card on file <strong>$${(amountCents / 100).toFixed(2)}</strong> and added ${credits.toLocaleString("en-US")} credits to your balance. You can adjust or disable auto-top-up any time in Settings → Billing.</p>`,
             text: `Hi ${org.name},\n\nYour credit balance dropped below your auto-top-up threshold, so we charged your card on file $${(amountCents / 100).toFixed(2)} and added ${credits.toLocaleString("en-US")} credits to your balance.\n\nAdjust or disable auto-top-up any time in Settings → Billing.`,
           });
@@ -877,7 +877,7 @@ export class UsageMeteringService {
       if (recipientEmail) {
         await emailService.sendEmail({
           to: recipientEmail,
-          subject: "Action needed: your AcreOS auto-top-up didn't go through",
+          subject: "Action needed: your Eighty Chains auto-top-up didn't go through",
           html: `<p>Hi ${orgName},</p><p>We tried to top up your credit balance from your card on file, but the charge didn't go through. Your balance was not changed and you were not charged. Please update your card in Settings → Billing to keep auto-top-up working.</p>`,
           text: `Hi ${orgName},\n\nWe tried to top up your credit balance from your card on file, but the charge didn't go through. You were not charged. Update your card in Settings → Billing to keep auto-top-up working.`,
         });

@@ -9,9 +9,9 @@
  *     — and with it the tax calendar, position record and bid log — points at
  *     that property. Nothing moves on a status change alone.
  *   - A created property needs its acreage. The lot's list states it, or the
- *     operator states it with its source; AcreOS never invents one.
+ *     operator states it with its source; Eighty Chains never invents one.
  *   - THE GATE. While any certificate on a property is not yet marketable in
- *     AcreOS (still redeemable, expired without a deed, or deed held without a
+ *     Eighty Chains (still redeemable, expired without a deed, or deed held without a
  *     quiet-title filing or attorney exception), feasibility / plat / due-
  *     diligence / rehab spend and the marketing paths are refused. "Marketable"
  *     is the clock's own answer (clockForCertificate), so the gate refuses
@@ -78,7 +78,7 @@ export async function moveToLand(organizationId: number, certificateId: string, 
     return { status: "not_ready", reason, phase: c.phase };
   }
   const ref = normalizeParcelRef({ apn: cert.apn, county: cert.county, state: cert.state });
-  if (!ref.ok) return { status: "invalid_parcel", reason: "the certificate's parcel id, county and state do not form a parcel AcreOS can match" };
+  if (!ref.ok) return { status: "invalid_parcel", reason: "the certificate's parcel id, county and state do not form a parcel Eighty Chains can match" };
 
   const { withTransaction } = await import("../../db");
   const { findParcelProperties } = await import("../leads/convertLeadToDeal");
@@ -145,7 +145,7 @@ export interface HeldPosition {
   clears: string[];
 }
 
-/** Positions on this property that are not yet marketable in AcreOS (empty = clear). */
+/** Positions on this property that are not yet marketable in Eighty Chains (empty = clear). */
 async function heldPositions(organizationId: number, propertyId: number): Promise<HeldPosition[]> {
   const { db } = await import("../../db");
   const certs = await db
@@ -181,7 +181,7 @@ export async function taxHoldRefusal(organizationId: number, propertyId: number 
  * the words `refuseRedeemableDeedSpend` would.
  */
 export function taxHoldMessage(what: string, held: HeldPosition[]): string {
-  return `Not yet: ${what} waits until this parcel is marketable in AcreOS. ${held.map((h) => `APN ${h.apn}: ${h.reason}`).join("; ")}. What clears it: ${[...new Set(held.flatMap((h) => h.clears))].join("; ")}.`;
+  return `Not yet: ${what} waits until this parcel is marketable in Eighty Chains. ${held.map((h) => `APN ${h.apn}: ${h.reason}`).join("; ")}. What clears it: ${[...new Set(held.flatMap((h) => h.clears))].join("; ")}.`;
 }
 
 /** Every property in the organization a tax position still holds — for the bulk marketing paths. */

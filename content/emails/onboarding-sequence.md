@@ -1,12 +1,12 @@
-# AcreOS Onboarding Email Sequence (14-Day Trial)
+# Eighty Chains Onboarding Email Sequence (14-Day Trial)
 
 ## Day 0 — Welcome
 
-**Subject:** Welcome to AcreOS — let's find your first deal
+**Subject:** Welcome to Eighty Chains — let's find your first deal
 
 **Body:**
 
-Welcome to AcreOS. Your 14-day free trial starts now — full access to your plan's features, and no charge until it ends.
+Welcome to Eighty Chains. Your 14-day free trial starts now — full access to your plan's features, and no charge until it ends.
 
 Here's the fastest way to get value:
 
@@ -32,13 +32,13 @@ If you hit any snags, reply to this email. I read every one.
 
 Your Deal Feed has been scanning your target counties for 2 days now. You should start seeing opportunities ranked by quality in the Deal Feed tab.
 
-Want to work with your existing data too? Two ways to get leads into AcreOS:
+Want to work with your existing data too? Two ways to get leads into Eighty Chains:
 
-**CSV Import** — Go to Leads → Import. Upload any CSV with at minimum: first name, last name, and one of [email, phone, address]. AcreOS maps the columns automatically.
+**CSV Import** — Go to Leads → Import. Upload any CSV with at minimum: first name, last name, and one of [email, phone, address]. Eighty Chains maps the columns automatically.
 
 **Manual entry** — Click "Add Lead" on the Leads page. Good for one-off opportunities you find outside the platform.
 
-Once your leads are in, AcreOS scores them automatically based on seller motivation signals and property data. The highest-scored leads surface to the top.
+Once your leads are in, Eighty Chains scores them automatically based on seller motivation signals and property data. The highest-scored leads surface to the top.
 
 Quick link: https://acreos.io/leads
 
@@ -52,14 +52,14 @@ Quick link: https://acreos.io/leads
 
 **Body:**
 
-You have leads in AcreOS now. Time to reach out.
+You have leads in Eighty Chains now. Time to reach out.
 
 Go to Campaigns → New Campaign. Here's what happens:
 
 1. **Select your audience** — filter by county, status, score, or any custom criteria.
 2. **Write your message** — or click "Generate Copy" and the AI will draft a message that matches your communication style.
 3. **Choose your channel** — email, SMS, or direct mail.
-4. **Send** — the campaign goes out, and every response comes back into AcreOS attached to the right lead.
+4. **Send** — the campaign goes out, and every response comes back into Eighty Chains attached to the right lead.
 
 No more toggling to Mailchimp. No more responses lost in Gmail.
 
@@ -73,7 +73,7 @@ Quick link: https://acreos.io/campaigns
 
 ## Day 7 — Social Proof
 
-**Subject:** How other investors are using AcreOS
+**Subject:** How other investors are using Eighty Chains
 
 **Body:**
 
@@ -93,7 +93,7 @@ You have the same tools. If you haven't tried the Deal Feed, DD reports, or the 
 
 ## Day 10 — Features You Haven't Tried
 
-**Subject:** You're using 40% of AcreOS — here's what you're missing
+**Subject:** You're using 40% of Eighty Chains — here's what you're missing
 
 **Body:**
 
@@ -136,7 +136,7 @@ After your trial:
 - **Starter ($49/mo)** — everything in Free plus Deal Feed, DD reports, and campaigns.
 - **Pro ($99/mo)** — everything. Full AI, compliance, note management, team features.
 
-If AcreOS is saving you time and helping you find better deals, the Pro plan pays for itself with one deal per quarter.
+If Eighty Chains is saving you time and helping you find better deals, the Pro plan pays for itself with one deal per quarter.
 
 Upgrade here: https://acreos.io/settings/billing
 
@@ -146,7 +146,7 @@ Upgrade here: https://acreos.io/settings/billing
 
 ## Day 14 — Trial Ended
 
-**Subject:** Your AcreOS trial has ended — your data is safe
+**Subject:** Your Eighty Chains trial has ended — your data is safe
 
 **Body:**
 
@@ -171,6 +171,6 @@ Your Pro trial has ended. Your account has moved to the Free tier.
 
 To get everything back: https://acreos.io/settings/billing
 
-If you have questions about whether AcreOS is worth it for your specific situation, reply to this email. I'll give you a straight answer.
+If you have questions about whether Eighty Chains is worth it for your specific situation, reply to this email. I'll give you a straight answer.
 
 — Thomas

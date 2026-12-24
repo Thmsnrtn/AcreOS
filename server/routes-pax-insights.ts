@@ -77,8 +77,8 @@ router.get("/greeting", async (req, res) => {
     const sampleClause = sampleDataLoaded ? " I've set up some sample data to get you started." : "";
 
     const message = orgState
-      ? `Welcome to AcreOS!${sampleClause} Based on your location in ${orgState}, here are some active land markets I'm watching for you.`
-      : `Welcome to AcreOS!${sampleClause} Ask me anything about your leads, properties, or deals — I'm here to help you move faster.`;
+      ? `Welcome to Eighty Chains!${sampleClause} Based on your location in ${orgState}, here are some active land markets I'm watching for you.`
+      : `Welcome to Eighty Chains!${sampleClause} Ask me anything about your leads, properties, or deals — I'm here to help you move faster.`;
 
     return res.json({ message, isFirstSession: true });
   } catch (error: any) {

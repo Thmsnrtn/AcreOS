@@ -413,7 +413,7 @@ function buildDispatchPrompt(o: TeamImprovementOpportunity): string {
     `Evidence:`,
     JSON.stringify(o.evidence ?? {}, null, 2),
     ``,
-    `Task: build the improvement that closes this gap. Honor AcreOS engineering`,
+    `Task: build the improvement that closes this gap. Honor Eighty Chains engineering`,
     `standards (AuthenticatedRequest, Errors.*, structured logger, migrations`,
     `mirrored). Return a single report under 1000 words with file:line + commit`,
     `SHA + the test count. Honest about any constraint that prevents completing`,

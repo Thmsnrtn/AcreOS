@@ -1,7 +1,7 @@
 /**
  * /tools/landlocked — the free "Is this parcel landlocked?" checker (W3).
  *
- * Public, no account. It asks the server, which answers ONLY from AcreOS's own
+ * Public, no account. It asks the server, which answers ONLY from Eighty Chains' own
  * accuracy-gated road-access fact for a parcel it keeps — or refuses and says
  * why (county not loaded, parcel id not found, fact not verified). The page
  * renders the server's words; it never infers an answer itself.
@@ -43,7 +43,7 @@ const SIGNUP =
 export default function LandlockedCheckPage() {
   usePageMeta(
     "Is this parcel landlocked? Free road-access check",
-    "Check whether a road touches a parcel's mapped boundary, from AcreOS's own verified road-access fact — with the source, the date and what a map cannot tell you.",
+    "Check whether a road touches a parcel's mapped boundary, from our own verified road-access fact — with the source, the date and what a map cannot tell you.",
   );
   const sid = useRef(getAnonymousId());
   const [state, setState] = useState("TN");
@@ -75,7 +75,7 @@ export default function LandlockedCheckPage() {
         });
       }
     } catch {
-      setError("The check could not reach AcreOS. Check your connection and try again.");
+      setError("The check could not reach Eighty Chains. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -85,8 +85,8 @@ export default function LandlockedCheckPage() {
     <main className="min-h-screen bg-background pb-24 lg:pb-0">
       <OpenGraph
         url={`${APP_ORIGIN}/tools/landlocked`}
-        title="Is this parcel landlocked? — AcreOS"
-        description="A free road-access check from AcreOS's own verified data, with its source, date and limits."
+        title="Is this parcel landlocked? — Eighty Chains"
+        description="A free road-access check from Eighty Chains' own verified data, with its source, date and limits."
       />
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4 sm:px-6">
@@ -95,7 +95,7 @@ export default function LandlockedCheckPage() {
             className="inline-flex items-center gap-2 rounded text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            AcreOS
+            Eighty Chains
           </Link>
           <Link
             href={SIGNUP}
@@ -111,7 +111,7 @@ export default function LandlockedCheckPage() {
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Free tool</p>
           <h1 className="mt-1 text-2xl font-bold text-foreground sm:text-3xl">Is this parcel landlocked?</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Enter the county's parcel number. AcreOS answers from its own road-access fact — checked against
+            Enter the county's parcel number. Eighty Chains answers from its own road-access fact — checked against
             hand-labelled parcels before it is shown — for parcels in counties it has loaded. Where it has no
             verified answer, it says so instead of guessing.
           </p>
@@ -208,11 +208,11 @@ export default function LandlockedCheckPage() {
         <section className="rounded-lg border border-border bg-muted/30 p-5" data-testid="landlocked-cta">
           <h2 className="text-base font-semibold text-foreground">Working land deals?</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Inside AcreOS every parcel in your list gets the same verified facts — access, frontage, buildable
-            acres, public-land adjacency — and you can ask for a county AcreOS has not loaded yet.
+            Inside Eighty Chains every parcel in your list gets the same verified facts — access, frontage, buildable
+            acres, public-land adjacency — and you can ask for a county Eighty Chains has not loaded yet.
           </p>
           <Button asChild className="mt-3">
-            <Link href={SIGNUP}>Sign up for AcreOS</Link>
+            <Link href={SIGNUP}>Sign up for Eighty Chains</Link>
           </Button>
         </section>
       </div>

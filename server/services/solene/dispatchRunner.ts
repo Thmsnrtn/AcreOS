@@ -235,7 +235,7 @@ async function loadAgentBrief(
     role === "general-purpose" ? null : path.join(MEMORY_DIR, `team_${role}.md`);
   if (!file) {
     return {
-      brief: "Operate as a general-purpose AcreOS engineer.",
+      brief: "Operate as a general-purpose Eighty Chains engineer.",
       source: "(none — general-purpose)",
     };
   }
@@ -247,7 +247,7 @@ async function loadAgentBrief(
       `[dispatchRunner] brief load failed for role=${role} (${err instanceof Error ? err.message : String(err)})`,
     );
     return {
-      brief: `(brief unavailable for role=${role}; operate per AcreOS engineering standards from CLAUDE.md)`,
+      brief: `(brief unavailable for role=${role}; operate per Eighty Chains engineering standards from CLAUDE.md)`,
       source: `(missing: ${file})`,
     };
   }
@@ -440,7 +440,7 @@ export async function buildSystemPromptParts(
     "# Solene autonomous-dispatch mode",
     "",
     `You are operating as ${role} in Solene's autonomous-dispatch mode — the worker`,
-    "process running on AcreOS infrastructure invoked you via the Anthropic API.",
+    "process running on Eighty Chains infrastructure invoked you via the Anthropic API.",
     "There is no human in the loop until you finish or escalate.",
     "",
     "## Hard rules",

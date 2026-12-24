@@ -106,7 +106,7 @@ describe("Errors helpers — Apple-voice rewrites", () => {
     expect(body.message).toBe("Only owners may delete the organization.");
   });
 
-  it("badRequest (no message): falls back to AcreOS voice default", () => {
+  it("badRequest (no message): falls back to Eighty Chains voice default", () => {
     const r = mkRes();
     Errors.badRequest(asRes(r));
     expect(r.statusCode).toBe(400);
@@ -173,7 +173,7 @@ describe("Errors helpers — Apple-voice rewrites", () => {
     it("a credit shortfall says credits ran out and where to buy more", () => {
       const body = msgFor({ needed: 12, action: "email_send" });
       expect(body.message).not.toContain(RATE);
-      expect(body.message).toMatch(/enough AcreOS credits/);
+      expect(body.message).toMatch(/enough Eighty Chains credits/);
       expect(body.message).toMatch(/12¢/);
       expect(body.message).toMatch(/credit pack/);
     });

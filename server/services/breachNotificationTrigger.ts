@@ -20,7 +20,7 @@
  * confirmed or reasonably suspected. Examples:
  *   - DB credential leak with row-level access
  *   - Production backup with PII shared externally
- *   - Compromised vendor (sub-processor) that holds AcreOS PII
+ *   - Compromised vendor (sub-processor) that holds Eighty Chains PII
  *   - Unauthorized employee access to non-scoped tenants
  *   - Lost laptop holding unencrypted PII
  *
@@ -222,7 +222,7 @@ export interface BreachInput {
   summary: string;
   /** Free-text incident-response narrative (events, scope, containment). */
   description: string;
-  /** UTC ISO timestamp of when AcreOS became aware. Defaults to now. */
+  /** UTC ISO timestamp of when Eighty Chains became aware. Defaults to now. */
   discoveredAt?: Date;
   /** Number of distinct data subjects affected. Use the high-confidence upper bound. */
   affectedDataSubjects: number;

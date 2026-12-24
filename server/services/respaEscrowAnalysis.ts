@@ -379,7 +379,7 @@ export async function analyzeAllEscrowAccountsForOrg(
 //
 // ── Why this needs inputs the analysis does not have ──────────────────
 // `analyzeEscrowAccount` produces the PROJECTION for the coming year. It
-// does not and cannot produce the account HISTORY: AcreOS's originated-note
+// does not and cannot produce the account HISTORY: Eighty Chains' originated-note
 // ledger (`payments`) has no escrow component column, so actual monthly
 // escrow DEPOSITS are not recorded there, and last year's monthly payment
 // amount is not retained historically.
@@ -596,7 +596,7 @@ export function buildAnnualEscrowStatement(
     codes.push("ACCOUNT_HISTORY_MISSING");
     details.push(
       "no actual escrow account history was supplied — §1024.17(i)(2) requires the real " +
-        "activity for the computation year, and AcreOS's payment ledger does not record an " +
+        "activity for the computation year, and Eighty Chains' payment ledger does not record an " +
         "escrow component, so the history cannot be derived",
     );
   } else {

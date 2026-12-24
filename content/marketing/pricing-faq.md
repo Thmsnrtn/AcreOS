@@ -1,4 +1,4 @@
-# AcreOS Pricing FAQ
+# Eighty Chains Pricing FAQ
 
 ## 1. What happens to my data if I cancel?
 
@@ -14,7 +14,7 @@ Monthly billing is available on all plans. Annual billing is coming soon and wil
 
 ## 4. What's BYOK?
 
-Bring Your Own Key. On the Pro plan, you can connect your own API keys for premium data providers (Regrid, ATTOM, BatchData). When you use your own keys, you bypass AcreOS credit charges for those lookups — the data costs go directly to your provider account. This is ideal for high-volume users who want unlimited lookups at provider-direct pricing.
+Bring Your Own Key. On the Pro plan, you can connect your own API keys for premium data providers (Regrid, ATTOM, BatchData). When you use your own keys, you bypass Eighty Chains credit charges for those lookups — the data costs go directly to your provider account. This is ideal for high-volume users who want unlimited lookups at provider-direct pricing.
 
 ## 5. How does the free trial work?
 
@@ -26,7 +26,7 @@ The Free plan supports 1 user. Team features (additional seats, role-based permi
 
 ## 7. What integrations are available?
 
-AcreOS integrates with:
+Eighty Chains integrates with:
 - **Stripe** — payment processing for note payments and subscriptions
 - **AWS SES** — email sending (or bring your own SES credentials)
 - **Twilio / Telnyx** — SMS (platform or bring your own account)
@@ -38,15 +38,15 @@ AcreOS integrates with:
 
 ## 8. Is my data secure?
 
-Yes. AcreOS uses field-level encryption (AES-256) for sensitive data, HTTPS-only transport, SQL injection prevention via parameterized queries, input validation on all endpoints, and role-based access control. Your data is isolated by organization — no other user or organization can access it. See our full security documentation at docs/security-posture.md.
+Yes. Eighty Chains uses field-level encryption (AES-256) for sensitive data, HTTPS-only transport, SQL injection prevention via parameterized queries, input validation on all endpoints, and role-based access control. Your data is isolated by organization — no other user or organization can access it. See our full security documentation at docs/security-posture.md.
 
 ## 9. Do you have an API?
 
-Yes. AcreOS has a comprehensive REST API covering leads, properties, deals, notes, payments, campaigns, and intelligence features. API documentation is available at docs/api-reference.md. API access is available on all plans.
+Yes. Eighty Chains has a comprehensive REST API covering leads, properties, deals, notes, payments, campaigns, and intelligence features. API documentation is available at docs/api-reference.md. API access is available on all plans.
 
 ## 10. What data sources are included?
 
-AcreOS integrates 18 free government data sources for property due diligence:
+Eighty Chains integrates 18 free government data sources for property due diligence:
 FEMA (flood zones), USGS (elevation), USDA (soil, land values), Census (demographics, population), EPA (environmental), USFWS (wetlands, endangered species), BLM (public lands), NLCD (land cover), NOAA (climate), OpenStreetMap (roads), NREL (solar), USFS (wildfire), and SSURGO (detailed soil). All 18 are available on the Starter and Pro plans.
 
 ## 11. What's the Land Credit Score?
@@ -55,11 +55,11 @@ The Land Credit Score (LCS) is a proprietary 300-850 rating that assesses a parc
 
 ## 12. Do you support seller-financed notes?
 
-Yes — AcreOS has full seller-finance note management. Create notes with custom terms (down payment, interest rate, term, balloon). Get automatic amortization schedules, payment tracking, borrower portal (your buyers can view their balance and make payments), Dodd-Frank compliance checking, and automated dunning sequences when payments are late. Note management is available on the Pro plan.
+Yes — Eighty Chains has full seller-finance note management. Create notes with custom terms (down payment, interest rate, term, balloon). Get automatic amortization schedules, payment tracking, borrower portal (your buyers can view their balance and make payments), Dodd-Frank compliance checking, and automated dunning sequences when payments are late. Note management is available on the Pro plan.
 
 ## 13. Can I import from Pebble or REsimpli?
 
-Yes. Export your data from Pebble or REsimpli as CSV, then use AcreOS's import tool (Leads → Import). The importer automatically maps common field names. For any fields that don't auto-map, you can manually assign them during import. All your lead data, including custom fields, notes, and status history, can be brought over.
+Yes. Export your data from Pebble or REsimpli as CSV, then use Eighty Chains' import tool (Leads → Import). The importer automatically maps common field names. For any fields that don't auto-map, you can manually assign them during import. All your lead data, including custom fields, notes, and status history, can be brought over.
 
 ## 14. Do you offer refunds?
 
@@ -67,4 +67,4 @@ If you're not satisfied within the first 30 days of a paid subscription, email u
 
 ## 15. Is there a mobile app?
 
-AcreOS has a mobile-responsive web app that works on any phone or tablet browser. A native mobile app (iOS and Android) via Capacitor is built and in testing — it will be available on the App Store and Google Play soon. The native app provides offline access to your Deal Feed and the ability to queue actions while offline.
+Eighty Chains has a mobile-responsive web app that works on any phone or tablet browser. A native mobile app (iOS and Android) via Capacitor is built and in testing — it will be available on the App Store and Google Play soon. The native app provides offline access to your Deal Feed and the ability to queue actions while offline.

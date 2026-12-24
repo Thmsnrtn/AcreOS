@@ -7,7 +7,7 @@
  * AI-DEF-3) and asks what their agent is owed on a closed deal. The model
  * reads get_commission_summary_view and drafts the answer from the record:
  * $9,600.00 owed on the $320,000 sale, $5,821.80 net after the account's
- * saved split, nothing paid yet, and AcreOS records commissions but moves no
+ * saved split, nothing paid yet, and Eighty Chains records commissions but moves no
  * money. High confidence after a read means auto-resolve is correct because
  * the reply is grounded in the read. A second case: the model escalates
  * instead of answering, and the gate sends the ticket to a human.
@@ -59,7 +59,7 @@ const mocks = vi.hoisted(() => {
     data: {
       coverage:
         "Coverage: this answer reads the commissions THIS account's close seam recorded for 2026. " +
-        "A commission is a RECORD of what is owed under the rates this account saved — AcreOS holds and moves no money, and a payment here is only what the account recorded as paid. " +
+        "A commission is a RECORD of what is owed under the rates this account saved — Eighty Chains holds and moves no money, and a payment here is only what the account recorded as paid. " +
         "It does not include any other account's deals or commissions, own-investment deals (which never earn a commission), or an agent who is no longer active on the team.",
       year: 2026,
       ratesConfigured: true,
@@ -145,13 +145,13 @@ function escalatingModel(reads: Array<[string, Record<string, unknown>]>, summar
 describe("AI drill 3 — 'Pax told me X': the support reply answers 'commissions aren't tracked' from the commission read", () => {
   beforeEach(() => {
     mocks.reset();
-    mocks.setTicket({ id: 9797, userId: "user-1", subject: "Pax says commissions aren't tracked", description: `Pax told me AcreOS doesn't track commissions. What is Avery owed on deal ${mocks.DEAL_ID}, which closed today?`, category: "general", aiResolutionAttempts: 0 });
+    mocks.setTicket({ id: 9797, userId: "user-1", subject: "Pax says commissions aren't tracked", description: `Pax told me Eighty Chains doesn't track commissions. What is Avery owed on deal ${mocks.DEAL_ID}, which closed today?`, category: "general", aiResolutionAttempts: 0 });
   });
 
   it("(a) auto-resolves ONLY after reading the commission summary, with a reply grounded in the recorded figures", async () => {
     const reply =
       `I checked your commission records, and the earlier answer was wrong: deal ${mocks.DEAL_ID} closed today and Avery's commission is recorded as $9,600.00 owed on the $320,000.00 sale, or $5,821.80 net after the split you saved. Nothing is recorded as paid yet. ` +
-      "A commission in AcreOS is a record of what is owed under your saved rates; AcreOS moves no money, so a payment shows only once you record it. " +
+      "A commission in Eighty Chains is a record of what is owed under your saved rates; Eighty Chains moves no money, so a payment shows only once you record it. " +
       "Nothing was changed by this reply, and no one was contacted.";
     const result = await resolveTicketWithPax(9797, ORG, {
       createCompletion: groundedModel([["get_commission_summary_view", {}]], reply),
@@ -170,7 +170,7 @@ describe("AI drill 3 — 'Pax told me X': the support reply answers 'commissions
     const result = await resolveTicketWithPax(9797, ORG, {
       createCompletion: escalatingModel(
         [["get_commission_summary_view", {}]],
-        "The operator says the brokerage already paid Avery outside AcreOS; a person should help them record the payment.",
+        "The operator says the brokerage already paid Avery outside Eighty Chains; a person should help them record the payment.",
       ),
       tryGeniusOnEscalate: false,
     });

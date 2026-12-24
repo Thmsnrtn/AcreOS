@@ -21,7 +21,7 @@ export async function sendBorrowerNotice(
   const lender = org.name || "your lender";
   const lines = [
     `${firstName ? `Hi ${firstName},` : "Hello,"}`,
-    `${lender} no longer services your loan through AcreOS, so payments can no longer be made through the borrower portal, and any automatic payment set up there has stopped.`,
+    `${lender} no longer services your loan through Eighty Chains, so payments can no longer be made through the borrower portal, and any automatic payment set up there has stopped.`,
     `Please contact ${lender} to arrange how to pay them directly. Your loan terms and balance have not changed, and your payment history remains visible when you sign in to the portal.`,
   ];
   try {

@@ -58,7 +58,7 @@ beforeEach(() => {
     "/api/support/cases": () => ({ body: [] }),
     "/api/feature-requests": () => ({ body: [] }),
     "/api/support/tickets": () => ({ body: [ticket] }),
-    "/api/support/tickets/12": () => ({ body: { ticket, messages: [message(1, "user", ticket.description), message(2, "agent", "The **layer** was off.", "Pax"), message(3, "agent", "I turned it on.", "AcreOS team")] } }),
+    "/api/support/tickets/12": () => ({ body: { ticket, messages: [message(1, "user", ticket.description), message(2, "agent", "The **layer** was off.", "Pax"), message(3, "agent", "I turned it on.", "Eighty Chains team")] } }),
   };
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -94,7 +94,7 @@ describe("the customer's tickets in Help → Support", () => {
     expect(items).toHaveLength(3); // the opening message is not repeated
     expect(items[0]).toMatch(/^You.*My map is blank\./);
     expect(items[1]).toMatch(/^Pax.*The layer was off\./);
-    expect(items[2]).toMatch(/^AcreOS team.*I turned it on\./);
+    expect(items[2]).toMatch(/^Eighty Chains team.*I turned it on\./);
   });
 
   it("shows what was reported when the thread has no opening message", async () => {

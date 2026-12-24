@@ -14,7 +14,7 @@ import { seedHookArchetypes } from "../server/services/cmo/archetypes";
 async function main() {
   console.log("[cmo:seed] seeding hook archetypes…");
   await seedHookArchetypes();
-  console.log("[cmo:seed] seeding AcreOS brand profile + budget…");
+  console.log("[cmo:seed] seeding Eighty Chains brand profile + budget…");
   const profile = await seedAcreosBrandProfile();
   console.log(`[cmo:seed] done. profile id=${profile.id} slug=${profile.slug}`);
   process.exit(0);

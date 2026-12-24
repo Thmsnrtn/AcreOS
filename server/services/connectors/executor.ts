@@ -86,7 +86,7 @@ export async function sendGmail(org: Organization, args: { to: string; subject: 
     const { toolRefusal } = await import("@shared/refusal/plainRefusal");
     return toolRefusal({
       what: "The email was not sent",
-      why: "This owner asked AcreOS to stop all contact, and that request covers every account",
+      why: "This owner asked Eighty Chains to stop all contact, and that request covers every account",
       unlock: "Leave this owner out of your outreach; there is nothing to override",
     });
   }
@@ -153,13 +153,13 @@ function savedWebhookRefusal(name: string, outcome: Exclude<SavedWebhookOutcome,
     case "not_accepted":
       return toolRefusal({
         what: `Nothing was sent to ${name}`,
-        why: `The webhook address saved for ${name} is not one AcreOS sends to`,
+        why: `The webhook address saved for ${name} is not one Eighty Chains sends to`,
         unlock: `Reconnect ${name} in Pax Connectors with the webhook address ${name} gave you`,
       });
     case "redirected":
       return toolRefusal({
         what: `Nothing was delivered to ${name}`,
-        why: `The webhook address saved for ${name} points AcreOS on to a different address, and AcreOS does not follow it`,
+        why: `The webhook address saved for ${name} points Eighty Chains on to a different address, and Eighty Chains does not follow it`,
         unlock: `Reconnect ${name} in Pax Connectors with the webhook address ${name} gave you`,
       });
     case "timed_out":
@@ -170,7 +170,7 @@ function savedWebhookRefusal(name: string, outcome: Exclude<SavedWebhookOutcome,
       });
     case "unreachable":
       return toolRefusal({
-        what: `AcreOS could not reach ${name}`,
+        what: `Eighty Chains could not reach ${name}`,
         why: `The connection to the webhook address saved for ${name} did not go through`,
         unlock: `Check the ${name} connection in Pax Connectors, then try again`,
       });
@@ -379,7 +379,7 @@ export async function createCalendarEvent(org: Organization, args: {
 // gate in ai/tools.ts made its only caller unreachable, and Pax was its only
 // caller. What it did was run a consumer-report lookup with a bare `fetch` —
 // no provider registry, so no `provider_cache`, no circuit breaker, no
-// telemetry, and no license check. AcreOS already has a governed skip-trace
+// telemetry, and no license check. Eighty Chains already has a governed skip-trace
 // path: `services/providers/batchdata-provider.ts` registers the category with
 // a cost, a circuit breaker, and `license: "proprietary"` marking the feed as
 // non-redistributable. Two skip-trace implementations, one governed and one
@@ -452,7 +452,7 @@ export async function searchMlsListings(org: Organization, args: { city?: string
       success: false,
       error:
         "No RESO API base URL is configured for this MLS connection. Add the base URL " +
-        "your MLS gave you in Settings — AcreOS will not guess a vendor's host and send " +
+        "your MLS gave you in Settings — Eighty Chains will not guess a vendor's host and send " +
         "your access token to it.",
     };
   }
@@ -479,7 +479,7 @@ export async function searchMlsListings(org: Organization, args: { city?: string
     if (err instanceof SSRFBlockedError) {
       return toolRefusal({
         what: "Nothing was asked of your MLS",
-        why: "The MLS base URL saved in Pax Connectors is not a public address, so AcreOS will not send your access token to it",
+        why: "The MLS base URL saved in Pax Connectors is not a public address, so Eighty Chains will not send your access token to it",
         unlock: "Reconnect MLS in Pax Connectors with the RESO API base URL your MLS gave you",
       });
     }
@@ -528,7 +528,7 @@ export async function getMlsComps(org: Organization, args: { address: string; ra
   return {
     success: false,
     error:
-      "AcreOS cannot pull MLS comparable sales yet. The query behind this tool matched the " +
+      "Eighty Chains cannot pull MLS comparable sales yet. The query behind this tool matched the " +
       "subject property's own address, so it returned that property's prior sale rather than " +
       "comparables — a number that reads like a comp and is the one sale that is not one. " +
       "Rather than keep answering, it refuses: pull comps in your MLS directly, or use a " +

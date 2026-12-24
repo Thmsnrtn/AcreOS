@@ -688,7 +688,7 @@ export async function buildCounty(spec: StatewideBuildSpec, config: CountyRunCon
       stem,
       schemaDef: BULK_SCHEMA,
       layerName: "parcels",
-      tileName: `AcreOS ${spec.state} parcels`,
+      tileName: `Eighty Chains ${spec.state} parcels`,
       tileDescription: `${spec.state} ${countyLabel}`,
       attribution: `Parcels: ${spec.attribution}`,
     },

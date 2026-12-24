@@ -127,7 +127,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
       path: "/leases?tab=bookings",
       cta: "Open your bookings →",
       blurb:
-        "The Bookings tab records your nightly stays and shows occupancy, ADR, RevPAR and per-stay P&L from your own recorded amounts — there is no live channel sync, and AcreOS never suggests a market rate.",
+        "The Bookings tab records your nightly stays and shows occupancy, ADR, RevPAR and per-stay P&L from your own recorded amounts — there is no live channel sync, and Eighty Chains never suggests a market rate.",
     },
   },
   multifamily: {

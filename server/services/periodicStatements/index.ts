@@ -99,7 +99,7 @@ export interface StatementSkip {
  * date is not.
  */
 export const DUE_DATE_REFUSAL_CITATION =
-  "12 C.F.R. §1026.41(d)(1) — the payment due date is a required disclosure; AcreOS refuses to state a due date it cannot derive from the note's own schedule.";
+  "12 C.F.R. §1026.41(d)(1) — the payment due date is a required disclosure; Eighty Chains refuses to state a due date it cannot derive from the note's own schedule.";
 
 function noDerivableDueDateReason(
   noteTable: "notes" | "acquired_notes",
@@ -167,7 +167,7 @@ export async function generateStatementsForCycle(
   // The stored cycle_end stays a date (toISOString().slice(0, 10)).
   //
   // Rationale: §1026.41 doesn't dictate cycle boundaries — they're set
-  // by the loan's terms. AcreOS's `notes` table assumes monthly cycles
+  // by the loan's terms. Eighty Chains' `notes` table assumes monthly cycles
   // (matches the `monthlyPayment` field name + the amortization
   // schedule generator). When we add bi-weekly or quarterly cycles,
   // the cycleStart/cycleEnd computation moves to a per-loan helper.
@@ -182,7 +182,7 @@ export async function generateStatementsForCycle(
   // This block used to read: "Next month's due date = first of next month
   // (we'll override per-loan when the note has a non-default
   // payment_due_day, below)." That override was never written. The result
-  // was that every §1026.41 periodic statement AcreOS produced told the
+  // was that every §1026.41 periodic statement Eighty Chains produced told the
   // borrower their payment was due on the 1st of next month — a wrong date
   // on a legally-required consumer disclosure, for every borrower whose
   // note says anything else — and `deliveryDeadline` (the §1026.41(b)(2)
@@ -199,7 +199,7 @@ export async function generateStatementsForCycle(
 
   // Pull the org's OPEN loans. §1026.41 covers closed-end
   // consumer-purpose dwelling loans. We filter on the open-note
-  // population (stored "active" OR "delinquent") as the AcreOS-side
+  // population (stored "active" OR "delinquent") as the Eighty Chains-side
   // proxy. Notes with the seller-financed-land configuration are the
   // customer-facing analog. Beatrice's audit (2026-05-31) confirmed the
   // ATR gate covers entry into this set.
@@ -268,7 +268,7 @@ export async function generateStatementsForCycle(
 
   for (const loan of activeLoans) {
     try {
-      // Originated notes: predicate always returns qualifies=true (AcreOS
+      // Originated notes: predicate always returns qualifies=true (Eighty Chains
       // is the servicer by construction for this vertical). The skip
       // ledger therefore only writes for acquired notes in this commit.
       const predicate = await qualifiesForRegZStatement(
@@ -684,7 +684,7 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     principalBalanceCents: fields.principalBalanceCents,
     interestRateBps: fields.interestRateBps,
     payoffCents: fields.payoffCents,
-    prepaymentPenaltyDisclosed: false, // AcreOS notes carry no prepayment penalty
+    prepaymentPenaltyDisclosed: false, // Eighty Chains notes carry no prepayment penalty
     pastPaymentBreakdown: fields.pastPaymentBreakdown,
     ytdPrincipalCents: fields.ytd.principalCents,
     ytdInterestCents: fields.ytd.interestCents,

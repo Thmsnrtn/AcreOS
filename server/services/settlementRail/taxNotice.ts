@@ -96,7 +96,7 @@ export async function sendTaxRedemptionNotice(args: {
     computedAmount:
       computed.totalRedemptionCents !== null
         ? { cents: computed.totalRedemptionCents, citation: STATE_REDEMPTION_RULES[cert.state.toUpperCase()]?.citation ?? null }
-        : { refusalReason: computed.refusalReason ?? "AcreOS does not compute a redemption amount for this certificate." },
+        : { refusalReason: computed.refusalReason ?? "Eighty Chains does not compute a redemption amount for this certificate." },
     subsequentTaxesCents: subsequentTaxTotalCents(recordedTaxes),
     operatorAmount:
       args.operatorAmountCents != null && args.operatorAmountSource
@@ -165,7 +165,7 @@ export async function sendTaxRedemptionNotice(args: {
     eventDate: today,
     ruleCited,
     detail: {
-      method: args.lane === "certified_mail" ? "certified mail via AcreOS" : "mail via AcreOS",
+      method: args.lane === "certified_mail" ? "certified mail via Eighty Chains" : "mail via Eighty Chains",
       note: null,
       sentViaRail: true,
       providerId: receipt.providerId,

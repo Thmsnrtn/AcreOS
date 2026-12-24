@@ -44,10 +44,10 @@ export const ACREOS_API_VERSION = "1.0.0";
 const OPENAPI_SKELETON = {
   openapi: "3.1.0",
   info: {
-    title: "AcreOS API",
+    title: "Eighty Chains API",
     version: ACREOS_API_VERSION,
     description:
-      "Customer-facing API for AcreOS. Generated lazily; coverage is incremental.",
+      "Customer-facing API for Eighty Chains. Generated lazily; coverage is incremental.",
   },
   servers: [
     { url: APP_ORIGIN, description: "production" },

@@ -208,7 +208,7 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
               <CardTitle className="text-lg">Getting Started</CardTitle>
             </div>
             <CardDescription>
-              Complete these steps to get the most out of AcreOS
+              Complete these steps to get the most out of Eighty Chains
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -285,7 +285,7 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
           ) : (
             <>
               <CardDescription>
-                Complete these steps to get the most out of AcreOS
+                Complete these steps to get the most out of Eighty Chains
               </CardDescription>
               {/* A role="progressbar" with no accessible name is announced as
                   "progress bar" and a percentage with no subject. axe:

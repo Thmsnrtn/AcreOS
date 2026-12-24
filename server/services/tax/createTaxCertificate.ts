@@ -78,8 +78,8 @@ const certificateImportFields = {
   bidDownRateBps: z.number().int().min(0).max(10_000).optional(),
   ownerName: z.string().max(240).optional(),
   ownerOccupiedAtSale: z.boolean().optional(),
-  // The county's own redemption deadline, for a state AcreOS has no encoded
-  // rule for (or whose deadline runs from an event AcreOS cannot date). Never
+  // The county's own redemption deadline, for a state Eighty Chains has no encoded
+  // rule for (or whose deadline runs from an event Eighty Chains cannot date). Never
   // used to override a computed deadline; always paired with where it came from.
   redemptionDeadline: z.string().refine(isCalendarDate, "not a calendar date (YYYY-MM-DD)").optional(),
   redemptionDeadlineSource: z.string().trim().min(3).max(500).optional(),
@@ -140,7 +140,7 @@ export type PrepareOutcome =
  *      says why.
  *   2. A deadline was computed from the encoded rule.
  *   3. No deadline can be computed (no rule, or one that runs from an event
- *      AcreOS cannot date): only the county's own deadline, entered with its
+ *      Eighty Chains cannot date): only the county's own deadline, entered with its
  *      source, is recorded — otherwise refuse.
  */
 export function prepareTaxCertificate(organizationId: number, input: unknown): PrepareOutcome {
@@ -188,14 +188,14 @@ function decideTaxCertificate(organizationId: number, data: CertificateDecisionI
       return { kind: "refused", message: "The redemption deadline you entered is before the sale date." };
     }
     recordedDeadline = data.redemptionDeadline;
-    const line = `Redemption deadline entered by the operator (AcreOS has no rule to compute it). Source: ${data.redemptionDeadlineSource}`;
+    const line = `Redemption deadline entered by the operator (Eighty Chains has no rule to compute it). Source: ${data.redemptionDeadlineSource}`;
     notes = notes ? `${notes}\n${line}` : line;
   } else {
     return {
       kind: "refused",
       message: rule
-        ? `The ${data.state.toUpperCase()} redemption deadline runs from an event AcreOS cannot date (${rule.deadlineAnchor.replace(/_/g, " ")}). Enter the deadline from the county's records, with its source.`
-        : `AcreOS has no encoded redemption rule for ${data.state.toUpperCase()}, so it cannot compute the deadline and will not guess one. Enter the deadline from the county's records, with its source.`,
+        ? `The ${data.state.toUpperCase()} redemption deadline runs from an event Eighty Chains cannot date (${rule.deadlineAnchor.replace(/_/g, " ")}). Enter the deadline from the county's records, with its source.`
+        : `Eighty Chains has no encoded redemption rule for ${data.state.toUpperCase()}, so it cannot compute the deadline and will not guess one. Enter the deadline from the county's records, with its source.`,
       details: { needs: ["redemptionDeadline", "redemptionDeadlineSource"] },
     };
   }

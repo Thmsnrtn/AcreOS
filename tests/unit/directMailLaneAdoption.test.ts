@@ -116,13 +116,13 @@ describe("sendDirectMailToLead declares the counterparty lane", () => {
     expect(ctx.purpose).toBe("counterparty");
   });
 
-  it("the return address carries the ORG's name, never AcreOS's", async () => {
+  it("the return address carries the ORG's name, never Eighty Chains'", async () => {
     await communicationsService.sendDirectMailToLead(7, 42, CONTENT);
 
     expect(sendLetter.mock.calls[0][0].from.name).toBe("Brazos Land Partners");
   });
 
-  it("refuses rather than signing the letter 'AcreOS' when the org name is unavailable", async () => {
+  it("refuses rather than signing the letter 'Eighty Chains' when the org name is unavailable", async () => {
     org.value = { id: 42, settings: org.value.settings };
 
     const result = await communicationsService.sendDirectMailToLead(7, 42, CONTENT);

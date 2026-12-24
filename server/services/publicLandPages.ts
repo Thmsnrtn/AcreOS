@@ -36,7 +36,7 @@ function sourceLine(sources: Array<{ name: string; url: string; retrievedOn: str
     .join("; ");
 }
 
-/** The land-facts article for a parcel AcreOS keeps. */
+/** The land-facts article for a parcel Eighty Chains keeps. */
 export function renderLandFactsHtml(land: PublicLandFacts): string {
   const rows = land.rows
     .map((r) => {
@@ -75,13 +75,13 @@ export function renderLandFactsHtml(land: PublicLandFacts): string {
           (t) =>
             `<li><a href="${esc(t.url)}" rel="nofollow noopener">${esc(t.office)}</a> — ${esc(t.pageSays)} (checked ${esc(t.checkedOn)}${t.reachable ? "" : "; refused an automated request"})</li>`,
         )
-        .join("")}</ul><p class="text-xs text-muted-foreground">AcreOS lists where the county publishes; it does not copy sale dates, which move.</p></section>`
+        .join("")}</ul><p class="text-xs text-muted-foreground">Eighty Chains lists where the county publishes; it does not copy sale dates, which move.</p></section>`
     : "";
 
   const deeded = land.deededAcres !== null ? `, deed says ${esc(land.deededAcres)} acres` : "";
   return `<article class="mx-auto max-w-4xl px-4 py-8 space-y-6" data-ssr="land-report">
 <header>
-  <p class="text-xs uppercase tracking-wide text-muted-foreground">Land report · AcreOS</p>
+  <p class="text-xs uppercase tracking-wide text-muted-foreground">Land report · Eighty Chains</p>
   <h1 class="text-2xl font-bold">Parcel ${esc(land.apn)}, ${esc(land.countyLabel)} County, ${esc(land.state)}</h1>
   <p class="text-sm text-muted-foreground">Mapped area ${esc(land.gisAcres.toFixed(2))} acres${deeded}. Parcel record: ${esc(land.source.name)}${
     land.source.retrievedOn ? `, retrieved ${esc(land.source.retrievedOn)}` : ""
@@ -89,7 +89,7 @@ export function renderLandFactsHtml(land: PublicLandFacts): string {
 </header>
 <section>
   <h2 class="text-lg font-semibold">Verified land facts</h2>
-  <p class="text-sm text-muted-foreground">Only facts that passed AcreOS's accuracy check on hand-checked parcels are shown, each with its source, date and confidence. Anything else says "Not available" — it is never estimated.</p>
+  <p class="text-sm text-muted-foreground">Only facts that passed Eighty Chains' accuracy check on hand-checked parcels are shown, each with its source, date and confidence. Anything else says "Not available" — it is never estimated.</p>
   <ul class="mt-3 grid gap-3">${rows}</ul>
 </section>
 <section>
@@ -99,7 +99,7 @@ export function renderLandFactsHtml(land: PublicLandFacts): string {
 ${taxSale}
 <section>
   <p>County data coverage: ${esc(land.countyCoverageLabel ?? "not yet assessed")}.</p>
-  <p><a href="${esc(SIGNUP_PATH)}">Work this parcel in AcreOS — sign up</a> · <a href="/tools/landlocked">Is a parcel landlocked? Check one free</a></p>
+  <p><a href="${esc(SIGNUP_PATH)}">Work this parcel in Eighty Chains — sign up</a> · <a href="/tools/landlocked">Is a parcel landlocked? Check one free</a></p>
   <p class="text-xs text-muted-foreground">Informational only, not a survey, title search or legal opinion. GIS parcel lines are drawn for tax maps; only a survey settles a boundary.</p>
 </section>
 </article>`;
@@ -145,21 +145,21 @@ export function renderCountyGuideHtml(g: CountyGuide): string {
             `<li><a href="${esc(t.url)}" rel="nofollow noopener">${esc(t.office)}</a> — ${esc(t.pageSays)} (checked ${esc(t.checkedOn)}${t.reachable ? "" : "; refused an automated request"})</li>`,
         )
         .join("")}</ul>`
-    : `<p>No tax-sale or delinquency page is in AcreOS's registry for this county yet.</p>`;
+    : `<p>No tax-sale or delinquency page is in Eighty Chains' registry for this county yet.</p>`;
   const sample = g.parcelLinks
     .map((p) => `<li><a href="${esc(p.path)}">Parcel ${esc(p.apn)}</a></li>`)
     .join("");
   return `<article class="mx-auto max-w-4xl px-4 py-8 space-y-6" data-ssr="county-guide">
 <header>
-  <p class="text-xs uppercase tracking-wide text-muted-foreground">County guide · AcreOS</p>
+  <p class="text-xs uppercase tracking-wide text-muted-foreground">County guide · Eighty Chains</p>
   <h1 class="text-2xl font-bold">${esc(g.countyLabel)} County, ${esc(g.state)}: land parcels, road access and tax sales</h1>
-  <p class="text-sm text-muted-foreground">Built only from parcels AcreOS keeps and the sources named on this page. Parcel record: ${esc(g.sourceNames.join(", "))}; retrieved ${esc(g.retrievedFrom)}${
+  <p class="text-sm text-muted-foreground">Built only from parcels Eighty Chains keeps and the sources named on this page. Parcel record: ${esc(g.sourceNames.join(", "))}; retrieved ${esc(g.retrievedFrom)}${
     g.retrievedTo !== g.retrievedFrom ? ` to ${esc(g.retrievedTo)}` : ""
   }.</p>
 </header>
 <section>
   <h2 class="text-lg font-semibold">Parcels</h2>
-  <p><strong>${esc(g.parcelCount.toLocaleString("en-US"))}</strong> parcels kept by AcreOS in ${esc(g.countyLabel)} County.</p>
+  <p><strong>${esc(g.parcelCount.toLocaleString("en-US"))}</strong> parcels kept by Eighty Chains in ${esc(g.countyLabel)} County.</p>
   ${access}
 </section>
 <section>
@@ -173,7 +173,7 @@ export function renderCountyGuideHtml(g: CountyGuide): string {
 </section>
 ${sample ? `<section><h2 class="text-lg font-semibold">Parcel reports in ${esc(g.countyLabel)} County</h2><ul>${sample}</ul></section>` : ""}
 <section>
-  <p><a href="${esc(SIGNUP_PATH.replace("carfax_for_land", "county_guide"))}">Search ${esc(g.countyLabel)} County in AcreOS — sign up</a> · <a href="/tools/landlocked">Check whether a parcel is landlocked</a></p>
+  <p><a href="${esc(SIGNUP_PATH.replace("carfax_for_land", "county_guide"))}">Search ${esc(g.countyLabel)} County in Eighty Chains — sign up</a> · <a href="/tools/landlocked">Check whether a parcel is landlocked</a></p>
   <p class="text-xs text-muted-foreground">GIS parcel lines are drawn for tax maps, not surveyed. A road on the map is not proof of legal access; easements are unknown until the deed is read.</p>
 </section>
 </article>`;
@@ -184,8 +184,8 @@ export function countyGuideJsonLd(g: CountyGuide, url: string): Record<string, u
   return {
     "@context": "https://schema.org",
     "@type": "Dataset",
-    name: `${g.countyLabel} County, ${g.state} land parcels — AcreOS county guide`,
-    description: `Parcel count${g.roadAccess ? ", share with public-road access" : ""}, tax-sale source links and data coverage for ${g.countyLabel} County, ${g.state}, from parcels AcreOS keeps.`,
+    name: `${g.countyLabel} County, ${g.state} land parcels — Eighty Chains county guide`,
+    description: `Parcel count${g.roadAccess ? ", share with public-road access" : ""}, tax-sale source links and data coverage for ${g.countyLabel} County, ${g.state}, from parcels Eighty Chains keeps.`,
     url,
     isAccessibleForFree: true,
     spatialCoverage: { "@type": "AdministrativeArea", name: `${g.countyLabel} County, ${g.state}` },
@@ -194,6 +194,6 @@ export function countyGuideJsonLd(g: CountyGuide, url: string): Record<string, u
       { "@type": "PropertyValue", name: "Parcels kept", value: g.parcelCount },
       ...(g.roadAccess ? [{ "@type": "PropertyValue", name: "Share touching a public road (%)", value: g.roadAccess.publicRoadPct }] : []),
     ],
-    creator: { "@type": "Organization", name: "AcreOS", url: APP_ORIGIN },
+    creator: { "@type": "Organization", name: "Eighty Chains", url: APP_ORIGIN },
   };
 }

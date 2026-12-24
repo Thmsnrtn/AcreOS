@@ -1,7 +1,7 @@
 /**
  * Prototype reference: /acreos-landing/sections-2.jsx → DayInLife (lines 6-72)
  *
- * Side-by-side comparison: a Tuesday before AcreOS vs with AcreOS.
+ * Side-by-side comparison: a Tuesday before Eighty Chains vs with Eighty Chains.
  * Each column is a timeline of timestamped events. Foot rows summarize
  * the day's outcome — red for "before", green for "after".
  *
@@ -45,7 +45,7 @@ const AFTER = [
 ];
 
 const ILLUSTRATIVE_NOTE =
-  "Illustrative example. This is a written scenario showing the shape of the workflow — the times, counts and tools are not measurements from AcreOS customers, and no hours-saved figure is claimed.";
+  "Illustrative example. This is a written scenario showing the shape of the workflow — the times, counts and tools are not measurements from Eighty Chains customers, and no hours-saved figure is claimed.";
 
 export function DayInLife({ copy }: { copy: LandingCopy["day"] }) {
   const c = copy;
@@ -58,7 +58,7 @@ export function DayInLife({ copy }: { copy: LandingCopy["day"] }) {
       <div className="lp-day-grid">
         <div className="lp-day-col lp-day-before">
           <div className="lp-day-col-head">
-            <h3 className="lp-day-col-label">Before AcreOS</h3>
+            <h3 className="lp-day-col-label">Before Eighty Chains</h3>
             <span className="lp-day-col-meta">Illustrative</span>
           </div>
           {BEFORE.map((x, i) => (
@@ -74,7 +74,7 @@ export function DayInLife({ copy }: { copy: LandingCopy["day"] }) {
 
         <div className="lp-day-col lp-day-after">
           <div className="lp-day-col-head">
-            <h3 className="lp-day-col-label lp-day-col-label-after">With AcreOS</h3>
+            <h3 className="lp-day-col-label lp-day-col-label-after">With Eighty Chains</h3>
             <span className="lp-day-col-meta">Illustrative</span>
           </div>
           {AFTER.map((x, i) => (

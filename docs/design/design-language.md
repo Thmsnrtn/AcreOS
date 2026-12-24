@@ -1,13 +1,13 @@
-# AcreOS Design Language
+# Eighty Chains Design Language
 
-> **Canonical, code-synced source of truth for the AcreOS visual + interaction
+> **Canonical, code-synced source of truth for the Eighty Chains visual + interaction
 > system.** This document supersedes `docs/design/SYSTEM-V1.md` (Kai Brennan,
 > 2026-06-01) and `docs/unified-build/DESIGN-SYSTEM.md`. Those remain as history
 > but are no longer authoritative — when they disagree with this file, this file
 > wins.
 >
 > **Status:** Phase 2 (Tahoe elevation) — Wave F foundation. Strategic frame:
-> AcreOS is "a Snow Leopard with a Tahoe-grade materials kit already installed."
+> Eighty Chains is "a Snow Leopard with a Tahoe-grade materials kit already installed."
 > The kit (materials, motion, themes, type) is built; this document *consolidates*
 > it into one switchable system, codifies the three green-field scales
 > (spacing/grid, z-index, translucency), and points at the CI ratchets that
@@ -26,8 +26,9 @@
 
 Recorded in `docs/company/founder-decisions-2026-10-18-fieldstone.md`:
 
-1. **Fieldstone is the default visual identity** — forest, limestone, sage and
-   restrained brass.
+1. **Fieldstone is the default visual identity** — forest, limestone and sage
+   with a lime accent (brass until
+   `docs/company/founder-decisions-2026-12-22-eighty-chains.md`).
 2. **Exactly three curated colorways: Fieldstone, Bedrock, Meridian.** They
    share every layout, type rule, spacing rule, navigation, icon, component,
    interaction pattern and information hierarchy. A colorway changes the
@@ -45,7 +46,7 @@ Recorded in `docs/company/founder-decisions-2026-10-18-fieldstone.md`:
    an accommodation is on). Device reduced-motion works automatically.
 7. **Company logos and colours belong to Company branding**, which never
    overrides a person's accessibility or reading preferences.
-8. The product stays **AcreOS**; Fieldstone/Bedrock/Meridian are colorway names.
+8. The product is **Eighty Chains**; Fieldstone/Bedrock/Meridian are colorway names.
 9. Illustrative figures and parcels from the design concepts never become
    product data.
 
@@ -58,7 +59,7 @@ These gate the Phase-2 elevation and are settled (items 3 and 4 superseded by
    not just consolidation. Sequencing: foundation (this doc + the 3 token scales
    + ratchets) → bold re-skin (Wave R) → signature moments (Wave S).
 2. **Glass/depth is the systematic house language.** Liquid-glass + tokenized
-   depth (z-index + translucency) is committed system-wide — AcreOS is a
+   depth (z-index + translucency) is committed system-wide — Eighty Chains is a
    Tahoe-depth product. See §2 Materials.
 3. **2–3 flagship themes** designed + QA'd to the full bar; the rest stay
    available but flagged experimental/extended. See §1.1.

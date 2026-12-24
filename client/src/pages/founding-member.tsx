@@ -42,7 +42,7 @@ export default function FoundingMemberPage() {
     },
   });
   const open = q.data?.available === true ? q.data.offer : null;
-  usePageMeta("Founding-member yearly plan", "AcreOS founding-member yearly plan.");
+  usePageMeta("Founding-member yearly plan", "Eighty Chains founding-member yearly plan.");
   // Never indexed: the offer is temporary and may be closed.
   useEffect(() => {
     const tag = document.createElement("meta");

@@ -90,9 +90,9 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     category: "lifecycle.onboarding",
     channel: "email",
     version: 1,
-    subject: "Welcome to AcreOS, {firstName}",
+    subject: "Welcome to Eighty Chains, {firstName}",
     body:
-      "Glad you're here. AcreOS is built for Land Investors, not generic " +
+      "Glad you're here. Eighty Chains is built for Land Investors, not generic " +
       "property-investor CRMs — so you'll see surfaces that map to how you " +
       "actually work: parcels, due diligence, blind offers, deal pipeline. " +
       "Your first move is to add a parcel or import a county list. Need a " +
@@ -107,7 +107,7 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     subject: "Picking up where you left off",
     body:
       "We noticed you stepped away during setup — totally fine. Most Land " +
-      "Investors find AcreOS clicks once they have one parcel imported. " +
+      "Investors find Eighty Chains clicks once they have one parcel imported. " +
       "Here's a 90-second resume link that drops you back into the exact " +
       "step you stopped on. {resumeUrl}",
     trigger: "Onboarding incomplete after 48h (D2).",
@@ -129,7 +129,7 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     category: "lifecycle.milestone",
     channel: "email",
     version: 1,
-    subject: "How's your first week with AcreOS?",
+    subject: "How's your first week with Eighty Chains?",
     body:
       "You've been with us for a week. Quick check: is anything getting in " +
       "the way? Reply with one word — 'great', 'stuck', or 'questions' — " +
@@ -141,7 +141,7 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     category: "lifecycle.milestone",
     channel: "email",
     version: 1,
-    subject: "Three AcreOS features most Land Investors miss",
+    subject: "Three Eighty Chains features most Land Investors miss",
     body:
       "You've got the basics down. Here are three features power users " +
       "rely on that you haven't touched yet: blind-offer wizard " +
@@ -155,10 +155,10 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     category: "lifecycle.retention",
     channel: "email",
     version: 1,
-    subject: "Quick AcreOS pulse check",
+    subject: "Quick Eighty Chains pulse check",
     body:
       "30 days in. On a 0–10 scale, how likely are you to recommend " +
-      "AcreOS to another Land Investor? {npsUrl}",
+      "Eighty Chains to another Land Investor? {npsUrl}",
     trigger: "T+30 days from first paid event.",
   },
   d60_retention: {
@@ -166,7 +166,7 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     category: "lifecycle.retention",
     channel: "email",
     version: 1,
-    subject: "Two months in — your AcreOS scoreboard",
+    subject: "Two months in — your Eighty Chains scoreboard",
     body:
       "60 days. {parcelsCount} parcels tracked, {offersSent} offers sent, " +
       "{dealsClosed} deals closed. The Land Investors who stick around " +
@@ -178,7 +178,7 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     category: "lifecycle.retention",
     channel: "email",
     version: 1,
-    subject: "Your AcreOS quarter — by the numbers",
+    subject: "Your Eighty Chains quarter — by the numbers",
     body:
       "Three months in. Revenue tracked: ${revenueTracked}. Leads in " +
       "system: {leadCount}. Deals closed: {dealsClosed}. " +
@@ -192,7 +192,7 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     version: 1,
     subject: "We noticed things slowed down",
     body:
-      "Your AcreOS usage has dropped meaningfully this past week. That's " +
+      "Your Eighty Chains usage has dropped meaningfully this past week. That's " +
       "usually a sign something isn't clicking. Anything we can fix? Reply " +
       "and a human will actually read it.",
     trigger: "Usage down > 50% across 7-day window.",
@@ -253,7 +253,7 @@ export const LIFECYCLE_MESSAGES: Record<LifecycleMessageKey, LifecycleMessage> =
     category: "lifecycle.winback",
     channel: "email",
     version: 1,
-    subject: "Quarter check-in from AcreOS",
+    subject: "Quarter check-in from Eighty Chains",
     body:
       "It's been 90 days. {winbackPitch} Here's what's new since you left: " +
       "{whatsNewSummary}. {reactivationUrl}",
@@ -301,7 +301,7 @@ export type WinbackApproach =
   | "reonboarding_offer"
   /** Gentle "we built X since you left" — the lowest-pressure touch. */
   | "gentle_update"
-  /** No outreach. Respect the explicit signal that AcreOS wasn't a fit. */
+  /** No outreach. Respect the explicit signal that Eighty Chains wasn't a fit. */
   | "no_touch";
 
 export interface WinbackCell {
@@ -384,19 +384,19 @@ const WINBACK_MATRIX: WinbackCell[] = [
     "not_using",
     "solo",
     "reonboarding_offer",
-    "We'll set AcreOS up with you live, in 20 minutes — no upsell.",
+    "We'll set Eighty Chains up with you live, in 20 minutes — no upsell.",
   ),
   cell(
     "not_using",
     "operator",
     "reonboarding_offer",
-    "We'll set AcreOS up with you live, in 20 minutes — no upsell.",
+    "We'll set Eighty Chains up with you live, in 20 minutes — no upsell.",
   ),
   cell(
     "not_using",
     "empire",
     "reonboarding_offer",
-    "We'll set AcreOS up with you live, in 20 minutes — no upsell.",
+    "We'll set Eighty Chains up with you live, in 20 minutes — no upsell.",
   ),
   // Wrong-fit row — no touches.
   cell("wrong_fit", "solo", "no_touch", ""),

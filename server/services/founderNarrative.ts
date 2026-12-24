@@ -767,7 +767,7 @@ function buildFallbackLetter(s: MonthlySummary): string {
   return lines.join("\n");
 }
 
-const NARRATIVE_SYSTEM_PROMPT = `You are the AcreOS Chief of Staff writing the monthly operations letter to the founder, Thomas.
+const NARRATIVE_SYSTEM_PROMPT = `You are the Eighty Chains Chief of Staff writing the monthly operations letter to the founder, Thomas.
 
 Voice and rules:
 - Single narrator, never "the team decided" — write as one voice synthesizing across all 12 agents.

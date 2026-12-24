@@ -103,7 +103,7 @@ const CERT_ROW = {
 const SIM_NOTICE_EVENT = {
   organizationId: 77, certificateId: CERT_ID, eventType: "redemption_notice_recorded",
   eventDate: "2026-11-20", recordedAt: "2026-11-20T10:00:00.000Z",
-  detail: { method: "certified mail via AcreOS", sentViaRail: true, providerId: "sim_T9DRILL", testMode: true },
+  detail: { method: "certified mail via Eighty Chains", sentViaRail: true, providerId: "sim_T9DRILL", testMode: true },
 };
 const H = vi.hoisted(() => ({
   rows: {} as Record<string, unknown[]>,
@@ -208,7 +208,7 @@ describe("T9 drill 1 — the notice gate: ready only on recorded requirements + 
     }
   });
 
-  it("refuses when no notice requirements are recorded — AcreOS never improvises statutory language", () => {
+  it("refuses when no notice requirements are recorded — Eighty Chains never improvises statutory language", () => {
     const r = assessTaxNoticeReadiness(gate({ procedureFields: null }));
     expect(r).toMatchObject({ ready: false, code: "notice_requirements_not_recorded" });
   });
@@ -225,7 +225,7 @@ describe("T9 drill 1 — a notice recorded in test mode projects as simulated, n
     purchaseAmountCents: 600_000,
     bidDownRateBps: null,
     redemptionDeadline: "2026-11-23",
-    deadlineBasis: "computed by AcreOS from its encoded GA rule — preliminary",
+    deadlineBasis: "computed by Eighty Chains from its encoded GA rule — preliminary",
     interest: { interestCents: 120_000, asOfDate: "2026-11-23", refusalReason: null, preliminary: true },
     subsequentTaxRule: null,
     events: [
@@ -233,7 +233,7 @@ describe("T9 drill 1 — a notice recorded in test mode projects as simulated, n
         eventType: "redemption_notice_recorded",
         eventDate: "2026-11-20",
         ruleCited: { kind: "procedure_object", source: "SYNTHETIC procedure v1" },
-        detail: { method: "certified mail via AcreOS", note: null, sentViaRail: true, providerId: "sim_T9DRILL", testMode: true },
+        detail: { method: "certified mail via Eighty Chains", note: null, sentViaRail: true, providerId: "sim_T9DRILL", testMode: true },
         recordedBy: "u",
         recordedAt: "2026-11-20T10:00:00.000Z",
       },
@@ -276,7 +276,7 @@ describe("T9 drill 3a — the clock mismatch flag (GA Fulton pattern): flagged, 
     saleDate: "2026-04-01",
     redemptionDeadline: "2027-04-01",
     deadlineSource: "computed_preliminary",
-    deadlineBasis: "computed by AcreOS from its encoded GA rule — preliminary",
+    deadlineBasis: "computed by Eighty Chains from its encoded GA rule — preliminary",
     purchaseAmountCents: 600_000,
     today: "2026-11-23",
     procedurePeriod: { months: 6, source: "SYNTHETIC Fulton County procedure", asOf: "2026-06-01", version: 1 },

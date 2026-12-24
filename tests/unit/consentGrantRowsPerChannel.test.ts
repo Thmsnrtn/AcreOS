@@ -172,7 +172,7 @@ describe("every grant writer records per-channel TCPA grants", () => {
 // ── The AI-voice call gate reads this table: its verdict must not move ─────
 describe("the AI-voice gate gives the same verdict for bundled and per-channel grants", () => {
   const at = (m: number) => new Date(Date.UTC(2026, 10, 3, 12, m));
-  const AI_TEXT = "I agree AcreOS may call me using an artificial or AI-generated voice.";
+  const AI_TEXT = "I agree Eighty Chains may call me using an artificial or AI-generated voice.";
   const grant = (channels: string[], m: number, over: Partial<ConsentEventRow> = {}): ConsentEventRow => ({
     eventType: "granted",
     channels,

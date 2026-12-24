@@ -141,7 +141,7 @@ export async function promoteToGoldenCase(
  */
 export async function getGoldenCases(agent: string): Promise<typeof scpGoldenCases.$inferSelect[]> {
   return unscopedForPlatformOps(
-    "golden cases for one internal company agent — AcreOS's OWN company-agent regression suite. The table carries a nullable org_id, but promoteToGolden — its only writer — never sets it, so every row is platform-owned, and every reader is behind app.use('/api/scp/v2', isAuthenticated, requireFounder)",
+    "golden cases for one internal company agent — Eighty Chains' OWN company-agent regression suite. The table carries a nullable org_id, but promoteToGolden — its only writer — never sets it, so every row is platform-owned, and every reader is behind app.use('/api/scp/v2', isAuthenticated, requireFounder)",
   ).query.scpGoldenCases.findMany({
     where: eq(scpGoldenCases.agentCodename, agent),
     orderBy: [sql`created_at DESC`],
@@ -157,7 +157,7 @@ export async function getAllGoldenCases(): Promise<{
   recentCases: typeof scpGoldenCases.$inferSelect[];
 }> {
   const allCases = await unscopedForPlatformOps(
-    "golden cases across every internal company agent — AcreOS's OWN company-agent regression suite. The table carries a nullable org_id, but promoteToGolden — its only writer — never sets it, so every row is platform-owned, and every reader is behind app.use('/api/scp/v2', isAuthenticated, requireFounder)",
+    "golden cases across every internal company agent — Eighty Chains' OWN company-agent regression suite. The table carries a nullable org_id, but promoteToGolden — its only writer — never sets it, so every row is platform-owned, and every reader is behind app.use('/api/scp/v2', isAuthenticated, requireFounder)",
   ).query.scpGoldenCases.findMany({
     orderBy: [sql`created_at DESC`],
   });

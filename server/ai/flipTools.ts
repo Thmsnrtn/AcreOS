@@ -13,7 +13,7 @@
  *
  * FD5: there is NO send tool here of any kind — no contractor message, no
  * lender notice, nothing outbound. Pax reads and records; anything that
- * would leave AcreOS stays on the operator's own surfaces behind a human tap.
+ * would leave Eighty Chains stays on the operator's own surfaces behind a human tap.
  *
  * Ask-before (record_exit_facts): an exit decision and the realized facts
  * are write-once, consequential records, so the tool sits in
@@ -406,7 +406,7 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
       coverage: coverage(
         "this answer reads ONE rehab project in THIS account — its scope lines, kickoff baseline, status log, " +
           "recorded holding-cost entries, change orders, exit decisions and realized facts as recorded here. " +
-          "It shows what is recorded, not costs paid outside AcreOS and never recorded.",
+          "It shows what is recorded, not costs paid outside Eighty Chains and never recorded.",
       ),
       asOf: clock.now().toISOString().slice(0, 10),
       rehab: shapeRehab(rehab),
@@ -604,7 +604,7 @@ export async function paxAppendHoldingCostEntry(
     data: {
       message:
         "Recorded the holding-cost entry on the rehab. This is a record of a cost the customer incurred — " +
-        "AcreOS paid nothing and sent nothing.",
+        "Eighty Chains paid nothing and sent nothing.",
       rehabId: rehab.id,
       entry,
     },
@@ -704,7 +704,7 @@ export async function paxRecordExitFacts(
       data: {
         message:
           "Recorded the realized facts on the rehab, as approved. This records the outcome the customer reported — " +
-          "AcreOS moved no money and sent nothing.",
+          "Eighty Chains moved no money and sent nothing.",
         rehabId: rehab.id,
         realized: { salePriceCents, sellingCostsCents, closingDate },
       },
@@ -818,7 +818,7 @@ export async function paxRecordExitFacts(
       data: {
         message:
           "Recorded the exit decision on the rehab, as approved. This records the customer's decision — " +
-          "AcreOS listed nothing, sold nothing and sent nothing.",
+          "Eighty Chains listed nothing, sold nothing and sent nothing.",
         rehabId: rehab.id,
         decisionId: recorded.id,
         exitKind,

@@ -660,9 +660,9 @@ function ThrottleDialog({
 
 function DraftEmailDialog({ orgId, orgName }: { orgId: number; orgName: string }) {
   const [open, setOpen] = useState(false);
-  const [subject, setSubject] = useState(`AcreOS usage check-in — ${orgName}`);
+  const [subject, setSubject] = useState(`Eighty Chains usage check-in — ${orgName}`);
   const [body, setBody] = useState(
-    `Hi,\n\nYour AcreOS account has been running hot on outreach this month. Want to compare notes on what's working and where to dial things back?\n\nTom`,
+    `Hi,\n\nYour Eighty Chains account has been running hot on outreach this month. Want to compare notes on what's working and where to dial things back?\n\nTom`,
   );
   const [draft, setDraft] = useState<{ mailto: string | null } | null>(null);
   const { toast } = useToast();
