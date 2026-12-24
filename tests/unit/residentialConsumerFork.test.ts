@@ -256,7 +256,7 @@ describe("AVM chokepoint — generateValuation forks by org businessType", () =>
     expect(result.confidence).toBe(88); // ATTOM's own score, not invented
     expect(result.confidenceInterval).toEqual({ low: 390000, high: 431000 });
     expect(result.methodology).toContain("ATTOM AVM");
-    expect(result.methodology).toContain("not the Eighty Chains land model");
+    expect(result.methodology).toContain("not the RangeMeridian land model");
 
     expect(insertedRows).toHaveLength(1);
     expect(insertedRows[0].modelVersion).toBe("attom_avm");

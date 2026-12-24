@@ -273,7 +273,7 @@ describe("New lease — what the server says is shown, in a plain sentence", () 
   it("a request that never reached the server says nothing was saved", async () => {
     leaseReply = "network-down";
     await submit();
-    expect(h.toasts.at(-1)?.description).toMatch(/couldn't reach Eighty Chains, so nothing was saved/);
+    expect(h.toasts.at(-1)?.description).toMatch(/couldn't reach RangeMeridian, so nothing was saved/);
   });
 });
 

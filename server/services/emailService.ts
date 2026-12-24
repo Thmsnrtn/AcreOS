@@ -20,8 +20,8 @@ import { raiseAlert } from "./alertSpine";
 // copy of the rule.
 import type { CounterpartyHit } from "./autopilot/hands/counterpartyMatch";
 import { clock } from "../utils/clock";
-import { EMAIL_BUTTON_COLOR, emailLogoHtml } from "../utils/emailLogo";
 import { isEmailShape } from "@shared/security/emailShape";
+import { emailLogoHtml } from "../utils/emailLogo";
 
 /**
  * Eleonora deliverability — Phase 1 §10 / Week 7-8.
@@ -105,24 +105,24 @@ type SendLane = 'system' | 'counterparty';
  * THE DEFECT THIS CLOSES. This function used to take only an orgId, and its
  * first line returned the platform secret unconditionally:
  *
- *     if (CAN_SPAM_MAILING_ADDRESS) return { address: …, brandName: 'Eighty Chains' };
+ *     if (CAN_SPAM_MAILING_ADDRESS) return { address: …, brandName: 'RangeMeridian' };
  *
  * That short-circuited BEFORE the org was ever looked at, so whenever the
- * platform secret is set — i.e. in production — EVERY footer carried EIGHTY CHAINS'
- * postal address under the literal brand 'Eighty Chains', including a customer's
+ * platform secret is set — i.e. in production — EVERY footer carried RANGEMERIDIAN'S
+ * postal address under the literal brand 'RangeMeridian', including a customer's
  * counterparty campaign to a landowner. Two things wrong at once: it re-fronts
  * the platform identity onto the customer's deal mail, and it violates
  * CAN-SPAM §5(a)(5), which requires the SENDER's physical address — the sender
- * of counterparty mail is the CUSTOMER, not Eighty Chains. Naming the wrong entity is
+ * of counterparty mail is the CUSTOMER, not RangeMeridian. Naming the wrong entity is
  * not a cosmetic slip; it is an untrue statement about who sent the message.
  *
  * Lane contract:
  *   counterparty — the sending ORG's own address under the org's own name, or
- *     null. The platform secret and the literal 'Eighty Chains' are UNREACHABLE on
+ *     null. The platform secret and the literal 'RangeMeridian' are UNREACHABLE on
  *     this lane. Nothing on file ⇒ the caller omits the line entirely; this
  *     file's rule is "never a placeholder", and a substitute address is worse
  *     than an omitted one.
- *   system — Eighty Chains talking to its own users. Platform secret first, then the
+ *   system — RangeMeridian talking to its own users. Platform secret first, then the
  *     org's own address branded with the org's own name (2026-07 audit), then
  *     null.
  *
@@ -138,7 +138,7 @@ async function resolveCanSpamAddress(
   orgId: number | undefined,
   lane: SendLane,
 ): Promise<{ address: string; brandName: string | null } | null> {
-  // The platform postal address belongs on Eighty Chains' OWN mail and nowhere else.
+  // The platform postal address belongs on RangeMeridian's OWN mail and nowhere else.
   if (lane !== 'counterparty' && CAN_SPAM_MAILING_ADDRESS) {
     return { address: CAN_SPAM_MAILING_ADDRESS, brandName: PRODUCT_NAME };
   }
@@ -149,7 +149,7 @@ async function resolveCanSpamAddress(
     if (!address) return null;
     const orgName = org?.name?.trim() || null;
     if (lane === 'counterparty') {
-      // Brand STRICTLY the sending org. No 'Eighty Chains' default here: signing a
+      // Brand STRICTLY the sending org. No 'RangeMeridian' default here: signing a
       // customer's letter to their own seller with OUR name is exactly the
       // re-fronting the 2026-07-17 ruling bans. An org with no name on file
       // renders the address alone.
@@ -157,8 +157,8 @@ async function resolveCanSpamAddress(
     }
     // 2026-07 audit: when the address comes from the SENDING ORG's own
     // records, the footer must be branded with THAT org's name — the old
-    // "Eighty Chains · {customer address}" form printed a customer's address as if
-    // it were Eighty Chains' postal address (misleading and, for platform
+    // "RangeMeridian · {customer address}" form printed a customer's address as if
+    // it were RangeMeridian's postal address (misleading and, for platform
     // lifecycle mail to that very customer, their own address labeled as
     // ours).
     return { address, brandName: orgName || PRODUCT_NAME };
@@ -341,7 +341,7 @@ function getPlatformCredentials(): AWSCredentials {
     secretAccessKey,
     region,
     fromEmail,
-    // PLATFORM LANE ONLY. This display name is Eighty Chains' own, and the
+    // PLATFORM LANE ONLY. This display name is RangeMeridian's own, and the
     // counterparty branch in performSend never reads it — see the
     // `fromNameFinal` assignment there.
     fromName: process.env.AWS_SES_FROM_NAME || EMAIL_SENDER_NAME,
@@ -488,7 +488,7 @@ async function resolveCounterpartyIdentity(organizationId: number) {
  *    verified sending domain. Without either, every counterparty message is
  *    refused by the transport (founder decision 2026-07-17, BYO rails).
  *  - `ownSesCredentials`: the org's OWN AWS account carries the send, so the
- *    provider cost is the customer's, not Eighty Chains'.
+ *    provider cost is the customer's, not RangeMeridian's.
  */
 export async function counterpartyEmailIdentityStatus(organizationId: number): Promise<{
   canSend: boolean;
@@ -544,7 +544,7 @@ export interface EmailOptions {
    *  - "counterparty" — deal mail to the customer's sellers/buyers/borrowers.
    *    REQUIRES the org's own identity (BYO SES creds or verified sending
    *    domain); refused honestly otherwise — never falls back to @acreos.io.
-   *  - "system" (default) — Eighty Chains talking to its own users (trial, win-back,
+   *  - "system" (default) — RangeMeridian talking to its own users (trial, win-back,
    *    digests, receipt/dunning fallbacks). May use the platform identity.
    * Every NEW lead/buyer/borrower-facing call site MUST set "counterparty".
    */
@@ -799,7 +799,7 @@ export class EmailService {
   private async performSend(options: EmailOptions): Promise<EmailResult> {
     const startTime = clock.nowMs();
     // ONE reading of the lane for the whole send. Everything downstream that
-    // could put Eighty Chains' name or address on a customer's counterparty mail —
+    // could put RangeMeridian's name or address on a customer's counterparty mail —
     // the From: display name and the CAN-SPAM footer — branches on THIS, not
     // on `options.purpose` re-read ad hoc, so the two can never disagree.
     // Undeclared stays 'system' by the documented default; the undeclared-lane
@@ -809,7 +809,7 @@ export class EmailService {
     // Display name for the counterparty lane, resolved once (below) while the
     // org's identity is being checked, so the retry loop makes no extra DB
     // calls. null = no honest display name available ⇒ send with a bare
-    // address rather than signing the customer's mail "Eighty Chains".
+    // address rather than signing the customer's mail "RangeMeridian".
     let counterpartyFromName: string | null = null;
     const config: RetryConfig = {
       ...DEFAULT_RETRY_CONFIG,
@@ -885,11 +885,11 @@ export class EmailService {
     toAddresses.push(...suppressionCheck.allowed);
 
     // Platform-wide owner opt-out (W5a). Counterparty mail is outreach to a
-    // customer's sellers/buyers/owners; an owner who asked Eighty Chains to stop all
+    // customer's sellers/buyers/owners; an owner who asked RangeMeridian to stop all
     // contact is dropped here for every org, FAIL CLOSED. A transactional
     // counterparty notice (a §1026.41 periodic statement to a borrower on an
     // existing loan) is servicing of a contract, not outreach, and is not
-    // stopped by an outreach opt-out. System mail goes to Eighty Chains' own users.
+    // stopped by an outreach opt-out. System mail goes to RangeMeridian's own users.
     if (lane === 'counterparty' && options.transactional !== true && toAddresses.length > 0) {
       const ownerRefusals: string[] = [];
       const ownerAllowed: string[] = [];
@@ -903,7 +903,7 @@ export class EmailService {
           success: false,
           error: plainRefusal({
             what: 'The email was not sent',
-            why: `${ownerRefusals.length === 1 ? 'The recipient' : 'Every recipient'} asked Eighty Chains to stop all contact, and that request covers every account`,
+            why: `${ownerRefusals.length === 1 ? 'The recipient' : 'Every recipient'} asked RangeMeridian to stop all contact, and that request covers every account`,
             unlock: 'Leave this owner out of your outreach; there is nothing to override',
           }),
           errorType: 'recipient_rejected',
@@ -1071,10 +1071,10 @@ export class EmailService {
       }
 
       // The DISPLAY NAME is part of the identity too. `getSESClient` falls
-      // back to `AWS_SES_FROM_NAME || 'Eighty Chains'` for the platform credentials,
+      // back to `AWS_SES_FROM_NAME || 'RangeMeridian'` for the platform credentials,
       // so a counterparty send riding the customer's own verified DOMAIN
       // (orgIdentity, platform AWS creds) would otherwise go out as
-      // "Eighty Chains <mail@customer-domain.com>" — our name on their deal mail,
+      // "RangeMeridian <mail@customer-domain.com>" — our name on their deal mail,
       // which is the same re-fronting the address footer used to commit.
       counterpartyFromName =
         options.fromName?.trim() ||
@@ -1111,7 +1111,7 @@ export class EmailService {
       // other consumer (the autopilot hand, where the question is "is this
       // anybody's counterparty anywhere"). Here the opposite scoping is
       // correct, and the difference is not an oversight: one person can
-      // legitimately be an Eighty Chains user AND appear in a DIFFERENT org's leads
+      // legitimately be a RangeMeridian user AND appear in a DIFFERENT org's leads
       // table. A cross-org hit is not THIS send's counterparty, and refusing on
       // it would block mail to a real paying customer. The autopilot hand can
       // afford that false positive — it guards one founder-tapped action; this
@@ -1186,7 +1186,7 @@ export class EmailService {
           );
 
           // ── AN ORG'S OWN PEOPLE ARE THE `system` LANE, BY DEFINITION ──────
-          // The founder rule defines `system` as "Eighty Chains talking to its own
+          // The founder rule defines `system` as "RangeMeridian talking to its own
           // users". BEING A LEAD AND BEING A USER ARE NOT MUTUALLY EXCLUSIVE,
           // and the first cut of this guard treated them as if they were —
           // refusing on a same-org counterparty hit with no membership check at
@@ -1263,7 +1263,7 @@ export class EmailService {
               `mail (founder decision, 2026-07-17), so an undeclared counterparty send refuses instead of ` +
               `defaulting (founder ruling, 2026-08-16). Fix the CALL SITE: set \`purpose: 'counterparty'\` if this ` +
               `is deal mail — and connect the org's own email identity (Settings → Connections) so it can go out ` +
-              `on their sender — or set \`purpose: 'system'\` if the match is wrong and this really is Eighty Chains ` +
+              `on their sender — or set \`purpose: 'system'\` if the match is wrong and this really is RangeMeridian ` +
               `talking to its own user. Nothing was sent.`,
             errorType: 'configuration_error',
             attempts: 0,
@@ -1295,9 +1295,9 @@ export class EmailService {
         // identity records (DKIM/SPF/DMARC) the founder published.
         let fromAddress = options.from || defaultFromEmail;
         // Lane-aware display name. On the counterparty lane the platform
-        // default ('Eighty Chains', or AWS_SES_FROM_NAME) is UNREACHABLE: we use the
+        // default ('RangeMeridian', or AWS_SES_FROM_NAME) is UNREACHABLE: we use the
         // customer's own name or NO display name at all. A bare address is
-        // honest; "Eighty Chains" on a customer's letter to their seller is not.
+        // honest; "RangeMeridian" on a customer's letter to their seller is not.
         const fromNameFinal: string | null =
           lane === 'counterparty'
             ? counterpartyFromName
@@ -1402,11 +1402,11 @@ export class EmailService {
         if (shouldRenderCanSpamFooter(options)) {
           // CAN-SPAM §5: render a real postal address when we have one, and
           // NEVER ship a literal placeholder. If nothing is resolvable, the
-          // system lane still names Eighty Chains (it IS the sender there) while the
+          // system lane still names RangeMeridian (it IS the sender there) while the
           // counterparty lane drops the line entirely — see below.
           const resolved = await resolveCanSpamAddress(options.organizationId, lane);
           // On the counterparty lane an unresolvable footer OMITS the line —
-          // it must never degrade to the literal 'Eighty Chains', which is what the
+          // it must never degrade to the literal 'RangeMeridian', which is what the
           // old unconditional fallback did.
           const brandLine = resolved
             ? (resolved.brandName ? `${resolved.brandName} &middot; ${resolved.address}` : resolved.address)
@@ -1584,7 +1584,7 @@ export class EmailService {
       /**
        * Lane for the underlying send (founder decision, 2026-07-17). Forwarded
        * verbatim to sendEmail — this wrapper does NOT decide the lane, because
-       * only the call site knows whether the recipient is one of Eighty Chains' own
+       * only the call site knows whether the recipient is one of RangeMeridian's own
        * users or one of the customer's counterparties. Omitted here means
        * omitted there, so the sendEmail default ("system") still applies and a
        * miswired lane stays visible as an absent field rather than an
@@ -1607,7 +1607,7 @@ export class EmailService {
         html: this.buildNotificationTemplate(options.templateData),
       },
       welcome: {
-        subject: 'Welcome to Eighty Chains',
+        subject: 'Welcome to RangeMeridian',
         html: this.buildWelcomeTemplate(options.templateData),
         // CAN-SPAM safety: welcome emails carry marketing-ish CTAs (campaigns,
         // dashboard nudges) so we treat them as commercial and apply the
@@ -1619,11 +1619,11 @@ export class EmailService {
         html: this.buildAlertTemplate(options.templateData),
       },
       founder_briefing: {
-        subject: options.templateData.subject || `Eighty Chains Daily Briefing — ${clock.now().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
+        subject: options.templateData.subject || `RangeMeridian Daily Briefing — ${clock.now().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`,
         html: this.buildFounderBriefingTemplate(options.templateData),
       },
       churn_rescue: {
-        subject: options.templateData.subject || 'A note from Eighty Chains',
+        subject: options.templateData.subject || 'A note from RangeMeridian',
         html: this.buildChurnRescueTemplate(options.templateData),
       },
     };
@@ -1805,14 +1805,14 @@ export class EmailService {
       <html>
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: #123B32; padding: 30px; border-radius: 10px 10px 0 0;">
+        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0;">
           <h1 style="color: white; margin: 0; font-size: 24px;">Verify Your Email</h1>
         </div>
         <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
           <p>Hi ${data.name || 'there'},</p>
           <p>Please verify your email address by clicking the button below:</p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.verificationUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Verify Email</a>
+            <a href="${data.verificationUrl}" style="background: #667eea; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Verify Email</a>
           </div>
           <p style="color: #666; font-size: 14px;">If you didn't create an account, you can safely ignore this email.</p>
           <p style="color: #666; font-size: 14px;">This link expires in ${data.expiresIn || '24 hours'}.</p>
@@ -1828,14 +1828,14 @@ export class EmailService {
       <html>
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: #123B32; padding: 30px; border-radius: 10px 10px 0 0;">
+        <div style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); padding: 30px; border-radius: 10px 10px 0 0;">
           <h1 style="color: white; margin: 0; font-size: 24px;">Reset Your Password</h1>
         </div>
         <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
           <p>Hi ${data.name || 'there'},</p>
           <p>We received a request to reset your password. Click the button below to create a new password:</p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.resetUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Reset Password</a>
+            <a href="${data.resetUrl}" style="background: #f5576c; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Reset Password</a>
           </div>
           <p style="color: #666; font-size: 14px;">If you didn't request this, you can safely ignore this email.</p>
           <p style="color: #666; font-size: 14px;">This link expires in ${data.expiresIn || '1 hour'}.</p>
@@ -1873,8 +1873,8 @@ export class EmailService {
       <html>
       <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
       <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: #123B32; padding: 30px; border-radius: 10px 10px 0 0;">
-          <h1 style="color: white; margin: 0; font-size: 24px;">Welcome to Eighty Chains!</h1>
+        <div style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); padding: 30px; border-radius: 10px 10px 0 0;">
+          <h1 style="color: white; margin: 0; font-size: 24px;">Welcome to RangeMeridian!</h1>
         </div>
         <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
           <p>Hi ${data.firstName || data.name || 'there'},</p>
@@ -1887,7 +1887,7 @@ export class EmailService {
           </ul>
           ${data.dashboardUrl ? `
             <div style="text-align: center; margin: 30px 0;">
-              <a href="${data.dashboardUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Go to Dashboard</a>
+              <a href="${data.dashboardUrl}" style="background: #11998e; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">Go to Dashboard</a>
             </div>
           ` : ''}
         </div>
@@ -1957,11 +1957,11 @@ export class EmailService {
         </div>
 
         <div style="text-align: center; margin: 32px 0;">
-          <a href="${appOrigin()}/founder" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">Open Founder Dashboard</a>
+          <a href="${appOrigin()}/founder" style="background: #18181b; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">Open Founder Dashboard</a>
         </div>
 
         <p style="text-align: center; color: #9ca3af; font-size: 12px; margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb;">
-          Eighty Chains Autonomous System · No action required
+          RangeMeridian Autonomous System · No action required
         </p>
       </body>
       </html>
@@ -1982,11 +1982,11 @@ export class EmailService {
           ${(data.body as string || '').split('\n\n').map((p: string) => `<p style="margin: 0 0 16px; line-height: 1.7; color: #374151;">${p}</p>`).join('')}
           ${data.ctaUrl ? `
             <div style="margin: 28px 0;">
-              <a href="${data.ctaUrl}" style="background: ${EMAIL_BUTTON_COLOR}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">${data.ctaText || 'Open Eighty Chains'}</a>
+              <a href="${data.ctaUrl}" style="background: #16a34a; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">${data.ctaText || 'Open RangeMeridian'}</a>
             </div>
           ` : ''}
         </div>
-        <p style="color: #9ca3af; font-size: 12px; border-top: 1px solid #e5e7eb; padding-top: 16px;">Eighty Chains · You're receiving this because you have an active account</p>
+        <p style="color: #9ca3af; font-size: 12px; border-top: 1px solid #e5e7eb; padding-top: 16px;">RangeMeridian · You're receiving this because you have an active account</p>
       </body>
       </html>
     `;

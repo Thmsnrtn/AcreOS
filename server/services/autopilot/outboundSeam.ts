@@ -34,7 +34,7 @@ import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 
 export interface GovernedEmailProposal {
-  /** Org whose surface triggered this (recipient is an Eighty Chains user of it). */
+  /** Org whose surface triggered this (recipient is a RangeMeridian user of it). */
   organizationId: number;
   to: string;
   subject: string;
@@ -74,7 +74,7 @@ export async function proposeGovernedEmail(
     return {
       proposed: false,
       refusal:
-        "outboundSeam refused: could not verify the recipient is an Eighty Chains user (lookup failed). " +
+        "outboundSeam refused: could not verify the recipient is a RangeMeridian user (lookup failed). " +
         "The autopilot is system-only (founder ruling 2026-08-16); an unverifiable recipient fails closed.",
     };
   }

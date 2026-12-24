@@ -147,7 +147,7 @@ describe.runIf(realDbAvailable)("sale calendar, registration gate and position r
     expect(l.notices).toEqual([{ sentOn: today, method: "Certified mail", note: null, source: "SYNTHETIC receipt 7019", viaRail: false, providerId: null, simulated: false }]);
     expect(l.foreclosureFilingDeadline).toEqual({ status: "stated", date: "2029-06-01", basis: "SYNTHETIC procedure v2" });
     expect(l.interest.status).toBe("not_computed"); // OH has no encoded rule
-    expect(l.redemptionDeadline.basis).toMatch(/before Eighty Chains tracked|county's records/);
+    expect(l.redemptionDeadline.basis).toMatch(/before RangeMeridian tracked|county's records/);
   });
 
   it("the database refuses an event type it does not know", async () => {

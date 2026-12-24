@@ -126,7 +126,7 @@ describe("Onboarding Enhancements", () => {
   });
 
   describe("detectColumnMapping", () => {
-    it("maps common CSV headers to Eighty Chains fields", () => {
+    it("maps common CSV headers to RangeMeridian fields", () => {
       const headers = ["First Name", "Last Name", "Email", "Phone", "APN", "Acreage"];
       const mapping = detectColumnMapping(headers);
       expect(mapping["First Name"]).toBe("firstName");

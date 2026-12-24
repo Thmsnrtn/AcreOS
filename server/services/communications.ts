@@ -236,7 +236,7 @@ export class CommunicationsService {
       if (emailCheck.allowed && lead.email) {
         // THE SUBJECT LINE IS IDENTITY TOO (founder decision 2026-07-17).
         //
-        // This defaulted to the literal 'Message from Eighty Chains', and the live
+        // This defaulted to the literal 'Message from RangeMeridian', and the live
         // caller (POST /api/communications/send) takes `subject` straight from
         // the request body, where it is optional. So a send with no subject put
         // OUR name in the subject line of a customer's email to their own
@@ -376,7 +376,7 @@ export class CommunicationsService {
    * ORG's own name.
    *
    * There is deliberately no platform-brand fallback. The old default was the
-   * literal 'Message from Eighty Chains', which put our name in the first thing the
+   * literal 'Message from RangeMeridian', which put our name in the first thing the
    * recipient reads on mail the customer is sending (founder decision
    * 2026-07-17: counterparty mail carries the customer's identity, never
    * ours). And there is no invented substitute either: an org with no name on
@@ -406,7 +406,7 @@ export class CommunicationsService {
         error:
           'No subject line was supplied and this organization has no name on file, so there is no honest ' +
           'sender to name in it. Set a subject, or add your company name in Settings — deal mail is sent ' +
-          "under your identity, never Eighty Chains'.",
+          "under your identity, never RangeMeridian's.",
       };
     }
     return { subject: `Message from ${orgName}` };
@@ -583,8 +583,8 @@ export class CommunicationsService {
       return { success: false, channel: 'mail', error: "Return address not configured. Set your company address in Settings before sending direct mail." };
     }
     // The return address on a letter to a LEAD is the customer's, end to end —
-    // name included. There is deliberately no 'Eighty Chains' default here: printing
-    // our name above the customer's street address would put Eighty Chains' identity
+    // name included. There is deliberately no 'RangeMeridian' default here: printing
+    // our name above the customer's street address would put RangeMeridian's identity
     // on their counterparty mail, which is the same re-fronting the founder
     // banned for email on 2026-07-17. organizations.name is NOT NULL, so this
     // only trips when the org itself is missing — in which case refusing is the
@@ -660,10 +660,10 @@ export class CommunicationsService {
     // COUNTERPARTY LANE. The recipient is a lead — the customer's seller — so
     // the letter must print on the CUSTOMER's Lob account when they have one.
     // Passing the org id routes the credential through
-    // the mail lane (mail/mailLane.ts): the org's own Lob key, else Eighty Chains
+    // the mail lane (mail/mailLane.ts): the org's own Lob key, else RangeMeridian
     // house mail for credits under its verified identity. Before this,
     // lobService read only the platform env keys, so every seller letter in
-    // this lane printed on Eighty Chains' account.
+    // this lane printed on RangeMeridian's account.
     const lobResult = await lobService.sendLetter(
       {
         to: toAddress,

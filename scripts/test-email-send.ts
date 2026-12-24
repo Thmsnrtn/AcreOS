@@ -14,9 +14,9 @@ async function main() {
   try {
     const result = await emailService.sendEmail({
       to, from: from || "test@acreos.io",
-      subject: "Eighty Chains Test Email",
-      html: "<h1>Test Email</h1><p>This is a test email from Eighty Chains.</p>",
-      text: "This is a test email from Eighty Chains.",
+      subject: "RangeMeridian Test Email",
+      html: "<h1>Test Email</h1><p>This is a test email from RangeMeridian.</p>",
+      text: "This is a test email from RangeMeridian.",
     });
     console.log("Success:", result);
   } catch (err) {

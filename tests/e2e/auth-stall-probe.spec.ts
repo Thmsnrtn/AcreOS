@@ -75,7 +75,7 @@ async function probe(page: Page, path: string) {
   let splashClearedAt = 0;
   try {
     await page
-      .locator('[aria-label="Loading Eighty Chains"]')
+      .locator('[aria-label="Loading RangeMeridian"]')
       .first()
       .waitFor({ state: "detached", timeout: 25_000 });
     splashCleared = true;

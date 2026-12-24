@@ -3,9 +3,9 @@
  * lot, above the max bid.
  *
  *   - Disagreements first: when the tax list, another sale's list of the same
- *     parcel, the county's own record (as the operator read it) and Eighty Chains'
+ *     parcel, the county's own record (as the operator read it) and RangeMeridian's
  *     public-record parcel state different values, every value is shown with
- *     its source and the book value is marked. Eighty Chains picks none.
+ *     its source and the book value is marked. RangeMeridian picks none.
  *   - Each fact with where it came from (the shared provenance chip), or why
  *     it is missing: blank on the list (asked, nothing stated) is not the same
  *     as never stated.
@@ -41,7 +41,7 @@ const SOURCE_LABEL: Record<string, string> = {
   tax_list: "County tax list",
   auction: "The sale's date",
   operator_correction: "County record (entered by you)",
-  warehouse: "Eighty Chains parcel record",
+  warehouse: "RangeMeridian parcel record",
 };
 const AS_OF_MISSING = "the source states no as-of date";
 const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

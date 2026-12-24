@@ -2,8 +2,8 @@
  * Finance agent — BORROWER dunning (Wave C, agent C2).
  *
  * ⚠️ NAMING: "dunning" here means a BORROWER is late on a seller-financed note
- * the Eighty Chains customer holds. `server/services/dunning.ts` is a DIFFERENT,
- * founder-only system (an Eighty Chains customer's subscription card failed). Never
+ * the RangeMeridian customer holds. `server/services/dunning.ts` is a DIFFERENT,
+ * founder-only system (a RangeMeridian customer's subscription card failed). Never
  * cross-wire the two.
  *
  * Before this wave the borrower ladder tracked stages, wrote reminder rows and
@@ -788,7 +788,7 @@ export class FinanceAgentService {
         if (servicing.phase === "ended") {
           await storage.recordReminderOutcome(
             reminder.id,
-            { status: REMINDER_STATUS.blocked, reason: "lender_servicing_ended: Eighty Chains no longer services this lender's loans" },
+            { status: REMINDER_STATUS.blocked, reason: "lender_servicing_ended: RangeMeridian no longer services this lender's loans" },
             reminder.organizationId,
           );
           tally.blocked++;

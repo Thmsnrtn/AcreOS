@@ -22,7 +22,7 @@ import { Link } from "wouter";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SkipToContent } from "@/components/skip-to-content";
 import { PublicFooter } from "@/components/public-footer";
@@ -37,7 +37,7 @@ const VERSION = "1";
 
 export default function TrustPage() {
   const { data, error } = useStaticData<TrustSection[]>(TRUST_CONTENT_URL);
-  usePageMeta("Trust", "What Eighty Chains promises about your money, your data and your records — in plain words.");
+  usePageMeta("Trust", "What RangeMeridian promises about your money, your data and your records — in plain words.");
   // Dark route: never indexed until the founder publishes it.
   useEffect(() => {
     const tag = document.createElement("meta");
@@ -55,10 +55,10 @@ export default function TrustPage() {
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to Eighty Chains home"
+            aria-label="Back to RangeMeridian home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <EightyChainsLogo variant="auto" size={26} />
+            <BrandLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
@@ -75,10 +75,10 @@ export default function TrustPage() {
         <header className="space-y-3">
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-8 w-8 text-primary" aria-hidden="true" />
-            <h1 className="text-4xl font-bold">Trust at Eighty Chains</h1>
+            <h1 className="text-4xl font-bold">Trust at RangeMeridian</h1>
           </div>
           <p className="text-muted-foreground max-w-2xl leading-relaxed">
-            What Eighty Chains promises note investors and land investors, in plain words — and only what the product already does.
+            What RangeMeridian promises note investors and land investors, in plain words — and only what the product already does.
           </p>
           <p className="text-sm text-muted-foreground" data-testid="trust-updated">
             Last updated {formatDate(UPDATED)} · Version {VERSION}

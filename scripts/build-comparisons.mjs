@@ -252,7 +252,7 @@ async function main() {
   results.authRequired.push("onboarding (multi-step)");
 
   // Master gap report
-  let master = `# Eighty Chains Visual Gap Master Report\n\n`;
+  let master = `# RangeMeridian Visual Gap Master Report\n\n`;
   master += `Generated: ${new Date().toISOString()}\n`;
   master += `Method: Playwright screenshot capture + mechanical-checks + structured comparison stubs\n\n`;
   master += `## Executive Summary\n\n`;

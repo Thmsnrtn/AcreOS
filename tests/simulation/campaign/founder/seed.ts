@@ -89,7 +89,7 @@ async function seedUserOrg(
 
 export async function seedFounder(): Promise<SeededIdentity> {
   return withDb((c) =>
-    seedUserOrg(c, FOUNDER_CLERK_ID, FOUNDER_EMAIL, "Tom", "Founder", "Eighty Chains (founder)", "e2e-founder-org"),
+    seedUserOrg(c, FOUNDER_CLERK_ID, FOUNDER_EMAIL, "Tom", "Founder", "RangeMeridian (founder)", "e2e-founder-org"),
   );
 }
 

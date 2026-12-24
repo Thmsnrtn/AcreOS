@@ -1,7 +1,7 @@
 /**
  * Wave D2 — "Assemble the chains": accepted offer → merged contract → e-sign.
  *
- * Eighty Chains already had every part of this chain, separately and all real:
+ * RangeMeridian already had every part of this chain, separately and all real:
  * AI-drafted offers, a state-specific document config
  * (services/stateDocumentConfig.ts), a legally rigorous native e-sign rail
  * (HMAC signing tokens + signing_consent_audit + content-hash tamper
@@ -128,7 +128,7 @@ export function isGenericStateConfig(config: StateDocumentConfig): boolean {
  * States whose contract language has been reviewed for CONTRACT assembly.
  *
  * This is an explicit allowlist, not a derivation, on purpose: adding a state
- * to STATE_DOCUMENT_CONFIGS should not silently make Eighty Chains willing to emit a
+ * to STATE_DOCUMENT_CONFIGS should not silently make RangeMeridian willing to emit a
  * contract there. `contractAssembly.test.ts` pins the list against the set of
  * non-generic state configs in BOTH directions, so a newly authored state
  * fails the test until a human adds it here deliberately.
@@ -176,7 +176,7 @@ export function resolveStateContractTemplate(
         stateName: null,
         hardStop: null,
         message:
-          `This property has no state on file, so Eighty Chains cannot tell which ${label} ` +
+          `This property has no state on file, so RangeMeridian cannot tell which ${label} ` +
           `applies. Set the property's state, then assemble the contract again.`,
       },
     };
@@ -192,7 +192,7 @@ export function resolveStateContractTemplate(
         stateName: null,
         hardStop: null,
         message:
-          `Eighty Chains has no document configuration for ${code}, so it will not generate a ${label} ` +
+          `RangeMeridian has no document configuration for ${code}, so it will not generate a ${label} ` +
           `there. A generic contract in the wrong jurisdiction is worse than no contract — ` +
           `have your attorney draft this one.`,
       },
@@ -208,7 +208,7 @@ export function resolveStateContractTemplate(
         stateName: config.stateName,
         hardStop: null,
         message:
-          `Eighty Chains has no reviewed ${label} template for ${config.stateName} (${code}) — only a ` +
+          `RangeMeridian has no reviewed ${label} template for ${config.stateName} (${code}) — only a ` +
           `generic placeholder. It will not emit a contract it cannot make state-specific. ` +
           `Have your ${config.stateName} attorney supply the contract for this deal.`,
       },
@@ -353,7 +353,7 @@ export interface ContractSignerRole {
   role: string;
   /** Who this is, as it will print on the document. */
   name: string;
-  /** Whether Eighty Chains has an email for them (the operator supplies missing ones at send time). */
+  /** Whether RangeMeridian has an email for them (the operator supplies missing ones at send time). */
   email: string | null;
 }
 
@@ -502,7 +502,7 @@ export function verifyChainReviewSeal(
       reviewedHash,
       currentHash,
       message:
-        "This contract changed after it was reviewed, so Eighty Chains will not send it for signature. " +
+        "This contract changed after it was reviewed, so RangeMeridian will not send it for signature. " +
         "Re-assemble the contract from the deal, review it again, and send the fresh draft.",
     },
   };
@@ -541,7 +541,7 @@ export function authorizeContractAssembly(
         code: "OPERATOR_REVIEW_REQUIRED",
         hardStop: CONTRACT_HARD_STOP,
         message:
-          "A person has to review this contract before Eighty Chains will create it. Open the review " +
+          "A person has to review this contract before RangeMeridian will create it. Open the review " +
           "step, read the document that will go out, and confirm it. Legal signing is a " +
           "founder-only hard-stop — nothing here is ever automatic.",
       },
@@ -613,9 +613,9 @@ export function assembleContract(input: ContractAssemblyInput): ContractAssembly
         dealType: deal.type,
         hardStop: null,
         message:
-          `This is ${label} deal. The purchase agreement Eighty Chains assembles names your organization ` +
+          `This is ${label} deal. The purchase agreement RangeMeridian assembles names your organization ` +
           `as the BUYER and this property's seller contact as the SELLER, which is only true when ` +
-          `you are buying. Eighty Chains will not print the parties the wrong way round — use your own ` +
+          `you are buying. RangeMeridian will not print the parties the wrong way round — use your own ` +
           `sale contract for this deal.`,
       },
     };
@@ -743,7 +743,7 @@ export function assembleContract(input: ContractAssemblyInput): ContractAssembly
         missing,
         hardStop: null,
         message:
-          `Eighty Chains won't guess contract terms. Missing: ${names}. Fill these in and assemble ` +
+          `RangeMeridian won't guess contract terms. Missing: ${names}. Fill these in and assemble ` +
           `the ${KIND_LABEL[kind]} again.`,
       },
     };
@@ -830,7 +830,7 @@ export function assembleContract(input: ContractAssemblyInput): ContractAssembly
           hardStop: null,
           message:
             `${stateName} requires the ${payload.friendlyName} inside this document ` +
-            `(${payload.statute}) and Eighty Chains cannot generate that language itself. Your attorney ` +
+            `(${payload.statute}) and RangeMeridian cannot generate that language itself. Your attorney ` +
             `must supply this contract.`,
         },
       };
@@ -846,7 +846,7 @@ export function assembleContract(input: ContractAssemblyInput): ContractAssembly
         },
         hardStop: null,
         message:
-          `Eighty Chains has an unverified statutory-disclosure entry for ${stateName} ${KIND_LABEL[kind]}s, ` +
+          `RangeMeridian has an unverified statutory-disclosure entry for ${stateName} ${KIND_LABEL[kind]}s, ` +
           `so it refuses to generate one. This fails closed on purpose.`,
       },
     };

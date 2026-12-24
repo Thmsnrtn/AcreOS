@@ -25,9 +25,9 @@ export interface ContactFields {
 export const LEAD_SKIP_REASONS = {
   parcel: "This parcel (APN, state and county) is already one of your leads",
   parcelInFile: "The same parcel appears earlier in the file",
-  email: "A lead with this email is already in Eighty Chains",
-  phone: "A lead with this phone number is already in Eighty Chains",
-  name: "A lead with this name is already in Eighty Chains, and the row has no email, phone or address that lead doesn't have",
+  email: "A lead with this email is already in RangeMeridian",
+  phone: "A lead with this phone number is already in RangeMeridian",
+  name: "A lead with this name is already in RangeMeridian, and the row has no email, phone or address that lead doesn't have",
   optedOut: "A lead with this name asked not to be contacted",
   suppressed: "An owner at this phone, email or mailing address asked not to be contacted",
 } as const;

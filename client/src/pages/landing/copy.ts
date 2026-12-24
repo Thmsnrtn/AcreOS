@@ -5,7 +5,7 @@
  * does, not why it was built. No "I built this", no founder-letter
  * tone, no audience-flattering rhetorical hooks.
  *
- * Positioning (founder ruling #12(a), 2026-07-29): Eighty Chains speaks to
+ * Positioning (founder ruling #12(a), 2026-07-29): RangeMeridian speaks to
  * PROPERTY INVESTORS generally — land flippers, note investors,
  * wholesalers, tax-auction buyers, subdividers, flippers, landlords,
  * commercial, creative-finance, agent-investors. Land remains the
@@ -96,19 +96,19 @@ export const LANDING_COPY = {
     // The "first county list inside 10 minutes" promise is out (readiness
     // plan 2026-09-29 item 0.7): no job pulls a county list — lists arrive by
     // CSV import until the Regrid-backed list builder ships (ruling #2).
-    ctaSub: "Bring your county list as a CSV — Eighty Chains reads the columns and skips owners you already have. Deepest in land: every parcel gets a Land Credit Score — a 300–850 read on the parcel itself.",
+    ctaSub: "Bring your county list as a CSV — RangeMeridian reads the columns and skips owners you already have. Deepest in land: every parcel gets a Land Credit Score — a 300–850 read on the parcel itself.",
     // Reshape identity (home-base-reshape.md): the platform is the home base
     // you connect your own tools to. Truthful today — the BYOK vault + the
     // connectors hub (client/src/pages/settings/byok.tsx) let an org connect
     // its own Twilio/SendGrid/Lob and property-data accounts, and those keys
-    // make that channel's spend bill to the customer instead of Eighty Chains. Cited
+    // make that channel's spend bill to the customer instead of RangeMeridian. Cited
     // in the truth-engine audit (scripts/audit-public-claims.ts).
     // Founder ruling 2026-12-08 (claims pass, PR #1234 call 3): "run on
     // ours" holds only for Lob house mail and platform property data —
     // counterparty texts and email always send from the customer's own
     // accounts (smsService requireByoIdentity; the email lane contract).
     proof:
-      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — your keys, your invoices; Eighty Chains runs the intelligence over the top. Texts and email to your counterparties always send from your own accounts — only Lob house mail and platform property data run on ours.",
+      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — your keys, your invoices; RangeMeridian runs the intelligence over the top. Texts and email to your counterparties always send from your own accounts — only Lob house mail and platform property data run on ours.",
     // The honest logo wall. The category leans on user counts and press logos;
     // pre-launch we have neither and fabricate nothing. What we DO verifiably
     // have is the data spine: five federal sources wired live in
@@ -170,7 +170,7 @@ export const LANDING_COPY = {
       },
       {
         n: 2,
-        t: "Eighty Chains does the busy work",
+        t: "RangeMeridian does the busy work",
         b: "Replies drafted, your drips sent — overnight, from your own accounts. Every action is logged and reviewable.",
       },
       {
@@ -190,7 +190,7 @@ export const LANDING_COPY = {
     eyebrow: "A Tuesday in May",
     title: "Two versions of the same week.",
     sub:
-      "Before Eighty Chains, a typical Tuesday looks like the left column. With Eighty Chains, it looks like the right.",
+      "Before RangeMeridian, a typical Tuesday looks like the left column. With RangeMeridian, it looks like the right.",
   },
   features: {
     eyebrow: "What's in the box",
@@ -208,7 +208,7 @@ export const LANDING_COPY = {
     eyebrow: "The land toolkit",
     title: "Premium government data, free.",
     sub:
-      "Where Eighty Chains runs deepest for Land Investors: flood, soil, elevation, and wetlands checks on every parcel from public government data — before you ever pay for a data subscription. Paid providers come later, when your deal volume earns them.",
+      "Where RangeMeridian runs deepest for Land Investors: flood, soil, elevation, and wetlands checks on every parcel from public government data — before you ever pay for a data subscription. Paid providers come later, when your deal volume earns them.",
     // source: server/services/data-source-broker.ts wires each of these
     // government APIs live (queryFemaFlood / querySoilData / queryElevation /
     // queryNwiWetlands / queryDemographics).
@@ -240,7 +240,7 @@ export const LANDING_COPY = {
   },
   cta: {
     eyebrow: "Ready when you are",
-    title: "Try Eighty Chains for two weeks.",
+    title: "Try RangeMeridian for two weeks.",
     sub:
       "No card, no calls, no pressure. Every Pro feature during the trial.",
     cta1: "Start free trial",
@@ -257,7 +257,7 @@ export const LANDING_COPY = {
     eyebrow: "The Land Credit Score",
     title: "A credit score for the parcel — not the person.",
     sub:
-      "Every parcel Eighty Chains touches gets a Land Credit Score: a single 300–850 read, graded A+ through F, of how a piece of land stacks up as an investment. It scores the dirt, not the buyer. It is not a consumer credit report and pulls no personal credit.",
+      "Every parcel RangeMeridian touches gets a Land Credit Score: a single 300–850 read, graded A+ through F, of how a piece of land stacks up as an investment. It scores the dirt, not the buyer. It is not a consumer credit report and pulls no personal credit.",
     scaleNote: "300–850 scale · A+ through F · recomputed as the underlying data changes.",
     dimensionsTitle: "Six weighted dimensions",
     dimensionsSub:

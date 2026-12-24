@@ -297,7 +297,7 @@ export function ImportCertificatesDialog({ open, onOpenChange }: { open: boolean
               </div>
               <p className="text-caption text-muted-foreground">
                 Amounts are read as dollars, rates as percents. Dates may be YYYY-MM-DD or M/D/YYYY. A county
-                redemption deadline is only used for a state Eighty Chains has no rule for, and needs its source.
+                redemption deadline is only used for a state RangeMeridian has no rule for, and needs its source.
               </p>
               {missingRequired.length > 0 && (
                 <p role="alert" className="text-sm text-destructive">

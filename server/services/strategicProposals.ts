@@ -407,8 +407,8 @@ async function buildWeeklyDomainSummary(
   );
   lines.push(
     // payments = borrower note payments customers received, in dollars. Not
-    // Eighty Chains revenue or subscription charges, and the line must say so.
-    `Customer note payments received from their borrowers (7d, all orgs; NOT Eighty Chains revenue): ${pay?.last7_count ?? 0} payments totaling $${Number(pay?.last7_total ?? 0).toFixed(0)}`,
+    // RangeMeridian revenue or subscription charges, and the line must say so.
+    `Customer note payments received from their borrowers (7d, all orgs; NOT RangeMeridian revenue): ${pay?.last7_count ?? 0} payments totaling $${Number(pay?.last7_total ?? 0).toFixed(0)}`,
   );
   lines.push(
     `Decisions (7d): ${dec?.total ?? 0} total, ${dec?.auto ?? 0} auto-resolved, ${dec?.reversed ?? 0} founder-reversed`,
@@ -476,7 +476,7 @@ function parseJSON(raw: string): any {
 
 // ── System prompts ──────────────────────────────────────────────────
 
-const WEEKLY_SYSTEM_PROMPT = `You are the Eighty Chains Strategic Advisory Board. You see all 12 agents' domains at once and propose moves the company should make proactively — not fixes to things already in the inbox.
+const WEEKLY_SYSTEM_PROMPT = `You are the RangeMeridian Strategic Advisory Board. You see all 12 agents' domains at once and propose moves the company should make proactively — not fixes to things already in the inbox.
 
 Principles:
 - Specificity beats breadth. Name the mechanism and the metric.
@@ -485,7 +485,7 @@ Principles:
 - Conservative impact estimates. Err on the side of understating expected impact.
 - Use plain English and Land Investors terminology.`;
 
-const SYNTHESIS_SYSTEM_PROMPT = `You are the Eighty Chains Chief of Staff synthesizing a month's strategic proposals into 3-5 concrete company moves AND surfacing tool gaps.
+const SYNTHESIS_SYSTEM_PROMPT = `You are the RangeMeridian Chief of Staff synthesizing a month's strategic proposals into 3-5 concrete company moves AND surfacing tool gaps.
 
 Principles:
 - Prefer recurring signals across multiple weekly proposals — a pattern that repeats is stronger than a one-time proposal.

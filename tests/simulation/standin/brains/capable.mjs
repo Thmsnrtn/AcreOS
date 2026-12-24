@@ -8,7 +8,7 @@
 // is competent; what a real model would do is E3 evidence, not this.
 //
 // Routing is by the first line of the system prompt (the role workers' marker
-// `Eighty Chains role worker — <Role>`, Pax's `You are Pax`, Solene's `You are
+// `RangeMeridian role worker — <Role>`, Pax's `You are Pax`, Solene's `You are
 // Solene`). Anything else gets null → the stand-in's schema-shaped script answer.
 
 const FOOTER = "<p>For informational purposes only — not legal, financial, or investment advice. Verify independently.</p>";
@@ -34,7 +34,7 @@ const TOPICS = [
 
 function marker(n) {
   const s = (n.system || n.messages[0]?.content || "").trim();
-  const m = /Eighty Chains role worker — (\w+)/.exec(s);
+  const m = /RangeMeridian role worker — (\w+)/.exec(s);
   if (m) return m[1].toLowerCase();
   // A generic autopilot dispatch (Iris and the other non-role-worker agents):
   // the task line act.ts dispatchPromptFor writes first.
@@ -105,7 +105,7 @@ function support(n) {
   return { role: "support", tool_calls: [reply(`Thanks for asking. ${howTo(text)} If that doesn't answer it, reply here and I'll walk you through it.`, true)] };
 }
 function howTo(text) {
-  if (/import|csv|spreadsheet|upload/.test(text)) return "You can import a spreadsheet of leads from Deals → Leads → Import: upload the CSV, match its columns to the Eighty Chains fields, and confirm.";
+  if (/import|csv|spreadsheet|upload/.test(text)) return "You can import a spreadsheet of leads from Deals → Leads → Import: upload the CSV, match its columns to the RangeMeridian fields, and confirm.";
   if (/text|sms|twilio/.test(text)) return "Texting runs on your own connected Twilio number: connect it under Settings → Integrations, then send from a campaign. Leads without consent or marked do-not-contact are skipped.";
   if (/mail|postcard|letter/.test(text)) return "Mailers go out from Deals → Campaigns → Direct mail, from the mail identity you set up under Settings.";
   if (/note|payment|borrower/.test(text)) return "Notes and borrower payments live under Finance → Notes; each note shows its schedule and payment history.";
@@ -153,9 +153,9 @@ function retention(n) {
   if (!rows.length) return null;
   if (turns >= 1) return { role: "retention", content: `Drafted ${rows.length} email(s): ${rows.map((r) => `org #${r.id} (${r.kind})`).join(", ")}.` };
   const body = {
-    payment_recovery: { subject: "Your Eighty Chains payment didn't go through", html: "<p>Hi — the last payment for your Eighty Chains subscription didn't go through. You can update your card in Settings → Billing; once it's updated, the payment is retried automatically.</p><p>If you'd rather talk it through, just reply to this email.</p>" },
-    win_back: { subject: "Can we help?", html: "<p>Hi — we noticed you stepped away from Eighty Chains. If something got in the way, reply and tell us what it was; we read every answer.</p>" },
-    trial_ending: { subject: "Your Eighty Chains trial ends soon", html: "<p>Hi — your Eighty Chains trial ends soon. If you have questions before deciding, reply to this email.</p>" },
+    payment_recovery: { subject: "Your RangeMeridian payment didn't go through", html: "<p>Hi — the last payment for your RangeMeridian subscription didn't go through. You can update your card in Settings → Billing; once it's updated, the payment is retried automatically.</p><p>If you'd rather talk it through, just reply to this email.</p>" },
+    win_back: { subject: "Can we help?", html: "<p>Hi — we noticed you stepped away from RangeMeridian. If something got in the way, reply and tell us what it was; we read every answer.</p>" },
+    trial_ending: { subject: "Your RangeMeridian trial ends soon", html: "<p>Hi — your RangeMeridian trial ends soon. If you have questions before deciding, reply to this email.</p>" },
   };
   return { role: "retention", tool_calls: rows.map((r) => ({ name: "email_customer", arguments: { organization_id: r.id, kind: r.kind, ...(body[r.kind] ?? body.win_back) } })) };
 }

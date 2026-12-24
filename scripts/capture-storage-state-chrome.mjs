@@ -64,7 +64,7 @@ if (AUTO) {
   console.log("[capture]  storageState as soon as the cookie appears.");
   console.log("[capture]  Timeout: 5 minutes.");
 } else {
-  console.log("[capture]  Sign in to Eighty Chains in the Chrome window. Google OAuth");
+  console.log("[capture]  Sign in to RangeMeridian in the Chrome window. Google OAuth");
   console.log("[capture]  should now work — this is real Chrome, not Chromium.");
   console.log("[capture]");
   console.log("[capture]  When you see the authenticated dashboard, return to");

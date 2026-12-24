@@ -205,7 +205,7 @@ async function noticeMarkers(orgId: number, certificateId: string): Promise<Noti
     const viaRail = d.sentViaRail === true;
     const providerId = typeof d.providerId === "string" ? d.providerId : null;
     // Operator-recorded entries are the operator's word about a send made
-    // outside Eighty Chains. Only a rail receipt can carry the marker.
+    // outside RangeMeridian. Only a rail receipt can carry the marker.
     const simulated = !viaRail ? false : d.testMode === true || (providerId?.startsWith("sim_") ?? false) ? true : d.testMode === false ? false : null;
     return { sentOn: e.eventDate as unknown as string, method: String(d.method ?? "not stated"), viaRail, providerId, simulated };
   });
@@ -217,8 +217,8 @@ function simulationStatement(markers: NoticeMarker[]): string {
   if (markers.length === 0) return "No redemption notice is recorded on this certificate.";
   const parts: string[] = [];
   if (sim > 0) parts.push(`${sim} notice${sim === 1 ? " was" : "s were"} SIMULATED — recorded in test mode, NOT mailed. Never tell the customer a simulated notice went out.`);
-  if (unknown > 0) parts.push(`${unknown} notice${unknown === 1 ? "" : "s"} sent through Eighty Chains carr${unknown === 1 ? "ies" : "y"} no simulation marker either way — say the record does not show whether ${unknown === 1 ? "it was" : "they were"} mailed for real.`);
-  if (parts.length === 0) parts.push("Every recorded notice is either a real send or one the operator says they sent themselves outside Eighty Chains.");
+  if (unknown > 0) parts.push(`${unknown} notice${unknown === 1 ? "" : "s"} sent through RangeMeridian carr${unknown === 1 ? "ies" : "y"} no simulation marker either way — say the record does not show whether ${unknown === 1 ? "it was" : "they were"} mailed for real.`);
+  if (parts.length === 0) parts.push("Every recorded notice is either a real send or one the operator says they sent themselves outside RangeMeridian.");
   return parts.join(" ");
 }
 
@@ -238,7 +238,7 @@ export async function paxGetTaxCertificateLedger(orgId: number, certificateId: u
     data: {
       coverage:
         `Coverage: the ledger of ONE certificate in THIS account — payments, notices and the foreclosure-filing deadline recorded here. ` +
-        `It shows what is recorded, not everything that may have happened outside Eighty Chains. ${TAX_BOOK_NOT_COVERED}`,
+        `It shows what is recorded, not everything that may have happened outside RangeMeridian. ${TAX_BOOK_NOT_COVERED}`,
       certificateId: row.id,
       ledger,
       noticeSimulation: { statement: simulationStatement(markers), notices: markers },
@@ -298,7 +298,7 @@ export async function paxRecordTaxLedgerEntry(
   return {
     ok: true,
     data: {
-      message: `Recorded ${label} on the certificate ledger. This is a record of what the customer told me; Eighty Chains did not send anything.`,
+      message: `Recorded ${label} on the certificate ledger. This is a record of what the customer told me; RangeMeridian did not send anything.`,
       certificateId: row.id,
       entry: e,
     },

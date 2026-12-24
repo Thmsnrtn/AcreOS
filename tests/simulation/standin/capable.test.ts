@@ -12,16 +12,16 @@ const req = (system: string, user: string, more: Array<{ role: string; content: 
 
 describe("capable brain", () => {
   it("writes articles the publish gate accepts, and does not repeat a published title", () => {
-    const first = answer(req("Eighty Chains role worker — Writer\n...", "Write.\n## Already published\nNothing yet — this is the first piece."));
+    const first = answer(req("RangeMeridian role worker — Writer\n...", "Write.\n## Already published\nNothing yet — this is the first piece."));
     const p = parsePublishable(first.content);
     expect(p).not.toBeNull();
     const s = screenForPublish(p!);
     expect(s.ok, JSON.stringify(s)).toBe(true);
-    const second = answer(req("Eighty Chains role worker — Writer", `Write.\n## Already published — do not repeat these topics\n- ${p!.subject}`));
+    const second = answer(req("RangeMeridian role worker — Writer", `Write.\n## Already published — do not repeat these topics\n- ${p!.subject}`));
     expect(parsePublishable(second.content)!.subject).not.toBe(p!.subject);
     for (let i = 0; i < 40; i++) {
       const titles: string[] = [];
-      const a = answer(req("Eighty Chains role worker — Writer", `## Already published\n${titles.map((t) => `- ${t}`).join("\n")}`));
+      const a = answer(req("RangeMeridian role worker — Writer", `## Already published\n${titles.map((t) => `- ${t}`).join("\n")}`));
       const pp = parsePublishable(a.content)!;
       expect(screenForPublish(pp).ok).toBe(true);
     }
@@ -29,7 +29,7 @@ describe("capable brain", () => {
 
   it("refunds a $30 purchase it can match, escalates an $80 one, and its replies pass the honesty screen", () => {
     const brief = (id: number, subj: string, wrote: string) => `Work it.\n\n## The ticket you are working (one ticket per run)\n\n### Ticket #${id} — ${subj}\n- Organization: #9 "X" (pro, active)\n- Category: billing; opened now\n- Customer wrote: ${wrote}`;
-    const sys = "Eighty Chains role worker — Support";
+    const sys = "RangeMeridian role worker — Support";
     const t0 = answer(req(sys, brief(4, "Refund request", "I was charged $30 for a pack I never used.")));
     expect(t0.tool_calls[0].name).toBe("list_recent_purchases");
     const purchases = JSON.stringify([{ amount_cents: 3000, description: "Skip-trace credit pack", payment_intent_id: "pi_1", at: "x" }]);

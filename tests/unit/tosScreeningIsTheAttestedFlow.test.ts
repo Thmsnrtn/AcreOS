@@ -2,9 +2,9 @@
  * Founder ruling 2026-12-17C G2-3 (FI-5's ToS half, and FI-8's tenant and
  * applicant categories). DRAFT paper; publication is Tom's launch call.
  *
- *   - ToS §2's role list says Eighty Chains is not a consumer reporting agency.
+ *   - ToS §2's role list says RangeMeridian is not a consumer reporting agency.
  *   - ToS §8's FCRA bullet no longer bans every FCRA-regulated use "without
- *     Eighty Chains' prior written consent" (a consent Eighty Chains has no process to
+ *     RangeMeridian's prior written consent" (a consent RangeMeridian has no process to
  *     give, which made the Service's own screening flow a breach of its own
  *     Terms). The records-only attested screening flow is the permitted path;
  *     the ban targets pulling consumer reports, and FCRA decisions, outside it.
@@ -56,7 +56,7 @@ function section(src: string, n: string): string {
 
 const COPIES = [MD, HTML] as const;
 
-describe("ToS §2 — Eighty Chains is not a consumer reporting agency", () => {
+describe("ToS §2 — RangeMeridian is not a consumer reporting agency", () => {
   it.each(COPIES)("%s: the role list names it", (p) => {
     const s2 = section(read(p), "2");
     expect(s2).toMatch(/AcreOS is not a [^.]*consumer reporting agency[^.]*\./);

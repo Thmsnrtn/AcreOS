@@ -23,7 +23,7 @@ import { PERSONAS, getTerm } from "@/lib/personaVocabulary-runtime";
  */
 
 const PERSONA_DESCRIPTIONS: Record<Persona, string> = {
-  land_investor: "Buy raw land, sell with seller financing, manage the note. The default Eighty Chains path.",
+  land_investor: "Buy raw land, sell with seller financing, manage the note. The default RangeMeridian path.",
   note_investor: "Buy/sell/manage promissory notes, often secured by real estate. Reuses 70% of land-investor infrastructure.",
   note_originator: "Originate notes — typically seller-financed land or tax-lien conversions. Lender's perspective, not secondary market.",
   note_servicer: "Service notes on behalf of others (licensed sub-servicer). Operational hat, not beneficial owner.",
@@ -87,7 +87,7 @@ export function PersonaPanel() {
           Workspace shape
         </CardTitle>
         <CardDescription>
-          Eighty Chains adapts vocabulary, onboarding, and default surfaces to your
+          RangeMeridian adapts vocabulary, onboarding, and default surfaces to your
           investing path. Switch any time — your data stays put; only how
           it's labeled changes.
         </CardDescription>

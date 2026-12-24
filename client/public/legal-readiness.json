@@ -7,7 +7,7 @@
         {
           "label": "Form the operating entity (LLC)",
           "status": "needs-tom",
-          "note": "No entity = Tom is personally Eighty Chains today. The #1 item. Tom decides LLC-now vs. deferred C-corp."
+          "note": "No entity = Tom is personally RangeMeridian today. The #1 item. Tom decides LLC-now vs. deferred C-corp."
         },
         {
           "label": "Operating Agreement",
@@ -136,7 +136,7 @@
         {
           "label": "Stripe processor (no card data stored)",
           "status": "done",
-          "note": "Keeps Eighty Chains out of heavy PCI scope; Stripe handles it."
+          "note": "Keeps RangeMeridian out of heavy PCI scope; Stripe handles it."
         },
         {
           "label": "Auto-renewal clear-and-conspicuous",

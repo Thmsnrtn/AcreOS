@@ -5,7 +5,7 @@
  *
  *  - LENDER, during the wind-down: "your subscription ended on X; your
  *    borrowers' autopay, portal and statements continue until Y; export or
- *    move the book before then." Eighty Chains → its own customer: the system lane.
+ *    move the book before then." RangeMeridian → its own customer: the system lane.
  *  - BORROWERS, once it has ended: "pay your lender directly." That is mail
  *    to the lender's counterparty, so it goes on the counterparty lane — the
  *    lender's OWN identity (founder decision 2026-07-17). If the lender has
@@ -110,7 +110,7 @@ export async function runServicingWindDownPass(now: Date = clock.now()): Promise
       }
 
       // Ended. First make "autopay has stopped" true IN STATE: switch it
-      // off and withdraw the bank authorizations given through Eighty Chains. The
+      // off and withdraw the bank authorizations given through RangeMeridian. The
       // debit gate already refuses, but a later return to a non-ended status
       // (a resubscribe, an out-of-order Stripe event) must not silently
       // resume debiting — possibly for periods the borrower has since paid
@@ -183,13 +183,13 @@ async function sendLenderNotice(
     return false;
   }
   const lines = [
-    `Your Eighty Chains subscription ended on ${day(endedAt)}.`,
+    `Your RangeMeridian subscription ended on ${day(endedAt)}.`,
     // Nothing in this text may change from one day's run to the next: the
     // idempotency claim hashes the payload, and a changed payload under the
     // same key is refused as a reused key — the notice would never go out.
-    `For your borrowers' protection, Eighty Chains keeps servicing your active notes — autopay, the borrower portal and monthly statements — until ${day(windDownEndsAt)} (${WIND_DOWN_DAYS} days).`,
+    `For your borrowers' protection, RangeMeridian keeps servicing your active notes — autopay, the borrower portal and monthly statements — until ${day(windDownEndsAt)} (${WIND_DOWN_DAYS} days).`,
     `Before then, export your book (${appUrl()}/data-export) or move servicing elsewhere, and tell your borrowers where to pay.`,
-    `After ${day(windDownEndsAt)} no new payment will be taken through Eighty Chains: borrowers' autopay is switched off and their bank authorizations through Eighty Chains are withdrawn, borrowers who sign in are told to pay you directly, and Eighty Chains emails them that notice from your own sending identity. If you have not connected one, Eighty Chains cannot email them — you will need to tell them yourself.`,
+    `After ${day(windDownEndsAt)} no new payment will be taken through RangeMeridian: borrowers' autopay is switched off and their bank authorizations through RangeMeridian are withdrawn, borrowers who sign in are told to pay you directly, and RangeMeridian emails them that notice from your own sending identity. If you have not connected one, RangeMeridian cannot email them — you will need to tell them yourself.`,
     `Payments already in progress will still settle and be recorded. Resubscribing at any time restores full servicing.`,
   ];
   let result: Awaited<ReturnType<typeof emailService.sendEmail>>;
@@ -199,7 +199,7 @@ async function sendLenderNotice(
     purpose: "system",
     transactional: true,
     to,
-    subject: `Your borrowers: Eighty Chains servicing ends ${day(windDownEndsAt)}`,
+    subject: `Your borrowers: RangeMeridian servicing ends ${day(windDownEndsAt)}`,
     html: lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n"),
     text: lines.join("\n\n"),
     // The recipient is part of the key: a new owner address is a new notice.

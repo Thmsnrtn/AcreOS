@@ -1,7 +1,7 @@
 /**
  * Which lane this org's printed mail uses (founder decisions 2026-10-17):
  *
- *   "Eighty Chains mail — uses purchased credits (N per postcard / M per letter)"
+ *   "RangeMeridian mail — uses purchased credits (N per postcard / M per letter)"
  *   "Your own Lob key — no credits"
  *
  * The numbers come from GET /api/outreach/mail/lane, which prices every spec
@@ -33,9 +33,9 @@ const PROVIDER_KEYS_HREF = "/settings/byok";
  */
 export function mailLaneHeadline(summary: MailLaneSummary, showRates = true): string {
   if (summary.lob.lane === "own_account") return "Your own Lob key — no credits";
-  if (!showRates) return "Eighty Chains mail — uses purchased credits";
+  if (!showRates) return "RangeMeridian mail — uses purchased credits";
   const { postcard, letter } = summary.houseRates;
-  return `Eighty Chains mail — uses purchased credits (${postcard} per postcard / ${letter} per letter)`;
+  return `RangeMeridian mail — uses purchased credits (${postcard} per postcard / ${letter} per letter)`;
 }
 
 /** True when the purchased balance cannot pay for even the cheapest house piece. */
@@ -78,7 +78,7 @@ export function MailLaneCard({ compact = false, showRates = true }: { compact?: 
       <EmptyState
         icon={ShieldAlert}
         tone="warning"
-        headline={needsAddress ? "Verify your return address to use Eighty Chains mail" : "Printed mail isn't set up yet"}
+        headline={needsAddress ? "Verify your return address to use RangeMeridian mail" : "Printed mail isn't set up yet"}
         subtitle={data.lob.message}
         cta={
           needsAddress
@@ -101,12 +101,12 @@ export function MailLaneCard({ compact = false, showRates = true }: { compact?: 
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <span data-testid="mail-lane-headline">{mailLaneHeadline(data, showRates)}</span>
-          <Badge variant={own ? "secondary" : "outline"}>{own ? "Your account" : "Eighty Chains account"}</Badge>
+          <Badge variant={own ? "secondary" : "outline"}>{own ? "Your account" : "RangeMeridian account"}</Badge>
         </CardTitle>
         <CardDescription>
           {own
-            ? "Postcards and letters print on your own Lob account, which bills you directly. Eighty Chains charges no credits for them."
-            : `Postcards and letters print on Eighty Chains' Lob account, always with your verified return address${
+            ? "Postcards and letters print on your own Lob account, which bills you directly. RangeMeridian charges no credits for them."
+            : `Postcards and letters print on RangeMeridian's Lob account, always with your verified return address${
                 data.senderIdentity ? ` ("${data.senderIdentity.name}")` : ""
               }. Each piece is paid in advance from credits you purchased — your plan's monthly credits and any bonus credits don't cover printed mail.`}
         </CardDescription>
@@ -118,7 +118,7 @@ export function MailLaneCard({ compact = false, showRates = true }: { compact?: 
             <span className="font-medium tabular-nums">{data.purchasedCredits.toLocaleString("en-US")}</span>
           </p>
           {showRates && !compact && (
-            <ul className="grid gap-1 text-muted-foreground sm:grid-cols-2" aria-label="Eighty Chains mail prices per piece">
+            <ul className="grid gap-1 text-muted-foreground sm:grid-cols-2" aria-label="RangeMeridian mail prices per piece">
               {data.housePrices.map((p) => (
                 <li key={p.key} className="flex justify-between gap-4" data-testid={`mail-lane-price-${p.key}`}>
                   <span>{p.label}</span>
@@ -129,7 +129,7 @@ export function MailLaneCard({ compact = false, showRates = true }: { compact?: 
           )}
           {!compact && (
             <p className="text-xs text-muted-foreground" data-testid="mail-lane-letter-rule">
-              Eighty Chains lays each letter out and counts its pages before charging, and prints exactly that. Letters over
+              RangeMeridian lays each letter out and counts its pages before charging, and prints exactly that. Letters over
               the page limit go out on your own Lob key, and so do lead-address checks.
             </p>
           )}

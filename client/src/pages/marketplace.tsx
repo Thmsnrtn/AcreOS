@@ -988,7 +988,7 @@ export default function MarketplacePage() {
               <CardContent className="flex flex-col items-center justify-center py-16 text-center">
                 <Store className="w-10 h-10 text-muted-foreground/30 mb-3" />
                 <p className="font-medium text-muted-foreground">No listings yet</p>
-                <p className="text-sm text-muted-foreground mt-1">Post a deal to connect with buyers in the Eighty Chains network</p>
+                <p className="text-sm text-muted-foreground mt-1">Post a deal to connect with buyers in the RangeMeridian network</p>
                 <Button className="mt-4" onClick={() => setIsCreateOpen(true)}>
                   <Plus className="w-4 h-4 mr-2" />
                   Post your first deal
@@ -1156,7 +1156,7 @@ export default function MarketplacePage() {
           <DialogHeader>
             <DialogTitle>Post a Deal</DialogTitle>
             <DialogDescription>
-              List a property on the Eighty Chains marketplace to connect with buyers. A 1.5% platform fee applies on completed transactions.
+              List a property on the RangeMeridian marketplace to connect with buyers. A 1.5% platform fee applies on completed transactions.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateSubmit} className="space-y-4">

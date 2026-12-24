@@ -42,7 +42,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SkipToContent } from "@/components/skip-to-content";
 import { PublicFooter } from "@/components/public-footer";
@@ -153,10 +153,10 @@ function TransparencyChrome({ children }: { children: React.ReactNode }) {
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to Eighty Chains home"
+            aria-label="Back to RangeMeridian home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <EightyChainsLogo variant="auto" size={26} />
+            <BrandLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
@@ -190,7 +190,7 @@ function TransparencyHeader() {
         <h1 className="text-3xl md:text-4xl font-bold">Transparency Report</h1>
       </div>
       <p className="text-muted-foreground max-w-2xl leading-relaxed">
-        Eighty Chains holds Pax — the AI surface Land Investors talk to — to a written
+        RangeMeridian holds Pax — the AI surface Land Investors talk to — to a written
         set of customer immutables. This report publishes how those rules play
         out in practice each period: when Pax declined a request and which rule
         it cited, how appeals were resolved, how often a founder override was
@@ -205,7 +205,7 @@ function TransparencyHeader() {
           unflattering.
         </p>
         <p>
-          Fairness is measured across the axes our data permits. Eighty Chains does not
+          Fairness is measured across the axes our data permits. RangeMeridian does not
           collect protected-class data, so when a fairness signal cannot be
           computed the report says so plainly rather than imply a clean audit it
           never ran.
@@ -430,7 +430,7 @@ function PublishedReportView({
               Fairness status
             </CardTitle>
             <CardDescription>
-              Measured across the axes our data permits — Eighty Chains does not collect
+              Measured across the axes our data permits — RangeMeridian does not collect
               protected-class data.
             </CardDescription>
           </CardHeader>
@@ -543,7 +543,7 @@ function PublishedReportView({
 export default function TransparencyPage() {
   usePageMeta(
     "Transparency Report",
-    "How Eighty Chains' AI rules play out in practice — refusals by rule, appeal outcomes, founder overrides, and drift and fairness checks, published each period.",
+    "How RangeMeridian's AI rules play out in practice — refusals by rule, appeal outcomes, founder overrides, and drift and fairness checks, published each period.",
   );
 
   const { data, isLoading, isError, error, refetch, isFetching } =
@@ -571,14 +571,14 @@ export default function TransparencyPage() {
         <EmptyState
           icon={ScrollText}
           headline="No published report yet"
-          subtitle="The first transparency period will appear here once it's published. In the meantime, you can read how Eighty Chains secures and sources data."
+          subtitle="The first transparency period will appear here once it's published. In the meantime, you can read how RangeMeridian secures and sources data."
           cta={{
             label: "View security posture",
             href: "/security",
             "data-testid": "transparency-empty-cta",
           }}
           secondaryCta={{
-            label: "How Eighty Chains sources data",
+            label: "How RangeMeridian sources data",
             href: "/data-sources",
           }}
         />

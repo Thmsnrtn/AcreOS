@@ -4,8 +4,8 @@ import { APP_ORIGIN } from "./shared/brand";
 const isDev = process.env.NODE_ENV === "development";
 
 const config: CapacitorConfig = {
-  appId: "com.eightychains.app",
-  appName: "Eighty Chains",
+  appId: "com.rangemeridian.app",
+  appName: "RangeMeridian",
   webDir: "dist/public",
   server: {
     androidScheme: "https",
@@ -54,9 +54,9 @@ const config: CapacitorConfig = {
       saveToGallery: true,
       // iOS-specific usage descriptions
       iosCameraUsageDescription:
-        "Eighty Chains needs camera access to capture field photos of properties and land parcels.",
+        "RangeMeridian needs camera access to capture field photos of properties and land parcels.",
       iosPhotoLibraryUsageDescription:
-        "Eighty Chains needs photo library access to attach existing photos to field visits.",
+        "RangeMeridian needs photo library access to attach existing photos to field visits.",
     },
     // ── Geolocation ─────────────────────────────────────────────────────────
     Geolocation: {
@@ -67,9 +67,9 @@ const config: CapacitorConfig = {
       // Maximum age of cached position (ms)
       maximumAge: 0,
       iosLocationUsageDescription:
-        "Eighty Chains needs your location to record field visit coordinates and navigate to properties.",
+        "RangeMeridian needs your location to record field visit coordinates and navigate to properties.",
       iosLocationAlwaysUsageDescription:
-        "Eighty Chains uses background location to track field visit routes while scouting properties.",
+        "RangeMeridian uses background location to track field visit routes while scouting properties.",
     },
     // ── Network ─────────────────────────────────────────────────────────────
     Network: {
@@ -81,13 +81,13 @@ const config: CapacitorConfig = {
     Microphone: {
       // iOS NSMicrophoneUsageDescription — set in Info.plist; shown here for reference
       iosMicrophoneUsageDescription:
-        "Eighty Chains needs microphone access to enable voice calls with sellers and buyers.",
+        "RangeMeridian needs microphone access to enable voice calls with sellers and buyers.",
       // Android RECORD_AUDIO permission is declared in AndroidManifest.xml
       androidRecordAudioPermission: true,
     },
     // ── App (deep link / URL scheme) ─────────────────────────────────────────
     App: {
-      // Allow deep links like eightychains://deal-room/123
+      // Allow deep links like rangemeridian://deal-room/123
       appUrlOpen: true,
     },
   },
@@ -101,7 +101,7 @@ const config: CapacitorConfig = {
     captureInput: true,
     webContentsDebuggingEnabled: false,
     // Extra permissions for voice calls — also add RECORD_AUDIO in AndroidManifest.xml
-    appendUserAgent: "EightyChainsMobile/1.0",
+    appendUserAgent: "RangeMeridianMobile/1.0",
   },
 };
 

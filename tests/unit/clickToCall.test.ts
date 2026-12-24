@@ -71,9 +71,9 @@ vi.mock("../../server/services/trust/ownerSuppression", () => {
   const hit = (ids: any) => H.suppressed.has(String(ids?.phone ?? "").replace(/\D/g, "").slice(-10));
   return {
     OWNER_OPTOUT_REASON: "x",
-    ownerContactRefusal: async (_c: string, ids: any) => (hit(ids) ? "Not sent: this owner asked Eighty Chains to stop all contact (voice)." : null),
+    ownerContactRefusal: async (_c: string, ids: any) => (hit(ids) ? "Not sent: this owner asked RangeMeridian to stop all contact (voice)." : null),
     assertOwnerContactAllowed: async (_c: string, ids: any) => {
-      if (hit(ids)) throw new Error("Not sent: this owner asked Eighty Chains to stop all contact (voice).");
+      if (hit(ids)) throw new Error("Not sent: this owner asked RangeMeridian to stop all contact (voice).");
     },
     stampOwnerSuppression: async (rows: any[]) => ({ rows, suppressedCount: 0 }),
   };
@@ -319,7 +319,7 @@ describe("the operator must press 1 before the lead is dialled (voicemail is not
     }
   });
 
-  it("a keypress for a call Eighty Chains did not start — or on another org's lead — dials nothing and writes nothing", async () => {
+  it("a keypress for a call RangeMeridian did not start — or on another org's lead — dials nothing and writes nothing", async () => {
     await place();
     H.created = [];
     expect(await press("1", "CA_OTHER")).toEqual({ twiml: HANGUP, dialled: false });
@@ -394,7 +394,7 @@ describe("status callbacks: signed with the org's OWN token, written only to tha
     expect(r.res.statusCode).toBe(403);
   });
 
-  it("writes the outcome (with duration) only for a call Eighty Chains started for this org's lead", async () => {
+  it("writes the outcome (with duration) only for a call RangeMeridian started for this org's lead", async () => {
     await place();
     H.created = [];
     expect(await recordCallStatus({ organizationId: 8, leadId: 5, leg: "lead", body })).toEqual({ written: false });

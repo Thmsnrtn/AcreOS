@@ -218,7 +218,7 @@ describe("buildSelfFilePackage — transcription-ready output", () => {
     });
     const pkg = buildSelfFilePackage(draft);
     expect(pkg.mimeType).toBe("text/markdown");
-    expect(pkg.filename).toMatch(/eighty-chains-tax-draft-2025/);
+    expect(pkg.filename).toMatch(/rangemeridian-tax-draft-2025/);
     // Honesty: disclaimer + the not-modeled disclosure are present.
     expect(pkg.content).toMatch(/estimate/i);
     expect(pkg.content).toMatch(/does not e-file|does NOT model/i);

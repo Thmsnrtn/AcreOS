@@ -277,7 +277,7 @@ export default function TaxIdentitySettingsPage() {
           <CardDescription className="pt-2">
             {captured
               ? `Stored EIN ends in ${data?.taxIdLast4}. To rotate, enter a new value below.`
-              : "Until you add this, Eighty Chains can't generate any year-end tax forms for this organization."}
+              : "Until you add this, RangeMeridian can't generate any year-end tax forms for this organization."}
           </CardDescription>
         </CardHeader>
       </Card>

@@ -204,7 +204,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
 
     // Through the provider registry, on the org's own ATTOM key or paid from
     // its credit pool before the vendor is called (server/services/
-    // countyLandSales.ts). This used to call ATTOM directly on Eighty Chains' key
+    // countyLandSales.ts). This used to call ATTOM directly on RangeMeridian's key
     // for any signed-in org, uncharged.
     const { fetchCountyLandSalesForOrg } = await import("./services/countyLandSales");
     // Only an explicit tap may spend credits; the wizard's automatic first
@@ -321,7 +321,7 @@ router.post("/blind-offer", async (req: Request, res: Response) => {
 //
 // `POST /blind-offer` above computes and returns. Nothing was persisted, so the
 // operator calculated an offer and the reasoning evaporated: land was the only
-// strategy in Eighty Chains that could produce a number and not a DECISION. The
+// strategy in RangeMeridian that could produce a number and not a DECISION. The
 // fix-and-flip analyzer has had this since it became the first customer surface
 // to write into the canonical loop; this is the land equivalent, and it is what
 // lets a land operator's offers be graded by an Outcome later.
@@ -1071,7 +1071,7 @@ router.get("/source-health", async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
-// EPIC H: Eighty Chains Opportunity Scoring Engine
+// EPIC H: RangeMeridian Opportunity Scoring Engine
 // POST /api/data-intel/opportunity-score   — Score a parcel from signals
 // GET  /api/data-intel/signal-catalog      — Full signal catalog
 // GET  /api/data-intel/data-freshness/:id  — Property data freshness report
@@ -1101,7 +1101,7 @@ router.get("/signal-catalog", async (_req: Request, res: Response) => {
       layers: [...new Set(catalog.map((s: any) => s.layer))],
       freeSignals: catalog.filter((s: any) => s.tier === "free").length,
       paidSignals: catalog.filter((s: any) => s.tier === "paid").length,
-      summary: "Eighty Chains fuses data across 5 layers: Parcel Identity, Ownership Signals, Physical Reality, Market Context, and Environmental Overlays.",
+      summary: "RangeMeridian fuses data across 5 layers: Parcel Identity, Ownership Signals, Physical Reality, Market Context, and Environmental Overlays.",
     });
   } catch (err) {
     Errors.internal(res, err);

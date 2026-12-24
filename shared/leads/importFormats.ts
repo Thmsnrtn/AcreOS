@@ -12,7 +12,7 @@
  * Checked 2026-10-11:
  *   Regrid parcel export — verified (support.regrid.com/docs/addresses,
  *     /docs/ownership, /docs/identification list every column used below).
- *   Eighty Chains' own lead export — verified (server/services/importExport.ts
+ *   RangeMeridian's own lead export — verified (server/services/importExport.ts
  *     exportLeadsToCSV writes exactly these headers).
  *   PropStream, LandInsights / Land Portal, DataTree, REI Pipeline — NOT
  *     verified: see UNVERIFIED_SOURCES for what each publishes.
@@ -69,8 +69,8 @@ export const IMPORT_FORMAT_PRESETS: readonly ImportFormatPreset[] = [
   },
   {
     id: "acreos_export",
-    label: "Eighty Chains lead export",
-    source: "Eighty Chains' own export (server/services/importExport.ts exportLeadsToCSV)",
+    label: "RangeMeridian lead export",
+    source: "RangeMeridian's own export (server/services/importExport.ts exportLeadsToCSV)",
     signature: ["first name", "last name", "address", "city", "state", "zip", "status", "source"],
     columns: {
       id: "skip",

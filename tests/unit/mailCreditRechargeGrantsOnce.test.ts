@@ -139,9 +139,9 @@ describe("mail-credit recharge via the signed Stripe webhook", () => {
   });
 
   // Risk-money audit M5 (#1099): checkout runs with Stripe Tax, so
-  // amount_total includes tax Eighty Chains remits. Credits are bought with what
-  // Eighty Chains keeps, net of tax, and never above the pack chosen.
-  it("grants on the amount net of tax — the tax is not Eighty Chains' money", async () => {
+  // amount_total includes tax RangeMeridian remits. Credits are bought with what
+  // RangeMeridian keeps, net of tax, and never above the pack chosen.
+  it("grants on the amount net of tax — the tax is not RangeMeridian's money", async () => {
     const app = await freshApp();
     await post(app, signedCheckout("evt_mail_tax", {
       ...PAID, id: "cs_mail_tax", amount_total: 5400, total_details: { amount_tax: 400, amount_discount: 0, amount_shipping: 0 },

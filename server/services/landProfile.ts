@@ -385,18 +385,18 @@ export function assembleLandProfile(
 
   // ── Buildable % (MODELED from land cover, refined by REAL slope) ──
   let buildablePct = buildableEstimate(enrichment ?? ({} as EnrichmentResult));
-  let buildableSource = "Eighty Chains (modeled from land cover)";
+  let buildableSource = "RangeMeridian (modeled from land cover)";
   let buildableConfidence = 50;
   if (buildablePct !== null && terrain?.ok) {
     buildablePct = Math.round(
       buildablePct * slopeBuildableFactor(terrain.summary.maxSlopePercent)
     );
-    buildableSource = "Eighty Chains (modeled from land cover + USGS 3DEP slope)";
+    buildableSource = "RangeMeridian (modeled from land cover + USGS 3DEP slope)";
     buildableConfidence = 60; // still modeled, but slope-backed
   }
   if (buildablePct !== null) {
     // Built directly (not via field()) so the source ALWAYS reads as the
-    // Eighty Chains model — never inherits an upstream layer's name for a modeled
+    // RangeMeridian model — never inherits an upstream layer's name for a modeled
     // number.
     fields.buildablePercentage = {
       value: buildablePct,

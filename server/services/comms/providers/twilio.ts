@@ -118,7 +118,7 @@ export async function fetchOrgTwilioA2pStatus(organizationId: number): Promise<T
     errors: [],
   };
   if (["800", "833", "844", "855", "866", "877", "888"].includes(digits.slice(0, 3))) {
-    return { ...base, readable: false, note: "toll-free number: Eighty Chains does not read toll-free verification from Twilio yet" };
+    return { ...base, readable: false, note: "toll-free number: RangeMeridian does not read toll-free verification from Twilio yet" };
   }
   const auth = Buffer.from(`${creds.accountSid}:${creds.authToken}`).toString("base64");
   const get = async <T>(url: string): Promise<T> => {

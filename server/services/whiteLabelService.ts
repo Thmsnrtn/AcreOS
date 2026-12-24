@@ -1,8 +1,8 @@
 /**
- * White-Label Service — Eighty Chains Phase 4
+ * White-Label Service — RangeMeridian Phase 4
  *
  * Enables multi-tenant reseller support so franchises, coaching programs,
- * and land investing communities can run Eighty Chains under their own brand.
+ * and land investing communities can run RangeMeridian under their own brand.
  *
  * Features:
  * - Custom branding (logo, colors, company name)
@@ -49,7 +49,7 @@ export interface WhiteLabelConfig {
   };
   // Revenue share
   revenueShare: {
-    platformFeePercent: number; // Eighty Chains keeps this %
+    platformFeePercent: number; // RangeMeridian keeps this %
     resellerFeePercent: number; // Reseller keeps this %
   };
   // Limits
@@ -147,7 +147,7 @@ class WhiteLabelService {
       customDomain: config.customDomain,
       supportEmail: config.supportEmail || BRAND_EMAIL.support,
       supportPhone: config.supportPhone,
-      footerText: config.footerText || 'Powered by Eighty Chains',
+      footerText: config.footerText || 'Powered by RangeMeridian',
       // Every flag in RETIRED_FEATURES defaults OFF: a reseller feature set must
       // not advertise a subsystem that is frozen, killed or already deleted.
       // `...config.features` can still set one to `true` — a caller may pass

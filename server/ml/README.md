@@ -1,6 +1,6 @@
-# Eighty Chains ML Pipeline
+# RangeMeridian ML Pipeline
 
-XGBoost-based land valuation and feature engineering pipeline for the Eighty Chains platform.
+XGBoost-based land valuation and feature engineering pipeline for the RangeMeridian platform.
 
 ## Directory Structure
 

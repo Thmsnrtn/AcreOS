@@ -14,7 +14,7 @@
 > ratchet-enforcement layer. This file is preserved as history; when it disagrees
 > with `design-language.md`, that file wins. Do not edit this as authoritative.
 
-# Eighty Chains Design System V1
+# RangeMeridian Design System V1
 *Kai Brennan, Principal Designer — 2026-06-01*
 *Aligned with: Iris Yamamoto (CTO), Thomas Norton (Founder)*
 

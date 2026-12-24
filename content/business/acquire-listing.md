@@ -1,12 +1,12 @@
-# Acquire.com Listing: Eighty Chains
+# Acquire.com Listing: RangeMeridian
 
 ## Title
 
-Eighty Chains — AI-Powered Real Estate Investor Operating System (Pre-Revenue, Deploy-Ready)
+RangeMeridian — AI-Powered Real Estate Investor Operating System (Pre-Revenue, Deploy-Ready)
 
 ## Summary
 
-Eighty Chains is a fully built, deploy-ready SaaS platform that serves as the single operating system for real estate investors. It covers the entire investor lifecycle — deal discovery, property analysis, offer generation, transaction management, seller-financed note servicing, and portfolio tracking — with AI intelligence woven throughout. The platform supports 7 investor types (land flipper, buy-and-hold, wholesaler, developer, commercial, fix-and-flip, seller finance), integrates 18 free government data sources for automated due diligence, and includes a proprietary Land Credit Score (300-850) that rates parcels like FICO rates borrowers. Built as a modern TypeScript monolith with 400K+ lines of production code, 276 database tables, and 4,875+ passing tests, it's ready for immediate deployment with no additional engineering required.
+RangeMeridian is a fully built, deploy-ready SaaS platform that serves as the single operating system for real estate investors. It covers the entire investor lifecycle — deal discovery, property analysis, offer generation, transaction management, seller-financed note servicing, and portfolio tracking — with AI intelligence woven throughout. The platform supports 7 investor types (land flipper, buy-and-hold, wholesaler, developer, commercial, fix-and-flip, seller finance), integrates 18 free government data sources for automated due diligence, and includes a proprietary Land Credit Score (300-850) that rates parcels like FICO rates borrowers. Built as a modern TypeScript monolith with 400K+ lines of production code, 276 database tables, and 4,875+ passing tests, it's ready for immediate deployment with no additional engineering required.
 
 ## Key Metrics
 

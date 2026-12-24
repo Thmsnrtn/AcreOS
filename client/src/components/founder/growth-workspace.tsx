@@ -94,7 +94,7 @@ export function GrowthWorkspace(props: GrowthWorkspaceProps) {
                   <EmptyState
                     icon={Megaphone}
                     headline="Start with your first draft"
-                    subtitle="The generation worker will initialize the Eighty Chains brand profile. Once it is available, you can edit your audience and positioning here."
+                    subtitle="The generation worker will initialize the RangeMeridian brand profile. Once it is available, you can edit your audience and positioning here."
                     cta={{
                       label: "Write a brief",
                       onClick: () => document.getElementById("growth-intent")?.focus(),
@@ -304,7 +304,7 @@ function BrandPlanForm({ profile }: { profile: BrandPlan }) {
         Save changes before requesting drafts. Generation uses the saved brand profile.
       </p>
       <div className="space-y-2">
-        <Label htmlFor="growth-positioning">Eighty Chains in one line</Label>
+        <Label htmlFor="growth-positioning">RangeMeridian in one line</Label>
         <Input
           id="growth-positioning"
           value={oneLiner}

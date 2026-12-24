@@ -45,7 +45,7 @@ const STR_BOOK_NOT_COVERED =
   "It covers only the nightly stays and units entered or imported into THIS account — " +
   "it does not include bookings that live only on Airbnb, VRBO or another channel, " +
   "properties managed in another system, or any other account's stays. " +
-  "Eighty Chains has no live channel sync and suggests no market rate.";
+  "RangeMeridian has no live channel sync and suggests no market rate.";
 
 function coverage(what: string): string {
   return `Coverage: ${what} ${STR_BOOK_NOT_COVERED}`;

@@ -35,7 +35,7 @@ const db = new pg.Client({
 // ───────────────────────────── ledger helpers ─────────────────────────────
 
 function finding(id: string, sev: Severity, area: string, title: string, evidence: string, impact?: string, repro?: string) {
-  recordFinding({ sim: SIM, id: `A-ENT-${id}`, product: "Eighty Chains", sev, area, title, evidence, impact, repro });
+  recordFinding({ sim: SIM, id: `A-ENT-${id}`, product: "RangeMeridian", sev, area, title, evidence, impact, repro });
 }
 function skip(step: string, reason: string) {
   recordSkip({ sim: SIM, step, reason });

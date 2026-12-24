@@ -1,7 +1,7 @@
 /**
  * Owner suppression — the platform-wide "stop contacting me" list (W5a).
  *
- * A property owner who asks Eighty Chains to stop contacting them (the public opt-out
+ * A property owner who asks RangeMeridian to stop contacting them (the public opt-out
  * form, server/routes-owner-optout.ts) becomes, once verified, a suppression
  * that EVERY outreach path honours for EVERY org: mail, email, SMS, voice,
  * skip-trace and list import. The population of those paths is enumerated in
@@ -124,7 +124,7 @@ function ownerIdentifierMatchHashes(ids: OwnerIdentifiers): Array<{ kind: OwnerI
 class OwnerSuppressedError extends ProviderNotContactedError {
   constructor(readonly channel: OwnerContactChannel, readonly matchedKinds: OwnerIdentifierKind[]) {
     super(
-      `Not sent: this owner asked Eighty Chains to stop all contact (platform-wide opt-out, matched on ${matchedKinds.join(", ")}). ` +
+      `Not sent: this owner asked RangeMeridian to stop all contact (platform-wide opt-out, matched on ${matchedKinds.join(", ")}). ` +
         "Their request covers every org; there is nothing to override.",
     );
     this.name = "OwnerSuppressedError";
@@ -183,7 +183,7 @@ export async function assertOwnerContactAllowed(channel: OwnerContactChannel, id
   }
 }
 
-export const OWNER_OPTOUT_REASON = "Owner opt-out request on file with Eighty Chains (platform-wide; do not contact)";
+export const OWNER_OPTOUT_REASON = "Owner opt-out request on file with RangeMeridian (platform-wide; do not contact)";
 
 interface StampableLead {
   email?: string | null;

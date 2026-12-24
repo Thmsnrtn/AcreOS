@@ -590,7 +590,7 @@ self.addEventListener('fetch', (event) => {
             retries: 0,
           });
           return new Response(
-            JSON.stringify({ offline: true, queued: true, message: 'Kept on this device — not yet saved to Eighty Chains' }),
+            JSON.stringify({ offline: true, queued: true, message: 'Kept on this device — not yet saved to RangeMeridian' }),
             { status: 202, headers: { 'Content-Type': 'application/json' } }
           );
         }
@@ -671,11 +671,11 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data.json();
   } catch (e) {
-    data = { title: 'Eighty Chains', body: event.data.text() };
+    data = { title: 'RangeMeridian', body: event.data.text() };
   }
 
   const options = {
-    body: data.body || 'New notification from Eighty Chains',
+    body: data.body || 'New notification from RangeMeridian',
     icon: '/pwa-192x192.png',
     badge: '/favicon.png',
     vibrate: [100, 50, 100],
@@ -689,7 +689,7 @@ self.addEventListener('push', (event) => {
   };
 
   event.waitUntil(
-    self.registration.showNotification(data.title || 'Eighty Chains', options)
+    self.registration.showNotification(data.title || 'RangeMeridian', options)
   );
 });
 

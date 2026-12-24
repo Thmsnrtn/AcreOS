@@ -24,7 +24,7 @@ import { ScrollText } from "lucide-react";
 import { ContractReviewDialog } from "@/components/deals/ContractReviewDialog";
 import type { GeneratedDocument } from "@shared/schema";
 
-/** generated_documents.status, in words. Never "sent": Eighty Chains emails no one. */
+/** generated_documents.status, in words. Never "sent": RangeMeridian emails no one. */
 const STATUS_LABEL: Record<string, string> = {
   draft: "Draft — not sent",
   pending_signature: "Awaiting signatures",
@@ -55,7 +55,7 @@ export function DealPurchaseAgreementSection({
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Purchase agreement</CardTitle>
         <CardDescription>
-          Eighty Chains assembles it from this deal's accepted amount, closing date,
+          RangeMeridian assembles it from this deal's accepted amount, closing date,
           property and seller, shows you exactly what would go out, and only
           then — as a separate click — hands it to the signing rail.
         </CardDescription>

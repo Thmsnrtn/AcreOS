@@ -63,7 +63,7 @@ describe("S-F5 — attorney-review stamps the API returns are displayed", () => 
 
 describe("S-F5 — rendered output carries the drafted draft header", () => {
   const HEADER =
-    "DRAFT — generated from a template in Eighty Chains. This document has not been reviewed for your state or your facts unless a review stamp is shown on the template. Have it reviewed by your own attorney before signing or recording.";
+    "DRAFT — generated from a template in RangeMeridian. This document has not been reviewed for your state or your facts unless a review stamp is shown on the template. Have it reviewed by your own attorney before signing or recording.";
 
   it("the header copy is present verbatim", () => {
     expect(pageFlat).toContain(HEADER);

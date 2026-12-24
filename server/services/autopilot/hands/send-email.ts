@@ -19,8 +19,8 @@
  * counterparty mail requires the org's OWN connected identity (BYO), and the
  * @acreos.io identity is reserved for system mail. The founder has now closed the
  * question in the narrowing direction: THE AUTOPILOT MAY ONLY EVER MAIL ACREOS'S
- * OWN USERS (trial, activation, win-back, churn — Eighty Chains talking to its own
- * customers about Eighty Chains).
+ * OWN USERS (trial, activation, win-back, churn — RangeMeridian talking to its own
+ * customers about RangeMeridian).
  *
  * Three things follow, and they are load-bearing together:
  *   1. The send is labelled `purpose: "system"` — a decision of record, not the
@@ -29,7 +29,7 @@
  *      forwarded to sendEmail, because sendEmail treats organizationId as a
  *      SENDER-IDENTITY selector (org BYO SES credentials via getSESClient, and
  *      the org verified-domain From override) — exactly the capability this
- *      ruling removes. Autopilot mail goes out on the Eighty Chains platform identity.
+ *      ruling removes. Autopilot mail goes out on the RangeMeridian platform identity.
  *      Attribution is unaffected: the proof-receipt scope (`org:N`) is derived by
  *      executeHandWitnessed from the raw `input.organization_id`, not from what
  *      this adapter hands to the email service.
@@ -89,7 +89,7 @@ async function handler(input: Record<string, unknown>): Promise<HandResult> {
       return {
         success: false,
         output:
-          `send_email refused: could not verify that the recipient is an Eighty Chains user. ` +
+          `send_email refused: could not verify that the recipient is a RangeMeridian user. ` +
           `The autopilot is system-only (founder ruling, 2026-08-16), so it may only send once the ` +
           `recipient is proven NOT to be a customer's lead/seller/buyer/borrower. The check failed ` +
           `(${err instanceof Error ? err.message : String(err)}), so this send fails closed. Retry once the ` +
@@ -112,7 +112,7 @@ async function handler(input: Record<string, unknown>): Promise<HandResult> {
         output:
           `send_email refused: the recipient resolves to a customer counterparty — ${hit.kind} #${hit.recordId}` +
           `${hit.organizationId != null ? ` in org ${hit.organizationId}` : ""}. ` +
-          `The autopilot is system-only (founder ruling, 2026-08-16): it may only mail Eighty Chains' own users. ` +
+          `The autopilot is system-only (founder ruling, 2026-08-16): it may only mail RangeMeridian's own users. ` +
           `Mail to a customer's sellers, buyers or borrowers must go out on that org's OWN connected email ` +
           `identity (founder decision, 2026-07-17 — no re-fronting the platform send rail). Nothing was sent.`,
         durationMs: clock.nowMs() - started,
@@ -145,7 +145,7 @@ async function handler(input: Record<string, unknown>): Promise<HandResult> {
       // The lane, stated rather than defaulted (founder decision, 2026-07-17).
       // This is TRUE BY CONSTRUCTION: the counterparty guard above has already
       // refused every recipient that belongs to a customer's deal, so what is
-      // left is Eighty Chains mailing its own users on the Eighty Chains identity — the
+      // left is RangeMeridian mailing its own users on the RangeMeridian identity — the
       // definition of the system lane.
       purpose: "system",
       // Autopilot outward email is commercial (not a transactional system
@@ -167,17 +167,17 @@ registerHand({
   schema: {
     name: NAME,
     description:
-      "Send a single email to an EIGHTY CHAINS USER (trial, activation, win-back, churn — Eighty Chains talking to its own customers about Eighty Chains). SYSTEM MAIL ONLY: a recipient that resolves to a customer's lead, seller, buyer or borrower is refused, because counterparty mail must go out on that org's own connected email identity (founder ruling, 2026-08-16). Routes through the platform email service on the Eighty Chains identity (suppression list + CAN-SPAM footer + unsubscribe are enforced automatically). REQUIRES a founder tap — cannot be executed autonomously.",
+      "Send a single email to an RANGEMERIDIAN USER (trial, activation, win-back, churn — RangeMeridian talking to its own customers about RangeMeridian). SYSTEM MAIL ONLY: a recipient that resolves to a customer's lead, seller, buyer or borrower is refused, because counterparty mail must go out on that org's own connected email identity (founder ruling, 2026-08-16). Routes through the platform email service on the RangeMeridian identity (suppression list + CAN-SPAM footer + unsubscribe are enforced automatically). REQUIRES a founder tap — cannot be executed autonomously.",
     input_schema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Recipient email address. Must be an Eighty Chains user — NOT a customer's seller, buyer, or borrower." },
+        to: { type: "string", description: "Recipient email address. Must be a RangeMeridian user — NOT a customer's seller, buyer, or borrower." },
         subject: { type: "string" },
         html: { type: "string", description: "HTML body. Plain, tasteful, land-investor-native — no hype." },
         organization_id: {
           type: "number",
           description:
-            "Owning org, for LEDGER ATTRIBUTION ONLY (proof-receipt scope + cost attribution). It does NOT select a sender identity: autopilot mail always goes out on the Eighty Chains platform identity (founder ruling, 2026-08-16 — autopilot is system-only). Passing it does not authorize mailing that org's counterparties.",
+            "Owning org, for LEDGER ATTRIBUTION ONLY (proof-receipt scope + cost attribution). It does NOT select a sender identity: autopilot mail always goes out on the RangeMeridian platform identity (founder ruling, 2026-08-16 — autopilot is system-only). Passing it does not authorize mailing that org's counterparties.",
         },
       },
       required: ["to", "subject", "html"],

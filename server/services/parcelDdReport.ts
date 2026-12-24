@@ -25,7 +25,7 @@ export interface DdReport {
 }
 
 const DD_REPORT_DISCLAIMER =
-  "Informational only — not a survey, title search, appraisal or legal opinion. Facts are shown only where Eighty Chains' accuracy check passed; anything else is marked Not available.";
+  "Informational only — not a survey, title search, appraisal or legal opinion. Facts are shown only where RangeMeridian's accuracy check passed; anything else is marked Not available.";
 
 function buildReport(facts: PublicLandFacts): DdReport {
   return {
@@ -59,7 +59,7 @@ export type DdOffer =
 export async function ddReportOffer(orgId: number, parcelKey: string): Promise<DdOffer> {
   if (PARCEL_DD_REPORT.priceCents === null) return { available: false, reason: "price_unset", message: DD_REPORT_PRICE_UNSET };
   const row = await findOwnedParcelByKey(parcelKey);
-  if (!row) return { available: false, reason: "not_kept", message: "Eighty Chains does not keep this parcel, so it has no report to sell." };
+  if (!row) return { available: false, reason: "not_kept", message: "RangeMeridian does not keep this parcel, so it has no report to sell." };
   return { available: true, priceCents: PARCEL_DD_REPORT.priceCents, rail: "credits", alreadyPurchased: await alreadyPurchased(orgId, parcelKey) };
 }
 
@@ -71,7 +71,7 @@ export async function purchaseDdReport(orgId: number, parcelKey: string): Promis
   const price = PARCEL_DD_REPORT.priceCents;
   if (price === null) return { ok: false, reason: "price_unset", message: DD_REPORT_PRICE_UNSET };
   const row = await findOwnedParcelByKey(parcelKey);
-  if (!row) return { ok: false, reason: "not_kept", message: "Eighty Chains does not keep this parcel." };
+  if (!row) return { ok: false, reason: "not_kept", message: "RangeMeridian does not keep this parcel." };
   const facts = publicLandFactsOf(row);
   // Check-then-debit under one per-(org, parcel) transaction lock: two
   // concurrent purchases (a double click, a retried request) must not both see

@@ -55,7 +55,7 @@ router.post('/ask', paxTurnScope(), async (req: AuthenticatedRequest, res: Respo
       paxCharge = reservation.charge;
     }
 
-    const systemPrompt = `You are an expert AI assistant built into Eighty Chains, a real estate management platform.
+    const systemPrompt = `You are an expert AI assistant built into RangeMeridian, a real estate management platform.
 You help real estate professionals with:
 - Finding and evaluating properties
 - Managing leads and deals

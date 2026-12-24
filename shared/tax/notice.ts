@@ -13,7 +13,7 @@
  *   - The certificate must still be redeemable (`active`). A redeemed,
  *     cancelled or deed-held position has no redemption left to notice.
  *   - The county procedure object must RECORD its notice requirements,
- *     with a source. Eighty Chains never authors statutory notice language: with
+ *     with a source. RangeMeridian never authors statutory notice language: with
  *     nothing recorded it refuses rather than improvising the text a
  *     statute requires.
  *   - The recorded requirements must not be STALE (source older than 12
@@ -84,7 +84,7 @@ export function assessTaxNoticeReadiness(i: TaxNoticeGateInput): TaxNoticeReadin
       ready: false,
       code: "notice_requirements_not_recorded",
       message:
-        "No notice requirements are recorded for this county. Record what the county requires a redemption notice to say — with its source — on the county procedure card first; Eighty Chains will not improvise statutory notice language.",
+        "No notice requirements are recorded for this county. Record what the county requires a redemption notice to say — with its source — on the county procedure card first; RangeMeridian will not improvise statutory notice language.",
     };
   }
   if (isStale(noticeRequirements.asOf, i.today)) {
@@ -100,8 +100,8 @@ export function assessTaxNoticeReadiness(i: TaxNoticeGateInput): TaxNoticeReadin
       cents: i.computedAmount.cents,
       basis: "computed_preliminary",
       basisText: i.computedAmount.citation
-        ? `computed by Eighty Chains from its encoded state rule (${i.computedAmount.citation}) — preliminary, not attorney-reviewed; confirm with the county`
-        : "computed by Eighty Chains from its encoded state rule — preliminary, not attorney-reviewed; confirm with the county",
+        ? `computed by RangeMeridian from its encoded state rule (${i.computedAmount.citation}) — preliminary, not attorney-reviewed; confirm with the county`
+        : "computed by RangeMeridian from its encoded state rule — preliminary, not attorney-reviewed; confirm with the county",
     };
   } else if (i.operatorAmount) {
     amount = { cents: i.operatorAmount.cents, basis: "operator_supplied", basisText: `supplied by the operator from the county's records — source: ${i.operatorAmount.source}` };

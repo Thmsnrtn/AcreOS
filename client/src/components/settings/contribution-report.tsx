@@ -29,7 +29,7 @@ export function ContributionReport() {
       <CardHeader>
         <CardTitle className="text-base">Your Data Contributions</CardTitle>
         <CardDescription>
-          How your anonymized data helps the Eighty Chains community.
+          How your anonymized data helps the RangeMeridian community.
         </CardDescription>
       </CardHeader>
       <CardContent>

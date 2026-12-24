@@ -366,7 +366,7 @@ export interface PlatformConfig {
    * channel (founder decision 2026-10-20 #3 — customers bring their own
    * listing accounts). "none": no account involved (Craigslist paste text).
    * There are no platform credentials for any channel: the old `envKeys`
-   * read Eighty Chains' own process.env, so one Eighty Chains account would have posted
+   * read RangeMeridian's own process.env, so one RangeMeridian account would have posted
    * every customer's listings — and Facebook used the founder's Meta ads
    * token from a customer route.
    */
@@ -387,7 +387,7 @@ export interface ChannelCredentials {
  * Resolves an org's OWN account credentials for a listing channel. No
  * per-org listing-channel connect flow or credential store exists yet, so
  * this answers null for every org and channel — and every API channel then
- * refuses honestly instead of posting from an Eighty Chains account. A real connect
+ * refuses honestly instead of posting from a RangeMeridian account. A real connect
  * flow replaces `resolve`; nothing else changes. (An object, not a bare
  * function, so tests can drive the connected path.)
  */
@@ -410,7 +410,7 @@ function channelNeedsCustomerAccount(listing: NormalizedListing, platform: Legac
     error: `${name} is not connected to your own account`,
     requiresManualAction: true,
     deepLinkUrl: deepLinkUrl ?? PLATFORMS[platform].partnerSignupUrl,
-    manualInstructions: `Automatic posting to ${name} runs on your own ${name} account, and Eighty Chains can't connect one yet. Post this listing on ${name} yourself.`,
+    manualInstructions: `Automatic posting to ${name} runs on your own ${name} account, and RangeMeridian can't connect one yet. Post this listing on ${name} yourself.`,
   };
 }
 
@@ -638,7 +638,7 @@ async function syndicateToLandFlip(listing: NormalizedListing, creds: ChannelCre
 
 async function syndicateToFacebookMarketplace(listing: NormalizedListing, creds: ChannelCredentials | null): Promise<LegacySyndicationResult> {
   // The org's OWN Meta Page and catalog. This read META_ACCESS_TOKEN — the
-  // token for Eighty Chains' own ad account, which only the founder may reach
+  // token for RangeMeridian's own ad account, which only the founder may reach
   // (founder ruling 2026-08-13) — from a customer route.
   const accessToken = creds?.accessToken;
   const pageId = creds?.pageId;
@@ -759,7 +759,7 @@ export async function syndicateListing(
 ): Promise<LegacySyndicationResult[]> {
   const results = await Promise.all(
     platforms.map(async (platform) => {
-      // The listing's OWN org's account for this channel — never Eighty Chains'.
+      // The listing's OWN org's account for this channel — never RangeMeridian's.
       const creds = PLATFORMS[platform]?.connection === "customer_account"
         ? await channelCredentialStore.resolve(listing.organizationId, canonicalPlatform(platform))
         : null;
@@ -778,10 +778,10 @@ export async function syndicateListing(
           return {
             platform,
             success: false,
-            error: `Eighty Chains has no ${PLATFORMS[platform]?.name ?? platform} integration`,
+            error: `RangeMeridian has no ${PLATFORMS[platform]?.name ?? platform} integration`,
             requiresManualAction: true,
             deepLinkUrl: PLATFORMS[platform]?.partnerSignupUrl,
-            manualInstructions: `Eighty Chains can't post to ${PLATFORMS[platform]?.name ?? platform}. Post this listing there yourself.`,
+            manualInstructions: `RangeMeridian can't post to ${PLATFORMS[platform]?.name ?? platform}. Post this listing there yourself.`,
           } as LegacySyndicationResult;
       }
     }),
@@ -849,7 +849,7 @@ export async function takeDownListing(
   }
 }
 
-/** Channels whose listings Eighty Chains can delete through a provider API. */
+/** Channels whose listings RangeMeridian can delete through a provider API. */
 export const TAKE_DOWN_PLATFORMS: readonly string[] = ["land_com", "facebook_marketplace"];
 
 export async function buildNormalizedListing(

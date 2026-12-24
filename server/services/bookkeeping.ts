@@ -533,7 +533,7 @@ export async function generate1099IntForms(
 
       // Box 1: total interest income paid this tax year.
       box1_interestIncome: Math.round(note.interestCollected * 100) / 100,
-      // Boxes 2–17: Eighty Chains does not currently track these for seller-finance
+      // Boxes 2–17: RangeMeridian does not currently track these for seller-finance
       // notes; emit zeros / empty strings so the IRS record is well-formed.
       box2_earlyWithdrawalPenalty: 0,
       box3_usSavingsBondInterest: 0,
@@ -660,7 +660,7 @@ export async function syncPaymentsToQbo(
                   ]
                 : []),
             ],
-            PrivateNote: `Eighty Chains Note #${note.id} | Payment #${payment.id}`,
+            PrivateNote: `RangeMeridian Note #${note.id} | Payment #${payment.id}`,
           }),
         });
         synced++;
@@ -681,7 +681,7 @@ export async function syncPaymentsToQbo(
 // (`/api/integrations/qbo/callback`) is mounted nowhere, and no code anywhere
 // exchanges an authorization code for the access token `syncPaymentsToQbo`
 // requires. Handing a customer a consent URL for a flow that cannot complete
-// is a promise Eighty Chains cannot keep, so it refuses. Kept as a function (rather
+// is a promise RangeMeridian cannot keep, so it refuses. Kept as a function (rather
 // than deleted) only so its existing caller fails loudly instead of compiling
 // against nothing; build the code exchange before un-refusing it.
 

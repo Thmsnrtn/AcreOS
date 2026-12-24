@@ -45,7 +45,7 @@ export function paxLanguageDirective(lang: PaxReplyLanguage): string {
   if (lang !== "es") return "";
   return (
     "\n\n=== REPLY LANGUAGE ===\n" +
-    "Answer in Spanish (español), in clear, neutral Latin-American Spanish. Keep Eighty Chains product names, button labels and " +
+    "Answer in Spanish (español), in clear, neutral Latin-American Spanish. Keep RangeMeridian product names, button labels and " +
     "figures exactly as they appear. Legal documents, disclosures and contract text stay in English: if you summarise or " +
     "translate one, say it is a courtesy translation and that the English version controls. Draft owner-facing outreach in " +
     "Spanish only when the customer asks for it or the owner asked for Spanish — never because of an owner's name or location.\n" +

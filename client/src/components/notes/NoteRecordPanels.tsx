@@ -80,7 +80,7 @@ interface NoteEventView {
 }
 
 const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Corrected during import", warehouse: "Eighty Chains parcel record" };
+const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Corrected during import", warehouse: "RangeMeridian parcel record" };
 
 type NoteTapeFormat = (field: NoteTapeFieldKey, v: unknown) => string;
 
@@ -233,7 +233,7 @@ export function NoteRecordPanels({ noteId }: { noteId: string }) {
           <EmptyState
             icon={MapPinOff}
             headline="No parcel to look up yet"
-            subtitle="The tape gave no parcel id, state and county for this note's collateral, so Eighty Chains has not searched for it. Add the APN, state and county to the tape and import it again — the note's history is kept, and the collateral is matched on the new import."
+            subtitle="The tape gave no parcel id, state and county for this note's collateral, so RangeMeridian has not searched for it. Add the APN, state and county to the tape and import it again — the note's history is kept, and the collateral is matched on the new import."
             cta={{ label: "Import an updated tape", href: "/notes?action=new" }}
             testId="note-collateral-not-searched"
           />
@@ -242,7 +242,7 @@ export function NoteRecordPanels({ noteId }: { noteId: string }) {
           <EmptyState
             icon={SearchX}
             headline="Searched — no matching parcel"
-            subtitle={`Eighty Chains searched its public-record parcels for APN ${c.searchedFor?.apn ?? "?"} in ${c.searchedFor?.county ?? "?"} County, ${c.searchedFor?.state ?? "?"} and found none (${c.reason}). Check the APN against the county record; if the tape's APN was wrong, import the corrected tape.`}
+            subtitle={`RangeMeridian searched its public-record parcels for APN ${c.searchedFor?.apn ?? "?"} in ${c.searchedFor?.county ?? "?"} County, ${c.searchedFor?.state ?? "?"} and found none (${c.reason}). Check the APN against the county record; if the tape's APN was wrong, import the corrected tape.`}
             cta={{ label: "Import a corrected tape", href: "/notes?action=new" }}
             testId="note-collateral-unmatched"
           />

@@ -546,15 +546,15 @@
     },
     {
       "name": "get_subscription_details",
-      "reason": "Support-native diagnose read for the remedy catalog; reads this account's Eighty Chains subscription from Stripe; no chat twin exists or is owed."
+      "reason": "Support-native diagnose read for the remedy catalog; reads this account's RangeMeridian subscription from Stripe; no chat twin exists or is owed."
     },
     {
       "name": "get_payment_history",
-      "reason": "Support-native diagnose read for the remedy catalog; reads this account's Eighty Chains payment history; no chat twin exists or is owed."
+      "reason": "Support-native diagnose read for the remedy catalog; reads this account's RangeMeridian payment history; no chat twin exists or is owed."
     },
     {
       "name": "get_billing_issues",
-      "reason": "Support-native diagnose read for the remedy catalog; lists this account's open Eighty Chains billing problems; no chat twin exists or is owed."
+      "reason": "Support-native diagnose read for the remedy catalog; lists this account's open RangeMeridian billing problems; no chat twin exists or is owed."
     },
     {
       "name": "unlock_stuck_jobs",

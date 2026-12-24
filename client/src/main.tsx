@@ -152,10 +152,10 @@ createRoot(document.getElementById("root")!).render(
       signUpFallbackRedirectUrl="/onboarding-v2"
       appearance={{
         // Clerk's default brand color is purple (#6c47ff). Override to our
-        // Fieldstone's Pine so the Sign In / Sign Up widgets match the
-        // rest of the app. Hex = --acr-brand (light) in index.css.
+        // terracotta primary so the Sign In / Sign Up widgets match the
+        // rest of RangeMeridian. Hex mirrors hsl(18 48% 52%) = terracotta.
         variables: {
-          colorPrimary: "#174B40",
+          colorPrimary: "#c17a4c",
           borderRadius: "0.625rem",
           fontFamily: "inherit",
         },

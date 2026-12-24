@@ -7,7 +7,7 @@ const BASE_TITLE = `${PRODUCT_NAME} — The Operating System for Land Investors`
  * Set document.title for the lifetime of a page component.
  * On unmount, restores the base title.
  *
- *   useDocumentTitle("Pricing");        // "Pricing · Eighty Chains"
+ *   useDocumentTitle("Pricing");        // "Pricing · RangeMeridian"
  *   useDocumentTitle("Pricing", true);  // "Pricing" (bare — no base)
  */
 export function useDocumentTitle(title: string | null | undefined, bare = false) {

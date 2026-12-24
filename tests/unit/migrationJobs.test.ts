@@ -100,7 +100,7 @@ describe("ZIP archive round-trip", () => {
       { name: "properties.csv", data: Buffer.from("x,y\n10,20\n", "utf8") },
       {
         name: "README.md",
-        data: Buffer.from("# Eighty Chains Export\n\nGenerated 2026-05-03.", "utf8"),
+        data: Buffer.from("# RangeMeridian Export\n\nGenerated 2026-05-03.", "utf8"),
       },
     ];
     const buf = await buildZipArchive(entries);

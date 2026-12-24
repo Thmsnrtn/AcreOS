@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="RangeMeridian">
+  <!-- The RangeMeridian mark for light grounds. Same geometry as
+       shared/brandLogo.ts. Used by marketing renders
+       (server/services/cmo/brandProfiles.ts logoPath). -->
+  <path d="M0 1h6.5v30h-6.5zM8.5 1L15 10.6V31h-6.5zM25.5 1h6.5v30h-6.5z" fill="#123B32"/>
+  <path d="M23.5 1L17 10.6V31h6.5z" fill="#B79A5B"/>
+</svg>

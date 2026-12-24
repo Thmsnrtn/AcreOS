@@ -275,7 +275,7 @@ function leadPaintBlocked(res: Response, detail: Record<string, unknown>) {
 
 /**
  * What a lease route tells the operator about a lease it just wrote: which
- * months will and will not be posted when it started before Eighty Chains was tracking
+ * months will and will not be posted when it started before RangeMeridian was tracking
  * it, and whether the lead-paint rule could be checked at all.
  */
 async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSelect) {
@@ -928,7 +928,7 @@ export function registerRentalRoutes(app: Express): void {
     }
   });
 
-  // RS-2: adverse-action notice RECORD. Eighty Chains has no adverse-action send
+  // RS-2: adverse-action notice RECORD. RangeMeridian has no adverse-action send
   // rail yet, so this route never claims one: it records the denial with
   // the FCRA template version and deliveryStatus='recorded', and the
   // operator must deliver the letter manually. adverseActionNoticeSentAt
@@ -995,7 +995,7 @@ export function registerRentalRoutes(app: Express): void {
         deliveryStatus: "recorded",
         message:
           `Adverse-action notice recorded (template ${ADVERSE_ACTION_TEMPLATE_VERSION}). ` +
-          "Eighty Chains does not send adverse-action letters yet — print and deliver the FCRA notice " +
+          "RangeMeridian does not send adverse-action letters yet — print and deliver the FCRA notice " +
           "to the applicant manually within the statutory window. This record marks the denial, not delivery.",
       });
     } catch (err) {
@@ -1849,7 +1849,7 @@ export function registerRentalRoutes(app: Express): void {
         });
 
         // Rent paid ahead stays on the old lease: credit is held per lease and
-        // Eighty Chains does not move it, so the operator is told.
+        // RangeMeridian does not move it, so the operator is told.
         const [{ heldCreditCents }] = await tx
           .select({ heldCreditCents: sql<string>`COALESCE(SUM(${rentPayments.unappliedCents}), 0)` })
           .from(rentPayments)

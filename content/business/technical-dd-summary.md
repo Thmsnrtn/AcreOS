@@ -1,4 +1,4 @@
-# Eighty Chains — Technical Due Diligence Summary
+# RangeMeridian — Technical Due Diligence Summary
 
 ## Architecture
 

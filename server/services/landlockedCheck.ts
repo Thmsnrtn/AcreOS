@@ -1,13 +1,13 @@
 /**
  * The free "Is this parcel landlocked?" checker (W3 acquisition engine).
  *
- * Answers ONLY from Eighty Chains' own access fact — legal_access_indication on a
- * parcel Eighty Chains keeps — and ONLY through the accuracy gate (the same
+ * Answers ONLY from RangeMeridian's own access fact — legal_access_indication on a
+ * parcel RangeMeridian keeps — and ONLY through the accuracy gate (the same
  * publicLandFactsOf projection the public report renders). Everything else is
  * an honest refusal with the reason:
  *   - the input is not a usable parcel reference;
- *   - Eighty Chains does not keep that county's parcels (with the county's coverage);
- *   - Eighty Chains keeps the county but not that parcel id;
+ *   - RangeMeridian does not keep that county's parcels (with the county's coverage);
+ *   - RangeMeridian keeps the county but not that parcel id;
  *   - the access fact has not passed its accuracy check, or could not be
  *     computed for this parcel.
  *
@@ -91,7 +91,7 @@ export async function checkLandlocked(input: LandlockedInput): Promise<Landlocke
       return {
         status: "refused",
         reason: "parcel_not_kept",
-        message: "Eighty Chains does not keep a parcel at that point. Its kept parcels cover only counties whose parcel data it has loaded.",
+        message: "RangeMeridian does not keep a parcel at that point. Its kept parcels cover only counties whose parcel data it has loaded.",
         county: null,
       };
     }
@@ -113,14 +113,14 @@ export async function checkLandlocked(input: LandlockedInput): Promise<Landlocke
       return {
         status: "refused",
         reason: "county_not_kept",
-        message: `Eighty Chains has not loaded ${countyLabelOf(county)} County's parcels yet, so it cannot answer for this parcel. It will not guess.`,
+        message: `RangeMeridian has not loaded ${countyLabelOf(county)} County's parcels yet, so it cannot answer for this parcel. It will not guess.`,
         county: countyRefusal(state, county),
       };
     }
     return {
       status: "refused",
       reason: "parcel_not_kept",
-      message: `Eighty Chains keeps ${guide.parcelCount.toLocaleString("en-US")} parcels in ${guide.countyLabel} County, but none with that parcel number. Check the number on the county's tax record.`,
+      message: `RangeMeridian keeps ${guide.parcelCount.toLocaleString("en-US")} parcels in ${guide.countyLabel} County, but none with that parcel number. Check the number on the county's tax record.`,
       county: { ...countyRefusal(state, county), guidePath: countyGuidePath(guide.state, guide.countySlug) },
     };
   }
@@ -132,13 +132,13 @@ export async function checkLandlocked(input: LandlockedInput): Promise<Landlocke
     return {
       status: "refused",
       reason: raw?.status === "computed" ? "fact_not_verified" : "fact_unavailable",
-      message: fact?.reason ?? "Eighty Chains has no road-access fact for this parcel.",
+      message: fact?.reason ?? "RangeMeridian has no road-access fact for this parcel.",
       county: null,
     };
   }
   const verdict = VERDICT_OF[raw?.value as AccessIndication];
   if (!verdict) {
-    return { status: "refused", reason: "fact_unavailable", message: "The road-access fact for this parcel has a value Eighty Chains cannot read.", county: null };
+    return { status: "refused", reason: "fact_unavailable", message: "The road-access fact for this parcel has a value RangeMeridian cannot read.", county: null };
   }
   return {
     status: "answered",

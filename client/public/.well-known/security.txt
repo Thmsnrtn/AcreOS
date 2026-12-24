@@ -1,6 +1,6 @@
-# Eighty Chains Security Disclosure Policy
+# RangeMeridian Security Disclosure Policy
 #
-# If you've discovered a vulnerability in Eighty Chains, please report it via the
+# If you've discovered a vulnerability in RangeMeridian, please report it via the
 # Contact channel below. We commit to a 90-day responsible-disclosure
 # window and will credit researchers who follow this process.
 

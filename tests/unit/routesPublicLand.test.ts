@@ -3,7 +3,7 @@
  * (server/routes-public-parcel-report.ts page route for owned parcels, and
  * server/routes-public-land.ts).
  *
- *  - /p page for a parcel Eighty Chains keeps: the verified facts are IN the HTML
+ *  - /p page for a parcel RangeMeridian keeps: the verified facts are IN the HTML
  *    (server-rendered), the canonical URL names the stored parcel id, the
  *    JSON-LD carries only shown facts, and a page with no verified fact is
  *    noindex. Read-only: never generates.
@@ -83,7 +83,7 @@ function withShell() {
   const shell = path.join(os.tmpdir(), `acreos-w3-shell-${process.pid}-${Math.random().toString(36).slice(2)}.html`);
   fs.writeFileSync(
     shell,
-    `<html><head><title>Eighty Chains</title><meta name="description" content="generic" /><link rel="canonical" href="https://acreos.io/" /></head><body><div id="root"></div></body></html>`,
+    `<html><head><title>RangeMeridian</title><meta name="description" content="generic" /><link rel="canonical" href="https://acreos.io/" /></head><body><div id="root"></div></body></html>`,
   );
   h.shellPath = shell;
   return shell;
@@ -114,7 +114,7 @@ beforeEach(async () => {
   await clearRateLimitStore();
 });
 
-describe("/p page for a parcel Eighty Chains keeps", () => {
+describe("/p page for a parcel RangeMeridian keeps", () => {
   it("server-renders the verified facts, canonical stored id and fact-only JSON-LD", async () => {
     const shell = withShell();
     const land = publicLandFactsOf(ownedRowFor(0));

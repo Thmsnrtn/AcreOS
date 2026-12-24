@@ -282,7 +282,7 @@ function HonestGaps({ data }: { data: EnrichmentData }) {
           <h4 className="font-semibold text-sm">What we haven't pulled yet</h4>
         </div>
         <p className="text-xs text-muted-foreground">
-          Eighty Chains reads public records of record — {FREE_DATA_SOURCES.join(" · ")} — at no cost.
+          RangeMeridian reads public records of record — {FREE_DATA_SOURCES.join(" · ")} — at no cost.
           We only show what those sources actually return for this parcel. Still open:
         </p>
         <ul className="flex flex-wrap gap-1.5" aria-label="Data categories not yet available">

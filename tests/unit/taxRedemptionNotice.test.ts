@@ -13,7 +13,7 @@
  *      is given: the deadline on record with its basis, the amount with
  *      its basis, the county's recorded notice requirements quoted with
  *      their source, and the no-custody line (redemption is paid to the
- *      county; Eighty Chains never holds it).
+ *      county; RangeMeridian never holds it).
  *   3. The ledger projection tells a rail-sent notice (provider receipt)
  *      apart from an operator-recorded one.
  */
@@ -82,7 +82,7 @@ describe("T-P1 gate — fail-closed refusals", () => {
 
   it("refuses when no amount is determinable — the no-encoded-rule case (T-P2 case b)", () => {
     const r = assessTaxNoticeReadiness(
-      gateInput({ computedAmount: { refusalReason: "Eighty Chains has no encoded redemption rule for WY, so it does not compute an amount. Get the redemption amount from the county." } }),
+      gateInput({ computedAmount: { refusalReason: "RangeMeridian has no encoded redemption rule for WY, so it does not compute an amount. Get the redemption amount from the county." } }),
     );
     expect(r.ready).toBe(false);
     if (!r.ready) {
@@ -117,7 +117,7 @@ describe("T-P1 gate — ready paths carry recorded facts only", () => {
   it("no encoded rule + operator-supplied county amount with source: ready on that basis", () => {
     const r = assessTaxNoticeReadiness(
       gateInput({
-        computedAmount: { refusalReason: "Eighty Chains has no encoded redemption rule for WY, so it does not compute an amount. Get the redemption amount from the county." },
+        computedAmount: { refusalReason: "RangeMeridian has no encoded redemption rule for WY, so it does not compute an amount. Get the redemption amount from the county." },
         operatorAmount: { cents: 98_001, source: "county payoff quote dated 2026-11-10" },
       }),
     );
@@ -140,9 +140,9 @@ function noticeModel(overrides: Partial<TaxRedemptionNoticeModel> = {}): TaxRede
     saleDate: "2024-06-01",
     purchaseAmountCents: 120_000,
     redemptionDeadline: "2026-06-01",
-    deadlineBasis: "computed by Eighty Chains from its encoded FL rule (Fla. Stat. §197.482) — preliminary, not attorney-reviewed; confirm with the county",
+    deadlineBasis: "computed by RangeMeridian from its encoded FL rule (Fla. Stat. §197.482) — preliminary, not attorney-reviewed; confirm with the county",
     amountCents: 152_340,
-    amountBasisText: "computed by Eighty Chains from its encoded state rule (Fla. Stat. §197.542) — preliminary, not attorney-reviewed; confirm with the county",
+    amountBasisText: "computed by RangeMeridian from its encoded state rule (Fla. Stat. §197.542) — preliminary, not attorney-reviewed; confirm with the county",
     noticeRequirements: "Notify the owner of record by certified mail at least 60 days before the redemption deadline.",
     noticeRequirementsSource: "Fla. Stat. §197.522",
     noticeRequirementsAsOf: "2026-06-01",
@@ -162,7 +162,7 @@ describe("T-P1 generator — renders the record, nothing else", () => {
       expect(a.html).toContain(needle);
     }
     expect(a.pdf.length).toBeGreaterThan(500);
-    // No-custody honesty: redemption is paid to the county, never to Eighty Chains.
+    // No-custody honesty: redemption is paid to the county, never to RangeMeridian.
     expect(a.html).toContain("never receives or holds them");
     expect(a.filename).toContain("A-12-34-56");
   });
@@ -235,7 +235,7 @@ describe("T-P1 ledger projection — rail-sent vs operator-recorded", () => {
           eventType: "redemption_notice_recorded",
           eventDate: "2026-11-18",
           ruleCited: { kind: "procedure_object", source: "Fla. Stat. §197.522" },
-          detail: { method: "certified mail via Eighty Chains", sentViaRail: true, providerId: "ltr_123" },
+          detail: { method: "certified mail via RangeMeridian", sentViaRail: true, providerId: "ltr_123" },
           recordedBy: "user-1",
           recordedAt: "2026-11-18T05:00:00.000Z",
         },

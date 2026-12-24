@@ -79,7 +79,7 @@ const mocks = vi.hoisted(() => {
     ],
   };
   const ledgerData = {
-    coverage: "Coverage: this answer reads the ledger of ONE lease in THIS account — the charges, payments and allocations recorded here. It shows what is recorded, not money that may have moved outside Eighty Chains and was never recorded. It covers only the units, leases and charges entered or imported into THIS account — it does not include properties or tenants managed in another system, or any other account's rentals.",
+    coverage: "Coverage: this answer reads the ledger of ONE lease in THIS account — the charges, payments and allocations recorded here. It shows what is recorded, not money that may have moved outside RangeMeridian and was never recorded. It covers only the units, leases and charges entered or imported into THIS account — it does not include properties or tenants managed in another system, or any other account's rentals.",
     asOf: "2026-11-23",
     lease: { id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e", unitLabel: "3B", status: "active", monthlyRentCents: 150_000 },
     totals: { chargedCents: 155_000, paidCents: 50_000, openBalanceCents: 105_000, overdueCents: 105_000 },

@@ -1,5 +1,5 @@
 /**
- * Resolve a county parcel reference (state + county + APN) to an Eighty Chains-held
+ * Resolve a county parcel reference (state + county + APN) to a RangeMeridian-held
  * public-record parcel, and to its APID where the county has a FIPS reference
  * and an applied release (D2c). The ONE resolver for customer-contributed
  * parcel references — the note-tape import (Notes N1) and the tax-list import
@@ -27,7 +27,7 @@ export async function resolveOwnedParcelRef(ref: { apn: string | null; state: st
   const searchedFor = { state: ref.state, county: ref.county, apn: ref.apn };
   const { findOwnedParcelRow } = await import("./ownedParcelView");
   const row = await findOwnedParcelRow(ref.state, ref.county, ref.apn);
-  if (!row) return { searchedFor, parcelKey: null, apid: null, reason: "no public-record parcel Eighty Chains holds has this county parcel id" };
+  if (!row) return { searchedFor, parcelKey: null, apid: null, reason: "no public-record parcel RangeMeridian holds has this county parcel id" };
   const { countyFipsFor } = await import("./releases/releaseLineage");
   const fips = countyFipsFor(ref.state, ref.county);
   if (!fips) return { searchedFor, parcelKey: row.parcelKey ?? null, apid: null, reason: `no county FIPS reference for ${ref.state}, so no APID can be resolved` };

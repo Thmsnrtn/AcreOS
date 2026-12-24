@@ -1,5 +1,5 @@
 /**
- * Eighty Chains Chaos & Resilience — Load Test (k6)
+ * RangeMeridian Chaos & Resilience — Load Test (k6)
  *
  * Tests system behavior under failure conditions at 10K+ user scale:
  *   - Rate limiter correctness (429s not 500s)
@@ -355,7 +355,7 @@ function textSummary(data) {
   const count = (key) => (m[key]?.values?.count ?? 0);
 
   return [
-    "Eighty Chains Chaos & Resilience — Summary",
+    "RangeMeridian Chaos & Resilience — Summary",
     "=====================================",
     `Total requests            : ${count("http_reqs")}`,
     "",

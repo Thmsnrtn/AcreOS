@@ -35,7 +35,7 @@ export interface DataLicenseEntry {
   lastReviewed: string;
   /** Who performed the review. */
   reviewedBy?: string;
-  /** What the terms say that matters for how Eighty Chains may use the source. */
+  /** What the terms say that matters for how RangeMeridian may use the source. */
   note?: string;
 }
 
@@ -249,7 +249,7 @@ export const DATA_LICENSE_REGISTER: Record<string, DataLicenseEntry> = {
   // description says "This service is not intended for commercial use" and
   // points commercial users to the download above.
   // FOUNDER DECISION 2026-10-11 (founder's picker; docs/company/
-  // founder-decisions-2026-10-11.md): Eighty Chains stops using it entirely — no live
+  // founder-decisions-2026-10-11.md): RangeMeridian stops using it entirely — no live
   // lookup, no stored copy, no sample, no census count. Every outbound fetch
   // refuses its URL (blockedOutboundSources.ts + server/outboundGuard.ts).
   "TN Property Boundaries Public Use service": {
@@ -374,7 +374,7 @@ export const DATA_LICENSE_REGISTER: Record<string, DataLicenseEntry> = {
     termsUrl: "https://fred.stlouisfed.org/legal/",
     lastReviewed: "2026-10-11",
     reviewedBy: "W4",
-    note: "NOT USED. Third-party copyrighted on FRED: \"may only be used for non-commercial educational or personal use\" without the owner's written permission. Eighty Chains is commercial, so the cycle model reads BLS payrolls instead.",
+    note: "NOT USED. Third-party copyrighted on FRED: \"may only be used for non-commercial educational or personal use\" without the owner's written permission. RangeMeridian is commercial, so the cycle model reads BLS payrolls instead.",
   },
   "OpenStreetMap": {
     source: "OpenStreetMap",

@@ -1,10 +1,10 @@
 /**
  * /founder/life-cockpit — Founder Life-Cockpit (FOUNDER-SIDE ONLY).
  *
- * Tom's personal-ops surface that runs ALONGSIDE Eighty Chains to reduce overwhelm:
+ * Tom's personal-ops surface that runs ALONGSIDE RangeMeridian to reduce overwhelm:
  *   - Taxes      — intake: upload W2s/1099s/prior returns + capture tax profile
- *   - Income     — blended W2 (self/spouse) + Eighty Chains draw + side income
- *   - Estimates  — quarterly-estimate radar (lights up when Eighty Chains pays him)
+ *   - Income     — blended W2 (self/spouse) + RangeMeridian draw + side income
+ *   - Estimates  — quarterly-estimate radar (lights up when RangeMeridian pays him)
  *   - Vault      — encrypted document store (upload / download / delete)
  *   - Deadlines  — obligation CRUD (tax / legal / financial)
  *   - Advisor    — Lena/Solene check-in stub
@@ -222,7 +222,7 @@ const DOC_TYPE_LABELS: Record<string, string> = {
 const INCOME_LABELS: Record<string, string> = {
   w2_self: "W-2 — you",
   w2_spouse: "W-2 — spouse",
-  acreos_draw: "Eighty Chains draw",
+  acreos_draw: "RangeMeridian draw",
   side_income: "Side income",
   other: "Other",
 };
@@ -463,7 +463,7 @@ function DraftReturnPanel({ taxYear }: { taxYear: number }) {
           <FileText className="w-4 h-4" aria-hidden /> Draft return · {taxYear}
         </CardTitle>
         <CardDescription>
-          A computed federal 1040 + Massachusetts Form 1 estimate. Self-prepared draft — Eighty Chains does not e-file.
+          A computed federal 1040 + Massachusetts Form 1 estimate. Self-prepared draft — RangeMeridian does not e-file.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -476,7 +476,7 @@ function DraftReturnPanel({ taxYear }: { taxYear: number }) {
             </p>
             {draft && (
               <DataProvenanceChip
-                source="Eighty Chains tax engine"
+                source="RangeMeridian tax engine"
                 sourceAsOf={draft.generatedAt}
                 classification="estimate"
               />
@@ -484,7 +484,7 @@ function DraftReturnPanel({ taxYear }: { taxYear: number }) {
           </div>
           <p className="text-muted-foreground mt-1 text-xs">
             {draft?.disclaimer ??
-              "These figures are a draft to help you transcribe into IRS Free File Fillable Forms / MassTaxConnect or hand to a CPA. Eighty Chains Life-Cockpit is self-prepared tax software, not tax advice."}
+              "These figures are a draft to help you transcribe into IRS Free File Fillable Forms / MassTaxConnect or hand to a CPA. RangeMeridian Life-Cockpit is self-prepared tax software, not tax advice."}
           </p>
         </div>
 
@@ -634,7 +634,7 @@ function IncomeSection({ income, taxYear }: { income: IncomeSource[]; taxYear: n
             <EmptyState
               icon={Wallet}
               headline="No income sources yet"
-              subtitle="Add your W-2 (and your spouse's), plus any side income. Eighty Chains draw lights up automatically once it pays you."
+              subtitle="Add your W-2 (and your spouse's), plus any side income. RangeMeridian draw lights up automatically once it pays you."
               cta={{ label: "", _noOp: true }}
             />
           ) : (
@@ -710,7 +710,7 @@ function IncomeSection({ income, taxYear }: { income: IncomeSource[]; taxYear: n
         </CardContent>
       </Card>
 
-      {/* Quarterly-estimate radar — lights up when Eighty Chains pays a draw */}
+      {/* Quarterly-estimate radar — lights up when RangeMeridian pays a draw */}
       <EstimatedTaxRadarPanel taxYear={taxYear} />
     </div>
   );
@@ -856,7 +856,7 @@ function EstimatedTaxRadarPanel({ taxYear }: { taxYear: number }) {
         ) : !data ? null : !data.ready ? (
           <p className="text-sm text-muted-foreground">
             {data.reason ??
-              "Quiet for now. This radar lights up when Eighty Chains starts paying you a draw, or when you add side income without withholding."}
+              "Quiet for now. This radar lights up when RangeMeridian starts paying you a draw, or when you add side income without withholding."}
           </p>
         ) : (
           <>
@@ -1141,7 +1141,7 @@ export default function FounderLifeCockpitPage() {
         <motion.div variants={staggerItem}>
           <h1 className="text-2xl font-semibold tracking-tight">Life-Cockpit</h1>
           <p className="text-muted-foreground">
-            Your personal taxes, income, and deadlines — alongside running Eighty Chains. Founder-only and encrypted.
+            Your personal taxes, income, and deadlines — alongside running RangeMeridian. Founder-only and encrypted.
           </p>
         </motion.div>
 

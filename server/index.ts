@@ -276,7 +276,7 @@ app.use(requestLoggingMiddleware);
 // `/api/login`, `/api/auth/password-reset`, `/api/auth/forgot-password`,
 // `/api/auth/resend-verification` and `/api/auth/verify-email` have NO HANDLER
 // in this codebase. Authentication is Clerk: sign-in, password reset and email
-// verification all happen on Clerk's infrastructure, and Eighty Chains never sees a
+// verification all happen on Clerk's infrastructure, and RangeMeridian never sees a
 // credential. Every one of these limiters was rate-limiting a 404, while
 // reading — to anyone auditing this file — as though the credential paths were
 // hardened.
@@ -494,7 +494,7 @@ app.use("/mcp", mcpLimiter);
   });
   app.get("/mcp", mcpAuthMiddleware, (_req, res) => {
     res.json({
-      name: "Eighty Chains MCP Server",
+      name: "RangeMeridian MCP Server",
       version: "1.0.0",
       transport: "StreamableHTTP",
       endpoint: "/mcp",
@@ -509,7 +509,7 @@ app.use("/mcp", mcpLimiter);
         "get_cropland", "get_epa_facilities", "get_storm_history",
         "get_plss", "get_watershed", "get_fema_nri", "get_usda_clu",
       ],
-      description: "29 tools exposing Eighty Chains property intelligence and free public land data APIs",
+      description: "29 tools exposing RangeMeridian property intelligence and free public land data APIs",
     });
   });
 

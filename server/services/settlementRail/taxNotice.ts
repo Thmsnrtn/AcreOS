@@ -96,7 +96,7 @@ export async function sendTaxRedemptionNotice(args: {
     computedAmount:
       computed.totalRedemptionCents !== null
         ? { cents: computed.totalRedemptionCents, citation: STATE_REDEMPTION_RULES[cert.state.toUpperCase()]?.citation ?? null }
-        : { refusalReason: computed.refusalReason ?? "Eighty Chains does not compute a redemption amount for this certificate." },
+        : { refusalReason: computed.refusalReason ?? "RangeMeridian does not compute a redemption amount for this certificate." },
     operatorAmount:
       args.operatorAmountCents != null && args.operatorAmountSource
         ? { cents: args.operatorAmountCents, source: args.operatorAmountSource }
@@ -164,7 +164,7 @@ export async function sendTaxRedemptionNotice(args: {
     eventDate: today,
     ruleCited,
     detail: {
-      method: args.lane === "certified_mail" ? "certified mail via Eighty Chains" : "mail via Eighty Chains",
+      method: args.lane === "certified_mail" ? "certified mail via RangeMeridian" : "mail via RangeMeridian",
       note: null,
       sentViaRail: true,
       providerId: receipt.providerId,

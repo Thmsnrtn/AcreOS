@@ -122,7 +122,7 @@ function ChartSkeleton() {
 }
 
 export default function FounderPaxCalibrationPage() {
-  useDocumentTitle("Pax calibration — Eighty Chains");
+  useDocumentTitle("Pax calibration — RangeMeridian");
   const [windowDays, setWindowDays] = React.useState<number>(30);
 
   const { data, isLoading, error, refetch } = useQuery<CalibrationResponse>({

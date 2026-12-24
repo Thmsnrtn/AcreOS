@@ -4,7 +4,7 @@
  * chokepoint applies.
  *
  * BYO, ALWAYS. The brand is the ORG's business and the campaign is the ORG's
- * messaging; both are registered on the org's own provider account. Eighty Chains
+ * messaging; both are registered on the org's own provider account. RangeMeridian
  * never registers on its own account for a customer and never texts a
  * counterparty from a platform number ("be the rail, not the provider").
  *
@@ -204,5 +204,5 @@ function describe(s: string): string {
 
 export const A2P_SOURCE_LABELS: Readonly<Record<A2pStatusSource, string>> = {
   provider_api: "Read from your provider",
-  self_reported: "Self-reported — you told us; Eighty Chains has not verified it with your provider",
+  self_reported: "Self-reported — you told us; RangeMeridian has not verified it with your provider",
 };

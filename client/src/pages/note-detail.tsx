@@ -83,7 +83,7 @@ export interface AcquiredNote {
   nextPaymentDateReason?: NextDueReason | string | null;
   /**
    * ADVISORY ONLY. Says a late fee WOULD be assessable under the note's own
-   * terms; Eighty Chains assesses, invoices and collects nothing (founder ruling
+   * terms; RangeMeridian assesses, invoices and collects nothing (founder ruling
    * #15, "be the rail, not the provider").
    */
   lateFeeAdvisory?: { assessable: boolean; reason: string } | null;
@@ -477,7 +477,7 @@ export default function NoteDetailPage() {
   void organization;
   void getTerm;
   void personaForInvestorType;
-  useDocumentTitle(id ? `Note ${id.slice(0, 8)} — Eighty Chains` : "Note — Eighty Chains");
+  useDocumentTitle(id ? `Note ${id.slice(0, 8)} — RangeMeridian` : "Note — RangeMeridian");
 
   const { data, isLoading, isError, refetch } = useQuery<NoteDetailResponse>({
     queryKey: ["/api/notes", id],
@@ -652,11 +652,11 @@ export default function NoteDetailPage() {
         <div className="p-5">
           <h2 className="text-sm font-semibold mb-1">Servicing snapshot</h2>
           {/* R1b reshape (home-base-reshape.md rule 2): make the posture
-              explicit — Eighty Chains is the intelligent dashboard over the note;
+              explicit — RangeMeridian is the intelligent dashboard over the note;
               collection and servicing of record run through the holder's own
-              licensed servicer, not Eighty Chains. */}
+              licensed servicer, not RangeMeridian. */}
           <p className="text-xs text-muted-foreground mb-4">
-            A read on your note's status. Eighty Chains dashboards the note — collection and
+            A read on your note's status. RangeMeridian dashboards the note — collection and
             servicing of record run through your own licensed servicer.
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -767,7 +767,7 @@ export default function NoteDetailPage() {
                   <span className="font-medium text-foreground">
                     Advisory: a late fee would be assessable under this note's terms.
                   </span>{" "}
-                  Eighty Chains has not charged, invoiced or collected anything — it does not
+                  RangeMeridian has not charged, invoiced or collected anything — it does not
                   handle your borrowers' money. Assessing this fee, if you choose to, is
                   done on your own servicer's rails.
                   {note.lateFeeAdvisory.reason ? ` ${note.lateFeeAdvisory.reason}` : ""}

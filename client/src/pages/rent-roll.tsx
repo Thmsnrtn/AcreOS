@@ -37,7 +37,7 @@
  * org-wide PROPOSED FEE column, and the per-charge LEGAL POSTURE.
  *
  * MONEY POSTURE (founder ruling #15 — be the rail, not the provider): this is
- * a LEDGER. Eighty Chains does not collect rent, does not hold deposits, and touches
+ * a LEDGER. RangeMeridian does not collect rent, does not hold deposits, and touches
  * no payment processor here. Every action reads "record what you received" and
  * every refund or fee is moved by the landlord on their own rails. Do not add
  * a tenant payment button to this page.
@@ -302,7 +302,7 @@ export const RENT_ROLL_EMPTY_COPY = {
 } as const;
 
 export default function RentRollPage() {
-  useDocumentTitle("Rent roll — Eighty Chains");
+  useDocumentTitle("Rent roll — RangeMeridian");
   const [selectedLeaseId, setSelectedLeaseId] = useState<string | null>(null);
   const [feeChargeId, setFeeChargeId] = useState<string | null>(null);
 
@@ -393,7 +393,7 @@ export default function RentRollPage() {
           only when you confirm.
         </p>
         <p className="text-xs text-muted-foreground mt-2 max-w-3xl">
-          Eighty Chains does not collect rent or hold a tenant deposit — you receive money on your
+          RangeMeridian does not collect rent or hold a tenant deposit — you receive money on your
           own rails and record it here. Nothing here moves funds.
         </p>
       </div>
@@ -691,7 +691,7 @@ export default function RentRollPage() {
           <CardContent>
             <p className="text-sm text-muted-foreground max-w-3xl" data-testid="commercial-late-fee-note">
               Commercial late fees are set by the lease, not by state statute — residential
-              statutory rules do not apply to a commercial tenancy, so Eighty Chains will not propose one
+              statutory rules do not apply to a commercial tenancy, so RangeMeridian will not propose one
               from a statute here. Recording a lease late fee here is not available yet; charge
               your lease's figure on your own books.
             </p>
@@ -704,7 +704,7 @@ export default function RentRollPage() {
             <FileText className="w-4 h-4" aria-hidden="true" /> State late-fee rules
           </CardTitle>
           <CardDescription>
-            The rules Eighty Chains proposes fees from. Preliminary — not attorney-reviewed. Confirm the cap
+            The rules RangeMeridian proposes fees from. Preliminary — not attorney-reviewed. Confirm the cap
             and grace period with counsel for the jurisdiction before charging a tenant.
           </CardDescription>
         </CardHeader>
@@ -719,7 +719,7 @@ export default function RentRollPage() {
                 isRetrying={rules.isRefetching}
                 compact
                 title="Couldn't load the late-fee rules"
-                description="Without the rule table Eighty Chains proposes no fee — it will not guess a cap."
+                description="Without the rule table RangeMeridian proposes no fee — it will not guess a cap."
                 testId="late-fee-rules-query-error"
               />
             </div>
@@ -839,7 +839,7 @@ function RentDueSection() {
         <CardDescription>
           Months each active lease's own schedule says are due
           {preview.data ? ` through ${preview.data.throughDate}` : ""} that are not on its ledger
-          yet. Posting records what the tenant owes — Eighty Chains does not bill, charge or collect it.
+          yet. Posting records what the tenant owes — RangeMeridian does not bill, charge or collect it.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -923,7 +923,7 @@ function RentDueSection() {
                       {l.skipped.map((s) => (
                         <div key={s.chargedForMonth} className="text-acr-warning">
                           {s.chargedForMonth.slice(0, 7)} is a partial month and is not posted:
-                          Eighty Chains does not hold your lease's proration term and will not guess one.
+                          RangeMeridian does not hold your lease's proration term and will not guess one.
                         </div>
                       ))}
                     </div>
@@ -944,7 +944,7 @@ function RentDueSection() {
             </ul>
             <p className="text-xs text-muted-foreground">
               Months start at the lease's start date, or the first month already on its ledger —
-              for an imported rent roll, the month you imported it. Each day Eighty Chains posts rent that
+              for an imported rent roll, the month you imported it. Each day RangeMeridian posts rent that
               has come due, but no month from before you added the lease. A month already paid for
               shows as owed until you record the payment.
             </p>
@@ -1138,7 +1138,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Legal posture records what you did: Eighty Chains serves no notice, files nothing. Under a
+        Legal posture records what you did: RangeMeridian serves no notice, files nothing. Under a
         notice to vacate, confirm before recording a partial payment.
       </p>
 
@@ -1300,8 +1300,8 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
  *
  * Creates a hosted Checkout for the lease's full outstanding balance
  * (POST /api/leases/:id/rent-checkout) and shows its URL for the operator to
- * share with the tenant on their own identity — Eighty Chains does not send it.
- * The charge lands on the landlord's connected account, never Eighty Chains'; an
+ * share with the tenant on their own identity — RangeMeridian does not send it.
+ * The charge lands on the landlord's connected account, never RangeMeridian's; an
  * org that hasn't connected Stripe gets the server's refusal verbatim.
  * When the tenant pays, the payment posts to this ledger by the same
  * allocation rule as a recorded payment (webhook or verify — one rule).
@@ -1332,7 +1332,7 @@ function CollectRentSection({ leaseId, hasOpenBalance }: { leaseId: string; hasO
     <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          Rent by card via your Stripe. Eighty Chains never holds rent.
+          Rent by card via your Stripe. RangeMeridian never holds rent.
         </p>
         <Button
           size="sm"
@@ -1576,7 +1576,7 @@ function RecordPaymentForm({
 
       {amount.trim() !== "" && amountCents === null && (
         <p className="text-xs text-acr-neg" role="alert">
-          Enter the amount as dollars and cents, e.g. 1400 or 1400.50. Eighty Chains will not round a
+          Enter the amount as dollars and cents, e.g. 1400 or 1400.50. RangeMeridian will not round a
           payment.
         </p>
       )}
@@ -1707,7 +1707,7 @@ function RecordPaymentForm({
  *   - A jurisdiction with no encoded deadline renders the registry's
  *     unknown-reason sentence verbatim. There is no 30-day fallback.
  *   - Where a statute runs a different window depending on whether anything is
- *     withheld (FL, MT, IL), Eighty Chains does not know yet whether this operator is
+ *     withheld (FL, MT, IL), RangeMeridian does not know yet whether this operator is
  *     withholding, so the EARLIER of the two branches is shown as binding.
  *     Being early is never the violation.
  */
@@ -1735,7 +1735,7 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
         </CardTitle>
         <CardDescription>
           Ended leases and the statutory window to deliver the itemized statement. Preliminary — not
-          attorney-reviewed. Eighty Chains never holds a deposit; you refund it on your own rails.
+          attorney-reviewed. RangeMeridian never holds a deposit; you refund it on your own rails.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -1860,7 +1860,7 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
             <p>
               {lease.state} runs a different window depending on whether you withhold anything (
               {withDeductions.deadlineDays}d with deductions ·{" "}
-              {withoutDeductions.deadlineDays}d without). Eighty Chains does not know which applies, so
+              {withoutDeductions.deadlineDays}d without). RangeMeridian does not know which applies, so
               the <strong>earlier</strong> date is shown — being early is never the violation.
             </p>
           )}
@@ -1877,7 +1877,7 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
           {binding.note && <p className="italic">{binding.note}</p>}
           <p>
             Disposition letter: prepare and send it yourself — generating one here
-            isn't available yet, and Eighty Chains will not imply one was sent. Itemize each
+            isn't available yet, and RangeMeridian will not imply one was sent. Itemize each
             deduction with a description and amount; a line with no description is what the
             itemization requirement exists to prevent.
           </p>

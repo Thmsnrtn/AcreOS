@@ -67,7 +67,7 @@ export interface SkipTraceResult {
 
 /**
  * Platform-wide owner opt-out (W5a), AFTER a vendor answered: a returned
- * phone or email that belongs to an owner who asked Eighty Chains to stop all
+ * phone or email that belongs to an owner who asked RangeMeridian to stop all
  * contact is dropped before the result is cached, stored or shown. A lookup
  * error drops every contact (fail closed).
  */
@@ -84,7 +84,7 @@ async function withoutSuppressedContacts(result: SkipTraceResult): Promise<SkipT
       contacts: [],
       error: plainRefusal({
         what: "No contact details were returned",
-        why: "The list of owners who asked Eighty Chains to stop all contact could not be checked",
+        why: "The list of owners who asked RangeMeridian to stop all contact could not be checked",
         unlock: "Try the lookup again in a minute",
       }),
     };
@@ -301,7 +301,7 @@ export const skipTracingService = {
         contacts: [],
         error: plainRefusal({
           what: "No contact details were looked up for this owner",
-          why: "The owner asked Eighty Chains to stop all contact, and that request covers every account",
+          why: "The owner asked RangeMeridian to stop all contact, and that request covers every account",
           unlock: "Leave this owner out of your outreach; there is nothing to override",
         }),
       };

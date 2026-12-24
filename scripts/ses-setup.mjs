@@ -315,7 +315,7 @@ async function run() {
           MailType: "TRANSACTIONAL",
           WebsiteURL: `https://${DOMAIN}`,
           UseCaseDescription:
-            "Eighty Chains is a multi-tenant SaaS for property investors. Transactional email types: account-verification, password-reset, two-factor-auth, AI-assistant (Pax) summaries, deal-pipeline notifications, payment receipts, account-activity digests. Recipients are users who have explicitly signed up to Eighty Chains and consented at account creation via clickwrap acceptance of our Terms of Service and Privacy Policy. We honor unsubscribe via RFC 8058 List-Unsubscribe headers with one-click tokenized URLs, maintain an org-scoped suppression list, enforce per-org daily send caps for IP warmup, have circuit-breaker + exponential-backoff retry logic to avoid bounces, and log every send to an auditable per-org event stream.",
+            "RangeMeridian is a multi-tenant SaaS for property investors. Transactional email types: account-verification, password-reset, two-factor-auth, AI-assistant (Pax) summaries, deal-pipeline notifications, payment receipts, account-activity digests. Recipients are users who have explicitly signed up to RangeMeridian and consented at account creation via clickwrap acceptance of our Terms of Service and Privacy Policy. We honor unsubscribe via RFC 8058 List-Unsubscribe headers with one-click tokenized URLs, maintain an org-scoped suppression list, enforce per-org daily send caps for IP warmup, have circuit-breaker + exponential-backoff retry logic to avoid bounces, and log every send to an auditable per-org event stream.",
           ContactLanguage: "EN",
           ProductionAccessEnabled: true,
         }),

@@ -32,7 +32,7 @@ export function DownloadDataSection() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `eighty-chains-export-${Date.now()}.json`;
+      a.download = `rangemeridian-export-${Date.now()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

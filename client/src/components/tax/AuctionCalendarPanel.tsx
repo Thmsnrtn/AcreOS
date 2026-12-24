@@ -9,7 +9,7 @@
  *     documents, W-9, registered). An item whose requirement is not stated is
  *     open, not assumed; bidding on this sale's lots is refused until every
  *     item is done or stated not required.
- *   - Deposits and funds are a notebook: no money moves through Eighty Chains.
+ *   - Deposits and funds are a notebook: no money moves through RangeMeridian.
  */
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -53,7 +53,7 @@ export function AuctionCalendarPanel({ auctionId }: { auctionId: number }) {
       <section aria-label="Sale calendar" className="space-y-1">
         <p className="flex items-center gap-2 font-medium"><CalendarClock className="h-4 w-4" aria-hidden="true" />Sale: <span data-testid="calendar-start">{when(c.start)}</span></p>
         <p className="text-xs text-muted-foreground" data-testid="calendar-zone">
-          {c.timeZone ? `County time zone ${c.timeZone.value} — ${c.timeZone.source}, as of ${formatDate(c.timeZone.asOf)}` : "County time zone not stated — Eighty Chains does not guess it."}
+          {c.timeZone ? `County time zone ${c.timeZone.value} — ${c.timeZone.source}, as of ${formatDate(c.timeZone.asOf)}` : "County time zone not stated — RangeMeridian does not guess it."}
         </p>
         <p data-testid="calendar-registration">
           Registration deadline:{" "}

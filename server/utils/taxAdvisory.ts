@@ -12,11 +12,11 @@
  *
  * Wire this onto every tax-output path: attach it to the response payload
  * (e.g. a `disclaimer` field) and render it adjacent to any computed tax figure
- * in the UI. Eighty Chains does not provide tax advice; these are estimates the user
+ * in the UI. RangeMeridian does not provide tax advice; these are estimates the user
  * must verify before filing or acting on.
  */
 export const TAX_ADVISORY_COPY =
-  "Informational only — not tax advice. Eighty Chains computes these figures from the data " +
+  "Informational only — not tax advice. RangeMeridian computes these figures from the data " +
   "you provide using general rules; they are estimates, may be incomplete, and do not " +
   "account for your full circumstances. Verify every number and consult a qualified " +
   "tax professional before filing or acting on it.";

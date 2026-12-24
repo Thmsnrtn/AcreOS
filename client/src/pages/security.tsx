@@ -2,7 +2,7 @@
  * SecurityPage — public customer-trust surface at /security.
  *
  * Linked from the public-page footer (P1-5) and surfaced during sales
- * conversations. Explains Eighty Chains' security posture in plain language:
+ * conversations. Explains RangeMeridian's security posture in plain language:
  * encryption, authentication, sub-processors, vulnerability disclosure,
  * and how to reach us.
  *
@@ -34,7 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SkipToContent } from "@/components/skip-to-content";
 import { PublicFooter } from "@/components/public-footer";
@@ -52,7 +52,7 @@ export default function SecurityPage() {
   const { data: subProcessors, error: subProcessorsError } = useSubProcessors();
   usePageMeta(
     "Security",
-    "How Eighty Chains protects Land Investors' data — field-level encryption, HTTPS, sign-in and MFA, sub-processors, and vulnerability disclosure.",
+    "How RangeMeridian protects Land Investors' data — field-level encryption, HTTPS, sign-in and MFA, sub-processors, and vulnerability disclosure.",
   );
 
   return (
@@ -60,8 +60,8 @@ export default function SecurityPage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/security`}
-        title="Security · Eighty Chains"
-        description="How Eighty Chains protects Land Investors' data — field-level encryption, HTTPS, sign-in and MFA, sub-processors, and vulnerability disclosure."
+        title="Security · RangeMeridian"
+        description="How RangeMeridian protects Land Investors' data — field-level encryption, HTTPS, sign-in and MFA, sub-processors, and vulnerability disclosure."
         type="website"
       />
       <JsonLd id="ld-security-webpage" data={securityPageSchema()} />
@@ -73,10 +73,10 @@ export default function SecurityPage() {
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to Eighty Chains home"
+            aria-label="Back to RangeMeridian home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <EightyChainsLogo variant="auto" size={26} />
+            <BrandLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
@@ -94,10 +94,10 @@ export default function SecurityPage() {
         <header className="space-y-3">
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-8 w-8 text-primary" aria-hidden="true" />
-            <h1 className="text-4xl font-bold">Security at Eighty Chains</h1>
+            <h1 className="text-4xl font-bold">Security at RangeMeridian</h1>
           </div>
           <p className="text-muted-foreground max-w-2xl leading-relaxed">
-            Your land business runs on the data inside Eighty Chains. We treat that
+            Your land business runs on the data inside RangeMeridian. We treat that
             obligation seriously. Below is a plain-language summary of how we
             protect it — what's encrypted, who we share it with, how we
             authenticate you, and how to reach our security team.
@@ -125,7 +125,7 @@ export default function SecurityPage() {
                 ID on a purchased note, and the credentials you store for your
                 own integrations. Tax IDs are never sent back to the browser.
                 We never store full card or bank numbers — your payment
-                processor holds them, and Eighty Chains keeps a reference and the
+                processor holds them, and RangeMeridian keeps a reference and the
                 last four digits. We do not claim every field is encrypted
                 individually.
               </p>
@@ -133,7 +133,7 @@ export default function SecurityPage() {
             <div>
               <h3 className="font-semibold mb-1">Connections</h3>
               <p className="text-muted-foreground">
-                Eighty Chains is served over HTTPS only, and responses carry an HSTS
+                RangeMeridian is served over HTTPS only, and responses carry an HSTS
                 header with a one-year lifetime that includes subdomains.
               </p>
             </div>
@@ -162,14 +162,14 @@ export default function SecurityPage() {
           </CardHeader>
           <CardContent className="space-y-4 text-sm leading-relaxed text-muted-foreground">
             <p>
-              Eighty Chains uses Clerk as our identity provider. Clerk handles
+              RangeMeridian uses Clerk as our identity provider. Clerk handles
               sign-in, verification, multi-factor authentication, and session
-              lifecycle; Eighty Chains does not store your password.
+              lifecycle; RangeMeridian does not store your password.
             </p>
             <p>
               Two-factor authentication is available to every account from
               your account settings. It is not yet mandatory for customer
-              accounts on any plan. Eighty Chains' own founder and admin consoles
+              accounts on any plan. RangeMeridian's own founder and admin consoles
               do enforce it server-side.
             </p>
           </CardContent>
@@ -180,13 +180,13 @@ export default function SecurityPage() {
           <CardHeader>
             <CardTitle>Sub-processors</CardTitle>
             <CardDescription>
-              The trusted vendors Eighty Chains relies on, what they process, and
+              The trusted vendors RangeMeridian relies on, what they process, and
               where.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
-              <Table aria-label="Eighty Chains sub-processors">
+              <Table aria-label="RangeMeridian sub-processors">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Vendor</TableHead>
@@ -248,7 +248,7 @@ export default function SecurityPage() {
           </CardHeader>
           <CardContent className="space-y-4 text-sm leading-relaxed text-muted-foreground">
             <p>
-              If you believe you've discovered a security issue in Eighty Chains,{" "}
+              If you believe you've discovered a security issue in RangeMeridian,{" "}
               <SupportFeedbackButton
                 variant="link"
                 defaultCategory="support"

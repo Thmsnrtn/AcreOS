@@ -1,5 +1,5 @@
 /**
- * Eighty Chains Production Readiness Audit
+ * RangeMeridian Production Readiness Audit
  *
  * Simulates real users going through every critical flow.
  * Tests against the live production instance at acreos.io.
@@ -92,7 +92,7 @@ async function testPublicPages(page: Page) {
     await page.waitForTimeout(2000);
     const text = await page.textContent("body");
     if (text?.includes("land investor")) throw new Error("Still says 'land investor' — should say 'real estate'");
-    if (!text?.includes("Eighty Chains")) throw new Error("Missing Eighty Chains branding");
+    if (!text?.includes("RangeMeridian")) throw new Error("Missing RangeMeridian branding");
   });
 
   await test("Pricing page shows tiers", async () => {
@@ -458,7 +458,7 @@ async function testStripeEndpoints(page: Page) {
 
 async function main() {
   console.log("╔══════════════════════════════════════════════════╗");
-  console.log("║    Eighty Chains Production Readiness Audit             ║");
+  console.log("║    RangeMeridian Production Readiness Audit             ║");
   console.log("║    Target: https://acreos.io                     ║");
   console.log("╚══════════════════════════════════════════════════╝\n");
 

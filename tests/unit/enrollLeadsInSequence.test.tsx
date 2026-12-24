@@ -169,7 +169,7 @@ describe("the two triggers nothing reads", () => {
   it("the form offers neither, and editing an old one says what it was", async () => {
     await render();
     await click("button-create-sequence");
-    expect(text("text-enrollment-how")).toContain("Eighty Chains does not add leads on its own");
+    expect(text("text-enrollment-how")).toContain("RangeMeridian does not add leads on its own");
     expect(document.body.querySelector('form [role="combobox"]')).toBeNull();
     expect(el("sequence-form") ?? document.getElementById("sequence-form")).not.toBeNull();
     expect(document.getElementById("sequence-form")!.textContent).not.toContain("When new lead is created");

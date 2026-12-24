@@ -1,6 +1,6 @@
 /**
  * openapi-spec.ts
- * Generates the OpenAPI 3.0 specification for the Eighty Chains API.
+ * Generates the OpenAPI 3.0 specification for the RangeMeridian API.
  */
 
 import { BRAND_EMAIL } from "@shared/brand";
@@ -9,11 +9,11 @@ export function generateOpenAPISpec(): Record<string, any> {
   return {
     openapi: '3.0.3',
     info: {
-      title: 'Eighty Chains API',
+      title: 'RangeMeridian API',
       version: '1.0.0',
       description:
-        'Eighty Chains platform API — real estate CRM, AVM, portfolio optimizer, and data licensing.',
-      contact: { name: 'Eighty Chains Support', email: BRAND_EMAIL.support },
+        'RangeMeridian platform API — real estate CRM, AVM, portfolio optimizer, and data licensing.',
+      contact: { name: 'RangeMeridian Support', email: BRAND_EMAIL.support },
     },
     servers: [
       { url: '/api', description: 'Production API' },
@@ -172,7 +172,7 @@ export function generateOpenAPISpec(): Record<string, any> {
       // ── AUTH ──────────────────────────────────────────────────────────────────
       // '/auth/login' REMOVED 2026-08-13. It documented a
       // `{ email, password }` POST that has no handler and never could: auth is
-      // Clerk, and Eighty Chains never receives a credential. This spec is served at
+      // Clerk, and RangeMeridian never receives a credential. This spec is served at
       // /api/docs, so it was a public contract for an endpoint that does not
       // exist — the API-surface version of a link to a deleted page.
       '/auth/logout': {

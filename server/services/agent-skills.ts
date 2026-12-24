@@ -249,7 +249,7 @@ PURCHASE OFFER
 Date: ${clock.now().toLocaleDateString()}
 
 To: ${sellerName}
-From: ${org?.name || "Eighty Chains"}
+From: ${org?.name || "RangeMeridian"}
 
 Dear ${lead?.firstName || "Property Owner"},
 
@@ -273,7 +273,7 @@ This offer is valid for 30 days from the date above.
 We look forward to your response and would be happy to discuss any questions you may have.
 
 Sincerely,
-${org?.name || "Eighty Chains"}
+${org?.name || "RangeMeridian"}
       `.trim();
 
       return {
@@ -607,7 +607,7 @@ type ListFilters = {
  * filter must be SUPPORTED by the lead's or its property's record; an
  * unknown field fails the filter (DEFECT-0172). Filters no record carries
  * (owner type, years owned) therefore exclude — a list using them cannot be
- * resolved from Eighty Chains' records, and saying so beats mailing everyone.
+ * resolved from RangeMeridian's records, and saying so beats mailing everyone.
  */
 function leadMatchesListFilters(
   lead: { state: string | null; county: string | null; taxDelinquent: boolean | null },

@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in Eighty Chains, please report it responsibly:
+If you discover a security vulnerability in RangeMeridian, please report it responsibly:
 
 1. **Email:** security@acreos.io
 2. **Do NOT** open a public GitHub issue for security vulnerabilities

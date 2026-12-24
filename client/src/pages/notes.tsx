@@ -121,7 +121,7 @@ interface AcquiredNoteRow {
   nextPaymentDateReason?: NextDueReason | string | null;
   /**
    * ADVISORY ONLY — whether a late fee WOULD be assessable under the note's
-   * own terms. Eighty Chains assesses, invoices and collects nothing (founder ruling
+   * own terms. RangeMeridian assesses, invoices and collects nothing (founder ruling
    * #15, "be the rail, not the provider"). Surfaced on the note detail page,
    * where there is room to say that plainly.
    */
@@ -443,7 +443,7 @@ function NextPaymentCell({ note }: { note: AcquiredNoteRow }) {
 }
 
 export default function NotesPage() {
-  useDocumentTitle("Notes — Eighty Chains");
+  useDocumentTitle("Notes — RangeMeridian");
   const [, navigate] = useLocation();
   const { data: organization } = useOrganization();
   const [statusFilter, setStatusFilter] = useState<string>("all");

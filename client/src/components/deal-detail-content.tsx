@@ -119,7 +119,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   const [pendingWireItemId, setPendingWireItemId] = useState<string | null>(null);
   // Entering escrow records "contract signed" only with evidence: a signed
   // document on the deal, or the operator's attestation that the agreement
-  // was signed outside Eighty Chains (DEFECT-0232 — the server accepted the
+  // was signed outside RangeMeridian (DEFECT-0232 — the server accepted the
   // attestation, and no screen could send it).
   const [escrowPending, setEscrowPending] = useState(false);
   const [escrowAttested, setEscrowAttested] = useState(false);
@@ -763,7 +763,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                   OWN PDFs on this deal (PSA, title commitment, deed). Sits
                   above the generated packages because `uploaded_documents` is
                   the mirror of `generated_documents`: what the customer
-                  brought, versus what Eighty Chains produced. */}
+                  brought, versus what RangeMeridian produced. */}
               <DocumentsPanel objectType="deal" objectId={deal.id} />
 
               {/* Wholesale §6.2 — seller follow-up drafts built from the org's
@@ -1153,7 +1153,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               <DialogHeader>
                 <DialogTitle>Move to escrow</DialogTitle>
                 <DialogDescription>
-                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside Eighty Chains, you can say so here — it is recorded as your attestation, not as a signature.
+                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside RangeMeridian, you can say so here — it is recorded as your attestation, not as a signature.
                 </DialogDescription>
               </DialogHeader>
               <div className="flex items-start gap-2 py-2">
@@ -1164,7 +1164,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                   data-testid="checkbox-contract-attested"
                 />
                 <Label htmlFor="escrow-attest" className="text-sm leading-snug">
-                  The purchase agreement is signed (outside Eighty Chains).
+                  The purchase agreement is signed (outside RangeMeridian).
                 </Label>
               </div>
               <DialogFooter>

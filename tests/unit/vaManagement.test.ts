@@ -307,7 +307,7 @@ describe("toVaTask maps a stored row without inventing anything", () => {
   });
 });
 
-describe("DEFAULT_SOPS is Eighty Chains' own catalogue, not customer data", () => {
+describe("DEFAULT_SOPS is RangeMeridian's own catalogue, not customer data", () => {
   it("every default is complete enough to follow", () => {
     // Served by GET /api/va/sops/defaults. A procedure with no steps is a title
     // pretending to be a procedure.

@@ -1,11 +1,11 @@
 /**
- * Bar (f), liability pass: every document whose body Eighty Chains authors carries
- * Eighty Chains' standing document legend, and a contract for deed is never handed
+ * Bar (f), liability pass: every document whose body RangeMeridian authors carries
+ * RangeMeridian's standing document legend, and a contract for deed is never handed
  * to the operator without the statutory disclosure its state requires.
  *
  * The PDF generators (note, deeds, offer letter, deed of trust, land contract)
  * and the contract-chain renderer already printed DISCLAIMER_DOCUMENT_TEMPLATE.
- * Four paths that emit Eighty Chains-authored legal text did not:
+ * Four paths that emit RangeMeridian-authored legal text did not:
  *
  *   1. POST /api/generated-documents from a SYSTEM template (Purchase
  *      Agreement, Quit Claim Deed, Assignment Contract, …);
@@ -20,7 +20,7 @@
  * And POST /api/documents/land-contract rendered a Texas contract for deed
  * with none of the Tex. Prop. Code § 5.069 language the disclosure registry
  * says it must carry. The generator now refuses wherever the registry names a
- * requirement for a contract for deed; Eighty Chains does not author statutory text.
+ * requirement for a contract for deed; RangeMeridian does not author statutory text.
  *
  * Each path is DRIVEN (real routes over supertest, real seeder, real packet
  * builder, real generator) and every seeded system template is walked, not a
@@ -259,7 +259,7 @@ describe("the security-deposit disposition letter carries the legend (B-G4)", ()
   });
 });
 
-describe("a contract for deed is refused where its state requires a disclosure Eighty Chains cannot author", () => {
+describe("a contract for deed is refused where its state requires a disclosure RangeMeridian cannot author", () => {
   const base = {
     vendorName: "Acre Holdings LLC", vendorAddress: "1 Main", vendeeName: "Ada Buyer", vendeeAddress: "2 Elm",
     propertyAddress: "1 County Rd", propertyDescription: "Lot 4", purchasePrice: 40000, downPayment: 4000,

@@ -265,7 +265,7 @@ describe.runIf(realDbAvailable)("fix_and_flip (e) support drills — real databa
     expect(r.success, JSON.stringify(r)).toBe(true);
     const d = r.data as any;
     expect(d.coverage).toMatch(/reads ONE rehab project in THIS account/);
-    expect(d.coverage).toMatch(/not costs paid outside Eighty Chains and never recorded/);
+    expect(d.coverage).toMatch(/not costs paid outside RangeMeridian and never recorded/);
     expect(d.totals).toMatchObject({ budgetCents: 6_500_000, spentCents: REHAB_SPENT, varianceCents: REHAB_SPENT - 6_500_000 });
     expect(d.rehab).toMatchObject({ id: rehabA, status: "closed", purchaseClosingCents: PURCHASE_CLOSING, spentTotalCents: REHAB_SPENT });
     expect(d.realized.facts).toMatchObject({ salePriceCents: SALE, sellingCostsCents: SELLING, closingDate: CLOSING });

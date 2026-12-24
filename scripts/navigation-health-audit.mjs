@@ -124,7 +124,7 @@ async function auditRoute(context, route) {
     navError = err.message;
   }
 
-  // Settle: wait for the "Loading Eighty Chains..." splash to disappear, then a
+  // Settle: wait for the "Loading RangeMeridian..." splash to disappear, then a
   // small buffer for content stabilization. networkidle is unreliable
   // because the SPA polls (sessions/touch, telemetry) — it never quiets.
   // The splash-text wait is the actual "auth bootstrap finished" signal.
@@ -136,7 +136,7 @@ async function auditRoute(context, route) {
     await page.waitForFunction(
       () => {
         const text = document.body?.innerText || "";
-        return !/Loading Eighty Chains|^Loading\.\.\.$/i.test(text);
+        return !/Loading RangeMeridian|^Loading\.\.\.$/i.test(text);
       },
       null,
       { timeout: 15000 },
@@ -155,7 +155,7 @@ async function auditRoute(context, route) {
     const textLen = text.replace(/\s+/g, " ").trim().length;
     const mainText = main?.innerText?.replace(/\s+/g, " ").trim().length ?? 0;
     const hasLoadingSpinner = !!document.querySelector('[role="status"], [aria-busy="true"]');
-    const stillLoadingText = /Loading Eighty Chains|^Loading\.\.\.$/i.test(text);
+    const stillLoadingText = /Loading RangeMeridian|^Loading\.\.\.$/i.test(text);
     return {
       bodyTextLen: textLen,
       mainTextLen: mainText,
@@ -182,7 +182,7 @@ async function auditRoute(context, route) {
   else if (httpStatus && httpStatus >= 500) category = "ERROR";
   else if (pageErrors.length > 0) category = "ERROR";
   else if (isAuthRedirect && route.kind !== "PUBLIC") category = "AUTH_REDIRECT";
-  // TIMEOUT: page is still showing the "Loading Eighty Chains..." splash after the
+  // TIMEOUT: page is still showing the "Loading RangeMeridian..." splash after the
   // 15s wait. Distinct from BLANK (which means content rendered but is
   // empty) — the page genuinely never finished bootstrapping in time.
   else if (renderInfo.stillLoadingText) category = "TIMEOUT";

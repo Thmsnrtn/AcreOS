@@ -41,7 +41,7 @@ export function DataSnapshotBand({ snapshot, placeName }: DataSnapshotBandProps)
       </h2>
       <p className="text-sm text-muted-foreground mb-4" data-testid="text-data-snapshot-scope">
         {snapshot.scope} — pulled from public government datasets, the same
-        free sources Eighty Chains runs on every parcel.
+        free sources RangeMeridian runs on every parcel.
       </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

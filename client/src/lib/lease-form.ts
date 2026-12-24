@@ -134,7 +134,7 @@ export function postJson<T>(url: string, body: unknown): Promise<T> {
 
 async function sendJson<T>(method: "POST" | "PUT", url: string, body: unknown): Promise<T> {
   const res = await fetch(url, { method, credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => {
-    throw new Error("We couldn't reach Eighty Chains, so nothing was saved. Check your connection and try again.");
+    throw new Error("We couldn't reach RangeMeridian, so nothing was saved. Check your connection and try again.");
   });
   if (!res.ok) throw await refusalFrom(res);
   return res.json() as Promise<T>;

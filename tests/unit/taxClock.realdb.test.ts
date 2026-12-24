@@ -4,7 +4,7 @@
  * job. SYNTHETIC data.
  *
  *   - creating a certificate registers its expiry on the tax calendar with
- *     the rule it rests on (Eighty Chains' preliminary rule, or the county record);
+ *     the rule it rests on (RangeMeridian's preliminary rule, or the county record);
  *   - the clock route cites that rule, counts down, and locks a redeemable deed;
  *   - the nightly job never overwrites a deadline the operator entered, and
  *     re-registers a computed one it corrects;
@@ -13,7 +13,7 @@
  *     workflow task from the job, and the deed + quiet-title gates hold on
  *     it with the stated reason (TAX-01);
  *   - quiet title cannot open while the deed is redeemable; once a case is
- *     open, an attorney-reviewed exception makes it marketable in Eighty Chains;
+ *     open, an attorney-reviewed exception makes it marketable in RangeMeridian;
  *   - calendar rows are append-only, and leave with their certificate.
  */
 import express from "express";
@@ -70,7 +70,7 @@ describe.runIf(realDbAvailable)("redemption clock, calendar and gates — real d
   };
 
   let gaId = "";
-  it("a computed deadline is registered citing Eighty Chains' preliminary rule; the clock cites it, counts down and locks the redeemable deed", async () => {
+  it("a computed deadline is registered citing RangeMeridian's preliminary rule; the clock cites it, counts down and locks the redeemable deed", async () => {
     const res = await request(app).post("/api/tax-certificates").send({ state: "GA", county: "SYNTHETIC", apn: `${tag}-GA`, saleType: "redeemable_deed", saleDate: today, purchaseAmountCents: 500_000 });
     expect(res.status).toBe(201);
     gaId = res.body.certificate.id;
@@ -80,7 +80,7 @@ describe.runIf(realDbAvailable)("redemption clock, calendar and gates — real d
     const clk = await request(app).get(`/api/tax-certificates/${gaId}/clock`);
     expect(clk.status).toBe(200);
     expect(clk.body).toMatchObject({ phase: "redeemable", deadline: res.body.certificate.redemptionDeadline, lock: { what: "do not improve, do not market" }, marketable: { eligible: false }, capitalTiedUpCents: 500_000 });
-    expect(clk.body.deadlineBasis).toMatch(/computed by Eighty Chains from its encoded GA rule.*preliminary, not attorney-reviewed/);
+    expect(clk.body.deadlineBasis).toMatch(/computed by RangeMeridian from its encoded GA rule.*preliminary, not attorney-reviewed/);
   });
 
   it("an entered deadline cites the county record", async () => {
@@ -158,7 +158,7 @@ describe.runIf(realDbAvailable)("redemption clock, calendar and gates — real d
     expect((await request(app).patch(`/api/quiet-title/steps/${step.id}`).send({ completed: true })).status).toBe(200);
   });
 
-  it("quiet title cannot open while redeemable; an attorney-reviewed exception makes the held deed marketable in Eighty Chains", async () => {
+  it("quiet title cannot open while redeemable; an attorney-reviewed exception makes the held deed marketable in RangeMeridian", async () => {
     const early = await request(app).post("/api/quiet-title/cases").send({ certificateId: gaId, deedRecordationDate: today });
     expect(early.status).toBe(422);
     expect(early.body.message).toMatch(/Still redeemable until/);
@@ -241,7 +241,7 @@ describe.runIf(realDbAvailable)("redemption clock, calendar and gates — real d
     const county = `SYN-${tag}`;
     const field = <T,>(value: T) => ({ value, source: "SYNTHETIC county procedure §4", asOf: today, basis: "state_law" as const, verification: "confirmed_with_county" as const });
     const fields = { instrument: field("deed" as never), bidMethod: field("premium bid"), returnModel: field("penalty" as never), redemptionPeriodMonths: field(STATE_REDEMPTION_RULES.GA.redemptionPeriodMonths) };
-    // Unverified: the date stays on Eighty Chains' preliminary rule.
+    // Unverified: the date stays on RangeMeridian's preliminary rule.
     await recordProcedureVersion(h.org.id, h.user.id, "GA", county, fields as never);
     const before = await request(app).post("/api/tax-certificates").send({ state: "GA", county, apn: `${tag}-GA-V0`, saleType: "redeemable_deed", saleDate: today, purchaseAmountCents: 1000 });
     expect((await events(before.body.certificate.id))[0].rule_cited.kind).toBe("preliminary_state_rule");

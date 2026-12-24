@@ -290,7 +290,7 @@ describe("per-parcel due-diligence report", () => {
     expect(res.body.report).toBeUndefined();
   });
 
-  it("a parcel Eighty Chains does not keep is a 404 before any charge", async () => {
+  it("a parcel RangeMeridian does not keep is a 404 before any charge", async () => {
     Object.assign(PARCEL_DD_REPORT, { priceCents: 1_500 });
     const res = await request(app()).post(`/api/land-data/parcels/TN-47041-nope/dd-report`);
     expect(res.status).toBe(404);

@@ -78,7 +78,7 @@ describe("white-label pages", () => {
 
   it("without white-label settings the product's own name is shown", async () => {
     await show(null);
-    expect(timesShown("Eighty Chains")).toBeGreaterThanOrEqual(5);
+    expect(timesShown("RangeMeridian")).toBeGreaterThanOrEqual(5);
     expect(pageText()).not.toMatch(/acre\s*os/i);
   });
 

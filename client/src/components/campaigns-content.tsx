@@ -741,7 +741,7 @@ function SendMailDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          {/* Own Lob key (no credits) or Eighty Chains mail (credits) — founder decision 2026-10-17. */}
+          {/* Own Lob key (no credits) or RangeMeridian mail (credits) — founder decision 2026-10-17. */}
           <MailLaneCard compact showRates={false} />
           <div className="space-y-2">
             <Label htmlFor="piece-type-trigger">Mail piece type</Label>
@@ -1169,7 +1169,7 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
                     <p className="text-sm text-muted-foreground">Planned send date</p>
                     <p className="font-medium">{formatCalendarDate(campaign.scheduledDate)}</p>
                     <p className="text-xs text-muted-foreground">
-                      A reminder for you — Eighty Chains does not send automatically on this date.
+                      A reminder for you — RangeMeridian does not send automatically on this date.
                     </p>
                   </div>
                 </div>
@@ -1378,7 +1378,7 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
           </SelectContent>
         </Select>
         <p id="campaign-language-help" className="text-xs text-muted-foreground">
-          You choose the language. Eighty Chains never guesses it from an owner's name or where they live.
+          You choose the language. RangeMeridian never guesses it from an owner's name or where they live.
           An owner who asked for a language keeps it on their lead.
         </p>
       </div>

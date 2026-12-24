@@ -1,6 +1,6 @@
-# Eighty Chains Native Apps
+# RangeMeridian Native Apps
 
-This document describes how to build Eighty Chains as native apps for iOS, Android, Mac, Windows, and Linux.
+This document describes how to build RangeMeridian as native apps for iOS, Android, Mac, Windows, and Linux.
 
 ## Progressive Web App (PWA)
 
@@ -114,7 +114,7 @@ For CI/CD, use GitHub Actions with the Tauri action:
 - uses: tauri-apps/tauri-action@v0
   with:
     tagName: v__VERSION__
-    releaseName: 'Eighty Chains v__VERSION__'
+    releaseName: 'RangeMeridian v__VERSION__'
 ```
 
 ## App Store Submission

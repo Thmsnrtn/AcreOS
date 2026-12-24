@@ -8,14 +8,14 @@ import { INSTALL_PROMPT_DELAY_MS } from "@/lib/app-chrome";
 /**
  * The "get the app" moment.
  *
- * Eighty Chains is an installable PWA — once it's on the home screen it opens
+ * RangeMeridian is an installable PWA — once it's on the home screen it opens
  * full-screen with its own icon and splash, indistinguishable from an App
  * Store app, with none of the App Store overhead. This surface is what makes
  * that discoverable and easy:
  *
  *   - iOS Safari: iOS has no programmatic install, so we render a clear,
  *     correctly-ordered walkthrough of the share-sheet flow, with the real
- *     Eighty Chains icon shown so the person can picture what lands on their home
+ *     RangeMeridian icon shown so the person can picture what lands on their home
  *     screen. Gated to real Safari (isIOSSafari) — other iOS browsers and
  *     in-app webviews can't add to the home screen, so we never show them
  *     dead-end steps.
@@ -119,7 +119,7 @@ export function PWAInstallPrompt() {
       <InstallShell onDismiss={handleDismiss}>
         <p className="text-sm font-semibold">Open in Safari to install</p>
         <p className="text-xs text-muted-foreground mt-1">
-          Adding Eighty Chains to your Home Screen works from Safari. Open{" "}
+          Adding RangeMeridian to your Home Screen works from Safari. Open{" "}
           <span className="font-medium">{MAIN_DOMAIN}</span> in Safari, then tap
           Share → &ldquo;Add to Home Screen.&rdquo;
         </p>
@@ -130,7 +130,7 @@ export function PWAInstallPrompt() {
   if (isIOS) {
     return (
       <InstallShell onDismiss={handleDismiss}>
-        <p className="text-sm font-semibold">Add Eighty Chains to your Home Screen</p>
+        <p className="text-sm font-semibold">Add RangeMeridian to your Home Screen</p>
         <p className="text-xs text-muted-foreground mt-0.5">
           Opens full-screen and launches like an app — no App Store needed.
         </p>
@@ -146,7 +146,7 @@ export function PWAInstallPrompt() {
             <Plus className="inline h-3.5 w-3.5 align-text-bottom" aria-hidden="true" />
           </Step>
           <Step n={3}>
-            Tap <span className="font-medium">Add</span> — Eighty Chains lands on your
+            Tap <span className="font-medium">Add</span> — RangeMeridian lands on your
             Home Screen
           </Step>
         </ol>
@@ -157,7 +157,7 @@ export function PWAInstallPrompt() {
   // Android / desktop Chromium — native install available.
   return (
     <InstallShell onDismiss={handleDismiss}>
-      <p className="text-sm font-semibold">Install Eighty Chains</p>
+      <p className="text-sm font-semibold">Install RangeMeridian</p>
       <p className="text-xs text-muted-foreground mt-0.5">
         Opens full-screen and launches like an app — no App Store needed.
       </p>
@@ -198,7 +198,7 @@ function InstallShell({
 }) {
   return (
     <aside
-      aria-label="Install Eighty Chains"
+      aria-label="Install RangeMeridian"
       role="dialog"
       aria-modal="false"
       className="fixed bottom-[88px] md:bottom-4 left-4 right-4 z-floating md:left-auto md:right-4 md:w-96 animate-in fade-in slide-in-from-bottom-2 duration-200"

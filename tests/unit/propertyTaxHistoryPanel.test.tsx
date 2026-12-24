@@ -51,7 +51,7 @@ describe("property tax history", () => {
     const lock = host.querySelector('[data-testid="property-tax-lock"]')!.textContent!;
     expect(lock).toMatch(/do not improve, market, plat or spend on feasibility/);
     expect(lock).toMatch(/quiet-title petition is not yet filed/);
-    expect(lock).toMatch(/Eighty Chains refuses those steps until then/);
+    expect(lock).toMatch(/RangeMeridian refuses those steps until then/);
     expect(host.querySelector('[data-testid="property-tax-money-in"]')!.textContent).toMatch(/\$5,322\.50.*an input to your next offer|an input to your next offer.*\$5,322\.50/s);
     expect(host.querySelector('[data-testid="property-tax-position-c1"]')!.textContent).toMatch(/Subsequent tax paid — SYNTHETIC receipt/);
   });

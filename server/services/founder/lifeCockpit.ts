@@ -789,7 +789,7 @@ export async function computeEstimatedTaxRadarForFounder(
     ready: usableIncome.length > 0,
     reason:
       usableIncome.length === 0
-        ? "No income captured for this year yet. Add your income in the Income tab — the radar lights up once there's non-withheld income (an Eighty Chains draw or side income)."
+        ? "No income captured for this year yet. Add your income in the Income tab — the radar lights up once there's non-withheld income (a RangeMeridian draw or side income)."
         : undefined,
     disclaimer: TAX_ADVISORY_COPY,
   };

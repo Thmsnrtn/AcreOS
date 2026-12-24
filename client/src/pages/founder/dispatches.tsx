@@ -158,7 +158,7 @@ const DISPATCH_TABS = [
 ] as const;
 
 export default function FounderDispatchesPage() {
-  useDocumentTitle("Dispatches — Eighty Chains");
+  useDocumentTitle("Dispatches — RangeMeridian");
   const { toast } = useToast();
   const qc = useQueryClient();
 

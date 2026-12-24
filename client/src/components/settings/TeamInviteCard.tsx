@@ -72,7 +72,7 @@ function deliveryLine(delivery: TeamInviteDeliveryStatus | null): string {
     case "simulated":
       return "Not emailed: simulated send; nothing was emailed. Send them this link yourself.";
     case "suppressed":
-      return "Not emailed: Eighty Chains can't email this address. Send them this link yourself.";
+      return "Not emailed: RangeMeridian can't email this address. Send them this link yourself.";
     case "failed":
       return "Not emailed: sending failed. Use Resend email, or send them this link yourself.";
     default:
@@ -244,7 +244,7 @@ export function TeamInviteCard() {
           Invite team members
         </CardTitle>
         <CardDescription>
-          Invite teammates by email address. Eighty Chains emails each invitation when email delivery is set up; if not, you get a link to send them yourself. Admins can paste a CSV for bulk invites.
+          Invite teammates by email address. RangeMeridian emails each invitation when email delivery is set up; if not, you get a link to send them yourself. Admins can paste a CSV for bulk invites.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

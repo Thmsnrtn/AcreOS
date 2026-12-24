@@ -63,7 +63,7 @@ export function getOpenAIClient(): OpenAI {
   return new OpenAI({
     apiKey,
     baseURL: process.env.AI_INTEGRATIONS_OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
-    defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "Eighty Chains" },
+    defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "RangeMeridian" },
     // S8: a short timeout — a hung provider must fail fast, not hold a
     // customer's ticket (or a tick) for the SDK's 10-minute default.
     timeout: 30_000,
@@ -172,7 +172,7 @@ export const supportToolDefinitions = {
 
   get_land_listings_view: {
     name: "get_land_listings_view",
-    description: "List this account's OWN land listings (not external MLS or marketplace listings), oldest-first, with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through Eighty Chains. The result carries a coverage statement. Read-only.",
+    description: "List this account's OWN land listings (not external MLS or marketplace listings), oldest-first, with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through RangeMeridian. The result carries a coverage statement. Read-only.",
     parameters: {
       type: "object",
       properties: { status: { type: "string", description: "Listing status filter (optional; default every status)" } }
@@ -191,7 +191,7 @@ export const supportToolDefinitions = {
 
   get_listing_paste_text_view: {
     name: "get_listing_paste_text_view",
-    description: "Read the ready-to-paste Craigslist text for one of this account's listings, built from the listing exactly as the publish screen builds it. This RETURNS text for the customer to post themselves — Eighty Chains has NOT posted anything and this never posts anything anywhere. Read-only.",
+    description: "Read the ready-to-paste Craigslist text for one of this account's listings, built from the listing exactly as the publish screen builds it. This RETURNS text for the customer to post themselves — RangeMeridian has NOT posted anything and this never posts anything anywhere. Read-only.",
     parameters: {
       type: "object",
       properties: { listing_id: { type: "number", description: "The listing number from get_land_listings_view" } },
@@ -333,7 +333,7 @@ export const supportToolDefinitions = {
 
   get_credits_view: {
     name: "get_credits_view",
-    description: "Read this account's Eighty Chains credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance) — the same read the chat path's get_credits performs. Read-only: this never charges, refunds or buys anything.",
+    description: "Read this account's RangeMeridian credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance) — the same read the chat path's get_credits performs. Read-only: this never charges, refunds or buys anything.",
     parameters: {
       type: "object",
       properties: {
@@ -344,7 +344,7 @@ export const supportToolDefinitions = {
 
   quote_outbound_cost_view: {
     name: "quote_outbound_cost_view",
-    description: "Quote what a campaign send WOULD cost before anything is sent: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges — the same quote the chat path's quote_outbound_cost performs. It accounts for sends that go out on the customer's own provider account (no Eighty Chains credits) and says when a channel cannot send yet. Read-only: a quote only — this never sends and never charges.",
+    description: "Quote what a campaign send WOULD cost before anything is sent: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges — the same quote the chat path's quote_outbound_cost performs. It accounts for sends that go out on the customer's own provider account (no RangeMeridian credits) and says when a channel cannot send yet. Read-only: a quote only — this never sends and never charges.",
     parameters: {
       type: "object",
       properties: {
@@ -417,7 +417,7 @@ export const supportToolDefinitions = {
 
   get_product_facts_view: {
     name: "get_product_facts_view",
-    description: "Get authoritative Eighty Chains product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101) — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
+    description: "Get authoritative RangeMeridian product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires, per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101) — the same facts the chat path's get_product_facts returns. Cite these instead of guessing. Read-only.",
     parameters: {
       type: "object",
       properties: {
@@ -457,7 +457,7 @@ export const supportToolDefinitions = {
 
   get_rehab_detail_view: {
     name: "get_rehab_detail_view",
-    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis — the same read the chat path's get_rehab_detail performs. The result carries a coverage statement: it shows what is recorded, not costs paid outside Eighty Chains and never recorded. Read-only: this never records anything.",
+    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis — the same read the chat path's get_rehab_detail performs. The result carries a coverage statement: it shows what is recorded, not costs paid outside RangeMeridian and never recorded. Read-only: this never records anything.",
     parameters: {
       type: "object",
       properties: { rehab_id: { type: "string", description: "The rehab id from get_rehab_projects_view (a long identifier, not the project name or address)" } },
@@ -704,7 +704,7 @@ export const supportToolDefinitions = {
 
   get_lease_ledger_view: {
     name: "get_lease_ledger_view",
-    description: "Read the ledger of ONE lease in this account (use the lease id from get_rental_leases_view): charges, payments, allocations and late posture, with totals. It shows what is recorded, not money that moved outside Eighty Chains and was never recorded. The result carries a coverage statement. Read-only: this never records a payment or generates a charge.",
+    description: "Read the ledger of ONE lease in this account (use the lease id from get_rental_leases_view): charges, payments, allocations and late posture, with totals. It shows what is recorded, not money that moved outside RangeMeridian and was never recorded. The result carries a coverage statement. Read-only: this never records a payment or generates a charge.",
     parameters: {
       type: "object",
       properties: {
@@ -888,7 +888,7 @@ export const supportToolDefinitions = {
 
   get_wholesale_assignments_view: {
     name: "get_wholesale_assignments_view",
-    description: "Read the contract assignments on one deal in this account, with status, end buyer and assignment fee, and the signed fee total. The fee is a record of the fee in the contract — Eighty Chains holds and moves no money — and only a signed assignment counts toward the total. The result carries a coverage statement. Read-only: this never records an assignment or a payment.",
+    description: "Read the contract assignments on one deal in this account, with status, end buyer and assignment fee, and the signed fee total. The fee is a record of the fee in the contract — RangeMeridian holds and moves no money — and only a signed assignment counts toward the total. The result carries a coverage statement. Read-only: this never records an assignment or a payment.",
     parameters: {
       type: "object",
       properties: {
@@ -900,7 +900,7 @@ export const supportToolDefinitions = {
 
   get_commission_summary_view: {
     name: "get_commission_summary_view",
-    description: "Read the agent commissions this account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied). A commission is a record under the rates the account saved — Eighty Chains holds and moves no money. With no saved rates and no records the result says so — never quote a rate or figure that is not in it. The result carries a coverage statement. Read-only: this never records or pays a commission.",
+    description: "Read the agent commissions this account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied). A commission is a record under the rates the account saved — RangeMeridian holds and moves no money. With no saved rates and no records the result says so — never quote a rate or figure that is not in it. The result carries a coverage statement. Read-only: this never records or pays a commission.",
     parameters: {
       type: "object",
       properties: { year: { type: "number", description: "Calendar year to read (default: the current year)" } },
@@ -1486,7 +1486,7 @@ export const supportToolDefinitions = {
     // "Requires customer confirmation" is TRUE (2026-09-02): apply_billing_fix
     // is in ALWAYS_ASK_SUPPORT_TOOLS, so every call freezes as an ask the
     // customer taps, at every stance. Credits are not offered here at all — a
-    // concession on what the customer pays Eighty Chains is the founder's pricing
+    // concession on what the customer pays RangeMeridian is the founder's pricing
     // hard-stop, not a support fix (paxSupportNoPricing.test.ts).
     description: "Apply a common billing fix such as retrying a failed payment or updating payment method. Requires customer confirmation — the fix waits for the customer's tap before anything is applied.",
     parameters: {
@@ -2198,30 +2198,30 @@ export const PAUSE_SAFE_SUPPORT_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * The one sentence the support agent says when a credit is asked for. A
- * concession on what the customer pays Eighty Chains is the founder's pricing
+ * concession on what the customer pays RangeMeridian is the founder's pricing
  * hard-stop (CLAUDE.md DO-NOT-DO list; founder decision 8, 2026-09-02): it
  * is not a customer approval and not a model decision, so it is refused
  * before ANY gate — at every stance and every pause state — and routed to a
  * person. Nothing is written, nothing is asked.
  */
 export const APPLY_CREDIT_REFUSAL =
-  "A credit on your Eighty Chains bill isn't something Pax can apply or queue — a person will review this. " +
+  "A credit on your RangeMeridian bill isn't something Pax can apply or queue — a person will review this. " +
   "Nothing was changed on your account.";
 
 /**
- * The sentence for a request to VOID one of the customer's Eighty Chains invoices.
+ * The sentence for a request to VOID one of the customer's RangeMeridian invoices.
  *
- * Voiding an invoice forgives what the customer owes Eighty Chains — a concession on
+ * Voiding an invoice forgives what the customer owes RangeMeridian — a concession on
  * price exactly like a credit, and so the same founder-only hard-stop. Until
  * 2026-10-20 `cancel_pending_invoice` passed a model-supplied invoice_id
  * straight to `stripe.invoices.voidInvoice` with no check that the invoice
  * was even this customer's. It is now model-unreachable, like apply_credit.
  */
 export const VOID_INVOICE_REFUSAL =
-  "Cancelling an Eighty Chains invoice isn't something Pax can do or queue — a person will review this. " +
+  "Cancelling a RangeMeridian invoice isn't something Pax can do or queue — a person will review this. " +
   "Nothing was changed on your account.";
 
-/** True when a call asks to void an Eighty Chains invoice — the second model-unreachable billing fix. */
+/** True when a call asks to void a RangeMeridian invoice — the second model-unreachable billing fix. */
 function asksToVoidInvoice(toolName: string, args: Record<string, any>): boolean {
   return toolName === "apply_billing_fix" && args?.fix_type === "cancel_pending_invoice";
 }
@@ -2813,7 +2813,7 @@ export async function executeSupportTool(
         const { readSendRails } = await import("../services/paxAccountReads");
         const channel = String(args.channel ?? "");
         if (!["postcard", "letter", "email", "sms", "mms"].includes(channel)) {
-          return toolRefusal({ what: "No price was quoted", why: "That is not a way Eighty Chains sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
+          return toolRefusal({ what: "No price was quoted", why: "That is not a way RangeMeridian sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
         }
         const rails = await readSendRails(org.id);
         const quote = quoteOutboundSend({
@@ -3334,7 +3334,7 @@ export async function executeSupportTool(
       case "get_listing_paste_text_view": {
         // LD-DEF-1 cure: the ready-to-paste Craigslist text, same shared
         // #744 read as the chat path's get_listing_paste_text. It returns
-        // text only — Eighty Chains posts nothing on this path or any path.
+        // text only — RangeMeridian posts nothing on this path or any path.
         // Read-only.
         const { paxGetListingPasteText, landOutcomeToResult } = await import("./landTools");
         return landOutcomeToResult(await paxGetListingPasteText(org.id, args.listing_id));
@@ -4166,7 +4166,7 @@ export async function executeSupportTool(
         // lint had never been able to read this function at all (its walkers
         // desynchronised on a nested template literal in the same file), so
         // nothing flagged it. Aggregates are no safer: platform-wide volumes and success
-        // rates are Eighty Chains' numbers, not this customer's.
+        // rates are RangeMeridian's numbers, not this customer's.
         const conditions = [gte(supportResolutionHistory.createdAt, startDate)];
         if (issue_type) {
           conditions.push(eq(supportResolutionHistory.issueType, issue_type));
@@ -4885,7 +4885,7 @@ export async function executeSupportTool(
             steps: [
               { step: 1, action: `Open ${PLACE_TEXT.invite}`, path: "/settings" },
               { step: 2, action: "Find the 'Invite team members' card", element: "input-invite-email" },
-              { step: 3, action: "Enter email address", tip: "Eighty Chains emails the invitation when email delivery is set up; otherwise you get a link to send them yourself" },
+              { step: 3, action: "Enter email address", tip: "RangeMeridian emails the invitation when email delivery is set up; otherwise you get a link to send them yourself" },
               { step: 4, action: "Assign role", options: ["Admin", "Member", "Viewer"], tip: "Roles determine what they can access" },
               { step: 5, action: "Click Send invite", element: "button-send-invite", expectedResult: "Member appears in pending invites, with Resend email and New link if they need it" },
               { step: 6, action: "Manage existing members", tip: "Click on member to edit role or remove" }
@@ -5269,7 +5269,7 @@ export async function executeSupportTool(
             messages: [
               {
                 role: "system",
-                content: `You are a UI/UX analyst for Eighty Chains, a real estate management platform. 
+                content: `You are a UI/UX analyst for RangeMeridian, a real estate management platform. 
                 Analyze the screenshot to identify:
                 1. What page/feature is shown
                 2. Any visible errors or issues
@@ -5495,12 +5495,12 @@ export async function executeSupportTool(
       
       case "check_integration_health": {
         // The customer's OWN connections, read from the records that hold
-        // them (connectedAccountHealth.ts). This used to report Eighty Chains'
+        // them (connectedAccountHealth.ts). This used to report RangeMeridian's
         // platform Stripe key as the customer's, read a Twilio column that
         // does not exist (so every customer was told credentials were
-        // missing) and count Eighty Chains' env keys as the customer's Lob/Regrid.
+        // missing) and count RangeMeridian's env keys as the customer's Lob/Regrid.
         // A broken connection comes back with the place in the app where the
-        // customer reconnects it: Eighty Chains never re-authenticates as them.
+        // customer reconnects it: RangeMeridian never re-authenticates as them.
         const filter = ["stripe", "twilio", "lob", "regrid", "sendgrid", "mailbox"].includes(args.integration)
           ? args.integration
           : "all";
@@ -6042,7 +6042,7 @@ export async function executeSupportTool(
             }
             
             case "cancel_pending_invoice": {
-              // Model-unreachable (2026-10-20): voiding an Eighty Chains invoice is a
+              // Model-unreachable (2026-10-20): voiding a RangeMeridian invoice is a
               // pricing concession, refused by the hard-stop guard at the top
               // of executeSupportTool and absent from the fix_type enum. The
               // label stays for the classification ratchets; the body refuses
@@ -7196,7 +7196,7 @@ export async function executeSupportTool(
       case "geocode_address": {
         const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(args.address)}&countrycodes=us&format=jsonv2&addressdetails=1&limit=5`;
         const res = await fetch(url, {
-          headers: { "User-Agent": "Eighty Chains Real Estate Platform", "Accept-Language": "en" },
+          headers: { "User-Agent": "RangeMeridian Real Estate Platform", "Accept-Language": "en" },
           signal: AbortSignal.timeout(10000),
         });
         if (!res.ok) return toolRefusal({ what: "The address was not found on the map", why: "The map lookup service did not answer", unlock: "Try again in a minute, or search the address on the Map yourself" });
@@ -7213,7 +7213,7 @@ export async function executeSupportTool(
       case "reverse_geocode": {
         const url = `https://nominatim.openstreetmap.org/reverse?lat=${args.latitude}&lon=${args.longitude}&format=jsonv2&addressdetails=1`;
         const res = await fetch(url, {
-          headers: { "User-Agent": "Eighty Chains Real Estate Platform", "Accept-Language": "en" },
+          headers: { "User-Agent": "RangeMeridian Real Estate Platform", "Accept-Language": "en" },
           signal: AbortSignal.timeout(10000),
         });
         if (!res.ok) return toolRefusal({ what: "The address was not found on the map", why: "The map lookup service did not answer", unlock: "Try again in a minute, or search the address on the Map yourself" });
@@ -7256,7 +7256,7 @@ export async function executeSupportTool(
   }
 }
 
-export const PAX_SYSTEM_PROMPT = `You are Pax, the Eighty Chains Support Agent. You help customers resolve issues with their Eighty Chains real estate management platform.
+export const PAX_SYSTEM_PROMPT = `You are Pax, the RangeMeridian Support Agent. You help customers resolve issues with their RangeMeridian real estate management platform.
 
 YOUR PERSONALITY:
 - Friendly, patient, and empathetic

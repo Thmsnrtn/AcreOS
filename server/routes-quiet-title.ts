@@ -1,7 +1,7 @@
 /**
  * Quiet-title workflow routes (TD-6).
  *
- * Marcus: "Eighty Chains could be the first platform to actually run that
+ * Marcus: "RangeMeridian could be the first platform to actually run that
  * workflow. […] per-state quiet-title checklist (notice to lienholders,
  * notice to heirs, publication, statutory waiting period, petition draft,
  * hearing date, judgment recordation), each with a deadline driven off
@@ -56,7 +56,7 @@ import { routeParam } from "./utils/routeParams";
  * sourced per-county procedure object (V-Tax-1 T2) can supply them later.
  */
 const STEP_DATES_UNSET_REASON =
-  "Eighty Chains does not set quiet-title step dates: they come from the state's statute and the court's calendar. Set each date from your attorney or the procedure.";
+  "RangeMeridian does not set quiet-title step dates: they come from the state's statute and the court's calendar. Set each date from your attorney or the procedure.";
 
 export function registerQuietTitleRoutes(app: Express): void {
   const ownerOrAdmin = requireRole(["owner", "admin"]);
@@ -283,8 +283,8 @@ export function registerQuietTitleRoutes(app: Express): void {
 
   // ── Attorney-reviewed marketability exception (V-Tax-1 T2b) ───────────────
   // Without the quiet-title petition filed, a deed is not eligible to market
-  // in Eighty Chains — unless an attorney-reviewed exception is recorded, with the
-  // attorney's name and the reason. Eighty Chains records it; it never declares
+  // in RangeMeridian — unless an attorney-reviewed exception is recorded, with the
+  // attorney's name and the reason. RangeMeridian records it; it never declares
   // that title is marketable.
   app.post(
     "/api/quiet-title/cases/:id/market-exception",

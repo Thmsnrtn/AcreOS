@@ -1,7 +1,7 @@
 /**
  * Quinn — Chief of Alignment, item #5: customer-facing data-disclosure surface.
  *
- * A thin, public-safe read endpoint that answers "where does Eighty Chains get its
+ * A thin, public-safe read endpoint that answers "where does RangeMeridian get its
  * data, how old is it, what license governs it, and which numbers are facts vs.
  * estimates vs. model output." Transparent sourcing is the differentiator the
  * paid black boxes can't match — so the disclosure is honest, dated, and
@@ -137,7 +137,7 @@ const CLASSIFICATION_LEGEND: Array<{
     id: "unknown",
     label: "Not pulled yet",
     meaning:
-      "We have not retrieved this value. Eighty Chains shows a blank with a way to fetch it — never a filled-in guess.",
+      "We have not retrieved this value. RangeMeridian shows a blank with a way to fetch it — never a filled-in guess.",
   },
 ];
 
@@ -193,7 +193,7 @@ function toPayload(entry: DataLicenseEntry): DataSourcePayload {
 }
 
 export function registerDataSourcesRoutes(app: Express): void {
-  // GET /api/trust/data-sources — the "How Eighty Chains sources data" disclosure.
+  // GET /api/trust/data-sources — the "How RangeMeridian sources data" disclosure.
   app.get("/api/trust/data-sources", async (_req: Request, res: Response) => {
     try {
       const sources = Object.values(DATA_LICENSE_REGISTER)

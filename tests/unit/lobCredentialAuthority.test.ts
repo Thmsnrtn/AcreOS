@@ -262,7 +262,7 @@ describe("the canonical operation resolves Lob credentials through the single au
   });
 
   it("platform key is LAST and only as house mail — vault → house lane (credits)", async () => {
-    // House mail runs only on Eighty Chains' LIVE account with the interlock armed.
+    // House mail runs only on RangeMeridian's LIVE account with the interlock armed.
     state.armed = true;
     state.platformKey = { apiKey: "live_platform_key", isTestKey: false };
     const result = await orgLetter();
@@ -387,7 +387,7 @@ describe("mailProvider carries no send path and no credential resolution (source
     expect(vault, "vault tier missing from getOwnLobClient").toBeGreaterThan(-1);
     expect(body, "legacy-row tier returned to getOwnLobClient — P9-2b removed it").not.toContain("getOrganizationIntegration");
     expect(body, "legacy-row tier returned to getOwnLobClient — P9-2b removed it").not.toContain("readIntegrationCredentials");
-    expect(body, "getOwnLobClient must never fall back to Eighty Chains' key").not.toContain("resolvePlatformLobKey");
+    expect(body, "getOwnLobClient must never fall back to RangeMeridian's key").not.toContain("resolvePlatformLobKey");
     const lane = dms.slice(end, dms.indexOf("function getPlatformLobClient"));
     expect(lane).toContain("resolvePlatformLobKey");
   });

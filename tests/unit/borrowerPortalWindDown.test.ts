@@ -298,7 +298,7 @@ describe("after the wind-down, the portal starts no new money movement", () => {
     const res = await request(app).post("/api/borrower/payment").send({});
     expect(res.status).toBe(400);
     expect(res.body.details).toMatchObject({ reason: "lender_servicing_ended", servicingEndedOn: "2026-07-30" });
-    expect(res.body.message).toMatch(/Mesa Land no longer services this loan through Eighty Chains.*pay them directly/);
+    expect(res.body.message).toMatch(/Mesa Land no longer services this loan through RangeMeridian.*pay them directly/);
     expect(h.checkoutCreates).toBe(0);
     expect(h.phaseCalls).toEqual([7]); // the note's own lender
   });

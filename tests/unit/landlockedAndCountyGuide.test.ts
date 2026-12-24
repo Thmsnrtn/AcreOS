@@ -101,7 +101,7 @@ describe("checkLandlocked", () => {
     expect(a).toMatchObject({ status: "refused", reason: "fact_unavailable", message: "No road layer answered." });
   });
 
-  it("refuses a county Eighty Chains has not loaded, naming it — it does not guess", async () => {
+  it("refuses a county RangeMeridian has not loaded, naming it — it does not guess", async () => {
     const a = await checkLandlocked({ state: "TN", county: "Shelby", apn: "123 456" });
     expect(a.status).toBe("refused");
     if (a.status !== "refused") return;

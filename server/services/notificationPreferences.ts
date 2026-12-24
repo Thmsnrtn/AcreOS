@@ -175,7 +175,7 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
       },
       {
         // B-2 (founder autopilot, 2026-11-16): a borrower's chargeback on the
-        // lender's own Stripe account was invisible to Eighty Chains — the lender
+        // lender's own Stripe account was invisible to RangeMeridian — the lender
         // was never told their books were under dispute. This event is the
         // per-user toggle the dispute notification (push + in-app) consults;
         // a stored refusal (global mute or this event's push/inApp off) is
@@ -205,10 +205,10 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
   {
     id: "billing",
     label: "Billing",
-    description: "Your Eighty Chains subscription and card",
+    description: "Your RangeMeridian subscription and card",
     events: [
       {
-        // Phase 3 W10 — SMS leg of the Eighty Chains subscription dunning sequence.
+        // Phase 3 W10 — SMS leg of the RangeMeridian subscription dunning sequence.
         // Defaults ON because a declined card is high-stakes and customers
         // usually want a heads-up. Owners can flip sms → false to opt out.
         // Throttled to one SMS per dunning sequence regardless of preference.
@@ -270,7 +270,7 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         // step writes a notification and sends no email, text or push.
         id: "system.workflow_notice",
         label: "One of your workflows posts a notice",
-        description: "When a workflow in your account reaches a Send Notification step. It appears in Eighty Chains only",
+        description: "When a workflow in your account reaches a Send Notification step. It appears in RangeMeridian only",
         defaultChannels: { email: false, sms: false, push: false, inApp: true },
       },
       {

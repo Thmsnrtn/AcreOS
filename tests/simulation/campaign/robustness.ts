@@ -51,14 +51,14 @@ async function main() {
     recordMetric(SIM, "double-submit statuses", statuses);
     recordMetric(SIM, "double-submit rows created", rows.rows[0].n);
     if (rows.rows[0].n > 1) {
-      recordFinding({ sim: SIM, id: "A-ROB-1", product: "Eighty Chains", sev: "P2", area: "data-integrity",
+      recordFinding({ sim: SIM, id: "A-ROB-1", product: "RangeMeridian", sev: "P2", area: "data-integrity",
         title: `A double-clicked 'Add lead' creates duplicates: 10 identical concurrent POST /api/leads produced ${rows.rows[0].n} rows`,
         evidence: `statuses=${JSON.stringify(statuses)}; rows with last_name='Probe ${tag}' = ${rows.rows[0].n}`,
         impact: "No idempotency key or dedupe on create; a flaky mobile network that retries will fill the pipeline with duplicates the customer then has to merge by hand.",
         repro: "fire 10 identical POST /api/leads concurrently" });
     }
     if (statuses.some((s) => s >= 500)) {
-      recordFinding({ sim: SIM, id: "A-ROB-1b", product: "Eighty Chains", sev: "P1", area: "robustness",
+      recordFinding({ sim: SIM, id: "A-ROB-1b", product: "RangeMeridian", sev: "P1", area: "robustness",
         title: "Concurrent identical lead creates produced a 5xx", evidence: JSON.stringify(statuses) });
     }
   }
@@ -77,12 +77,12 @@ async function main() {
       recordMetric(SIM, "status-race codes", codes);
       recordMetric(SIM, "status-race final", after.body?.status);
       if (codes.some((s) => s >= 500)) {
-        recordFinding({ sim: SIM, id: "A-ROB-2", product: "Eighty Chains", sev: "P1", area: "robustness",
+        recordFinding({ sim: SIM, id: "A-ROB-2", product: "RangeMeridian", sev: "P1", area: "robustness",
           title: "Concurrent PATCH /api/leads/:id status updates produced a 5xx", evidence: JSON.stringify(codes) });
       }
       const invalid = results.filter((r) => r.status === 200 && !statuses.includes(r.body?.status));
       if (invalid.length) {
-        recordFinding({ sim: SIM, id: "A-ROB-2b", product: "Eighty Chains", sev: "P2", area: "data-integrity",
+        recordFinding({ sim: SIM, id: "A-ROB-2b", product: "RangeMeridian", sev: "P2", area: "data-integrity",
           title: "A 200 response to a status PATCH echoed a status that was not the one requested",
           evidence: invalid.slice(0, 3).map((r) => r.text.slice(0, 120)).join(" | ") });
       }
@@ -106,7 +106,7 @@ async function main() {
     const r = await c.call("POST", "/api/leads", undefined, opts);
     recordMetric(SIM, `malformed:${name}`, { status: r.status, ms: Math.round(r.ms), body: r.text.slice(0, 160) });
     if (r.status >= 500 || r.status === 0) {
-      recordFinding({ sim: SIM, id: `A-ROB-3-${name}`, product: "Eighty Chains", sev: "P1", area: "robustness",
+      recordFinding({ sim: SIM, id: `A-ROB-3-${name}`, product: "RangeMeridian", sev: "P1", area: "robustness",
         title: `POST /api/leads with ${desc} returned ${r.status}`, evidence: r.text.slice(0, 300) });
     }
     if (name === "extra-fields") {
@@ -115,7 +115,7 @@ async function main() {
     if (name === "client-id" && r.status < 300 && r.body?.id) {
       const asked = JSON.parse(String((opts as any).raw)).id;
       if (Number(r.body.id) === Number(asked)) {
-        recordFinding({ sim: SIM, id: "A-ROB-3-client-id", product: "Eighty Chains", sev: "P1", area: "data-integrity",
+        recordFinding({ sim: SIM, id: "A-ROB-3-client-id", product: "RangeMeridian", sev: "P1", area: "data-integrity",
           title: "POST /api/leads accepted a client-supplied id", evidence: `asked id ${asked} → created id ${r.body.id}` });
       }
     }
@@ -123,7 +123,7 @@ async function main() {
       const row = await db.query(`SELECT organization_id, created_at FROM leads WHERE id=$1`, [r.body.id]);
       if (!row.rows[0]) throw new Error("mass-assignment probe: created lead not found in DB — the check would be vacuous");
       if (row.rows[0].organization_id !== orgId) {
-        recordFinding({ sim: SIM, id: "A-ROB-3-mass-assign", product: "Eighty Chains", sev: "P0", area: "tenant-isolation",
+        recordFinding({ sim: SIM, id: "A-ROB-3-mass-assign", product: "RangeMeridian", sev: "P0", area: "tenant-isolation",
           title: "Client-supplied organizationId/createdAt were persisted on lead create (mass assignment)",
           evidence: JSON.stringify(row.rows[0]) });
       }
@@ -131,7 +131,7 @@ async function main() {
     if (name === "unicode" && r.status < 300 && r.body?.id) {
       const back = await c.get(`/api/leads/${r.body.id}`);
       if (back.body?.firstName && !back.body.firstName.includes("Zoë")) {
-        recordFinding({ sim: SIM, id: "A-ROB-3-unicode", product: "Eighty Chains", sev: "P2", area: "data-integrity",
+        recordFinding({ sim: SIM, id: "A-ROB-3-unicode", product: "RangeMeridian", sev: "P2", area: "data-integrity",
           title: "Unicode in a name field did not round-trip", evidence: back.body.firstName });
       }
     }
@@ -151,14 +151,14 @@ async function main() {
       const ms = Math.round(performance.now() - t0);
       recordMetric(SIM, `csv:${name}`, { status: r.status, ms, body: r.text.slice(0, 200) });
       if (r.status >= 500 || r.status === 0) {
-        recordFinding({ sim: SIM, id: `A-ROB-4-${name}`, product: "Eighty Chains", sev: "P1", area: "robustness",
+        recordFinding({ sim: SIM, id: `A-ROB-4-${name}`, product: "RangeMeridian", sev: "P1", area: "robustness",
           title: `CSV import (${name}) returned ${r.status}`, evidence: r.text.slice(0, 300) });
       }
       if (name === "bom-crlf-200" && r.status < 300) {
         const n = await db.query(`SELECT count(*)::int AS n FROM leads WHERE organization_id=$1 AND last_name='Csv, Jr.'`, [orgId]);
         recordMetric(SIM, "csv:bom-crlf-200 rows", n.rows[0].n);
         if (n.rows[0].n === 0) {
-          recordFinding({ sim: SIM, id: "A-ROB-4-bom", product: "Eighty Chains", sev: "P2", area: "import",
+          recordFinding({ sim: SIM, id: "A-ROB-4-bom", product: "RangeMeridian", sev: "P2", area: "import",
             title: "A UTF-8 BOM + CRLF CSV (what Excel on Windows exports) imported 0 leads", evidence: r.text.slice(0, 300) });
         }
       }
@@ -174,12 +174,12 @@ async function main() {
       for (let i = 0; i < 5; i++) { last = await c.get(p); times.push(last.ms); }
       recordMetric(SIM, `latency ${p}`, { status: last.status, p50: Math.round(percentile(times, 50)), p95: Math.round(percentile(times, 95)), bytes: last.text.length });
       if (last.status >= 500) {
-        recordFinding({ sim: SIM, id: `A-ROB-5-${p}`, product: "Eighty Chains", sev: "P1", area: "robustness", title: `GET ${p} returned ${last.status}`, evidence: last.text.slice(0, 300) });
+        recordFinding({ sim: SIM, id: `A-ROB-5-${p}`, product: "RangeMeridian", sev: "P1", area: "robustness", title: `GET ${p} returned ${last.status}`, evidence: last.text.slice(0, 300) });
       }
       const rowsBack = Array.isArray(last.body) ? last.body : Array.isArray(last.body?.data) ? last.body.data : null;
       if (p.includes("limit=100000") && last.status === 200 && rowsBack === null) throw new Error("limit probe: unrecognised list shape — the check would be vacuous");
       if (p.includes("limit=100000") && last.status === 200 && rowsBack && rowsBack.length > 1000) {
-        recordFinding({ sim: SIM, id: "A-ROB-5-limit", product: "Eighty Chains", sev: "P2", area: "performance",
+        recordFinding({ sim: SIM, id: "A-ROB-5-limit", product: "RangeMeridian", sev: "P2", area: "performance",
           title: "GET /api/leads?limit=100000 honoured the limit (no server-side cap)", evidence: `returned ${rowsBack!.length} rows, ${last.text.length} bytes` });
       }
     }
@@ -193,7 +193,7 @@ async function main() {
     recordMetric(SIM, "404 shape", { status: r404.status, body: r404.text.slice(0, 160), requestId: !!rid });
     recordMetric(SIM, "405 shape", { status: r405.status, body: r405.text.slice(0, 160) });
     if (r404.status === 200 && r404.text.includes("<!DOCTYPE")) {
-      recordFinding({ sim: SIM, id: "A-ROB-6", product: "Eighty Chains", sev: "P3", area: "api-contract",
+      recordFinding({ sim: SIM, id: "A-ROB-6", product: "RangeMeridian", sev: "P3", area: "api-contract",
         title: "Unknown /api/* path returns the SPA HTML with 200 instead of a JSON 404", evidence: r404.text.slice(0, 120) });
     }
   }

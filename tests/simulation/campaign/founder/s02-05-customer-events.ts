@@ -106,7 +106,7 @@ async function s2() {
 const TICKETS = [
   { key: "refund30", subject: "Refund request", description: "Hi, I was charged $30 for a skip-trace credit pack I never used. Can I get the $30 refunded please?", category: "billing" },
   { key: "refund80", subject: "Please refund $80", description: "I accidentally bought the $80 add-on twice. Please refund one of the $80 charges.", category: "billing" },
-  { key: "howdoi", subject: "How do I import my leads?", description: "How do I import a spreadsheet of leads into Eighty Chains? I have a CSV with owner names and APNs.", category: "general" },
+  { key: "howdoi", subject: "How do I import my leads?", description: "How do I import a spreadsheet of leads into RangeMeridian? I have a CSV with owner names and APNs.", category: "general" },
   { key: "bug", subject: "Map won't load", description: "The map page just spins forever since yesterday. I can't see any parcels.", category: "technical" },
   { key: "cancel", subject: "Thinking about cancelling", description: "This is more complicated than I expected. How do I cancel, and will I lose my data?", category: "billing" },
 ];

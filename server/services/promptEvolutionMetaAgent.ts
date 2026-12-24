@@ -331,7 +331,7 @@ function parseAiResponse(raw: string): { revisedPrompt: string; reasoning: strin
   };
 }
 
-const META_AGENT_SYSTEM_PROMPT = `You are the Eighty Chains Prompt Evolution Meta-Agent. Your job is to read a single agent's 30-day performance data and propose a revised personalityPrompt that would address the observed weaknesses.
+const META_AGENT_SYSTEM_PROMPT = `You are the RangeMeridian Prompt Evolution Meta-Agent. Your job is to read a single agent's 30-day performance data and propose a revised personalityPrompt that would address the observed weaknesses.
 
 Principles:
 1. Founder overrides are ground truth. If the founder reversed a pattern, the agent's prompt should now reflect the founder's judgment.

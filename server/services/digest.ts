@@ -267,10 +267,10 @@ export class DigestService {
   <style>
     body { font-family: -apple-system, system-ui, sans-serif; line-height: 1.6; color: #333; }
     .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-    .header { background: #123B32; color: white; padding: 20px; border-radius: 8px 8px 0 0; }
+    .header { background: linear-gradient(135deg, #D2691E, #CD853F); color: white; padding: 20px; border-radius: 8px 8px 0 0; }
     .section { background: #f9f9f9; padding: 15px; margin: 10px 0; border-radius: 4px; }
     .stat { display: inline-block; margin-right: 20px; }
-    .stat-value { font-size: 24px; font-weight: bold; color: #174B40; }
+    .stat-value { font-size: 24px; font-weight: bold; color: #D2691E; }
     .stat-label { font-size: 12px; color: #666; }
     .recommendation { background: #fff3cd; padding: 10px; border-left: 4px solid #ffc107; margin: 5px 0; }
   </style>

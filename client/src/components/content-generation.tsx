@@ -154,9 +154,9 @@ export function ShareDealSheet({ deal }: ShareDealProps) {
     ? deal.salePrice - deal.purchasePrice
     : null;
 
-  const socialPost = `Just closed on ${size} in ${location}${deal.daysToClose ? `, closed in ${deal.daysToClose} days` : ""}. ${roi ? `${roi}% ROI.` : ""} #LandInvesting\nFound via Eighty Chains`;
+  const socialPost = `Just closed on ${size} in ${location}${deal.daysToClose ? `, closed in ${deal.daysToClose} days` : ""}. ${roi ? `${roi}% ROI.` : ""} #LandInvesting\nFound via RangeMeridian`;
 
-  const caseStudy = `Acquired a ${size} parcel in ${location}${deal.purchasePrice ? ` for ${usd(deal.purchasePrice, { noCents: Number.isInteger(deal.purchasePrice) })}` : ""}. Used the Eighty Chains DD report to verify no environmental risks.${deal.salePrice ? ` Sold for ${usd(deal.salePrice, { noCents: Number.isInteger(deal.salePrice) })}` : ""}${deal.daysToClose ? ` in ${deal.daysToClose} days` : ""}${roi ? ` — ${roi}% ROI` : ""}${profit ? ` (${usd(profit, { noCents: Number.isInteger(profit) })} profit)` : ""}.`;
+  const caseStudy = `Acquired a ${size} parcel in ${location}${deal.purchasePrice ? ` for ${usd(deal.purchasePrice, { noCents: Number.isInteger(deal.purchasePrice) })}` : ""}. Used the RangeMeridian DD report to verify no environmental risks.${deal.salePrice ? ` Sold for ${usd(deal.salePrice, { noCents: Number.isInteger(deal.salePrice) })}` : ""}${deal.daysToClose ? ` in ${deal.daysToClose} days` : ""}${roi ? ` — ${roi}% ROI` : ""}${profit ? ` (${usd(profit, { noCents: Number.isInteger(profit) })} profit)` : ""}.`;
 
   const handleCopy = async (text: string, tab: string) => {
     await navigator.clipboard.writeText(text);

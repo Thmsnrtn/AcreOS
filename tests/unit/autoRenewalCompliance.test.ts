@@ -87,10 +87,10 @@ describe("the terms and the notices say what § 17602 asks", () => {
       renewsOn: new Date(Date.UTC(2027, 0, 15)),
       amountCents: 139_000,
       appUrl: "https://app.test",
-      products: ["Eighty Chains Pro plan", "additional seat add-on"],
+      products: ["RangeMeridian Pro plan", "additional seat add-on"],
     });
     // (b) every Product chargeable at renewal
-    expect(n.text).toMatch(/Products charged at renewal: Eighty Chains Pro plan, additional seat add-on\./);
+    expect(n.text).toMatch(/Products charged at renewal: RangeMeridian Pro plan, additional seat add-on\./);
     // (a) obligations if the consumer fails to cancel + (d) cancel-by
     // calendar date + (e) charge calendar date, in one explicit sentence
     expect(n.text).toMatch(/If you do not cancel by January 15, 2027, \$1,390\.00 \(plus applicable tax\) will be charged to your payment method on file on January 15, 2027, and your plan will renew for one year\./);
@@ -174,7 +174,7 @@ describe("the annual-notice job", () => {
     // Full renewal total: $990 plan + 2 × $200 seats = $1,390, and both
     // Products are named in the notice body (38.05(4)(b)).
     expect(sent[0].text).toMatch(/\$1,390\.00/);
-    expect(sent[0].text).toMatch(/Products charged at renewal: Eighty Chains Pro plan, additional seat add-on\./);
+    expect(sent[0].text).toMatch(/Products charged at renewal: RangeMeridian Pro plan, additional seat add-on\./);
     expect(J.inserted[0]).toEqual(expect.objectContaining({ organizationId: 7, eventType: "annual_renewal_notice_sent", priceCents: 139_000 }));
     expect(J.inserted[0].metadata.noticeRegimes).toEqual(["ma-940-cmr-38.05"]);
     // Next day: the history row for this period exists → nothing more.

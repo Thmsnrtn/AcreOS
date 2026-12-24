@@ -30,7 +30,7 @@ interface FieldNote {
  * Posts published before this date are flagged as grandfathered — they
  * were written under the prior /letters first-person founder voice and
  * surface a contextual banner so the older tone is not read as the
- * current Eighty Chains voice.
+ * current RangeMeridian voice.
  */
 const FIELD_NOTES_REBRAND_DATE = "2026-06-06";
 
@@ -56,8 +56,8 @@ export default function FieldNoteDetailPage() {
   });
 
   usePageMeta(
-    note.data?.subject ?? "Eighty Chains field note",
-    note.data?.subject ?? "A field note from Eighty Chains.",
+    note.data?.subject ?? "RangeMeridian field note",
+    note.data?.subject ?? "A field note from RangeMeridian.",
   );
 
   return (
@@ -102,7 +102,7 @@ export default function FieldNoteDetailPage() {
                 aria-label="Grandfathered post notice"
                 className="mb-6 rounded-md border border-muted-foreground/20 bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
               >
-                From Eighty Chains' early days — written before the platform's voice
+                From RangeMeridian's early days — written before the platform's voice
                 settled into its current mechanics-first form.
               </div>
             )}

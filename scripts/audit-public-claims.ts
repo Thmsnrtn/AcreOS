@@ -6,7 +6,7 @@
  * REWORKED 2026-09-01. The original version had the exact gate defect this
  * repo's third law describes: it verified a hand-copied claim list against
  * hand-written source paragraphs, scanned no actual public surface, and one
- * of its sources ("Eighty Chains job queue latency targets") described a lead-ingest
+ * of its sources ("RangeMeridian job queue latency targets") described a lead-ingest
  * job with a 90-second p95 that NEVER EXISTED — the audit was certifying a
  * fabricated claim against a fabricated source, in CI, green. The 2026-09-01
  * truth-sweep removed the 90-second claims from the landing; this rework
@@ -133,7 +133,7 @@ const PUBLIC_LAND_FILES = [
 /**
  * W5a trust and giving (2026-10-11): the public owner opt-out page and the
  * member-facing giving panel. Both carry wording a reader relies on — what
- * Eighty Chains stops, what it keeps, what it gives — so both are read here, with a
+ * RangeMeridian stops, what it keeps, what it gives — so both are read here, with a
  * per-member vacuity floor below.
  */
 const W5A_TRUST_FILES = [
@@ -219,21 +219,21 @@ function landingSurface(): { file: string; text: string }[] {
  */
 const TRUST_LINES: readonly string[] = [
   // INV-1 no custody (architecture tense only).
-  "Your borrowers pay your Stripe account directly. Eighty Chains is built so it can never touch, hold, or move your money.",
-  "Borrower payments are set up on your own Stripe Standard account, with no Eighty Chains fee taken from them and no Eighty Chains account to fall back to.",
+  "Your borrowers pay your Stripe account directly. RangeMeridian is built so it can never touch, hold, or move your money.",
+  "Borrower payments are set up on your own Stripe Standard account, with no RangeMeridian fee taken from them and no RangeMeridian account to fall back to.",
   // INV-2 licensed-data gate.
   "We only show you parcel data we're licensed to show you — and we'd rather show you nothing than data we can't stand behind.",
   "A parcel source must be cleared in writing before it answers a lookup, and until it is, the gate stays shut.",
   // INV-3 field-level encryption, exactly scoped.
   "Your own EIN or SSN for tax forms, and a borrower's tax ID on a purchased note, are encrypted field by field with AES-256-GCM and never sent back to the browser.",
-  "We never store full card or bank numbers. Your payment processor holds them; Eighty Chains keeps a reference and the last four digits.",
+  "We never store full card or bank numbers. Your payment processor holds them; RangeMeridian keeps a reference and the last four digits.",
   // INV-4 tenant isolation.
   "One organization can never read another's book. That is tested, not just designed: automated tests check it on every change.",
   // INV-5 money-back guarantee.
   "Ask within 30 days of your first charge and we refund that charge in full, no questions asked.",
   "Eligible refunds are automated at any amount, so a refund above $50 doesn't wait on a person to approve it.",
   // INV-6 fail-closed fences as record integrity.
-  "We protect your loan records' integrity. When a record can't support a request, Eighty Chains refuses and says why rather than guess:",
+  "We protect your loan records' integrity. When a record can't support a request, RangeMeridian refuses and says why rather than guess:",
   "A 1099-INT is not generated until the payer and recipient tax details it needs are on file.",
   "A request to erase a borrower is refused, naming the notes involved, while their loan and tax records must keep that identity.",
   "Skip tracing runs only after you state a permissible purpose under the FCRA and sign the attestation.",
@@ -246,17 +246,17 @@ const TRUST_LINES: readonly string[] = [
   "The data-retention job won't purge an account that is under a legal hold.",
   // INV-9 / D3 portability + succession.
   "Your book is exportable in full, any time — and for 30 days after your subscription ends.",
-  "If Eighty Chains moves into its own company (a Massachusetts LLC is being formed) or changes hands, the Terms pass to the new owner and your subscription continues under them.",
+  "If RangeMeridian moves into its own company (a Massachusetts LLC is being formed) or changes hands, the Terms pass to the new owner and your subscription continues under them.",
   // D1 AI data-flow floor.
   "When you ask Pax for help, the records it needs to answer — which can include a borrower's or seller's name, address and loan details — are sent to OpenRouter, which passes the request to the model that answers it.",
-  "Eighty Chains' backup route for those requests is OpenAI. If you connect your own AI key, the request runs on your key with that provider instead.",
+  "RangeMeridian's backup route for those requests is OpenAI. If you connect your own AI key, the request runs on your key with that provider instead.",
   // D2 arbitration account.
   "Our Terms send disputes to binding individual arbitration with JAMS instead of court, and neither side can bring a class action.",
-  "In plain words: if something goes wrong, you and Eighty Chains settle it one-on-one before a neutral arbitrator, in Massachusetts or by phone or video.",
-  "Eighty Chains pays the JAMS fees on claims under $10,000, and you can opt out of arbitration by emailing legal@acreos.io within 30 days of first agreeing to the Terms.",
+  "In plain words: if something goes wrong, you and RangeMeridian settle it one-on-one before a neutral arbitrator, in Massachusetts or by phone or video.",
+  "RangeMeridian pays the JAMS fees on claims under $10,000, and you can opt out of arbitration by emailing legal@acreos.io within 30 days of first agreeing to the Terms.",
   // INV-10 honesty posture.
-  "Eighty Chains is new and in active development, run by one person: Thomas Norton, a sole proprietor in Massachusetts.",
-  "It's in beta, and what early users tell us shapes what gets built next. Wherever Eighty Chains shows example data, it's labelled as example data.",
+  "RangeMeridian is new and in active development, run by one person: Thomas Norton, a sole proprietor in Massachusetts.",
+  "It's in beta, and what early users tell us shapes what gets built next. Wherever RangeMeridian shows example data, it's labelled as example data.",
 ];
 
 const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] = [
@@ -264,8 +264,8 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
   {
     // W5a giving panel (Settings → Billing). Founder decision 2026-10-09; the
     // panel itself shows only receipted amounts (shared/trust/giving.ts).
-    claim: "For every paying member, Eighty Chains commits $1 a month of its own money to a food bank serving that member's area.",
-    anchor: "Eighty Chains commits $1 a month of its own money",
+    claim: "For every paying member, RangeMeridian commits $1 a month of its own money to a food bank serving that member's area.",
+    anchor: "RangeMeridian commits $1 a month of its own money",
   },
   {
     // hero wedge — pinned verbatim by landingReposition.test.ts.
@@ -278,7 +278,7 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     // hero.ctaSub — replaced the withdrawn "first county list inside 10
     // minutes" (readiness plan 2026-09-29 item 0.7); CSV import is real
     // (POST /api/leads/csv-import).
-    claim: "Bring your county list as a CSV — Eighty Chains reads the columns and skips owners you already have.",
+    claim: "Bring your county list as a CSV — RangeMeridian reads the columns and skips owners you already have.",
     anchor: "Bring your county list as a CSV",
   },
   {
@@ -340,7 +340,7 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     // lane contract); "run on ours" is true only for Lob house mail and
     // platform property data. The landing line was reworded to say so.
     claim:
-      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — counterparty texts and email send from your own accounts; only Lob house mail and platform property data run on Eighty Chains'.",
+      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — counterparty texts and email send from your own accounts; only Lob house mail and platform property data run on RangeMeridian'.",
     anchor: "Connect your own Twilio, SendGrid, Lob",
   },
   {
@@ -365,7 +365,7 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
   {
     // FAQ "What happens on cancel?" — the retention terms, which must match
     // the binding privacy policy exactly. The previous sentence claimed
-    // "Eighty Chains retains nothing after cancellation", which both the policy's
+    // "RangeMeridian retains nothing after cancellation", which both the policy's
     // retention table and the deletion routine contradict (corrected
     // 2026-09-04).
     // RE-ANCHORED 2026-11-16 (PR #566 fix round): E-37 (claims register
@@ -386,7 +386,7 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     // vendor; "dedupes against owners already mailed" overstated
     // findDuplicateLeads, which reads leads and never mail history.
     claim:
-      "Eighty Chains recognizes the common column headers, lets you map the rest as you import, and skips contacts already in your pipeline.",
+      "RangeMeridian recognizes the common column headers, lets you map the rest as you import, and skips contacts already in your pipeline.",
     anchor: "skips contacts already in your pipeline",
   },
   {
@@ -394,7 +394,7 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     // Beanstalk and Note Servicing Center, neither of which exists anywhere
     // in this repository, plus an unbounded 30-minute migration call.
     claim:
-      "Originated and purchased notes each have their own import, and from there Eighty Chains carries the loan: balances, posted payments, and the borrower record.",
+      "Originated and purchased notes each have their own import, and from there RangeMeridian carries the loan: balances, posted payments, and the borrower record.",
     anchor: "originated and purchased notes each have their own import",
   },
   {
@@ -562,7 +562,7 @@ const EXEMPT: Record<string, string> = {
   // Pax ledger" sample cards (same contract as the hero fixtures); $14 and
   // $2 are already covered above by prefix. (verified 2026-09-02)
   "$11": 'fixture: "$11,200 – $14,800" suggested offer band on the Analysis sample card (2026-09-02)',
-  // DayInLife.tsx BEFORE column — the operator's Tuesday WITHOUT Eighty Chains
+  // DayInLife.tsx BEFORE column — the operator's Tuesday WITHOUT RangeMeridian
   // ("Borrower receipt search across Gmail threads. Found after 90
   // minutes."): a description of the pain, not a claim about the product.
   // (verified 2026-09-02)
@@ -595,7 +595,7 @@ const EXEMPT: Record<string, string> = {
  * "22 listings"). A bare count is a capability/volume claim exactly like "30
  * days" is, and used to match no pattern, so it passed the completeness scan
  * unsourced (EL-P1 A15-05/A15-07). Kept to nouns a land-investing page uses
- * for volumes of things Eighty Chains handles; a number followed by any other word
+ * for volumes of things RangeMeridian handles; a number followed by any other word
  * ("3 steps", "Section 8") is deliberately not matched, to keep the scan
  * from drowning in prose numerals.
  */
@@ -638,14 +638,14 @@ function buildSources(): Source[] {
       name: "/trust INV-1 — no platform custody of customer money (constitutional hard-stop)",
       ref: "shared/governance/constitution.ts (hard-stop.no-platform-money-custody) + server/services/customerMoneyRouting.ts (prepareCustomerMoneyCall, PlatformTakeError) + server/services/stripeConnect.ts + tests/unit/moneyCustodyHardStop.test.ts + tests/unit/sellerFinanceConnectAccountsAreStandard.test.ts",
       content: `
-        Your borrowers pay your Stripe account directly. Eighty Chains is built so it can never touch, hold, or move your money.
-        Borrower payments are set up on your own Stripe Standard account, with no Eighty Chains fee taken from them and no Eighty Chains account to fall back to.
-        Architecture, not operation: the constitutional hard-stop says customer money never moves on Eighty Chains' own account.
+        Your borrowers pay your Stripe account directly. RangeMeridian is built so it can never touch, hold, or move your money.
+        Borrower payments are set up on your own Stripe Standard account, with no RangeMeridian fee taken from them and no RangeMeridian account to fall back to.
+        Architecture, not operation: the constitutional hard-stop says customer money never moves on RangeMeridian's own account.
         prepareCustomerMoneyCall() scopes every customer-money Stripe call to the org's own connected account and throws
         PlatformTakeError on application_fee_amount / application_fee_percent / transfer_data / on_behalf_of, and
         UnscopedCustomerMoneyCallError when no org account exists — there is no platform fallback. Connected accounts
         are created as Stripe STANDARD accounts (sellerFinanceConnectAccountsAreStandard.test.ts). No payment has ever
-        settled in any environment, so no surface may say payments run through Eighty Chains.
+        settled in any environment, so no surface may say payments run through RangeMeridian.
       `,
     },
     {
@@ -665,7 +665,7 @@ function buildSources(): Source[] {
       ref: "server/services/fieldEncryption.ts (ALGORITHM aes-256-gcm, encrypt) + server/routes-organization.ts (tax identity: ein = encrypt(taxId)) + server/routes-notes.ts (payerEncryptedTin = encryptField(payerTin)) + server/utils/secretColumns.ts + server/middleware/secretColumnGuard.ts + shared/schema/ach-autopay.ts (processor handles, accountLast4)",
       content: `
         Your own EIN or SSN for tax forms, and a borrower's tax ID on a purchased note, are encrypted field by field with AES-256-GCM and never sent back to the browser.
-        We never store full card or bank numbers. Your payment processor holds them; Eighty Chains keeps a reference and the last four digits.
+        We never store full card or bank numbers. Your payment processor holds them; RangeMeridian keeps a reference and the last four digits.
         Scoped, not blanket — the page names these two and claims nothing about any other tax ID
         (contractors.taxIdEncrypted is still stored as typed, a TODO in routes-contractors.ts, and no
         encrypting writer for leads.taxId was found): the organization's tax identity (taxIdType EIN or SSN) is written to organizations.ein as
@@ -704,7 +704,7 @@ function buildSources(): Source[] {
       name: "/trust INV-6 — fail-closed record fences (1099-INT, borrower erasure, FCRA skip-trace gate)",
       ref: "server/services/form1099Batch.ts (TaxIdentityError PAYER_NAME_MISSING / PAYER_EIN_MISSING / RECIPIENT_TIN_MISSING) + server/services/gdprService.ts (eraseLeadSubject → DsarErasureRefusedError naming the note ids) + server/services/fcraAttestation.ts + server/routes-skip-tracing.ts + server/services/fcraDefenseFile.ts",
       content: `
-        We protect your loan records' integrity. When a record can't support a request, Eighty Chains refuses and says why rather than guess:
+        We protect your loan records' integrity. When a record can't support a request, RangeMeridian refuses and says why rather than guess:
         A 1099-INT is not generated until the payer and recipient tax details it needs are on file.
         A request to erase a borrower is refused, naming the notes involved, while their loan and tax records must keep that identity.
         Skip tracing runs only after you state a permissible purpose under the FCRA and sign the attestation.
@@ -745,9 +745,9 @@ function buildSources(): Source[] {
       ref: "client/src/pages/terms.tsx §7 (data export upon cancellation) + §19 (assignment to a successor entity) + client/src/lib/legal-entity.ts + server/routes-import-export.ts (GET /api/export/backup, /api/export/:entityType)",
       content: `
         Your book is exportable in full, any time — and for 30 days after your subscription ends.
-        If Eighty Chains moves into its own company (a Massachusetts LLC is being formed) or changes hands, the Terms pass to the new owner and your subscription continues under them.
+        If RangeMeridian moves into its own company (a Massachusetts LLC is being formed) or changes hands, the Terms pass to the new owner and your subscription continues under them.
         Terms §7: you may export all of your data in a portable format at any time, including for 30 days following the
-        end of your subscription; GET /api/export/backup serves a full backup. Terms §19: Eighty Chains may assign the Terms to a
+        end of your subscription; GET /api/export/backup serves a full backup. Terms §19: RangeMeridian may assign the Terms to a
         successor entity formed to operate the Service — including the Massachusetts LLC being organized — which assumes
         all rights and obligations and your subscription continues uninterrupted, or in a merger, acquisition or sale; the
         Terms bind successors. Terms §19 states NO advance-notice period for an assignment, so no surface may promise one.
@@ -758,7 +758,7 @@ function buildSources(): Source[] {
       ref: "server/services/aiRouter.ts (selectProviderAndModel: OpenRouter first, direct OpenAI final fallback; BYOK branch) + server/services/byok/aiByok.ts (AiByokRouting) + server/ai/tools.ts (tool results go to the model provider verbatim)",
       content: `
         When you ask Pax for help, the records it needs to answer — which can include a borrower's or seller's name, address and loan details — are sent to OpenRouter, which passes the request to the model that answers it.
-        Eighty Chains' backup route for those requests is OpenAI. If you connect your own AI key, the request runs on your key with that provider instead.
+        RangeMeridian's backup route for those requests is OpenAI. If you connect your own AI key, the request runs on your key with that provider instead.
         selectProviderAndModel routes every platform AI turn to OpenRouter and falls back to direct OpenAI only when
         OpenRouter is not available; tool results (lead and loan records) go to the model provider verbatim. With an
         org's own key (BYOK: OpenRouter, Anthropic or OpenAI), the call executes on that key with that provider. No claim
@@ -770,20 +770,20 @@ function buildSources(): Source[] {
       ref: "client/src/pages/terms.tsx §14.1–14.6 + client/src/lib/legal-entity.ts (governingState Massachusetts)",
       content: `
         Our Terms send disputes to binding individual arbitration with JAMS instead of court, and neither side can bring a class action.
-        In plain words: if something goes wrong, you and Eighty Chains settle it one-on-one before a neutral arbitrator, in Massachusetts or by phone or video.
-        Eighty Chains pays the JAMS fees on claims under $10,000, and you can opt out of arbitration by emailing legal@acreos.io within 30 days of first agreeing to the Terms.
+        In plain words: if something goes wrong, you and RangeMeridian settle it one-on-one before a neutral arbitrator, in Massachusetts or by phone or video.
+        RangeMeridian pays the JAMS fees on claims under $10,000, and you can opt out of arbitration by emailing legal@acreos.io within 30 days of first agreeing to the Terms.
         Terms §14.1 final, binding arbitration administered by JAMS rather than in court; §14.2 class action waiver;
         §14.4 conducted in Massachusetts or, at your election, by telephone or videoconference, relief on an individual
-        basis; §14.5 Eighty Chains will pay JAMS arbitration fees for claims under $10,000; §14.6 opt out by written notice to
+        basis; §14.5 RangeMeridian will pay JAMS arbitration fees for claims under $10,000; §14.6 opt out by written notice to
         legal@acreos.io within 30 days of first agreeing. The clause itself is unchanged; this explains it.
       `,
     },
     {
-      name: "/trust INV-10 — who operates Eighty Chains and the beta posture",
+      name: "/trust INV-10 — who operates RangeMeridian and the beta posture",
       ref: "client/src/lib/legal-entity.ts (ENTITY_STATUS sole-proprietor, Thomas Norton, Massachusetts) + client/src/pages/landing/Hero.tsx / ProductShots.tsx (\"Example · representative output\" labels)",
       content: `
-        Eighty Chains is new and in active development, run by one person: Thomas Norton, a sole proprietor in Massachusetts.
-        It's in beta, and what early users tell us shapes what gets built next. Wherever Eighty Chains shows example data, it's labelled as example data.
+        RangeMeridian is new and in active development, run by one person: Thomas Norton, a sole proprietor in Massachusetts.
+        It's in beta, and what early users tell us shapes what gets built next. Wherever RangeMeridian shows example data, it's labelled as example data.
         legal-entity.ts: a sole proprietorship of Thomas Norton based in Massachusetts; an LLC is being formed. Illustrative
         landing fixtures carry a visible "Example · representative output" label.
       `,
@@ -792,12 +792,12 @@ function buildSources(): Source[] {
       name: "Giving commitment (founder decision 2026-10-09) and its pledge computation",
       ref: "shared/trust/giving.ts (CENTS_PER_MEMBER_PER_MONTH = 100, computeGivingPledge) + server/services/trust/givingService.ts",
       content: `
-        Founder decision 2026-10-09: for every paying member, Eighty Chains commits
+        Founder decision 2026-10-09: for every paying member, RangeMeridian commits
         $1 a month of its own money, from its own revenue, to a food bank
         serving that member's area. The monthly job counts paying members by
         the county each member gave and pledges 100 cents per member per
         month to the food bank the founder mapped to that county; the founder
-        approves each month within a cap and pays outside Eighty Chains, and only
+        approves each month within a cap and pays outside RangeMeridian, and only
         receipted payments are shown to members as given.
       `,
     },
@@ -807,7 +807,7 @@ function buildSources(): Source[] {
       content: `
         The published privacy policy is the binding statement. Its
         deletion-request paragraph (§6) commits: upon a verified deletion
-        request, Eighty Chains will delete or anonymize your personal data
+        request, RangeMeridian will delete or anonymize your personal data
         within 7 days of verification, except where retention is required
         by law (financial records, e-signature audit logs). Section 7 sets
         the response frame: respond within 30 days for routine requests,
@@ -841,24 +841,24 @@ function buildSources(): Source[] {
         primary deletion. Export is real and unconditional:
         GET /api/export/:entityType serves leads, properties, deals and
         notes as CSV and /api/export/backup serves a full backup, so
-        nothing is held hostage. Eighty Chains therefore does NOT retain
+        nothing is held hostage. RangeMeridian therefore does NOT retain
         "nothing" after cancellation, and no public surface may say
         that it does.
       `,
     },
     {
-      name: "Eighty Chains import mechanics and the passes that run on a schedule",
+      name: "RangeMeridian import mechanics and the passes that run on a schedule",
       ref: "server/services/importExport.ts (LEAD_/PROPERTY_/DEAL_/NOTE_COLUMN_MAP, findDuplicateLeads, importNotesFromCSV, importAcquiredNotesFromCSV) + server/routes-import-export.ts (columnHints, userFieldMap) + server/jobs/leadCampaignJobs.ts + server/jobs/runScheduledJobs.ts (sequenceProcessorService.start)",
       content: `
         Import is generic and vendor-neutral. There is no column preset for
         any third-party product: normalizeRow applies a built-in map of common
         header spellings, the import route offers that map to the customer as
         columnHints, and a user-supplied fieldMap overrides it for whatever
-        was not recognized. So Eighty Chains recognizes the common column headers and
+        was not recognized. So RangeMeridian recognizes the common column headers and
         lets you map the rest as you import, from a CSV of any origin. On lead
         import, findDuplicateLeads matches name, email, phone and address
         against the leads that organization already holds and the row is
-        skipped — Eighty Chains skips contacts already in your pipeline. It does not
+        skipped — RangeMeridian skips contacts already in your pipeline. It does not
         consult mail history, so no claim may say it dedupes against owners
         already mailed.
 
@@ -866,7 +866,7 @@ function buildSources(): Source[] {
         notes the operator originated (with a Reg-Z 1026.43 gate) and
         importAcquiredNotesFromCSV for notes bought from a prior holder, which
         requires an acquisition price. Originated and purchased notes each
-        have their own import. From there Eighty Chains carries the loan in the
+        have their own import. From there RangeMeridian carries the loan in the
         product: balances are held on the note record (remaining balance,
         principal and interest), payments are posted through the borrower
         portal, ACH autopay, Stripe webhooks and the note routes, and there is
@@ -911,7 +911,7 @@ function buildSources(): Source[] {
       `,
     },
     {
-      name: "Eighty Chains enforced landing mechanics",
+      name: "RangeMeridian enforced landing mechanics",
       ref: "server/routes-leads.ts (emitLeadCreated) + server/services/importExport.ts + shared/workflow-live-triggers.ts",
       content: `
         One platform that finds the deals, sends the mail, drafts the
@@ -930,7 +930,7 @@ function buildSources(): Source[] {
       name: "CSV list import",
       ref: "server/routes-leads.ts POST /api/leads/csv-import",
       content: `
-        Bring your county list as a CSV — Eighty Chains reads the columns and skips owners you already have: column
+        Bring your county list as a CSV — RangeMeridian reads the columns and skips owners you already have: column
         headers are auto-mapped, rows dedupe on state, county and APN, and
         rows with no usable owner name are refused per row. The earlier
         "first county list inside 10 minutes" target was withdrawn
@@ -958,7 +958,7 @@ function buildSources(): Source[] {
       `,
     },
     {
-      name: "Eighty Chains federal data spine (data-source-broker)",
+      name: "RangeMeridian federal data spine (data-source-broker)",
       ref: "server/services/data-source-broker.ts",
       content: `
         The land toolkit — every parcel checked against five federal
@@ -971,7 +971,7 @@ function buildSources(): Source[] {
       `,
     },
     {
-      name: "Eighty Chains pricing tiers (registry-derived)",
+      name: "RangeMeridian pricing tiers (registry-derived)",
       ref: "shared/billing/tier-pricing.ts + client/src/pages/landing/Pricing.tsx",
       // DERIVED from TIER_PRICES_CENTS — see the note at the top of the file.
       content: `
@@ -986,7 +986,7 @@ function buildSources(): Source[] {
       `,
     },
     {
-      name: "Eighty Chains business types registry (registry-derived)",
+      name: "RangeMeridian business types registry (registry-derived)",
       ref: "shared/business-types.ts + shared/business-types/publicClaims.ts",
       // DERIVED from publicMaturityOf over BUSINESS_TYPES — see the note at the top.
       content: `
@@ -1026,7 +1026,7 @@ function buildSources(): Source[] {
       `,
     },
     {
-      name: "Eighty Chains BYOK vault + connectors hub",
+      name: "RangeMeridian BYOK vault + connectors hub",
       ref: "shared/schema/finance.ts (BYOK_CHANNELS) + client/src/pages/settings/byok.tsx",
       content: `
         Bring-your-own-key vault. Connect your own accounts for any
@@ -1040,7 +1040,7 @@ function buildSources(): Source[] {
         only for Lob house mail (purchased credits) and platform
         property data. When a key is connected, that
         channel's spend bills to the customer directly (your keys, your
-        invoices) instead of drawing Eighty Chains credits; Eighty Chains runs the
+        invoices) instead of drawing RangeMeridian credits; RangeMeridian runs the
         intelligence over the top. Grouped connectors hub surface.
       `,
     },
@@ -1132,7 +1132,7 @@ function buildSources(): Source[] {
       name: "Bar (g) note register — servicing the note after the close (N-7, in-repo walk)",
       ref: "docs/evidence/2026-11-23/note-investor-a-rewalk.md (walk-notes-2026-11-23-2069ad7f, 14/14 PASS) + server/services/financeAgent.ts (send_borrower_reminder parked as pending_actions) + tests/unit/financeLadderAsksThroughKernel.test.ts",
       content: `
-        Eighty Chains services the note after the close: the notes journey re-walk (14/14 PASS, in the repo) carried
+        RangeMeridian services the note after the close: the notes journey re-walk (14/14 PASS, in the repo) carried
         an imported book through the delinquency ladder, the default-review act, a workout NPV, the yield read,
         assignment paperwork and a recorded payoff quote. Pax prepares borrower reminders for your tap: every
         reminder rung is parked as a send_borrower_reminder ask in pending_actions and waits for the operator's

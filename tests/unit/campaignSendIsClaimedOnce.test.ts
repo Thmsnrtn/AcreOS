@@ -62,7 +62,7 @@ vi.mock("../../server/services/mail/mailLane", () => {
     chargeHouseMail: async (a: { units: number; lane: { creditsPerPiece: number }; externalEventId: string }) => {
       const cents = a.units * a.lane.creditsPerPiece;
       S.deducted.push(cents);
-      if (!S.deductOk) throw new Short("Eighty Chains mail is paid from purchased credits only");
+      if (!S.deductOk) throw new Short("RangeMeridian mail is paid from purchased credits only");
       return { externalEventId: a.externalEventId, debitedCents: S.zeroCharge ? 0 : cents, units: a.units, replay: false };
     },
     isHouseMailShort: (e: unknown) => e instanceof Short,

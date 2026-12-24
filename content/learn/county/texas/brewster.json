@@ -5,13 +5,13 @@
   "countyName": "Brewster",
   "headline": "Brewster County land due diligence: flood, soil, and elevation from free public data",
   "metaDescription": "What the free government data shows for Brewster County, Texas — FEMA flood-zone read, dominant SSURGO soils, and elevation band for land investors, with named sources.",
-  "intro": "Before you buy vacant land in Brewster County, three free federal datasets tell you most of what kills a resale: the FEMA flood zone, the dominant soil order (which drives septic feasibility), and the elevation band. Eighty Chains runs all three on every parcel — here is the county-level read, with sources.",
+  "intro": "Before you buy vacant land in Brewster County, three free federal datasets tell you most of what kills a resale: the FEMA flood zone, the dominant soil order (which drives septic feasibility), and the elevation band. RangeMeridian runs all three on every parcel — here is the county-level read, with sources.",
   "centroid": {
     "latitude": 29.8119,
     "longitude": -103.2517
   },
   "dataSnapshot": {
-    "scope": "Brewster County reference read, sampled at the county centroid from the same free federal datasets Eighty Chains runs on every parcel",
+    "scope": "Brewster County reference read, sampled at the county centroid from the same free federal datasets RangeMeridian runs on every parcel",
     "figures": [
       {
         "label": "Elevation band",
@@ -43,7 +43,7 @@
   "faq": [
     {
       "q": "Is land in Brewster County in a flood zone?",
-      "a": "It depends on the parcel. Flood risk concentrates along the Rio Grande corridor and mapped arroyos rather than broadly; pull the parcel's NFHL zone before you buy. The only reliable answer is the parcel's own FEMA NFHL zone, which the free Eighty Chains parcel check pulls in seconds."
+      "a": "It depends on the parcel. Flood risk concentrates along the Rio Grande corridor and mapped arroyos rather than broadly; pull the parcel's NFHL zone before you buy. The only reliable answer is the parcel's own FEMA NFHL zone, which the free RangeMeridian parcel check pulls in seconds."
     },
     {
       "q": "What kind of soil does Brewster County have?",
@@ -51,7 +51,7 @@
     },
     {
       "q": "Do I need to pay for data to do diligence in Brewster County?",
-      "a": "No. The flood, soil, and elevation reads above come from free federal datasets (FEMA, USDA NRCS, USGS). Eighty Chains runs them on every parcel at no cost; you only reach for paid data providers once your deal volume earns it."
+      "a": "No. The flood, soil, and elevation reads above come from free federal datasets (FEMA, USDA NRCS, USGS). RangeMeridian runs them on every parcel at no cost; you only reach for paid data providers once your deal volume earns it."
     }
   ],
   "sources": [

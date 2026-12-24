@@ -243,13 +243,13 @@ router.post('/property/:propertyId', async (req: AuthenticatedRequest, res: Resp
 // `methodology` verbatim — the AI-guess path must read as an AI estimate,
 // and pre-honesty baseline rows must not masquerade as modeled values.
 const METHODOLOGY_LABELS: Record<string, string> = {
-  hybrid_comps_ml: 'Eighty Chains Valuation Model (comparable sales + market adjustments)',
-  gbm_model: 'Eighty Chains trained model estimate (no local comparables)',
+  hybrid_comps_ml: 'RangeMeridian Valuation Model (comparable sales + market adjustments)',
+  gbm_model: 'RangeMeridian trained model estimate (no local comparables)',
   ai_market_estimate: 'AI estimate (no local comparables) — an educated guess by a language model, not a comps-based value',
   // Wave V3 (founder ruling #11): residential orgs' valuations come from the
   // residentialComps seam → ATTOM AVM. Label them as ATTOM's estimate — they
-  // must never masquerade as the Eighty Chains land model.
-  attom_avm: 'ATTOM AVM (residential) — automated valuation by ATTOM Data, not the Eighty Chains land model',
+  // must never masquerade as the RangeMeridian land model.
+  attom_avm: 'ATTOM AVM (residential) — automated valuation by ATTOM Data, not the RangeMeridian land model',
   regional_baseline: 'Legacy flat-rate estimate (recorded before the honesty patch — treat with caution)',
   baseline: 'Legacy flat-rate estimate (recorded before the honesty patch — treat with caution)',
 };
@@ -369,7 +369,7 @@ router.get('/:propertyId', cacheResponse(300), async (req: Request, res: Respons
       routeParam(req.params.propertyId)
     );
     // Legacy rows from the deleted LLM $/acre rung and the pre-honesty flat
-    // baseline are not modeled values; this chip would label them "Eighty Chains
+    // baseline are not modeled values; this chip would label them "RangeMeridian
     // valuation model · modeled". Skip them — the history view still shows
     // them under their honest METHODOLOGY_LABELS.
     const latest = (rows as Array<{ modelVersion?: string }>).find(
@@ -391,7 +391,7 @@ router.get('/:propertyId', cacheResponse(300), async (req: Request, res: Respons
         estimatedValue,
         confidence: Number(latest.confidenceScore) || undefined,
         pricePerAcre: acres && acres > 0 ? Math.round(estimatedValue / acres) : undefined,
-        source: isAttomAvm ? 'ATTOM AVM (residential)' : 'Eighty Chains valuation model',
+        source: isAttomAvm ? 'ATTOM AVM (residential)' : 'RangeMeridian valuation model',
         sourceAsOf: latest.createdAt ?? undefined,
         classification: isAttomAvm ? 'estimate' : 'modeled',
       },

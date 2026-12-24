@@ -1,12 +1,12 @@
 /**
  * Form 1098 (Mortgage Interest Statement) Batch Generator.
  *
- * Eighty Chains orgs are note SERVICERS/holders: they RECEIVE mortgage interest
+ * RangeMeridian orgs are note SERVICERS/holders: they RECEIVE mortgage interest
  * from borrowers. A person engaged in a trade or business who receives
  * $600 or more of mortgage interest from an individual on a mortgage
  * secured by real property must file Form 1098 with the IRS and furnish a
  * statement to the borrower. This module is the server-side counterpart to
- * `form1099Batch.ts` (which handles interest Eighty Chains orgs *pay* out).
+ * `form1099Batch.ts` (which handles interest RangeMeridian orgs *pay* out).
  *
  * What this produces
  * ──────────────────
@@ -207,7 +207,7 @@ export interface Form1098 {
   /** Pub 1220 Issuer's Account Number For Payee (≤ 20 chars, unique). */
   accountNumber: string;
 
-  // ── RECIPIENT'S/LENDER'S side (the filer — the Eighty Chains org) ────────────
+  // ── RECIPIENT'S/LENDER'S side (the filer — the RangeMeridian org) ────────────
   lenderName: string;
   lenderAddress: PayerOrRecipientAddress;
   lenderPhone: string;
@@ -238,12 +238,12 @@ export interface Form1098 {
   box4RefundOfOverpaidInterestCents: number;
   /**
    * Box 5 — Mortgage insurance premiums. Only reportable when
-   * §163(h)(3)(E) applies. Eighty Chains does not collect MI premiums through
+   * §163(h)(3)(E) applies. RangeMeridian does not collect MI premiums through
    * the note ledger, so this is zero.
    */
   box5MortgageInsurancePremiumCents: number;
   /**
-   * Box 6 — Points paid on the purchase of a principal residence. Eighty Chains
+   * Box 6 — Points paid on the purchase of a principal residence. RangeMeridian
    * records no points ledger event; zero means "none recorded".
    */
   box6PointsPaidCents: number;
@@ -331,7 +331,7 @@ export interface Form1098Candidate {
   /** The linked parcel's identifiers: what Box 8 describes when it has no address. */
   propertyParcel?: { apn: string; county: string; state: string } | null;
   /**
-   * ISO day this loan was entered in Eighty Chains. A loan that was here before the
+   * ISO day this loan was entered in RangeMeridian. A loan that was here before the
    * year began has its whole year in the ledger. Absent = not known.
    */
   ledgerStartsOn?: string | null;
@@ -576,7 +576,7 @@ interface PrincipalResolution {
  *     original principal, so nothing was paid that is not recorded (an
  *     interest-only balance never moves, so there the money for its paid
  *     installments must be here too);
- *   • the loan was entered in Eighty Chains on or before January 1;
+ *   • the loan was entered in RangeMeridian on or before January 1;
  *   • it was entered later, its payments began in an earlier year, and the
  *     ledger holds the money for every installment the note counts as paid
  *     since January 1. The same test covers a loan bought this year, from the
@@ -993,7 +993,7 @@ export function deriveForm1098(
       box6PointsPaidCents: 0,
       box7PropertyAddressSameAsBorrower: propertySameAsBorrower,
       box8PropertyAddressOrDescription: propertySameAsBorrower ? "" : (propertyDescription ?? ""),
-      // Eighty Chains models exactly one parcel per note, so "more than one
+      // RangeMeridian models exactly one parcel per note, so "more than one
       // property secures this mortgage" is never true. Pub 1220 requires
       // blanks (not zeros) when fewer than two.
       box9NumberOfMortgagedProperties: null,
@@ -1016,7 +1016,7 @@ function refusalExplanation(code: Form1098RefusalCode, taxYear: number): string 
     PROPERTY_SECURING_MORTGAGE_UNKNOWN:
       "the property securing the mortgage cannot be identified for Box 7/8 — link the loan to its parcel, and give the parcel a complete address or its APN, county and state",
     LEDGER_COVERAGE_INCOMPLETE:
-      `payments made before this loan was entered in Eighty Chains are not recorded here, so the interest received in ${taxYear} (Box 1) and the outstanding principal (Box 2) cannot be derived`,
+      `payments made before this loan was entered in RangeMeridian are not recorded here, so the interest received in ${taxYear} (Box 1) and the outstanding principal (Box 2) cannot be derived`,
     PRINCIPAL_DERIVATION_INCONSISTENT:
       "rolling the current balance back over posted principal produced a negative outstanding principal, so the ledger and the stored balance disagree",
     REVERSAL_ORIGIN_UNRESOLVED:
@@ -1095,7 +1095,7 @@ function money(cents: number): string {
 
 /**
  * Render one Form 1098 as a single-page PDF. This is a substitute
- * statement for the borrower (Copy B) — Eighty Chains does not print the
+ * statement for the borrower (Copy B) — RangeMeridian does not print the
  * scannable red-ink Copy A, which must come from an IRS-approved vendor.
  */
 export function render1098Pdf(f: Form1098): Buffer {
@@ -1242,7 +1242,7 @@ export function render1096For1098Pdf(forms: Form1098[], taxYear: number): Buffer
   doc.setFontSize(8);
   doc.setTextColor(80, 80, 80);
   doc.text(
-    "Generated by Eighty Chains. For paper filing, Copy A must be printed on IRS-approved scannable forms.",
+    "Generated by RangeMeridian. For paper filing, Copy A must be printed on IRS-approved scannable forms.",
     margin,
     y,
   );
@@ -1280,7 +1280,7 @@ export function build1098FireFile(
   if (!tcc) {
     throw new TaxIdentityError(
       "TRANSMITTER_TCC_MISSING",
-      "No Transmitter Control Code (TCC) is on file for this organization — a FIRE file names the organization as its own transmitter under its own TCC, and Eighty Chains does not lend a platform TCC or emit a placeholder. Capture the organization's IRS TCC in its tax identity before generating a FIRE file.",
+      "No Transmitter Control Code (TCC) is on file for this organization — a FIRE file names the organization as its own transmitter under its own TCC, and RangeMeridian does not lend a platform TCC or emit a placeholder. Capture the organization's IRS TCC in its tax identity before generating a FIRE file.",
     );
   }
 

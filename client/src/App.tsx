@@ -246,7 +246,7 @@ const ParcelCheckEmbedPage = React.lazy(() =>
 // per-report head meta for crawlers.
 const PublicParcelReportPage = React.lazy(() => import("@/pages/public-parcel-report"));
 // W3 acquisition engine — public, no auth: the free landlocked checker and
-// the county guides (only where Eighty Chains keeps parcels; server-rendered too).
+// the county guides (only where RangeMeridian keeps parcels; server-rendered too).
 const LandlockedCheckPage = React.lazy(() => import("@/pages/tools/landlocked"));
 const OwnerRequestPage = React.lazy(() => import("@/pages/owner-request"));
 const PublicCountyGuidePage = React.lazy(() => import("@/pages/public-county-guide"));
@@ -1207,7 +1207,7 @@ function Router() {
       {/* /fee-dashboard deleted 2026-07-29 (founder ruling "be the rail, not the
           provider"): a platform escrow/payout console — settlements, escrow
           release, manual payout trigger — over stub endpoints that returned
-          zeros and fabricated ids. Eighty Chains never holds customer money, so the
+          zeros and fabricated ids. RangeMeridian never holds customer money, so the
           surface has nothing honest to show. */}
 
       {/* AI / Intelligence — additional */}
@@ -1334,7 +1334,7 @@ function Router() {
       <Route path="/settings/pax">
         {() => <ProtectedRoute component={PaxControlsPage} />}
       </Route>
-      {/* Quinn item #5 — "How Eighty Chains sources data" disclosure. Linked from
+      {/* Quinn item #5 — "How RangeMeridian sources data" disclosure. Linked from
           Settings and from each datum's provenance "i" affordance. */}
       <Route path="/data-sources">
         {() => <ProtectedRoute component={DataSourcesPage} />}
@@ -1605,7 +1605,7 @@ function AppContent() {
       localStorage.setItem('hint_cmdk_shown', '1');
       setTimeout(() => {
         toast({
-          title: 'Press ⌘K to do anything in Eighty Chains',
+          title: 'Press ⌘K to do anything in RangeMeridian',
           description: 'Search, run actions, ask Pax — all from one place.',
         });
       }, 800);
@@ -1689,7 +1689,7 @@ function AppContent() {
         )}
       {user && <Suspense fallback={null}><BetaActivationDetector /></Suspense>}
       {/* Hide the global PaxCopilotRail on /ai because that page has
-          its own main-area chat UI ("Eighty Chains Assistant"). r3 Gabriel
+          its own main-area chat UI ("RangeMeridian Assistant"). r3 Gabriel
           caught the dual-chat-UI confusion (UX-R3-001). Also hidden on
           /founder/*: the founder's conversational surface is Atlas
           (the /founder shell + AtlasDock on subpages) — mounting the
