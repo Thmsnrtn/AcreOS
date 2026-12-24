@@ -726,7 +726,7 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
                     {acceptanceData.probability}%
                   </div>
                   <DataProvenanceChip
-                    source={`AI acceptance model · ${acceptanceData.confidenceLevel.charAt(0).toUpperCase() + acceptanceData.confidenceLevel.slice(1)} confidence`}
+                    source={`Scored from fixed rules · ${acceptanceData.confidenceLevel.charAt(0).toUpperCase() + acceptanceData.confidenceLevel.slice(1)} confidence`}
                     classification="modeled"
                     className="mt-2"
                   />
@@ -739,7 +739,7 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
                   </h4>
                   <p className="text-sm" data-testid="text-recommendation">{acceptanceData.recommendation}</p>
                   <p className="text-xs text-muted-foreground/80 mt-2 italic">
-                    This probability is the AI's estimate based on the inputs above. Real outcomes depend on factors the AI can't observe.
+                    This percentage is an assumption, not a measurement. It comes from fixed points we give the inputs above, not from a record of offers sellers accepted. Use it to compare one offer with another, not to predict an answer.
                   </p>
                 </div>
 

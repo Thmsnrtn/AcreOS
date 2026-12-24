@@ -486,7 +486,7 @@ export default function PortfolioOptimizerPage() {
           <MetricCard
             label="Avg appreciation"
             value={metrics.avgAppreciation != null ? `${metrics.avgAppreciation.toFixed(1)}%` : "—"}
-            sub="Annual weighted avg"
+            sub="Assumed, not measured"
             icon={<TrendingUp className="w-5 h-5" aria-hidden="true" />}
           />
           <MetricCard
@@ -639,6 +639,11 @@ export default function PortfolioOptimizerPage() {
 
             {!simsLoading && !simsIsError && (latestSim ? (
               <>
+                {/* getPortfolioHoldings gives every property the same 5% growth
+                    and the same medium risk: say so beside the result. */}
+                <p className="text-sm text-muted-foreground" data-testid="text-simulation-assumptions">
+                  These figures rest on assumptions, not on your market. Every property is assumed to gain about 5% a year, with the same medium risk. Read them as an illustration, not as a forecast of what your land will be worth.
+                </p>
                 {/* Scenario summary */}
                 {latestSim.scenarios && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

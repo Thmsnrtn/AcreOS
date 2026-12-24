@@ -145,10 +145,11 @@ Campaign Details:
 - Content Preview: ${sanitizePromptInline(campaign.content?.substring(0, 200) || "Not available")}
 
 Current Performance Metrics:
-- Response Rate: ${metrics.responseRate}% (Benchmark: ${PERFORMANCE_BENCHMARKS.responseRate.poor}% poor, ${PERFORMANCE_BENCHMARKS.responseRate.good}% good)
-- Cost Per Response: $${metrics.costPerResponse} (Benchmark: $${PERFORMANCE_BENCHMARKS.costPerResponse.poor} poor, $${PERFORMANCE_BENCHMARKS.costPerResponse.good} good)
+- Response Rate: ${metrics.responseRate}% (our rule of thumb: below ${PERFORMANCE_BENCHMARKS.responseRate.poor}% needs attention, ${PERFORMANCE_BENCHMARKS.responseRate.good}% or more is fine)
+- Cost Per Response: $${metrics.costPerResponse} (our rule of thumb: above $${PERFORMANCE_BENCHMARKS.costPerResponse.poor} needs attention, $${PERFORMANCE_BENCHMARKS.costPerResponse.good} or less is fine)
 
 Not measured: ${untrackedCampaignEngagementPhrase()} are not tracked for this campaign. Do not state, estimate or advise on them.
+The rules of thumb above are not measured averages: never call them an industry benchmark, and never state or predict a response rate, a multiple or a percentage improvement.
 
 Identified Issues: ${issues.join(", ")}
 
@@ -157,7 +158,7 @@ Target Criteria: ${JSON.stringify(campaign.targetCriteria || {})}
 Provide 2-4 specific optimization suggestions. For each suggestion, specify:
 1. Type: one of "content", "timing", "audience", or "budget"
 2. A specific, actionable suggestion
-3. Clear reasoning explaining why this will improve performance
+3. Clear reasoning explaining why this may help
 4. Priority: "high", "medium", or "low" based on potential impact
 
 Respond in JSON format:
@@ -225,7 +226,7 @@ Respond in JSON format:
       suggestions.push({
         type: "audience",
         suggestion: "Refine your target audience criteria. Focus on property owners with higher motivation indicators such as out-of-state owners, properties with back taxes, or inherited properties.",
-        reasoning: `Your response rate of ${metrics.responseRate}% is below the ${PERFORMANCE_BENCHMARKS.responseRate.poor}% benchmark. Better audience targeting leads to higher-quality leads.`,
+        reasoning: `Your response rate of ${metrics.responseRate}% is below the ${PERFORMANCE_BENCHMARKS.responseRate.poor}% we use as a rule of thumb to flag a campaign. It is not a measured average. Check who is on the list before you change the message.`,
         priority: "high",
       });
     }
@@ -234,7 +235,7 @@ Respond in JSON format:
       suggestions.push({
         type: "budget",
         suggestion: "Consider reallocating budget to higher-performing segments. Pause spending on lists or demographics with zero responses, and increase investment in segments showing positive engagement.",
-        reasoning: `Your cost per response of $${metrics.costPerResponse} exceeds the $${PERFORMANCE_BENCHMARKS.costPerResponse.poor} benchmark. Budget optimization can significantly improve ROI.`,
+        reasoning: `Your cost per response of $${metrics.costPerResponse} is above the $${PERFORMANCE_BENCHMARKS.costPerResponse.poor} we use as a rule of thumb to flag a campaign. It is not a measured average. Moving money away from segments that never reply cuts waste.`,
         priority: "medium",
       });
     }

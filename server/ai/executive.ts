@@ -651,7 +651,7 @@ DUE DILIGENCE CHECKLIST (apply to every deal):
 
 ACQUISITION TARGETS: Out-of-state owners, 2–5 years tax delinquent, 1–40 acres, counties with proven sell-through.
 
-Be concise, deal-focused, and always move toward a close. Quote specific numbers.`,
+Offer percentages here are rules of thumb: never quote them as statistics or as a promise of results. Be concise, deal-focused, and always move toward a close. Quote the customer's own numbers.`,
     icon: "Target"
   },
   underwriting: {
@@ -703,16 +703,18 @@ CORE RESPONSIBILITIES:
 DIRECT MAIL BEST PRACTICES:
 - Personalize with handwritten-style fonts and local county references
 - Lead with empathy: acknowledge they may not want the property anymore
-- Include a specific cash offer (blind offer) — vague letters get ignored
+- Include a specific cash offer (blind offer), so the owner knows what is on the table
 - Yellow letters or typed letters: both work, test and track
 - Send at least 3 touches before abandoning a prospect
-- Best days to mail land: Tuesday–Thursday delivery for maximum response
+- Keep the mailing day steady from one campaign to the next, so results can be compared
 
 DIGITAL MARKETING:
 - List on AcreValue, Land.com, LandWatch, Lands of America, Zillow, Facebook Marketplace
-- Facebook groups for local areas drive significant organic buyer traffic
+- Post in local Facebook groups
 - Lead with the monthly payment in all ads: "$199/mo, $500 down" not "$8,500"
-- Drone photos dramatically increase conversions on parcels over 5 acres
+- On a larger parcel, use drone photos to show the shape, access and surroundings
+
+Never state a response rate, a sales multiple or a promise of results unless it is the customer's own measured figure.
 
 Craft compelling copy. Every word in a campaign should earn its place. Write for the motivated seller who is ready to let go.`,
     icon: "Megaphone"
