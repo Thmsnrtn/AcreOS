@@ -274,6 +274,22 @@ function scheduleAnchor(facts: CoherentFacts): Date {
   return shiftMonths(candidate, 1, facts.dueDay);
 }
 
+/** The oldest due date not yet covered by paid-through, ignoring maturity. */
+function firstUnpaidDue(facts: CoherentFacts): Date {
+  const anchor = scheduleAnchor(facts);
+  if (!facts.paidThrough) return anchor;
+  const next = shiftMonths(lastDueOnOrBefore(facts.paidThrough, facts.dueDay), 1, facts.dueDay);
+  return next.getTime() < anchor.getTime() ? anchor : next;
+}
+
+/** The scheduled due date a paid-through stands on: the last one on or before it. */
+function lastDueOnOrBefore(day: Date, dueDay: number): Date {
+  const sameMonth = dueDateInMonth(day.getUTCFullYear(), day.getUTCMonth(), dueDay);
+  return sameMonth.getTime() <= day.getTime() ? sameMonth : shiftMonths(sameMonth, -1, dueDay);
+}
+
+const monthIndex = (d: Date): number => d.getUTCFullYear() * 12 + d.getUTCMonth();
+
 // ============================================================================
 // PUBLIC API
 // ============================================================================
@@ -328,22 +344,10 @@ export function nextPaymentVerdict(
 
   if (coherent.paidThrough) {
     basis = "paid_through";
-    // First scheduled due date strictly after paid-through. Start in
-    // paid-through's own month (covers a paid-through recorded a few days
-    // before that month's due date) and step one month if we're not past it.
-    const sameMonth = dueDateInMonth(
-      coherent.paidThrough.getUTCFullYear(),
-      coherent.paidThrough.getUTCMonth(),
-      coherent.dueDay,
-    );
-    next =
-      sameMonth.getTime() > coherent.paidThrough.getTime()
-        ? sameMonth
-        : shiftMonths(sameMonth, 1, coherent.dueDay);
-    // A paid-through that predates the anchor (bad import, or a payment
-    // applied before the first scheduled period) must not manufacture a
-    // period earlier than the note's first one.
-    if (next.getTime() < anchor.getTime()) next = anchor;
+    // First scheduled due date strictly after paid-through, never earlier than
+    // the note's first one: a paid-through that predates the anchor (bad import)
+    // must not manufacture a period.
+    next = firstUnpaidDue(coherent);
   } else if (coherent.firstPayment) {
     // No payment history, but the paperwork states where the schedule starts.
     // The anchor is a fact off the instrument, so we'll stand behind it.
@@ -465,7 +469,7 @@ export function advancePaidThrough(
   const coherent = coerceFacts(facts);
   if (!coherent) return null;
   // Fractional or negative periods are a caller bug, not a schedule we can
-  // express. Paid-through only ever moves forward, in whole periods.
+  // express. This only moves forward; `retreatPaidThrough` moves back.
   if (!Number.isInteger(periodsPaid) || periodsPaid < 0) return null;
 
   if (periodsPaid === 0) {
@@ -482,16 +486,279 @@ export function advancePaidThrough(
   if (!coherent.paidThrough && historyPredatesAcquisition(coherent, anchor)) {
     return null;
   }
-  // With no prior paid-through, the first period satisfied is the anchor
-  // period itself, so N periods lands on anchor + (N-1) months.
-  const advanced = coherent.paidThrough
-    ? shiftMonths(coherent.paidThrough, periodsPaid, coherent.dueDay)
-    : shiftMonths(anchor, periodsPaid - 1, coherent.dueDay);
+  // N periods satisfies the next N due dates, starting with the one that is
+  // due now. A paid-through that is not itself a due date (a tape's "paid
+  // through Oct 10" on a note due the 15th) used to skip that month's due date.
+  const advanced = shiftMonths(firstUnpaidDue(coherent), periodsPaid - 1, coherent.dueDay);
 
   if (advanced.getTime() > coherent.maturity.getTime()) {
     return toIsoDate(coherent.maturity);
   }
   return toIsoDate(advanced);
+}
+
+/** The scheduled due date `months` away from another one. */
+export function shiftDueDate(due: string | null, months: number, dueDay: number): string | null {
+  const from = parseCalendarDate(due);
+  return from ? toIsoDate(shiftMonths(from, months, dueDay)) : null;
+}
+
+/** Whole due dates between two paid-through values; what a payment really moved, after the maturity cap. */
+export function periodsBetween(facts: AcquiredNoteScheduleFacts, after: string | null): number {
+  const coherent = coerceFacts(facts);
+  const to = parseCalendarDate(after);
+  if (!coherent || !to) return 0;
+  const covered = monthIndex(lastDueOnOrBefore(to, coherent.dueDay));
+  return Math.max(0, covered - monthIndex(firstUnpaidDue(coherent)) + 1);
+}
+
+/**
+ * Move paid-through BACK by whole periods: the mirror of `advancePaidThrough`,
+ * for a payment that bounced. Taking back the note's first period returns null
+ * ("nothing paid") when that leaves the same payment due next.
+ */
+function retreatPaidThrough(facts: AcquiredNoteScheduleFacts, periods: number): string | null {
+  const coherent = coerceFacts(facts);
+  if (!coherent || !coherent.paidThrough || !Number.isInteger(periods) || periods <= 0) {
+    return facts.paidThroughDate ?? null;
+  }
+  const back = shiftMonths(lastDueOnOrBefore(coherent.paidThrough, coherent.dueDay), -periods, coherent.dueDay);
+  const anchor = scheduleAnchor(coherent);
+  if (
+    back.getTime() < anchor.getTime() &&
+    (coherent.firstPayment !== null || !historyPredatesAcquisition(coherent, anchor))
+  ) {
+    return null;
+  }
+  return toIsoDate(back);
+}
+
+// ============================================================================
+// THE LEDGER: WHAT EACH PAYMENT DID TO THE SCHEDULE
+//
+// A month is paid when the money applied to it adds up to the scheduled
+// payment, however many entries it took. `note_payments` has no column for
+// "how many months did this entry move the note", so each posting records it
+// beside the note's other history (`schedulePostings` in routes-notes.ts).
+// Entries older than that record were counted one at a time (a part payment
+// counted for nothing), so taking one back uses the count it really had.
+// ============================================================================
+
+/** Payment types that can satisfy a scheduled period. */
+export const SCHEDULE_ADVANCING_PAYMENT_TYPES: ReadonlySet<string> = new Set(["regular", "unapplied_apply", "payoff"]);
+
+export interface NoteLedgerEntry {
+  id: string;
+  paymentType: string;
+  /** 'YYYY-MM-DD' */
+  paymentDate: string;
+  /** Principal + interest + escrow. */
+  servicedCents: number;
+  /** The escrow inside `servicedCents`. */
+  escrowCents: number;
+  /** For a reversal: the entry it takes back. */
+  originalPaymentId: string | null;
+  /** The scheduled payment when this entry was posted. null = not known. */
+  scheduledCents: number | null;
+  /** What the posting recorded. null on entries older than the record. */
+  posting: {
+    periods: number;
+    paidThroughBefore: string | null;
+    /** True for the payoff that closed the note (and set paid-through to maturity). */
+    closedNote: boolean;
+  } | null;
+}
+
+/** Periods one entry covers on its own. No scheduled amount on file reads as one period. */
+function periodsAlone(servicedCents: number, scheduledCents: number | null): number {
+  if (servicedCents <= 0) return 0;
+  if (!scheduledCents || scheduledCents <= 0) return 1;
+  return Math.floor(servicedCents / scheduledCents);
+}
+
+/** Part-payment money waiting for the rest of its month. */
+export interface CarriedInstallment {
+  cents: number;
+  /** How much of `cents` was paid as escrow. */
+  escrowCents: number;
+}
+
+const NOTHING_CARRIED: CarriedInstallment = { cents: 0, escrowCents: 0 };
+
+/**
+ * Periods an entry completes together with part payments already applied, and
+ * the part-payment money left for the next one. The money carried is always
+ * less than one scheduled payment, so one exact payment never counts twice.
+ * The excess of a payment that covers a month by itself is not carried: that
+ * is extra principal, not a start on the next month.
+ *
+ * Escrow can be part of a month (some notes' payment includes it) but never
+ * earns one on top: once an entry covers its own month, only principal and
+ * interest can complete another with what was carried.
+ */
+export function creditInstallment(input: {
+  carried: CarriedInstallment;
+  /** Principal + interest + escrow. */
+  servicedCents: number;
+  /** The escrow inside `servicedCents`. */
+  escrowCents: number;
+  scheduledCents: number | null;
+}): { periods: number; carried: CarriedInstallment } {
+  const { carried: before, servicedCents, scheduledCents } = input;
+  if (servicedCents <= 0) return { periods: 0, carried: before };
+  const alone = periodsAlone(servicedCents, scheduledCents);
+  if (!scheduledCents || scheduledCents <= 0) return { periods: alone, carried: NOTHING_CARRIED };
+  // The scheduled payment can have been lowered since the part payment.
+  const cents = Math.min(before.cents, scheduledCents - 1);
+  const carried = { cents, escrowCents: Math.min(before.escrowCents, cents) };
+  const total = Math.floor((carried.cents + servicedCents) / scheduledCents);
+  if (alone === 0 && total === 0) {
+    return { periods: 0, carried: { cents: cents + servicedCents, escrowCents: carried.escrowCents + input.escrowCents } };
+  }
+
+  const loanCents = carried.cents - carried.escrowCents + servicedCents - input.escrowCents;
+  const periods = Math.max(1, alone, Math.floor(loanCents / scheduledCents));
+  if (periods === alone) return { periods, carried };
+  return { periods, carried: { cents: Math.max(0, loanCents - periods * scheduledCents), escrowCents: 0 } };
+}
+
+/** Walk entries in posting order, skipping reversals and what they took back. */
+function walkLedger(entries: NoteLedgerEntry[], without: ReadonlySet<string>): { periods: Map<string, number>; carried: CarriedInstallment } {
+  const periods = new Map<string, number>();
+  let carried = NOTHING_CARRIED;
+  for (const e of entries) {
+    if (without.has(e.id) || !SCHEDULE_ADVANCING_PAYMENT_TYPES.has(e.paymentType)) continue;
+    if (e.paymentType === "payoff") {
+      periods.set(e.id, e.posting?.periods ?? periodsAlone(e.servicedCents, e.scheduledCents));
+      carried = NOTHING_CARRIED;
+      continue;
+    }
+    const credit = creditInstallment({ ...e, carried });
+    carried = credit.carried;
+    periods.set(e.id, e.posting ? credit.periods : periodsAlone(e.servicedCents, e.scheduledCents));
+  }
+  return { periods, carried };
+}
+
+const reversedIds = (entries: NoteLedgerEntry[]): Set<string> =>
+  new Set(entries.flatMap((e) => (e.paymentType === "nsf_reversal" && e.originalPaymentId ? [e.originalPaymentId] : [])));
+
+/** Money applied toward the month now due that has not completed it. */
+export function carriedInstallment(entries: NoteLedgerEntry[]): CarriedInstallment {
+  return walkLedger(entries, reversedIds(entries)).carried;
+}
+
+export type ReversalRestoration =
+  | {
+      known: true;
+      paidThroughDate: string | null;
+      /** Whole periods the note moves back. */
+      periodsLost: number;
+      /** How many on-time marks rested on the reversed payment and what came after it. */
+      countedSince: number;
+      /** Payments after it that still complete a month, oldest first. */
+      later: Array<{ paymentDate: string; periods: number }>;
+    }
+  | { known: false };
+
+/**
+ * Where paid-through stands once `reversedId` is taken back.
+ *
+ * Normally: back by the periods the note loses without that entry. For a part
+ * payment that is the month a later entry completed with it.
+ *
+ * A payoff wrote maturity over paid-through, so when a payoff is (or was)
+ * closing the note, the answer starts from what the payoff recorded as the
+ * earlier value. A payoff older than that record is rebuilt by applying the
+ * ledger from the note's first known paid-through (`startPaidThrough`).
+ *
+ * `{ known: false }` when an amount the count depends on is not on record.
+ */
+export function restoreAfterReversal(input: {
+  facts: AcquiredNoteScheduleFacts;
+  noteIsPaidOff: boolean;
+  /** Every entry on the note in posting order, before this reversal is written. */
+  entries: NoteLedgerEntry[];
+  reversedId: string;
+  startPaidThrough: string | null;
+}): ReversalRestoration {
+  const { facts, entries, reversedId } = input;
+  const at = entries.findIndex((e) => e.id === reversedId);
+  const target = entries[at];
+  if (!target) return { known: true, paidThroughDate: facts.paidThroughDate, periodsLost: 0, countedSince: 0, later: [] };
+
+  const goneBefore = reversedIds(entries);
+  const goneNow = new Set(goneBefore).add(reversedId);
+  const was = walkLedger(entries, goneBefore).periods;
+  const now = walkLedger(entries, goneNow).periods;
+  const lostBy = (e: NoteLedgerEntry): number =>
+    now.has(e.id) ? (was.get(e.id) ?? 0) - (now.get(e.id) ?? 0) : (e.posting?.periods ?? was.get(e.id) ?? 0);
+  const periodsLost = Math.max(0, entries.reduce((sum, e) => (was.has(e.id) ? sum + lostBy(e) : sum), 0));
+  const rest = {
+    periodsLost,
+    countedSince: entries.slice(at).filter((e) => (e.posting?.periods ?? was.get(e.id) ?? 0) > 0 && was.has(e.id)).length,
+    later: entries.slice(at + 1).flatMap((e) => {
+      const periods = now.get(e.id) ?? 0;
+      return periods > 0 ? [{ paymentDate: e.paymentDate, periods }] : [];
+    }),
+  };
+
+  const livePayoffs = entries.filter((e) => e.paymentType === "payoff" && !goneBefore.has(e.id));
+  const payoff =
+    target.paymentType === "payoff" && (!target.posting || target.posting.closedNote)
+      ? target
+      : input.noteIsPaidOff
+        ? livePayoffs[livePayoffs.length - 1]
+        : undefined;
+
+  if (!payoff) {
+    // No schedule was ever established (unseen history), so nothing moved.
+    if (!facts.paidThroughDate) return { known: true, paidThroughDate: null, periodsLost: 0, countedSince: 0, later: [] };
+    const countedAlone = SCHEDULE_ADVANCING_PAYMENT_TYPES.has(target.paymentType) && target.servicedCents > 0;
+    if (countedAlone && !target.posting && target.scheduledCents === null) return { known: false };
+    const back = retreatPaidThrough(facts, periodsLost);
+    return { known: true, paidThroughDate: preferRecorded(facts, back, target, periodsLost), ...rest };
+  }
+
+  if (payoff.posting) {
+    // Undo whatever bounced since the payoff, then count what was paid after it.
+    const cut = entries.indexOf(payoff);
+    const upTo = entries.slice(0, cut);
+    const goneAtPayoff = reversedIds(upTo);
+    const then = walkLedger(upTo, goneAtPayoff).periods;
+    let lost = 0;
+    for (const e of upTo) {
+      if (!then.has(e.id)) continue;
+      lost += now.has(e.id) ? (then.get(e.id) ?? 0) - (now.get(e.id) ?? 0) : (e.posting?.periods ?? then.get(e.id) ?? 0);
+    }
+    const base = { ...facts, paidThroughDate: payoff.posting.paidThroughBefore };
+    const back = retreatPaidThrough(base, Math.max(0, lost));
+    const paidSince = entries.slice(cut + 1).reduce((sum, e) => sum + (now.get(e.id) ?? 0), 0);
+    return { known: true, paidThroughDate: advancePaidThrough({ ...facts, paidThroughDate: back }, paidSince) ?? back, ...rest };
+  }
+
+  // A payoff from before postings were recorded: rebuild from the ledger.
+  let paidThroughDate = input.startPaidThrough;
+  let carried = NOTHING_CARRIED;
+  for (const e of entries) {
+    if (goneNow.has(e.id) || e === payoff || e.servicedCents <= 0 || !SCHEDULE_ADVANCING_PAYMENT_TYPES.has(e.paymentType)) continue;
+    if (e.scheduledCents === null) return { known: false };
+    const credit = creditInstallment({ ...e, carried });
+    carried = credit.carried;
+    paidThroughDate = advancePaidThrough({ ...facts, paidThroughDate }, credit.periods) ?? paidThroughDate;
+  }
+  return { known: true, paidThroughDate, ...rest };
+}
+
+/** The exact earlier value when the posting recorded one and it leaves the same payment due next. */
+function preferRecorded(facts: AcquiredNoteScheduleFacts, back: string | null, target: NoteLedgerEntry, periodsLost: number): string | null {
+  if (!target.posting || periodsLost === 0) return back;
+  const before = target.posting.paidThroughBefore;
+  const due = (paidThroughDate: string | null) => {
+    const coherent = coerceFacts({ ...facts, paidThroughDate });
+    return coherent ? firstUnpaidDue(coherent).getTime() : null;
+  };
+  return due(before) === due(back) ? before : back;
 }
 
 /**

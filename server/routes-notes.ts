@@ -14,7 +14,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, withTransaction } from "./db";
 import {
   ACQUIRED_BOOK_ID,
@@ -35,6 +35,8 @@ import {
   notes as sellerFinanceNotes,
   organizations,
 } from "@shared/schema";
+import { isCalendarDate } from "@shared/dates/calendar";
+import { formatCents } from "@shared/finance/cents";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
 import { SERVICING_ARRANGEMENTS } from "@shared/notes/servicingArrangement";
 import { renderAssignmentPdf } from "./services/noteAssignmentPdf";
@@ -57,13 +59,22 @@ import { recordPostedPaymentApplication } from "./services/paymentApplication";
 // The ONE schedule engine for the acquired book (pure — no db, no clock).
 import {
   advancePaidThrough,
+  carriedInstallment,
   computeNoteDelinquency,
+  creditInstallment,
   delinquencyIsDeterminable,
   deriveNextPaymentDate,
   lateFeeAssessable,
   nextPaymentVerdict,
+  periodsBetween,
+  restoreAfterReversal,
+  SCHEDULE_ADVANCING_PAYMENT_TYPES,
+  shiftDueDate,
   type AcquiredNoteScheduleFacts,
   type NoteDelinquencyStatus,
+  type CarriedInstallment,
+  type NoteLedgerEntry,
+  type ReversalRestoration,
 } from "./services/notes/acquiredNoteSchedule";
 // Status derivation is owned by the nightly aging sweep and REUSED here so a
 // payment that clears arrears and the sweep can never disagree about "late".
@@ -177,6 +188,9 @@ const recordPaymentSchema = z.object({
   unappliedCents: z.number().int().default(0),
   paymentType: paymentTypeSchema.default("regular"),
   originalPaymentId: z.string().min(1).max(64).optional(),
+  // Read only when a reversal is refused because the records can't say what the
+  // note was paid through: the operator's own answer to that question.
+  paidThroughDate: z.string().refine((v) => isCalendarDate(v), "Use a real date for the paid-through date.").optional(),
   paymentMethod: z.enum(["ach", "check", "wire", "cash", "other"]).default("ach"),
   referenceNumber: z.string().max(120).optional(),
   notes: z.string().max(2_000).optional(),
@@ -450,24 +464,21 @@ export function emitNotePaymentWorkflowEvent(p: PostedNotePayment): void {
  */
 export const REPERFORMING_DEFAULT_THRESHOLD = 12;
 
-/**
+/*
  * Payment types that can satisfy a scheduled PERIOD, and therefore move
- * `paidThroughDate` forward:
+ * `paidThroughDate` forward (`SCHEDULE_ADVANCING_PAYMENT_TYPES`, in
+ * services/notes/acquiredNoteSchedule.ts):
  *   regular          — the ordinary contractual payment.
  *   unapplied_apply  — held funds finally applied to a period.
  *   payoff           — retires the note (handled specially below).
  * Everything else deliberately does NOT advance the schedule:
- *   partial          — money arrived but no period was satisfied; the borrower
- *                      is still behind, and advancing here is exactly how a
- *                      three-periods-down note comes to read as current.
+ *   partial          — money arrived and is HELD; no period was satisfied, and
+ *                      advancing here is exactly how a three-periods-down note
+ *                      comes to read as current. It counts when it is applied.
  *   extra_principal  — a curtailment. Not a scheduled payment at all.
- *   nsf_reversal     — the money bounced; the canonical missed payment.
+ *   nsf_reversal     — the money bounced: moves it BACK
+ *                      (`applyReversalToSchedule`).
  */
-const SCHEDULE_ADVANCING_PAYMENT_TYPES = new Set([
-  "regular",
-  "unapplied_apply",
-  "payoff",
-]);
 
 const DAY_MS_SCHEDULE = 24 * 60 * 60 * 1000;
 
@@ -478,6 +489,8 @@ export interface PaymentScheduleInput {
   principalCents: number;
   interestCents: number;
   escrowCents: number;
+  /** Part-payment money already applied toward the month now due (`carriedInstallment`). */
+  carried?: CarriedInstallment;
   /** acquired_notes.payment_amount_cents — the scheduled amount for a period. */
   scheduledPaymentAmountCents: number | null;
   /** Balance AFTER this payment (payoff detection). */
@@ -512,7 +525,8 @@ export interface PaymentScheduleOutcome {
   onTime: boolean | null;
 }
 
-/** Whole periods this payment satisfied. Late fees and unapplied DEPOSITS are
+/** Whole periods this payment satisfied, together with part payments already
+ *  applied to the month now due. Late fees and unapplied DEPOSITS are
  *  excluded: neither services the loan, and counting them would advance the
  *  clock on money the borrower does not have applied to a period. */
 export function periodsSatisfiedByPayment(input: {
@@ -520,18 +534,18 @@ export function periodsSatisfiedByPayment(input: {
   principalCents: number;
   interestCents: number;
   escrowCents: number;
+  carried?: CarriedInstallment;
   scheduledPaymentAmountCents: number | null;
 }): number {
   if (!SCHEDULE_ADVANCING_PAYMENT_TYPES.has(input.paymentType)) return 0;
-  const serviced = input.principalCents + input.interestCents + input.escrowCents;
-  if (serviced <= 0) return 0;
-  const scheduled = input.scheduledPaymentAmountCents;
-  if (!scheduled || scheduled <= 0) {
-    // No scheduled amount on file: we can tell money serviced the loan but not
-    // how many periods it covers. One period is the only defensible reading.
-    return 1;
-  }
-  return Math.floor(serviced / scheduled);
+  // No scheduled amount on file: we can tell money serviced the loan but not
+  // how many periods it covers. One period is the only defensible reading.
+  return creditInstallment({
+    carried: input.carried ?? { cents: 0, escrowCents: 0 },
+    servicedCents: input.principalCents + input.interestCents + input.escrowCents,
+    escrowCents: input.escrowCents,
+    scheduledCents: input.scheduledPaymentAmountCents,
+  }).periods;
 }
 
 /**
@@ -549,11 +563,9 @@ export function periodsSatisfiedByPayment(input: {
  *  - `reperformingThresholdMet` is DERIVED from the streak, so a note that
  *    re-defaults stops claiming to be reperforming instead of keeping a badge
  *    it earned last year.
- *  - KNOWN GAP: an `nsf_reversal` cannot retreat `paidThroughDate` — the
- *    schedule module only moves it forward (`advancePaidThrough` rejects
- *    negative periods). The reversal therefore resets the streak and
- *    recomputes from the UNCHANGED paid-through. Retreating it needs a
- *    `retreatPaidThrough` in server/services/notes/acquiredNoteSchedule.ts.
+ *  - A payment that completes no month (a part payment) is not late while the
+ *    month's grace is still running: the rest can still arrive on time.
+ *  - An `nsf_reversal` does not come here: see `applyReversalToSchedule`.
  */
 export function applyPaymentToSchedule(
   input: PaymentScheduleInput,
@@ -603,23 +615,12 @@ export function applyPaymentToSchedule(
   const delinquencyStatus = determinable ? measured.delinquencyStatus : null;
 
   // ── On-time determination ────────────────────────────────────────────────
-  let onTime: boolean | null;
+  // null when there is no due date on file to measure against.
+  let onTime = paidWithinGrace(input.paymentDate, input.storedNextPaymentDate, input.gracePeriodDays);
   if (periodsPaid <= 0) {
-    // extra_principal is neutral — a curtailment is not a missed payment.
-    onTime = input.paymentType === "extra_principal" ? null : false;
-  } else if (!input.storedNextPaymentDate) {
-    onTime = null; // no due date on file to measure against
-  } else {
-    const due = Date.parse(`${input.storedNextPaymentDate}T00:00:00.000Z`);
-    const paid = Date.parse(`${String(input.paymentDate).slice(0, 10)}T00:00:00.000Z`);
-    const grace =
-      Number.isFinite(input.gracePeriodDays) && input.gracePeriodDays > 0
-        ? Math.floor(input.gracePeriodDays)
-        : 0;
-    onTime =
-      Number.isNaN(due) || Number.isNaN(paid)
-        ? null
-        : paid <= due + grace * DAY_MS_SCHEDULE;
+    // extra_principal is neutral — a curtailment is not a missed payment. A
+    // part payment inside grace decides nothing yet; past grace the month is late.
+    onTime = input.paymentType === "extra_principal" || onTime !== false ? null : false;
   }
 
   let streak = input.consecutiveOnTimePayments;
@@ -654,6 +655,169 @@ export function applyPaymentToSchedule(
     reperformingThresholdMet: thresholdMet,
     reperformingThresholdJustMet: thresholdMet && !input.reperformingThresholdMet,
     onTime,
+  };
+}
+
+/** Paid by the due date plus grace? null when either date is missing or unreadable. */
+function paidWithinGrace(paidOn: string, dueDate: string | null, gracePeriodDays: number): boolean | null {
+  if (!dueDate) return null;
+  const due = Date.parse(`${dueDate}T00:00:00.000Z`);
+  const paid = Date.parse(`${String(paidOn).slice(0, 10)}T00:00:00.000Z`);
+  if (Number.isNaN(due) || Number.isNaN(paid)) return null;
+  const grace = Number.isFinite(gracePeriodDays) && gracePeriodDays > 0 ? Math.floor(gracePeriodDays) : 0;
+  return paid <= due + grace * DAY_MS_SCHEDULE;
+}
+
+/**
+ * What a bounced payment does to an acquired note's clock: paid-through goes
+ * back to where it stands without that payment (`restoreAfterReversal`), and
+ * the due date, days late, status and on-time streak follow from that.
+ *
+ *  - A paid-off note reopens when the payoff bounced, or when an earlier
+ *    payment did and money is owed again. A `sold` note stays sold.
+ *  - The streak loses the mark the bounced payment earned. Payments after it
+ *    now cover one month earlier each, so each is measured again. A month left
+ *    unpaid past its grace ends the streak.
+ */
+function applyReversalToSchedule(input: {
+  facts: AcquiredNoteScheduleFacts;
+  restored: Extract<ReversalRestoration, { known: true }>;
+  /** True when the note was paid off and this reversal leaves it open again. */
+  reopens: boolean;
+  gracePeriodDays: number;
+  status: string;
+  consecutiveOnTimePayments: number;
+  reperformingThreshold: number;
+  asOf: Date;
+}): PaymentScheduleOutcome {
+  const { restored, asOf } = input;
+  const nextPaymentDate = deriveNextPaymentDate({ ...input.facts, paidThroughDate: restored.paidThroughDate }, asOf);
+  // Unknown is not current, and not late (same rule as a payment).
+  const measured = delinquencyIsDeterminable(nextPaymentDate) ? computeNoteDelinquency({ nextPaymentDate, asOf }) : null;
+
+  let streak = Math.max(0, input.consecutiveOnTimePayments);
+  if (restored.periodsLost > 0) {
+    streak = Math.max(0, streak - restored.countedSince);
+    let monthsLeft = restored.later.reduce((sum, p) => sum + p.periods, 0);
+    for (const p of restored.later) {
+      const due = shiftDueDate(nextPaymentDate, -monthsLeft, input.facts.paymentDueDay);
+      const onTime = paidWithinGrace(p.paymentDate, due, input.gracePeriodDays);
+      if (onTime === true) streak += 1;
+      else if (onTime === false) streak = 0;
+      monthsLeft -= p.periods;
+    }
+  }
+  if (paidWithinGrace(asOf.toISOString(), nextPaymentDate, input.gracePeriodDays) === false) streak = 0;
+
+  let status = input.reopens ? "performing" : input.status;
+  if (measured && (AGEABLE_NOTE_STATUSES as readonly string[]).includes(status)) {
+    status = noteStatusForDelinquency(measured.delinquencyStatus);
+  }
+  return {
+    periodsPaid: 0 - restored.periodsLost,
+    paidThroughDate: restored.paidThroughDate,
+    nextPaymentDate,
+    daysDelinquent: measured ? measured.daysDelinquent : null,
+    delinquencyStatus: measured ? measured.delinquencyStatus : null,
+    status,
+    consecutiveOnTimePayments: streak,
+    reperformingThresholdMet: streak >= input.reperformingThreshold,
+    reperformingThresholdJustMet: false,
+    onTime: false,
+  };
+}
+
+/** The `note_field_observations` field that records what each posting did to the schedule. */
+const SCHEDULE_POSTING_FIELD = "payment.schedule";
+
+interface SchedulePosting {
+  paymentId: string;
+  /** Whole months this entry moved paid-through. Negative for a reversal. */
+  periods: number;
+  scheduledCents: number;
+  paidThroughBefore: string | null;
+  closedNote: boolean;
+}
+
+/**
+ * The note's ledger in posting order, with what each entry did to the schedule.
+ * Entries posted before that was recorded carry `posting: null`, and take the
+ * scheduled payment the note's edit history shows for that day.
+ *
+ * `startPaidThrough` is what the note's own import stated. Nothing else sets a
+ * paid-through before the first payment, so a note without one began with none.
+ */
+async function readNoteScheduleLedger(
+  tx: Pick<typeof db, "select">,
+  orgId: number,
+  note: { id: string; createdAt: Date; paymentAmountCents: number },
+): Promise<{ entries: NoteLedgerEntry[]; startPaidThrough: string | null }> {
+  const rows = await tx
+    .select({
+      id: notePayments.id,
+      paymentType: notePayments.paymentType,
+      paymentDate: notePayments.paymentDate,
+      principalCents: notePayments.principalCents,
+      interestCents: notePayments.interestCents,
+      escrowCents: notePayments.escrowCents,
+      originalPaymentId: notePayments.originalPaymentId,
+      createdAt: notePayments.createdAt,
+    })
+    .from(notePayments)
+    .where(and(eq(notePayments.noteId, note.id), eq(notePayments.organizationId, orgId)))
+    .orderBy(asc(notePayments.createdAt), asc(notePayments.id));
+  const history = await tx
+    .select({
+      field: noteFieldObservations.field,
+      value: noteFieldObservations.value,
+      source: noteFieldObservations.source,
+      observedAt: noteFieldObservations.observedAt,
+    })
+    .from(noteFieldObservations)
+    .where(
+      and(
+        eq(noteFieldObservations.organizationId, orgId),
+        eq(noteFieldObservations.noteId, note.id),
+        eq(noteFieldObservations.kind, "value"),
+        inArray(noteFieldObservations.field, [SCHEDULE_POSTING_FIELD, "paymentAmount", "paidThroughDate"]),
+      ),
+    )
+    .orderBy(asc(noteFieldObservations.observedAt));
+
+  const postings = new Map<string, SchedulePosting>();
+  for (const h of history) {
+    if (h.field !== SCHEDULE_POSTING_FIELD) continue;
+    const posting = h.value as SchedulePosting;
+    postings.set(posting.paymentId, posting);
+  }
+  // A tape that names a note already on the book is recorded beside it and
+  // changes nothing, so only the import that created the note counts here (both
+  // rows carry that transaction's clock), and later edits.
+  const applied = history.filter((h) => h.source === "edit" || h.observedAt.getTime() === note.createdAt.getTime());
+  const amounts = applied.filter((h) => h.field === "paymentAmount");
+  const scheduledOn = (at: Date): number | null => {
+    const upTo = amounts.filter((h) => h.observedAt.getTime() <= at.getTime());
+    if (upTo.length > 0) return Number(upTo[upTo.length - 1].value);
+    // Edited since, and the amount before the edit was never recorded.
+    return amounts.length > 0 ? null : note.paymentAmountCents;
+  };
+  const start = applied.find((h) => h.field === "paidThroughDate");
+
+  return {
+    startPaidThrough: start ? String(start.value) : null,
+    entries: rows.map((r) => {
+      const posting = postings.get(r.id);
+      return {
+        id: r.id,
+        paymentType: r.paymentType,
+        paymentDate: r.paymentDate,
+        servicedCents: Number(r.principalCents) + Number(r.interestCents) + Number(r.escrowCents),
+        escrowCents: Number(r.escrowCents),
+        originalPaymentId: r.originalPaymentId,
+        scheduledCents: posting ? posting.scheduledCents : scheduledOn(r.createdAt),
+        posting: posting ? { periods: posting.periods, paidThroughBefore: posting.paidThroughBefore, closedNote: posting.closedNote } : null,
+      };
+    }),
   };
 }
 
@@ -1336,7 +1500,19 @@ export async function computeAcquiredNotePayoff(
       interestCents: notePayments.interestCents,
     })
     .from(notePayments)
-    .where(and(eq(notePayments.noteId, noteId), sql`${notePayments.interestCents} > 0`))
+    .where(
+      and(
+        eq(notePayments.noteId, noteId),
+        sql`${notePayments.interestCents} > 0`,
+        // A payment that bounced settled no interest.
+        sql`NOT EXISTS (
+          SELECT 1 FROM note_payments bounce
+          WHERE bounce.organization_id = ${orgId}
+            AND bounce.note_id = ${notePayments.noteId}
+            AND bounce.original_payment_id = ${notePayments.id}::text
+        )`,
+      ),
+    )
     .orderBy(desc(notePayments.paymentDate))
     .limit(1);
 
@@ -2060,7 +2236,7 @@ export function registerNoteRoutes(app: Express): void {
 
         type Outcome =
           | { kind: "not_found" }
-          | { kind: "bad_request"; message: string }
+          | { kind: "bad_request"; message: string; details?: { needs: "paidThroughDate" } }
           | { kind: "replayed"; row: typeof notePayments.$inferSelect }
           | { kind: "key_reused"; recordedPaymentId: string }
           | {
@@ -2092,6 +2268,7 @@ export function registerNoteRoutes(app: Express): void {
               borrowerId: acquiredNotes.borrowerId,
               paymentAmountCents: acquiredNotes.paymentAmountCents,
               paymentDueDay: acquiredNotes.paymentDueDay,
+              createdAt: acquiredNotes.createdAt,
               // Schedule facts — a payment must advance the note's clock, not
               // just its balances. Read inside the same FOR UPDATE row so two
               // concurrent payments cannot both advance from the same
@@ -2236,7 +2413,7 @@ export function registerNoteRoutes(app: Express): void {
               return {
                 kind: "bad_request",
                 message:
-                  "That payment's held funds were already applied to the note. Reverse the unapplied_apply entry first, then the bounced payment.",
+                  "That part payment was already applied to the note with \"Apply held funds\", and that entry can't be taken back here. Nothing was recorded.",
               };
             }
             const mismatch = bucketKeys.filter((k) => data[k] !== expected[k]);
@@ -2287,11 +2464,69 @@ export function registerNoteRoutes(app: Express): void {
               };
             }
             const drawDown = -data.unappliedCents;
+            const buckets = [data.principalCents, data.interestCents, data.escrowCents, data.lateFeeCents];
+            const applied = buckets.reduce((sum, c) => sum + c, 0);
+            if (buckets.some((c) => c < 0) || applied !== drawDown) {
+              return {
+                kind: "bad_request",
+                message:
+                  `The amounts must add up to what you draw from held funds. You are drawing ${formatCents(drawDown)}, ` +
+                  `and principal, interest, escrow and late fee add up to ${formatCents(applied)}. Nothing was recorded.`,
+              };
+            }
             if (drawDown > (note.unappliedBalanceCents ?? 0)) {
               return {
                 kind: "bad_request",
                 message: `unapplied_apply draw of ${drawDown}¢ exceeds available unapplied balance of ${note.unappliedBalanceCents ?? 0}¢`,
               };
+            }
+          }
+
+          // What the note's schedule rests on, read before this entry is added:
+          // part-payment money already applied, and what each entry moved.
+          const facts: AcquiredNoteScheduleFacts = {
+            paymentDueDay: note.paymentDueDay ?? 0,
+            firstPaymentDate: note.firstPaymentDate ?? null,
+            originationDate: note.originationDate ?? "",
+            maturityDate: note.maturityDate ?? "",
+            paidThroughDate: note.paidThroughDate ?? null,
+            acquisitionDate: note.acquisitionDate ?? "",
+          };
+          const ledger = await readNoteScheduleLedger(tx, orgId, note);
+          let restored: ReversalRestoration | null = null;
+          // A paid-off note whose balance stays zero after this bounce (an
+          // unapplied deposit, say) is still paid off.
+          const reopens =
+            isReversal &&
+            note.status === "paid_off" &&
+            ((note.currentBalanceCents ?? 0) - data.principalCents > 0 ||
+              ledger.entries.some((e) => e.id === data.originalPaymentId && e.paymentType === "payoff"));
+          if (isReversal && data.originalPaymentId && (note.status !== "paid_off" || reopens)) {
+            restored = restoreAfterReversal({
+              facts,
+              noteIsPaidOff: note.status === "paid_off",
+              entries: ledger.entries,
+              reversedId: data.originalPaymentId,
+              startPaidThrough: ledger.startPaidThrough,
+            });
+            if (!restored.known) {
+              const stated = data.paidThroughDate;
+              if (!stated) {
+                return {
+                  kind: "bad_request",
+                  message:
+                    "This note's records don't show what it was paid through before that payment, so we can't work out what is due now. Enter the date it was paid through without the bounced payment. Nothing was recorded.",
+                  details: { needs: "paidThroughDate" },
+                };
+              }
+              if (stated > facts.maturityDate || stated < facts.originationDate) {
+                return {
+                  kind: "bad_request",
+                  message: "The paid-through date must be between the note's origination and maturity. Nothing was recorded.",
+                  details: { needs: "paidThroughDate" },
+                };
+              }
+              restored = { known: true, paidThroughDate: stated, periodsLost: 0, countedSince: 0, later: [] };
             }
           }
 
@@ -2371,29 +2606,74 @@ export function registerNoteRoutes(app: Express): void {
           // SAME FOR UPDATE row as the balance write, so a concurrent payment
           // cannot advance from a stale paid-through.
           const asOfPayment = clock.now();
-          const schedule = applyPaymentToSchedule({
-            paymentType: data.paymentType,
-            paymentDate: data.paymentDate,
-            principalCents: data.principalCents,
-            interestCents: data.interestCents,
-            escrowCents: data.escrowCents,
-            scheduledPaymentAmountCents: note.paymentAmountCents ?? null,
-            newCurrentBalanceCents: newCurrentBalance,
-            facts: {
-              paymentDueDay: note.paymentDueDay ?? 0,
-              firstPaymentDate: note.firstPaymentDate ?? null,
-              originationDate: note.originationDate ?? "",
-              maturityDate: note.maturityDate ?? "",
-              paidThroughDate: note.paidThroughDate ?? null,
-              acquisitionDate: note.acquisitionDate ?? "",
-            },
-            storedNextPaymentDate: note.nextPaymentDate ?? null,
-            gracePeriodDays: note.gracePeriodDays ?? 0,
-            status: updates.status ?? note.status,
-            consecutiveOnTimePayments: note.consecutiveOnTimePayments ?? 0,
-            reperformingThresholdMet: note.reperformingThresholdMet ?? false,
-            reperformingThreshold: REPERFORMING_DEFAULT_THRESHOLD,
-            asOf: asOfPayment,
+          const schedule: PaymentScheduleOutcome = !isReversal
+            ? applyPaymentToSchedule({
+                paymentType: data.paymentType,
+                paymentDate: data.paymentDate,
+                principalCents: data.principalCents,
+                interestCents: data.interestCents,
+                escrowCents: data.escrowCents,
+                carried: carriedInstallment(ledger.entries),
+                scheduledPaymentAmountCents: note.paymentAmountCents ?? null,
+                newCurrentBalanceCents: newCurrentBalance,
+                facts,
+                storedNextPaymentDate: note.nextPaymentDate ?? null,
+                gracePeriodDays: note.gracePeriodDays ?? 0,
+                status: updates.status ?? note.status,
+                consecutiveOnTimePayments: note.consecutiveOnTimePayments ?? 0,
+                reperformingThresholdMet: note.reperformingThresholdMet ?? false,
+                reperformingThreshold: REPERFORMING_DEFAULT_THRESHOLD,
+                asOf: asOfPayment,
+              })
+            : restored?.known
+              ? applyReversalToSchedule({
+                  facts,
+                  restored,
+                  reopens,
+                  gracePeriodDays: note.gracePeriodDays ?? 0,
+                  status: note.status,
+                  consecutiveOnTimePayments: note.consecutiveOnTimePayments ?? 0,
+                  reperformingThreshold: REPERFORMING_DEFAULT_THRESHOLD,
+                  asOf: asOfPayment,
+                })
+              : {
+                  // Still paid off: nothing about the schedule changes.
+                  periodsPaid: 0,
+                  paidThroughDate: facts.paidThroughDate,
+                  nextPaymentDate: note.nextPaymentDate ?? null,
+                  daysDelinquent: null,
+                  delinquencyStatus: null,
+                  status: note.status,
+                  consecutiveOnTimePayments: note.consecutiveOnTimePayments ?? 0,
+                  reperformingThresholdMet: note.reperformingThresholdMet ?? false,
+                  reperformingThresholdJustMet: false,
+                  onTime: null,
+                };
+
+          // ── Write 2c: what this entry did to the schedule, kept beside the
+          // note's other append-only history so a later bounce can undo exactly
+          // that (`note_payments` has no column for it).
+          const closedNote = updates.status === "paid_off";
+          const posting: SchedulePosting = {
+            paymentId: row.id,
+            periods: isReversal || closedNote ? schedule.periodsPaid : periodsBetween(facts, schedule.paidThroughDate),
+            scheduledCents: note.paymentAmountCents ?? 0,
+            paidThroughBefore: facts.paidThroughDate,
+            closedNote,
+          };
+          await tx.insert(noteFieldObservations).values({
+            organizationId: orgId,
+            noteId: id,
+            field: SCHEDULE_POSTING_FIELD,
+            kind: "value",
+            value: posting,
+            source: "edit",
+            sourceRef: { via: "POST /api/notes/:id/payments", paymentId: row.id },
+            asOf: null,
+            confidence: "high",
+            confidenceBasis: "computed by Eighty Chains when the signed-in operator recorded this payment",
+            decayClass: "event",
+            recordedBy: getUserId(req),
           });
 
           updates.paidThroughDate = schedule.paidThroughDate;
@@ -2448,8 +2728,9 @@ export function registerNoteRoutes(app: Express): void {
               scheduledPaymentAmountCents: note.paymentAmountCents ?? null,
               // The due date the note was ON before this payment — read from
               // the same FOR UPDATE row, so the event's `daysLate` and the
-              // note's own `days_delinquent` measure from the same period.
-              dueDateAtPayment: note.nextPaymentDate ?? null,
+              // note's own `days_delinquent` measure from the same period. A
+              // bounce puts an earlier month back on the note: that one.
+              dueDateAtPayment: (isReversal ? schedule.nextPaymentDate : null) ?? note.nextPaymentDate ?? null,
               remainingBalanceCents: newCurrentBalance,
               unappliedBalanceCents: newUnappliedBalance,
               noteStatus: updates.status ?? note.status,
@@ -2458,7 +2739,7 @@ export function registerNoteRoutes(app: Express): void {
         });
 
         if (outcome.kind === "not_found") return Errors.notFound(res, "Note");
-        if (outcome.kind === "bad_request") return Errors.badRequest(res, outcome.message);
+        if (outcome.kind === "bad_request") return Errors.badRequest(res, outcome.message, outcome.details);
         if (outcome.kind === "replayed") return res.json({ payment: outcome.row, replayed: true });
         if (outcome.kind === "key_reused") {
           return sendError(res, 409, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for a different payment. Nothing was recorded.", {
