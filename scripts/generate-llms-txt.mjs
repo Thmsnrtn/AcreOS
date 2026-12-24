@@ -54,14 +54,14 @@ const safe = listExternalSafeIntents()
 
 const toolLines = safe.map((t) => `- ${t.name} — ${t.description}`).join("\n");
 
-const llmsTxt = `# Eighty Chains
+const llmsTxt = `# RangeMeridian
 
-> Eighty Chains is a software platform for land investors: it manages leads, property
+> RangeMeridian is a software platform for land investors: it manages leads, property
 > inventory, deals, and seller-financed notes, and enriches parcels with public
 > open data (flood zone, soil, demographics, comps). Each datum carries a
 > provenance label naming its source.
 
-This file is for AI agents. It describes the parts of Eighty Chains an agent can read
+This file is for AI agents. It describes the parts of RangeMeridian an agent can read
 or call, and where to find the machine-readable contracts.
 
 ## Public, no sign-in required
@@ -80,7 +80,7 @@ or call, and where to find the machine-readable contracts.
 
 ## Data provenance
 
-- How Eighty Chains sources data: ${CANONICAL}/data-sources
+- How RangeMeridian sources data: ${CANONICAL}/data-sources
   Names each external data source and how it is used. Requires sign-in.
 
 ## MCP endpoint (callable by other agents)
@@ -102,7 +102,7 @@ ${toolLines}
 
 ## Notes
 
-- Eighty Chains is an operations platform, not a public bulk-data API. The parcel-check
+- RangeMeridian is an operations platform, not a public bulk-data API. The parcel-check
   widget and OpenAPI spec are the open surfaces; everything else needs auth.
 - Security disclosure: ${CANONICAL}/.well-known/security.txt
 
@@ -113,12 +113,12 @@ ${toolLines}
 
 const aiPlugin = {
   schema_version: "v1",
-  name_for_human: "Eighty Chains",
+  name_for_human: "RangeMeridian",
   name_for_model: "acreos",
   description_for_human:
     "Land-investor platform: leads, property inventory, deals, seller-financed notes, and open-data parcel enrichment.",
   description_for_model:
-    "Read-mostly access to an Eighty Chains organization's land-investment data (leads, properties, deals, notes, dashboards) plus open-data parcel research. Org and scopes are resolved from the bearer API key on every call. Write, send, generate, and approval-gated tools are not exposed.",
+    "Read-mostly access to a RangeMeridian organization's land-investment data (leads, properties, deals, notes, dashboards) plus open-data parcel research. Org and scopes are resolved from the bearer API key on every call. Write, send, generate, and approval-gated tools are not exposed.",
   api: {
     type: "mcp",
     transport: "streamable-http",
@@ -129,7 +129,7 @@ const aiPlugin = {
     type: "user_http",
     authorization_type: "bearer",
     instructions:
-      "Send Authorization: Bearer <api-key>. Create an API key in Eighty Chains Settings; the key determines the organization and the readable scopes.",
+      "Send Authorization: Bearer <api-key>. Create an API key in RangeMeridian Settings; the key determines the organization and the readable scopes.",
   },
   openapi_url: `${CANONICAL}/api/docs/openapi.json`,
   contact_email: `support@${MAIN_DOMAIN}`,

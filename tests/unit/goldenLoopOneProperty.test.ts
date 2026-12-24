@@ -63,7 +63,7 @@ const PROPERTY_ID = 4242;
  *
  * It is deliberately imperfect, in the two ways real payloads are. `wetlands`
  * carries a value with NO provenance entry, and `hazards.floodRisk` is a DERIVED
- * Eighty Chains score sitting right beside the raw flood zone. Both must be dropped by
+ * RangeMeridian score sitting right beside the raw flood zone. Both must be dropped by
  * the anti-corruption boundary, and the loop must survive their absence rather
  * than filling the holes.
  */
@@ -84,7 +84,7 @@ function providerPayload(): EnrichmentResult {
     },
     hazards: {
       floodZone: "X",
-      // DERIVED — Eighty Chains' own arithmetic over the raw layers. Must never
+      // DERIVED — RangeMeridian's own arithmetic over the raw layers. Must never
       // become evidence (BI177).
       floodRisk: "low",
       overallRiskScore: 22,
@@ -251,7 +251,7 @@ describe("what the provider offered and the boundary refused", () => {
     expect(claims.some((c) => c.predicate === "property.wetlands_present")).toBe(false);
   });
 
-  it("never records a DERIVED Eighty Chains score as evidence", () => {
+  it("never records a DERIVED RangeMeridian score as evidence", () => {
     // floodRisk and overallRiskScore are this system's own arithmetic over the
     // raw layers. If they became claims, a derived score would end up as the
     // only surviving fact (BI177).

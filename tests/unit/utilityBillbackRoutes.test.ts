@@ -283,7 +283,7 @@ describe("compute-and-freeze only — no charge, no money", () => {
     expect(res.body.frozenCount).toBe(2); // the vacant pad has no bill to freeze
     expect(new Set(h.inserts.map((i) => i.table))).toEqual(new Set([utilityBills]));
     expect(h.inserts.map((i) => i.values.unitId).sort()).toEqual(["p1", "p10"]);
-    expect(res.body.statementMarkdown).toMatch(/Eighty Chains has not charged anyone and moved no money/);
+    expect(res.body.statementMarkdown).toMatch(/RangeMeridian has not charged anyone and moved no money/);
   });
 });
 

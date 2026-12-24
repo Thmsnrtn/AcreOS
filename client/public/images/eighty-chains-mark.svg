@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Eighty Chains">
-  <!-- The Eighty Chains mark for light grounds. Same geometry as
-       shared/brandLogo.ts. Used by marketing renders
-       (server/services/cmo/brandProfiles.ts logoPath). -->
-  <path d="M0 0h15v15h-15zM17 0h15v6.5h-15zM25.5 8.5h6.5v6.5h-6.5zM0 17h6.5v15h-6.5zM8.5 17h6.5v15h-6.5zM17 17h15v15h-15z" fill="#123B32"/>
-  <path d="M17 8.5h6.5v6.5h-6.5z" fill="#BFE04A"/>
-</svg>

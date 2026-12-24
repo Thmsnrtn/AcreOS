@@ -4,7 +4,7 @@
  * THE DEFECT THIS GATE EXISTS FOR. `CommunicationsService.sendToLead` sent
  * deal mail with:
  *
- *     subject: options.subject || 'Message from Eighty Chains'
+ *     subject: options.subject || 'Message from RangeMeridian's
  *
  * on a call that also passes `purpose: 'counterparty'`. The live caller —
  * POST /api/communications/send (server/routes-core-ai.ts) — reads `subject`
@@ -17,7 +17,7 @@
  * The lane gates that already existed all supplied an explicit subject, so the
  * defaulting branch was never executed by a test. These cases execute it.
  *
- * WHY BEHAVIOURAL, NOT A SOURCE SCAN. "the string 'Message from Eighty Chains' is
+ * WHY BEHAVIOURAL, NOT A SOURCE SCAN. "the string 'Message from RangeMeridian' is
  * gone from communications.ts" is the wrong proposition — the platform brand
  * can return through a renamed constant, an env value, a helper, or a
  * different default expression. What matters is what lands in the `subject`
@@ -112,7 +112,7 @@ function sentOptions(): Record<string, any> {
 
 describe("VACUITY — this harness really does reach emailService on the counterparty lane", () => {
   it("an explicit subject is passed through verbatim, on the counterparty lane", async () => {
-    // Without this control every "the subject is not 'Message from Eighty Chains'"
+    // Without this control every "the subject is not 'Message from RangeMeridian'"
     // assertion below could pass on a send that never happened.
     const result = await communicationsService.sendToLead({ ...BASE, subject: "Your 40 acres on FM 2147" });
 
@@ -130,7 +130,7 @@ describe("a counterparty send with NO subject never names the platform", () => {
     expect(sentOptions().subject).toBe("Message from Brazos Land Partners");
     // Unanchored and case-insensitive on purpose: the defect is "our identity
     // on their mail", and it does not care which spelling it arrives in.
-    expect(sentOptions().subject).not.toMatch(/eighty\s*chains|acreos/i);
+    expect(sentOptions().subject).not.toMatch(/range\s*meridian|eighty\s*chains|acreos/i);
   });
 
   it("a whitespace-only subject is treated as absent, not sent as-is", async () => {
@@ -177,25 +177,25 @@ describe("a counterparty send with NO subject never names the platform", () => {
 
 // ─── No platform-branded fallback anywhere on the counterparty lane ──────────
 
-describe("no counterparty send falls back to an Eighty Chains literal", () => {
+describe("no counterparty send falls back to a RangeMeridian literal", () => {
   /**
    * A POPULATION rule, not a per-site one, and that is the point.
    *
    * Three sites carried the identical shape and were found one at a time:
-   * `communications.ts` (`subject: options.subject || 'Message from Eighty Chains'`),
+   * `communications.ts` (`subject: options.subject || 'Message from RangeMeridian'`),
    * `routes-campaigns.ts` (the same default, in a per-lead blast loop — the
    * higher-volume surface, and the one still live after the first two were
-   * fixed), and `routes-deal-rooms.ts` (`— ${org?.name ?? 'Eighty Chains'} Team`
+   * fixed), and `routes-deal-rooms.ts` (`— ${org?.name ?? 'RangeMeridian'} Team`
    * signing a customer's invitation to the other side of their own deal).
    *
    * Fixing them individually leaves the fourth to be found the same way. What
-   * this asserts instead is that a fallback expression yielding an
-   * Eighty Chains-bearing literal cannot sit near a `purpose: 'counterparty'` send at
+   * this asserts instead is that a fallback expression yielding a
+   * RangeMeridian-bearing literal cannot sit near a `purpose: 'counterparty'` send at
    * all — so a new counterparty surface written in the same shape fails here
    * rather than shipping our name on a customer's mail.
    */
   const SRC_DIRS = ["server"];
-  const FALLBACK_TO_ACREOS = /(\|\||\?\?)\s*[`'"][^`'"\n]*(?:Eighty Chains|AcreOS)/;
+  const FALLBACK_TO_ACREOS = /(\|\||\?\?)\s*[`'"][^`'"\n]*(?:RangeMeridian|Eighty\sChains|AcreOS)/;
   /** How far above a counterparty send a fallback still counts as feeding it. */
   const WINDOW = 40;
 
@@ -242,9 +242,9 @@ describe("no counterparty send falls back to an Eighty Chains literal", () => {
   it("VACUITY: the matcher recognises the shape that shipped", () => {
     // The three real offenders, verbatim. If the regex stopped matching these,
     // the rule below would pass over a repo full of them.
-    expect(FALLBACK_TO_ACREOS.test(`const s = a || "Message from Eighty Chains";`)).toBe(true);
-    expect(FALLBACK_TO_ACREOS.test("`— ${org?.name ?? 'Eighty Chains'} Team`")).toBe(true);
-    // And does NOT match an ordinary org-name fallback with no Eighty Chains in it.
+    expect(FALLBACK_TO_ACREOS.test(`const s = a || "Message from RangeMeridian";`)).toBe(true);
+    expect(FALLBACK_TO_ACREOS.test("`— ${org?.name ?? 'RangeMeridian'} Team`")).toBe(true);
+    // And does NOT match an ordinary org-name fallback with no RangeMeridian in it.
     expect(FALLBACK_TO_ACREOS.test(`const s = a || campaign.name;`)).toBe(false);
   });
 
@@ -255,7 +255,7 @@ describe("no counterparty send falls back to an Eighty Chains literal", () => {
 
     expect(
       offenders,
-      "a counterparty send has a fallback to a literal containing 'Eighty Chains' within " +
+      "a counterparty send has a fallback to a literal containing 'RangeMeridian' within " +
         `${WINDOW} lines above it. Counterparty mail carries the CUSTOMER's identity — ` +
         "the platform sender is for system mail only (founder decision 2026-07-17). " +
         "Use the org's own name, or refuse: an unsigned message is honest, a " +

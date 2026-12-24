@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Rasterize the Eighty Chains logo into EVERY image the products ship: the web
+ * Rasterize the RangeMeridian logo into EVERY image the products ship: the web
  * app's icons and launch images, the iOS and Android projects' icons and launch
  * images, the desktop shell's icons, the share card and the email logo. Run after editing
- * client/public/favicon.svg, favicon-maskable.svg or images/eighty-chains-logo.svg:
+ * client/public/favicon.svg, favicon-maskable.svg or images/brand-logo.svg:
  *
  *   node scripts/generate-icons.mjs
  *
@@ -27,22 +27,25 @@ const MASKABLE = readFileSync(resolve(PUB, "favicon-maskable.svg"));
 const manifest = JSON.parse(readFileSync(resolve(PUB, "manifest.json"), "utf8"));
 const html = readFileSync(resolve(ROOT, "client/index.html"), "utf8");
 
-/** Fieldstone launch surface: green mark (lime parcel) on limestone. */
+/** Fieldstone launch surface: forest and brass on limestone. */
 export const SPLASH_BACKGROUND = "#F8F8F3";
 const FOREST = "#123B32";
 const LIMESTONE = "#F2F3EB";
-const markSvg = (land) => `<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-  <path d="M0 0h15v15h-15zM17 0h15v6.5h-15zM25.5 8.5h6.5v6.5h-6.5zM0 17h6.5v15h-6.5zM8.5 17h6.5v15h-6.5zM17 17h15v15h-15z" fill="${land}"/>
-  <path d="M17 8.5h6.5v6.5h-6.5z" fill="#BFE04A"/>
+// Brass, on a dark ground and on a light one (shared/brandLogo.ts).
+const LIT_ON_DARK = "#D2B77C";
+const LIT_ON_LIGHT = "#B79A5B";
+const markSvg = (land, lit) => `<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+  <path d="M0 1h6.5v30h-6.5zM8.5 1L15 10.6V31h-6.5zM25.5 1h6.5v30h-6.5z" fill="${land}"/>
+  <path d="M23.5 1L17 10.6V31h6.5z" fill="${lit}"/>
 </svg>`;
-const LOGO = readFileSync(resolve(PUB, "images/eighty-chains-logo.svg"), "utf8");
+const LOGO = readFileSync(resolve(PUB, "images/brand-logo.svg"), "utf8");
 
 /** The browser-tab sizes. The app icon's margins would leave a 10px mark at
  *  16px, too small to read, so the mark fills more of the tile here. */
 function smallTile(px) {
   const m = px <= 16 ? 14 : px * 0.75;
   const at = px <= 16 ? 1.5 : (px - m) / 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${px} ${px}"><rect width="${px}" height="${px}" fill="${FOREST}"/><svg x="${at}" y="${at}" width="${m}" height="${m}"${markSvg(LIMESTONE).slice(4)}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${px} ${px}"><rect width="${px}" height="${px}" fill="${FOREST}"/><svg x="${at}" y="${at}" width="${m}" height="${m}"${markSvg(LIMESTONE, LIT_ON_DARK).slice(4)}</svg>`;
 }
 
 /** Render an SVG to exactly w x h (vector-scaled, so edges stay crisp). */
@@ -56,7 +59,7 @@ async function centred({ w, h, background, svg, mw, mh, lift = 0 }) {
 }
 const splash = (w, h, lift) => {
   const m = Math.round(Math.min(w, h) * 0.28);
-  return centred({ w, h, background: SPLASH_BACKGROUND, svg: markSvg(FOREST), mw: m, mh: m, lift });
+  return centred({ w, h, background: SPLASH_BACKGROUND, svg: markSvg(FOREST, LIT_ON_LIGHT), mw: m, mh: m, lift });
 };
 
 const targets = new Map(); // out -> { kind, w, h }
@@ -133,7 +136,7 @@ for (const rel of [...pngsUnder("ios/App/App/Assets.xcassets"), ...pngsUnder("an
     // Adaptive icon: 108dp canvas, of which launchers may show only the
     // central 66dp circle. The background color is values/ic_launcher_background.xml.
     const m = Math.round(w * 0.39);
-    img = await centred({ w, h, background: "#00000000", svg: markSvg(LIMESTONE), mw: m, mh: m });
+    img = await centred({ w, h, background: "#00000000", svg: markSvg(LIMESTONE, LIT_ON_DARK), mw: m, mh: m });
   } else if (name === "ic_launcher_round.png") {
     img = await shaped(w, h, 0.5);
   } else if (name === "ic_launcher.png") {
@@ -206,14 +209,14 @@ writeFileSync(join(TAURI, "icon.ico"), Buffer.concat([icoHead, ...icoLayers]));
 console.log("✓ src-tauri/icons (3 PNG, icon.icns, icon.ico)");
 
 // 6. The link-preview card (og:image) and the logo mail clients can draw.
-const limestoneLogo = LOGO.replaceAll(FOREST, LIMESTONE);
-await (await centred({ w: 1200, h: 630, background: FOREST, svg: limestoneLogo, mw: 844, mh: 136 }))
+const limestoneLogo = LOGO.replaceAll(FOREST, LIMESTONE).replaceAll(LIT_ON_LIGHT, LIT_ON_DARK);
+await (await centred({ w: 1200, h: 630, background: FOREST, svg: limestoneLogo, mw: 896, mh: 136 }))
   .removeAlpha()
   .png({ compressionLevel: 9 })
-  .toFile(resolve(PUB, "images/eighty-chains-share.png"));
-await sharp(await raster(LOGO, 844, 136))
+  .toFile(resolve(PUB, "images/brand-share.png"));
+await sharp(await raster(LOGO, 896, 136))
   .extend({ top: 24, bottom: 24, left: 0, right: 24, background: "#FFFFFF" })
   .flatten({ background: "#FFFFFF" })
   .png({ compressionLevel: 9 })
-  .toFile(resolve(PUB, "images/eighty-chains-logo-email.png"));
+  .toFile(resolve(PUB, "images/brand-logo-email.png"));
 console.log(`${targets.size + native + 7} images written.`);

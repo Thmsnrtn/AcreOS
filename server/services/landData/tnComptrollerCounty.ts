@@ -1,7 +1,7 @@
 /**
  * Tennessee Comptroller county build — D2a, bounded memory, one county per run.
  *
- * WHY COUNTY-BY-COUNTY. Tennessee has no statewide layer Eighty Chains may use: the
+ * WHY COUNTY-BY-COUNTY. Tennessee has no statewide layer RangeMeridian may use: the
  * TNMap "Property Boundaries Public Use" service says it "is not intended for
  * commercial use" and is blocked outright (founder decision 2026-10-11,
  * tnParcelSources.ts). The only storable source is the Comptroller's
@@ -623,7 +623,7 @@ export async function buildTnCounty(target: TnCountyTarget, source: TnParcelSour
       stem,
       schemaDef: TN_SCHEMA,
       layerName: "parcels",
-      tileName: "Eighty Chains Tennessee parcels",
+      tileName: "RangeMeridian Tennessee parcels",
       tileDescription: source.label,
       attribution:
         "Parcels: Tennessee Comptroller of the Treasury · Roads, places: US Census TIGER · Flood: FEMA NFHL · Wetlands: USFWS NWI · Elevation: USGS 3DEP · Public land: USGS PAD-US",

@@ -197,7 +197,7 @@ describe("AssignmentPanel — a buyer who backs out", () => {
     expect(byId("confirm-dialog-title")!.textContent).toBe("Cancel the assignment to Cash Buyer LLC ($7,500 fee)?");
     const said = byId("confirm-dialog-description")!.textContent!;
     expect(said).toContain("The signing links stop working.");
-    expect(said).toContain("Eighty Chains does not contact Cash Buyer LLC; tell them yourself.");
+    expect(said).toContain("RangeMeridian does not contact Cash Buyer LLC; tell them yourself.");
     expect(state.writes.filter((w) => w.method === "PATCH"), "nothing is written before the confirm").toEqual([]);
 
     await click("button-confirm-action");
@@ -217,7 +217,7 @@ describe("AssignmentPanel — a buyer who backs out", () => {
   it.each([
     ["signed", "signed", "cancelling here does not undo what was signed"],
     ["sent_for_signature", "partially_signed", "Someone has already signed, and what they signed stays on file"],
-    ["sent_for_signature", "draft", "A document you sent or signed outside Eighty Chains is not withdrawn"],
+    ["sent_for_signature", "draft", "A document you sent or signed outside RangeMeridian is not withdrawn"],
   ])("assignment %s, document %s: the confirm says what becomes of the document", async (status, docStatus, words) => {
     state.assignments = [assignment({ status })];
     state.docStatus = docStatus;

@@ -1,11 +1,11 @@
 /**
- * Sources Eighty Chains must never fetch — enforced on the URL, for every outbound
+ * Sources RangeMeridian must never fetch — enforced on the URL, for every outbound
  * request the server or worker makes.
  *
  * Founder decision 2026-10-11 (docs/company/founder-decisions-2026-10-11.md,
  * from the founder's picker): stop using the Tennessee "Property Boundaries
  * Public Use" feature service now. Its item description says "This service is
- * not intended for commercial use", and Eighty Chains is a commercial product. TN
+ * not intended for commercial use", and RangeMeridian is a commercial product. TN
  * parcels come from the Comptroller's per-county download (terms allow
  * commercial use) once loaded, or from an org's OWN Regrid key — never from
  * this service, live or stored.
@@ -63,7 +63,7 @@ export function blockedOutboundSource(url: string | URL): BlockedOutboundSource 
 
 class BlockedOutboundSourceError extends Error {
   constructor(public readonly source: BlockedOutboundSource) {
-    super(`Refused: ${source.licenseSource} is not used by Eighty Chains (${source.decision} ${source.decidedOn}).`);
+    super(`Refused: ${source.licenseSource} is not used by RangeMeridian (${source.decision} ${source.decidedOn}).`);
     this.name = "BlockedOutboundSourceError";
   }
 }

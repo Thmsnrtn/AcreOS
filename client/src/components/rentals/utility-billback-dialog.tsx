@@ -8,9 +8,9 @@
  * It is the first client caller of POST /api/properties/:id/utility-billback/generate.
  *
  * RECORD-AND-COMPUTE ONLY. The operator enters the bill, the period and the
- * split method; Eighty Chains works out each pad's share and writes the statement. It
+ * split method; RangeMeridian works out each pad's share and writes the statement. It
  * posts no charge, creates nothing on any payment processor and moves no money
- * — the operator bills on their own account, outside Eighty Chains — and the copy says
+ * — the operator bills on their own account, outside RangeMeridian — and the copy says
  * so. A refusal (no meter read, shares not totalling 100%, ...) is shown in the
  * server's own words; nothing is estimated to get past it.
  *
@@ -131,7 +131,7 @@ export function UtilityBillbackDialog({
           <DialogTitle>Split a utility bill</DialogTitle>
           <DialogDescription>
             Enter the park's bill and how to split it. You get each pad's share and a statement to print.
-            Nothing is charged and no money moves — you bill each pad on your own account, outside Eighty Chains.
+            Nothing is charged and no money moves — you bill each pad on your own account, outside RangeMeridian.
           </DialogDescription>
         </DialogHeader>
 

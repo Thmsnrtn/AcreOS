@@ -723,7 +723,7 @@ describe("caller-path completeness — no ungated door into the notes table", ()
     expect(src).toContain("storage.createNote(");
   });
 
-  it("CSV note import declares the 'legacy' exemption — pre-Eighty Chains originations, flagged for retro review", () => {
+  it("CSV note import declares the 'legacy' exemption — pre-RangeMeridian originations, flagged for retro review", () => {
     const src = strippedSource("server/services/importExport.ts");
     const at = src.indexOf("await storage.createNote({");
     expect(at).toBeGreaterThan(-1);

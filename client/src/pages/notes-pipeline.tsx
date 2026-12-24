@@ -93,7 +93,7 @@ function fmtUsd(cents: number | null | undefined): string {
 }
 
 export default function NotesPipelinePage() {
-  useDocumentTitle("Note acquisition pipeline — Eighty Chains");
+  useDocumentTitle("Note acquisition pipeline — RangeMeridian");
   const [, navigate] = useLocation();
   const [newDialogOpen, setNewDialogOpen] = useState(false);
 

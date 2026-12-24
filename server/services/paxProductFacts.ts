@@ -164,7 +164,7 @@ async function paymentFacts() {
     onlyOnce:
       "Each recording carries an idempotency key, so a retry after a slow or dropped connection returns the payment already recorded instead of posting it twice; the same key reused for a different payment is refused.",
     outsideAcreos:
-      "This records money you received outside Eighty Chains (a check, cash, a wire). Eighty Chains does not move that money; it never holds your borrower's payment.",
+      "This records money you received outside RangeMeridian (a check, cash, a wire). RangeMeridian does not move that money; it never holds your borrower's payment.",
     check: "get_notes shows the note's current balance and next payment date after you record it.",
   };
 }
@@ -178,8 +178,8 @@ async function cancellationFacts() {
     whatHappensToData:
       "Cancelling does not delete your records: the cancellation email says your data is preserved and that re-subscribing picks up where you left off. Export what you want to keep first.",
     noRetentionPeriod:
-      "No setting or job in the product states how long a cancelled account's data is kept, so there is no number to quote; do not give one. Permanent deletion of an account's data is a separate request that only the Eighty Chains team can carry out (escalate_to_support).",
-    borrowerNotes: `If you service seller-finance notes through Eighty Chains, your borrowers' autopay, portal and statements keep running for ${WIND_DOWN_DAYS} days after the subscription ends, then new debits stop and borrowers are told to pay you directly. Export your book or move servicing before then.`,
+      "No setting or job in the product states how long a cancelled account's data is kept, so there is no number to quote; do not give one. Permanent deletion of an account's data is a separate request that only the RangeMeridian team can carry out (escalate_to_support).",
+    borrowerNotes: `If you service seller-finance notes through RangeMeridian, your borrowers' autopay, portal and statements keep running for ${WIND_DOWN_DAYS} days after the subscription ends, then new debits stop and borrowers are told to pay you directly. Export your book or move servicing before then.`,
     exportFirst: PLACES.export.steps,
   };
 }
@@ -187,8 +187,8 @@ async function cancellationFacts() {
 export async function getPaxProductFacts(topic?: string | null): Promise<Record<string, unknown>> {
   const want = (t: ProductFactTopic) => !topic || topic === "all" || topic === t;
   const facts: Record<string, unknown> = {
-    source: "Eighty Chains product facts — read from the constants the product enforces",
-    creditUnit: "1 Eighty Chains credit = $0.01 of your credit balance",
+    source: "RangeMeridian product facts — read from the constants the product enforces",
+    creditUnit: "1 RangeMeridian credit = $0.01 of your credit balance",
   };
 
   if (want("imports")) {
@@ -226,7 +226,7 @@ export async function getPaxProductFacts(topic?: string | null): Promise<Record<
     facts.sending = {
       texts: `Texts go out only on your own Twilio number. Connect it in ${PLACES.byok.steps} with your Account SID, Auth Token and number; that needs the ${tierList(smsTiers)}. US numbers also need A2P 10DLC registration with your carrier.`,
       textsPlanRequirement: smsTiers,
-      email: "Campaign email goes out only under your own identity: a verified sending domain or your own connected email account. Eighty Chains does not email your leads from its own address.",
+      email: "Campaign email goes out only under your own identity: a verified sending domain or your own connected email account. RangeMeridian does not email your leads from its own address.",
       mail: `Direct mail needs a return address (${PLACE_TEXT.returnAddress}).`,
       consent: "Texts reach only leads with recorded consent who are not on do-not-contact; quiet hours are 8am–9pm in the lead's time zone.",
       pricesPerRecipientCredits: {
@@ -243,7 +243,7 @@ export async function getPaxProductFacts(topic?: string | null): Promise<Record<
         sms: creditsToDollars(CAMPAIGN_SEND_PRICE_CREDITS.sms),
         email: creditsToDollars(CAMPAIGN_SEND_PRICE_CREDITS.email),
       },
-      ownAccountRule: "A send that goes out on your own provider account (your Lob, your email account, your Twilio) costs no Eighty Chains credits; that provider bills you.",
+      ownAccountRule: "A send that goes out on your own provider account (your Lob, your email account, your Twilio) costs no RangeMeridian credits; that provider bills you.",
       where: PLACES.outreach.steps,
     };
   }

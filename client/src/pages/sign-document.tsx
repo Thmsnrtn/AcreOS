@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, CheckCircle2, FileText, ShieldCheck, RefreshCw } from "lucide-react";
 import { SignatureCapture } from "@/components/signature-capture";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { SkipToContent } from "@/components/skip-to-content";
 import { shortDateTime } from "@/lib/format";
@@ -261,7 +261,7 @@ export default function SignDocumentPage() {
       <SkipToContent />
       <nav className="border-b bg-surface-chrome backdrop-blur" aria-label="Signing header">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between gap-3">
-          <EightyChainsLogo variant="auto" size={26} />
+          <BrandLogo variant="auto" size={26} />
           <Badge variant="outline" className="text-xs">
             <ShieldCheck className="h-3 w-3 mr-1" aria-hidden="true" />
             Secure signing

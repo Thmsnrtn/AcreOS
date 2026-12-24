@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Eighty Chains Desktop",
+  "productName": "RangeMeridian Desktop",
   "version": "1.0.0",
-  "identifier": "com.eightychains.desktop",
+  "identifier": "com.rangemeridian.desktop",
   "build": {
     "beforeBuildCommand": "npm run build",
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Eighty Chains Desktop",
+        "title": "RangeMeridian Desktop",
         "label": "main",
         "width": 1280,
         "height": 800,
@@ -34,8 +34,8 @@
       "iconPath": "icons/32x32.png",
       "iconAsTemplate": false,
       "menuOnLeftClick": false,
-      "title": "Eighty Chains",
-      "tooltip": "Eighty Chains - Real Estate Platform"
+      "title": "RangeMeridian",
+      "tooltip": "RangeMeridian - Real Estate Platform"
     }
   },
   "plugins": {
@@ -47,7 +47,7 @@
     },
     "deep-link": {
       "desktop": {
-        "schemes": ["eightychains"]
+        "schemes": ["rangemeridian"]
       }
     },
     "shell": {
@@ -85,15 +85,15 @@
     ],
     "resources": [],
     "externalBin": [],
-    "copyright": "© Eighty Chains",
+    "copyright": "© RangeMeridian",
     "category": "Finance",
     "shortDescription": "Real estate platform for real estate professionals",
-    "longDescription": "Eighty Chains Desktop is the native desktop application for the Eighty Chains real estate platform. Manage leads, deals, marketplace listings, and deal rooms from your desktop.",
+    "longDescription": "RangeMeridian Desktop is the native desktop application for the RangeMeridian real estate platform. Manage leads, deals, marketplace listings, and deal rooms from your desktop.",
     "fileAssociations": [
       {
-        "ext": ["eightychains"],
-        "mimeType": "application/x-eightychains",
-        "description": "Eighty Chains Project File"
+        "ext": ["rangemeridian"],
+        "mimeType": "application/x-rangemeridian",
+        "description": "RangeMeridian Project File"
       }
     ],
     "macOS": {

@@ -1,7 +1,7 @@
 /**
  * What a customer may read of a support ticket, and nothing else.
  *
- * The ticket row and its thread also carry Eighty Chains' own working notes: the
+ * The ticket row and its thread also carry RangeMeridian's own working notes: the
  * escalation diagnostic bundle, the AI's confidence score, captured error
  * context, tool calls with their raw results, and `role: "system"` messages
  * (auto-attached account context, "Ticket escalated… DIAGNOSTIC BUNDLE").
@@ -18,7 +18,7 @@ export interface CustomerTicketView {
   category: string;
   priority: string;
   status: string;
-  /** Open and waiting on Eighty Chains' support queue, not on Pax's live chat or the customer. */
+  /** Open and waiting on RangeMeridian's support queue, not on Pax's live chat or the customer. */
   inSupportQueue: boolean;
   createdAt: Date | null;
   updatedAt: Date | null;
@@ -42,8 +42,8 @@ export interface CustomerTicketMessageView {
 /** Thread labels written by an AI path. Internal codenames never reach a customer. */
 const AI_AGENT_NAMES: ReadonlySet<string> = new Set([
   "Pax",
-  "Pax (Eighty Chains Support)",
-  "Eighty Chains Support (AI)",
+  "Pax (RangeMeridian Support)",
+  "RangeMeridian Support (AI)",
   ...EARLIER_SUPPORT_SIGNATURES,
   "Solene (support)",
   "sophie",
@@ -52,12 +52,12 @@ const AI_AGENT_NAMES: ReadonlySet<string> = new Set([
 
 /**
  * The name shown next to a reply. AI answers are Pax's; the founder's own
- * reply is the Eighty Chains team's; a label nobody registered claims neither.
+ * reply is the RangeMeridian team's; a label nobody registered claims neither.
  */
 export function customerFacingAgentName(agentName: string | null | undefined): string {
-  if (agentName === "Founder") return "Eighty Chains team";
+  if (agentName === "Founder") return "RangeMeridian team";
   if (agentName && AI_AGENT_NAMES.has(agentName)) return "Pax";
-  return "Eighty Chains support";
+  return "RangeMeridian support";
 }
 
 export function toCustomerTicketView(t: SupportTicket): CustomerTicketView {

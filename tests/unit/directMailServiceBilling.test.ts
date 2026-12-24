@@ -149,7 +149,7 @@ describe("sendPostcard — payer + ledger semantics", () => {
     expect(state.lobCreateCalls[0].apiKey).toBe("live_customer_key");
     expect(result.credentialSource).toBe("organization");
     expect(result.testMode).toBe(false); // live customer key = real mail
-    expect(houseMail.charges).toHaveLength(0); // their key, no Eighty Chains credits
+    expect(houseMail.charges).toHaveLength(0); // their key, no RangeMeridian credits
     expect(state.opexPosts).toHaveLength(0); // their Lob bill, not our COGS
   });
 
@@ -157,7 +157,7 @@ describe("sendPostcard — payer + ledger semantics", () => {
   // still charge purchased credits for a piece Lob's test environment never
   // printed. House mail now requires the interlock ARMED and a LIVE key.
   it("platform key (interlock unarmed): house mail is refused — nothing sent, nothing charged", async () => {
-    await expect(sendPostcard(BASE_OPTIONS)).rejects.toThrow(/Eighty Chains mail is not available on this deployment/);
+    await expect(sendPostcard(BASE_OPTIONS)).rejects.toThrow(/RangeMeridian mail is not available on this deployment/);
     expect(state.lobCreateCalls).toHaveLength(0);
     expect(houseMail.charges).toHaveLength(0);
     expect(state.opexPosts).toHaveLength(0);
@@ -165,7 +165,7 @@ describe("sendPostcard — payer + ledger semantics", () => {
 
   it("armed but only a TEST platform key: still refused, never charged", async () => {
     state.armed = true;
-    await expect(sendPostcard(BASE_OPTIONS)).rejects.toThrow(/Eighty Chains mail is not available on this deployment/);
+    await expect(sendPostcard(BASE_OPTIONS)).rejects.toThrow(/RangeMeridian mail is not available on this deployment/);
     expect(state.lobCreateCalls).toHaveLength(0);
     expect(houseMail.charges).toHaveLength(0);
   });

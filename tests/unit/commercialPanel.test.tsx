@@ -169,7 +169,7 @@ describe("with a lease: the real endpoints, the server's figures", () => {
   });
 
   it("Reconcile POSTs to the generate path with the stated total, and shows a refusal verbatim", async () => {
-    const refusal = "Eighty Chains has no record of the CAM estimates billed to this tenant for the period.";
+    const refusal = "RangeMeridian has no record of the CAM estimates billed to this tenant for the period.";
     routes["POST /api/cam-pools/pool-1/reconciliations/generate"] = { status: 400, body: { error: "BAD_REQUEST", message: refusal } };
     await render(React.createElement(CommercialPanel));
     await pickLease();
@@ -194,7 +194,7 @@ describe("with a lease: the real endpoints, the server's figures", () => {
     await render(React.createElement(CommercialPanel));
     await pickLease();
     expect(q("commercial-cam-statement")!.textContent).toContain("Balance due: $50.00");
-    expect(q("commercial-pool-pool-1")!.textContent).toContain("Computed by Eighty Chains on 2026-11-06");
+    expect(q("commercial-pool-pool-1")!.textContent).toContain("Computed by RangeMeridian on 2026-11-06");
   });
 
   it("Save terms PATCHes the real commercial-terms path; blank is null, money in cents", async () => {

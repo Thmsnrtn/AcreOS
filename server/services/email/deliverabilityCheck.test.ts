@@ -194,7 +194,7 @@ describe("checkDeliverability", () => {
 describe("reviewWelcomeContent", () => {
   it("flags missing unsubscribe + missing address as CAN-SPAM violations", () => {
     const review = reviewWelcomeContent(
-      "Welcome to Eighty Chains",
+      "Welcome to RangeMeridian",
       "<html><body><p>Welcome!</p><a href='/start'>Get started</a></body></html>",
     );
     expect(review.unsubscribePresent).toBe(false);
@@ -205,7 +205,7 @@ describe("reviewWelcomeContent", () => {
 
   it("passes when an unsubscribe link + street address footer are present", () => {
     const review = reviewWelcomeContent(
-      "Welcome to Eighty Chains",
+      "Welcome to RangeMeridian",
       "<html><body><p>Welcome to your dashboard. Manage land deals end to end.</p><a href='/start'>Get started</a><footer>123 Main Street, Austin TX 78701 — <a href='/unsubscribe'>Unsubscribe</a></footer></body></html>",
     );
     expect(review.unsubscribePresent).toBe(true);

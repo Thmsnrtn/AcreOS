@@ -55,7 +55,7 @@ function daysOverdue(expected: string | null): number | null {
 }
 
 export default function PermitsPage() {
-  useDocumentTitle("Permits — Eighty Chains");
+  useDocumentTitle("Permits — RangeMeridian");
 
   const stalled = useQuery<StalledResponse>({
     queryKey: ["/api/permits/stalled"],

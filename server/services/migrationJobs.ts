@@ -1037,7 +1037,7 @@ export async function enqueueImportVerification(
 
 // ─── Export worker ───────────────────────────────────────────────────────────
 
-const README_TEMPLATE = `# Eighty Chains Data Export
+const README_TEMPLATE = `# RangeMeridian Data Export
 
 This archive contains a snapshot of your organization's data. The format is
 designed to be portable to other CRMs.
@@ -1061,12 +1061,12 @@ Money is in dollars. Not in this archive: tenants' dates of birth, ID digits and
 screening records; the bytes of files listed as "no" in \`files-manifest.csv\`
 (open those on their record); and settings, templates and connected accounts.
 
-## Bringing it back into Eighty Chains
+## Bringing it back into RangeMeridian
 
 \`leads.csv\`, \`properties.csv\` and \`deals.csv\` can be imported again from
 Settings > Import / Export, and \`acquired-notes.csv\` through the note-tape
 import. The rental, tax certificate, custom field, campaign and task files are a
-record to keep or to load elsewhere; Eighty Chains has no import for them.
+record to keep or to load elsewhere; RangeMeridian has no import for them.
 
 ## Importing into another CRM
 

@@ -91,7 +91,7 @@ export async function notifyAiCeilingTrip(trip: AiCeilingTrip): Promise<void> {
     const result = await emailService.sendEmail({
       to,
       from,
-      fromName: "Eighty Chains AI cost guard",
+      fromName: "RangeMeridian AI cost guard",
       // Protected send (outwardActionCoverage): the dedup identity above —
       // scope:orgId:UTC-day — is durable domain identity (one alert per
       // scope per day), so it doubles as the outward-action idempotency
@@ -101,7 +101,7 @@ export async function notifyAiCeilingTrip(trip: AiCeilingTrip): Promise<void> {
       // emailService documents for platform-scoped system mail).
       idempotencyKey: `ai-cost-alert:${key}`,
       ...(trip.orgId != null ? { organizationId: trip.orgId } : {}),
-      subject: `[Eighty Chains] AI cost ceiling tripped — ${label}`,
+      subject: `[RangeMeridian] AI cost ceiling tripped — ${label}`,
       html: [
         `<p><strong>AI cost ceiling tripped:</strong> ${label}.</p>`,
         `<p>Spend in window: <strong>$${(trip.currentCents / 100).toFixed(2)}</strong>`,

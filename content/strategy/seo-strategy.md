@@ -1,4 +1,4 @@
-# Eighty Chains SEO Strategy
+# RangeMeridian SEO Strategy
 
 ## Informational Keywords (Drive Traffic via Content)
 
@@ -18,19 +18,19 @@
 - **Monthly search volume:** 1,500-3,000
 - **Competition:** Low-Medium (blog posts, no interactive tools)
 - **Target page:** Blog post with downloadable checklist + link to automated DD reports
-- **Optimization:** Comprehensive checklist with 25+ items. Each item links to the relevant free data source. CTA: "Or let Eighty Chains run this checklist automatically."
+- **Optimization:** Comprehensive checklist with 25+ items. Each item links to the relevant free data source. CTA: "Or let RangeMeridian run this checklist automatically."
 
 ### "seller financing dodd frank"
 - **Monthly search volume:** 800-1,500
 - **Competition:** Low (legal sites, few investor-focused resources)
 - **Target page:** Blog post (content/blog/seller-finance-guide.md)
-- **Optimization:** Practical, plain-language guide. Cover the 3 key rules, exemptions, and penalties. Internal link to Eighty Chains compliance checker.
+- **Optimization:** Practical, plain-language guide. Cover the 3 key rules, exemptions, and penalties. Internal link to RangeMeridian compliance checker.
 
 ### "how to seller finance land"
 - **Monthly search volume:** 2,500-4,000
 - **Competition:** Medium (YouTube videos, blog posts)
 - **Target page:** Blog post (content/blog/seller-finance-guide.md)
-- **Optimization:** Step-by-step guide with math examples. Include amortization calculator embed. CTA to Eighty Chains note management.
+- **Optimization:** Step-by-step guide with math examples. Include amortization calculator embed. CTA to RangeMeridian note management.
 
 ---
 
@@ -58,13 +58,13 @@
 - **Monthly search volume:** 100-300
 - **Competition:** Low
 - **Target page:** /compare/pebble — comparison page
-- **Optimization:** Honest, specific comparison. "What Pebble does well, what it doesn't, and how Eighty Chains fills the gaps." Include pricing comparison. Don't trash Pebble — respect the competitor, differentiate on features.
+- **Optimization:** Honest, specific comparison. "What Pebble does well, what it doesn't, and how RangeMeridian fills the gaps." Include pricing comparison. Don't trash Pebble — respect the competitor, differentiate on features.
 
 ### "propstream alternative"
 - **Monthly search volume:** 300-600
 - **Competition:** Low-Medium
 - **Target page:** /compare/propstream — comparison page
-- **Optimization:** Position Eighty Chains as "PropStream data + CRM + campaigns + notes in one platform." Highlight the 18 free data sources vs. PropStream's paid lookups.
+- **Optimization:** Position RangeMeridian as "PropStream data + CRM + campaigns + notes in one platform." Highlight the 18 free data sources vs. PropStream's paid lookups.
 
 ---
 
@@ -78,15 +78,15 @@
 
 ### Month 2
 - Publish: "Land Investing Due Diligence: The Complete Checklist" (new blog post)
-- Publish: "Pebble vs Eighty Chains: Honest Comparison" (targets "alternative to pebble rei")
-- Publish: "PropStream vs Eighty Chains: Data Platform vs Operating System" (targets "propstream alternative")
+- Publish: "Pebble vs RangeMeridian: Honest Comparison" (targets "alternative to pebble rei")
+- Publish: "PropStream vs RangeMeridian: Data Platform vs Operating System" (targets "propstream alternative")
 - Create: Free flood zone lookup tool (targets "is my property in a flood zone")
 
 ### Month 3
 - Publish: "County Analysis: Best Counties for Land Investing in 2026" (new blog post, targets state-specific keywords)
 - Publish: "How the Land Credit Score Works" (targets "land credit score" as branded keyword)
 - Create: Note management feature page (targets "seller finance note management software")
-- Begin building backlinks: guest posts on land investing blogs, podcast appearances → link back to Eighty Chains
+- Begin building backlinks: guest posts on land investing blogs, podcast appearances → link back to RangeMeridian
 
 ---
 

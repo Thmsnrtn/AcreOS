@@ -157,7 +157,7 @@ describe("what gets recorded as `failed` — only provably-unperformed attempts"
 
   it("a ProviderNotContactedError is recorded FAILED", async () => {
     seedRow();
-    const refused = new ProviderNotContactedError("Eighty Chains mail is not available on this deployment yet.");
+    const refused = new ProviderNotContactedError("RangeMeridian mail is not available on this deployment yet.");
     await expect(
       withOutwardAction(spec(ORIGINAL), async () => { throw refused; }, () => "replay"),
     ).rejects.toBe(refused);

@@ -3051,7 +3051,7 @@ export function registerAdminRoutes(app: Express): void {
         {
           key: "growth_ads_connected",
           label: "Meta growth ad account connected",
-          description: "Required to launch paid acquisition campaigns for Eighty Chains",
+          description: "Required to launch paid acquisition campaigns for RangeMeridian",
           priority: "growth",
           status: Number(adAccounts) > 0 ? "complete" : "incomplete",
           section: "section-growth",
@@ -3211,7 +3211,7 @@ export function registerAdminRoutes(app: Express): void {
   });
 
   // ============================================
-  // GROWTH / AD MARKETING (Eighty Chains customer acquisition)
+  // GROWTH / AD MARKETING (RangeMeridian customer acquisition)
   // ============================================
 
   api.get("/api/founder/growth/attribution", isAuthenticated, isFounderAdmin, async (req, res) => {
@@ -3544,7 +3544,7 @@ export function registerAdminRoutes(app: Express): void {
         totalOrgs: paidOrgs.length,
       };
 
-      let summary = `Eighty Chains is running ${paidOrgs.length} paying organizations at $${totalMrr.toLocaleString()} MRR. ${newSignups24h > 0 ? `${newSignups24h} new signup${newSignups24h > 1 ? 's' : ''} in the last 24 hours.` : 'No new signups in the last 24 hours.'} ${atRiskOrgs > 0 ? `${atRiskOrgs} organization${atRiskOrgs > 1 ? 's' : ''} require attention — dunning stage elevated.` : 'No organizations in dunning risk.'} ${unresolvedAlerts > 0 ? `${unresolvedAlerts} unresolved system alert${unresolvedAlerts > 1 ? 's' : ''} pending review.` : 'All system alerts clear.'} Background jobs running autonomously — lead nurturing, campaign optimization, and finance agent are all active.`;
+      let summary = `RangeMeridian is running ${paidOrgs.length} paying organizations at $${totalMrr.toLocaleString()} MRR. ${newSignups24h > 0 ? `${newSignups24h} new signup${newSignups24h > 1 ? 's' : ''} in the last 24 hours.` : 'No new signups in the last 24 hours.'} ${atRiskOrgs > 0 ? `${atRiskOrgs} organization${atRiskOrgs > 1 ? 's' : ''} require attention — dunning stage elevated.` : 'No organizations in dunning risk.'} ${unresolvedAlerts > 0 ? `${unresolvedAlerts} unresolved system alert${unresolvedAlerts > 1 ? 's' : ''} pending review.` : 'All system alerts clear.'} Background jobs running autonomously — lead nurturing, campaign optimization, and finance agent are all active.`;
 
       // Optionally enrich with GPT-4o if configured
       try {
@@ -3555,7 +3555,7 @@ export function registerAdminRoutes(app: Express): void {
             model: "openai/gpt-4o",
             messages: [{
               role: "user",
-              content: `You are the AI co-pilot for Eighty Chains, a SaaS platform for real estate professionals. Write a crisp 2-3 sentence executive briefing for the founder based on these metrics:
+              content: `You are the AI co-pilot for RangeMeridian, a SaaS platform for real estate professionals. Write a crisp 2-3 sentence executive briefing for the founder based on these metrics:
 
 - Total MRR: $${totalMrr}
 - Paying organizations: ${paidOrgs.length}
@@ -3747,7 +3747,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         model: "openai/gpt-4o",
         messages: [{
           role: "system",
-          content: `You are the founder of Eighty Chains writing a personal support reply. Eighty Chains is a CRM and operating system for real estate professionals. Be helpful, warm, direct, and knowledgeable. The customer is a ${org?.subscriptionTier || 'free'} tier subscriber named from org "${sanitizePromptInline(org?.name || "Unknown", { source: "org.name" })}". Sign off as "– The Eighty Chains Team". Do not be overly formal. Aim for 2-4 sentences unless the issue requires more.`,
+          content: `You are the founder of RangeMeridian writing a personal support reply. RangeMeridian is a CRM and operating system for real estate professionals. Be helpful, warm, direct, and knowledgeable. The customer is a ${org?.subscriptionTier || 'free'} tier subscriber named from org "${sanitizePromptInline(org?.name || "Unknown", { source: "org.name" })}". Sign off as "– The RangeMeridian Team". Do not be overly formal. Aim for 2-4 sentences unless the issue requires more.`,
         }, {
           role: "user",
           content: `Support ticket: ${sanitizePromptInline(ticket.subject ?? "", { source: "ticket.subject" })}\n\nConversation:\n${wrapUntrusted(conversation, "support-ticket-conversation")}\n\nWrite a helpful, resolution-focused reply:`,

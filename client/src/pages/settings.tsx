@@ -189,7 +189,7 @@ const LEGACY_TO_CANONICAL: Record<string, TabValue> = {
 };
 
 export default function Settings() {
-  useDocumentTitle("Settings — Eighty Chains");
+  useDocumentTitle("Settings — RangeMeridian");
   const { toast } = useToast();
   const [location, setLocation] = useLocation();
   const search = useSearch();
@@ -1742,7 +1742,7 @@ export default function Settings() {
                     Tax identity (W-9)
                   </CardTitle>
                   <CardDescription>
-                    Add your business's tax details (EIN or SSN) so Eighty Chains can issue
+                    Add your business's tax details (EIN or SSN) so RangeMeridian can issue
                     the 1099 forms you owe anyone you pay more than $600 in a year.
                   </CardDescription>
                 </CardHeader>
@@ -1794,7 +1794,7 @@ export default function Settings() {
                     Appearance
                   </h2>
                   <p className="text-muted-foreground text-sm">
-                    Choose a colorway and how Eighty Chains follows light and dark.
+                    Choose a colorway and how RangeMeridian follows light and dark.
                   </p>
                 </div>
                 <AppearancePanel />
@@ -1815,16 +1815,16 @@ export default function Settings() {
                 <PrivacyDataSettings />
               </div>
 
-              {/* How Eighty Chains sources data (Quinn item #5 — transparency surface) */}
+              {/* How RangeMeridian sources data (Quinn item #5 — transparency surface) */}
               <div className="pt-4 border-t" data-testid="tab-content-account-data-sources">
                 <Card>
                   <CardHeader>
                     <CardTitle className="text-base flex items-center gap-2">
                       <Database className="w-5 h-5" aria-hidden="true" />
-                      How Eighty Chains sources data
+                      How RangeMeridian sources data
                     </CardTitle>
                     <CardDescription>
-                      See every data source behind the numbers in Eighty Chains — what
+                      See every data source behind the numbers in RangeMeridian — what
                       each is on record for, how often it updates, its license,
                       and how to read facts versus estimates.
                     </CardDescription>
@@ -1941,12 +1941,12 @@ export default function Settings() {
 }
 
 // ── Two-Factor Authentication Settings (Clerk-native, R4) ────────────────────
-// Eighty Chains used to ship its own TOTP implementation under /api/auth/2fa/*, but
+// RangeMeridian used to ship its own TOTP implementation under /api/auth/2fa/*, but
 // it was wired against express-session (not installed) and a `users` table
 // that didn't actually have the 2FA columns — so the flow was non-functional
 // end-to-end. R4 deletes that stack and delegates MFA enrollment / verify /
 // disable to Clerk's hosted UserProfile UI. Clerk owns the TOTP secret, the
-// SMS factor, and the backup codes; Eighty Chains just enforces verified-this-session
+// SMS factor, and the backup codes; RangeMeridian just enforces verified-this-session
 // at the API edge via requireClerkMFA.
 //
 // The `<UserProfile />` component shows the full Clerk account UI (email,

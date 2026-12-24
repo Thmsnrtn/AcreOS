@@ -42,7 +42,7 @@ export function NoteServicingArrangementCard({ noteId, current }: { noteId: stri
             <h3 className="text-sm font-semibold">Who services this note</h3>
             <p className="text-sm" data-testid="note-servicing-arrangement-current">{servicingArrangementLabel(current)}</p>
             {current === "passive_holder" && (
-              <p className="text-xs text-muted-foreground">This is what Eighty Chains records until you say otherwise. Eighty Chains prepares periodic statements only for notes you mark as serviced by you.</p>
+              <p className="text-xs text-muted-foreground">This is what RangeMeridian records until you say otherwise. RangeMeridian prepares periodic statements only for notes you mark as serviced by you.</p>
             )}
           </div>
           <Button variant="outline" size="sm" onClick={() => { setDraft(recorded); setEditing(true); }} data-testid="note-servicing-arrangement-edit">

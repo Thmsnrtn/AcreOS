@@ -1,14 +1,14 @@
 {
-  "_comment": "Eighty Chains MCP Server — Claude Desktop configuration",
+  "_comment": "RangeMeridian MCP Server — Claude Desktop configuration",
   "_instructions": [
     "Add the 'acreos' entry under 'mcpServers' in your Claude Desktop config:",
     "  macOS:   ~/Library/Application Support/Claude/claude_desktop_config.json",
     "  Windows: %APPDATA%\\Claude\\claude_desktop_config.json",
     "",
-    "Option A — stdio (run locally against a local Eighty Chains dev instance):",
+    "Option A — stdio (run locally against a local RangeMeridian dev instance):",
     "  Requires DATABASE_URL env var pointing at your Postgres database.",
     "",
-    "Option B — HTTP (connect to deployed Eighty Chains at acreos.fly.dev):",
+    "Option B — HTTP (connect to deployed RangeMeridian at acreos.fly.dev):",
     "  Use the 'url' transport pointing at the /mcp endpoint.",
     "  (HTTP MCP support requires Claude Desktop >= 0.10 or a compatible host)"
   ],

@@ -2,7 +2,7 @@
 /**
  * V-Tax-1 T3b — the sale calendar panel and the position record panel.
  *   1. with no zone stated, the panel says the zone is not stated and that
- *      Eighty Chains does not guess it, and shows the date with no time;
+ *      RangeMeridian does not guess it, and shows the date with no time;
  *   2. with a zone, the start reads in the county's zone, with its source;
  *   3. registration shows "bidding gated until complete" with each item's state;
  *   4. the position record shows interest as not computed (with why), the
@@ -39,10 +39,10 @@ const text = (id: string) => host.querySelector(`[data-testid="${id}"]`)!.textCo
 const now = new Date("2026-10-29T12:00:00Z");
 
 describe("sale calendar panel", () => {
-  it("no zone: no time, and Eighty Chains says it does not guess", async () => {
+  it("no zone: no time, and RangeMeridian says it does not guess", async () => {
     const body = { calendar: auctionCalendar("2026-12-01", { timeZone: null, startTimeLocal: "10:00", registrationDeadline: null, funds: null }, now), registration: registrationStanding(null) };
     await mount(React.createElement(AuctionCalendarPanel, { auctionId: 5 }), { "/api/tax-researcher/auctions/5/calendar": body });
-    expect(text("calendar-zone")).toBe("County time zone not stated — Eighty Chains does not guess it.");
+    expect(text("calendar-zone")).toBe("County time zone not stated — RangeMeridian does not guess it.");
     expect(text("calendar-start")).toMatch(/the county's time zone is not stated, so no time is shown/);
     expect(text("calendar-start")).not.toMatch(/10:00/);
     expect(text("registration-gate")).toBe("bidding gated until complete");
@@ -66,7 +66,7 @@ describe("position record panel", () => {
   it("shows what each line rests on, and not computed where nothing is encoded", async () => {
     const golden = JSON.parse(readFileSync(path.join(__dirname, "../../shared/tax/golden/ledger-golden.json"), "utf8"));
     await mount(React.createElement(CertificateLedgerPanel, { certificateId: "c1" }), { "/api/tax-certificates/c1/ledger": { ledger: certificateLedger(golden.input) } });
-    expect(text("ledger-interest")).toMatch(/not computed — Eighty Chains has no encoded redemption rule for OH/);
+    expect(text("ledger-interest")).toMatch(/not computed — RangeMeridian has no encoded redemption rule for OH/);
     expect(text("ledger-subsequent-taxes")).toMatch(/\$1,000\.00/);
     expect(text("ledger-subsequent-taxes")).toMatch(/SYNTHETIC receipt #2026-12/);
     expect(text("ledger-subsequent-taxes")).toMatch(/Reimbursement: SYNTHETIC: subsequent taxes .*county procedure v2/);
@@ -79,17 +79,17 @@ describe("position record panel", () => {
     const golden = JSON.parse(readFileSync(path.join(__dirname, "../../shared/tax/golden/ledger-golden.json"), "utf8"));
     const rail = (n: number, detail: Record<string, unknown>) => ({
       eventType: "redemption_notice_recorded", eventDate: `2027-03-0${n}`, ruleCited: { kind: "procedure_object", source: `SYNTHETIC rail ${n}` },
-      detail: { method: "mail via Eighty Chains", sentViaRail: true, ...detail }, recordedBy: "u", recordedAt: `2027-03-0${n}T10:00:00.000Z`,
+      detail: { method: "mail via RangeMeridian", sentViaRail: true, ...detail }, recordedBy: "u", recordedAt: `2027-03-0${n}T10:00:00.000Z`,
     });
     const input = { ...golden.input, events: [rail(2, { providerId: "sim_a", testMode: true }), rail(3, { providerId: "psc_b", testMode: false }), rail(4, { providerId: "psc_c" })] };
     await mount(React.createElement(CertificateLedgerPanel, { certificateId: "c1" }), { "/api/tax-certificates/c1/ledger": { ledger: certificateLedger(input) } });
     const lis = Array.from(host.querySelectorAll('[data-testid="ledger-notices"] li')).map((li) => li.textContent!);
     expect(lis).toHaveLength(3);
     expect(lis[0]).toMatch(/simulated — not mailed · provider id sim_a/);
-    expect(lis[0]).not.toMatch(/sent through Eighty Chains/);
-    expect(lis[1]).toMatch(/sent through Eighty Chains · provider id psc_b/);
+    expect(lis[0]).not.toMatch(/sent through RangeMeridian/);
+    expect(lis[1]).toMatch(/sent through RangeMeridian · provider id psc_b/);
     expect(lis[1]).not.toMatch(/simulated|not recorded/);
-    expect(lis[2]).toMatch(/sent through Eighty Chains — mailing status not recorded · provider id psc_c/);
+    expect(lis[2]).toMatch(/sent through RangeMeridian — mailing status not recorded · provider id psc_c/);
     expect(lis[2]).not.toMatch(/simulated/);
   });
 });

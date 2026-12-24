@@ -4,7 +4,7 @@
  * Locks the safe-harbor math + the QUIET-when-fully-withheld behavior against
  * hand-verified figures so a future drift PR can't silently expose Tom to an
  * underpayment penalty — or, just as importantly, can't make the radar alarm
- * when his W-2 withholding already covers him (pre-Eighty Chains-revenue it must
+ * when his W-2 withholding already covers him (pre-RangeMeridian-revenue it must
  * reassure, not alarm).
  *
  * The radar reuses computeDraftReturn, so each case builds a real draft from
@@ -90,7 +90,7 @@ describe("QUIET when fully withheld (the reassurance contract)", () => {
     const radar = radarFor(
       [
         { sourceType: "w2_self", label: "Day job", amount: 100000, withholdingAtSource: true, federalWithheld: 14000, stateWithheld: 4500 },
-        { sourceType: "acreos_draw", label: "Eighty Chains draw", amount: 8000, withholdingAtSource: false },
+        { sourceType: "acreos_draw", label: "RangeMeridian draw", amount: 8000, withholdingAtSource: false },
       ],
       { priorYear: { federalTotalTax: 100, stateTotalTax: 50, agi: 5000 } },
     );
@@ -102,10 +102,10 @@ describe("QUIET when fully withheld (the reassurance contract)", () => {
 });
 
 describe("ACTIVE when non-withheld income exists (the protection contract)", () => {
-  // Eighty Chains draw of $60,000 with NO withholding, plus a withheld spouse W-2.
+  // RangeMeridian draw of $60,000 with NO withholding, plus a withheld spouse W-2.
   const income: TaxEngineInput["income"] = [
     { sourceType: "w2_spouse", label: "Spouse job", amount: 80000, withholdingAtSource: true, federalWithheld: 9000, stateWithheld: 3500 },
-    { sourceType: "acreos_draw", label: "Eighty Chains draw", amount: 60000, withholdingAtSource: false, federalWithheld: 0, stateWithheld: 0 },
+    { sourceType: "acreos_draw", label: "RangeMeridian draw", amount: 60000, withholdingAtSource: false, federalWithheld: 0, stateWithheld: 0 },
   ];
 
   it("federal radar activates and quarters sum exactly to the shortfall", () => {
@@ -141,7 +141,7 @@ describe("ACTIVE when non-withheld income exists (the protection contract)", () 
 
 describe("safe harbor chooses the SMALLER of the two legs", () => {
   const income: TaxEngineInput["income"] = [
-    { sourceType: "acreos_draw", label: "Eighty Chains draw", amount: 90000, withholdingAtSource: false },
+    { sourceType: "acreos_draw", label: "RangeMeridian draw", amount: 90000, withholdingAtSource: false },
   ];
 
   it("prefers a LOW prior-year leg over a higher current-year leg", () => {
@@ -179,7 +179,7 @@ describe("safe harbor chooses the SMALLER of the two legs", () => {
 
 describe("marking a quarter paid", () => {
   const income: TaxEngineInput["income"] = [
-    { sourceType: "acreos_draw", label: "Eighty Chains draw", amount: 90000, withholdingAtSource: false },
+    { sourceType: "acreos_draw", label: "RangeMeridian draw", amount: 90000, withholdingAtSource: false },
   ];
 
   it("reflects a paid quarter as status=paid and shrinks remainingDue", () => {
@@ -199,7 +199,7 @@ describe("marking a quarter paid", () => {
 describe("honesty contract", () => {
   it("every active jurisdiction's safe harbor carries a non-empty basis", () => {
     const radar = radarFor([
-      { sourceType: "acreos_draw", label: "Eighty Chains draw", amount: 90000, withholdingAtSource: false },
+      { sourceType: "acreos_draw", label: "RangeMeridian draw", amount: 90000, withholdingAtSource: false },
     ]);
     expect(radar.federal.safeHarbor.basis.length).toBeGreaterThan(0);
     expect(radar.federal.safeHarbor.basis).toContain("ESTIMATE");

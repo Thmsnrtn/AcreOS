@@ -5,12 +5,12 @@
  * ═══════════════════════════════════════════════════════════════════════════
  * WHY THIS EXISTS
  * ═══════════════════════════════════════════════════════════════════════════
- * Founder ruling 2026-07-29 — "BE THE RAIL, NOT THE PROVIDER". Eighty Chains' payment
+ * Founder ruling 2026-07-29 — "BE THE RAIL, NOT THE PROVIDER". RangeMeridian's payment
  * architecture applies ONLY to direct subscription payments TO the platform.
  * Customer-managed money (borrower note payments, rent, escrow, distributions)
  * runs on the CUSTOMER's own connected processor account or is routed out
  * entirely: no platform-account fallback, no application fee, no funds
- * transiting Eighty Chains' balance.
+ * transiting RangeMeridian's balance.
  *
  * The runtime half of that hard stop lives in
  * `server/services/customerMoneyRouting.ts` (`prepareCustomerMoneyCall` throws
@@ -31,10 +31,10 @@
  *   • `/api/transaction-fees` + `/fee-dashboard` — its stub router and founder
  *     console, including a `POST /fees/payouts/trigger` placebo that returned
  *     202 "processing" and did nothing.
- *   • `/api/actum/*` — a single platform `ACTUM_MERCHANT_ID` making Eighty Chains the
+ *   • `/api/actum/*` — a single platform `ACTUM_MERCHANT_ID` making RangeMeridian the
  *     merchant of record for every org, with one endpoint accepting RAW bank
  *     routing and account numbers.
- *   • `marketplace_transactions.seller_payout_*` — columns encoding Eighty Chains
+ *   • `marketplace_transactions.seller_payout_*` — columns encoding RangeMeridian
  *     paying a seller out of its own balance.
  *
  * Deleting them is only durable if something notices when they come back.
@@ -133,15 +133,15 @@ function grepSource(pattern: RegExp, roots?: string[]): string[] {
 // ───────────────────────────────────────────────────────────────────────────
 
 /**
- * Every one of these puts Eighty Chains back into the money path:
- *   application_fee_amount / application_fee_percent — Eighty Chains taking a cut;
+ * Every one of these puts RangeMeridian back into the money path:
+ *   application_fee_amount / application_fee_percent — RangeMeridian taking a cut;
  *   transfer_data                                    — a destination charge, so
- *                                                      funds settle on Eighty Chains'
+ *                                                      funds settle on RangeMeridian's
  *                                                      balance first;
  *   on_behalf_of                                     — only meaningful when
  *                                                      rebuilding a destination
  *                                                      charge;
- *   transfers.create / payouts.create                — moving money OFF Eighty Chains'
+ *   transfers.create / payouts.create                — moving money OFF RangeMeridian's
  *                                                      balance, which presumes it
  *                                                      was there;
  *   ACTUM_MERCHANT_ID                                — one platform merchant of
@@ -165,7 +165,7 @@ describe("money custody — no platform take anywhere", () => {
     expect(
       offenders,
       "Customer money must move on the org's OWN connected processor account " +
-        "with no Eighty Chains cut and no transit through Eighty Chains' balance (founder " +
+        "with no RangeMeridian cut and no transit through RangeMeridian's balance (founder " +
         "ruling 2026-07-29). Build the call with prepareCustomerMoneyCall() " +
         `instead. Offenders:\n${offenders.join("\n")}`,
     ).toEqual([]);
@@ -199,14 +199,14 @@ describe("money custody — no platform take anywhere", () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-// 2. Eighty Chains never receives raw bank credentials
+// 2. RangeMeridian never receives raw bank credentials
 // ───────────────────────────────────────────────────────────────────────────
 
-describe("money custody — Eighty Chains never receives raw bank credentials", () => {
+describe("money custody — RangeMeridian never receives raw bank credentials", () => {
   it("no HTTP route file names a raw routing/account number", () => {
     // The deleted POST /api/actum/create-profile read
     // { routingNumber, accountNumber } straight off req.body. Bank details are
-    // collected directly into the org's own processor account; Eighty Chains stores
+    // collected directly into the org's own processor account; RangeMeridian stores
     // last4 only (see achMandateSetup.ts).
     const routeRoots = ["server"];
     const hits = grepSource(
@@ -301,21 +301,21 @@ describe("money custody — deleted surfaces stay deleted", () => {
       expect(
         src.includes(banned),
         `${rel} must not reintroduce ${banned}: a platform-wide merchant ` +
-          `account makes Eighty Chains merchant of record for every customer's ` +
+          `account makes RangeMeridian merchant of record for every customer's ` +
           `borrower debits`,
       ).toBe(false);
     }
   });
 
   it("stores no seller-payout state on marketplace transactions", () => {
-    // Eighty Chains receiving sale proceeds and paying the seller out of its own
-    // balance. platform_fee_* stays: that fee is a payment TO Eighty Chains.
+    // RangeMeridian receiving sale proceeds and paying the seller out of its own
+    // balance. platform_fee_* stays: that fee is a payment TO RangeMeridian.
     const hits = grepSource(
       /sellerPayoutStatus|sellerPayoutAmount|seller_payout_status|seller_payout_amount|sellerStripeTransferId|seller_stripe_transfer_id/,
     );
     expect(
       hits,
-      `Seller payouts imply Eighty Chains held the sale proceeds:\n${hits.join("\n")}`,
+      `Seller payouts imply RangeMeridian held the sale proceeds:\n${hits.join("\n")}`,
     ).toEqual([]);
   });
 

@@ -535,7 +535,7 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
       kind: "api",
       how: "POST /api/leases/:B/payments: $500 by ACH, reference BHWALK-500, accepted as partial. Then lease B's ledger, GET /api/rent-ledger/summary, the fixture workflow's runs, and the provisioned rent receipt's run (GET /api/organization manifest → GET /api/workflows/:id/runs).",
       mustObserve:
-        "201; the payment is partial, allocated $500 with $0 unapplied, and carries no Stripe payment intent (Eighty Chains moved nothing). Lease B's charge balance goes 120,000 → 70,000. The fixture workflow runs exactly once, completed, on rent.received for this payment, with the real payload (rentAmount 500, the property's address). The provisioned rent receipt (BH-2) runs once for the same payment and sends nothing: its email step is unavailable (no connected identity — counterparty mail is BYO only), its in-app notice completes, and the run ends completed_with_gaps. On staging the receipt must be provisioned; the rehearsal provisions none and records that.",
+        "201; the payment is partial, allocated $500 with $0 unapplied, and carries no Stripe payment intent (RangeMeridian moved nothing). Lease B's charge balance goes 120,000 → 70,000. The fixture workflow runs exactly once, completed, on rent.received for this payment, with the real payload (rentAmount 500, the property's address). The provisioned rent receipt (BH-2) runs once for the same payment and sends nothing: its email step is unavailable (no connected identity — counterparty mail is BYO only), its in-app notice completes, and the run ends completed_with_gaps. On staging the receipt must be provisioned; the rehearsal provisions none and records that.",
       async run(ctx) {
         const b = ctx.get<string>("leaseB");
         const res = await ctx.api("POST", `/api/leases/${b}/payments`, {
@@ -623,7 +623,7 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
       kind: "api",
       how: "With no processor connected, POST /api/leases/:A/rent-checkout {}.",
       mustObserve:
-        "400 with reason processor_not_connected and the operator message naming Settings → Billing and that Eighty Chains never collects customers' payments into its own account. No payment is recorded by the refusal.",
+        "400 with reason processor_not_connected and the operator message naming Settings → Billing and that RangeMeridian never collects customers' payments into its own account. No payment is recorded by the refusal.",
       async run(ctx) {
         const countPayments = async (): Promise<number> => (await ctx.api("GET", "/api/rent-ledger/summary")).body?.paymentsCount;
         const before = await countPayments();

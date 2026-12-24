@@ -114,7 +114,7 @@ describe("Update status on the redemption clock", () => {
     expect(covered(["/api/leads"])).toBe(false);
   });
 
-  it("an amount left blank is not sent as zero, and the form says what Eighty Chains records instead", async () => {
+  it("an amount left blank is not sent as zero, and the form says what RangeMeridian records instead", async () => {
     await mount();
     await openDialog();
     await click(byId("redeemed"));

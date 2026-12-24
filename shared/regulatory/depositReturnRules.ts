@@ -321,7 +321,7 @@ function computeDeadlineForRule(
   if (!rule) {
     const label = args.state ? args.state.toUpperCase().trim() : "(no state on the lease)";
     return unknown(
-      `No security-deposit return deadline is encoded for ${label}. Eighty Chains will not guess a statutory date — ` +
+      `No security-deposit return deadline is encoded for ${label}. RangeMeridian will not guess a statutory date — ` +
         "confirm the deadline with counsel for this jurisdiction and calendar it manually.",
     );
   }

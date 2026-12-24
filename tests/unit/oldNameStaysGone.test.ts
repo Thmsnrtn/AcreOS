@@ -1,5 +1,8 @@
 /**
- * The product was renamed. Nothing a person reads may say the earlier name.
+ * The product was renamed, twice. Nothing a person reads may say either earlier name.
+ *
+ * Rewritten 2026-12-24: the current name is RangeMeridian, and the second name is
+ * refused exactly as the first one is.
  *
  * WHAT IT READS. Every source and static file under ROOTS, through a parser
  * (tests/helpers/readableText.ts): string literals, whole template strings, JSX
@@ -78,14 +81,18 @@ const MACHINE_FORMS: Array<[RegExp, string]> = [
 ];
 
 /** A file a person downloads and sees in their folder is read, whatever its case. */
-const DOWNLOAD_NAME = /\bacreos-[^\s"/]*\.(csv|zip|json|md|pdf|iif|xlsx|docx)\b/i;
+const DOWNLOAD_NAME = /\b(?:acreos|eighty-?chains)-[^\s"/]*\.(csv|zip|json|md|pdf|iif|xlsx|docx)\b/i;
 
 /** Lower-case names joined to something else: storage keys, metrics, buckets, slugs, cache names. */
 const MACHINE_COMPOUND = /[\w.:/$={}-]*[\w}][-_.:/=]acreos(?![\w-]* )[\w.:/${}-]*|\bacreos[-_.:/][\w.:/${}-]+/g;
 
-const OLD_NAME = /acre[\s-]?os(?![a-z])/i;
+const FIRST_NAME = /acre[\s-]?os(?![a-z])/i;
+/** Joined, spaced, hyphenated, URL-encoded or in digits. No machine uses this one, so no shape is cut out. */
+const SECOND_NAME = /\b(?:eighty|80)(?:[\s_-]|%20|&nbsp;)*chains\b/i;
 /** Ways the current name must not be written. */
-const WRONG_NEW_NAME = /\b80 Chains\b|\bEightyChains\b(?!(Logo|Mark))|\bEighty chains\b(?! make a mile)/;
+const WRONG_NEW_NAME = /\brange[\s-]*meridian\b/i;
+const RIGHT_OR_MACHINE = /\bRangeMeridian\b|\bRANGEMERIDIAN\b|\brangemeridian\b/g;
+const misspelled = (text: string) => WRONG_NEW_NAME.test(text.replace(RIGHT_OR_MACHINE, " "));
 
 /**
  * "Land Investor OS": a product label ending the way the earlier name did.
@@ -97,8 +104,9 @@ const WRONG_NEW_NAME = /\b80 Chains\b|\bEightyChains\b(?!(Logo|Mark))|\bEighty c
 const OS_LABEL =
   /(?:\b(?!(?:Mac|iPhone|CPU|Founder|The|Your)\b)[A-Z][\w-]*|\$\{\}|\b(?:investors?|investing|originators?|servicers?|wholesalers?|subdividers?|flippers?|flip|landlords?|land|note|property|estate))\s+OS\b/;
 
-/** The text, when it names the product the old way; otherwise null. */
+/** The text, when it names the product an old way; otherwise null. */
 function oldNameIn(unit: ReadableText): string | null {
+  if (SECOND_NAME.test(unit.text)) return unit.text;
   if (!/acre/i.test(unit.text)) return null;
   if (DOWNLOAD_NAME.test(unit.text)) return unit.text;
   // One lower-case word with no spaces is a slug, a key prefix or a cache name.
@@ -106,7 +114,7 @@ function oldNameIn(unit: ReadableText): string | null {
   let text = unit.text;
   for (const [form] of MACHINE_FORMS) text = text.replace(form, " ");
   text = text.replace(MACHINE_COMPOUND, " ");
-  return OLD_NAME.test(text) ? unit.text : null;
+  return FIRST_NAME.test(text) ? unit.text : null;
 }
 
 interface Allowed {
@@ -181,7 +189,7 @@ const scan = (() => {
       for (const unit of texts) {
         if (oldNameIn(unit)) hits.push({ file, line: unit.line, text: unit.text });
         if (OS_LABEL.test(unit.text)) osLabels.push(`${file}:${unit.line}: ${unit.text.trim().slice(0, 140)}`);
-        if (WRONG_NEW_NAME.test(unit.text) && !WRONG_NEW_NAME_ALLOWED.test(file)) wrongSpelling.push(`${file}:${unit.line}: ${unit.text.trim().slice(0, 140)}`);
+        if (misspelled(unit.text) && !WRONG_NEW_NAME_ALLOWED.test(file)) wrongSpelling.push(`${file}:${unit.line}: ${unit.text.trim().slice(0, 140)}`);
       }
     }
   }
@@ -204,7 +212,7 @@ describe("the earlier product name stays gone", () => {
 
   it("no text a person reads says it", () => {
     const left = scan.hits.filter((h) => !allowedBy(h)).map((h) => `${h.file}:${h.line}: ${flat(h.text).trim().slice(0, 160)}`);
-    expect(left, "Write “Eighty Chains”. If only a machine reads it, add its shape to MACHINE_FORMS with the reason.").toEqual([]);
+    expect(left, "Write “RangeMeridian”. If only a machine reads it, add its shape to MACHINE_FORMS with the reason.").toEqual([]);
   });
 
   it("every standing exception is still needed", () => {
@@ -259,6 +267,13 @@ describe("the search sees each shape it relies on", () => {
     ["Markdown", "a.md", `# AcreOS guide`, "prose"],
     ["plain text", "a.txt", `AcreOS for assistants`, "prose"],
     ["a desktop shell setting", "a.toml", `description = "AcreOS"`, "prose"],
+    ["the second name", "a.ts", `export const t = "Welcome to Eighty Chains";`, "literal"],
+    ["the second name in capitals", "a.ts", `export const t = "EIGHTY CHAINS' OWN";`, "literal"],
+    ["the second name over a line break", "a.tsx", `export const T = () => <p>Back to Eighty\n  Chains</p>;`, "jsx-text"],
+    ["the second name in a mail link", "a.ts", `export const t = "mailto:a@b.c?subject=Eighty%20Chains%20tier";`, "literal"],
+    ["the second name as a file", "a.ts", "export const t = (d: string) => `eighty-chains-export-${d}.csv`;", "template"],
+    ["the second name as an address", "a.ts", `export const t = "https://eightychains.com/terms";`, "literal"],
+    ["the second name in digits", "a.md", `# 80 Chains guide`, "prose"],
   ])("%s", (_name, file, source, shape) => {
     expect(finds(file, source)).toEqual([shape]);
   });
@@ -277,13 +292,18 @@ describe("the search sees each shape it relies on", () => {
     expect(finds(file, source)).toEqual([]);
   });
 
+  it("knows the current name from its misspellings", () => {
+    for (const wrong of ["Range Meridian", "range-meridian", "Rangemeridian", "Range\n  Meridian"]) expect(misspelled(`Open ${wrong} now`), wrong).toBe(true);
+    for (const right of ["RangeMeridian", "RANGEMERIDIAN'S", "https://rangemeridian.com", "com.rangemeridian.app", "the Meridian colorway"]) expect(misspelled(`Open ${right} now`), right).toBe(false);
+  });
+
   it("says so when a file cannot be parsed", () => {
     expect(readableTextOf("a.ts", `export const = "AcreOS`).parsed).toBe(false);
     expect(readableTextOf("a.json", `{ "a": `).parsed).toBe(false);
   });
 
   it("tells an OS label from a device's system", () => {
-    for (const label of ["Land Investor OS", "Eighty Chains — Land Investor OS", "Fix-and-Flip OS", "Landlord OS", "the land investing OS", "${} OS", "Rental OS for owners"]) {
+    for (const label of ["Land Investor OS", "RangeMeridian — Land Investor OS", "Fix-and-Flip OS", "Landlord OS", "the land investing OS", "${} OS", "Rental OS for owners"]) {
       expect(OS_LABEL.test(label), label).toBe(true);
     }
     for (const other of ["Mozilla/5.0 (iPhone; CPU iPhone OS 17_5)", "Macintosh; Intel Mac OS X 10_15_7", "iOS and macOS", "follows the OS live", "The operating system for property investors", "For land investors"]) {

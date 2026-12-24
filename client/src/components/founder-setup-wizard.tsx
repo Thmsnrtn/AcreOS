@@ -458,7 +458,7 @@ export function FounderSetupWizard({ open, onClose }: Props) {
                 Platform Setup
               </DialogTitle>
               <DialogDescription className="text-sm mt-0.5">
-                Configure credentials to activate all Eighty Chains services
+                Configure credentials to activate all RangeMeridian services
               </DialogDescription>
             </div>
             <div className="text-right">
@@ -513,7 +513,7 @@ export function FounderSetupWizard({ open, onClose }: Props) {
                     <h2 className="text-xl font-bold">
                       {score >= 70 ? "You're nearly ready to launch!" :
                        score >= 40 ? "Getting there — let's finish setup" :
-                       "Let's get Eighty Chains ready for land investors"}
+                       "Let's get RangeMeridian ready for land investors"}
                     </h2>
                     <p className="text-muted-foreground text-sm mt-2 max-w-md mx-auto">
                       This wizard will walk you through every credential needed to run the platform.
@@ -620,7 +620,7 @@ export function FounderSetupWizard({ open, onClose }: Props) {
                       <p className="text-xs text-acr-brand font-semibold">Why OpenRouter?</p>
                       <p className="text-xs text-muted-foreground">
                         One key gives access to Claude, GPT-4o, DeepSeek, and Gemini.
-                        Eighty Chains automatically routes each task to the cheapest capable model —
+                        RangeMeridian automatically routes each task to the cheapest capable model —
                         valuation to DeepSeek ($0.14/M), offers to Claude Sonnet, vision to GPT-4o.
                       </p>
                     </div>

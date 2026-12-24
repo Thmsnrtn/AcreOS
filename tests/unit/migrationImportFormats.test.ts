@@ -3,7 +3,7 @@
  *
  *   - A VERIFIED preset maps its layout correctly — mailing vs situs kept
  *     apart (Regrid's `mailadd` is where mail goes, `address` is the parcel).
- *   - The Eighty Chains preset's signature is exactly what our own export writes, so
+ *   - The RangeMeridian preset's signature is exactly what our own export writes, so
  *     the preset cannot drift from the exporter it claims to read.
  *   - Unverified tools have no preset and say why.
  *   - The .xlsx reader reads a real workbook (shared + inline strings, a ZIP
@@ -38,7 +38,7 @@ describe("verified presets", () => {
     expect(row.city).not.toBe("Precinct 2");
   });
 
-  it("Eighty Chains: the preset signature is a subset of the headers exportLeadsToCSV writes", () => {
+  it("RangeMeridian: the preset signature is a subset of the headers exportLeadsToCSV writes", () => {
     const src = fs.readFileSync(path.join(ROOT, "server/services/importExport.ts"), "utf8");
     const block = /const LEAD_EXPORT_HEADERS = \[([\s\S]*?)\] as const;/.exec(src);
     expect(block, "found the exporter's header list").toBeTruthy();
@@ -167,7 +167,7 @@ describe("every lead-import writer passes the suppression hook", () => {
 });
 
 // W5b audit: rows now arrive from vendor .xlsx files as well as CSV, and the
-// Eighty Chains export is the round-trip twin of the Eighty Chains import preset. A cell an
+// RangeMeridian export is the round-trip twin of the RangeMeridian import preset. A cell an
 // exported spreadsheet would execute must not leave as a formula.
 describe("the lead export neutralises spreadsheet formulas", () => {
   it("formula-leading text gets a leading apostrophe; numbers and phone numbers do not", async () => {

@@ -192,7 +192,7 @@ export async function readCampaignsForPax(
     mailPiecesSentByMonth: Array.from(byMonth.entries())
       .sort(([a], [b]) => (a < b ? 1 : -1))
       .map(([month, v]) => ({ month, ...v, total: v.campaignMail + v.outreachMail })),
-    mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from Eighty Chains)`,
+    mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from RangeMeridian)`,
     // No `delivered` (or opens / clicks) per campaign: nothing writes those
     // counters, so a 0 there was never measured. Say so instead.
     notTracked: campaignEngagementNotTrackedSentence(),

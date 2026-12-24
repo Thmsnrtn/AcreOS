@@ -96,15 +96,15 @@ const getStatusBadge = (status: string) => {
  */
 function mailingConsequence(printing: string, lane: MailLaneSummary | undefined): string {
   if (lane?.lob.lane === "refused") {
-    return `Eighty Chains can't mail letters for you yet. ${lane.lob.message ?? "Check your mail settings."} Anything you queue now comes back to Draft.`;
+    return `RangeMeridian can't mail letters for you yet. ${lane.lob.message ?? "Check your mail settings."} Anything you queue now comes back to Draft.`;
   }
   const credits = lane?.houseRates.letter;
   const payment =
     lane?.lob.lane === "own_account"
       ? "Each letter prints on your own Lob account, which bills you for it."
       : lane?.lob.lane === "house"
-        ? `Each letter prints as Eighty Chains mail and is paid from your purchased credits: ${credits} credit${credits === 1 ? "" : "s"} for a one-page letter, more for extra pages.`
-        : "You pay for each letter: on your own Lob account if one is connected (Lob bills you), otherwise as Eighty Chains mail from your purchased credits.";
+        ? `Each letter prints as RangeMeridian mail and is paid from your purchased credits: ${credits} credit${credits === 1 ? "" : "s"} for a one-page letter, more for extra pages.`
+        : "You pay for each letter: on your own Lob account if one is connected (Lob bills you), otherwise as RangeMeridian mail from your purchased credits.";
   return `${printing} A printed letter can't be called back. ${payment}`;
 }
 
@@ -163,7 +163,7 @@ export function ContractChainSection({
       <div className="space-y-1">
         <h3 className="text-lg font-medium">Accepted offers ready for a contract</h3>
         <p className="text-sm text-muted-foreground">
-          Eighty Chains assembles the state-specific purchase agreement from the accepted
+          RangeMeridian assembles the state-specific purchase agreement from the accepted
           amount and closing date on the deal, shows you exactly what would go
           out, and only then — as a separate click — hands it to the signing
           rail. Nothing is ever sent automatically.
@@ -391,7 +391,7 @@ export default function OffersPage() {
       queryClient.invalidateQueries({ queryKey: ['/api/offer-letters'] });
       toast({
         title: "Queued for mailing.",
-        description: "Eighty Chains prints and mails it within the next few minutes. If it can't, it comes back to Draft with the reason.",
+        description: "RangeMeridian prints and mails it within the next few minutes. If it can't, it comes back to Draft with the reason.",
       });
     },
     onError: (error: any) => {
@@ -1289,7 +1289,7 @@ export default function OffersPage() {
                 <EmptyState
                   icon={FileText}
                   headline="No offer templates"
-                  subtitle="Save wording you reuse. A follow-up template can fill a follow-up draft on a deal. For an offer letter, copy the wording into the draft yourself: Eighty Chains does not merge a template into it."
+                  subtitle="Save wording you reuse. A follow-up template can fill a follow-up draft on a deal. For an offer letter, copy the wording into the draft yourself: RangeMeridian does not merge a template into it."
                   cta={{
                     label: "Create template",
                     onClick: () => {
@@ -1480,7 +1480,7 @@ export default function OffersPage() {
               const who = lead ? `${lead.firstName} ${lead.lastName}` : "the lead";
               const where = property?.address || "the property";
               return mailingConsequence(
-                `This prints your ${usd(Number(pendingSendOffer.offerAmount))} offer to ${who} for ${where} and mails it within the next few minutes.${pendingSendOffer.deliveryMethod === "both" ? " Only the paper letter goes out: Eighty Chains doesn't email offer letters." : ""}`,
+                `This prints your ${usd(Number(pendingSendOffer.offerAmount))} offer to ${who} for ${where} and mails it within the next few minutes.${pendingSendOffer.deliveryMethod === "both" ? " Only the paper letter goes out: RangeMeridian doesn't email offer letters." : ""}`,
                 mailLane.data,
               );
             })()}

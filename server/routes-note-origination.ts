@@ -50,7 +50,7 @@ import { routeParam } from "./utils/routeParams";
 
 /** The standing sentence on every RMLO engagement response. The licence itself is never checked. */
 const RMLO_COMPLETENESS_STATEMENT =
-  "Eighty Chains checks only that the stated fields are complete: the originator's name, the licence identifier as the originator stated it, and the engagement date. The licence is not looked up in NMLS or any other registry, and this record says nothing about whether it exists or is current.";
+  "RangeMeridian checks only that the stated fields are complete: the originator's name, the licence identifier as the originator stated it, and the engagement date. The licence is not looked up in NMLS or any other registry, and this record says nothing about whether it exists or is current.";
 
 /** A positive integer note id on the originated book, else null (→ 404). */
 function originatedNoteId(raw: unknown): number | null {

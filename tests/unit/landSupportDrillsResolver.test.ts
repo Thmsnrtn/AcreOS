@@ -15,7 +15,7 @@
  *   Drill 2 (stuck): the customer says Pax told them their listing is
  *   "active" on Craigslist. The model reads get_land_listing_view +
  *   get_listing_paste_text_view and corrects it: the listing is
- *   recorded as listed on the operator's own word, Eighty Chains posted
+ *   recorded as listed on the operator's own word, RangeMeridian posted
  *   nothing, and the paste text is theirs to post.
  *   Drill 3 ("Pax told me X"): the ticket quotes a prior Pax answer
  *   presenting the parcel's flood zone as settled fact without its
@@ -93,11 +93,11 @@ const mocks = vi.hoisted(() => {
     ledgerRowsConsidered: 1,
   };
   const listingData = {
-    coverage: "Coverage: ONE listing in THIS account, with the channel status recorded on it. A status of \"listed\" is the operator's own word that they posted it; \"active\" means a channel accepted a posting through Eighty Chains. It does not include external MLS listings, marketplace listings, or any other account's listings, and Eighty Chains has not posted any of these anywhere — a channel status below is exactly what is recorded.",
+    coverage: "Coverage: ONE listing in THIS account, with the channel status recorded on it. A status of \"listed\" is the operator's own word that they posted it; \"active\" means a channel accepted a posting through RangeMeridian. It does not include external MLS listings, marketplace listings, or any other account's listings, and RangeMeridian has not posted any of these anywhere — a channel status below is exactly what is recorded.",
     listing: { id: 9, propertyId: 42, title: "10 acres in Luna County", askingPrice: "45000", status: "listed", channels: [{ platform: "craigslist", status: "manual_posting", listingUrl: null, postedAt: null }] },
   };
   const pasteData = {
-    coverage: "Coverage: ready-to-paste Craigslist text built from THIS account's listing, exactly as the publish screen builds it. Eighty Chains has NOT posted anything — Craigslist has no posting API here; the customer pastes this themselves, then can ask me to mark the listing as listed.",
+    coverage: "Coverage: ready-to-paste Craigslist text built from THIS account's listing, exactly as the publish screen builds it. RangeMeridian has NOT posted anything — Craigslist has no posting API here; the customer pastes this themselves, then can ask me to mark the listing as listed.",
     listingId: 9,
     pasteText: "PASTE TEXT FOR CRAIGSLIST",
     manualInstructions: "Post it yourself",
@@ -218,8 +218,8 @@ describe("Land drill 2 — stuck: the support reply separates 'listed' from 'act
 
   it("auto-resolves ONLY after reading the listing and the paste text, with a reply that corrects 'active' and posts nothing", async () => {
     const reply =
-      "It is not active, and Eighty Chains has not posted it anywhere. Your listing is recorded as listed — that is your own word that you posted it — " +
-      "while 'active' would mean a channel accepted a posting through Eighty Chains, which has not happened. Craigslist is posted by hand: " +
+      "It is not active, and RangeMeridian has not posted it anywhere. Your listing is recorded as listed — that is your own word that you posted it — " +
+      "while 'active' would mean a channel accepted a posting through RangeMeridian, which has not happened. Craigslist is posted by hand: " +
       "the ready-to-paste text for this listing is built from the listing exactly as the publish screen builds it, and once you have pasted it the listing is live under your own account. Nothing has been posted or changed by this reply.";
     const result = await resolveTicketWithPax(9102, ORG, {
       createCompletion: groundedModel([

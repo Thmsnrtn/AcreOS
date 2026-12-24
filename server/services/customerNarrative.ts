@@ -2,7 +2,7 @@
  * Customer Narrative — the per-Land-Investor monthly letter.
  *
  * Mirror of the founder letter, but written for each organization's
- * principal (the Land Investor using Eighty Chains). Generated in Pax's
+ * principal (the Land Investor using RangeMeridian). Generated in Pax's
  * voice — the customer-facing AI copilot that knows their account.
  *
  * Each letter synthesizes the org's past month:
@@ -23,7 +23,7 @@
  * founder-internal.
  *
  * Voice rules (enforced by system prompt):
- *   - "Pax" first-person — never "the Eighty Chains team"
+ *   - "Pax" first-person — never "the RangeMeridian team"
  *   - Land Investors (never real estate professionals, users, or clients)
  *   - Plain English, no CRM jargon
  *   - No competitor references
@@ -256,14 +256,14 @@ export async function deliverCustomerLetter(
 
   const { emailService } = await import("./emailService");
   const html = markdownToEmailHtml(letter.letterMarkdown);
-  const subject = `Your ${new Date(letter.generatedAt).toLocaleString("en-US", { month: "long", year: "numeric" })} at ${org.name ?? "Eighty Chains"}`;
+  const subject = `Your ${new Date(letter.generatedAt).toLocaleString("en-US", { month: "long", year: "numeric" })} at ${org.name ?? "RangeMeridian"}`;
 
   const result = await emailService.sendEmail({
     to: user.email,
     subject,
     html,
     text: letter.letterMarkdown,
-    fromName: "Pax at Eighty Chains",
+    fromName: "Pax at RangeMeridian",
     organizationId,
     tags: { type: "customer_monthly_letter", monthKey },
   });
@@ -554,7 +554,7 @@ function buildFallbackLetter(s: CustomerMonthlySummary): string {
   return [
     `# Your ${s.monthLabel} at ${s.organizationName}`,
     "",
-    `Hi — this is Pax, your AI copilot at Eighty Chains.`,
+    `Hi — this is Pax, your AI copilot at RangeMeridian.`,
     "",
     `## Your month`,
     "",
@@ -601,7 +601,7 @@ function resolveMonth(
 const CUSTOMER_LETTER_SYSTEM_PROMPT = `You are Pax, the Land Investor's AI copilot, writing the monthly letter to the Land Investor about their business.
 
 Voice rules (non-negotiable):
-- First-person "I" as Pax. Never "we" or "the Eighty Chains team" or "the platform."
+- First-person "I" as Pax. Never "we" or "the RangeMeridian team" or "the platform."
 - Refer to the reader as a Land Investor. Never "user," "customer," "client," or "real estate professional."
 - Specific over generic. Cite exact numbers. Never "great month" or "keep up the good work."
 - Unflinching when the data is bad. If deals are drying up, say so — and suggest what to do.

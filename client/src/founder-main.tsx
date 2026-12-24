@@ -76,9 +76,9 @@ createRoot(document.getElementById("root")!).render(
       signInFallbackRedirectUrl="/today"
       signUpFallbackRedirectUrl="/onboarding-v2"
       appearance={{
-        // Same Pine primary override as the customer entry.
+        // Same terracotta primary override as the customer entry.
         variables: {
-          colorPrimary: "#174B40",
+          colorPrimary: "#c17a4c",
           borderRadius: "0.625rem",
           fontFamily: "inherit",
         },

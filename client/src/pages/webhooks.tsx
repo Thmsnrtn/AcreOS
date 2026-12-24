@@ -203,7 +203,7 @@ export default function WebhooksPage() {
         <EmptyState
           icon={Webhook}
           headline="No webhook endpoints"
-          subtitle="Webhooks push events to any URL in real time — wire Eighty Chains into Zapier, Make, or your own systems."
+          subtitle="Webhooks push events to any URL in real time — wire RangeMeridian into Zapier, Make, or your own systems."
           cta={{
             label: "Add your first endpoint",
             onClick: () => setAddOpen(true),
@@ -396,7 +396,7 @@ export default function WebhooksPage() {
         title="Remove webhook endpoint?"
         description={
           pendingRemove
-            ? `Stop sending events to ${pendingRemove}. The endpoint will no longer receive any Eighty Chains webhooks until you re-add it. Existing in-flight payloads continue to retry but new events stop.`
+            ? `Stop sending events to ${pendingRemove}. The endpoint will no longer receive any RangeMeridian webhooks until you re-add it. Existing in-flight payloads continue to retry but new events stop.`
             : ""
         }
         confirmLabel="Yes, remove"

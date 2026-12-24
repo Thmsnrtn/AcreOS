@@ -13,7 +13,7 @@
  * the workflow screen read the same rule):
  *   - a workflow with a step that can send or spend needs canCreateCampaign
  *     to create, edit, turn on, test-run, install or delete;
- *   - a workflow that acts only inside Eighty Chains (tasks, record updates, team
+ *   - a workflow that acts only inside RangeMeridian (tasks, record updates, team
  *     notifications, delays) stays open to every role;
  *   - every role may turn any workflow OFF.
  *
@@ -68,7 +68,7 @@ describe("workflowCanSend — the rule", () => {
     for (const t of WORKFLOW_ACTION_TYPES) {
       expect(workflowCanSend([{ type: t, config: {} }]), t).toBe(!INTERNAL.has(t));
     }
-    // The two that reach outside Eighty Chains send.
+    // The two that reach outside RangeMeridian send.
     expect(workflowCanSend([{ type: "send_email", config: {} }])).toBe(true);
     expect(workflowCanSend([{ type: "run_agent_skill", config: {} }])).toBe(true);
   });
@@ -253,7 +253,7 @@ describe.runIf(realDbAvailable)("members cannot build, run or remove a sending w
     expect(rows).toHaveLength(0);
   });
 
-  it("create: a member may build a workflow that acts only inside Eighty Chains; an admin may build a sending one", async () => {
+  it("create: a member may build a workflow that acts only inside RangeMeridian; an admin may build a sending one", async () => {
     const quiet = await request(app).post("/api/workflows").set(as(memberId)).send({ name: `${tag}-q`, trigger: TRIGGER, actions: QUIET });
     expect(quiet.status, JSON.stringify(quiet.body)).toBe(201);
     const sending = await request(app).post("/api/workflows").set(as(adminId)).send({ name: `${tag}-s`, trigger: TRIGGER, actions: SEND });

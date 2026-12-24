@@ -276,15 +276,15 @@
       "landlord": "No notes serviced yet"
     },
     "notes.empty.subtitle": {
-      "land_investor": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "note_investor": "Import a note or a tape — Eighty Chains keeps each note's amortization schedule and the delinquency ladder, so you can see what is current and what is past due.",
-      "note_originator": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "note_servicer": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "tax_delinquent": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "wholesaler": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals.",
-      "subdivider": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "fix_flipper": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "landlord": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals."
+      "land_investor": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "note_investor": "Import a note or a tape — RangeMeridian keeps each note's amortization schedule and the delinquency ladder, so you can see what is current and what is past due.",
+      "note_originator": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "note_servicer": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "tax_delinquent": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "wholesaler": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals.",
+      "subdivider": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "fix_flipper": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "landlord": "Originate or import a note — RangeMeridian keeps the amortization schedule and each borrower's year-end interest totals."
     },
     "firstdeal.import.title": {
       "land_investor": "Bring in your first list",

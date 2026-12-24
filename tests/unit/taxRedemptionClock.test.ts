@@ -3,7 +3,7 @@
  *   - the countdown, the 90/30/7-day alert dates and which have been reached;
  *   - a redeemable deed in its period is LOCKED (do not improve, do not
  *     market) with what clears it; a lien says it is a lien, not the land;
- *   - marketable in Eighty Chains only with the deed held AND the quiet-title
+ *   - marketable in RangeMeridian only with the deed held AND the quiet-title
  *     petition filed or an attorney-reviewed exception recorded;
  *   - the county procedure's stated period is checked against the deadline
  *     and a mismatch is flagged, never resolved;
@@ -18,7 +18,7 @@ const base: ClockInput = {
   saleDate: "2026-04-01",
   redemptionDeadline: "2027-04-01",
   deadlineSource: "computed_preliminary",
-  deadlineBasis: "computed by Eighty Chains from its encoded GA rule — preliminary",
+  deadlineBasis: "computed by RangeMeridian from its encoded GA rule — preliminary",
   purchaseAmountCents: 1_250_000,
   today: "2026-12-31",
   procedurePeriod: null,

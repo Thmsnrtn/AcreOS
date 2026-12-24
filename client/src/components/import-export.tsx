@@ -237,7 +237,7 @@ export function ImportExportManager() {
       const res = await fetch(`/api/export/jobs/${jobId}/download`, { credentials: "include" });
       if (!res.ok) throw new Error("Couldn't download the export");
       const blob = await res.blob();
-      const filename = res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] || "eighty-chains-export.zip";
+      const filename = res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] || "rangemeridian-export.zip";
       downloadBlob(blob, filename);
     },
     onSuccess: () => {

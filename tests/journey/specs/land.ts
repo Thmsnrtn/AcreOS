@@ -858,7 +858,7 @@ export const landWalk: WalkSpec = defineWalkSpec({
       title: "Leg 9 — no payment link without the org's own processor (no platform fallback)",
       kind: "api",
       how: "GET /api/stripe/connect/payment-link/:noteId while the org has no connected Stripe account. Realdb also counts the note's payments.",
-      mustObserve: "400 naming the reason — Eighty Chains mints no link on its own account; no Stripe object is created. (Realdb: the note has 0 payments.)",
+      mustObserve: "400 naming the reason — RangeMeridian mints no link on its own account; no Stripe object is created. (Realdb: the note has 0 payments.)",
       async run(ctx) {
         const id = ctx.get<number>("note");
         const res = await ctx.api("GET", `/api/stripe/connect/payment-link/${id}`);

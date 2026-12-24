@@ -5,7 +5,7 @@
  * phrase check reads from `brand_profiles`. The single most important table
  * in the CMO stack.
  *
- * v1 has exactly one row (Eighty Chains). The schema and helpers are written so a
+ * v1 has exactly one row (RangeMeridian). The schema and helpers are written so a
  * second brand would be a new row, not a refactor — but no multi-tenant
  * abstraction layer is introduced yet (KISS).
  *
@@ -26,7 +26,7 @@ import { currentBrandNames } from "../../utils/storedProductName";
 const ACREOS_SLUG = "acreos";
 
 /**
- * Seed the canonical Eighty Chains brand profile without overwriting founder edits. Pulled from
+ * Seed the canonical RangeMeridian brand profile without overwriting founder edits. Pulled from
  * client/src/pages/landing/copy.ts and the existing TEMPLATE_CONTEXT
  * in adCreativeService.ts so the brand voice stays unified across the
  * landing page and the ad engine.
@@ -43,7 +43,7 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
 
   const profileData = {
     slug: ACREOS_SLUG,
-    displayName: "Eighty Chains",
+    displayName: "RangeMeridian",
     oneLiner: "The operating system for property investors — deepest in land",
     audiencePrimary:
       "Solo and small-team property investors doing 1-10 deals per month — land flippers, note investors, fix-and-flippers, wholesalers, subdividers, tax-delinquent buyers, buy-and-hold landlords. They hate spreadsheet chaos and 20-hour manual comps research.",
@@ -59,7 +59,7 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
     ],
     usps: [
       "Research parcels, organize deals, prepare offers, and manage seller-financed notes in one workspace",
-      "Pax helps investigate records and prepare work inside Eighty Chains",
+      "Pax helps investigate records and prepare work inside RangeMeridian",
       "Core land workflows, with additional property strategies at varying stages of readiness",
       "Prepares offers and deal documents for review and provider handoff",
       "Action trails and receipts for supported workflows",
@@ -101,8 +101,8 @@ export async function seedAcreosBrandProfile(): Promise<BrandProfile> {
       // an existing (possibly founder-edited) profile row is never rewritten.
       primaryColor: "#123B32",   // forest
       secondaryColor: "#192C28", // ink
-      accentColor: "#BFE04A",    // new-growth lime, for dark grounds only
-      logoPath: "/images/eighty-chains-mark.svg",
+      accentColor: "#B79A5B",    // brass
+      logoPath: "/images/brand-mark.svg",
       fonts: {
         display: "Fraunces", // serif on landing
         body: "Inter",       // sans body

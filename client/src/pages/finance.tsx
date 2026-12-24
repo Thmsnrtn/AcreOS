@@ -158,7 +158,7 @@ const FOLLOW_UP_OUTCOME_TOAST: Record<string, { title: string; description: stri
   },
   document_ready: {
     title: "Letter ready",
-    description: "The letter is written. Eighty Chains does not mail it — send it yourself.",
+    description: "The letter is written. RangeMeridian does not mail it — send it yourself.",
   },
   blocked: {
     title: "Not sent",
@@ -967,7 +967,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
       if (!res.ok) {
         // The server refuses with a NAMED reason when no processor is
         // connected — surface that reason rather than a bare status code.
-        // Eighty Chains never falls back to collecting on its own account.
+        // RangeMeridian never falls back to collecting on its own account.
         const body = await res.json().catch(() => ({} as { message?: string }));
         throw new Error(body.message || `Server returned ${res.status}`);
       }
@@ -975,7 +975,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
       setPaymentLink(data.paymentLink);
       toast({
         title: "Payment link created",
-        description: "Stripe hosts it on your own account — the payment settles to you, and Eighty Chains takes no cut.",
+        description: "Stripe hosts it on your own account — the payment settles to you, and RangeMeridian takes no cut.",
       });
     } catch (err: any) {
       toast({
@@ -1335,14 +1335,14 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                   <div className="p-3 rounded-full bg-muted/50 w-fit mx-auto mb-3">
                     <Settings className="w-6 h-6 text-muted-foreground" aria-hidden="true" />
                   </div>
-                  {/* Honest about WHY, and no fallback offered: Eighty Chains will
+                  {/* Honest about WHY, and no fallback offered: RangeMeridian will
                       not collect your borrower's payment onto its own account
                       (founder ruling 2026-07-29). The link uses the HASH form
                       — settings.tsx reads only the hash, so `?tab=payments`
                       (what this was) silently landed on the Account tab. */}
                   <p className="text-sm text-muted-foreground mb-3">
                     Connect your own Stripe account to accept card payments here. Until you do, there&rsquo;s
-                    nowhere for a borrower payment to land &mdash; Eighty Chains won&rsquo;t collect it for you.
+                    nowhere for a borrower payment to land &mdash; RangeMeridian won&rsquo;t collect it for you.
                   </p>
                   <Button asChild variant="outline" size="sm">
                     <Link href="/settings#billing">
@@ -1403,7 +1403,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         Share this link with the borrower. The payment is charged on your own Stripe
-                        account and pays out to you &mdash; Eighty Chains doesn&rsquo;t hold it or take a share.
+                        account and pays out to you &mdash; RangeMeridian doesn&rsquo;t hold it or take a share.
                       </p>
                     </div>
                   )}
@@ -2346,7 +2346,7 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
                   </FormControl>
                 </div>
                 <FormDescription>
-                  Leave blank if the note has no late-fee clause. Eighty Chains charges this amount as entered once the grace period passes. It does not check your state&apos;s limit on late fees.
+                  Leave blank if the note has no late-fee clause. RangeMeridian charges this amount as entered once the grace period passes. It does not check your state&apos;s limit on late fees.
                 </FormDescription>
                 <FormMessage />
               </FormItem>

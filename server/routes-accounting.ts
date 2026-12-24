@@ -222,7 +222,7 @@ router.get("/qbo-export", async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader("Content-Type", "text/plain");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="eighty-chains-journal-${from}-to-${to}.iif"`,
+        `attachment; filename="rangemeridian-journal-${from}-to-${to}.iif"`,
       );
       res.send(text);
       return;
@@ -343,7 +343,7 @@ function sendTaxIdentityError(res: Response, err: unknown): boolean {
 // ── POST /1098-batch ──────────────────────────────────────────────────────
 // Mortgage-interest-RECEIVED reporting, the servicer-side twin of the
 // 1099-INT batch above (Wave C, founder ruling #12(c)). A note servicer must
-// issue 1098s to its borrowers; until now Eighty Chains only let a borrower pull
+// issue 1098s to its borrowers; until now RangeMeridian only let a borrower pull
 // their own, so the tax story was one-sided.
 //
 // `refusals` and `exclusions` are surfaced in the response ON PURPOSE and are
@@ -532,7 +532,7 @@ router.get("/investor-income", async (req: AuthenticatedRequest, res: Response) 
 });
 
 // ── POST /investor-statements — generate per-LP statement PDFs ───────────
-// Linnea: "Eighty Chains computes each investor's share of every payment,
+// Linnea: "RangeMeridian computes each investor's share of every payment,
 // generates per-investor 1099-INTs." This is that surface — the
 // downstream form-1099-vs-K-1 choice still belongs to the user's CPA
 // because pool legal structure determines it.

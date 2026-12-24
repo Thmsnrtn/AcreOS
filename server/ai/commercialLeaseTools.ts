@@ -277,7 +277,7 @@ export async function paxGetLeaseCamStatus(orgId: number, leaseId: unknown): Pro
     data: {
       coverage: coverage(
         "this answer reads the CAM terms, expense pools and generated statements recorded for ONE lease in THIS account. " +
-          "A statement is a calculation from the expenses and share recorded here — the lease itself governs any dispute about it, and Eighty Chains does not settle one.",
+          "A statement is a calculation from the expenses and share recorded here — the lease itself governs any dispute about it, and RangeMeridian does not settle one.",
       ),
       asOf: clock.now().toISOString().slice(0, 10),
       leaseId: lease.id,
@@ -336,7 +336,7 @@ function isRealDate(s: string): boolean {
  * insert the sales-report route performs (a re-report for the same period
  * replaces the earlier figure and is marked as an amendment, as the route
  * marks it). It posts no charge, computes no overage and verifies nothing
- * about the sales — Eighty Chains records what was reported; it does not audit
+ * about the sales — RangeMeridian records what was reported; it does not audit
  * a tenant's books.
  */
 export async function paxRecordTenantSalesReport(
@@ -413,7 +413,7 @@ export async function paxRecordTenantSalesReport(
     data: {
       message:
         "Recorded the sales report on the lease. This records the figure the tenant reported — " +
-        "Eighty Chains did not verify the sales, computed no percentage rent from it, and posted no charge.",
+        "RangeMeridian did not verify the sales, computed no percentage rent from it, and posted no charge.",
       leaseId: lease.id,
       reportId: saved?.id ?? null,
       periodStart,

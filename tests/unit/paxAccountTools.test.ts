@@ -174,7 +174,7 @@ describe("quote_outbound_cost reads the same prices the campaign send charges", 
     expect(r.data.chargedTo).toBe("acreos_credits");
   });
 
-  it("texts on the org's own Twilio number cost no Eighty Chains credits; without one they cannot send", async () => {
+  it("texts on the org's own Twilio number cost no RangeMeridian credits; without one they cannot send", async () => {
     const own: any = await run("quote_outbound_cost", { channel: "sms", recipients: 10 });
     expect(own.data).toMatchObject({ listPriceCredits: CAMPAIGN_SEND_PRICE_CREDITS.sms, unitCredits: 0, chargedTo: "your_own_account", blocked: false });
     H.reads.readSendRails.mockResolvedValueOnce({ ownMailAccount: false, ownEmailAccount: false, emailCanSend: false, smsConnected: false });

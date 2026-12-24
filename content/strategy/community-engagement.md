@@ -1,4 +1,4 @@
-# Eighty Chains Community Engagement Strategy
+# RangeMeridian Community Engagement Strategy
 
 ## Facebook — Land Investing (43K members)
 
@@ -8,11 +8,11 @@
 - The "18 Free Data Sources" post (pure value, CTA only at the very bottom of the blog post)
 - Deal analysis breakdowns (anonymized): "Here's how I evaluate a 10-acre parcel in Hudspeth County"
 - Quick tips: "Always check FEMA NFHL before making an offer — here's how..."
-- Once trust is established (2+ weeks of value): casual mention of Eighty Chains when directly relevant
+- Once trust is established (2+ weeks of value): casual mention of RangeMeridian when directly relevant
 
 **What NOT to do:**
 - Don't post "check out my new app" — it will be deleted and you'll be flagged
-- Don't reply to every question with "Eighty Chains does that" — it reads as spam
+- Don't reply to every question with "RangeMeridian does that" — it reads as spam
 - Don't DM people unsolicited about the product
 - Don't argue with moderators. Ever.
 
@@ -56,7 +56,7 @@
 
 **Pitch angle:** "How I Built an AI-Powered Land Investing Platform Using 18 Free Government Data Sources"
 
-**Why it fits:** Seth covers tools, data, and systems for land investors. An episode about free government data sources is pure value for his audience, with Eighty Chains as the practical example.
+**Why it fits:** Seth covers tools, data, and systems for land investors. An episode about free government data sources is pure value for his audience, with RangeMeridian as the practical example.
 
 **How to reach:** seth@retipster.com — reference your engagement in his community first
 
@@ -66,7 +66,7 @@
 
 **Pitch angle:** "The Data Advantage: Free Government Data Sources Every Land Investor Should Know"
 
-**Why it fits:** Casual, practical audience. The "free data" angle is immediately useful regardless of whether listeners use Eighty Chains.
+**Why it fits:** Casual, practical audience. The "free data" angle is immediately useful regardless of whether listeners use RangeMeridian.
 
 **How to reach:** Through the Casual Fridays website contact form or Adam's social media
 
@@ -92,11 +92,11 @@
 
 ## General Engagement Principles
 
-1. **Value first, always.** Every post and comment should teach something useful. If it doesn't stand on its own without mentioning Eighty Chains, don't post it.
+1. **Value first, always.** Every post and comment should teach something useful. If it doesn't stand on its own without mentioning RangeMeridian, don't post it.
 
 2. **Be specific.** "Use government data" is useless. "Query the FEMA NFHL API with lat/lng coordinates to get the flood zone designation" is useful.
 
-3. **Be honest about limitations.** If someone asks about a feature Eighty Chains doesn't have, say so. Credibility compounds.
+3. **Be honest about limitations.** If someone asks about a feature RangeMeridian doesn't have, say so. Credibility compounds.
 
 4. **Track what works.** Note which posts drive profile visits, DMs, or signups. Double down on those topics.
 

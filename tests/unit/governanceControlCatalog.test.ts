@@ -59,7 +59,7 @@ describe("governance control catalog", () => {
 
   it("renders a Markdown table with a row per control", () => {
     const md = renderControlCatalogMarkdown();
-    expect(md).toMatch(/# Eighty Chains Governance Control Catalog/);
+    expect(md).toMatch(/# RangeMeridian Governance Control Catalog/);
     expect(md).toMatch(/\| id \| control \| kind \| fail-mode \|/);
     for (const c of GOVERNANCE_CONTROLS) expect(md).toContain(`| ${c.id} |`);
   });

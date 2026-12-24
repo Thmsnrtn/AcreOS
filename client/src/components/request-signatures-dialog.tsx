@@ -152,7 +152,7 @@ export function RequestSignaturesDialog({
               <div>
                 <p className="font-medium text-foreground">Signing links ready</p>
                 <p className="text-xs text-muted-foreground">
-                  Each recipient has a unique link below. They don't need an Eighty Chains account —
+                  Each recipient has a unique link below. They don't need a RangeMeridian account —
                   they land on a public signing page, draw or type their signature, and submit.
                 </p>
               </div>

@@ -15,7 +15,7 @@
 import type { PeriodicStatement } from "@shared/schema/reg-z";
 import { borrowerLegend } from "@shared/notes/borrowerLegend";
 
-const PRIMARY = "#174B40"; // Fieldstone Pine
+const PRIMARY = "#9C4221";
 const TEXT = "#1f2937";
 const MUTED = "#6b7280";
 const RULE = "#e5e7eb";

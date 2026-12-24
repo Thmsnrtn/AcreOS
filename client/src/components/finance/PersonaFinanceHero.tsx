@@ -387,7 +387,7 @@ export function PersonaFinanceHero() {
 
 // ── Shared sub-pieces ────────────────────────────────────────────────────
 
-/** A "not tracked yet" tile for figures Eighty Chains doesn't yet store. Honest empty. */
+/** A "not tracked yet" tile for figures RangeMeridian doesn't yet store. Honest empty. */
 function NotTrackedStat({ label, why, testId }: { label: string; why: string; testId?: string }) {
   return (
     <div>
@@ -502,7 +502,7 @@ function OriginatorHero({ m }: { m: OriginatorMetrics }) {
       <div className="mb-4 rounded-card bg-muted/30 p-3">
         <NotTrackedStat
           label="Spread vs cost of funds"
-          why="Eighty Chains doesn't store your cost of capital yet — add it to see origination spread."
+          why="RangeMeridian doesn't store your cost of capital yet — add it to see origination spread."
           testId="text-orig-spread"
         />
       </div>

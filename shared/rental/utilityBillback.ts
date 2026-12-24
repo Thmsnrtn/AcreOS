@@ -538,8 +538,8 @@ export function computeUtilityBillback(args: UtilityBillbackArgs): UtilityBillba
 
 /** The sentence every statement carries: a proposal, never a charge. */
 const BILLBACK_NO_CHARGE_NOTICE =
-  "This is a statement of how the bill splits. Eighty Chains has not charged anyone and moved no money; " +
-  "you bill each pad on your own account, outside Eighty Chains.";
+  "This is a statement of how the bill splits. RangeMeridian has not charged anyone and moved no money; " +
+  "you bill each pad on your own account, outside RangeMeridian.";
 
 const methodLabelOf = (result: UtilityBillbackResult): string =>
   result.method === "submeter"

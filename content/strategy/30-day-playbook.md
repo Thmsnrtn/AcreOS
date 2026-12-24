@@ -1,4 +1,4 @@
-# Eighty Chains 30-Day Post-Deploy Playbook
+# RangeMeridian 30-Day Post-Deploy Playbook
 
 ## Week 1: Deploy & Recruit
 
@@ -20,7 +20,7 @@
 ### Day 3 — First Outreach
 - Send beta DM #1 (beginner persona) to someone who posted "what software?" in a land investing group
 - Post "18 Free Data Sources Every Land Investor Should Know" in one Facebook group
-- Don't pitch Eighty Chains in the post — pure value. CTA is the closing paragraph of the blog post.
+- Don't pitch RangeMeridian in the post — pure value. CTA is the closing paragraph of the blog post.
 - Respond to 3 community questions with genuine, detailed answers (no product mention)
 
 ### Day 4 — Continue Outreach
@@ -77,8 +77,8 @@
 ### Day 18-19 — User Interviews
 - Schedule 15-minute calls with each active beta user
 - The 7 questions:
-  1. What were you using before Eighty Chains?
-  2. What's the first thing you do when you open Eighty Chains?
+  1. What were you using before RangeMeridian?
+  2. What's the first thing you do when you open RangeMeridian?
   3. What's the most useful feature you've found?
   4. What's confusing or annoying?
   5. What's missing that would make you pay for it?

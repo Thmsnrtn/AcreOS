@@ -5,19 +5,19 @@
  * A customer's postcards and letters go out on exactly one of two lanes:
  *
  *   own_account — the org's OWN Lob (or PostGrid) key. The provider bills the
- *                 org directly; Eighty Chains charges no credits and never touches
+ *                 org directly; RangeMeridian charges no credits and never touches
  *                 its own provider account for the piece.
- *   house       — Eighty Chains house mail: Eighty Chains' own Lob account. Every house
+ *   house       — RangeMeridian house mail: RangeMeridian's own Lob account. Every house
  *                 piece carries the ORG's own VERIFIED sender identity as its
  *                 return address, and is PRE-PAID from the org's PURCHASED
  *                 credits only — never the included monthly pool, a trial
  *                 allowance, a sponsor pool or any grant — at a charge that
- *                 covers what the piece costs Eighty Chains
+ *                 covers what the piece costs RangeMeridian
  *                 (shared/billing/house-mail-pricing.ts).
  *
  * Anything else is `refused`, in plain words, before any provider is
  * contacted — no key, no verified identity, no house account, or a spec
- * Eighty Chains has no recorded cost for means nothing prints and nothing is charged.
+ * RangeMeridian has no recorded cost for means nothing prints and nothing is charged.
  *
  * Scope: physical mail only. Counterparty email and SMS stay strictly BYO
  * (emailService purpose lanes, smsService requireByoIdentity) — this module
@@ -201,7 +201,7 @@ export function letterRenderCacheBytes(): number {
  * decisions 2026-10-18):
  *   - an https URL (SSRF-guarded) serving a PDF → fetched once, counted, and
  *     those exact bytes are what Lob is sent;
- *   - HTML → rendered by Eighty Chains at Lob's letter size (letterRender.ts),
+ *   - HTML → rendered by RangeMeridian at Lob's letter size (letterRender.ts),
  *     counted, and that rendered PDF is what Lob is sent;
  *   - anything else, or a fetch that fails → unknown.
  * A render that fails is its own answer (render_failed). Never throws.
@@ -241,11 +241,11 @@ async function prepareLetterPdf(file: string | null | undefined): Promise<Letter
 /**
  * The `file` a house letter is sent to Lob with: the counted PDF itself, as a
  * multipart upload (lob SDK: `{ value, options }`), so Lob prints exactly the
- * pages Eighty Chains counted and charged for and never re-renders anything.
+ * pages RangeMeridian counted and charged for and never re-renders anything.
  */
 export function houseLetterFile(lane: HouseMailLane): { value: Buffer; options: { filename: string; contentType: string } } {
   if (!lane.letterPdf) {
-    throw new ProviderNotContactedError("Eighty Chains mail has no counted PDF for this letter, so nothing was mailed.");
+    throw new ProviderNotContactedError("RangeMeridian mail has no counted PDF for this letter, so nothing was mailed.");
   }
   return { value: lane.letterPdf.bytes, options: { filename: "letter.pdf", contentType: "application/pdf" } };
 }
@@ -267,9 +267,9 @@ async function houseMailMaxLetterPages(): Promise<number> {
 }
 
 /**
- * Eighty Chains' provider cost for one piece of `key`, in cents: a founder setting
+ * RangeMeridian's provider cost for one piece of `key`, in cents: a founder setting
  * when one is set, else the legacy env knob, else the compiled table. This is
- * the ONE place Eighty Chains' mail cost is read — the house charge and the COGS
+ * the ONE place RangeMeridian's mail cost is read — the house charge and the COGS
  * ledger posting both come through here.
  */
 async function houseMailProviderCostCents(key: HouseMailSpecKey): Promise<number> {
@@ -304,7 +304,7 @@ async function listedCreditsFor(kind: MailPieceKind): Promise<number> {
 }
 
 /**
- * The house price of one piece of `spec`, or null when Eighty Chains has no recorded
+ * The house price of one piece of `spec`, or null when RangeMeridian has no recorded
  * cost for it (refused, never guessed). `listedCredits` lets a surface with its
  * own listed price (the campaign send) price through the same floor.
  *
@@ -426,7 +426,7 @@ function isVerifiedSenderIdentityFor(
 }
 
 const BOTH_WAYS =
-  "Buy credits for Eighty Chains mail in Settings → Usage & Credits, or connect your own Lob key in Settings → Your provider keys.";
+  "Buy credits for RangeMeridian mail in Settings → Usage & Credits, or connect your own Lob key in Settings → Your provider keys.";
 
 interface MailLaneInputs {
   organizationId: number;
@@ -435,7 +435,7 @@ interface MailLaneInputs {
   via: OwnMailProvider;
   /** True when the org holds its OWN key for `via`. */
   hasOwnKey: boolean;
-  /** True when Eighty Chains' own Lob account can send at all. */
+  /** True when RangeMeridian's own Lob account can send at all. */
   houseConfigured: boolean;
   /** The return address the piece would carry (the org's default when the caller names none). */
   senderIdentity: MailSenderIdentity | null | undefined;
@@ -450,7 +450,7 @@ interface MailLaneInputs {
 /**
  * Pure: the lane for one piece. Own key first (no credits, the provider bills
  * the org); otherwise house mail on Lob, which requires a verified identity
- * and a spec Eighty Chains knows the cost of; otherwise a refusal that says what is
+ * and a spec RangeMeridian knows the cost of; otherwise a refusal that says what is
  * missing and names both ways forward.
  */
 function decideMailLane(input: MailLaneInputs): MailLane {
@@ -463,7 +463,7 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       reason: "house_mail_unavailable",
       message:
         "PostGrid mail goes out only on your own PostGrid key. Connect it in Settings → Your provider keys, " +
-        "or send through Eighty Chains mail on Lob instead.",
+        "or send through RangeMeridian mail on Lob instead.",
     };
   }
   if (!input.senderIdentity) {
@@ -471,7 +471,7 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       lane: "refused",
       reason: "no_sender_identity",
       message:
-        "Eighty Chains mail needs your own return address. Add one in Mail Settings and verify it, " +
+        "RangeMeridian mail needs your own return address. Add one in Mail Settings and verify it, " +
         "or connect your own Lob key in Settings → Your provider keys.",
     };
   }
@@ -480,7 +480,7 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       lane: "refused",
       reason: "sender_identity_unverified",
       message:
-        `Eighty Chains mail only goes out under a verified return address, and "${input.senderIdentity.name}" ` +
+        `RangeMeridian mail only goes out under a verified return address, and "${input.senderIdentity.name}" ` +
         "is not verified yet. Verify it in Mail Settings, or connect your own Lob key in Settings → Your provider keys.",
     };
   }
@@ -490,7 +490,7 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       lane: "refused",
       reason: "letter_render_failed",
       message:
-        "Eighty Chains mail couldn't lay this letter out to count its pages, so nothing was charged or mailed. " +
+        "RangeMeridian mail couldn't lay this letter out to count its pages, so nothing was charged or mailed. " +
         "Try again, send it as a one-page PDF, or use your own Lob key (Settings → Your provider keys).",
     };
   }
@@ -500,7 +500,7 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       lane: "refused",
       reason: "letter_over_max",
       message:
-        `Eighty Chains mail prints letters of up to ${maxPages} pages, and this letter is ${input.spec.pages}. ` +
+        `RangeMeridian mail prints letters of up to ${maxPages} pages, and this letter is ${input.spec.pages}. ` +
         "Use your own Lob key (Settings → Your provider keys) to send it.",
     };
   }
@@ -517,8 +517,8 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       lane: "refused",
       reason: "letter_pages_unconfirmed",
       message:
-        "Eighty Chains mail prints only letters whose length it can confirm, and this letter's can't be (it is neither " +
-        "HTML Eighty Chains can lay out nor a PDF it can read). Send it as HTML or a one-page PDF, or use your own Lob key " +
+        "RangeMeridian mail prints only letters whose length it can confirm, and this letter's can't be (it is neither " +
+        "HTML RangeMeridian can lay out nor a PDF it can read). Send it as HTML or a one-page PDF, or use your own Lob key " +
         "(Settings → Your provider keys).",
     };
   }
@@ -527,7 +527,7 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       lane: "refused",
       reason: "unknown_spec",
       message:
-        "Eighty Chains mail can't print this piece yet — it has no recorded price for that size, page count or mail class. " +
+        "RangeMeridian mail can't print this piece yet — it has no recorded price for that size, page count or mail class. " +
         "Send a one-page letter or a 4×6, 6×9 or 6×11 postcard, or connect your own Lob key in Settings → Your provider keys.",
     };
   }
@@ -536,7 +536,7 @@ function decideMailLane(input: MailLaneInputs): MailLane {
       lane: "refused",
       reason: "house_mail_unavailable",
       message:
-        "Eighty Chains mail is not available on this deployment yet. Connect your own Lob key in " +
+        "RangeMeridian mail is not available on this deployment yet. Connect your own Lob key in " +
         "Settings → Your provider keys to send now.",
     };
   }
@@ -551,9 +551,9 @@ function decideMailLane(input: MailLaneInputs): MailLane {
   };
 }
 
-/** True when Eighty Chains' own Lob account resolves (under the live-send interlock). */
+/** True when RangeMeridian's own Lob account resolves (under the live-send interlock). */
 /**
- * True only when Eighty Chains' own Lob account would PRINT a piece: the live-send
+ * True only when RangeMeridian's own Lob account would PRINT a piece: the live-send
  * interlock is armed AND the platform key it resolves is a live key. A test
  * key (or a disarmed interlock, which only ever hands out the test key) prints
  * nothing — so there is no house lane to charge for, and a piece is never
@@ -613,7 +613,7 @@ export async function resolveMailLane(
   }
   // The house account is only probed — and a letter's file only fetched to
   // count its pages — once the identity would pass: a refused identity never
-  // touches anything of Eighty Chains'.
+  // touches anything of RangeMeridian's.
   const identityOk = isVerifiedSenderIdentityFor(organizationId, senderIdentity);
   // A house letter is rendered (HTML) or fetched (PDF URL) BEFORE anything is
   // charged, its pages counted, and that PDF is what Lob will print.
@@ -702,7 +702,7 @@ export type HouseChargeable = { creditsPerPiece: number; price: { key: string; l
 function shortMessage(lane: HouseChargeable, units: number): string {
   const total = lane.creditsPerPiece * units;
   return (
-    `Eighty Chains mail is paid from purchased credits only: this needs ${total} credit${total === 1 ? "" : "s"} ` +
+    `RangeMeridian mail is paid from purchased credits only: this needs ${total} credit${total === 1 ? "" : "s"} ` +
     `(${lane.creditsPerPiece} per ${lane.price.label.toLowerCase()}) and your purchased balance is short. ` +
     `Nothing was mailed. ${BOTH_WAYS}`
   );
@@ -750,7 +750,7 @@ export async function chargeHouseMail(args: {
         externalEventId: args.externalEventId,
         postedAt: clock.now(),
         postedBy: HOUSE_LEDGER_POSTED_BY(key),
-        notes: args.notes ?? `Eighty Chains mail: ${units} × ${args.lane.price.label}`,
+        notes: args.notes ?? `RangeMeridian mail: ${units} × ${args.lane.price.label}`,
       })
       .onConflictDoNothing({ target: financialLedger.externalEventId })
       .returning({ id: financialLedger.id });
@@ -782,7 +782,7 @@ export async function chargeHouseMail(args: {
       type: "debit",
       amountCents: -cents,
       balanceAfterCents: updated.newBalance,
-      description: `Eighty Chains mail: ${units} × ${args.lane.price.label}`,
+      description: `RangeMeridian mail: ${units} × ${args.lane.price.label}`,
       metadata: { source: "house-mail", specKey: key, units, creditsPerPiece: args.lane.creditsPerPiece, externalEventId: args.externalEventId },
     });
     return { externalEventId: args.externalEventId, debitedCents: cents, units, replay: false };
@@ -824,7 +824,7 @@ export async function chargeHouseMailPiece(args: {
   } catch (err) {
     if (err instanceof MailLaneRefusedError) throw new ProviderNotContactedError(err.message, err);
     throw new ProviderNotContactedError(
-      "The Eighty Chains mail credit charge could not be taken, so nothing was mailed.",
+      "The RangeMeridian mail credit charge could not be taken, so nothing was mailed.",
       err instanceof Error ? err : undefined,
     );
   }
@@ -834,8 +834,8 @@ export async function chargeHouseMailPiece(args: {
 
 /**
  * How a LEAD-address check may run. The one-off check of the org's own return
- * address (sender identity) stays free on Eighty Chains' account and does not come
- * through here. Lead addresses run on the org's own Lob key; on Eighty Chains'
+ * address (sender identity) stays free on RangeMeridian's account and does not come
+ * through here. Lead addresses run on the org's own Lob key; on RangeMeridian's
  * account only once the founder has set a per-check cost, and then each check
  * is pre-paid from purchased credits at the self-funding minimum.
  */
@@ -947,7 +947,7 @@ export interface MailLaneSummary {
   ownKeys: Record<OwnMailProvider, boolean>;
   /** Credits per house piece, per kind: the cheapest spec of each (the headline numbers). */
   houseRates: Record<MailPieceKind, number>;
-  /** Every spec Eighty Chains mail prints, with its credits per piece. */
+  /** Every spec RangeMeridian mail prints, with its credits per piece. */
   housePrices: Array<{ key: HouseMailSpecKey; label: string; kind: MailPieceKind; creditsPerPiece: number }>;
   /** Purchased credits house mail may spend (grants excluded). */
   purchasedCredits: number;

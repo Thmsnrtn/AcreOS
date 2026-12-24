@@ -137,7 +137,7 @@ export function buildRouterShipment(ship: FlushShipment, pieces: FlushPiece[]): 
     feature: "outreach_mail_queue",
     // Only a shipment recorded as HOUSE-PREPAID (purchased credits debited at
     // queue for every piece) skips the per-piece charge at send; the flusher
-    // returns the share of any piece that cost Eighty Chains nothing. Anything else
+    // returns the share of any piece that cost RangeMeridian nothing. Anything else
     // — a house letter charged at send, an own-key or pool-funded shipment —
     // is charged (or not) by the lane it resolves to at send.
     housePrepaid: ship.fundingLane === "house_prepaid" || (ship.fundingLane == null && (ship.debitedCents ?? 0) > 0 && ship.provider === "lob"),
@@ -177,7 +177,7 @@ async function refundShipment(ship: FlushShipment, reason: string, alreadyRefund
  * founder decision 2026-10-17 B) is not acquisition spend and is not booked.
  */
 async function bookFreeSendAcquisitionCogs(ship: FlushShipment): Promise<void> {
-  // Only an Eighty Chains-funded allowance (the credit pool) is acquisition spend.
+  // Only a RangeMeridian-funded allowance (the credit pool) is acquisition spend.
   // House mail is paid by the org (purchased credits — at queue or per piece
   // at send) and an own-key shipment by the org's own Lob account.
   if (ship.fundingLane != null && ship.fundingLane !== "pool") return;
@@ -450,7 +450,7 @@ async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
     );
     return "sent";
   }
-  // Pre-paid pieces that cost Eighty Chains nothing (Lob's test environment, a
+  // Pre-paid pieces that cost RangeMeridian nothing (Lob's test environment, a
   // simulated send, or the org's own key at send) get their share back.
   const unbilled = Math.min(route.result.unbilledPieceCount ?? 0, sentPieces.length);
   if (unbilled > 0 && ship.debitEventKey && (ship.debitedCents ?? 0) > 0) {
@@ -459,7 +459,7 @@ async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
       originalEventId: ship.debitEventKey,
       refundKey: `${ship.debitEventKey}:unbilled:refund`,
       amountCents: debitShareCents(ship, unbilled),
-      reason: `${unbilled} pre-paid piece(s) cost Eighty Chains nothing (test, simulated or own-key send)`,
+      reason: `${unbilled} pre-paid piece(s) cost RangeMeridian nothing (test, simulated or own-key send)`,
     }).catch((e) =>
       logger.error("[mailFlusher] unbilled-piece refund failed", e instanceof Error ? e : undefined, { metadata: { shipmentId: ship.id } }),
     );

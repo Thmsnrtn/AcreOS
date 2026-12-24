@@ -142,6 +142,6 @@ describe.runIf(realDbAvailable)("Settings > Import", () => {
     await jobs.runImportJob(job);
     const res = await request(app).get(`/api/import/jobs/${job.id}`);
     expect(res.body).toMatchObject({ status: "completed", successCount: 600, duplicatesSkipped: 1 });
-    expect(res.body.result.skipReasons).toEqual([{ reason: "A lead with this email is already in Eighty Chains", count: 1, rows: [602] }]);
+    expect(res.body.result.skipReasons).toEqual([{ reason: "A lead with this email is already in RangeMeridian", count: 1, rows: [602] }]);
   }, 60_000);
 });

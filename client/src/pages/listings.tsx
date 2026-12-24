@@ -96,7 +96,7 @@ type ListingFormValues = z.infer<typeof listingFormSchema>;
 // Status → semantic --acr-* tone (Tier 1 pattern). Re-skins automatically
 // across all five themes; replaces raw green/yellow/blue/red hardcodes.
 // `listed` (on the market on the operator's own word, L-DEF-1 Option C) and
-// `active` (a channel accepted the posting through Eighty Chains) share a tone.
+// `active` (a channel accepted the posting through RangeMeridian) share a tone.
 const ON_MARKET_TONE = "bg-acr-pos-soft text-acr-pos-soft-ink border-transparent";
 const STATUS_COLORS: Record<string, string> = {
   draft: "bg-acr-surface-2 text-acr-ink-3 border-transparent",
@@ -271,7 +271,7 @@ export default function ListingsPage() {
   // Mark as listed — the operator's own statement that the listing is on
   // the market (they posted it themselves, wherever they posted it;
   // L-DEF-1 Option C). Recorded as their word: channels still show exactly
-  // what Eighty Chains itself posted, and `active` keeps its stricter meaning.
+  // what RangeMeridian itself posted, and `active` keeps its stricter meaning.
   const markListedMutation = useOptimisticUpdate<{ id: number; status: string }>({
     mutationFn: async ({ id }) => apiRequest("POST", `/api/listings/${id}/mark-listed`),
     listKeys: [["/api/listings"]],
@@ -654,7 +654,7 @@ export default function ListingsPage() {
           <EmptyState
             icon={Building}
             headline="No listings live"
-            subtitle="Create your first listing — Eighty Chains prepares the copy. Land.com and Facebook post on your own account with each, which can't be connected yet; Craigslist gets ready-to-paste text."
+            subtitle="Create your first listing — RangeMeridian prepares the copy. Land.com and Facebook post on your own account with each, which can't be connected yet; Craigslist gets ready-to-paste text."
             cta={{
               label: "Create listing",
               onClick: () => setIsCreateOpen(true),
@@ -974,7 +974,7 @@ export default function ListingsPage() {
               <DialogDescription>
                 {lastPublishResults
                   ? "Results from your last publish attempt."
-                  : "Choose channels. Craigslist returns ready-to-paste text; every other channel posts only on your own account, which Eighty Chains can't connect yet."}
+                  : "Choose channels. Craigslist returns ready-to-paste text; every other channel posts only on your own account, which RangeMeridian can't connect yet."}
               </DialogDescription>
             </DialogHeader>
             <form
@@ -985,7 +985,7 @@ export default function ListingsPage() {
               }}
             >
               <p className="text-xs text-muted-foreground" data-testid="text-publish-disclaimer">
-                Automatic posting runs on your own account with each channel, and Eighty Chains can&apos;t connect one yet. Every
+                Automatic posting runs on your own account with each channel, and RangeMeridian can&apos;t connect one yet. Every
                 channel except Craigslist comes back as{" "}
                 <span className="font-medium">not connected</span> and nothing is posted — post it there yourself.
               </p>
@@ -1169,7 +1169,7 @@ export default function ListingsPage() {
           open={!!pendingUnpublish}
           onOpenChange={(open) => { if (!open) setPendingUnpublish(null); }}
           title={`Unpublish "${pendingUnpublish?.title}"?`}
-          description="Withdraws the listing in Eighty Chains. It does not by itself remove copies already live on other sites: each channel below then shows if it needs a take-down or manual removal. View counts and inquiries are preserved; you can re-publish later."
+          description="Withdraws the listing in RangeMeridian. It does not by itself remove copies already live on other sites: each channel below then shows if it needs a take-down or manual removal. View counts and inquiries are preserved; you can re-publish later."
           confirmLabel="Unpublish"
           onConfirm={() => {
             if (pendingUnpublish) unpublishMutation.mutate({ id: pendingUnpublish.id });

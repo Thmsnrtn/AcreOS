@@ -15,12 +15,12 @@ type Db = Pick<typeof import("../../db")["db"], "insert" | "select">;
 function deadlineRule(state: string, source: "computed_preliminary" | "operator_entered", operatorSource?: string): TaxRuleCited {
   if (source === "operator_entered") return { kind: "county_record", source: operatorSource ?? "entered by the operator from the county's records" };
   const rule = STATE_REDEMPTION_RULES[state.toUpperCase()];
-  return { kind: "preliminary_state_rule", state: state.toUpperCase(), citation: rule?.citation ?? null, note: "computed by Eighty Chains from its encoded state rule — preliminary, not attorney-reviewed; confirm with the county" };
+  return { kind: "preliminary_state_rule", state: state.toUpperCase(), citation: rule?.citation ?? null, note: "computed by RangeMeridian from its encoded state rule — preliminary, not attorney-reviewed; confirm with the county" };
 }
 
 /**
  * What a COMPUTED deadline rests on, with the county's procedure object
- * considered. The date is computed from Eighty Chains' encoded state rule; when the
+ * considered. The date is computed from RangeMeridian's encoded state rule; when the
  * county's current procedure is county-verified and its stated redemption
  * period gives the SAME date from the sale date, the date rests on that
  * sourced, verified period and cites it. Otherwise (no procedure, unverified,
@@ -46,7 +46,7 @@ export async function deadlineRuleFor(
 
 /**
  * The quiet-title petition was filed: on the calendar with what it rests on —
- * the operator's record on the case, not a statute (Eighty Chains does not file).
+ * the operator's record on the case, not a statute (RangeMeridian does not file).
  */
 export async function registerQuietTitleFiled(db: Db, a: { organizationId: number; certificateId: string; caseId: string; stepId: string; date: string; recordedBy: string }): Promise<void> {
   await db.insert(taxEvents).values({

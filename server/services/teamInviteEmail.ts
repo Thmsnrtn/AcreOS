@@ -1,9 +1,9 @@
 /**
- * Team-invite email: the one place a seat invitation leaves Eighty Chains by mail.
+ * Team-invite email: the one place a seat invitation leaves RangeMeridian by mail.
  *
- * LANE. This is Eighty Chains inviting a person onto Eighty Chains on the inviting
+ * LANE. This is RangeMeridian inviting a person onto RangeMeridian on the inviting
  * customer's behalf: account mail, not deal mail. It rides the `system` lane
- * (`purpose: "system"`, "Eighty Chains talking to its own users"). The invitee is
+ * (`purpose: "system"`, "RangeMeridian talking to its own users"). The invitee is
  * nobody's seller, buyer or borrower, and nothing here touches a counterparty
  * identity or weakens the counterparty guard. The lane is declared explicitly,
  * and `transactional: true` keeps the marketing unsubscribe footer off a
@@ -104,22 +104,22 @@ function compose(
   const address = oneLine(t.email, 254);
   const replaces = t.reissued ? "This link replaces any invitation link you were sent earlier." : "";
 
-  const subject = `${inviter} invited you to join ${orgName} on Eighty Chains`;
+  const subject = `${inviter} invited you to join ${orgName} on RangeMeridian`;
   const text = [
-    `${inviter} invited you to join ${orgName} on Eighty Chains as ${role}.`,
+    `${inviter} invited you to join ${orgName} on RangeMeridian as ${role}.`,
     "",
     "Accept the invitation:",
     link,
     "",
-    `The invitation is for ${address}: sign in to Eighty Chains, or create an account, with that same address. It expires on ${expires}.`,
+    `The invitation is for ${address}: sign in to RangeMeridian, or create an account, with that same address. It expires on ${expires}.`,
     ...(replaces ? ["", replaces] : []),
     "",
     "If you weren't expecting this, you can ignore this email. Nothing changes unless you accept.",
   ].join("\n");
   const html = [
-    `<p><strong>${escapeHtml(inviter)}</strong> invited you to join <strong>${escapeHtml(orgName)}</strong> on Eighty Chains as ${escapeHtml(role)}.</p>`,
+    `<p><strong>${escapeHtml(inviter)}</strong> invited you to join <strong>${escapeHtml(orgName)}</strong> on RangeMeridian as ${escapeHtml(role)}.</p>`,
     `<p><a href="${escapeHtml(link)}">Accept the invitation</a></p>`,
-    `<p>The invitation is for ${escapeHtml(address)}: sign in to Eighty Chains, or create an account, with that same address. It expires on ${escapeHtml(expires)}.</p>`,
+    `<p>The invitation is for ${escapeHtml(address)}: sign in to RangeMeridian, or create an account, with that same address. It expires on ${escapeHtml(expires)}.</p>`,
     ...(replaces ? [`<p>${escapeHtml(replaces)}</p>`] : []),
     `<p>If you weren't expecting this, you can ignore this email. Nothing changes unless you accept.</p>`,
   ].join("\n");

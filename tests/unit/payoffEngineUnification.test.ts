@@ -284,7 +284,7 @@ describe("Wave C — day-count convention (actual/365 fixed, floored)", () => {
     expect(q.accruedInterestCents).toBe(0);
   });
 
-  it("uses 365 days in a LEAP year too (365 'fixed'), matching every prior Eighty Chains path", () => {
+  it("uses 365 days in a LEAP year too (365 'fixed'), matching every prior RangeMeridian path", () => {
     // 2028 is a leap year. A full calendar year of accrual is 366 actual days
     // at a /365 daily rate — the convention does not switch to /366.
     const q = computePayoffQuote({

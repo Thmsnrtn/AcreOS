@@ -107,7 +107,7 @@ export default function ListingSyndicationPage() {
             Listing syndication
           </h1>
           <p className="text-muted-foreground text-sm md:text-base">
-            Channel status for your listings. Posting runs on your own account, which Eighty Chains can&apos;t connect yet; Craigslist posts are generated to paste.
+            Channel status for your listings. Posting runs on your own account, which RangeMeridian can&apos;t connect yet; Craigslist posts are generated to paste.
           </p>
         </div>
         <Button
@@ -171,7 +171,7 @@ export default function ListingSyndicationPage() {
         <EmptyState
           icon={Globe}
           headline="No syndication channels"
-          subtitle="No channels are set up. Posting runs on your own account with each portal, which Eighty Chains can't connect yet."
+          subtitle="No channels are set up. Posting runs on your own account with each portal, which RangeMeridian can't connect yet."
           cta={{
             label: "Open listings",
             onClick: () => { window.location.assign("/listings"); },
@@ -179,7 +179,7 @@ export default function ListingSyndicationPage() {
           }}
           actionIcon={null}
           tips={[
-            "Craigslist has no listing API — Eighty Chains prepares ready-to-paste text.",
+            "Craigslist has no listing API — RangeMeridian prepares ready-to-paste text.",
             "Land.com and Facebook post only on your own account with them, which can't be connected yet.",
           ]}
           testId="listing-syndication-empty"

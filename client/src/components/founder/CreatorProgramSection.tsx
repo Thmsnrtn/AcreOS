@@ -5,7 +5,7 @@
  * Shows what the server computed and nothing else: attributed signups, paid
  * conversions, and what is owed — which is null, and said so, while the
  * founder has not set the commission rate. Payouts are approved here and paid
- * by the founder outside Eighty Chains; the founder records the payment reference.
+ * by the founder outside RangeMeridian; the founder records the payment reference.
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -109,7 +109,7 @@ export function CreatorProgramSection() {
     mutationFn: (id: number) => post(`/api/founder/creators/${id}/approve`, {}),
     onSuccess: (r: { batch: string; amountCents: number }) => {
       void qc.invalidateQueries({ queryKey: KEY });
-      toast({ title: "Payout approved", description: `${dollars(r.amountCents)} in batch ${r.batch}. Pay it from Eighty Chains' account, then record the reference.` });
+      toast({ title: "Payout approved", description: `${dollars(r.amountCents)} in batch ${r.batch}. Pay it from RangeMeridian's account, then record the reference.` });
     },
     onError: (e: Error) => toast({ title: "Not approved", description: e.message, variant: "destructive" }),
   });

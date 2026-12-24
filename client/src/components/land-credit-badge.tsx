@@ -25,7 +25,7 @@ function gradeFromScore(score: number): Grade {
 
 function gradeColor(grade: string): string {
   // The accent's text ink with the page color on it: white does not read on
-  // the lime the dark accent is.
+  // the brass the accent is.
   switch (grade) {
     case "A+": return "bg-acr-pos";
     case "A": return "bg-acr-pos";

@@ -28,7 +28,7 @@ import {
 } from "./services/billing/billingRefusals";
 
 /**
- * The one answer for a failed Stripe Connect call. Eighty Chains' own Stripe key not
+ * The one answer for a failed Stripe Connect call. RangeMeridian's own Stripe key not
  * being set is a 503 with fixed copy; anything else is a logged 500. No
  * caught error's own text reaches the caller (census slice 43).
  */
@@ -546,7 +546,7 @@ export function registerBillingRoutes(app: Express): void {
     try {
       const { stripeService } = await import("./stripeService");
       const rows = await stripeService.listProductsWithPrices();
-      // Filter to Eighty Chains subscription products only. The Stripe account
+      // Filter to RangeMeridian subscription products only. The Stripe account
       // also carries unrelated products (Foundry, Doc Fee, county lots,
       // etc.); without this filter the settings/billing page renders
       // them as if they were subscription tiers. Tagged via
@@ -855,7 +855,7 @@ export function registerBillingRoutes(app: Express): void {
         // Prof. Code § 17602(a)(1)), from the price being bought.
         if ((recurringInterval === 'year' || recurringInterval === 'month') && typeof price?.unit_amount === 'number') {
           renewalFacts = {
-            planName: (tierFromMeta ? tierFromMeta.charAt(0).toUpperCase() + tierFromMeta.slice(1) : "Eighty Chains"),
+            planName: (tierFromMeta ? tierFromMeta.charAt(0).toUpperCase() + tierFromMeta.slice(1) : "RangeMeridian"),
             priceCents: price.unit_amount,
             interval: recurringInterval,
             currency: price.currency ?? "usd",
@@ -1078,15 +1078,15 @@ export function registerBillingRoutes(app: Express): void {
     }
   });
 
-  // ── CUSTOMER MONEY, not Eighty Chains revenue ────────────────────────────────
+  // ── CUSTOMER MONEY, not RangeMeridian revenue ────────────────────────────────
   // The endpoint below collects money that belongs to the ORG's own customers
   // (a borrower's note payment). Per the founder ruling of 2026-07-29 ("be the
   // rail, not the provider") it charges on the ORG'S OWN connected account,
-  // Eighty Chains takes no fee, and no funds transit Eighty Chains' balance. An org with no
+  // RangeMeridian takes no fee, and no funds transit RangeMeridian's balance. An org with no
   // connected processor is REFUSED with the reason and a route to connect one
   // — never quietly charged onto the platform account. Everything else in
   // this file (subscriptions, seats, credits, verticals, top-ups, dunning) is
-  // Eighty Chains-as-vendor and is deliberately unchanged.
+  // RangeMeridian-as-vendor and is deliberately unchanged.
   //
   // `POST /api/stripe/connect/payment-intent` was removed 2026-09-27
   // (DEFECT-0116 / DEFECT-0119): its only caller was an "Accept payment" modal
@@ -1106,13 +1106,13 @@ export function registerBillingRoutes(app: Express): void {
       }
 
       // The 90-day borrower wind-down (ruling 2026-09-29 #3, DEFECT-0106):
-      // once it is over, Eighty Chains mints no new way for a borrower to pay it.
+      // once it is over, RangeMeridian mints no new way for a borrower to pay it.
       // This route is a GET, so the pause gate lets a cancelled lender reach it.
       const servicing = await lenderServicingPhase(org.id);
       if (servicing.phase === "ended") {
         return Errors.badRequest(
           res,
-          `Your subscription ended on ${servicing.endedAt.toISOString().slice(0, 10)} and Eighty Chains stopped taking borrower payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}. Collect from your borrowers directly, or resubscribe to restore payment links.`,
+          `Your subscription ended on ${servicing.endedAt.toISOString().slice(0, 10)} and RangeMeridian stopped taking borrower payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}. Collect from your borrowers directly, or resubscribe to restore payment links.`,
           { reason: "lender_servicing_ended" },
         );
       }
@@ -1563,7 +1563,7 @@ export function registerBillingRoutes(app: Express): void {
  * POST /api/stripe/connect/webhook — events from lenders' OWN connected Stripe
  * accounts (account status, borrower direct charges and their refunds). It
  * records what happened on the customer's account; it moves no money and no
- * funds transit Eighty Chains (be the rail, not the provider — 2026-07-29).
+ * funds transit RangeMeridian (be the rail, not the provider — 2026-07-29).
  *
  * Registered by `registerRoutes` BEFORE the `/api` session catch-all: Stripe
  * carries no session, and behind the catch-all every delivery was 401'd before

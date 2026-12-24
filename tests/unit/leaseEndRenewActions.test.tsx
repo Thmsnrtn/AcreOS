@@ -124,7 +124,7 @@ describe("ending a lease from its row", () => {
     const text = byId("end-lease-result")!.textContent!;
     expect(text).toContain("$1,500.00 is recorded");
     expect(text).toContain("2026-11-14");
-    expect(text).toContain("Eighty Chains has not sent anything to the tenant");
+    expect(text).toContain("RangeMeridian has not sent anything to the tenant");
     expect(text).toContain("2026-11: $1,400.00, $400.00 paid, $1,000.00 still shown as owed");
     expect(text).toContain("A full month was posted for 2026-10");
   });

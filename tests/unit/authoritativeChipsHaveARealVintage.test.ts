@@ -15,8 +15,8 @@
  * Refuse, don't fabricate.
  *
  * ── THE PREMISE IS ASSERTED, NOT ASSUMED ──────────────────────────────────
- * The rule below names three Eighty Chains-side clocks. That list is only meaningful
- * while they really are Eighty Chains-side, so the first test proves it from the
+ * The rule below names three RangeMeridian-side clocks. That list is only meaningful
+ * while they really are RangeMeridian-side, so the first test proves it from the
  * source: if `parcel.ts` ever starts carrying the county's own recording date,
  * this gate fails and whoever made that true gets to delete the entry — rather
  * than the ban quietly outliving its reason.
@@ -42,7 +42,7 @@ const ROOT = process.cwd();
  */
 const ACREOS_CLOCKS: ReadonlyArray<{ field: string; why: string }> = [
   { field: "lastUpdated", why: "parcel.ts sets it to new Date() at fetch time" },
-  { field: "enrichedAt", why: "when Eighty Chains ran enrichment, not when the county recorded" },
+  { field: "enrichedAt", why: "when RangeMeridian ran enrichment, not when the county recorded" },
   { field: "updatedAt", why: "when our own row last changed" },
 ];
 
@@ -129,7 +129,7 @@ describe("an authoritative provenance chip never dates itself by our own clock",
       .toContain("client/src/pages/properties.tsx");
   });
 
-  it("no authoritative chip takes its 'as of' from an Eighty Chains timestamp", () => {
+  it("no authoritative chip takes its 'as of' from a RangeMeridian timestamp", () => {
     const offences: string[] = [];
     for (const abs of chipUsers) {
       for (const o of authoritativeChipsWithAnAcreosClock(readFileSync(abs, "utf8"), abs)) {
@@ -140,7 +140,7 @@ describe("an authoritative provenance chip never dates itself by our own clock",
     expect(
       offences,
       "these chips claim an upstream record is current as of a moment that only " +
-        "describes Eighty Chains. Drop `sourceAsOf` — the chip still renders the source " +
+        "describes RangeMeridian. Drop `sourceAsOf` — the chip still renders the source " +
         "and the dot, and omits the clause we cannot support.",
     ).toEqual([]);
   });
@@ -160,9 +160,9 @@ describe("an authoritative provenance chip never dates itself by our own clock",
     expect(authoritativeChipsWithAnAcreosClock(honest, "fixture.tsx")).toEqual([]);
 
     // A NON-authoritative chip may legitimately date itself by our clock —
-    // "Eighty Chains estimate · as of <when we estimated>" is exactly right.
+    // "RangeMeridian estimate · as of <when we estimated>" is exactly right.
     const estimate =
-      '<DataProvenanceChip source="Eighty Chains estimate" sourceAsOf={p.enrichedAt} classification="estimate" />';
+      '<DataProvenanceChip source="RangeMeridian estimate" sourceAsOf={p.enrichedAt} classification="estimate" />';
     expect(authoritativeChipsWithAnAcreosClock(estimate, "fixture.tsx")).toEqual([]);
   });
 });

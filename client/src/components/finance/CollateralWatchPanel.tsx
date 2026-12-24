@@ -1,6 +1,6 @@
 /**
  * Collateral watch (W5a) — Finance door → Portfolio. For each note's
- * collateral parcel: what Eighty Chains watches, from which source, and plainly
+ * collateral parcel: what RangeMeridian watches, from which source, and plainly
  * what it does not ("Not watched: no source for <county>"). Alerts land on
  * Today. Renders nothing when no note has a collateral property.
  */
@@ -40,7 +40,7 @@ export function CollateralWatchPanel() {
     <Card className="mt-4" data-testid="card-collateral-watch">
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Collateral watch</CardTitle>
-        <CardDescription>What Eighty Chains watches on the land behind each note. Alerts appear on Today.</CardDescription>
+        <CardDescription>What RangeMeridian watches on the land behind each note. Alerts appear on Today.</CardDescription>
       </CardHeader>
       <CardContent>
         <ul className="divide-y divide-border">

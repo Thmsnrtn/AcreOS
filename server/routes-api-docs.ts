@@ -1,7 +1,7 @@
 /**
  * routes-api-docs.ts
  *
- * Serves Swagger UI and OpenAPI 3.0 spec for the Eighty Chains API.
+ * Serves Swagger UI and OpenAPI 3.0 spec for the RangeMeridian API.
  *
  * GET /api/docs          → Swagger UI HTML
  * GET /api/docs/openapi.json → Raw OpenAPI 3.0 spec
@@ -134,18 +134,18 @@ ${methods}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${esc(spec.info?.title ?? "Eighty Chains API")}</title>
+  <title>${esc(spec.info?.title ?? "RangeMeridian API")}</title>
   <style>
     :root {
       color-scheme: light dark;
-      --ink: #192c28; --ink-2: #526359; --line: #d2d6cf;
-      --bg: #f8f8f3; --card: #ffffff; --brand: #174b40;
+      --ink: #16130f; --ink-2: #6b6259; --line: #e6e0d8;
+      --bg: #fbf9f6; --card: #ffffff; --brand: #d97541;
       --get: #2f6f4f; --post: #1f5f8b; --put: #8a6a1f; --patch: #8a6a1f; --delete: #a33a2e;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --ink: #f2f3eb; --ink-2: #b5c2b9; --line: #353e39;
-        --bg: #111b18; --card: #192823; --brand: #b6d3ba;
+        --ink: #f2ede6; --ink-2: #a39a90; --line: #2e2a25;
+        --bg: #14120f; --card: #1b1815; --brand: #e08a5c;
         --get: #6fbf90; --post: #6fb0d8; --put: #d6b45f; --patch: #d6b45f; --delete: #e0796a;
       }
     }
@@ -174,7 +174,7 @@ ${methods}
 <body>
   <div class="wrap">
     <header>
-      <h1>${esc(spec.info?.title ?? "Eighty Chains API")}</h1>
+      <h1>${esc(spec.info?.title ?? "RangeMeridian API")}</h1>
       <p class="meta">Version ${esc(spec.info?.version ?? "")} · machine-readable spec at
         <a href="/api/docs/openapi.json">/api/docs/openapi.json</a></p>
     </header>

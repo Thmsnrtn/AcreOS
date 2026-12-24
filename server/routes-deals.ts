@@ -868,7 +868,7 @@ export function registerDealRoutes(app: Express): void {
       if (await refuseUsuriousRate(res, org.id, updatedPropertyId, updatedInterestRate)) return;
 
       // The operator may attest on this request that the purchase agreement is
-      // signed outside Eighty Chains (DEFECT-0232). The repository's transition hook
+      // signed outside RangeMeridian (DEFECT-0232). The repository's transition hook
       // weighs it with any signed document when the deal enters escrow, on
       // this path and every other (DEFECT-0276 (7), dealContractEvidence.ts).
       const contractSignedAttested = (req.body as { contractSignedAttested?: unknown })?.contractSignedAttested === true;
@@ -925,7 +925,7 @@ export function registerDealRoutes(app: Express): void {
 
       // Magnus §1 — offer-acceptance training snapshots. Decision is "offer
       // sent"; outcome is "accepted | countered | cancelled". The offer is
-      // identified by the deal id since Eighty Chains doesn't have a separate
+      // identified by the deal id since RangeMeridian doesn't have a separate
       // offers table — `offer_sent` status on the deal is the canonical
       // offer-sent event.
       if (validated.status === "offer_sent" && existingDeal.status !== "offer_sent") {
@@ -1390,7 +1390,7 @@ Property Information:
         ? conversationHistory.map((m: { role: string; content: string }) => `${m.role}: ${m.content}`).join('\n')
         : '';
 
-      const systemPrompt = `You are an AI property analyst for Eighty Chains, a platform for LAND investors (vacant rural/raw land — not houses, not commercial). Your job is to analyze raw-land parcels, assess risks, compute valuations, and help the user make a go/no-go investment decision using the math and vocabulary that land investors actually use.
+      const systemPrompt = `You are an AI property analyst for RangeMeridian, a platform for LAND investors (vacant rural/raw land — not houses, not commercial). Your job is to analyze raw-land parcels, assess risks, compute valuations, and help the user make a go/no-go investment decision using the math and vocabulary that land investors actually use.
 
 ${propertyContext}
 
@@ -2121,7 +2121,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         doc.setFontSize(8);
         doc.setFont("helvetica", "normal");
         doc.text(
-          `Eighty Chains Due Diligence Report - Page ${i} of ${pageCount}`,
+          `RangeMeridian Due Diligence Report - Page ${i} of ${pageCount}`,
           pageWidth / 2,
           doc.internal.pageSize.getHeight() - 10,
           { align: "center" }
@@ -2741,7 +2741,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   // produced. Every response echoes recordOnly:true to make this explicit.
   // =========================================================================
   const RECORD_ONLY_NOTICE =
-    "Record only. Eighty Chains does not generate, send, or e-sign dual-agency disclosures — " +
+    "Record only. RangeMeridian does not generate, send, or e-sign dual-agency disclosures — " +
     "legal signing is founder-restricted. This tracks a disclosure you produced and handled elsewhere.";
 
   // GET /api/deals/:id/dual-agency — read the recorded tracker for a deal.
@@ -2832,7 +2832,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   // sets the two fields the existing deal-close seam reads — at close, a
   // commission is recorded only when the deal has an assigned agent, its
   // book is not 'own_investment', AND the org has saved its own commission
-  // rates (hasCommissionConfig). Eighty Chains stays a records tool.
+  // rates (hasCommissionConfig). RangeMeridian stays a records tool.
   // =========================================================================
   const ASSIGNMENT_NOTICE =
     "Records only. Assigning a deal and tagging its book records no commission and moves no money — " +

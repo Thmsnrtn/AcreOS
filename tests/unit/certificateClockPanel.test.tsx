@@ -18,7 +18,7 @@ import { certificateLedger } from "@shared/tax/ledger";
 
 const CLOCK = redemptionClock({
   saleType: "redeemable_deed", status: "active", saleDate: "2026-04-01", redemptionDeadline: "2027-04-01",
-  deadlineSource: "computed_preliminary", deadlineBasis: "computed by Eighty Chains from its encoded GA rule (OCGA §48-4-40) — preliminary, not attorney-reviewed; confirm with the county",
+  deadlineSource: "computed_preliminary", deadlineBasis: "computed by RangeMeridian from its encoded GA rule (OCGA §48-4-40) — preliminary, not attorney-reviewed; confirm with the county",
   purchaseAmountCents: 1_250_000, today: "2026-12-31",
   procedurePeriod: { months: 6, source: "SYNTHETIC Code §48-4-40", asOf: "2026-06-01", version: 2 }, quietTitle: null,
 });
@@ -43,7 +43,7 @@ describe("certificate clock panel", () => {
     for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
     expect(host.querySelector('[data-testid="clock-countdown"]')!.textContent).toBe("91 days to redemption expiry");
-    expect(host.querySelector('[data-testid="clock-rule-cited"]')!.textContent).toMatch(/Rests on: computed by Eighty Chains .*preliminary, not attorney-reviewed/);
+    expect(host.querySelector('[data-testid="clock-rule-cited"]')!.textContent).toMatch(/Rests on: computed by RangeMeridian .*preliminary, not attorney-reviewed/);
     expect(host.querySelector('[data-testid="clock-next-action"]')!.textContent).toMatch(/Next: Hold\./);
     const lock = host.querySelector('[data-testid="clock-lock"]')!.textContent!;
     expect(lock).toMatch(/Locked: do not improve, do not market/);

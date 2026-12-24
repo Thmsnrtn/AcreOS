@@ -1410,7 +1410,7 @@ class LandCreditScoring {
     doc.setFontSize(9);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(120, 120, 120);
-    doc.text(`Powered by Eighty Chains — Land Credit Score methodology ${LCS_METHODOLOGY_VERSION}`, margin, y);
+    doc.text(`Powered by RangeMeridian — Land Credit Score methodology ${LCS_METHODOLOGY_VERSION}`, margin, y);
     y += 0.15;
     doc.setDrawColor(180, 160, 120);
     doc.setLineWidth(0.015);
@@ -1561,7 +1561,7 @@ class LandCreditScoring {
     doc.setTextColor(150, 150, 150);
     doc.text(DISCLAIMER_INFORMATIONAL_SCORE, margin, 9.7, { maxWidth: pageWidth - margin * 2 });
     doc.setFontSize(8);
-    doc.text(`Powered by Eighty Chains — Land Credit Score methodology ${LCS_METHODOLOGY_VERSION}`, margin, 10.2);
+    doc.text(`Powered by RangeMeridian — Land Credit Score methodology ${LCS_METHODOLOGY_VERSION}`, margin, 10.2);
 
     return Buffer.from(doc.output("arraybuffer"));
   }

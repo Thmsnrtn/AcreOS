@@ -54,11 +54,11 @@ const PRE_CURE_FIXTURES: { ruleId: string; text: string }[] = [
   },
   {
     ruleId: "statewide-layer-live",
-    text: "Eighty Chains runs a live-verified statewide parcel layer — every county queryable without waiting on per-county endpoint hunting.",
+    text: "RangeMeridian runs a live-verified statewide parcel layer — every county queryable without waiting on per-county endpoint hunting.",
   },
   {
     ruleId: "nm-all-33-counties",
-    text: "Eighty Chains pre-loads the New Mexico county assessor data for all 33 counties",
+    text: "RangeMeridian pre-loads the New Mexico county assessor data for all 33 counties",
   },
   {
     ruleId: "blm-master-title-lookup",

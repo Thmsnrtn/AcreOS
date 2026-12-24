@@ -1,4 +1,4 @@
-# Eighty Chains Bold Tahoe Re-Skin — Treatment Recipe (Wave R0)
+# RangeMeridian Bold Tahoe Re-Skin — Treatment Recipe (Wave R0)
 
 > **Superseded in part (2026-10-18, Fieldstone redesign):** the theme list,
 > font pairings, density/motion appearance pickers and the Bedrock/terracotta

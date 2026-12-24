@@ -21,7 +21,7 @@
  *                                heuristic, flagged for Solene review.
  *   4. outside_in_benchmark    — quarterly RSS pull of Stripe Engineering,
  *                                Linear blog, etc. Surfaces ≤5 practices
- *                                that keyword-match Eighty Chains-relevant patterns.
+ *                                that keyword-match RangeMeridian-relevant patterns.
  *                                Honest constraint: keyword-match, not deep
  *                                analysis.
  *   5. team_synergy            — week-over-week cross-functional commit
@@ -171,7 +171,7 @@ export const TEAM_SYSTEM_CITATIONS: Record<TeamSystemAuditDimension, string> = {
   anti_fragmentation:
     "feedback_implicit_trust_and_overarching_perspective.md — anti-fragmentation: member B shipping ¬X after member A shipped X is a Solene-level arbitration failure",
   outside_in_benchmark:
-    "feedback_implicit_trust_and_overarching_perspective.md — outside-in elite benchmarking: quarterly scan of comparable orgs' published practices for patterns Eighty Chains should import",
+    "feedback_implicit_trust_and_overarching_perspective.md — outside-in elite benchmarking: quarterly scan of comparable orgs' published practices for patterns RangeMeridian should import",
   team_synergy:
     "feedback_implicit_trust_and_overarching_perspective.md — team-level synergy: cross-functional commit volume + collaborative dispatches as a leading indicator",
   elite_bar_trajectory:

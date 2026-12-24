@@ -53,8 +53,8 @@ export function PreferencesCard() {
                 </Label>
                 <p className="text-xs text-muted-foreground mt-1">
                   {isInstalled
-                    ? "Eighty Chains is installed — it opens full-screen like an app."
-                    : "Put Eighty Chains on your home screen so it opens full-screen and launches like an app. No App Store needed."}
+                    ? "RangeMeridian is installed — it opens full-screen like an app."
+                    : "Put RangeMeridian on your home screen so it opens full-screen and launches like an app. No App Store needed."}
                 </p>
               </div>
               {isInstalled ? (

@@ -97,7 +97,7 @@ describe("note-tape import UI", () => {
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
     expect(commitButton().disabled).toBe(true);
     expect(host.querySelector('[data-testid="note-tape-servicing-needed"]')).not.toBeNull();
-    expect(host.textContent).toMatch(/Eighty Chains prepares periodic statements only for notes you mark as serviced by you/);
+    expect(host.textContent).toMatch(/RangeMeridian prepares periodic statements only for notes you mark as serviced by you/);
     expect(host.textContent).toMatch(/your declaration/);
     await act(async () => { radios.find((r) => r.id === "note-tape-servicing-self_serviced")!.click(); });
     // The two scope facts are likewise the operator's declarations (NFSTMT-DEF-1):
@@ -106,7 +106,7 @@ describe("note-tape import UI", () => {
     expect(scopeRadios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
     expect(commitButton().disabled).toBe(true);
     expect(host.querySelector('[data-testid="note-tape-scope-needed"]')).not.toBeNull();
-    expect(host.textContent).toMatch(/Eighty Chains prepares periodic statements only for consumer-purpose loans secured by a dwelling/);
+    expect(host.textContent).toMatch(/RangeMeridian prepares periodic statements only for consumer-purpose loans secured by a dwelling/);
     await act(async () => { scopeRadios.find((r) => r.id === "note-tape-scope-isConsumerPurpose-yes")!.click(); });
     expect(commitButton().disabled).toBe(true);
     await act(async () => { scopeRadios.find((r) => r.id === "note-tape-scope-collateralIsDwelling-yes")!.click(); });

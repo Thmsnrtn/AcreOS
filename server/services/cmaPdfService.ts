@@ -301,7 +301,7 @@ export async function generateCmaPdf(data: CmaReportData): Promise<Buffer> {
   doc.setFont("helvetica", "italic");
   doc.setTextColor(160, 160, 160);
   doc.text(
-    `CMA prepared by Eighty Chains on ${prepDate}. For informational purposes only. Not a guarantee of value.`,
+    `CMA prepared by RangeMeridian on ${prepDate}. For informational purposes only. Not a guarantee of value.`,
     margin,
     footerY
   );

@@ -180,7 +180,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
 
       // A deadline the operator ENTERED from the county's records is never
       // recomputed (V-Tax-1 T2b): until 2026-10-29 this job overwrote it with
-      // Eighty Chains' own preliminary rule every night. Only a deadline Eighty Chains
+      // RangeMeridian's own preliminary rule every night. Only a deadline RangeMeridian
       // computed (or one from before deadline_source existed) is refreshed.
       let recomputed: string | null;
       if (row.deadlineSource === "operator_entered") {
@@ -235,7 +235,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       const basis =
         row.deadlineSource === "operator_entered"
           ? "Deadline as entered from the county's records."
-          : "Deadline computed by Eighty Chains from its preliminary state rule — confirm it with the county.";
+          : "Deadline computed by RangeMeridian from its preliminary state rule — confirm it with the county.";
 
       // 1b. The 90- and 30-day alerts (V-Tax-1 T2: alerts at 90/30/7 days).
       //     One in-app alert per certificate per deadline per threshold; the

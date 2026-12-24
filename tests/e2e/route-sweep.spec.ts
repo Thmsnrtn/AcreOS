@@ -172,12 +172,12 @@ async function sweepRoute(
     // networkidle is best-effort — some routes keep WS / polling open.
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
     // Heavy/data-viz routes lazy-load a big chunk and sit on the
-    // "Loading Eighty Chains…" splash longer than networkidle's 500ms quiet
+    // "Loading RangeMeridian…" splash longer than networkidle's 500ms quiet
     // window will tolerate. Wait explicitly for the splash to detach
     // before sampling the DOM. 12s upper bound — anything slower than
     // that on prod is a real perf regression worth flagging.
     await page
-      .locator('[aria-label="Loading Eighty Chains"], [role="status"]:has-text("Loading Eighty Chains")')
+      .locator('[aria-label="Loading RangeMeridian"], [role="status"]:has-text("Loading RangeMeridian")')
       .first()
       .waitFor({ state: "detached", timeout: 12_000 })
       .catch(() => {});

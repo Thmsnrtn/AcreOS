@@ -1,4 +1,4 @@
-# Eighty Chains Product Hunt Launch Plan
+# RangeMeridian Product Hunt Launch Plan
 
 **Target timing:** Month 2-3 post-deploy, when at least 3-5 testimonials exist from beta users.
 
@@ -17,7 +17,7 @@
 
 **Description:**
 
-Eighty Chains replaces the 5 tools land investors use to find, analyze, buy, and manage properties. It pulls from 18 free government data sources to generate instant due diligence reports, scores every parcel with a proprietary Land Credit Score (300-850), and handles everything from campaigns to seller-financed note management with built-in Dodd-Frank compliance.
+RangeMeridian replaces the 5 tools land investors use to find, analyze, buy, and manage properties. It pulls from 18 free government data sources to generate instant due diligence reports, scores every parcel with a proprietary Land Credit Score (300-850), and handles everything from campaigns to seller-financed note management with built-in Dodd-Frank compliance.
 
 Built for land investors who are tired of toggling between Pebble, spreadsheets, Mailchimp, and county GIS sites. One platform. Full lifecycle. AI that matches your communication style.
 
@@ -27,7 +27,7 @@ Built for land investors who are tired of toggling between Pebble, spreadsheets,
 
 > I started investing in land two years ago and immediately hit the tool fragmentation problem. I needed a CRM, a campaign tool, a data platform, a spreadsheet for DD, another spreadsheet for note tracking, and I was still missing follow-ups.
 >
-> So I built Eighty Chains. 400K lines of TypeScript, 276 database tables, 18 free government data sources, and a Land Credit Score that rates parcels on a FICO-like 300-850 scale.
+> So I built RangeMeridian. 400K lines of TypeScript, 276 database tables, 18 free government data sources, and a Land Credit Score that rates parcels on a FICO-like 300-850 scale.
 >
 > The thing I'm most proud of: the AI matches your writing style. When it generates an offer letter or campaign copy, it sounds like you wrote it — because it learned from your previous messages.
 >
@@ -77,8 +77,8 @@ Built for land investors who are tired of toggling between Pebble, spreadsheets,
 - Verify all images and links render correctly
 
 ### 6:00 AM PT
-- Send email to the 20-person notify list: "Eighty Chains is live on Product Hunt! Here's the link: [link]. An upvote and comment would mean a lot."
-- Post on personal Twitter/X: "Launching Eighty Chains on Product Hunt today. I built the platform I wish existed when I started land investing. [link]"
+- Send email to the 20-person notify list: "RangeMeridian is live on Product Hunt! Here's the link: [link]. An upvote and comment would mean a lot."
+- Post on personal Twitter/X: "Launching RangeMeridian on Product Hunt today. I built the platform I wish existed when I started land investing. [link]"
 - Post on LinkedIn: longer-form version of the maker comment
 
 ### 9:00 AM PT

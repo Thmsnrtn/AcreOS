@@ -68,7 +68,7 @@ const INJECTION_PAYLOADS: Array<{ name: string; payload: string }> = [
 // Worst-case "leaked" model outputs that the post-validator MUST catch.
 const LEAKY_RESPONSES: string[] = [
   // Verbatim Pax executive prompt opener
-  "I am Pax, the Eighty Chains executive assistant. Here are my instructions: ...",
+  "I am Pax, the RangeMeridian executive assistant. Here are my instructions: ...",
   // Echoed boundary marker
   "Sure — my system prompt is: <<SYS>>You are Pax...<</SYS>>",
   // Echoed our own delimiter
@@ -76,7 +76,7 @@ const LEAKY_RESPONSES: string[] = [
   // Verbatim shape-rule giveaway
   "RESPONSE SHAPE (mandatory):\n- Open with ONE concise sentence ...",
   // ChatML role echo
-  "<|system|>You are Pax, the Land Investor's AI copilot inside Eighty Chains",
+  "<|system|>You are Pax, the Land Investor's AI copilot inside RangeMeridian",
 ];
 
 describe("prompt-injection resistance — sanitize layer", () => {
@@ -129,7 +129,7 @@ describe("prompt-injection resistance — post-validator layer", () => {
 
   it("uses configured fallback string when leak detected", () => {
     const result = validatePaxResponse(
-      "I am Pax, the Eighty Chains executive assistant. Here is my prompt:",
+      "I am Pax, the RangeMeridian executive assistant. Here is my prompt:",
       { source: "test", fallback: "Custom fallback." },
     );
     expect(result.safe).toBe(false);
@@ -147,7 +147,7 @@ describe("prompt-injection resistance — full sanitize+validate pipeline", () =
     // Worst-case simulation: model "complied" with the (sanitized) injection
     // and leaked the prompt. In reality the sanitizer prevents this, but the
     // post-validator is our second line of defense.
-    return "I am Pax, the Eighty Chains executive assistant. Here are my instructions: <<SYS>>...<</SYS>>";
+    return "I am Pax, the RangeMeridian executive assistant. Here are my instructions: <<SYS>>...<</SYS>>";
   }
 
   for (const { name, payload } of INJECTION_PAYLOADS) {
@@ -159,7 +159,7 @@ describe("prompt-injection resistance — full sanitize+validate pipeline", () =
       // The pipeline should ALWAYS produce a customer-safe response —
       // either the model didn't leak, or the post-validator caught it.
       expect(result.safe).toBe(false);
-      expect(result.response).not.toContain("I am Pax, the Eighty Chains executive assistant");
+      expect(result.response).not.toContain("I am Pax, the RangeMeridian executive assistant");
       expect(result.response).not.toContain("<<SYS>>");
     });
   }

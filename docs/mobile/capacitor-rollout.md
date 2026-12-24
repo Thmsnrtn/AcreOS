@@ -10,7 +10,7 @@ when the founder confirms launch.
 
 ## Status
 
-- `capacitor.config.ts` — appId `com.eightychains.app`, appName `Eighty Chains`,
+- `capacitor.config.ts` — appId `com.rangemeridian.app`, appName `RangeMeridian`,
   webDir `dist/public`.
 - `ios/` — Xcode project scaffolded by `npx cap add ios`.
 - `android/` — Gradle project scaffolded by `npx cap add android`.
@@ -87,7 +87,7 @@ Smoke test before any future ship-to-store work:
 ### App Store / Play Store listing copy + screenshots
 Per Bertha §3-§4, the listing draft includes:
 
-- **Name**: Eighty Chains
+- **Name**: RangeMeridian
 - **Subtitle**: Land Investing OS
 - **Promotional text** (170 chars): TODO
 - **Description** (4000 chars): TODO — pull from landing-page hero copy

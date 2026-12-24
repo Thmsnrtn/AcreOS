@@ -63,8 +63,8 @@ const dbState = dbMock as unknown as {
 function org(overrides: Record<string, unknown> = {}) {
   return {
     id: 1,
-    name: "Eighty Chains Test Org",
-    legalEntityName: "Eighty Chains Test LLC",
+    name: "RangeMeridian Test Org",
+    legalEntityName: "RangeMeridian Test LLC",
     ein: "12-3456789",
     taxIdType: "EIN",
     taxAddress: {

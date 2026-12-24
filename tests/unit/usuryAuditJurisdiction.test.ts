@@ -132,7 +132,7 @@ describe("an unresolvable jurisdiction is refused, not assumed", () => {
     expect(out.results[0].indeterminateReason).toMatch(/state/i);
   });
 
-  it("a state Eighty Chains has no limit for is INDETERMINATE, not compliant", async () => {
+  it("a state RangeMeridian has no limit for is INDETERMINATE, not compliant", async () => {
     rows = [{ id: 1, interestRate: "9", propertyState: "ZZ", borrowerFirst: null, borrowerLast: null }];
     const out = await audit();
 
@@ -161,14 +161,14 @@ describe("an unresolvable jurisdiction is refused, not assumed", () => {
   });
 });
 
-describe("a jurisdiction Eighty Chains' own sources disagree about is INDETERMINATE", () => {
+describe("a jurisdiction RangeMeridian's own sources disagree about is INDETERMINATE", () => {
   /**
    * Founder ruling 2026-08-24: "Where authoritative jurisdiction-specific
    * evidence is unresolved, legal/compliance classification must fail to
    * INDETERMINATE, not guess compliant/noncompliant."
    *
    * Texas is the sharpest case. It is one of the 28 of 51 jurisdictions whose
-   * three Eighty Chains tables conflict, AND it is the state this audit used to
+   * three RangeMeridian tables conflict, AND it is the state this audit used to
    * substitute for every note in every organization. It now classifies nothing.
    */
   it("Texas — three conflicting sources — no longer produces a verdict", async () => {
@@ -179,7 +179,7 @@ describe("a jurisdiction Eighty Chains' own sources disagree about is INDETERMIN
     expect(out.violations).toBe(0);
     expect(
       out.compliant,
-      "a rate in a jurisdiction Eighty Chains cannot resolve was reported as compliant",
+      "a rate in a jurisdiction RangeMeridian cannot resolve was reported as compliant",
     ).toBe(0);
     expect(out.results[0].clearance).toBeNull();
     expect(out.results[0].indeterminateReason).toMatch(/disagree/i);

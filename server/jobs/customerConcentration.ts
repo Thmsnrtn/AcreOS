@@ -222,7 +222,7 @@ async function emitConcentrationAlert(result: ConcentrationResult): Promise<void
 
     await emailService.sendEmail({
       to: founderEmail,
-      subject: `[Eighty Chains] ${title}`,
+      subject: `[RangeMeridian] ${title}`,
       html: `
         <h2>${title}</h2>
         <p>${message}</p>

@@ -148,7 +148,7 @@ function hasRecentDriveModeCapture(
 }
 
 export default function TodayPage() {
-  useDocumentTitle("Today — Eighty Chains");
+  useDocumentTitle("Today — RangeMeridian");
   const propertyLabelPlural = useTerm("entity.property.plural");
   const { toast } = useToast();
   const { data: organization } = useOrganization();

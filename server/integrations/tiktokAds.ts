@@ -138,7 +138,7 @@ export async function createTikTokAd(input: TikTokCreativeInput): Promise<TikTok
     adgroup_id: input.adGroupId,
     creatives: [
       {
-        ad_name: `Eighty Chains · ${input.trackingId}`,
+        ad_name: `RangeMeridian · ${input.trackingId}`,
         ad_format: "SINGLE_VIDEO",
         video_id: input.videoId,
         ad_text: input.adText,

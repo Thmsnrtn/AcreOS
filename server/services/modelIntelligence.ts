@@ -77,7 +77,7 @@ function getOpenRouterClient(): OpenAI {
     baseURL: OPENROUTER_BASE_URL,
     defaultHeaders: {
       "HTTP-Referer": "https://acreos.fly.dev",
-      "X-Title": "Eighty Chains",
+      "X-Title": "RangeMeridian",
     },
     // P1-16 D1: 30s per request + 1 retry. The SDK default is 10 minutes /
     // 2 retries — under any provider stall that holds the Node socket for
@@ -123,7 +123,7 @@ export async function syncOpenRouterCatalog(): Promise<SyncResult> {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "HTTP-Referer": "https://acreos.fly.dev",
-        "X-Title": "Eighty Chains",
+        "X-Title": "RangeMeridian",
       },
     });
 

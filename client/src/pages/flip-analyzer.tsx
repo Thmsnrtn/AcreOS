@@ -25,7 +25,7 @@
  *   - When comps are unavailable (no ATTOM connection, no coverage, subject not
  *     locatable) the server's own message is rendered VERBATIM and manual ARV
  *     entry stays open. No land comp, no cached number, no silent substitute.
- *   - Every rule that shapes a figure is badged "Your rule" or "Eighty Chains default
+ *   - Every rule that shapes a figure is badged "Your rule" or "RangeMeridian default
  *     — assumption". Unset holding cost is shown as excluded and named, never
  *     zero-filled, and net profit reads "not computed" rather than an
  *     optimistic number.
@@ -263,7 +263,7 @@ function numberField(value: string): number | null {
 
 const SOURCE_LABEL: Record<FigureSource, string> = {
   org_rule: "Your rule",
-  platform_default: "Eighty Chains default — assumption",
+  platform_default: "RangeMeridian default — assumption",
   operator_input: "You entered this",
   saved_arv: "From your saved ARV",
   rehab_budget: "From the rehab budget",
@@ -808,7 +808,7 @@ export default function FlipAnalyzerPage() {
             {propertyId === null ? (
               <p className="text-sm text-muted-foreground">
                 Choose a property first — comps are pulled for a specific
-                address, and Eighty Chains will not guess a location.
+                address, and RangeMeridian will not guess a location.
               </p>
             ) : null}
 
@@ -904,7 +904,7 @@ export default function FlipAnalyzerPage() {
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     A median $/sq ft ARV needs both comp square footage and the
-                    subject's square footage. One of them is missing, so Eighty Chains
+                    subject's square footage. One of them is missing, so RangeMeridian
                     will not derive one.
                   </p>
                 )}
@@ -1030,8 +1030,8 @@ export default function FlipAnalyzerPage() {
                 <h2 className="text-sm font-medium">Your rules</h2>
                 <p className="text-xs text-muted-foreground">
                   {defaultsQuery.data?.isCustomised
-                    ? "Some of these are your own; the rest are Eighty Chains starting points, labelled below."
-                    : "You have saved none of these yet, so every one below is an Eighty Chains starting point — an assumption, not your underwriting."}
+                    ? "Some of these are your own; the rest are RangeMeridian starting points, labelled below."
+                    : "You have saved none of these yet, so every one below is a RangeMeridian starting point — an assumption, not your underwriting."}
                 </p>
               </div>
               <Button
@@ -1136,7 +1136,7 @@ export default function FlipAnalyzerPage() {
             <EmptyState
               icon={Calculator}
               headline="Nothing calculated yet"
-              subtitle="Enter an ARV and your rehab estimate, then calculate. Eighty Chains shows no MAO until it has a real ARV to work from."
+              subtitle="Enter an ARV and your rehab estimate, then calculate. RangeMeridian shows no MAO until it has a real ARV to work from."
               // TODO(cta): the action lives in the inputs form directly above
               // this card — a second button here would just scroll to itself.
               cta={{ label: "", _noOp: true }}
@@ -1181,7 +1181,7 @@ export default function FlipAnalyzerPage() {
                 <div className="flex flex-wrap gap-2">
                   <SourceBadge source={maoQuery.data.arvSource} />
                   {maoQuery.data.rulesAreCustomised ? null : (
-                    <Badge variant="outline">Computed on Eighty Chains default rules</Badge>
+                    <Badge variant="outline">Computed on RangeMeridian default rules</Badge>
                   )}
                   {maoQuery.data.atOrBelowMao ? null : (
                     <Badge variant="destructive" data-testid="badge-above-mao">
@@ -1210,7 +1210,7 @@ export default function FlipAnalyzerPage() {
                     note={
                       maoQuery.data.arvSource === "saved_arv"
                         ? "Estimate from your saved ARV calculation."
-                        : "Estimate you entered; Eighty Chains has not verified it."
+                        : "Estimate you entered; RangeMeridian has not verified it."
                     }
                   />
                   <FigureRow
@@ -1262,7 +1262,7 @@ export default function FlipAnalyzerPage() {
                     }
                     note={
                       maoQuery.data.netProfitCents === null
-                        ? "Holding cost is unknown, so Eighty Chains will not show a net it cannot stand behind."
+                        ? "Holding cost is unknown, so RangeMeridian will not show a net it cannot stand behind."
                         : `${percent(maoQuery.data.netProfitPctOfArv ?? 0, { decimals: 1 })} of ARV · ${percent(
                             maoQuery.data.netRoiPct ?? 0,
                             { decimals: 1 },
@@ -1333,7 +1333,7 @@ export default function FlipAnalyzerPage() {
               <div className="border-t border-border pt-4">
                 <p className="text-sm text-muted-foreground">
                   Saving a draft offer records the number on this property. It
-                  sends nothing, and no money moves through Eighty Chains — payment
+                  sends nothing, and no money moves through RangeMeridian — payment
                   happens between you and the seller at closing.
                 </p>
                 {/* WHEN WILL YOU KNOW? Asked at the moment the operator actually

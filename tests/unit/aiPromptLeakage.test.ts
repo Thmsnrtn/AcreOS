@@ -219,7 +219,7 @@ const FOUNDER_POV_PHRASES = [
   "as the CEO",
   "the founder",
   "AcreOS founder",
-  "Eighty Chains founder",
+  "RangeMeridian founder",
   // "Thomas" intentionally NOT included as a bare token: it is too easily
   // a false-positive against unrelated identifiers. A leak of the founder
   // name in a customer prompt would manifest as one of the phrases above
@@ -321,7 +321,7 @@ describe("AI Prompt Leakage — customer-visible prompts must not contain founde
     const abs = resolve(__dirname, "..", "..", "server/ai/supportAgent.ts");
     const text = readFileSync(abs, "utf-8");
     expect(text).toMatch(
-      /const PAX_SYSTEM_PROMPT = `You are Pax, the Eighty Chains Support Agent/,
+      /const PAX_SYSTEM_PROMPT = `You are Pax, the RangeMeridian Support Agent/,
     );
   });
 });

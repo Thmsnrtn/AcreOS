@@ -1,5 +1,5 @@
 /**
- * Eighty Chains Agent Pipeline Under User Load — Load Test (k6)
+ * RangeMeridian Agent Pipeline Under User Load — Load Test (k6)
  *
  * Tests that the autonomous agent pipeline (cascades, decisions, execution)
  * continues to function correctly while 10,000+ real users are hitting the
@@ -339,7 +339,7 @@ function textSummary(data) {
   const count = (key) => (m[key]?.values?.count ?? 0);
 
   return [
-    "Eighty Chains Agent Pipeline Under User Load — Summary",
+    "RangeMeridian Agent Pipeline Under User Load — Summary",
     "=================================================",
     `Total requests         : ${count("http_reqs")}`,
     `Error rate             : ${rate("http_req_failed")}%`,

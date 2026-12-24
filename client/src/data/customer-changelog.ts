@@ -2,7 +2,7 @@
  * Customer-facing changelog entries.
  *
  * This is the *curated* changelog — written for Land Investors using
- * Eighty Chains, not engineers reviewing diffs. The dev CHANGELOG.md is too
+ * RangeMeridian, not engineers reviewing diffs. The dev CHANGELOG.md is too
  * noisy for this surface (ticket IDs, file paths, regex counts) and
  * sometimes leaks security-fix detail we don't want to publicize.
  *
@@ -147,7 +147,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "improved",
         title: "Auto-resolve review panel",
         body:
-          "When Eighty Chains finishes a task on your behalf, cascade candidates (related follow-ups it could resolve too) now surface in a dedicated panel so you stay in control of the chain.",
+          "When RangeMeridian finishes a task on your behalf, cascade candidates (related follow-ups it could resolve too) now surface in a dedicated panel so you stay in control of the chain.",
       },
     ],
   },
@@ -183,7 +183,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "improved",
         title: "Decisions Inbox for any user",
         body:
-          "The autonomous-decision review queue is no longer founder-only. Every authenticated user can now see and approve the decisions Eighty Chains is queuing on their org's behalf.",
+          "The autonomous-decision review queue is no longer founder-only. Every authenticated user can now see and approve the decisions RangeMeridian is queuing on their org's behalf.",
       },
       {
         type: "fixed",
@@ -223,7 +223,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
     changes: [
       {
         type: "added",
-        title: "Eighty Chains v6 — Land Investor positioning",
+        title: "RangeMeridian v6 — Land Investor positioning",
         body:
           "We re-grounded the product around Land Investors specifically — pricing tiers, copy, dashboards, and onboarding all speak to the actual workflow of acquiring, financing, and selling land at scale.",
       },
@@ -231,7 +231,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Document signing",
         body:
-          "Prepare purchase agreements, deeds, and financing notes for signature inside Eighty Chains. The signing ceremony itself runs on a customer-controlled specialist e-sign rail — Eighty Chains prepares the documents, tracks their status, and keeps the sealed record.",
+          "Prepare purchase agreements, deeds, and financing notes for signature inside RangeMeridian. The signing ceremony itself runs on a customer-controlled specialist e-sign rail — RangeMeridian prepares the documents, tracks their status, and keeps the sealed record.",
       },
     ],
   },

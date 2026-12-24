@@ -1,6 +1,6 @@
 /**
  * Founder decision 2026-10-17 B: "I should never be in the red for offering
- * mailer service." For EVERY spec Eighty Chains house mail prints, and for EVERY
+ * mailer service." For EVERY spec RangeMeridian house mail prints, and for EVERY
  * price list a house piece can be charged from:
  *
  *   credits charged × CREDIT_PRICE_CENTS ≥ provider cost × (1 + card fee) × (1 + margin floor)
@@ -162,7 +162,7 @@ describe("a spec with no cost row is refused, never guessed", () => {
   });
 });
 
-describe("one source of Eighty Chains' mail cost", () => {
+describe("one source of RangeMeridian's mail cost", () => {
   it("the COGS ledger posting reads the lane's price (from the canonical table), not its own literals", () => {
     const src = stripComments(fs.readFileSync(path.join(ROOT, "server/services/directMailService.ts"), "utf8"));
     const start = src.indexOf("function lobPieceCostCents(lane: SendableMailLane)");

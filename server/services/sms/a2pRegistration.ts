@@ -150,7 +150,7 @@ export async function selfReportA2p(organizationId: number, userId: string | nul
     return {
       ok: false,
       reason: "provider_is_readable",
-      message: "Your own Twilio account is connected, so Eighty Chains reads the registration from Twilio instead of taking it on report. Use “Check with my provider”.",
+      message: "Your own Twilio account is connected, so RangeMeridian reads the registration from Twilio instead of taking it on report. Use “Check with my provider”.",
     };
   }
   const registration = await upsertRegistration(organizationId, {

@@ -167,7 +167,7 @@ export const PAX_RULES_COPY = {
   aiOwnKey(providerName: string): string {
     return `Pax runs on your own ${providerName} account`;
   },
-  aiPlatformKey: "Pax runs on Eighty Chains' AI account",
+  aiPlatformKey: "Pax runs on RangeMeridian's AI account",
 } as const;
 
 /**

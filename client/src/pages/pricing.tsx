@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Check, X, ArrowLeft } from "lucide-react";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { usd } from "@/lib/format";
 import { SkipToContent } from "@/components/skip-to-content";
@@ -88,7 +88,7 @@ const FEATURES: Feature[] = [
     name: "Campaigns",
     // W2.1: the free tier ships a 5-piece lifetime first send (the wedge) —
     // a bare ✗ here contradicted the in-app checklist on the very page meant
-    // to convert. It is a cap, not free postage: Eighty Chains mails nothing free
+    // to convert. It is a cap, not free postage: RangeMeridian mails nothing free
     // (founder decisions 2026-10-17 A + B), so the cell says what happens.
     free: "Up to 5 letters (own Lob/PostGrid or purchased credits)",
     starter: fmtCountOrCross(TIER_LIMITS.starter.campaigns),
@@ -172,7 +172,7 @@ export default function PricingPage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/pricing`}
-        title="Pricing · Eighty Chains"
+        title="Pricing · RangeMeridian"
         description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
         type="product"
       />
@@ -182,7 +182,7 @@ export default function PricingPage() {
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <EightyChainsLogo variant="auto" size={26} />
+            <BrandLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />

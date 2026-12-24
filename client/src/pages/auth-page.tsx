@@ -13,7 +13,7 @@ import { trackCanonicalEvent } from "@/lib/analytics";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 
 /**
  * Provider-aware entry. AuthPage's body calls useClerk()/useUser() at the
@@ -46,7 +46,7 @@ export default function AuthPage() {
 function AuthPageProviderless() {
   usePageMeta(
     "Sign in",
-    "Sign in to Eighty Chains — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
+    "Sign in to RangeMeridian — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
   );
   const { user, isLoading } = useAuth();
   if (user) return <Redirect to="/today" />;
@@ -86,7 +86,7 @@ function AuthPageProviderless() {
 function AuthPageClerk() {
   usePageMeta(
     "Sign in",
-    "Sign in to Eighty Chains — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
+    "Sign in to RangeMeridian — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
   );
   const { user, isLoading, authFailCount, logout } = useAuth();
   const clerk = useClerk();
@@ -547,9 +547,9 @@ function AuthPageClerk() {
         </h1>
         {/* Branding — swaps to white-label tenant name when configured */}
         <div className="flex flex-col items-center gap-3">
-          {brandName === "Eighty Chains" ? (
-            // The one logo, outlined lettering included (components/eighty-chains-logo).
-            <EightyChainsLogo size={36} className="text-foreground" aria-hidden="true" />
+          {brandName === "RangeMeridian" ? (
+            // The one logo, outlined lettering included (components/brand-logo).
+            <BrandLogo size={36} className="text-foreground" aria-hidden="true" />
           ) : (
             // White-label tenants keep their own name; the product logo never shows.
             <span className="font-display text-2xl font-semibold tracking-tight" aria-hidden="true">{brandName}</span>

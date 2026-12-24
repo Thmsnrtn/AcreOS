@@ -249,7 +249,7 @@ export function StripeConnectSettings() {
         </CardTitle>
         <CardDescription>
           Connect your own Stripe account so borrower and buyer payments are collected by you, on your
-          account, and paid out to you. Eighty Chains never holds your customers&rsquo; money and takes no cut of it.
+          account, and paid out to you. RangeMeridian never holds your customers&rsquo; money and takes no cut of it.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -403,18 +403,18 @@ export function StripeConnectSettings() {
         {/* Custody disclosure. Until 2026-07-29 this block advertised a 2.5%
             platform fee on every payment — and the code really did take one,
             via a destination charge that routed borrower money through
-            Eighty Chains' balance first. Both are gone: your customers' payments are
+            RangeMeridian's balance first. Both are gone: your customers' payments are
             charged on YOUR Stripe account and settle to YOUR balance. */}
         <div className="pt-4 border-t">
           <p className="text-sm text-muted-foreground">
             <strong>Your money, your account.</strong> Payments from your borrowers and buyers are charged on
-            your own Stripe account and settle to your own balance on your own payout schedule. Eighty Chains takes
+            your own Stripe account and settle to your own balance on your own payout schedule. RangeMeridian takes
             no percentage of them and never holds them. Stripe&rsquo;s own processing fees apply and are billed
             to you by Stripe.
           </p>
           <p className="text-sm text-muted-foreground mt-2">
             Until you connect an account there is nowhere for those payments to land, so in-product card
-            acceptance stays off &mdash; Eighty Chains will not collect them on your behalf. Your Eighty Chains subscription
+            acceptance stays off &mdash; RangeMeridian will not collect them on your behalf. Your RangeMeridian subscription
             is billed separately and is unaffected.
           </p>
         </div>
@@ -424,7 +424,7 @@ export function StripeConnectSettings() {
         open={showDisconnectConfirm}
         onOpenChange={setShowDisconnectConfirm}
         title="Disconnect your Stripe account?"
-        description="Card and bank payments will stop being offered in Eighty Chains until you reconnect — Eighty Chains will not collect them on your behalf in the meantime. Payments already in Stripe keep processing and paying out to you normally. You can reconnect at any time."
+        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Payments already in Stripe keep processing and paying out to you normally. You can reconnect at any time."
         confirmLabel="Disconnect Stripe"
         cancelLabel="Keep connected"
         variant="destructive"

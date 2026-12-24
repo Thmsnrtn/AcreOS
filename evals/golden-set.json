@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "description": "Eighty Chains Pax/agent eval golden set — Phase 2 Week 5 (P1-35). 50 prompts across deal-analysis, lead-qualification, pax-inbox-draft, legal-disclosure-Q&A, and refusal categories. Entries marked needsCuration:true should be reviewed by the founder before being treated as ground truth.",
+  "description": "RangeMeridian Pax/agent eval golden set — Phase 2 Week 5 (P1-35). 50 prompts across deal-analysis, lead-qualification, pax-inbox-draft, legal-disclosure-Q&A, and refusal categories. Entries marked needsCuration:true should be reviewed by the founder before being treated as ground truth.",
   "expectedShapeNotes": "headline+bullets — one concise headline sentence followed by up to 3 bullets (≤12 words each). See server/ai/paxPromptVersions.ts (PAX_RESPONSE_SHAPE_V3).",
   "entries": [
     {

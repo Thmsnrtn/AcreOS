@@ -29,7 +29,7 @@ export default function Exchange1031Page() {
             Not available yet
           </CardTitle>
           <CardDescription>
-            Eighty Chains does not store 1031 exchanges yet, so it cannot track your identification and
+            RangeMeridian does not store 1031 exchanges yet, so it cannot track your identification and
             exchange deadlines.
           </CardDescription>
         </CardHeader>

@@ -76,12 +76,12 @@ export const FORECAST_MODELS: readonly ForecastModelSpec[] = [
   },
   {
     id: DOWNTURN_RUNWAY_ENGINE_ID,
-    label: "Eighty Chains downturn runway",
+    label: "RangeMeridian downturn runway",
     geography: "company",
     features: [
-      { id: "cashUsd", description: "Eighty Chains planning cash basis", from: "finance ledger" },
-      { id: "monthlyCostsUsd", description: "Eighty Chains monthly costs", from: "finance ledger" },
-      { id: "mrrUsd", description: "Eighty Chains monthly recurring revenue", from: "finance ledger" },
+      { id: "cashUsd", description: "RangeMeridian planning cash basis", from: "finance ledger" },
+      { id: "monthlyCostsUsd", description: "RangeMeridian monthly costs", from: "finance ledger" },
+      { id: "mrrUsd", description: "RangeMeridian monthly recurring revenue", from: "finance ledger" },
       { id: "mrrMonthlyChange", description: "recorded MRR trend", from: "mrr snapshots" },
       { id: "contractionMonths", description: "typical length of a state payroll contraction", from: "state_payrolls" },
     ],

@@ -127,7 +127,7 @@ describe("earnest money past its refundable-until date", () => {
     expect(container.querySelector('[data-testid="emd-at-risk-error"]')?.textContent).toContain("Couldn't load deposits about to become non-refundable");
   });
 
-  it("states no customer loss: Eighty Chains has no such record", async () => {
+  it("states no customer loss: RangeMeridian has no such record", async () => {
     await mount();
     const warning = container.querySelector('[aria-label="Wire fraud prevention reminder"]')!.textContent!;
     expect(warning).toContain("verify routing + account by voice");

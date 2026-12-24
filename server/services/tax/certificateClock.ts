@@ -25,10 +25,10 @@ export function deadlineBasisOf(rule: TaxRuleCited | null): string {
   return rule?.kind === "county_record"
     ? `entered from the county's records — ${rule.source}`
     : rule?.kind === "preliminary_state_rule"
-      ? `computed by Eighty Chains from its encoded ${rule.state} rule${rule.citation ? ` (${rule.citation})` : ""} — preliminary, not attorney-reviewed; confirm with the county`
+      ? `computed by RangeMeridian from its encoded ${rule.state} rule${rule.citation ? ` (${rule.citation})` : ""} — preliminary, not attorney-reviewed; confirm with the county`
       : rule?.kind === "procedure_object"
         ? `the county procedure, version ${rule.version} — ${rule.source}, as of ${rule.asOf}`
-        : "on record from before Eighty Chains tracked where deadlines came from — confirm with the county";
+        : "on record from before RangeMeridian tracked where deadlines came from — confirm with the county";
 }
 
 export async function clockForCertificate(organizationId: number, row: typeof taxCertificates.$inferSelect): Promise<Clock> {

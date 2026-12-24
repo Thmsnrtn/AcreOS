@@ -13,7 +13,7 @@
  *   paper_subdivision      — platted lots without a road, and unknown dues.
  *   wildfire_risk          — USFS Wildfire Hazard Potential class.
  *   epa_sites              — EPA-regulated facilities nearby.
- *   parcel_id_crosswalk    — the county id may change; Eighty Chains' key does not.
+ *   parcel_id_crosswalk    — the county id may change; RangeMeridian's key does not.
  *
  * Every registry below is SOURCED: an entry exists only with a URL that was
  * fetched and the date it was checked. Browser-safe.
@@ -240,8 +240,8 @@ export function parcelTruths(p: ParcelTruthInput): ParcelTruth[] {
     severity: "info",
     confidence: "high",
     message: p.renumberedBefore
-      ? "The county has renumbered this parcel before. Eighty Chains keeps its own stable key and the old ids, so saved deals and notes still find it."
-      : "Counties sometimes renumber parcels. Eighty Chains keeps its own stable key for this land, so saved deals and notes still find it if the county id changes.",
+      ? "The county has renumbered this parcel before. RangeMeridian keeps its own stable key and the old ids, so saved deals and notes still find it."
+      : "Counties sometimes renumber parcels. RangeMeridian keeps its own stable key for this land, so saved deals and notes still find it if the county id changes.",
   });
 
   return out;

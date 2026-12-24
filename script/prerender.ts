@@ -1,7 +1,7 @@
 /**
- * Build-time pre-render for Eighty Chains marketing routes.
+ * Build-time pre-render for RangeMeridian marketing routes.
  *
- * This is a pragmatic, dependency-free SSG step: Eighty Chains is a Vite SPA
+ * This is a pragmatic, dependency-free SSG step: RangeMeridian is a Vite SPA
  * served from one `dist/public/index.html`. For SEO we need each
  * marketing URL (/pricing, /security, /changelog, /glossary, etc.) to
  * resolve to its own HTML file with the right `<title>`,
@@ -62,25 +62,25 @@ interface RouteMeta {
 
 const META_BY_PATH: Record<string, RouteMeta> = {
   "/": {
-    title: "Eighty Chains — The Operating System for Land Investors",
+    title: "RangeMeridian — The Operating System for Land Investors",
     description:
       "One platform for every Land Investor — pull lists, run comps, send mail, draft replies, and track every deal through closing. Built for land flippers, note investors, fix-and-flippers, wholesalers, subdividers, tax-delinquent buyers, and buy-and-hold landlords.",
     ogType: "website",
   },
   "/pricing": {
-    title: "Pricing · Eighty Chains",
+    title: "Pricing · RangeMeridian",
     description:
       "Transparent plans for every Land Investor — same price regardless of vertical. CRM, direct mail, on-demand due diligence, note servicing, and rehab tracking in one platform.",
     ogType: "product",
   },
   "/why": {
-    title: "Why we built Eighty Chains · Eighty Chains",
+    title: "Why we built RangeMeridian · RangeMeridian",
     description:
-      "The case for one operating system built specifically for Land Investors — why the spreadsheets, generic CRMs, and stitched-together tools fall short, and what Eighty Chains does instead.",
+      "The case for one operating system built specifically for Land Investors — why the spreadsheets, generic CRMs, and stitched-together tools fall short, and what RangeMeridian does instead.",
     ogType: "article",
   },
   "/land-credit-score": {
-    title: "The Land Credit Score — Eighty Chains",
+    title: "The Land Credit Score — RangeMeridian",
     description:
       "The Land Credit Score is a 300–850 read on a parcel as an investment, graded A+ through F across six weighted dimensions. It scores land, not people — it is not a FICO score, a consumer credit report, or a regulated credit product, and it pulls no personal credit.",
     ogType: "website",
@@ -102,9 +102,9 @@ const META_BY_PATH: Record<string, RouteMeta> = {
         data: {
           "@context": "https://schema.org",
           "@type": "SoftwareApplication",
-          name: "Eighty Chains Land Credit Score",
+          name: "RangeMeridian Land Credit Score",
           description:
-            "Scores any U.S. parcel 300–850 (A+ through F) across six weighted dimensions, from the same government and market data behind every Eighty Chains parcel check. Scores land, not people — not a consumer credit report.",
+            "Scores any U.S. parcel 300–850 (A+ through F) across six weighted dimensions, from the same government and market data behind every RangeMeridian parcel check. Scores land, not people — not a consumer credit report.",
           applicationCategory: "BusinessApplication",
           operatingSystem: "Any (web)",
           url: `${SITE_BASE_URL}/land-credit-score`,
@@ -115,7 +115,7 @@ const META_BY_PATH: Record<string, RouteMeta> = {
           },
           publisher: {
             "@type": "Organization",
-            name: "Eighty Chains",
+            name: "RangeMeridian",
             url: SITE_BASE_URL,
           },
         },
@@ -123,25 +123,25 @@ const META_BY_PATH: Record<string, RouteMeta> = {
     ],
   },
   "/security": {
-    title: "Security · Eighty Chains",
+    title: "Security · RangeMeridian",
     description:
-      "How Eighty Chains protects operators' data — encryption at rest and in transit, MFA, sub-processors, vulnerability disclosure, and SOC 2 posture.",
+      "How RangeMeridian protects operators' data — encryption at rest and in transit, MFA, sub-processors, vulnerability disclosure, and SOC 2 posture.",
     ogType: "website",
   },
   "/changelog": {
-    title: "Changelog · Eighty Chains",
+    title: "Changelog · RangeMeridian",
     description:
-      "Recent updates, new features, and improvements to Eighty Chains — written for the operators using the platform.",
+      "Recent updates, new features, and improvements to RangeMeridian — written for the operators using the platform.",
     ogType: "article",
   },
   "/glossary": {
-    title: "Land investor glossary · Eighty Chains",
+    title: "Land investor glossary · RangeMeridian",
     description:
       "Plain-English definitions of the vocabulary every Land Investor needs — yellow letter, skip trace, AVM, BPO, executory contract, balloon, escrow shortfall, and more.",
     ogType: "website",
   },
   "/tools/landlocked": {
-    title: "Is this parcel landlocked? Free road-access check · Eighty Chains",
+    title: "Is this parcel landlocked? Free road-access check · RangeMeridian",
     description:
       "Check whether a road touches a parcel's mapped boundary, answered from our own verified road-access fact — with its source, its date, and what a map cannot tell you about easements and legal access.",
     ogType: "website",
@@ -151,7 +151,7 @@ const META_BY_PATH: Record<string, RouteMeta> = {
         data: {
           "@context": "https://schema.org",
           "@type": "WebApplication",
-          name: "Is this parcel landlocked? (Eighty Chains)",
+          name: "Is this parcel landlocked? (RangeMeridian)",
           applicationCategory: "UtilitiesApplication",
           operatingSystem: "Any (web)",
           url: `${SITE_BASE_URL}/tools/landlocked`,
@@ -161,7 +161,7 @@ const META_BY_PATH: Record<string, RouteMeta> = {
     ],
   },
   "/learn": {
-    title: "Learn — land investing guides by state & county · Eighty Chains",
+    title: "Learn — land investing guides by state & county · RangeMeridian",
     description:
       "Field guides for Land Investors: state and county primers on parcel data, flood and soil signals, buy-box criteria, and the diligence behind every offer.",
     ogType: "website",

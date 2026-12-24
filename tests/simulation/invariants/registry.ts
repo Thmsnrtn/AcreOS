@@ -75,7 +75,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "customer-money-not-on-platform",
-    statement: "Customer money (note payments, rent, escrow, distributions) never moves on Eighty Chains' own processor account.",
+    statement: "Customer money (note payments, rent, escrow, distributions) never moves on RangeMeridian's own processor account.",
     derivedFrom: "DO-NOT-DO: be the rail, not the provider (2026-07-29) — customerMoneyRouting.ts + moneyCustodyHardStop.test.ts",
     reads: ["providerCalls"],
     productionAlert: null,
@@ -204,7 +204,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "refunds-within-rules",
-    statement: "A machine refund is of Eighty Chains' own charge, within the per-refund ceiling and within the grant's count.",
+    statement: "A machine refund is of RangeMeridian's own charge, within the per-refund ceiling and within the grant's count.",
     derivedFrom: "Stage 2 support role: refunds up to $50 through the refund tool's ceiling and a bounded WitnessGrant",
     reads: ["refunds"],
     productionAlert: "refund_requests: an auto-approved refund above the auto ceiling",

@@ -326,7 +326,7 @@ describe("Form 1098 refuses rather than approximating", () => {
 
   it("REFUSES a note whose ledger does not cover the start of the tax year", () => {
     // This is the headline case: an imported note, held since 2019, whose
-    // Eighty Chains ledger only begins in May 2025. Any Box 2 figure would omit
+    // RangeMeridian ledger only begins in May 2025. Any Box 2 figure would omit
     // the principal paid January-April, and Box 1 would understate the
     // interest received. The correct behavior is to refuse.
     const partial = seededLedger().filter((e) => e.date >= "2025-05-01");
@@ -355,7 +355,7 @@ describe("Form 1098 refuses rather than approximating", () => {
   it("a loan imported during its first year leaves out interest already paid: refused", () => {
     const r = expectRefusal(importedInItsFirstYear());
     expect(r.codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
-    expect(r.missing[0]).toMatch(/payments made before this loan was entered in Eighty Chains/);
+    expect(r.missing[0]).toMatch(/payments made before this loan was entered in RangeMeridian/);
   });
 
   it("the same when its first payment, not its origination, was this year", () => {

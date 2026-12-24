@@ -1,24 +1,24 @@
 /**
- * BYO send rails — Eighty Chains' identity may not appear on a customer's
+ * BYO send rails — RangeMeridian's identity may not appear on a customer's
  * counterparty mail (founder decision, 2026-07-17).
  *
  * THE DEFECT THIS GATE EXISTS FOR. `resolveCanSpamAddress(orgId)` was
  * LANE-BLIND. Its first line was:
  *
- *     if (CAN_SPAM_MAILING_ADDRESS) return { address: …, brandName: 'Eighty Chains' };
+ *     if (CAN_SPAM_MAILING_ADDRESS) return { address: …, brandName: 'RangeMeridian' };
  *
  * which short-circuited BEFORE the org was consulted. So on any deployment
  * where the platform secret is set — i.e. production — EVERY campaign footer,
  * INCLUDING a customer's counterparty campaign to a landowner, carried
- * Eighty Chains' postal address under the literal brand 'Eighty Chains'. The same blindness
+ * RangeMeridian's postal address under the literal brand 'RangeMeridian'. The same blindness
  * ran through the From: display name, which defaulted to
- * `AWS_SES_FROM_NAME || 'Eighty Chains'` even when the message rode the customer's
+ * `AWS_SES_FROM_NAME || 'RangeMeridian'` even when the message rode the customer's
  * own verified sending domain. Both are the re-fronting the ruling bans, and
  * the footer one is additionally a CAN-SPAM §5(a)(5) violation: the statute
  * requires the SENDER's physical address, and the sender here is the customer.
  *
  * WHY THIS GATE IS BEHAVIOURAL, NOT A SOURCE SCAN. A scan for the string
- * 'Eighty Chains' in emailService.ts is decoration: the platform brand can re-enter
+ * 'RangeMeridian' in emailService.ts is decoration: the platform brand can re-enter
  * through `AWS_SES_FROM_NAME`, through a renamed constant, through a different
  * default expression, or through the footer's fallback branch — none of which
  * a symbol scan sees. So every case below runs the REAL `sendEmail` and reads
@@ -27,7 +27,7 @@
  *
  * VACUITY GUARD FIRST. The opening case proves the platform address and brand
  * DO reach the wire on the system lane. Without it, every "counterparty mail
- * contains no Eighty Chains identity" assertion below would also pass against a
+ * contains no RangeMeridian identity" assertion below would also pass against a
  * footer that stopped rendering, a MIME builder that returned "", or a mocked
  * SES that was never called.
  */
@@ -114,7 +114,7 @@ const BASE = { to: "seller@example.com", subject: "About your parcel", html: "<p
 /**
  * The MIME multipart boundary is generated as `=_acreos_<ts>_<rand>` — an
  * internal delimiter no recipient ever sees and no mail client renders. It is
- * NOT sender identity, so it is stripped before the "no Eighty Chains anywhere"
+ * NOT sender identity, so it is stripped before the "no RangeMeridian anywhere"
  * assertions; leaving it in would make those assertions permanently red for a
  * reason unrelated to the defect. Everything else — headers, both body parts —
  * is left untouched, so a real leak into the From: line, the footer brand, or
@@ -145,13 +145,13 @@ beforeEach(() => {
   process.env.AWS_ACCESS_KEY_ID = "platform-key";
   process.env.AWS_SECRET_ACCESS_KEY = "platform-secret";
   process.env.AWS_SES_FROM_EMAIL = "no-reply@acreos.io";
-  process.env.AWS_SES_FROM_NAME = "Eighty Chains";
+  process.env.AWS_SES_FROM_NAME = "RangeMeridian";
 });
 
 // ─── Vacuity: the platform identity really does reach the wire ───────────────
 
 describe("VACUITY — the platform identity is observable on the system lane", () => {
-  it("system mail renders the platform postal address AND the Eighty Chains brand", async () => {
+  it("system mail renders the platform postal address AND the RangeMeridian brand", async () => {
     const result = await emailService.sendEmail({ ...BASE, organizationId: 42, purpose: "system" });
 
     expect(result.success).toBe(true);
@@ -160,13 +160,13 @@ describe("VACUITY — the platform identity is observable on the system lane", (
     // this file has become vacuous and must be re-derived — do not "fix" this
     // case by deleting it.
     expect(sentRaw[0]).toContain(PLATFORM_ADDRESS);
-    expect(sentRaw[0]).toContain("Eighty Chains");
+    expect(sentRaw[0]).toContain("RangeMeridian");
   });
 });
 
 // ─── The lane rule, end to end ───────────────────────────────────────────────
 
-describe("counterparty mail carries the ORG's identity and nothing of Eighty Chains'", () => {
+describe("counterparty mail carries the ORG's identity and nothing of RangeMeridian's", () => {
   it("footer shows the org's own address under the org's own name", async () => {
     orgFullyOnItsOwnRails();
 
@@ -191,7 +191,7 @@ describe("counterparty mail carries the ORG's identity and nothing of Eighty Cha
     expect(sentRaw[0]).not.toContain("9 Platform Way");
   });
 
-  it("the Eighty Chains name CANNOT appear anywhere on counterparty mail — brand, From: name, or sender domain", async () => {
+  it("the RangeMeridian name CANNOT appear anywhere on counterparty mail — brand, From: name, or sender domain", async () => {
     orgFullyOnItsOwnRails();
 
     await emailService.sendEmail({ ...BASE, organizationId: 42, purpose: "counterparty" });
@@ -206,12 +206,12 @@ describe("counterparty mail carries the ORG's identity and nothing of Eighty Cha
   it("the platform display name cannot ride in through AWS_SES_FROM_NAME either", async () => {
     // Same defect, different representation: a deployment that renames the
     // platform brand via env must not be able to stamp it on customer mail.
-    process.env.AWS_SES_FROM_NAME = "Eighty Chains Land Services";
+    process.env.AWS_SES_FROM_NAME = "RangeMeridian Land Services";
     orgFullyOnItsOwnRails();
 
     await emailService.sendEmail({ ...BASE, organizationId: 42, purpose: "counterparty" });
 
-    expect(sentRaw[0]).not.toContain("Eighty Chains Land Services");
+    expect(sentRaw[0]).not.toContain("RangeMeridian Land Services");
     expect(sentRaw[0]).toMatch(/^From: Brazos Land Partners </m);
   });
 
@@ -232,7 +232,7 @@ describe("counterparty mail carries the ORG's identity and nothing of Eighty Cha
     expect(sentRaw[0]).toContain("Unsubscribe");
   });
 
-  it("org with an address but NO name: address renders alone, never 'Eighty Chains · {their address}'", async () => {
+  it("org with an address but NO name: address renders alone, never 'RangeMeridian · {their address}'", async () => {
     org.value = {
       id: 42,
       name: "   ",
@@ -244,7 +244,7 @@ describe("counterparty mail carries the ORG's identity and nothing of Eighty Cha
 
     expect(sentRaw[0]).toContain("77 Ranch Rd, Llano, TX 78643");
     expect(recipientVisibleWire(sentRaw[0])).not.toMatch(/eighty\s*chains|acreos/i);
-    // No display name is honest; "Eighty Chains <their@domain>" is not.
+    // No display name is honest; "RangeMeridian <their@domain>" is not.
     expect(sentRaw[0]).toMatch(/^From: <mail@customer-domain\.example>/m);
   });
 
@@ -360,7 +360,7 @@ describe("the counterparty From: line can never be the platform sender", () => {
     // green, because no case ever supplied an address differing only by case or
     // padding. A comparison whose normalization nothing exercises can be
     // simplified away in a refactor with no test noticing — and what it guards
-    // is whether Eighty Chains' own address rides on a customer's counterparty mail.
+    // is whether RangeMeridian's own address rides on a customer's counterparty mail.
     credentialLookupDegradesAfterTheGuard();
 
     const result = await emailService.sendEmail({

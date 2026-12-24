@@ -192,7 +192,7 @@ async function assertOwnsNoLiveBilling(owned: Awaited<ReturnType<typeof ownedOrg
   if (live.length > 0) {
     throw new DsarErasureRefusedError(
       "OWNS_ORG_WITH_LIVE_BILLING",
-      `This person owns ${live.map((o) => `organization #${o.organizationId}`).join(", ")} with a live Eighty Chains subscription, which would keep charging with nobody able to cancel it. Nothing was changed. First erase the organization (that cancels its subscription), transfer it to another owner, or cancel the subscription in Stripe, effective immediately. Then run this erasure again.`,
+      `This person owns ${live.map((o) => `organization #${o.organizationId}`).join(", ")} with a live RangeMeridian subscription, which would keep charging with nobody able to cancel it. Nothing was changed. First erase the organization (that cancels its subscription), transfer it to another owner, or cancel the subscription in Stripe, effective immediately. Then run this erasure again.`,
       { organizations: live },
     );
   }
@@ -644,7 +644,7 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
       // S-3: the Clerk identity is an external system; this action makes no
       // external call. The founder deletes it out-of-band.
       operatorFollowUps: [
-        `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the Eighty Chains users row only; the Clerk user was not deleted (S-3).`,
+        `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the RangeMeridian users row only; the Clerk user was not deleted (S-3).`,
         ...keptCustomers.map(
           (o) => `Organization #${o.orgId}, which this person owned, still has Stripe customer ${o.stripeCustomerId}; it holds a billing name, email and payment method. Remove them in Stripe if they are this person's.`,
         ),

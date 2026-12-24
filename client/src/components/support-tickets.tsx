@@ -109,7 +109,7 @@ function TicketConversation({ ticketId }: { ticketId: number }) {
       if (result.inSupportQueue) {
         toast({
           title: "Message added to your ticket",
-          description: "It is in the Eighty Chains support queue, so there is no instant answer. The reply will appear here.",
+          description: "It is in the RangeMeridian support queue, so there is no instant answer. The reply will appear here.",
         });
       }
     },
@@ -162,7 +162,7 @@ function TicketConversation({ ticketId }: { ticketId: number }) {
           </Message>
         )}
         {messages.map((m) => (
-          <Message key={m.id} who={m.role === "user" ? "You" : (m.agentName ?? "Eighty Chains support")} fromCustomer={m.role === "user"} at={m.createdAt}>
+          <Message key={m.id} who={m.role === "user" ? "You" : (m.agentName ?? "RangeMeridian support")} fromCustomer={m.role === "user"} at={m.createdAt}>
             <div data-testid={`ticket-message-${m.id}`}>
               {m.role === "user" ? <p className="text-sm whitespace-pre-wrap break-words">{m.content}</p> : <PaxMessageText content={m.content} />}
               {m.actionsPerformed.length > 0 && (

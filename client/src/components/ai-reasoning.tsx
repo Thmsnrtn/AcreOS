@@ -36,7 +36,7 @@ export function AIReasoning({ feature, decision, reasoning, confidence, inputs, 
           Why this {feature.replace(/_/g, " ")}?
         </span>
         <DataProvenanceChip
-          source="Eighty Chains AI"
+          source="RangeMeridian AI"
           confidence={confidence}
           classification="modeled"
           className="shrink-0"
@@ -73,7 +73,7 @@ export function AIReasoning({ feature, decision, reasoning, confidence, inputs, 
             )}
 
             <p className="text-micro text-muted-foreground">
-              Eighty Chains AI is advisory — always verify with independent analysis.
+              RangeMeridian AI is advisory — always verify with independent analysis.
             </p>
           </motion.div>
         )}

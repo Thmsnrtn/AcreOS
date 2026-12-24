@@ -1,5 +1,5 @@
 /**
- * Collateral watch (W5a) — never imply coverage Eighty Chains does not have. A kind
+ * Collateral watch (W5a) — never imply coverage RangeMeridian does not have. A kind
  * is "watched" only where a source exists for that county; everything else
  * reads "Not watched: no source for <county>". And an unrecognised county tax
  * value never alerts and never reads as current.
@@ -44,7 +44,7 @@ describe("county tax-status values", () => {
   });
 });
 
-describe("the watch reads only sources Eighty Chains already has", () => {
+describe("the watch reads only sources RangeMeridian already has", () => {
   it("the job reads the parcel through the provider registry, county-gis only", () => {
     const src = stripComments(fs.readFileSync(path.resolve(__dirname, "../../server/services/trust/collateralWatchService.ts"), "utf8"));
     expect(src).toMatch(/providerRegistry\.lookup\(\s*"parcel_data"/);

@@ -1,13 +1,13 @@
-# Eighty Chains Design Language
+# RangeMeridian Design Language
 
-> **Canonical, code-synced source of truth for the Eighty Chains visual + interaction
+> **Canonical, code-synced source of truth for the RangeMeridian visual + interaction
 > system.** This document supersedes `docs/design/SYSTEM-V1.md` (Kai Brennan,
 > 2026-06-01) and `docs/unified-build/DESIGN-SYSTEM.md`. Those remain as history
 > but are no longer authoritative — when they disagree with this file, this file
 > wins.
 >
 > **Status:** Phase 2 (Tahoe elevation) — Wave F foundation. Strategic frame:
-> Eighty Chains is "a Snow Leopard with a Tahoe-grade materials kit already installed."
+> RangeMeridian is "a Snow Leopard with a Tahoe-grade materials kit already installed."
 > The kit (materials, motion, themes, type) is built; this document *consolidates*
 > it into one switchable system, codifies the three green-field scales
 > (spacing/grid, z-index, translucency), and points at the CI ratchets that
@@ -27,8 +27,8 @@
 Recorded in `docs/company/founder-decisions-2026-10-18-fieldstone.md`:
 
 1. **Fieldstone is the default visual identity** — forest, limestone and sage
-   with a lime accent (brass until
-   `docs/company/founder-decisions-2026-12-22-eighty-chains.md`).
+   with restrained brass. (Lime replaced the brass for one day in December 2026;
+   `docs/company/founder-decisions-2026-12-24-rangemeridian.md` put it back.)
 2. **Exactly three curated colorways: Fieldstone, Bedrock, Meridian.** They
    share every layout, type rule, spacing rule, navigation, icon, component,
    interaction pattern and information hierarchy. A colorway changes the
@@ -46,7 +46,8 @@ Recorded in `docs/company/founder-decisions-2026-10-18-fieldstone.md`:
    an accommodation is on). Device reduced-motion works automatically.
 7. **Company logos and colours belong to Company branding**, which never
    overrides a person's accessibility or reading preferences.
-8. The product is **Eighty Chains**; Fieldstone/Bedrock/Meridian are colorway names.
+8. The product is **RangeMeridian**; Fieldstone/Bedrock/Meridian are colorway names.
+   The Meridian colorway kept its name when the product took one that contains it.
 9. Illustrative figures and parcels from the design concepts never become
    product data.
 
@@ -59,7 +60,7 @@ These gate the Phase-2 elevation and are settled (items 3 and 4 superseded by
    not just consolidation. Sequencing: foundation (this doc + the 3 token scales
    + ratchets) → bold re-skin (Wave R) → signature moments (Wave S).
 2. **Glass/depth is the systematic house language.** Liquid-glass + tokenized
-   depth (z-index + translucency) is committed system-wide — Eighty Chains is a
+   depth (z-index + translucency) is committed system-wide — RangeMeridian is a
    Tahoe-depth product. See §2 Materials.
 3. **2–3 flagship themes** designed + QA'd to the full bar; the rest stay
    available but flagged experimental/extended. See §1.1.
@@ -142,7 +143,7 @@ heat/density and glass tints.
 
 | Colorway | Light page / surface / primary / rail | Dark page / surface / primary / rail | Accent |
 |---|---|---|---|
-| **★ Fieldstone** (default, `:root` fallback) | `#F8F8F3` / `#FFFFFF` / `#174B40` / `#123B32` | `#111B18` / `#192823` / `#B6D3BA` / `#0C1512` | lime `#6F8B14` / `#BFE04A`, as text `#4F680B` / `#BFE04A` (brass `#B79A5B` / `#D2B77C` is only the second chart series) |
+| **★ Fieldstone** (default, `:root` fallback) | `#F8F8F3` / `#FFFFFF` / `#174B40` / `#123B32` | `#111B18` / `#192823` / `#B6D3BA` / `#0C1512` | brass `#B79A5B` / `#D2B77C` |
 | **Bedrock** | `#EDE3D0` / `#F7F0DD` / `#A04428` / `#2B2017` | `#13100B` / `#1F1A12` / `#C2604A` / `#0A0805` | dust gold `#B8842E` / `#D9A24A` |
 | **Meridian** | `#FAF8F7` / `#FFFFFF` / `#35283F` / `#2D2235` | `#1B161F` / `#241D2A` / `#DDC5E3` / `#140F18` | copper `#B36E4D` / `#DBA486` |
 
@@ -404,14 +405,14 @@ redesign the theme provider also wrote both attributes: its `adaptive` density
 overwrote the reading density on mount, and its default `data-motion="full"`
 switched off the CSS that honours the device setting.)
 
-**One logo.** `EIGHTY_CHAINS_MARK_PATHS` in `shared/brandLogo.ts`: land divided
-into parcels (the text color of wherever it sits) with one parcel lit, always
-`#BFE04A`. It is the only product mark: the rail, auth, public pages,
-`favicon.svg`, `favicon-maskable.svg`, `images/eighty-chains-mark.svg`, the
+**One logo.** `BRAND_MARK_PATHS` in `shared/brandLogo.ts`: four strips
+of land drawn as an M (the text color of wherever they sit) with one strip lit in
+the colorway's accent, or in Fieldstone brass in images. It is the only product mark: the rail, auth, public pages,
+`favicon.svg`, `favicon-maskable.svg`, `images/brand-mark.svg`, the
 share card, the email logo and the iOS, Android and desktop icons. In the app
-use `EightyChainsLogo` / `EightyChainsMark` from
-`client/src/components/eighty-chains-logo.tsx`; the name is drawn from outlines
-in `images/eighty-chains-logo.svg`, never typed as text beside the mark.
+use `BrandLogo` / `BrandMark` from
+`client/src/components/brand-logo.tsx`; the name is drawn from outlines
+in `images/brand-logo.svg`, never typed as text beside the mark.
 `node scripts/generate-icons.mjs` draws every PNG, `.ico` and `.icns` target;
 `installedBrandAssets.test.ts` checks each one exists at size with the current
 mark.

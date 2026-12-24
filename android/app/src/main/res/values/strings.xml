@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Eighty Chains</string>
-    <string name="title_activity_main">Eighty Chains</string>
-    <string name="package_name">com.eightychains.app</string>
-    <string name="custom_url_scheme">com.eightychains.app</string>
+    <string name="app_name">RangeMeridian</string>
+    <string name="title_activity_main">RangeMeridian</string>
+    <string name="package_name">com.rangemeridian.app</string>
+    <string name="custom_url_scheme">com.rangemeridian.app</string>
 </resources>

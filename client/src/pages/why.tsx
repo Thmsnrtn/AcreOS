@@ -18,7 +18,7 @@ import { ArrowLeft } from "lucide-react";
 export default function WhyPage() {
   usePageMeta(
     "Why we built this",
-    "From the founder of Eighty Chains. Why this exists, what it does, and the rule that drives every agent."
+    "From the founder of RangeMeridian. Why this exists, what it does, and the rule that drives every agent."
   );
   useDocumentTitle("Why we built this");
 
@@ -28,7 +28,7 @@ export default function WhyPage() {
         <div className="mb-10">
           <Link href="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            Back to Eighty Chains
+            Back to RangeMeridian
           </Link>
         </div>
 
@@ -59,7 +59,7 @@ export default function WhyPage() {
             </p>
 
             <p>
-              Eighty Chains is what came out the other side. One AI partner, Pax, that
+              RangeMeridian is what came out the other side. One AI partner, Pax, that
               handles the parts of the job that should never have been manual.
               Comping, replies, loan servicing, follow-ups. It runs in the
               background. You stay on the decisions only you should make.
@@ -80,7 +80,7 @@ export default function WhyPage() {
           <div className="pt-8 mt-8 border-t border-border">
             <Link href="/auth?mode=register">
               <Button size="lg" className="min-h-12">
-                Try Eighty Chains
+                Try RangeMeridian
               </Button>
             </Link>
             <p className="mt-3 text-xs text-muted-foreground">

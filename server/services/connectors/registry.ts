@@ -52,7 +52,7 @@ export interface ConnectorDef {
    * lists ("Send offer letters for signature", "Check signature status") for
    * integrations that do nothing; and `POST /api/ai/connectors/:id/connect`
    * accepted, ENCRYPTED and STORED credentials for any id in this registry and
-   * reported `status: "connected"`. Eighty Chains was therefore taking custody of a
+   * reported `status: "connected"`. RangeMeridian was therefore taking custody of a
    * customer's DocuSign, QuickBooks and Dropbox secrets in exchange for
    * nothing — the plainest possible case of assuming responsibility it had no
    * use for.
@@ -429,7 +429,7 @@ export function credentialRefusal(
   const fields = def.credentialFields ?? [];
   if (fields.length === 0) {
     return {
-      reason: `${def.name} has no credential fields Eighty Chains can accept, so it cannot be connected here.`,
+      reason: `${def.name} has no credential fields RangeMeridian can accept, so it cannot be connected here.`,
       missing: [],
     };
   }

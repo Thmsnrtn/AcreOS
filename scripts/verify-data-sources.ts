@@ -68,7 +68,7 @@ async function probeSource(source: typeof DATA_SOURCES[0]): Promise<ProbeResult>
 }
 
 async function main() {
-  console.log("=== Eighty Chains Data Source Verification ===\n");
+  console.log("=== RangeMeridian Data Source Verification ===\n");
   console.log(`Testing ${DATA_SOURCES.length} open data sources...\n`);
 
   const results: ProbeResult[] = [];

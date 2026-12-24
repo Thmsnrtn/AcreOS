@@ -604,7 +604,7 @@ export class SequenceProcessorService {
     }
     const left = this.personalizeContent(text, lead).match(/\{\{[^{}]*\}\}/);
     return left
-      ? `Step ${step.stepNumber} contains ${left[0]}, which Eighty Chains cannot fill. Edit the step, then resume.`
+      ? `Step ${step.stepNumber} contains ${left[0]}, which RangeMeridian cannot fill. Edit the step, then resume.`
       : null;
   }
 

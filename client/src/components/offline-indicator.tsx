@@ -128,7 +128,7 @@ export function OfflineIndicator() {
       <span>
         You're offline.{" "}
         {queuedCount > 0
-          ? `${changes} kept on this device. Reconnect and open Eighty Chains to send them.`
+          ? `${changes} kept on this device. Reconnect and open RangeMeridian to send them.`
           : "Changes you make now are kept on this device until you reconnect."}
       </span>
       {dismissButton("Dismiss offline notice", "button-dismiss-offline", "ml-2 text-acr-warn")}

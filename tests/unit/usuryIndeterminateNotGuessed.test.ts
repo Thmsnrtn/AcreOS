@@ -1,5 +1,5 @@
 /**
- * Where Eighty Chains' own usury sources disagree, it says so — it does not pick one.
+ * Where RangeMeridian's own usury sources disagree, it says so — it does not pick one.
  *
  * ── THE FOUNDER RULING THIS PINS (2026-08-24) ───────────────────────────────
  * "Treat the 25-state disagreement as external legal proof debt. Do not choose a
@@ -15,7 +15,7 @@
  * Taking the LOWEST of the three caps. It reads as prudence and is still a legal
  * claim: "this rate is usurious in your state" is an assertion whether it errs
  * high or low, and an operator pricing a note off it would be relying on a
- * number Eighty Chains invented out of a disagreement. The cases below fail if any such
+ * number RangeMeridian invented out of a disagreement. The cases below fail if any such
  * reconciliation appears — a consensus that returns a cap for a disagreeing
  * state is exactly the guess the ruling forbids.
  */
@@ -101,12 +101,12 @@ describe("both compliance surfaces consult it before classifying", () => {
     expect(src).toMatch(/usuryConsensus\(state\)/);
     expect(src).toMatch(/cannot determine/i);
     // Join adjacent string literals before matching. The message is written as
-    // `"... Eighty Chains is not " + "asserting that ..."`, and a regex that tries to
+    // `"... RangeMeridian is not " + "asserting that ..."`, and a regex that tries to
     // guess where the author wrapped the line is testing the formatting, not the
     // sentence. The first version of this assertion did exactly that and failed
     // against correct code.
     const joined = src.replace(/"\s*\+\s*"/g, "");
-    expect(joined).toMatch(/Eighty Chains is not asserting that the rate is either lawful or usurious/i);
+    expect(joined).toMatch(/RangeMeridian is not asserting that the rate is either lawful or usurious/i);
   });
 
   it("the indeterminate branch does not exit the warning collector", () => {

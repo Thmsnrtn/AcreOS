@@ -40,7 +40,7 @@ function textFiles(dir: string): string[] {
   });
 }
 
-const TOKEN = /[\w.+-]*@?[\w.-]*(?:acreos\.(?:io|com|fly\.dev)|(?:eighty|80)chains\.com)(?![\w-])/gi;
+const TOKEN = /[\w.+-]*@?[\w.-]*(?:acreos\.(?:io|com|fly\.dev)|(?:eighty|80)chains\.com|(?<!\bcom\.)rangemeridian\.(?:com|app))(?![\w-])/gi;
 const mentions = (text: string) => text.match(TOKEN) ?? [];
 const follows = (token: string) => token === MAIN_DOMAIN || (token.includes("@") && token.endsWith(`@${MAIN_DOMAIN}`));
 

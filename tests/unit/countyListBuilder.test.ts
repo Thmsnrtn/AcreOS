@@ -130,7 +130,7 @@ describe("production: dark everywhere, decided before any source is asked", () =
       const v = fl.layers.find((l) => l.layer === id)!;
       expect(v.status).toBe("none");
       expect(v.reasons.join(" ")).toMatch(/no price set/);
-      expect(v.reasons.join(" ")).toMatch(/does not let Eighty Chains keep/);
+      expect(v.reasons.join(" ")).toMatch(/does not let RangeMeridian keep/);
     }
   });
 });

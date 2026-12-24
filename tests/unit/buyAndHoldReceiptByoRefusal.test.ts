@@ -85,7 +85,7 @@ const MANIFEST = [
 ];
 
 const REASON =
-  "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); Eighty Chains never sends to your sellers and buyers from the platform address.";
+  "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); RangeMeridian never sends to your sellers and buyers from the platform address.";
 
 function receiptRun(over: { email?: Record<string, unknown>; notice?: Record<string, unknown>; status?: string; trigger?: unknown; log?: any[] } = {}) {
   return {
