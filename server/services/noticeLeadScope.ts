@@ -56,6 +56,8 @@ export type NoticeSubject =
   | { kind: "pax_ask"; pendingActionId: number }
   /** A stored or published object, read for whatever it names. `madeBy`: who asked for it. */
   | { kind: "payload"; data: unknown; madeBy?: string | null }
+  /** A total over the organization's leads: a limited member hears it only if they asked for it. */
+  | { kind: "org_leads"; madeBy: string | null }
   | { kind: "no_record" };
 
 /** Leads of which a member must hold at least one. A named record gives one lead; an address may match several. */
@@ -364,6 +366,8 @@ async function ofAsk(orgId: number, ask: AskAbout): Promise<Concern> {
 
 async function concernOf(orgId: number, subject: NoticeSubject): Promise<Concern> {
   if (subject.kind === "payload") return ofPayload(orgId, subject.data, subject.madeBy ?? null);
+  // Built from an empty payload, so a field added to Concern is never missing here.
+  if (subject.kind === "org_leads") return { ...(await ofPayload(orgId, {}, subject.madeBy)), unplaced: true };
   if (subject.kind === "pax_ask") {
     const [row] = await db
       .select({

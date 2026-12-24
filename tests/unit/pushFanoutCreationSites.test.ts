@@ -34,7 +34,7 @@ const read = (rel: string) => stripComments(fs.readFileSync(path.join(ROOT, rel)
 /** Creation sites that are allowed to fan out, with the org expression each must pass. */
 const SITES: Record<string, { orgArg: RegExp; family?: string }> = {
   "server/services/paxNudges.ts": { orgArg: /pushOrgEvent\(\s*orgId\s*,/ },
-  "server/jobs/redemptionClockRefresh.ts": {
+  "server/jobs/redemptionPush.ts": {
     orgArg: /pushOrgEvent\(\s*row\.organizationId\s*,/,
     family: "redemption_alert",
   },
@@ -109,17 +109,20 @@ describe("push fan-out: population", () => {
 });
 
 describe("push fan-out: ordering at each creation point", () => {
-  it("redemption: the 7-day push comes AFTER the threshold alert row is inserted", () => {
-    const src = read("server/jobs/redemptionClockRefresh.ts");
-    const insertAt = src.indexOf(`type: "redemption_clock_threshold"`);
-    const pushAt = src.indexOf("pushOrgEvent(");
-    expect(insertAt).toBeGreaterThan(-1);
-    expect(pushAt).toBeGreaterThan(insertAt);
-    // The dedupe `continue` (one alert per cert per day) precedes the push, so a
-    // re-run mid-day cannot re-buzz.
-    const dedupeAt = src.indexOf("if (existing) continue;");
-    expect(dedupeAt).toBeGreaterThan(-1);
-    expect(dedupeAt).toBeLessThan(pushAt);
+  // 2026-12-24: the push moved out of the 03:15 UTC refresh into its own daytime
+  // job, because quiet hours swallowed it. It still follows the committed alert:
+  // it reads that row. The run is tested in redemptionAlertsSupersede.realdb.
+  it("redemption: the 7-day push is sent from the alert row, not from the nightly refresh", () => {
+    expect(read("server/jobs/redemptionClockRefresh.ts")).toContain(`type: "redemption_clock_threshold"`);
+    const src = read("server/jobs/redemptionPush.ts");
+    const readAt = src.indexOf(`eq(systemAlerts.type, "redemption_clock_threshold")`);
+    expect(readAt).toBeGreaterThan(-1);
+    expect(src.indexOf("pushOrgEvent(")).toBeGreaterThan(readAt);
+    // Never on boot: nothing records a sent push, so a second run would buzz twice.
+    const job = read("server/jobs/wallClockDailyJobs.ts");
+    const from = job.indexOf("export function startRedemptionPushJob");
+    expect(from).toBeGreaterThan(-1);
+    expect(job.slice(from, job.indexOf("export function", from + 1))).not.toContain("setTimeout");
   });
 
   it("ladder: the push is inside ensureLadderRung, after the row + receipt, before the created return", () => {

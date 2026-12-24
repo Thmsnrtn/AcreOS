@@ -63,6 +63,7 @@ import {
 import { allocateServicedPayment, openInstallmentCredit } from "../notes/servicedPaymentAllocation";
 import { splitDebitIntoParts } from "@shared/notes/installmentDue";
 import { clock } from "../../utils/clock";
+import { tellTeamNotePaidOff } from "../teamNotices";
 import { centsFromDecimal } from "@shared/finance/cents";
 import { hasWritableValues } from "../../utils/patch";
 import { recordPostedPaymentApplication } from "../paymentApplication";
@@ -687,6 +688,7 @@ export async function postServicedNotePayment(
       row,
       created: true,
       remainingBalanceCents: newBalanceCents,
+      paidOff: lockedNote.status !== "paid_off" && nextServicedStatus(lockedNote.status, newBalanceCents) === "paid_off",
       lateFeeCents,
       split,
       installment,
@@ -784,6 +786,8 @@ export async function postServicedNotePayment(
       source,
     });
   }
+
+  if (idempotentResult.paidOff) void tellTeamNotePaidOff({ orgId: note.organizationId, noteId: note.id, paymentId: payment.id });
 
   // Activation telemetry. First borrower payment received. Idempotent
   // FIRST-occurrence on (org, eventName).
@@ -1299,6 +1303,7 @@ input: ServicedNoteSettlementInput,
         interestCents: centsFromDecimal(existing.interestAmount),
         ...(await bucketsOffThePaymentRow(tx, existing)),
         remainingBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
+        paidOff: false,
         locked: undefined,
         nextPaymentDate: null,
       };
@@ -1379,10 +1384,13 @@ input: ServicedNoteSettlementInput,
       escrowCents: parts.escrowCents,
       unappliedCents: split.residueCents,
       remainingBalanceCents,
+      paidOff: !!locked && locked.status !== "paid_off" && nextServicedStatus(locked.status, remainingBalanceCents) === "paid_off",
       locked,
       nextPaymentDate,
     };
   });
+
+  if (outcome.paidOff) void tellTeamNotePaidOff({ orgId: note.organizationId, noteId: note.id, paymentId: outcome.paymentId });
 
   // Money the note could not take: tell the lender and the borrower, once, the
   // way a card payment does (DEFECT-0098). The debit is capped at what is

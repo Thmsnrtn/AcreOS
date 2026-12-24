@@ -19,7 +19,8 @@
  *    event (see ORG_PUSH_FAMILY_EVENT_ID), receives NO push from this fan-out.
  *    A preference read that fails counts as "no preference recorded" (the
  *    user keeps the event's default), never as a mute. In-app cards are
- *    unaffected — this door only governs the phone buzz.
+ *    unaffected — this door only governs the phone buzz. A person's quiet hours
+ *    refuse in the same way.
  *  - FOLLOWS THE ASSIGNED-LEADS RULE. `about` says what the push concerns; a
  *    member limited to their own leads is skipped when it is someone else's
  *    (noticeLeadScope.ts). When that cannot be worked out, a push about a
@@ -43,12 +44,12 @@ export type OrgPushFamily = "pax_nudge" | "redemption_alert" | "ladder_ready" | 
  * 2026-11-10: RESPECT MUTE):
  *  - `pax_nudge` → `pax.needs_you`: an urgent Pax card is Pax waiting on the
  *    user — exactly the schema event written for it.
- *  - `ladder_ready` → `finance.payment_missed`: a borrower rung goes ready
- *    because a payment on a note the user holds is late.
- *  - `redemption_alert` → `deal.closing_reminder`: the nearest schema event
- *    (a hard deadline days away on the user's own position). There is no
- *    tax-certificate event in the schema — adding one is a deliberate
- *    product act, not a drive-by in a fan-out fix.
+ *  - `ladder_ready` → `finance.payment_missed`: a reminder to a borrower is
+ *    drafted, from 3 days before the due date. The settings screen gives this
+ *    push its own row and words (notificationLivePairs.ts).
+ *  - `redemption_alert` → `deal.closing_reminder`: a redemption deadline within
+ *    7 days on a tax certificate. Nothing else sends under that id, so the
+ *    settings screen names the certificate, not a closing.
  *  - `borrower_message` → `finance.borrower_message`: the schema event added
  *    deliberately with the S-05 wire (P1-4b) — a borrower's portal message
  *    is its own preference, not a payment alert's.
@@ -60,21 +61,11 @@ export type OrgPushFamily = "pax_nudge" | "redemption_alert" | "ladder_ready" | 
  *    its own preference too.
  * A user's explicit push override for the mapped id is honoured either way;
  * with no override, the schema's `defaultChannels.push` for that id decides
- * (all three currently default push ON, matching the pre-fix behaviour for
- * users who never touched the setting).
- *
- * ONE DELIBERATE DIVERGENCE, named rather than hidden: the settings page
- * keeps `pax.needs_you`'s push toggle OFF by default because the schema
- * comment records push as "not switched on until the org-scoped push lane is
- * proven" — and this slice IS that lane. Slice 7 shipped urgent-nudge push
- * live for every org member; gating `pax_nudge` on `pax.needs_you`'s schema
- * default would silently switch that shipped behaviour OFF for everyone who
- * never opened the settings page. So `pax_nudge` resolves as: globalMute →
- * no push; explicit `pax.needs_you` push override → honoured either way; no
- * override → push (the shipped behaviour). The other two families follow
- * their mapped events' schema defaults, which are push ON — the same
- * outcome by the plain rule. If Pax push should become opt-in later, that
- * is a product decision to flip deliberately, not a side effect of this fix.
+ * (every mapped event defaults push ON). `pax.needs_you` used to say push OFF
+ * while `pax_nudge` pushed anyway (ORG_PUSH_FAMILY_DEFAULT_ON), so the settings
+ * screen showed that switch as off to people who were getting the pushes. The
+ * schema now says what is sent. If Pax push should become opt-in later, that is
+ * a product decision to make in both places.
  */
 export const ORG_PUSH_FAMILY_EVENT_ID: Record<OrgPushFamily, string> = {
   pax_nudge: "pax.needs_you",
@@ -96,10 +87,8 @@ export const ORG_PUSH_FAMILY_EVENT_ID: Record<OrgPushFamily, string> = {
 };
 
 /**
- * Families whose no-override default stays PUSH ON even where the mapped
- * schema event defaults push off — see the divergence note above. Only
- * `pax_nudge` today (its lane shipped live in this PR; the schema default
- * predates the lane's proof).
+ * Families that push with no stored choice whatever the schema default says.
+ * Only `pax_nudge`, and the schema now agrees with it.
  */
 export const ORG_PUSH_FAMILY_DEFAULT_ON: ReadonlySet<OrgPushFamily> = new Set(["pax_nudge"]);
 

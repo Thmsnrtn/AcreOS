@@ -23,7 +23,7 @@ import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { useToast } from "@/hooks/use-toast";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { clientLogger } from "@/lib/clientLogger";
 import { PAX_LABELS } from "@shared/pax-glossary-core";
 
@@ -229,6 +229,15 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [selectedNote, setSelectedNote] = useState<NoteWithDetails | null>(null);
+  // /finance?note=12 opens that note: where a notice about one lands.
+  const [, navigate] = useLocation();
+  const linkedNoteId = new URLSearchParams(financeSearch).get("note");
+  const linkedNote = linkedNoteId ? notes?.find((n) => String(n.id) === linkedNoteId) : undefined;
+  useEffect(() => {
+    if (!linkedNote) return;
+    setSelectedNote(linkedNote);
+    navigate("/finance", { replace: true });
+  }, [linkedNote, navigate]);
   const [deletingNote, setDeletingNote] = useState<NoteWithDetails | null>(null);
   // Recording a borrower payment from the Notes list itself. It used to need
   // three taps the persona walks never found (open a note → scroll → Record

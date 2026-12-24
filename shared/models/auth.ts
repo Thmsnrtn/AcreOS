@@ -28,16 +28,16 @@ export interface AppearancePreferences {
    */
   listViews?: Record<string, "rows" | "cards" | "expand-on-click">;
   /**
-   * Notification quiet hours (per-user, applies to all channels).
-   * Hours are 0-23 in the user's local timezone (browser-detected at
-   * enable time). When `enabled`, in-app + email + SMS notifications are
-   * suppressed during the [start, end) window; if start > end the window
-   * wraps midnight (e.g. 19→8 = 7pm to 8am next day).
+   * Quiet hours (per-user). No push notification reaches the person during
+   * the [start, end) window; in-app and email are not affected. Hours are
+   * 0-23 in `timezone`, the browser's zone when the choice was saved. If
+   * start > end the window wraps midnight (19→8 = 7pm to 8am next day).
    */
   notificationQuietHours?: {
     enabled?: boolean;
     startHour?: number;
     endHour?: number;
+    timezone?: string;
   };
   /**
    * Accessibility & comfort preferences (Wave B accommodations). Stored with

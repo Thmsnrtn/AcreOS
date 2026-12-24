@@ -22,7 +22,9 @@ import express from "express";
 import request from "supertest";
 
 const warns: Array<{ msg: unknown; meta?: any }> = [];
-const errors: Array<{ msg: unknown; err?: unknown }> = [];
+// Hoisted: a module these routes import reads the database as it loads, and with
+// none here it logs before this file's own constants exist (2026-12-23).
+const errors = vi.hoisted(() => [] as Array<{ msg: unknown; err?: unknown }>);
 vi.mock("../../server/utils/logger", () => ({
   logger: {
     info: vi.fn(),

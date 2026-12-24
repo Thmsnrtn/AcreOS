@@ -4,23 +4,22 @@
  * Per-user, per-org notification preferences.
  * Controls which events trigger email, SMS, and in-app notifications.
  *
- * Categories:
- *   - Deals: new offer, status change, close reminder
- *   - Leads: new lead imported, high intent detected, aged out
- *   - Campaigns: send complete, low performance
- *   - Finance: payment due, note defaulted
- *   - System: weekly digest, AI insights
+ * NOTIFICATION_SCHEMA below is every event a stored choice may name. The
+ * settings screen draws only the pairs a sender checks: LIVE_NOTIFICATIONS in
+ * notificationLivePairs.ts.
  *
  * Exposed via:
  *   GET  /api/notifications/preferences        — get preferences
  *   PUT  /api/notifications/preferences        — update preferences
- *   GET  /api/notifications/preferences/schema — available notification types
+ *   GET  /api/notifications/preferences/schema — the switches that do something
  */
 
 import { db } from "../db";
 import { eq, inArray } from "drizzle-orm";
-import { users, type UserNotificationPrefsShape } from "@shared/models/auth";
+import { users, type AppearancePreferences, type UserNotificationPrefsShape } from "@shared/models/auth";
 import { clock } from "../utils/clock";
+import { hourIn, isQuietAt, quietWindow } from "../utils/quietHours";
+import { LIVE_NOTIFICATIONS, type ChannelId } from "./notificationLivePairs";
 
 export interface NotificationChannel {
   email: boolean;
@@ -43,6 +42,11 @@ export interface NotificationEvent {
   defaultChannels: NotificationChannel;
 }
 
+/** One row on the settings screen: an alert, and the channels its sender checks. */
+interface NotificationRow extends NotificationEvent {
+  channels: ChannelId[];
+}
+
 export interface UserNotificationPreferences {
   userId: string;
   organizationId: number;
@@ -62,7 +66,7 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
   {
     id: "deals",
     label: "Deals",
-    description: "Offers going out, sellers responding, closings coming up",
+    description: "Deadlines on what you hold",
     events: [
       {
         id: "deal.offer_sent",
@@ -78,8 +82,8 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
       },
       {
         id: "deal.closing_reminder",
-        label: "A closing is 3 days away",
-        description: "A reminder 3 days before a scheduled closing",
+        label: "A tax certificate's redemption deadline is near",
+        description: "Once a day, from 7 days before the redemption deadline on a certificate you hold",
         defaultChannels: { email: true, sms: true, push: true, inApp: true },
       },
       {
@@ -93,12 +97,12 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
   {
     id: "leads",
     label: "Leads",
-    description: "New leads coming in, sellers replying, leads going quiet",
+    description: "Sellers replying, and imports finishing",
     events: [
       {
         id: "lead.imported",
         label: "New leads finish importing",
-        description: "One summary when a batch of leads lands — not one alert per lead",
+        description: "One summary when a large file finishes importing in the background, not one alert per lead",
         defaultChannels: { email: false, sms: false, push: false, inApp: true },
       },
       {
@@ -116,7 +120,7 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
       {
         id: "lead.responded",
         label: "A seller replies",
-        description: "When a lead answers one of your letters, texts, or emails",
+        description: "When a lead texts or emails you back. At most one email an hour for each lead",
         defaultChannels: { email: true, sms: true, push: true, inApp: true },
       },
     ],
@@ -154,13 +158,13 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
       {
         id: "finance.payment_missed",
         label: "A payment is missed",
-        description: "When a note payment you're owed is 3+ days late",
+        description: "When a payment on a note you hold is past due and past any grace period",
         defaultChannels: { email: true, sms: true, push: true, inApp: true },
       },
       {
         id: "finance.note_paid_off",
         label: "A note is paid off",
-        description: "When a buyer makes the final payment on a note you hold",
+        description: "When a payment brings the balance of a note you hold to zero",
         defaultChannels: { email: true, sms: false, push: true, inApp: true },
       },
       {
@@ -214,7 +218,7 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         // Throttled to one SMS per dunning sequence regardless of preference.
         id: "billing.dunning_sms",
         label: "Your card is declined — one text",
-        description: "If your card fails, we text you once (3 days in) so your account doesn't lapse",
+        description: "If your card fails, we text the account once, 3 days in, so it doesn't lapse. The account owner's switch decides",
         defaultChannels: { email: false, sms: true, push: false, inApp: false },
       },
     ],
@@ -226,13 +230,13 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
     events: [
       {
         // Customer autonomy clarity program (AUTONOMY_SPEC.md §4.5). In-app +
-        // email; push stays OFF until the org-scoped push lane is proven by an
-        // end-to-end test — the matrix row says "in-app + email", and a
-        // channel that is not proven is not switched on by default.
+        // email for an ask. Push is the urgent card (paxNudges.ts), which has
+        // gone out by default since 2026-11: this said `false`, so the screen
+        // showed a switch as off while the pushes arrived.
         id: "pax.needs_you",
         label: "Pax is waiting for your tap",
         description: "When Pax has drafted something that will not go out until you approve it",
-        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+        defaultChannels: { email: true, sms: false, push: true, inApp: true },
       },
       {
         id: "pax.ask_expiring",
@@ -251,7 +255,7 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
   {
     id: "system",
     label: "System",
-    description: "Weekly summaries, AI insights, and anything that breaks",
+    description: "Notices from the workflows you set up",
     events: [
       {
         id: "system.weekly_digest",
@@ -296,8 +300,14 @@ const DEFAULTS: Omit<UserNotificationPreferences, "userId" | "organizationId" | 
 };
 
 export const notificationPrefsService = {
-  getSchema(): NotificationCategory[] {
-    return NOTIFICATION_SCHEMA;
+  /** The settings screen's rows: only alerts with a sender, only the channels it checks. */
+  getSchema(): Array<Omit<NotificationCategory, "events"> & { events: NotificationRow[] }> {
+    return NOTIFICATION_SCHEMA.map((category) => ({
+      ...category,
+      events: category.events.flatMap((event) =>
+        LIVE_NOTIFICATIONS.filter((live) => live.eventId === event.id).map((live) => ({ ...event, ...live.alert, channels: live.channels })),
+      ),
+    })).filter((category) => category.events.length > 0);
   },
 
   /**
@@ -311,7 +321,7 @@ export const notificationPrefsService = {
    * and a transient read failure must not silently mute an org).
    *
    * The per-user rules themselves are not re-implemented here: globalMute
-   * refuses everything; an explicit per-event push override wins; otherwise
+   * refuses everything, and so do the person's quiet hours; an explicit per-event push override wins; otherwise
    * the event's `defaultChannels.push` from NOTIFICATION_SCHEMA decides.
    * Unknown event ids resolve against the schema only (no override can name
    * them), so an event with no schema row gets entries of `false`.
@@ -338,10 +348,10 @@ export const notificationPrefsService = {
       }
     }
 
-    let rows: Array<{ id: string; notificationPrefs: unknown }> = [];
+    let rows: Array<{ id: string; notificationPrefs: unknown; appearancePreferences?: AppearancePreferences | null }> = [];
     try {
       rows = await db
-        .select({ id: users.id, notificationPrefs: users.notificationPrefs })
+        .select({ id: users.id, notificationPrefs: users.notificationPrefs, appearancePreferences: users.appearancePreferences })
         .from(users)
         .where(inArray(users.id, uniqueIds));
     } catch {
@@ -352,7 +362,11 @@ export const notificationPrefsService = {
 
     for (const row of rows) {
       const stored = (row.notificationPrefs ?? {}) as UserNotificationPrefsShape;
-      if (stored.globalMute) {
+      const saved = row.appearancePreferences?.notificationQuietHours;
+      const quiet = quietWindow(saved);
+      // A window saved before the zone was kept reads in the zone a new organization starts in.
+      const isQuiet = quiet !== null && isQuietAt(quiet, hourIn(saved?.timezone ?? "America/New_York", clock.now()));
+      if (stored.globalMute || isQuiet) {
         eligibility.set(row.id, false);
         continue;
       }

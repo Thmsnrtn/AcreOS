@@ -60,6 +60,7 @@ import { logActivity } from "./systemActivityLogger";
 import { countFounderDecisionsThisWeek } from "./solene/tickMetric";
 import { getFounderUserIds } from "./founder";
 import { clock } from "../utils/clock";
+import { hourIn, isQuietAt, quietWindow } from "../utils/quietHours";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -210,7 +211,7 @@ async function decideClassA(now: Date): Promise<ArbiterDecision> {
   let quietHoursActive: boolean | null = null;
   try {
     const qh = await readFounderQuietHours();
-    quietHoursActive = qh ? quietWindowActive(qh, hourInFounderTz(now)) : false;
+    quietHoursActive = qh ? isQuietAt(qh, hourInFounderTz(now)) : false;
   } catch {
     /* audit-only context */
   }
@@ -285,7 +286,7 @@ async function decideClassB(now: Date): Promise<ArbiterDecision> {
     };
   }
 
-  if (quietHours && quietWindowActive(quietHours, hourInFounderTz(now))) {
+  if (quietHours && isQuietAt(quietHours, hourInFounderTz(now))) {
     return {
       outcome: "defer_next_pulse",
       interruptClass: "B",
@@ -313,11 +314,7 @@ async function readBudgetUsage(now: Date): Promise<{ used: number; limit: number
 
 // ─── Quiet hours ────────────────────────────────────────────────────────────
 
-interface FounderQuietHours {
-  enabled: boolean;
-  startHour: number;
-  endHour: number;
-}
+type FounderQuietHours = NonNullable<ReturnType<typeof quietWindow>>;
 
 let loggedNoQuietHoursPreference = false;
 
@@ -344,24 +341,12 @@ async function readFounderQuietHours(): Promise<FounderQuietHours | null> {
     .where(inArray(users.id, founderIds));
 
   for (const row of rows) {
-    const qh = row.appearancePreferences?.notificationQuietHours;
-    if (qh?.enabled === true) {
-      return {
-        enabled: true,
-        // The settings UI defaults to 19→8 when enabling; mirror it for a
-        // row that stored `enabled` without explicit hours.
-        startHour: clampHour(qh.startHour, 19),
-        endHour: clampHour(qh.endHour, 8),
-      };
-    }
+    const window = quietWindow(row.appearancePreferences?.notificationQuietHours);
+    if (window) return window;
   }
 
   logNoQuietHoursOnce("founder has no enabled quiet-hours preference");
   return null;
-}
-
-function clampHour(h: number | undefined, fallback: number): number {
-  return typeof h === "number" && Number.isInteger(h) && h >= 0 && h <= 23 ? h : fallback;
 }
 
 function logNoQuietHoursOnce(detail: string): void {
@@ -375,28 +360,7 @@ export function _resetQuietHoursLogLatch(): void {
   loggedNoQuietHoursPreference = false;
 }
 
-function hourInFounderTz(now: Date): number {
-  try {
-    const formatted = new Intl.DateTimeFormat("en-US", {
-      timeZone: founderTimezone(),
-      hour: "numeric",
-      hour12: false,
-    }).format(now);
-    const h = parseInt(formatted, 10);
-    // Intl renders midnight as "24" in some ICU versions — normalize.
-    return Number.isFinite(h) ? h % 24 : now.getUTCHours();
-  } catch {
-    return now.getUTCHours();
-  }
-}
-
-function quietWindowActive(qh: FounderQuietHours, hour: number): boolean {
-  if (!qh.enabled) return false;
-  if (qh.startHour === qh.endHour) return false; // zero-length window
-  return qh.startHour < qh.endHour
-    ? hour >= qh.startHour && hour < qh.endHour
-    : hour >= qh.startHour || hour < qh.endHour;
-}
+const hourInFounderTz = (now: Date) => hourIn(founderTimezone(), now);
 
 /**
  * Next moment the quiet window ends: `now` advanced by whole hours until the

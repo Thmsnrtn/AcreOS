@@ -14,8 +14,10 @@ import { cn } from "@/lib/utils";
  *
  * Reads the richer category/event tree from
  * /api/notifications/preferences/schema and the user's stored overrides
- * from /api/notifications/preferences. Renders one row per event grouped
- * by category, four channel toggles per row (in-app / email / sms / push).
+ * from /api/notifications/preferences. Renders one row per alert grouped
+ * by category, with a toggle only for the channels its sender checks
+ * (`channels`, from server/services/notificationLivePairs.ts). A choice stored
+ * for anything not drawn is sent back unchanged.
  *
  * Calm-matrix rules:
  *   - Default state is whatever the schema declares, but we frame the UI
@@ -41,6 +43,8 @@ interface NotificationEvent {
   label: string;
   description: string;
   defaultChannels: Record<Channel, boolean>;
+  /** The channels that reach the person for this alert. Two alerts may share an event id, never a channel. */
+  channels: Channel[];
 }
 
 interface NotificationCategory {
@@ -162,8 +166,8 @@ export function NotificationPreferences() {
     let count = 0;
     for (const cat of schema) {
       for (const evt of cat.events) {
-        for (const ch of CHANNEL_META) {
-          if (effectiveValue(evt, ch.id, localPrefs.overrides)) count++;
+        for (const ch of evt.channels) {
+          if (effectiveValue(evt, ch, localPrefs.overrides)) count++;
         }
       }
     }
@@ -197,8 +201,8 @@ export function NotificationPreferences() {
           Notifications
         </CardTitle>
         <CardDescription>
-          Choose which events reach you, and where. Defaults are conservative —
-          flip a toggle to opt in deliberately.
+          Choose which events reach you, and where. A switch appears only where
+          that alert can be sent.
         </CardDescription>
       </CardHeader>
 
@@ -286,7 +290,7 @@ export function NotificationPreferences() {
             <ul className="divide-y rounded-card border">
               {category.events.map((event) => (
                 <li
-                  key={event.id}
+                  key={`${event.id}:${event.channels.join()}`}
                   className={cn(
                     "flex flex-col md:flex-row md:items-center justify-between gap-3 px-4 py-3",
                     localPrefs.globalMute && "opacity-50",
@@ -294,11 +298,13 @@ export function NotificationPreferences() {
                   data-testid={`notification-event-${event.id}`}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium truncate">{event.label}</p>
+                    <p className="text-sm font-medium">{event.label}</p>
                     <p className="text-xs text-muted-foreground">{event.description}</p>
                   </div>
                   <div className="flex items-center justify-end gap-8">
                     {CHANNEL_META.map(({ id: channelId, label: channelLabel, icon: ChannelIcon }) => {
+                      // Holds the column on the wide layout, so switches line up under their heading.
+                      if (!event.channels.includes(channelId)) return <div key={channelId} className="hidden md:block w-12" aria-hidden="true" />;
                       const value = effectiveValue(event, channelId, localPrefs.overrides);
                       return (
                         <div key={channelId} className="flex flex-col items-center gap-1 w-12">
