@@ -1,5 +1,5 @@
 /**
- * AcreOS Load Testing — End-to-End Deal Pipeline Throughput (k6)
+ * Eighty Chains Load Testing — End-to-End Deal Pipeline Throughput (k6)
  *
  * Tests the full deal lifecycle under high concurrency at 10,000+ user scale.
  * Each VU drives one complete pipeline iteration: lead → deal → offer → close.
@@ -81,7 +81,7 @@ export const options = {
   // ext: {
   //   loadimpact: {
   //     projectID: parseInt(__ENV.K6_PROJECT_ID || "0"),
-  //     name: "AcreOS Deal Pipeline 10k",
+  //     name: "Eighty Chains Deal Pipeline 10k",
   //     distribution: {
   //       "amazon:us:ashburn":  { loadZone: "amazon:us:ashburn",  percent: 60 },
   //       "amazon:us:portland": { loadZone: "amazon:us:portland", percent: 40 },
@@ -385,7 +385,7 @@ export function handleSummary(data) {
 
   const allPassed = Object.values(summary.thresholds_passed).every(Boolean);
 
-  console.log("\n=== AcreOS Deal Pipeline — Load Test Summary ===");
+  console.log("\n=== Eighty Chains Deal Pipeline — Load Test Summary ===");
   console.log(JSON.stringify(summary, null, 2));
   console.log(`\nOverall result: ${allPassed ? "PASS" : "FAIL"}`);
 

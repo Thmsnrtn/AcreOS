@@ -54,11 +54,11 @@ const PRE_CURE_FIXTURES: { ruleId: string; text: string }[] = [
   },
   {
     ruleId: "statewide-layer-live",
-    text: "AcreOS runs a live-verified statewide parcel layer — every county queryable without waiting on per-county endpoint hunting.",
+    text: "Eighty Chains runs a live-verified statewide parcel layer — every county queryable without waiting on per-county endpoint hunting.",
   },
   {
     ruleId: "nm-all-33-counties",
-    text: "AcreOS pre-loads the New Mexico county assessor data for all 33 counties",
+    text: "Eighty Chains pre-loads the New Mexico county assessor data for all 33 counties",
   },
   {
     ruleId: "blm-master-title-lookup",

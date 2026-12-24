@@ -2,10 +2,10 @@
  * Guided A2P 10DLC registration (W5b, Settings → Integrations).
  *
  * The org registers ITS OWN brand and campaign with ITS OWN SMS provider —
- * AcreOS never registers on its account for a customer. This guide shows what
+ * Eighty Chains never registers on its account for a customer. This guide shows what
  * is connected, the exact fields the provider asks for (shared/sms/
  * a2p10dlc.ts), and the registration status: read from the provider where
- * AcreOS reads it (Twilio), otherwise as the customer reports it, labelled
+ * Eighty Chains reads it (Twilio), otherwise as the customer reports it, labelled
  * "self-reported". Until the registration is confirmed, texts to owners are
  * refused at send (server/services/smsService.ts sendOrgSMS).
  */
@@ -108,7 +108,7 @@ export function A2pRegistrationGuide() {
         <CardTitle className="text-section-h2">Text-message registration (A2P 10DLC)</CardTitle>
         <CardDescription>
           US carriers block business texts from a number whose brand and campaign aren&apos;t registered. You register
-          your own business with your own SMS provider; AcreOS never registers on its account for you.
+          your own business with your own SMS provider; Eighty Chains never registers on its account for you.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -190,12 +190,12 @@ export function A2pRegistrationGuide() {
           </p>
         </section>
 
-        {/* 4. Self-report (only where AcreOS can't read the provider) */}
+        {/* 4. Self-report (only where Eighty Chains can't read the provider) */}
         {!canRead && (
           <section aria-labelledby="a2p-report" className="space-y-3" data-testid="a2p-self-report">
             <h3 id="a2p-report" className="text-sm font-semibold">4. Record your registration</h3>
             <p className="text-xs text-muted-foreground">
-              AcreOS can&apos;t read this provider&apos;s registration, so it takes your word for it and labels it
+              Eighty Chains can&apos;t read this provider&apos;s registration, so it takes your word for it and labels it
               &ldquo;self-reported&rdquo; everywhere it is shown.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

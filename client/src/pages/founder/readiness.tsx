@@ -120,7 +120,7 @@ function ReadinessSkeleton() {
 }
 
 export default function FounderReadinessPage() {
-  useDocumentTitle("Launch readiness — AcreOS");
+  useDocumentTitle("Launch readiness — Eighty Chains");
   const [dismissed, setDismissed] = useState(() => {
     try { return localStorage.getItem("founder-readiness-dismissed") === "true"; } catch { return false; }
   });
@@ -208,7 +208,7 @@ export default function FounderReadinessPage() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-sm">
-                  {isLive ? "AcreOS is live-ready" : "App Launch Checklist"}
+                  {isLive ? "Eighty Chains is live-ready" : "App Launch Checklist"}
                 </span>
                 <Badge
                   className={`text-xs ${

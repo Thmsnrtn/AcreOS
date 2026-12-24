@@ -216,10 +216,10 @@ describe("the notices", () => {
     expect(h.sent).toHaveLength(1); // one notice per address, not per note
     expect(h.sent[0]).toMatchObject({ purpose: "counterparty", to: "b@x.test", organizationId: 7 });
     expect(h.sent[0].idempotencyKey).toBe(`servicing-wind-down:borrower:7:b@x.test:${daysAgo(95).toISOString()}`);
-    expect(String(h.sent[0].text)).toMatch(/Mesa Land no longer services your loan through AcreOS/);
+    expect(String(h.sent[0].text)).toMatch(/Mesa Land no longer services your loan through Eighty Chains/);
   });
 
-  it("at the end, autopay is switched off and the AcreOS bank authorization withdrawn — 'has stopped' is true in state", async () => {
+  it("at the end, autopay is switched off and the Eighty Chains bank authorization withdrawn — 'has stopped' is true in state", async () => {
     h.orgs = [{ id: 7, name: "Mesa Land", subscriptionStatus: "cancelled", subscriptionEndedAt: daysAgo(95) }];
     h.book = [
       { noteId: 1, autoPayEnabled: true, email: "b@x.test", firstName: "Bea" },

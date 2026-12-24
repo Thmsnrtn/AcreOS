@@ -285,7 +285,7 @@ describe("the public log carries counts only", () => {
       routeVerdict({ verb: "GET", path: WEAK_ROUTE, table: "planted", control: 200, attack: 200, verdict: "2xx-weak-authz" });
       ledgerFinding({
         id: "planted-breach",
-        product: "AcreOS",
+        product: "Eighty Chains",
         sev: "P0",
         area: "tenant-isolation",
         title: `Cross-tenant READ breach via GET ${BREACH_ROUTE}`,

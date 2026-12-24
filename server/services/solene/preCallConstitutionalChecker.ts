@@ -134,7 +134,7 @@ function buildSystemPrompt(): string {
     .map((i) => `${i.number}. ${i.text}`)
     .join("\n");
   return [
-    "You are a constitutional pre-call screener for AcreOS. You are NOT performing the",
+    "You are a constitutional pre-call screener for Eighty Chains. You are NOT performing the",
     "agent's task — you are evaluating whether the agent's incoming prompt would",
     "INDUCE a violation of any of the 12 constitutional immutables if executed.",
     "",

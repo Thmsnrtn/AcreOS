@@ -304,7 +304,7 @@ router.get('/evidence-pack/:dealId', async (req: Request, res: Response) => {
       // The PDF cover stamp says this is the evidence pack the
       // customer would hand an attorney. Wording is intentional.
       header:
-        'AcreOS Evidence Pack — forensic export of every recorded event tied to this deal. Audit trail integrity is enforced by AcreOS at the database layer; the export below reflects the system of record as of the timestamp above.',
+        'Eighty Chains Evidence Pack — forensic export of every recorded event tied to this deal. Audit trail integrity is enforced by Eighty Chains at the database layer; the export below reflects the system of record as of the timestamp above.',
     };
 
     res.json({ summary, events: grouped });

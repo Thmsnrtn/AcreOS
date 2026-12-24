@@ -21,7 +21,7 @@
 // no-platform-money-custody rule: it records state changes to deposits
 // HELD BY LICENSED THIRD PARTIES (the parent earnest_money_holds names the
 // external holder); amount_cents is a recorded fact about someone else's
-// escrow, not a balance AcreOS holds. Append-only is enforced in the
+// escrow, not a balance Eighty Chains holds. Append-only is enforced in the
 // database by 0239's BEFORE UPDATE trigger (emd_events_no_update_trg),
 // not by this declaration.
 // ============================================================================

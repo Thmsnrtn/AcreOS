@@ -88,7 +88,7 @@ const FEATURES: Feature[] = [
     name: "Campaigns",
     // W2.1: the free tier ships a 5-piece lifetime first send (the wedge) —
     // a bare ✗ here contradicted the in-app checklist on the very page meant
-    // to convert. It is a cap, not free postage: AcreOS mails nothing free
+    // to convert. It is a cap, not free postage: Eighty Chains mails nothing free
     // (founder decisions 2026-10-17 A + B), so the cell says what happens.
     free: "Up to 5 letters (own Lob/PostGrid or purchased credits)",
     starter: fmtCountOrCross(TIER_LIMITS.starter.campaigns),
@@ -172,7 +172,7 @@ export default function PricingPage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/pricing`}
-        title="Pricing · AcreOS"
+        title="Pricing · Eighty Chains"
         description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
         type="product"
       />

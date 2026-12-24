@@ -17,6 +17,6 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { DriveMode } from "@/components/mobile/DriveMode";
 
 export default function DriveModePage() {
-  useDocumentTitle("Drive Mode — AcreOS");
+  useDocumentTitle("Drive Mode — Eighty Chains");
   return <DriveMode />;
 }

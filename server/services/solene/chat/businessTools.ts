@@ -202,7 +202,7 @@ export async function executeBusinessChatTool(
             live == null
               ? "I could not read the campaigns you launched yourself, so I cannot tell you whether any are still spending — check them where they run; this switch did not pause them."
               : live.length === 0
-                ? "No campaign you launched yourself is marked active in AcreOS."
+                ? "No campaign you launched yourself is marked active in Eighty Chains."
                 : `NOT paused: ${live.length} campaign(s) you launched yourself are still marked active and keep spending until you pause them where they run — ${live.map((c) => `"${c.name}" (${c.platform}, $${(c.dailyBudgetCents / 100).toFixed(2)}/day)`).join("; ")}.`;
           if (r.paused) {
             return {

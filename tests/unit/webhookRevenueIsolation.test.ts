@@ -4,10 +4,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * webhookRevenueIsolation.test.ts — shared-Stripe-account isolation on the
  * autopilot revenue-sense bus (commit 4ad77411).
  *
- * AcreOS shares one live Stripe account with Foundry and personal land sales,
+ * Eighty Chains shares one live Stripe account with Foundry and personal land sales,
  * so `invoice.paid` / dispute / churn events for THOSE businesses arrive on the
  * same webhook. `emitRevenueSense` must only feed the autopilot perception bus
- * (`recordSense`) for events whose customer resolves to an AcreOS org —
+ * (`recordSense`) for events whose customer resolves to an Eighty Chains org —
  * otherwise Foundry's revenue and land-sale churn would pollute the brain's
  * money signals. This pins that gate in both directions.
  *
@@ -15,13 +15,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * silent — it is ledgered as a `revenue_sense_skipped` sense row carrying
  * the reason (foreign_customer vs unresolved_customer). The isolation
  * property is unchanged: no revenue/churn SIGNAL is ever recorded for a
- * non-AcreOS event; the ledger row is an audit count, not a signal, and
+ * non-Eighty Chains event; the ledger row is an audit count, not a signal, and
  * outwardSignalFrom never reads it. The old boolean gate also conflated
  * "not ours" with "the lookup threw" — the unresolved case is pinned
  * separately below.
  */
 
-// Controllable set of Stripe customer ids that resolve to an AcreOS org.
+// Controllable set of Stripe customer ids that resolve to an Eighty Chains org.
 const acreos = vi.hoisted(() => ({ ids: new Set<string>(), fail: false }));
 
 vi.mock("../../server/stripeClient", () => ({
@@ -33,7 +33,7 @@ vi.mock("../../server/storage", () => ({
   storage: {
     getOrganizationByStripeCustomerId: vi.fn(async (id: string) => {
       if (acreos.fail) throw new Error("storage unavailable");
-      return acreos.ids.has(id) ? { id: 1, name: "AcreOS Org" } : undefined;
+      return acreos.ids.has(id) ? { id: 1, name: "Eighty Chains Org" } : undefined;
     }),
   },
   db: {
@@ -95,7 +95,7 @@ const ledgerCalls = () =>
   recordSense.mock.calls.filter(([kind]) => kind === "revenue_sense_skipped");
 
 describe("webhook revenue-sense isolation (shared Stripe account)", () => {
-  it("feeds the perception bus for an AcreOS-customer invoice.paid", async () => {
+  it("feeds the perception bus for an Eighty Chains-customer invoice.paid", async () => {
     acreos.ids = new Set(["cus_acme"]);
     emit(invoicePaid("cus_acme", 4900));
     await settle();
@@ -103,8 +103,8 @@ describe("webhook revenue-sense isolation (shared Stripe account)", () => {
     expect(recordSense).toHaveBeenCalledWith("revenue_delta", 4900, { invoice: "in_1" });
   });
 
-  it("records NO SIGNAL for a non-AcreOS customer, and ledgers the skip as foreign (D3-b)", async () => {
-    // Customer resolves to no AcreOS org → foreign revenue: no signal may
+  it("records NO SIGNAL for a non-Eighty Chains customer, and ledgers the skip as foreign (D3-b)", async () => {
+    // Customer resolves to no Eighty Chains org → foreign revenue: no signal may
     // be perceived, but the drop is ledgered, never silent.
     emit(invoicePaid("cus_foundry", 250000));
     await settle();
@@ -135,7 +135,7 @@ describe("webhook revenue-sense isolation (shared Stripe account)", () => {
 
   it("ledgers an UNRESOLVED skip when the org lookup itself throws (D3-b)", async () => {
     // The old boolean gate returned false on a storage error, so a real
-    // AcreOS event vanished exactly like a foreign one. Now the lookup
+    // Eighty Chains event vanished exactly like a foreign one. Now the lookup
     // failure is its own ledgered reason, distinct from foreign.
     acreos.fail = true;
     emit(invoicePaid("cus_acme", 4900));

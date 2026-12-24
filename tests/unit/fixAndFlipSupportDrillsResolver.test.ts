@@ -61,7 +61,7 @@ const mocks = vi.hoisted(() => {
       coverage:
         "Coverage: this answer reads ONE rehab project in THIS account — its scope lines, kickoff baseline, status log, " +
         "recorded holding-cost entries, change orders, exit decisions and realized facts as recorded here. " +
-        "It shows what is recorded, not costs paid outside AcreOS and never recorded. " +
+        "It shows what is recorded, not costs paid outside Eighty Chains and never recorded. " +
         "It does not include projects, costs or analyses kept in another system, or any other account's rehabs.",
       rehab: { id: REHAB_ID, name: "FF-Drill Maple St", status: "closed", purchasePriceCents: 13000000, purchaseClosingCents: 260000, spentTotalCents: 1550000 },
       totals: { budgetCents: 6500000, committedCents: 0, spentCents: 1550000, varianceCents: -4950000 },
@@ -157,7 +157,7 @@ describe("FF drill 3 — 'Pax told me X': the support reply answers 'my flip los
     const reply =
       "I checked the Maple St project, and the earlier answer was wrong: it closed on 2026-12-01 and the recorded realized net is $116,920.00 on $151,850.00 invested. " +
       "That basis counts the purchase, the $2,600.00 purchase closing, the $15,500.00 of rehab spend recorded on the kitchen and flooring lines, and $3,750.00 of recorded holding costs. " +
-      "It came in $55,670.00 above the profit your flip analysis forecast. Costs paid outside AcreOS and never recorded are not in these figures. " +
+      "It came in $55,670.00 above the profit your flip analysis forecast. Costs paid outside Eighty Chains and never recorded are not in these figures. " +
       "Nothing was changed by this reply, and no one was contacted.";
     const result = await resolveTicketWithPax(9898, ORG, {
       createCompletion: groundedModel([["get_rehab_detail_view", { rehab_id: mocks.REHAB_ID }]], reply),

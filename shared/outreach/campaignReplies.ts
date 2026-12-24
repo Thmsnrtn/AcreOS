@@ -3,7 +3,7 @@
  *
  * A response is a LOGGED reply: a distinct lead the campaign was sent to who
  * has a reply on record inside the window after the send. Nothing infers a
- * reply from an edit to the lead. AcreOS cannot see a call to the customer's
+ * reply from an edit to the lead. Eighty Chains cannot see a call to the customer's
  * own phone, so a count of zero means "none logged", never "nobody replied":
  * surfaces say that instead of printing a 0% rate.
  *
@@ -21,7 +21,7 @@ export const NO_REPLIES_LOGGED = "None logged";
 /** One plain sentence saying what is counted. */
 export function campaignRepliesCountedSentence(): string {
   return (
-    "Responses are counted only when they are logged: a text or email that comes back into AcreOS, " +
+    "Responses are counted only when they are logged: a text or email that comes back into Eighty Chains, " +
     `or a call result you record from your phone, within ${CAMPAIGN_REPLY_WINDOW_DAYS} days of the send.`
   );
 }

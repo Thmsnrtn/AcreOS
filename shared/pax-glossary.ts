@@ -317,7 +317,7 @@ export const PAX_MY_SITES_COPY = {
 /**
  * The fixed Never list — facts, each with the gate that makes it a fact
  * (spec §2). A line is listed ONLY while its gate exists; the pricing line
- * ("change what you pay AcreOS") is appended by wave 1 A together with
+ * ("change what you pay Eighty Chains") is appended by wave 1 A together with
  * paxSupportNoPricing.test.ts and the model-unreachable apply_credit — it is
  * deliberately absent until then, because a Never line without a gate is a
  * claim, not a fact.
@@ -330,7 +330,7 @@ export const PAX_NEVER_LIST = [
   },
   {
     id: "move_money",
-    line: "move money or take a payment on AcreOS's account",
+    line: "move money or take a payment on Eighty Chains' account",
     gate: "tests/unit/moneyCustodyHardStop.test.ts",
   },
   {
@@ -340,7 +340,7 @@ export const PAX_NEVER_LIST = [
   },
   {
     id: "platform_sender",
-    line: "send to a seller or buyer from an AcreOS address",
+    line: "send to a seller or buyer from an Eighty Chains address",
     gate: "tests/unit/connectorCatalogIsHonest.test.ts",
   },
 ] as const;
@@ -529,7 +529,7 @@ export const PAX_PAGE_COPY = {
 
   // ── 4. What Pax can use ──
   canUse: "What Pax can use",
-  canUseIntro: "Your own accounts — your keys, your invoices. Pax sends from these, never from an AcreOS address.",
+  canUseIntro: "Your own accounts — your keys, your invoices. Pax sends from these, never from an Eighty Chains address.",
   connected: "Connected",
   connect: "Connect",
   capabilities: {

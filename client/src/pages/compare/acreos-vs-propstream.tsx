@@ -9,9 +9,9 @@ import { ComparisonPage, type ComparisonConfig } from "./ComparisonPage";
 const CONFIG: ComparisonConfig = {
   slug: "acreos-vs-propstream",
   competitor: "PropStream",
-  h1: "AcreOS vs PropStream",
+  h1: "Eighty Chains vs PropStream",
   metaDescription:
-    "Comparing AcreOS and PropStream for land investors — CRM, comps, direct mail, on-demand due diligence, and seller-financed note servicing in one platform.",
+    "Comparing Eighty Chains and PropStream for land investors — CRM, comps, direct mail, on-demand due diligence, and note servicing in one platform.",
   // Capability matrix — null means founder hasn't confirmed yet. Filled
   // capabilities are the ones we can ship with confidence from our own
   // feature set; the competitor column stays null until Tom verifies.
@@ -26,7 +26,7 @@ const CONFIG: ComparisonConfig = {
       capability: "Free tier",
       acreos: true,
       competitor: null,
-      note: "AcreOS has a capped free evaluation tier: a lead CRM you fill by importing your own list as a CSV.",
+      note: "Eighty Chains has a capped free evaluation tier: a lead CRM you fill by importing your own list as a CSV.",
     },
   ],
 };

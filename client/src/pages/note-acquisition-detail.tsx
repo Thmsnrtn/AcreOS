@@ -104,7 +104,7 @@ export default function NoteAcquisitionDetailPage() {
   const { toast } = useToast();
   const [promoteOpen, setPromoteOpen] = useState(false);
 
-  useDocumentTitle("Acquisition — AcreOS");
+  useDocumentTitle("Acquisition — Eighty Chains");
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ acquisition: Acquisition }>({
     queryKey: ["/api/note-acquisitions", id],

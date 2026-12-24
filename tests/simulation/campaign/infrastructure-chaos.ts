@@ -58,17 +58,17 @@ async function main() {
     recordMetric(SIM, "health redis-down", { status: healthDown.status, body: healthDown.body });
     for (const [p, r] of Object.entries(down)) {
       if (r.statuses.some((s) => s >= 500 || s === 0)) {
-        recordFinding({ sim: SIM, id: `A-CHAOS-1-${p}`, product: "AcreOS", sev: "P1", area: "resilience",
+        recordFinding({ sim: SIM, id: `A-CHAOS-1-${p}`, product: "Eighty Chains", sev: "P1", area: "resilience",
           title: `${p} fails (${r.statuses.join(",")}) while Redis is down — Redis is a hard dependency for a read path`,
           evidence: `baseline ${baseline[p].statuses.join(",")} → redis-down ${r.statuses.join(",")}; p50 ${r.p50}ms max ${r.max}ms` });
       } else if (r.max > Math.max(2000, baseline[p].max * 5)) {
-        recordFinding({ sim: SIM, id: `A-CHAOS-1s-${p}`, product: "AcreOS", sev: "P2", area: "resilience",
+        recordFinding({ sim: SIM, id: `A-CHAOS-1s-${p}`, product: "Eighty Chains", sev: "P2", area: "resilience",
           title: `${p} slows ${Math.round(r.max / Math.max(1, baseline[p].max))}× while Redis is down (connection timeouts on the request path)`,
           evidence: `baseline max ${baseline[p].max}ms → ${r.max}ms` });
       }
     }
     if (healthDown.status === 200 && JSON.stringify(healthDown.body).indexOf("redis") === -1) {
-      recordFinding({ sim: SIM, id: "A-CHAOS-1-health", product: "AcreOS", sev: "P2", area: "operability",
+      recordFinding({ sim: SIM, id: "A-CHAOS-1-health", product: "Eighty Chains", sev: "P2", area: "operability",
         title: "/api/health does not name Redis as the degraded component while Redis is down",
         evidence: JSON.stringify(healthDown.body).slice(0, 200) });
     }
@@ -77,7 +77,7 @@ async function main() {
     const back = await probe("redis-back");
     for (const [p, r] of Object.entries(back)) {
       if (r.statuses.some((s) => s >= 500 || s === 0)) {
-        recordFinding({ sim: SIM, id: `A-CHAOS-1r-${p}`, product: "AcreOS", sev: "P1", area: "resilience",
+        recordFinding({ sim: SIM, id: `A-CHAOS-1r-${p}`, product: "Eighty Chains", sev: "P1", area: "resilience",
           title: `${p} still failing after Redis returned — the client does not reconnect`, evidence: r.statuses.join(",") });
       }
     }
@@ -108,13 +108,13 @@ async function main() {
     }
     recordMetric(SIM, "pg restart timeline", timeline);
     if (recoveredAt === null) {
-      recordFinding({ sim: SIM, id: "A-CHAOS-2", product: "AcreOS", sev: "P0", area: "resilience",
+      recordFinding({ sim: SIM, id: "A-CHAOS-2", product: "Eighty Chains", sev: "P0", area: "resilience",
         title: "After a Postgres restart the app never recovers without a process restart (30s of 5xx on GET /api/leads)",
         evidence: JSON.stringify(timeline.slice(-5)) });
     } else {
       recordMetric(SIM, "pg recovery ms", recoveredAt);
       if (recoveredAt > 10_000) {
-        recordFinding({ sim: SIM, id: "A-CHAOS-2s", product: "AcreOS", sev: "P2", area: "resilience",
+        recordFinding({ sim: SIM, id: "A-CHAOS-2s", product: "Eighty Chains", sev: "P2", area: "resilience",
           title: `App took ${Math.round(recoveredAt / 1000)}s to recover after a Postgres restart`, evidence: JSON.stringify(timeline) });
       }
     }
@@ -150,12 +150,12 @@ async function main() {
       recordMetric(SIM, "sigterm exit ms", closedAt);
       const dropped = statuses.filter((s) => s === 0).length;
       if (dropped > 0) {
-        recordFinding({ sim: SIM, id: "A-CHAOS-3", product: "AcreOS", sev: "P2", area: "resilience",
+        recordFinding({ sim: SIM, id: "A-CHAOS-3", product: "Eighty Chains", sev: "P2", area: "resilience",
           title: `SIGTERM dropped ${dropped}/40 in-flight requests (connection reset instead of a drained response)`,
           evidence: JSON.stringify(statuses) });
       }
       if (closedAt === null) {
-        recordFinding({ sim: SIM, id: "A-CHAOS-3h", product: "AcreOS", sev: "P2", area: "resilience",
+        recordFinding({ sim: SIM, id: "A-CHAOS-3h", product: "Eighty Chains", sev: "P2", area: "resilience",
           title: "Process did not exit within 15s of SIGTERM (deploys will be force-killed)", evidence: "kill -0 still alive after 15s" });
         sh(`kill -KILL ${pid}`);
       }
@@ -184,7 +184,7 @@ async function main() {
         const h = await c.get("/api/health");
         if (h.status === 200) { up = true; recordMetric(SIM, "restart boot ms", (i + 1) * 1000); break; }
       }
-      if (!up) recordFinding({ sim: SIM, id: "A-CHAOS-3b", product: "AcreOS", sev: "P1", area: "operability", title: "App did not come back within 60s after restart", evidence: "health never 200" });
+      if (!up) recordFinding({ sim: SIM, id: "A-CHAOS-3b", product: "Eighty Chains", sev: "P1", area: "operability", title: "App did not come back within 60s after restart", evidence: "health never 200" });
     }
   }
   console.log(`[${SIM}] done`);

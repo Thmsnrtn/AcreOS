@@ -133,7 +133,7 @@ describe("legalHold — preservation chokepoint", () => {
         organizationId: 1,
         scope: "lead_specific",
         scopeIds: ["42"],
-        caseRef: "Smith v. AcreOS",
+        caseRef: "Smith v. Eighty Chains",
         status: "active",
       },
     ]);
@@ -150,7 +150,7 @@ describe("legalHold — preservation chokepoint", () => {
         organizationId: 1,
         scope: "lead_specific",
         scopeIds: ["42"],
-        caseRef: "Smith v. AcreOS",
+        caseRef: "Smith v. Eighty Chains",
         status: "released",
         releasedAt: new Date(),
         releaseReason: "Settlement signed; counsel cleared retention resumption.",

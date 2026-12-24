@@ -3,7 +3,7 @@
  *
  * Adjacent-industries (Yusra) + executive-strategy (Marisol). Nightly
  * reconciliation across Stripe / wire / 1099 / SendGrid sources. For each
- * rule in `reconciliation_rules`, compute source-system total + AcreOS-side
+ * rule in `reconciliation_rules`, compute source-system total + Eighty Chains-side
  * total; if divergence > tolerance, persist a `reconciliation_runs` row
  * with status='divergent' and emit a system_alert.
  *
@@ -14,7 +14,7 @@
  *
  * REC-DEF-1 (2026-11-21): the Stripe source total must never silently
  * collapse. Paid invoices whose Stripe customer cannot be resolved to an
- * AcreOS org — no customer, unknown customer, or the resolver itself
+ * Eighty Chains org — no customer, unknown customer, or the resolver itself
  * throwing — are EXCLUDED from the source total but REPORTED (count +
  * cents on the result and in the persisted run record). When any
  * unresolved amount exists, the resolved source total is only a lower
@@ -39,7 +39,7 @@ export interface ReconciliationResult {
   differenceDollars: number | null;
   errorMessage?: string;
   /** REC-DEF-1: paid Stripe invoices excluded from the source total
-   *  because their customer could not be resolved to an AcreOS org. */
+   *  because their customer could not be resolved to an Eighty Chains org. */
   unresolvedCount: number;
   unresolvedCents: number;
 }
@@ -84,7 +84,7 @@ function decideReconciliationStatus(input: {
 
 /**
  * Generic reconciliation runner — given a rule, computes source vs
- * AcreOS totals and writes a run row. Caller wires per-source-system
+ * Eighty Chains totals and writes a run row. Caller wires per-source-system
  * fetchers below.
  */
 export async function runReconciliation(): Promise<ReconciliationResult[]> {
@@ -126,17 +126,17 @@ export async function runReconciliation(): Promise<ReconciliationResult[]> {
       differenceDollars = decision.differenceDollars;
 
       if (status === "failing") {
-        errorMessage = "Source or AcreOS total unavailable (missing credentials or query)";
+        errorMessage = "Source or Eighty Chains total unavailable (missing credentials or query)";
       } else if (status === "indeterminate") {
         // Exclude-and-report: the run record itself carries what was
         // left out and why no verdict was reached, so the exclusion is
         // triageable from the record alone — never a silent $0.
         errorMessage =
           `INDETERMINATE (REC-DEF-1): ${unresolvedCount} paid Stripe invoice(s) totalling ` +
-          `$${(unresolvedCents / 100).toFixed(2)} could not be resolved to an AcreOS organization ` +
+          `$${(unresolvedCents / 100).toFixed(2)} could not be resolved to an Eighty Chains organization ` +
           `and were EXCLUDED from the source total ($${(sourceTotal ?? 0).toFixed(2)} resolved). ` +
           `The source total is a lower bound, so no divergence was assessed and no alert was raised. ` +
-          `Triage the unresolved customer(s): a real AcreOS customer whose org mapping is missing ` +
+          `Triage the unresolved customer(s): a real Eighty Chains customer whose org mapping is missing ` +
           `surfaces here instead of manufacturing a divergence page.`;
       } else if (unresolvedCount > 0) {
         // Only reachable with unresolvedCents === 0: reported, but a
@@ -202,7 +202,7 @@ export async function runReconciliation(): Promise<ReconciliationResult[]> {
           source: "reconciliation",
           title: `Reconciliation divergence: ${rule.sourceSystem} ${rule.aggregationKey}`,
           detail:
-            `Source total $${sourceTotal} vs AcreOS total $${acreosTotal} ` +
+            `Source total $${sourceTotal} vs Eighty Chains total $${acreosTotal} ` +
             `(diff $${differenceDollars.toFixed(2)}). Tolerance was $${rule.toleranceDollars}.` +
             (productionApp ? "" : " [staging report-only: finding recorded, no page]"),
           dedupeKey: `divergent:${rule.sourceSystem}:${rule.entityType}:${rule.aggregationKey}`,
@@ -287,7 +287,7 @@ interface StripePaidInvoice {
  * fields are what the old fetcher silently threw away.
  */
 interface StripeMtdPaidBreakdown {
-  /** Resolved (AcreOS-attributable) source total, dollars. */
+  /** Resolved (Eighty Chains-attributable) source total, dollars. */
   totalDollars: number;
   resolvedCount: number;
   resolvedCents: number;
@@ -306,7 +306,7 @@ interface StripeMtdPaidBreakdown {
  * invoices with no customer, invoices whose customer resolved to no org,
  * and invoices whose customer is in `resolverErrorCustomerIds` (the
  * resolver threw). The pre-cure code treated a resolver throw exactly
- * like a legitimate non-AcreOS customer — silently excluded — which is
+ * like a legitimate non-Eighty Chains customer — silently excluded — which is
  * how a resolution failure collapsed the source total to $0 and
  * manufactured a CRITICAL divergence page on staging (2026-11-19).
  * All arithmetic is integer cents; dollars are derived once at the end.
@@ -352,11 +352,11 @@ async function fetchStripeMtdPaid(): Promise<StripeMtdPaidBreakdown | null> {
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
     const createdGte = Math.floor(utcMonthStart().getTime() / 1000);
     // The account is SHARED with personal land sales + Foundry. Summing every
-    // paid invoice would fold their money into AcreOS revenue and false-page a
+    // paid invoice would fold their money into Eighty Chains revenue and false-page a
     // divergence. Collect invoices first, then keep only those billed to an
-    // AcreOS org (customer → org via the same resolver every webhook uses).
+    // Eighty Chains org (customer → org via the same resolver every webhook uses).
     // REC-DEF-1 trade-off, stated plainly: a customer with no org mapping is
-    // indistinguishable at resolve time from an AcreOS customer whose mapping
+    // indistinguishable at resolve time from an Eighty Chains customer whose mapping
     // is missing, so unresolved invoices are excluded-and-REPORTED and any
     // unresolved amount makes the run indeterminate (see the caller) rather
     // than guessed at in either direction.
@@ -405,7 +405,7 @@ async function fetchStripeMtdPaid(): Promise<StripeMtdPaidBreakdown | null> {
       logger.warn(
         `[reconciliation] ${breakdown.unresolvedCount} paid Stripe invoice(s) totalling ` +
           `$${(breakdown.unresolvedCents / 100).toFixed(2)} excluded from the source total: ` +
-          `customer did not resolve to an AcreOS organization ` +
+          `customer did not resolve to an Eighty Chains organization ` +
           `(${breakdown.resolverErrorCount} resolver error(s))`,
       );
     }
@@ -442,7 +442,7 @@ async function fetchSourceTotal(
 
 /**
  * POPULATION DEFINITIONS (REC-DEF-1 secondary finding — documented, not
- * unified). The two AcreOS totals below measure DIFFERENT populations by
+ * unified). The two Eighty Chains totals below measure DIFFERENT populations by
  * design, and neither is expected to equal the other:
  *
  *  - `mtd_paid` reads revenue_recognition_periods — SCHEDULE-DRIVEN

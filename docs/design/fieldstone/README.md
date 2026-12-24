@@ -1,6 +1,6 @@
 # Fieldstone redesign — real-app evidence (2026-10-18)
 
-These are screenshots of the **real AcreOS application**, not mockups or an
+These are screenshots of the **real Eighty Chains application**, not mockups or an
 isolated showcase:
 
 - the production build (`npm run build && npm run start`) of branch

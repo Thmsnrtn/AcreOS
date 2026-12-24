@@ -266,7 +266,7 @@ export function registerTaxRuleRoutes(app: Express): void {
         if (coverage.tier === "not_encoded") {
           return Errors.notFound(
             res,
-            `Tax-sale rules for '${state}' — not encoded in AcreOS. Nothing is assumed on your behalf`,
+            `Tax-sale rules for '${state}' — not encoded in Eighty Chains. Nothing is assumed on your behalf`,
           );
         }
 

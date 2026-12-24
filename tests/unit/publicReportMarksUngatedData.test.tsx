@@ -2,7 +2,7 @@
 /**
  * W3 independent audit (2026-10-11) — public truth on the parcel report.
  *
- * For a parcel AcreOS keeps, /p/... opens with "Verified land facts" (only
+ * For a parcel Eighty Chains keeps, /p/... opens with "Verified land facts" (only
  * facts that passed the accuracy gate). Below it the page still renders the
  * older free federal-data report and its PARTIAL Land Credit Score, none of
  * which went through that gate. Without a boundary, the verified framing
@@ -10,7 +10,7 @@
  *
  * Pinned on the RENDERED page: when gated land facts are present, the
  * outside-the-accuracy-check notice renders and comes BEFORE the score; when
- * there are none (a parcel AcreOS does not keep), the page makes no
+ * there are none (a parcel Eighty Chains does not keep), the page makes no
  * verified claim and the notice does not render.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -119,7 +119,7 @@ describe("the public report marks what the accuracy gate did not check", () => {
     expect(container.querySelector('[data-testid="land-facts"]')).not.toBeNull();
     const notice = container.querySelector('[data-testid="report-outside-accuracy-check"]');
     expect(notice).not.toBeNull();
-    expect(notice!.textContent).toMatch(/not covered by AcreOS's accuracy check/);
+    expect(notice!.textContent).toMatch(/not covered by Eighty Chains' accuracy check/);
     // It precedes the partial score in document order.
     const html = container.innerHTML;
     const at = html.indexOf('data-testid="report-outside-accuracy-check"');

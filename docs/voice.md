@@ -1,4 +1,4 @@
-# AcreOS Voice & Microcopy Standards
+# Eighty Chains Voice & Microcopy Standards
 
 The voice rules below are binding for all customer-facing surfaces (dashboards, modals,
 empty states, toasts, marketing pages). Founder-only surfaces (`/founder*`) follow the
@@ -9,6 +9,24 @@ These rules are derived from `CLAUDE.md`, the persona architecture memory, the v
 positioning work, and `docs/exhaustive-completion/_ACTION-PLAN.md`.
 
 ---
+
+## 0. The product's name
+
+- **Eighty Chains.** Two words, both capitalized, always spelled out. Never "80
+  Chains," "EightyChains" or "EC" in anything a person reads. It takes a singular
+  verb ("Eighty Chains keeps every note") and a plain apostrophe ("Eighty Chains'
+  own record").
+- **Tagline:** "Every deal, squared away."
+- **One line:** "Leads, parcels, offers and notes in one place, for independent
+  land investors."
+- **When someone asks about the name:** "Eighty chains make a mile. It's how land
+  was measured."
+- **Don't lean on the joke.** No "chained to your desk," "off the chain" or
+  "unchain your deals." Say what the name means once, then drop it.
+- **Pictures:** parcels, plats, fields and survey marks. No steel chain, padlock
+  or barbed wire.
+- The assistant is **Pax**.
+- White-label pages and mail show the customer's brand and never ours.
 
 ## 1. Audience & terminology
 

@@ -86,7 +86,7 @@ export function LeadOutreachLanguage({ lead }: Props) {
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        Only you or the owner decide this. AcreOS never picks a language from a name or an address.
+        Only you or the owner decide this. Eighty Chains never picks a language from a name or an address.
       </p>
       <Button size="sm" variant="outline" className="min-h-11 pointer-fine:sm:min-h-9" onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-lead-outreach-language">
         Save language

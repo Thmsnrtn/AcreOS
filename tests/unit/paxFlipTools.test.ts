@@ -283,7 +283,7 @@ describe("append_holding_cost_entry — append-only, validated, org-scoped, rece
     H.rows.rehabs = [rehabRow];
     const r = await executeTool(APPEND, { ...good, organization_id: 999 }, org, { userId: "u-1", origin: "chat" });
     expect(r.success).toBe(true);
-    expect(r.data.message).toMatch(/AcreOS paid nothing and sent nothing/);
+    expect(r.data.message).toMatch(/Eighty Chains paid nothing and sent nothing/);
     expect(H.inserts).toHaveLength(1);
     expect(H.inserts[0].table).toBe("rehab_holding_cost_entries");
     expect(H.inserts[0].values).toMatchObject({ organizationId: 7, rehabId: REHAB_ID, category: "taxes", amountCents: 50000, recordedBy: "u-1" });

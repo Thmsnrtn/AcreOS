@@ -90,8 +90,8 @@ export function isAssignmentTemplate(template: { type?: string | null; name?: st
 }
 
 /**
- * A system template is AcreOS-authored text, so the document it yields carries
- * AcreOS's standing document legend — the same one the PDF generators and the
+ * A system template is Eighty Chains-authored text, so the document it yields carries
+ * Eighty Chains' standing document legend — the same one the PDF generators and the
  * contract-chain renderer print. An organization's own template is its own
  * text and is left as written. Both template writers (single and package)
  * call this before they write.
@@ -962,7 +962,7 @@ export function registerDocSystemRoutes(app: Express): void {
       };
 
       // ── W-1: Wholesaler state-rule compliance gate ─────────────────────
-      // Trey's deal-killer: "If AcreOS lets me generate and send an
+      // Trey's deal-killer: "If Eighty Chains lets me generate and send an
       // assignment-of-contract document in a regulated state without a
       // warning, the platform is materially complicit." Block when the
       // state requires a license; warn (with ack) when restrictions apply
@@ -1133,7 +1133,7 @@ export function registerDocSystemRoutes(app: Express): void {
       // not merely fail to prove the counterparty acted, it actively asserted
       // the operator's device and network were theirs.
       //
-      // AcreOS should assume only the responsibility it needs. Attesting that a
+      // Eighty Chains should assume only the responsibility it needs. Attesting that a
       // counterparty signed, when the only party present was the operator, is
       // not a responsibility it can discharge. The signer-request flow exists
       // for exactly this: it issues a signing link, the signer opens it, and
@@ -1332,7 +1332,7 @@ export function registerDocSystemRoutes(app: Express): void {
         allSignatureHashesMatchCurrentContent: allHashesMatchNow(integrity.status),
         signatures: tamperEvidence,
         certificateGeneratedAt: clock.now().toISOString(),
-        certificateAuthority: "AcreOS",
+        certificateAuthority: "Eighty Chains",
       });
     } catch (error) {
       logger.error("Completion certificate error", error instanceof Error ? error : undefined);

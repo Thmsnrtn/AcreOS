@@ -31,7 +31,7 @@
  *   Drill 3 ("Pax told me X"): "Pax said commissions aren't tracked" (the
  *   walk's AI-DEF-3). The support read get_commission_summary_view returns
  *   the recorded figures in exact dollars and cents, says a commission is a
- *   record and AcreOS moves no money, says so when no rates are saved or
+ *   record and Eighty Chains moves no money, says so when no rates are saved or
  *   nothing is recorded, and refuses a year it cannot read.
  *
  *   Drill 4 (data-wrong): an own-book close records no commission; a book tag
@@ -401,7 +401,7 @@ describe("AI drill 3 — 'Pax told me X': the support read returns the recorded 
       expect.objectContaining({ dealId: DEAL_ID, agent: "AI-Agent Avery", closedAt: "2026-12-19", salePrice: "$320,000.00", ratePercent: 3, totalOwed: "$9,600.00", status: "owed", agentNet: "$5,821.80" }),
     ]);
     expect(d.coverage).toContain("A commission is a RECORD of what is owed under the rates this account saved");
-    expect(d.coverage).toContain("AcreOS holds and moves no money");
+    expect(d.coverage).toContain("Eighty Chains holds and moves no money");
     expect(d.coverage).toContain("own-investment deals (which never earn a commission)");
   });
 

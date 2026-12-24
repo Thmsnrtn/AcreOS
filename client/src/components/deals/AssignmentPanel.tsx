@@ -728,7 +728,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
                         ? `No reviewed assignment template for ${
                             previewRefusal.stateName || previewRefusal.state || "this state"
                           }`
-                        : "AcreOS will not generate this document"}
+                        : "Eighty Chains will not generate this document"}
                     </p>
                     <p className="text-muted-foreground">
                       {previewRefusal.message ??
@@ -806,7 +806,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
                     Legal signing is a founder-only hard-stop
                     {previewQuery.data.hardStop ? ` (${previewQuery.data.hardStop})` : ""}.
                     Creating the draft sends nothing; the assignment fee is paid
-                    between you and the end buyer at closing — AcreOS never
+                    between you and the end buyer at closing — Eighty Chains never
                     handles it.
                   </p>
                 </div>

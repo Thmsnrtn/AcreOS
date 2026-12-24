@@ -219,6 +219,7 @@ const FOUNDER_POV_PHRASES = [
   "as the CEO",
   "the founder",
   "AcreOS founder",
+  "Eighty Chains founder",
   // "Thomas" intentionally NOT included as a bare token: it is too easily
   // a false-positive against unrelated identifiers. A leak of the founder
   // name in a customer prompt would manifest as one of the phrases above

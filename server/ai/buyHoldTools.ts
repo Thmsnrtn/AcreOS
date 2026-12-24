@@ -23,7 +23,7 @@
  *
  * Money fence: `paxRecordRentPayment` is a LEDGER entry of money the
  * landlord already received on their own rails (their own Stripe Standard
- * account or outside AcreOS). It charges nothing, moves nothing, and holds
+ * account or outside Eighty Chains). It charges nothing, moves nothing, and holds
  * nothing — the same posture as paymentPosting.ts itself.
  *
  * Cross-book honesty (RW-D): every read states its coverage — the rent roll
@@ -287,7 +287,7 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
     data: {
       coverage: coverage(
         "this answer reads the ledger of ONE lease in THIS account — the charges, payments and allocations recorded here. " +
-          "It shows what is recorded, not money that may have moved outside AcreOS and was never recorded.",
+          "It shows what is recorded, not money that may have moved outside Eighty Chains and was never recorded.",
       ),
       asOf: today,
       lease: shapeLease(lease),
@@ -687,7 +687,7 @@ export async function paxRecordRentPayment(
     data: {
       message:
         "Recorded the payment on the lease ledger. This records money the landlord already received on their own rails — " +
-        "AcreOS charged nothing and holds nothing.",
+        "Eighty Chains charged nothing and holds nothing.",
       leaseId: lease.id,
       paymentId: posted.payment.id,
       amountCents,
@@ -745,7 +745,7 @@ export async function paxGenerateScheduledRentCharges(
     data: {
       message:
         "Generated the scheduled rent charges the lease schedule implies. These are ledger charges only — " +
-        "nothing was collected and no tenant was contacted. Months from before AcreOS was tracking a lease are " +
+        "nothing was collected and no tenant was contacted. Months from before Eighty Chains was tracking a lease are " +
         "not posted this way; the landlord can post those under Rent due on the Rent roll." +
         (result.creditAppliedCents > 0
           ? " Money the tenant had already paid ahead was applied to the open charges."

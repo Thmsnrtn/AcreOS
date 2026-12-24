@@ -13,7 +13,7 @@ const bytes = Buffer.from("actual-render-output-fixture");
 beforeEach(() => {
   vi.resetAllMocks(); h.readyRows = [];
   h.script.mockResolvedValue({ id: "script", brandProfileId: 1, status: "scored", generationCostCents: 0, scoringCostCents: 0, brollQueries: [], voiceId: "fixture", hook: "Reviewed hook", body: "Reviewed body", cta: "Sign up", hookArchetype: "fixture", funnelStage: "cold", lengthTargetSec: 15 });
-  h.brand.mockResolvedValue({ id: 1, slug: "acreos", displayName: "AcreOS", voice: {}, funnelStages: { cold: { ctaUrl: "https://acreos.io/frozen" } }, brandKit: { primaryColor: "black", secondaryColor: "white", fonts: { display: "sans", body: "sans" } } });
+  h.brand.mockResolvedValue({ id: 1, slug: "acreos", displayName: "Eighty Chains", voice: {}, funnelStages: { cold: { ctaUrl: "https://acreos.io/frozen" } }, brandKit: { primaryColor: "black", secondaryColor: "white", fonts: { display: "sans", body: "sans" } } });
   h.read.mockResolvedValue(bytes);
   h.insert.mockImplementation(table => ({ values: (value: any) => ({ returning: async () => {
     if (getTableName(table) === "cmo_ad_renders") { h.row = value; return [value]; }

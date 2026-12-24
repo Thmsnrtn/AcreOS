@@ -56,7 +56,7 @@ export const GROWTH_PLAYS: readonly GrowthPlay[] = [
     surface: "content",
     isCustomerFacing: false,
     brief:
-      "Write a clear, top-of-funnel explainer that teaches a newcomer how to read a parcel check and what each signal means. Teach first; mention AcreOS only where it's genuinely the natural tool. Plain, expert, unhyped.",
+      "Write a clear, top-of-funnel explainer that teaches a newcomer how to read a parcel check and what each signal means. Teach first; mention Eighty Chains only where it's genuinely the natural tool. Plain, expert, unhyped.",
   },
   {
     id: "buyer-faq",

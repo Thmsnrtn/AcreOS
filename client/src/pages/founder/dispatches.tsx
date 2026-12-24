@@ -158,7 +158,7 @@ const DISPATCH_TABS = [
 ] as const;
 
 export default function FounderDispatchesPage() {
-  useDocumentTitle("Dispatches — AcreOS");
+  useDocumentTitle("Dispatches — Eighty Chains");
   const { toast } = useToast();
   const qc = useQueryClient();
 

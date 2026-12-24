@@ -118,7 +118,7 @@ export function registerAIRoutes(app: Express): void {
   // table has other live writers); nothing customer-facing writes it now.
 
   // Background agent statuses for the founder's agent console. FOUNDER-ONLY:
-  // agent_runs holds AcreOS's own background jobs, not one org's rows.
+  // agent_runs holds Eighty Chains' own background jobs, not one org's rows.
   api.get("/api/agents/status", isAuthenticated, getOrCreateOrg, requireFounder, async (req, res) => {
     try {
       const statuses = await storage.getAgentStatuses();
@@ -444,7 +444,7 @@ export function registerAIRoutes(app: Express): void {
       if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: `error at ${step}` });
       if (error instanceof ProviderCreditError) {
         logger.error(`[AI Chat] provider out of credits at step=${step}`, error);
-        // AcreOS's PROVIDER account is out of credits — a dependency outage,
+        // Eighty Chains' PROVIDER account is out of credits — a dependency outage,
         // not the customer's balance. It was a 402, which the client renders
         // as "Insufficient credits." to a customer who has plenty.
         return Errors.serviceUnavailable(
@@ -1389,13 +1389,13 @@ export function registerAIRoutes(app: Express): void {
       // credentials anyway, encrypted them, stored them and answered
       // `status: "connected"`, so a customer could hand over their DocuSign or
       // QuickBooks secrets and be told the integration was live. Taking custody
-      // of a third-party credential AcreOS has no code to use is responsibility
+      // of a third-party credential Eighty Chains has no code to use is responsibility
       // assumed for nothing, and it is the customer who carries the loss if it
       // leaks.
       if (def.availability === "planned") {
         return Errors.badRequest(
           res,
-          `${def.name} is not implemented yet, so AcreOS will not take your credentials for it. ` +
+          `${def.name} is not implemented yet, so Eighty Chains will not take your credentials for it. ` +
             "The catalog lists it because it is intended, not because it is available.",
           { connectorId, availability: "planned" },
         );
@@ -1439,7 +1439,7 @@ export function registerAIRoutes(app: Express): void {
       // silently broken.
       //
       // There is no per-connector adapter to probe with yet (see
-      // CONNECTOR_REGISTRY.availability), so the honest answer is that AcreOS
+      // CONNECTOR_REGISTRY.availability), so the honest answer is that Eighty Chains
       // cannot verify this. The attempt is still recorded, because "when did we
       // last look" is true and useful; what is not returned is a verdict.
       const { getConnector } = await import("./services/connectors/registry");
@@ -1452,7 +1452,7 @@ export function registerAIRoutes(app: Express): void {
         verified: false,
         testedAt: clock.now(),
         message:
-          `AcreOS cannot verify the ${def?.name ?? connectorId} connection: there is no ` +
+          `Eighty Chains cannot verify the ${def?.name ?? connectorId} connection: there is no ` +
           "adapter behind this connector to call, so a reachability check would be " +
           "reporting on nothing. Stored credentials are unchanged.",
       });

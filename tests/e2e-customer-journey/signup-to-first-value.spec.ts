@@ -319,7 +319,7 @@ test.describe("CJ1: signup → onboarding → first value", () => {
     const meta = resolveProjectMeta(testInfo);
     await applyProjectTheme(page, meta);
     const ctx = attachErrorListeners(page);
-    // The iOS "Install AcreOS" sheet (pwa-install-prompt.tsx) opens 4s after
+    // The iOS "Install Eighty Chains" sheet (pwa-install-prompt.tsx) opens 4s after
     // ANY page load on real iOS Safari, so it can land on whatever screen the
     // walk is on — not only /ai. Proof run 42137097255 met it over the Pax
     // composer; run 42143893610 met it over the onboarding wizard's "Go to
@@ -332,12 +332,12 @@ test.describe("CJ1: signup → onboarding → first value", () => {
     // before the composer-topmost check, which reads elementFromPoint and so
     // never triggers a locator handler.
     await page.addLocatorHandler(
-      page.locator('aside[role="dialog"][aria-label="Install AcreOS"]'),
+      page.locator('aside[role="dialog"][aria-label="Install Eighty Chains"]'),
       async () => {
         await page.locator('[data-testid="button-dismiss-pwa"]').click();
         testInfo.annotations.push({
           type: "info-pwa-install-dismissed",
-          description: `first-visit iOS 'Install AcreOS' sheet dismissed on ${landedPath(page)} (blocking an action)`,
+          description: `first-visit iOS 'Install Eighty Chains' sheet dismissed on ${landedPath(page)} (blocking an action)`,
         });
       },
     );
@@ -533,7 +533,7 @@ test.describe("CJ1: signup → onboarding → first value", () => {
       // as steps 5 and 7 settle before theirs. b9d2d54a removed this step's
       // fixed 1.2s wait in favour of waiting for the composer, but left the
       // blank check reading the page at DOMContentLoaded — the app's
-      // "Loading AcreOS…" splash (34 chars) whenever the bundle is not
+      // "Loading Eighty Chains…" splash (34 chars) whenever the bundle is not
       // already cached. If the heading never renders the check below still
       // fails, so a genuinely blank /ai stays red.
       await page
@@ -590,7 +590,7 @@ test.describe("CJ1: signup → onboarding → first value", () => {
         });
       }
       // The other first-visit prompt over this screen: the iOS "Install
-      // AcreOS" sheet (pwa-install-prompt.tsx). It auto-opens 4s after each
+      // Eighty Chains" sheet (pwa-install-prompt.tsx). It auto-opens 4s after each
       // page load on real iOS Safari only, fixed just above the bottom nav, and
       // stays dismissed for 7 days once answered. With the disclosure answered,
       // the branch proof run (42137097255) showed it was the thing on top of
@@ -601,7 +601,7 @@ test.describe("CJ1: signup → onboarding → first value", () => {
       // costs little where the sheet never appears. If the timer is ever
       // lengthened, the sheet lands after this window and the topmost check
       // below fails honestly instead of passing over it.
-      const installSheet = page.locator('aside[role="dialog"][aria-label="Install AcreOS"]');
+      const installSheet = page.locator('aside[role="dialog"][aria-label="Install Eighty Chains"]');
       const installWindowMs = Math.max(1, 4000 + 1500 - (Date.now() - aiNavigatedAt));
       await installSheet.waitFor({ state: "visible", timeout: installWindowMs }).catch(() => {});
       if (await installSheet.isVisible().catch(() => false)) {
@@ -609,7 +609,7 @@ test.describe("CJ1: signup → onboarding → first value", () => {
         await expect(installSheet, "install sheet did not close after its X").toHaveCount(0);
         testInfo.annotations.push({
           type: "info-pwa-install-dismissed",
-          description: "first-visit iOS 'Install AcreOS' sheet dismissed on /ai",
+          description: "first-visit iOS 'Install Eighty Chains' sheet dismissed on /ai",
         });
       }
       // isVisible() is true for a box ANYWHERE in the document — it passed

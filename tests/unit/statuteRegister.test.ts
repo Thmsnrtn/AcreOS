@@ -248,7 +248,7 @@ describe("statute register ratchet — UNREVIEWED may only shrink", () => {
     expect(
       debt.length,
       `UNREVIEWED statute implementations (${debt.length}) exceed the baseline ` +
-        `(${UNREVIEWED_BASELINE}). This number is how many laws AcreOS implements ` +
+        `(${UNREVIEWED_BASELINE}). This number is how many laws Eighty Chains implements ` +
         `that no lawyer has read. Adding a NEW statute implementation without a ` +
         `review raises it — which is the signal. If you genuinely got one ` +
         `reviewed, lower the baseline in the same commit. Current: ${debt.join(", ")}`,

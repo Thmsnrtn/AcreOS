@@ -14,7 +14,7 @@
  *   GET /llms.txt                                   the agent-legible site map, with the
  *                                                   live list of county guides
  *
- * These serve AcreOS's own pages; they are not a developer API (no keys, no
+ * These serve Eighty Chains' own pages; they are not a developer API (no keys, no
  * spec — the expansion ladder holds the public API until ~50 customers).
  * Everything is read-only: no route here creates a row or calls upstream.
  */
@@ -112,7 +112,7 @@ function staticLlmsTxt(): string {
       // try the next location
     }
   }
-  return "# AcreOS\n";
+  return "# Eighty Chains\n";
 }
 
 /** The live section appended to llms.txt: only pages that exist. Pure. */
@@ -121,11 +121,11 @@ export function llmsLandSection(guides: Array<{ state: string; countySlug: strin
     "",
     "## Land data (public pages)",
     "",
-    `- [Is this parcel landlocked? (free checker)](${APP_ORIGIN}/tools/landlocked): answers from AcreOS's own road-access fact for parcels it keeps, or says why it cannot.`,
-    `- Parcel reports live at ${APP_ORIGIN}/p/{state}/{county}/{parcel-id}. They show only facts that passed AcreOS's accuracy check, each with its source, date and confidence; anything else is marked "Not available".`,
+    `- [Is this parcel landlocked? (free checker)](${APP_ORIGIN}/tools/landlocked): answers from Eighty Chains' own road-access fact for parcels it keeps, or says why it cannot.`,
+    `- Parcel reports live at ${APP_ORIGIN}/p/{state}/{county}/{parcel-id}. They show only facts that passed Eighty Chains' accuracy check, each with its source, date and confidence; anything else is marked "Not available".`,
   ];
   if (guides.length === 0) {
-    lines.push("- County guides: none yet. A county gets a guide only once AcreOS has loaded its parcels.");
+    lines.push("- County guides: none yet. A county gets a guide only once Eighty Chains has loaded its parcels.");
   } else {
     lines.push("", "### County guides", "");
     for (const g of guides) {
@@ -176,8 +176,8 @@ export function registerPublicLandRoutes(app: Express): void {
         return res.send(html);
       }
       const url = `${PUBLIC_BASE_URL}${countyGuidePath(guide.state, guide.countySlug)}`;
-      const title = `${guide.countyLabel} County, ${guide.state} land: ${guide.parcelCount.toLocaleString("en-US")} parcels, road access, tax sales | AcreOS`;
-      const description = `${guide.countyLabel} County, ${guide.state}: ${guide.parcelCount.toLocaleString("en-US")} parcels kept by AcreOS${
+      const title = `${guide.countyLabel} County, ${guide.state} land: ${guide.parcelCount.toLocaleString("en-US")} parcels, road access, tax sales | Eighty Chains`;
+      const description = `${guide.countyLabel} County, ${guide.state}: ${guide.parcelCount.toLocaleString("en-US")} parcels kept by Eighty Chains${
         guide.roadAccess ? `, ${guide.roadAccess.publicRoadPct}% touching a public road` : ""
       }, tax-sale source links and data coverage. Sourced numbers only.`;
       const head = [

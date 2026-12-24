@@ -129,7 +129,7 @@ function getOpenRouterClient(): OpenAI {
     baseURL: process.env.AI_INTEGRATIONS_OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
     defaultHeaders: {
       "HTTP-Referer": `${APP_ORIGIN}/founder`,
-      "X-Title": "AcreOS Atlas",
+      "X-Title": "Eighty Chains Atlas",
     },
     // P1-16 D1: 30s per request + 1 retry. The SDK default is 10 minutes /
     // 2 retries — under any provider stall that holds the Node socket for

@@ -31,7 +31,7 @@ const GOOD_ARTICLE = [
 
 const FABRICATED_ARTICLE = GOOD_ARTICLE.replace(
   "<h2>What to check</h2>",
-  "<p>87% of land buyers skip this step.</p><blockquote>\"AcreOS saved me $4,000 on my first deal\" — Mike R., Texas</blockquote><h2>What to check</h2>",
+  "<p>87% of land buyers skip this step.</p><blockquote>\"Eighty Chains saved me $4,000 on my first deal\" — Mike R., Texas</blockquote><h2>What to check</h2>",
 );
 
 function screen(text: string) {
@@ -88,7 +88,7 @@ describe("routing — the move kind decides the worker", () => {
     expect(Object.keys(ROLE_INSTRUCTIONS).sort()).toEqual([...roles].sort());
     for (const r of roles) {
       expect(ROLE_INSTRUCTIONS[r].length).toBeGreaterThan(50);
-      expect(ROLE_INSTRUCTIONS[r].split("\n")[0]).toMatch(new RegExp(`^AcreOS role worker — ${r[0].toUpperCase()}${r.slice(1)}$`));
+      expect(ROLE_INSTRUCTIONS[r].split("\n")[0]).toMatch(new RegExp(`^Eighty Chains role worker — ${r[0].toUpperCase()}${r.slice(1)}$`));
       expect(ROLE_INSTRUCTIONS[r]).not.toMatch(/\.claude\/projects|team_\w+\.md/);
     }
     // every business move kind routes to a role with instructions
@@ -107,7 +107,7 @@ describe("Writer — the publish gate decides success", () => {
     expect(r.terminationReason).toBe("end_turn");
     expect(parsePublishable(r.finalText)?.subject).toMatch(/county parcel record/);
     expect(seen[0].tools).toEqual([]);
-    expect(seen[0].system.startsWith("AcreOS role worker — Writer")).toBe(true);
+    expect(seen[0].system.startsWith("Eighty Chains role worker — Writer")).toBe(true);
     expect(seen[0].system).not.toMatch(/git_commit|file_read|npm run check/);
   });
 

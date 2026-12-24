@@ -546,7 +546,7 @@ export async function getNetworkCompsForCounty(
       avgPricePerAcre: Math.round(avg),
       medianPricePerAcre: Math.round(median),
       dataPoints: prices.length,
-      note: `Based on ${prices.length} AcreOS network transactions`,
+      note: `Based on ${prices.length} Eighty Chains network transactions`,
     };
   } catch (err) {
     logger.error("[marketNetworkContributor] getNetworkCompsForCounty error", err);

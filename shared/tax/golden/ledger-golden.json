@@ -5,7 +5,7 @@
     "bidDownRateBps": null,
     "redemptionDeadline": "2028-06-01",
     "deadlineBasis": "entered from the county's records — SYNTHETIC treasurer letter",
-    "interest": { "interestCents": null, "asOfDate": "2026-10-29", "refusalReason": "AcreOS has no encoded redemption rule for OH — get the redemption amount from the county", "preliminary": false },
+    "interest": { "interestCents": null, "asOfDate": "2026-10-29", "refusalReason": "Eighty Chains has no encoded redemption rule for OH — get the redemption amount from the county", "preliminary": false },
     "subsequentTaxRule": { "value": "SYNTHETIC: subsequent taxes paid by the holder are added to the redemption amount", "source": "SYNTHETIC Rev. Code §1", "asOf": "2026-09-01", "version": 2 },
     "events": [
       { "eventType": "subsequent_tax_paid", "eventDate": "2027-02-10", "ruleCited": { "kind": "county_record", "source": "SYNTHETIC receipt #2027-44" }, "detail": { "amountCents": 51000, "taxYear": "2026" }, "recordedBy": "u", "recordedAt": "2027-02-11T10:00:00.000Z" },
@@ -28,7 +28,7 @@
       "totalCents": 100000,
       "reimbursement": { "status": "stated", "text": "SYNTHETIC: subsequent taxes paid by the holder are added to the redemption amount — county procedure v2, SYNTHETIC Rev. Code §1, as of 2026-09-01" }
     },
-    "interest": { "status": "not_computed", "why": "AcreOS has no encoded redemption rule for OH — get the redemption amount from the county" },
+    "interest": { "status": "not_computed", "why": "Eighty Chains has no encoded redemption rule for OH — get the redemption amount from the county" },
     "notices": [{ "sentOn": "2027-03-01", "method": "Certified mail", "note": "to the owner of record", "source": "SYNTHETIC certified mail receipt 7019", "viaRail": false, "providerId": null, "simulated": false }],
     "foreclosureFilingDeadline": { "status": "stated", "date": "2029-06-01", "basis": "SYNTHETIC procedure v2" }
   }

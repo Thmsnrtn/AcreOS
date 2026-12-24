@@ -4,9 +4,9 @@
  * Sale date → redemption expiry → possession / quiet-title gate, with the
  * rule the deadline rests on cited and the countdown visible.
  *
- *   - The deadline is the one on record: computed by AcreOS from an encoded
+ *   - The deadline is the one on record: computed by Eighty Chains from an encoded
  *     preliminary rule, or entered by the operator from the county's records
- *     — and it says which. AcreOS never presents a deadline as law.
+ *     — and it says which. Eighty Chains never presents a deadline as law.
  *   - Alerts fall at 90, 30 and 7 days before expiry.
  *   - A redeemable deed (or a deed still in its redemption period) carries a
  *     "do not improve, do not market" LOCK until expiry, with the capital it
@@ -104,7 +104,7 @@ export function redemptionClock(i: ClockInput): Clock {
     phase === "redeemable"
       ? daysToDeadline <= 7 ? `Redemption expires in ${daysToDeadline} day${daysToDeadline === 1 ? "" : "s"}: confirm with the county whether it has been redeemed.` : `Hold. Next alert ${alerts.find((a) => !a.reached)?.date ?? i.redemptionDeadline}.`
       : phase === "redemption_expired" ? "Redemption has expired: apply for the deed per the county's procedure and record it here."
-        : phase === "deed_held" ? (marketable.eligible ? "Eligible to market in AcreOS." : "File the quiet-title petition (or record an attorney-reviewed exception) before marketing.")
+        : phase === "deed_held" ? (marketable.eligible ? "Eligible to market in Eighty Chains." : "File the quiet-title petition (or record an attorney-reviewed exception) before marketing.")
           : phase === "redeemed" ? "Redeemed: reconcile the county's payoff against the amount on record." : "Cancelled: confirm the county's refund.";
 
   let procedureCheck: Clock["procedureCheck"] = null;

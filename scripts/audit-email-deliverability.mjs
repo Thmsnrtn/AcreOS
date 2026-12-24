@@ -284,7 +284,7 @@ async function locateAndReviewWelcomeEmail(projectRoot) {
     // Find the welcome template block. We look for the literal subject and
     // the buildWelcomeTemplate function body.
     const subjectMatch = source.match(/welcome:\s*\{\s*subject:\s*['"]([^'"]+)['"]/);
-    const subject = subjectMatch ? subjectMatch[1] : "Welcome to AcreOS";
+    const subject = subjectMatch ? subjectMatch[1] : "Welcome to Eighty Chains";
     const bodyMatch = source.match(/buildWelcomeTemplate\s*\([^)]*\)\s*:\s*string\s*\{\s*return\s*`([\s\S]*?)`;\s*\}/);
     if (!bodyMatch) {
       return {

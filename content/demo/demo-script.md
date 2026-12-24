@@ -1,10 +1,10 @@
-# AcreOS Demo Script (3–5 Minutes)
+# Eighty Chains Demo Script (3–5 Minutes)
 
 ## 1. Opening (15 sec)
 
-**[Screen: AcreOS login page]**
+**[Screen: Eighty Chains login page]**
 
-> "Let me show you AcreOS — I built this to replace the 5 tools I was using for land investing. One platform: find deals, analyze them, make offers, manage notes, track everything."
+> "Let me show you Eighty Chains — I built this to replace the 5 tools I was using for land investing. One platform: find deals, analyze them, make offers, manage notes, track everything."
 
 ---
 
@@ -12,7 +12,7 @@
 
 **[Screen: Onboarding wizard]**
 
-> "When you sign up, you tell AcreOS what kind of investor you are. I'm a land flipper, so I'll pick that."
+> "When you sign up, you tell Eighty Chains what kind of investor you are. I'm a land flipper, so I'll pick that."
 
 **[Click 'Land Flipper' → set 3 target counties → see sample data populate]**
 
@@ -56,7 +56,7 @@
 
 **[Click 'Send Offer']**
 
-> "Done. The lead status updates automatically, the activity is logged, and if the seller replies, the response shows up right here in AcreOS — not buried in my Gmail."
+> "Done. The lead status updates automatically, the activity is logged, and if the seller replies, the response shows up right here in Eighty Chains — not buried in my Gmail."
 
 ---
 
@@ -64,11 +64,11 @@
 
 **[Screen: Finance/Notes page → click into a note]**
 
-> "If I seller-finance the deal, AcreOS manages the entire note lifecycle. Here's an active note — amortization schedule, payment history, borrower portal where the buyer can see their balance and make payments."
+> "If I seller-finance the deal, Eighty Chains manages the entire note lifecycle. Here's an active note — amortization schedule, payment history, borrower portal where the buyer can see their balance and make payments."
 
 **[Point to Dodd-Frank badge]**
 
-> "And this green badge means the note is Dodd-Frank compliant. AcreOS checks the interest rate against state usury limits, verifies balloon restrictions, and monitors the ability-to-repay rules. If anything's out of compliance, it flags it before you finalize the note."
+> "And this green badge means the note is Dodd-Frank compliant. Eighty Chains checks the interest rate against state usury limits, verifies balloon restrictions, and monitors the ability-to-repay rules. If anything's out of compliance, it flags it before you finalize the note."
 
 ---
 
@@ -84,4 +84,4 @@
 
 **[Screen: Dashboard overview]**
 
-> "AcreOS is in beta right now. Free to try for 14 days — full access to your plan's features, no charge until the trial ends. If you're a land investor and you're tired of toggling between 5 different tools, DM me and I'll get you set up."
+> "Eighty Chains is in beta right now. Free to try for 14 days — full access to your plan's features, no charge until the trial ends. If you're a land investor and you're tired of toggling between 5 different tools, DM me and I'll get you set up."

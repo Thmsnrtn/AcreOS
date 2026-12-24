@@ -352,7 +352,7 @@ async function sendHandoffNotification(
           ${handoff.notes ? `<p><strong>Notes from outgoing agent:</strong><br>${handoff.notes}</p>` : ""}
           <h3>Required checklist items to complete:</h3>
           <ul>${requiredItems}</ul>
-          <p>Log in to AcreOS to review the full deal and complete the handoff checklist.</p>
+          <p>Log in to Eighty Chains to review the full deal and complete the handoff checklist.</p>
         </div>
       `,
       text: `Deal #${handoff.dealId} has been handed off to you. Notes: ${handoff.notes}`,

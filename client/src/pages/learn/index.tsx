@@ -91,7 +91,7 @@ export default function LearnHubPage() {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "AcreOS", item: SITE_URL },
+      { "@type": "ListItem", position: 1, name: "Eighty Chains", item: SITE_URL },
       { "@type": "ListItem", position: 2, name: "Learn", item: CANONICAL_URL },
     ],
   } as const;
@@ -109,7 +109,7 @@ export default function LearnHubPage() {
         <Button asChild variant="ghost" size="sm" data-testid="button-learn-hub-back">
           <Link href="/">
             <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" />
-            Back to AcreOS
+            Back to Eighty Chains
           </Link>
         </Button>
       }
@@ -228,7 +228,7 @@ export default function LearnHubPage() {
               The guides are the reference read. To see flood, soil, elevation, and
               wetlands on one parcel — from the same public government data, no
               signup — use the free Parcel Check, or open a saved public parcel
-              report. Pax fills in the rest inside AcreOS.
+              report. Pax fills in the rest inside Eighty Chains.
             </p>
             <nav
               aria-label="Free tools"

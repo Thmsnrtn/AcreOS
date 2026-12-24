@@ -24,8 +24,8 @@ import { useSubProcessors } from "@/lib/sub-processors";
 
 export default function SubProcessorsPage() {
   usePageMeta(
-    "Sub-processors — AcreOS",
-    "AcreOS sub-processor list. GDPR Art. 28 disclosures: vendor, purpose, data categories, region, DPA link, effective date.",
+    "Sub-processors — Eighty Chains",
+    "Eighty Chains sub-processor list. GDPR Art. 28 disclosures: vendor, purpose, data categories, region, DPA link, effective date.",
   );
   // The list is served as data (/sub-processors.json, sourced from
   // client/src/data/sub-processors.ts) instead of riding inside this

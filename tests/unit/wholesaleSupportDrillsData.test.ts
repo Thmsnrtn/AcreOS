@@ -115,11 +115,11 @@ describe("W8 drill 4a — 'your ARV/fee figure is wrong': the decision read repr
     ]);
   });
 
-  it("the coverage states verbatim that comps and ARV are the operator's own inputs — AcreOS supplies none", async () => {
+  it("the coverage states verbatim that comps and ARV are the operator's own inputs — Eighty Chains supplies none", async () => {
     seedDeal();
     H.decisions = [decision];
     const r = await executeTool("get_wholesale_decision", { deal_id: 11 }, org);
-    expect(r.data.coverage).toContain("Comps and ARV in it are the operator's own inputs — AcreOS supplies no residential comps.");
+    expect(r.data.coverage).toContain("Comps and ARV in it are the operator's own inputs — Eighty Chains supplies no residential comps.");
   });
 
   it("no decision recorded → said plainly, never a fabricated figure", async () => {

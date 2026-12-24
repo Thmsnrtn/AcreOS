@@ -123,7 +123,7 @@ export function DrawsSection({ rehabId }: { rehabId: string }) {
         </CardDescription>
         <p className="text-xs text-muted-foreground">
           This schedule is your record of the draws under your loan — requests,
-          inspections, and funding as you enter them. AcreOS does not fund,
+          inspections, and funding as you enter them. Eighty Chains does not fund,
           hold, release, or verify draw money; funding happens between you and
           your lender.
         </p>

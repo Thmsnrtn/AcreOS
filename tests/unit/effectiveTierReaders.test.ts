@@ -5,7 +5,7 @@
  * THE DEFECT (hunt-signup finding 1). The site promised 14 days with every
  * feature; the org was created on Free and each gate read the stored tier, so
  * a trial had Free's limits. Founder ruling 16 (2026-12-21) makes the trial
- * full Pro, and keeps AcreOS-paid consumption on the standing caps. Ruling 20
+ * full Pro, and keeps Eighty Chains-paid consumption on the standing caps. Ruling 20
  * (2026-12-22) moved two of those to the effective tier: the Pax model, and the
  * five-letter count. The trial's AI money has its own ceiling, $20 for the
  * whole trial (server/services/trialAiAllowance.ts), not Pro's allowance.
@@ -36,7 +36,7 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 const ROOT = path.resolve(__dirname, "../..");
 
 /**
- * money     AcreOS's own spend, or what the org is billed. Stored tier only.
+ * money     Eighty Chains' own spend, or what the org is billed. Stored tier only.
  * reporting revenue, churn, unit economics, founder and support views, lifecycle audience.
  * plan      shows or changes the plan the org is ON ("current plan", webhooks, refunds).
  * input     hands the column to effectiveTierFor, or is effectiveTierFor.

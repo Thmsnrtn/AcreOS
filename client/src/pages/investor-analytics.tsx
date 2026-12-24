@@ -177,7 +177,7 @@ function fmtNoi(cents: number | null): string {
 }
 
 export default function InvestorAnalyticsPage() {
-  useDocumentTitle("Rental analytics — AcreOS");
+  useDocumentTitle("Rental analytics — Eighty Chains");
 
   const portfolio = useQuery<PortfolioAnalyticsResponse>({
     queryKey: ["/api/portfolio/analytics"],
@@ -308,12 +308,12 @@ export default function InvestorAnalyticsPage() {
           )}
 
           {/* DSCR provenance — always shown: DSCR needs operator-supplied debt
-              service, which AcreOS doesn't track, so it shows "—", never a
+              service, which Eighty Chains doesn't track, so it shows "—", never a
               made-up number. */}
           <div className="flex items-start gap-2 text-xs text-muted-foreground mb-6 max-w-3xl">
             <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
             <p>
-              DSCR needs your actual debt service, which AcreOS doesn't track
+              DSCR needs your actual debt service, which Eighty Chains doesn't track
               yet, so it shows "—" instead of a made-up number.
             </p>
           </div>

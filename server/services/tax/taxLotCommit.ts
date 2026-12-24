@@ -144,8 +144,8 @@ export async function commitTaxLotList(a: CommitTaxLotListArgs): Promise<CommitT
       const res = resolutions.get(lot.fileRow) ?? null;
       if (res) {
         const p = { ...base, field: "parcel.apid", source: "warehouse" as const, asOf: null, decayClass: "years" as const };
-        if (res.parcelKey) rows.push({ ...p, kind: "value", value: { parcelKey: res.parcelKey, apid: res.apid, apidReason: res.reason }, sourceRef: { searchedFor: res.searchedFor }, confidence: "high", confidenceBasis: "the list's county parcel id matched an AcreOS-held public-record parcel exactly" });
-        else rows.push({ ...p, kind: "searched_none", value: null, sourceRef: { searchedFor: res.searchedFor, reason: res.reason }, confidence: "high", confidenceBasis: "searched AcreOS-held public-record parcels for this county parcel id; none found" });
+        if (res.parcelKey) rows.push({ ...p, kind: "value", value: { parcelKey: res.parcelKey, apid: res.apid, apidReason: res.reason }, sourceRef: { searchedFor: res.searchedFor }, confidence: "high", confidenceBasis: "the list's county parcel id matched a public-record parcel Eighty Chains holds exactly" });
+        else rows.push({ ...p, kind: "searched_none", value: null, sourceRef: { searchedFor: res.searchedFor, reason: res.reason }, confidence: "high", confidenceBasis: "searched the public-record parcels Eighty Chains holds for this county parcel id; none found" });
       }
       if (rows.length > 0) await tx.insert(taxLotObservations).values(rows);
       out.push({ fileRow: lot.fileRow, listingId: row.id, apn: lot.apn, parcel: res === null ? "not_searched" : res.parcelKey ? "matched" : "unmatched" });

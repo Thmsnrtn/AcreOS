@@ -43,7 +43,7 @@
       "body": "A New Mexico real-estate contract typically gives the seller the choice on default of strict forfeiture, judicial foreclosure, or suit for the unpaid balance. The choice is meaningful — the equity-rich buyer is more likely to win a court-equity argument against strict forfeiture, so for high-equity defaults, judicial foreclosure is often the cleaner path."
     }
   ],
-  "valueProp": "AcreOS seeds New Mexico parcel coverage county by county — eight county assessor endpoints are live today, and a weekly discovery job keeps hunting for more. Recording fees run from the New Mexico state default in the closing worksheet, and real-estate contracts are serviced on the same stack as every other state: statements, the deterministic dunning ladder, the borrower portal. The diligence the sections above describe stays yours — AcreOS does not surface a BLM master-title check or watch OSE water-rights status, so the checkerboard and water-rights checks happen before you spend mail, not inside the parcel record.",
+  "valueProp": "Eighty Chains seeds New Mexico parcel coverage county by county — eight county assessor endpoints are live today, and a weekly discovery job keeps hunting for more. Recording fees run from the New Mexico state default in the closing worksheet, and real-estate contracts are serviced on the same stack as every other state: statements, the deterministic dunning ladder, the borrower portal. The diligence the sections above describe stays yours — Eighty Chains does not surface a BLM master-title check or watch OSE water-rights status, so the checkerboard and water-rights checks happen before you spend mail, not inside the parcel record.",
   "faq": [
     {
       "q": "Do I need a New Mexico real-estate license to flip my own land?",
@@ -122,7 +122,7 @@
     }
   ],
   "dataSnapshot": {
-    "scope": "Statewide reference, sampled from the same free federal datasets AcreOS runs on every parcel",
+    "scope": "Statewide reference, sampled from the same free federal datasets Eighty Chains runs on every parcel",
     "figures": [
       {
         "label": "Elevation band",
@@ -135,7 +135,7 @@
       {
         "label": "Dominant soil orders (SSURGO)",
         "value": "Aridisols & Entisols",
-        "note": "Arid-zone Aridisols and Entisols mean low organic matter and frequent caliche layers — perc-test and septic feasibility are the buyer's diligence cost, and AcreOS surfaces the SSURGO map unit per parcel.",
+        "note": "Arid-zone Aridisols and Entisols mean low organic matter and frequent caliche layers — perc-test and septic feasibility are the buyer's diligence cost, and Eighty Chains surfaces the SSURGO map unit per parcel.",
         "source": "USDA NRCS — The Twelve Orders of Soil Taxonomy",
         "asOf": "2026-06-06",
         "sourceUrl": "https://www.nrcs.usda.gov/resources/education-and-teaching-materials/the-twelve-orders-of-soil-taxonomy"
@@ -143,7 +143,7 @@
       {
         "label": "Flood-risk read",
         "value": "Arroyos & riverine floodplains",
-        "note": "New Mexico flood risk concentrates in arroyos and river floodplains rather than broad coastal zones; AcreOS pulls the FEMA NFHL zone for any parcel so a flash-flood corridor shows up before you buy.",
+        "note": "New Mexico flood risk concentrates in arroyos and river floodplains rather than broad coastal zones; Eighty Chains pulls the FEMA NFHL zone for any parcel so a flash-flood corridor shows up before you buy.",
         "source": "FEMA — National Flood Hazard Layer (NFHL)",
         "asOf": "2026-06-06",
         "sourceUrl": "https://www.fema.gov/flood-maps"

@@ -362,7 +362,7 @@ const KNOWN_UNSCREENED_SOURCES: readonly NotScreenedEntry[] = [
     sourceId: "historical_aerials",
     title: "Historical aerial photography",
     categories: ["historical_aerial"],
-    reason: "no source exists in AcreOS",
+    reason: "no source exists in Eighty Chains",
   },
   {
     sourceId: "usgs_htmc",

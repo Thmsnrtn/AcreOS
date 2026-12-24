@@ -114,7 +114,7 @@ export function usePushNotifications() {
             ? { title: "Not Configured", description: "Push notifications are not configured on this server." }
             : {
                 title: "Couldn't check push setup",
-                description: "AcreOS could not reach the push service just now. Try again in a moment.",
+                description: "Eighty Chains could not reach the push service just now. Try again in a moment.",
                 variant: "destructive",
               },
         );

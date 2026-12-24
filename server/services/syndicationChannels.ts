@@ -87,7 +87,7 @@ export function isKnownChannel(id: string): id is LegacySyndicationPlatform {
  * Whether the channel can post for this org: a channel that needs the
  * customer's own account is postable only once that account is connected
  * (listingSyndication.customerAccountConnected — none can be yet). This
- * replaced a check of AcreOS's own process.env keys (founder decision
+ * replaced a check of Eighty Chains' own process.env keys (founder decision
  * 2026-10-20 #3).
  */
 export async function channelConnected(orgId: number, cfg: PlatformConfig): Promise<boolean> {
@@ -124,7 +124,7 @@ export function deriveChannelView(
     errorMessage = `${cfg.name} has no listing API — posts are generated for manual publishing.`;
   } else if (!connected) {
     syncStatus = "error";
-    errorMessage = `Not connected — automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and AcreOS can't connect one yet.`;
+    errorMessage = `Not connected — automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and Eighty Chains can't connect one yet.`;
   } else if (state?.lastSyncError) {
     syncStatus = "error";
     errorMessage = state.lastSyncError;
@@ -153,7 +153,7 @@ export function countTargets(
 ): Map<string, ChannelCounts> {
   const counts = new Map<string, ChannelCounts>();
   // On-market listings: `active` (a channel accepted the posting through
-  // AcreOS) and `listed` (on the market on the operator's own word,
+  // Eighty Chains) and `listed` (on the market on the operator's own word,
   // L-DEF-1 Option C) alike — both are owed a posting on channels where
   // they are not yet live. Published still derives only from per-target
   // `active` records, which `listed` never fabricates.
@@ -232,7 +232,7 @@ export interface ChannelSyncOutcome {
 
 /**
  * Push the org's on-market listings — ACTIVE (a channel accepted the
- * posting through AcreOS) or LISTED (on the market on the operator's own
+ * posting through Eighty Chains) or LISTED (on the market on the operator's own
  * word, L-DEF-1 Option C) — to the given channels (or all enabled
  * channels when none specified). Each adapter result is recorded into the
  * listing's syndicationTargets and the channel's state row — real outcomes
@@ -262,7 +262,7 @@ export async function syncChannels(
       continue;
     }
     if (!(await channelConnected(orgId, cfg))) {
-      outcomes.push({ channelId: id, attempted: 0, succeeded: 0, failed: 0, skippedReason: "needs your own account connected, which AcreOS can't do yet" });
+      outcomes.push({ channelId: id, attempted: 0, succeeded: 0, failed: 0, skippedReason: "needs your own account connected, which Eighty Chains can't do yet" });
       continue;
     }
     syncable.push(id);
@@ -294,7 +294,7 @@ export async function syncChannels(
     // the parcel was owned stays "active" after a sale, and sync-all then
     // offered sold land on every other channel.
     if (offerabilityRefusal(property.status)) continue;
-    if (taxHeld.has(property.id)) continue; // V-Tax-1 T4b: not yet marketable in AcreOS
+    if (taxHeld.has(property.id)) continue; // V-Tax-1 T4b: not yet marketable in Eighty Chains
     // Assignment compliance (Leg 3): nobody is present to acknowledge a warn,
     // so an under-contract property in a block OR warn state is not pushed.
     if (await unattendedOfferRefusal(property)) continue;

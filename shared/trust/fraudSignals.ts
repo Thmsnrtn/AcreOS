@@ -150,7 +150,7 @@ export function evaluateFraudSignals(input: FraudCheckInput): FraudSignal[] {
     if (input.offerAmount == null || !(input.offerAmount > 0)) {
       out.push(notChecked("offer_far_below_value", title, "there is no offer amount on this deal yet.", todo));
     } else if (!input.gatedValue || !(input.gatedValue.value > 0)) {
-      out.push(notChecked("offer_far_below_value", title, "no parcel value has passed AcreOS's accuracy check, so there is nothing reliable to compare the offer with.", todo));
+      out.push(notChecked("offer_far_below_value", title, "no parcel value has passed Eighty Chains' accuracy check, so there is nothing reliable to compare the offer with.", todo));
     } else if (!input.ownerSince) {
       out.push(notChecked("offer_far_below_value", title, "the date the owner took title is not on record.", todo));
     } else {
