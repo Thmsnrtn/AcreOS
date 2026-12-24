@@ -366,7 +366,8 @@ async function ofAsk(orgId: number, ask: AskAbout): Promise<Concern> {
 
 async function concernOf(orgId: number, subject: NoticeSubject): Promise<Concern> {
   if (subject.kind === "payload") return ofPayload(orgId, subject.data, subject.madeBy ?? null);
-  if (subject.kind === "org_leads") return { groups: [], inWords: [], unplaced: true, tickets: [], madeBy: subject.madeBy };
+  // Built from an empty payload, so a field added to Concern is never missing here.
+  if (subject.kind === "org_leads") return { ...(await ofPayload(orgId, {}, subject.madeBy)), unplaced: true };
   if (subject.kind === "pax_ask") {
     const [row] = await db
       .select({
