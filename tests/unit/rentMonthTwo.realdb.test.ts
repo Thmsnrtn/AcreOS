@@ -129,6 +129,8 @@ describe.runIf(realDbAvailable)("a rental's second month — real routes, real d
     app.use(express.json());
     registerRentalRoutes(app);
     registerRentLedgerRoutes(app);
+    const { registerMoveInspectionRoutes } = await import("../../server/routes-move-inspections");
+    registerMoveInspectionRoutes(app);
   }, 120_000);
 
   beforeEach(() => { ours.published.length = 0; ours.ledgerDown = false; });
@@ -290,6 +292,39 @@ describe.runIf(realDbAvailable)("a rental's second month — real routes, real d
     expect((await putReturn(id, back("2027-03-10", 100), otherOrgId)).status).toBe(404);
     expect((await listed(id)).deposit.record).toEqual({ returned: null, statement: null, kept: [] });
     expect((await putReturn(id, back("2027-03-17", 100))).status).toBe(200);
+  });
+
+  it("working the deposit out from a walk-through never overwrites what was recorded", async () => {
+    const { id, parcel } = await endedLease();
+    const made = await send("post", `/api/properties/${parcel}/inspections`, { leaseId: id, kind: "move_out", inspectionDate: "2027-03-14" });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const inspection = made.body.inspection.id;
+    const reconcile = () => send("post", `/api/inspections/${inspection}/reconcile-deposit`, { deductions: [{ description: "Blinds", amountCents: 50_000 }] });
+    const stored = async () => (await q(`SELECT refund_cents::int AS cents, deductions, move_out_inspection_id AS walk FROM security_deposits WHERE lease_id='${id}'`))[0];
+
+    // The money went back before the walk-through, and the lease's own end date is the limit.
+    expect((await putReturn(id, back("2027-03-10", 120_000))).status).toBe(200);
+    const recorded = await stored();
+    const refused = await reconcile();
+    expect([refused.status, refused.body.details?.code]).toEqual([409, "DEPOSIT_ALREADY_RECORDED"]);
+    expect(await stored()).toEqual(recorded);
+    expect((await listed(id)).deposit.record.returned).toEqual({ on: "2027-03-10", amountCents: 120_000 });
+    expect((await q(`SELECT damages_total_cents::int AS damages FROM move_inspections WHERE id='${inspection}'`))[0].damages ?? 0).toBe(0);
+
+    expect((await putReturn(id, { returned: null, statement: { on: "2027-03-15", method: "mail" }, kept: [{ description: "Flooring", amountCents: 200_000 }] })).status).toBe(200);
+    expect((await reconcile()).status, "a delivered statement stands too").toBe(409);
+
+    expect((await putReturn(id, { returned: null, statement: null, kept: [] })).status).toBe(200);
+    const worked = await reconcile();
+    expect([worked.status, worked.body.refundCents]).toEqual([200, 100_000]);
+    expect((await listed(id)).deposit.record.returned, "worked out is not returned").toBeNull();
+  });
+
+  it("the pet deposit counts as money held", async () => {
+    const { id } = await endedLease({ petDepositCents: 30_000 });
+    expect((await listed(id)).deposit.totalCents).toBe(180_000);
+    expect((await putReturn(id, back("2027-03-10", 180_001))).body.details.code).toBe("DEPOSIT_MORE_THAN_HELD");
+    expect((await putReturn(id, back("2027-03-10", 180_000))).status).toBe(200);
   });
 
   it("no deposit and a running lease are refused; a deposit whose record was never opened gets one", async () => {

@@ -83,7 +83,9 @@ export function evaluateDepositReturn(args: {
       return refuse("DEPOSIT_DATE_BEFORE_MOVE_OUT", `${what} ${on} is before the tenant moved out (${moveOutDate}). Check the date.`);
     }
   }
-  if ((record.returned?.amountCents ?? 0) + sum(record.kept) > depositCents) {
+  // Itemized damage can come to more than the deposit, so what was kept is only
+  // held to it when money also went back.
+  if (record.returned && record.returned.amountCents + sum(record.kept) > depositCents) {
     return refuse("DEPOSIT_MORE_THAN_HELD", `That adds up to more than the deposit on record (${formatCents(depositCents)}). Check the amounts.`);
   }
   return { ok: true };

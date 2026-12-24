@@ -76,6 +76,13 @@ describe("recording a returned deposit", () => {
     expect(judge(back("2027-03-01", 1), { depositCents: 0 })).toMatchObject({ code: "DEPOSIT_NONE_RECORDED" });
   });
 
+  it("an itemized statement can come to more than the deposit when nothing went back", () => {
+    const damage = { statement: { on: "2027-03-01", method: "mail" as const }, kept: [{ description: "Flooring", amountCents: 200_000 }] };
+    expect(judge(damage)).toEqual({ ok: true });
+    expect(depositUnaccountedCents(150_000, { ...none, ...damage })).toBe(0);
+    expect(judge({ ...damage, ...back("2027-03-01", 1) })).toMatchObject({ code: "DEPOSIT_MORE_THAN_HELD" });
+  });
+
   it("counts what is still unexplained", () => {
     expect(depositUnaccountedCents(150_000, { ...none, ...back("2027-03-01", 100_000), kept: [{ description: "x", amountCents: 20_000 }] })).toBe(30_000);
   });
