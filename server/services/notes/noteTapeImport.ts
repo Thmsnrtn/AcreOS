@@ -28,6 +28,7 @@ import {
   type NoteStatus,
   type NoteTapeFieldKey,
 } from "@shared/notes/noteTapeFields";
+import { noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 
 export type NoteTapeMapping = Partial<Record<NoteTapeFieldKey, number | null>>;
 /** fileRow → field → replacement raw text (the operator's correction). */
@@ -165,10 +166,18 @@ const STATUS_SPELLINGS: Record<string, NoteStatus> = {
   paidoff: "paid_off",
   "paid_off": "paid_off",
   sold: "sold",
+  // Only words that say it is finished. "In foreclosure" and "short sale" can
+  // mean it is still under way, so those are refused and the investor picks.
+  foreclosed: "foreclosed",
+  reo: "foreclosed",
+  "deed in lieu": "foreclosed",
+  "charged off": "charged_off",
+  "charge off": "charged_off",
+  "written off": "charged_off",
 };
 function parseStatus(raw: string): Parsed<NoteStatus> {
   const s = STATUS_SPELLINGS[norm(raw)] ?? STATUS_SPELLINGS[raw.trim().toLowerCase()];
-  return s ? { ok: true, value: s } : { ok: false, message: `"${raw}" is not a status this importer recognises (${NOTE_STATUSES.join(", ")})` };
+  return s ? { ok: true, value: s } : { ok: false, message: `"${raw}" is not a status this importer recognises (${NOTE_STATUSES.map((v) => noteStatusLabel(v).toLowerCase()).join(", ")})` };
 }
 
 const DOC_SPELLINGS: Record<string, DocumentState> = {

@@ -44,9 +44,11 @@ import { BorrowerMessagesPanel } from "@/components/notes/BorrowerMessagesPanel"
 import { NoteWorkoutAnalysisPanel } from "@/components/notes/NoteWorkoutAnalysisPanel";
 import { NoteServicingArrangementCard } from "@/components/notes/NoteServicingArrangementCard";
 import { NoteScopeCard } from "@/components/notes/NoteScopeCard";
+import { CORRECT_PAID_THROUGH, NoteLifecycleCard } from "@/components/notes/NoteLifecycleCard";
 import { NoteDelinquencyLadderPanel } from "@/components/notes/NoteDelinquencyLadderPanel";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { delinquencyIsDeterminable } from "@shared/notes/delinquency";
+import { isEndedNoteStatus, noteStatusLabel, type NoteEnding, type NoteStatus } from "@shared/notes/acquiredNoteStatus";
 
 export interface AcquiredNote {
   id: string;
@@ -87,7 +89,10 @@ export interface AcquiredNote {
    * #15, "be the rail, not the provider").
    */
   lateFeeAdvisory?: { assessable: boolean; reason: string } | null;
-  status: "performing" | "late" | "default" | "paid_off" | "sold";
+  status: NoteStatus;
+  firstPaymentDate: string | null;
+  /** How an ended note ended, from its history; null while it is open. */
+  ending: NoteEnding | null;
   payerName: string;
   payerAddress?: { line1?: string; city?: string; state?: string; zip?: string } | null;
   payerTinType: string | null;
@@ -184,8 +189,7 @@ const FALLBACK_CHIP = {
 
 
 /** The action that turns an undeterminable note into a readable one. */
-const AGING_UNKNOWN_ACTION =
-  "Set this note's paid-through or first-payment date to give the schedule an anchor.";
+const AGING_UNKNOWN_ACTION = `Use "${CORRECT_PAID_THROUGH}" on this page to set it.`;
 
 function DelinquencyChip({
   status,
@@ -301,25 +305,13 @@ function fmtPct(bps: number): string {
   return `${(bps / 100).toFixed(3)}%`;
 }
 
-function statusKindFor(status: AcquiredNote["status"]): StatusKind {
+function statusKindFor(status: string): StatusKind {
   switch (status) {
     case "performing": return "active";
     case "late": return "warning";
     case "default": return "error";
     case "paid_off": return "success";
-    case "sold": return "inactive";
-    default: return "pending";
-  }
-}
-
-function statusLabelFor(status: AcquiredNote["status"]): string {
-  switch (status) {
-    case "performing": return "Performing";
-    case "late": return "Late";
-    case "default": return "Default";
-    case "paid_off": return "Paid off";
-    case "sold": return "Sold";
-    default: return status;
+    default: return isEndedNoteStatus(status) ? "inactive" : "pending";
   }
 }
 
@@ -577,6 +569,7 @@ export default function NoteDetailPage() {
   // block on that 0 made an unknown note look identical to a healthy one.
   const agingIsDeterminable = delinquencyIsDeterminable(note.nextPaymentDate);
   const agingUnknown = agingUnknownCopy(note.nextPaymentDateReason);
+  const ended = isEndedNoteStatus(note.status);
 
   return (
     <PageShell>
@@ -590,7 +583,7 @@ export default function NoteDetailPage() {
             <span>·</span>
             <StatusBadge
               status={statusKindFor(note.status)}
-              label={statusLabelFor(note.status)}
+              label={noteStatusLabel(note.status)}
               size="sm"
             />
           </div>
@@ -660,7 +653,11 @@ export default function NoteDetailPage() {
             servicing of record run through your own licensed servicer.
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <KV label="Current balance" value={fmtUsd(note.currentBalanceCents)} />
+            <KV
+              label="Current balance"
+              value={fmtUsd(note.currentBalanceCents)}
+              sub={ended && note.currentBalanceCents > 0 ? "Kept as history, not money coming in" : undefined}
+            />
             <KV
               label="Principal reduced"
               value={fmtUsd(principalReduced)}
@@ -676,15 +673,17 @@ export default function NoteDetailPage() {
             <KV
               label="Next payment due"
               value={
-                note.nextPaymentDate ? formatDate(note.nextPaymentDate) : "Not on file"
+                ended ? "None" : note.nextPaymentDate ? formatDate(note.nextPaymentDate) : "Not on file"
               }
               sub={
-                note.nextPaymentDate
+                ended
+                  ? "This note has ended"
+                  : note.nextPaymentDate
                   ? undefined
                   : nullDueCopy(note.nextPaymentDateReason)
               }
               valueClassName={
-                note.nextPaymentDate && note.daysDelinquent > 0
+                !ended && note.nextPaymentDate && note.daysDelinquent > 0
                   ? "text-acr-neg"
                   : note.nextPaymentDate
                     ? undefined
@@ -729,7 +728,7 @@ export default function NoteDetailPage() {
               made an UNDETERMINABLE note look identical to a healthy one, which
               is the same fabrication in a different shape. So the unknown case
               gets its own visible, neutral row. */}
-          {(!agingIsDeterminable ||
+          {!ended && (!agingIsDeterminable ||
             note.daysDelinquent > 0 ||
             note.lateFeeAdvisory?.assessable) && (
             <>
@@ -778,6 +777,8 @@ export default function NoteDetailPage() {
         </div>
       </Card>
 
+      <NoteLifecycleCard note={note} />
+
       {/* Reconciliation — drift between live ledger and schedule-derived
           principal. Green check on zero; auto-expanded with the SUM
           breakdown when non-zero. Single biggest trust upgrade. */}
@@ -820,7 +821,16 @@ export default function NoteDetailPage() {
           </div>
         </Card>
 
-        <NotePayoffCalculator noteId={note.id} />
+        {ended && note.status !== "paid_off" ? (
+          <Card>
+            <div className="p-5" data-testid="note-no-payoff">
+              <h2 className="text-sm font-semibold mb-2">Payoff calculator</h2>
+              <p className="text-sm text-muted-foreground">This note is {noteStatusLabel(note.status).toLowerCase()}, so there is no payoff to quote.</p>
+            </div>
+          </Card>
+        ) : (
+          <NotePayoffCalculator noteId={note.id} />
+        )}
       </div>
 
       {/* Modal */}
@@ -838,7 +848,7 @@ export default function NoteDetailPage() {
       {/* V-Notes-2 Leg 1: delinquency ladder — evidence and record only; contacts no one. */}
       <NoteDelinquencyLadderPanel noteId={note.id} />
 
-      <NoteLossMitCard noteId={note.id} currentNoteStatus={note.status} />
+      <NoteLossMitCard note={note} />
 
       {/* V-Notes-2 Leg 2: workout comparison — a record of stated scenarios, never a recommendation. */}
       <NoteWorkoutAnalysisPanel noteId={note.id} />

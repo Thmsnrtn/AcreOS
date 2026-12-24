@@ -14,7 +14,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, withTransaction } from "./db";
 import {
   ACQUIRED_BOOK_ID,
@@ -38,6 +38,7 @@ import {
 import { isCalendarDate } from "@shared/dates/calendar";
 import { formatCents } from "@shared/finance/cents";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
+import { ENDED_NOTE_STATUSES, NOTE_STATUSES, isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 import { SERVICING_ARRANGEMENTS } from "@shared/notes/servicingArrangement";
 import { renderAssignmentPdf } from "./services/noteAssignmentPdf";
 // §1024.17 annual escrow ANALYSIS (projection + surplus/shortage/deficiency).
@@ -80,7 +81,6 @@ import {
 // payment that clears arrears and the sweep can never disagree about "late".
 import {
   AGEABLE_NOTE_STATUSES,
-  TERMINAL_NOTE_STATUSES,
   noteStatusForDelinquency,
 } from "./jobs/acquiredNoteAging";
 // The ONE payoff engine (Wave C "Money moves"). Every payoff number this file
@@ -89,7 +89,6 @@ import {
   computePayoffQuote,
   isUuidShape,
   noteBookForId,
-  resolvePayoffAccrualStart,
   parseIsoDateUtc,
   isoDateUtc,
   PAYOFF_DAY_COUNT_CONVENTION,
@@ -104,6 +103,9 @@ import {
 import { resolveOrgTimeZone } from "./services/form1098Batch";
 import { clock } from "./utils/clock";
 import { setAcquiredNoteServicingArrangement } from "./services/notes/servicingArrangement";
+import { acquiredNoteAccrualStart } from "./services/notes/acquiredNoteHistory";
+import { endedNoteHasNoPayoff, readNoteEnding, updateLossMitCase } from "./services/notes/noteLifecycle";
+import { modifiedTermsSchema, registerNoteLifecycleRoutes, sendRefused } from "./routes-note-lifecycle";
 import { routeParam } from "./utils/routeParams";
 import { checkUsury } from "./services/usury";
 import { registerSettlementRailRoutes } from "./services/settlementRail/routes";
@@ -123,7 +125,7 @@ const addressSchema = z
   })
   .passthrough();
 
-const noteStatusSchema = z.enum(["performing", "late", "default", "paid_off", "sold"]);
+const noteStatusSchema = z.enum(NOTE_STATUSES);
 
 const createNoteSchema = z.object({
   propertyId: z.number().int().positive().nullable().optional(),
@@ -570,9 +572,7 @@ export function periodsSatisfiedByPayment(input: {
 export function applyPaymentToSchedule(
   input: PaymentScheduleInput,
 ): PaymentScheduleOutcome {
-  const isTerminal = (TERMINAL_NOTE_STATUSES as readonly string[]).includes(
-    input.status,
-  );
+  const isTerminal = isEndedNoteStatus(input.status);
   const isPayoff =
     input.paymentType === "payoff" && input.newCurrentBalanceCents === 0;
 
@@ -771,6 +771,7 @@ async function readNoteScheduleLedger(
       field: noteFieldObservations.field,
       value: noteFieldObservations.value,
       source: noteFieldObservations.source,
+      sourceRef: noteFieldObservations.sourceRef,
       observedAt: noteFieldObservations.observedAt,
     })
     .from(noteFieldObservations)
@@ -798,8 +799,11 @@ async function readNoteScheduleLedger(
   const scheduledOn = (at: Date): number | null => {
     const upTo = amounts.filter((h) => h.observedAt.getTime() <= at.getTime());
     if (upTo.length > 0) return Number(upTo[upTo.length - 1].value);
-    // Edited since, and the amount before the edit was never recorded.
-    return amounts.length > 0 ? null : note.paymentAmountCents;
+    if (amounts.length === 0) return note.paymentAmountCents;
+    // Changed since. A modification records the amount it replaced; an older
+    // edit did not, and then it is not known.
+    const before = amounts[0].sourceRef.previous;
+    return typeof before === "number" ? before : null;
   };
   const start = applied.find((h) => h.field === "paidThroughDate");
 
@@ -834,9 +838,13 @@ export function noteLateFeeAdvisory(
     nextPaymentDate?: string | null;
     gracePeriodDays?: number | null;
     lateFeeCents?: number | null;
+    status?: string | null;
   },
   asOf: Date,
 ): { assessable: boolean; reason: string; feeCents: number; charged: false } {
+  if (isEndedNoteStatus(row.status)) {
+    return { assessable: false, reason: `This note is ${noteStatusLabel(row.status).toLowerCase()}, so no late fee applies.`, feeCents: row.lateFeeCents ?? 0, charged: false };
+  }
   const advisory = lateFeeAssessable({
     nextPaymentDate: row.nextPaymentDate ?? null,
     gracePeriodDays: row.gracePeriodDays ?? 0,
@@ -1492,40 +1500,12 @@ export async function computeAcquiredNotePayoff(
     .limit(1);
   if (!note) return null;
 
-  // The most recent posting that settled interest. One indexed row — the
-  // RULE for which row counts lives in resolvePayoffAccrualStart, not here.
-  const lastInterestRows = await dbOrTx
-    .select({
-      paymentDate: notePayments.paymentDate,
-      interestCents: notePayments.interestCents,
-    })
-    .from(notePayments)
-    .where(
-      and(
-        eq(notePayments.noteId, noteId),
-        sql`${notePayments.interestCents} > 0`,
-        // A payment that bounced settled no interest.
-        sql`NOT EXISTS (
-          SELECT 1 FROM note_payments bounce
-          WHERE bounce.organization_id = ${orgId}
-            AND bounce.note_id = ${notePayments.noteId}
-            AND bounce.original_payment_id = ${notePayments.id}::text
-        )`,
-      ),
-    )
-    .orderBy(desc(notePayments.paymentDate))
-    .limit(1);
+  const accrualStartDate = await acquiredNoteAccrualStart(dbOrTx, orgId, note);
 
   const [lateFeeRow] = await dbOrTx
     .select({ sum: sql<number>`COALESCE(SUM(${notePayments.lateFeeCents}), 0)::bigint` })
     .from(notePayments)
     .where(eq(notePayments.noteId, noteId));
-
-  const accrualStartDate = resolvePayoffAccrualStart(
-    lastInterestRows,
-    note.originationDate as unknown as string,
-    note.paidThroughDate as unknown as string | null,
-  );
 
   const input: PayoffQuoteInput = {
     principalBalanceCents: note.currentBalanceCents,
@@ -1907,6 +1887,7 @@ export function registerNoteRoutes(app: Express): void {
           .from(acquiredNotes)
           .where(and(
             eq(acquiredNotes.organizationId, orgId),
+            notInArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES]),
             sql`(${acquiredNotes.insuranceStatus} <> 'verified' OR (${acquiredNotes.insuranceExpiresAt} IS NOT NULL AND ${acquiredNotes.insuranceExpiresAt} <= ${horizonIso} AND ${acquiredNotes.insuranceExpiresAt} >= ${todayIso}))`,
           ))
           .orderBy(acquiredNotes.insuranceExpiresAt);
@@ -1949,6 +1930,7 @@ export function registerNoteRoutes(app: Express): void {
           .where(and(
             eq(acquiredNotes.organizationId, orgId),
             eq(acquiredNotes.taxEscrowEnabled, true),
+            notInArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES]),
             sql`${acquiredNotes.taxDisbursementDueDate} IS NOT NULL`,
             sql`${acquiredNotes.taxDisbursementDueDate} <= ${horizonIso}`,
           ))
@@ -1994,6 +1976,8 @@ export function registerNoteRoutes(app: Express): void {
             ...safe,
             lateFeeAdvisory: noteLateFeeAdvisory(safe, asOfDetail),
             nextPaymentDateReason: noteNextDueReason(safe, asOfDetail),
+            // How an ended note ended; null while it is open.
+            ending: await readNoteEnding(orgId, id, safe.status),
           },
         });
       } catch (err) {
@@ -2071,6 +2055,11 @@ export function registerNoteRoutes(app: Express): void {
             .where(and(eq(acquiredNotes.id, id), eq(acquiredNotes.organizationId, orgId)))
             .limit(1);
           if (!before) return undefined;
+          // Coming back from an ending is its own audited step, with the status
+          // worked out from the paid-through date (POST /api/notes/:id/reopen).
+          if (update.status !== undefined && isEndedNoteStatus(before.status) && update.status !== before.status) {
+            return { endedAs: before.status };
+          }
           const [after] = await tx
             .update(acquiredNotes)
             .set(update)
@@ -2107,6 +2096,9 @@ export function registerNoteRoutes(app: Express): void {
 
         if (!row) {
           return Errors.notFound(res, "Note");
+        }
+        if ("endedAs" in row) {
+          return Errors.unprocessable(res, `This note is ${noteStatusLabel(row.endedAs).toLowerCase()}. Reopen it to change its status. Nothing was changed.`);
         }
         const { payerEncryptedTin: _stripped, ...safe } = row;
         return res.json({ note: safe });
@@ -2707,6 +2699,7 @@ export function registerNoteRoutes(app: Express): void {
                 nextPaymentDate: schedule.nextPaymentDate,
                 gracePeriodDays: note.gracePeriodDays ?? 0,
                 lateFeeCents: note.lateFeeCents ?? 0,
+                status: updates.status ?? note.status,
               },
               asOfPayment,
             ),
@@ -3275,26 +3268,26 @@ export function registerNoteRoutes(app: Express): void {
           scraActiveDuty: z.boolean().optional(),
           scraCheckedAt: z.string().optional(),
           summary: z.string().max(2_000).optional(),
+          terms: modifiedTermsSchema.optional(),
         }).safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
 
-        const update: Partial<typeof noteLossMitCases.$inferInsert> = {
-          ...parsed.data,
-          updatedAt: clock.now(),
-          scraCheckedAt: parsed.data.scraCheckedAt ? new Date(parsed.data.scraCheckedAt) : undefined,
-        };
-        // Closing the case stamps closedAt.
-        if (parsed.data.status && parsed.data.status !== "open") {
-          update.closedAt = clock.now();
-        }
-
-        const [row] = await db
-          .update(noteLossMitCases)
-          .set(update)
-          .where(and(eq(noteLossMitCases.id, id), eq(noteLossMitCases.organizationId, orgId)))
-          .returning();
-        if (!row) return Errors.notFound(res, "Case");
-        return res.json({ case: row });
+        const { terms, scraCheckedAt, ...fields } = parsed.data;
+        // Closing the case also ends the note, or puts its new terms on it, in
+        // the same transaction (services/notes/noteLifecycle.ts).
+        const outcome = await updateLossMitCase({
+          orgId,
+          caseId: id,
+          actor: getUserId(req),
+          patch: { ...fields, scraCheckedAt: scraCheckedAt ? new Date(scraCheckedAt) : undefined },
+          terms,
+        });
+        if (!outcome.ok) return sendRefused(res, outcome);
+        return res.json({
+          case: outcome.case,
+          note: outcome.note && { id: outcome.note.id, status: outcome.note.status },
+          changedTerms: outcome.changedTerms,
+        });
       } catch (err) {
         logger.error("notes.lossMit.patch failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
@@ -3667,6 +3660,8 @@ export function registerNoteRoutes(app: Express): void {
 
         const result = await computeAcquiredNotePayoff(db, orgId, id, payoffDate);
         if (!result) return Errors.notFound(res, "Note");
+        const noPayoff = endedNoteHasNoPayoff(result.note.status);
+        if (noPayoff) return Errors.unprocessable(res, noPayoff);
 
         return res.json({ ...acquiredPayoffResponseBody(result), recorded: false });
       } catch (err) {
@@ -3788,6 +3783,8 @@ export function registerNoteRoutes(app: Express): void {
             payoffFeeCents: parsed.data.payoffFeeCents ?? 0,
           });
           if (!result) return Errors.notFound(res, "Note");
+          const noPayoff = endedNoteHasNoPayoff(result.note.status);
+          if (noPayoff) return Errors.unprocessable(res, noPayoff);
 
           const q = result.quote;
           const [quoteRow] = await db
@@ -4280,6 +4277,7 @@ export function registerNoteRoutes(app: Express): void {
   // register function, because server/routes.ts + routeManifest.ts are owned
   // by the Phase-0 landing lane — see services/settlementRail/routes.ts.
   registerSettlementRailRoutes(app);
+  registerNoteLifecycleRoutes(app);
 }
 
 // ─── Aggregation helper used by form1099Batch.ts ─────────────────────────────

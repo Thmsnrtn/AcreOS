@@ -196,6 +196,7 @@ exports[`route manifest > snapshot: sorted manifest file paths (additions/remova
   "routes-needs-onboarding.ts",
   "routes-note-acquisitions.ts",
   "routes-note-delinquency.ts",
+  "routes-note-lifecycle.ts",
   "routes-note-origination.ts",
   "routes-note-record.ts",
   "routes-note-tape.ts",

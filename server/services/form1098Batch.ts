@@ -74,6 +74,7 @@ import {
 } from "./orgTaxIdentity";
 import { maskTaxId } from "@shared/taxIdentity";
 import { monthlyInterestCents } from "@shared/notes/installmentDue";
+import { schedulesBeforeModification } from "./notes/acquiredNoteHistory";
 import { clock } from "../utils/clock";
 import { onSampleParcel, realNote, samplePropertyIds } from "./onboarding/sampleFilters";
 import { logger } from "../utils/logger";
@@ -340,7 +341,15 @@ export interface Form1098Candidate {
    * `nextDue`. Money for them that is not in the ledger was received before
    * the loan was entered here. Absent = not known.
    */
-  installments?: { firstDue: string | null; dueDay: number; nextDue: string | null; amountCents: number; interestOnly: boolean } | null;
+  installments?: {
+    firstDue: string | null;
+    dueDay: number;
+    nextDue: string | null;
+    amountCents: number;
+    /** Installments due up to `through` were this much (a note modified after they were paid). */
+    earlierAmounts?: Array<{ through: string; amountCents: number }>;
+    interestOnly: boolean;
+  } | null;
   /**
    * EVERY posted ledger entry for this mortgage, in any order — not just
    * the tax year's. Full history is required because Box 2 is derived by
@@ -590,7 +599,8 @@ function ledgerIsComplete(c: Form1098Candidate, taxYear: number): boolean {
     const terms = c.installments;
     if (!terms || !terms.firstDue || !terms.nextDue) return null;
     const from = since ?? terms.firstDue;
-    const expected = terms.amountCents * installmentsBetween({ ...terms, since: from });
+    const amountOn = (due: string) => terms.earlierAmounts?.find((a) => due <= a.through)?.amountCents ?? terms.amountCents;
+    const expected = installmentsBetween({ ...terms, since: from }).reduce((sum, due) => sum + amountOn(due), 0);
     const received = c.ledger
       .filter((e) => !e.reversal && e.date >= from)
       .reduce((sum, e) => sum + e.principalCents + e.interestCents, 0);
@@ -1536,26 +1546,26 @@ export function toOriginatedLedgerEntries(
 }
 
 /**
- * How many monthly installments fell due on or after `since` and before
- * `nextDue`: the ones a note counts as paid. Zero when either end is unknown.
+ * The monthly installments that fell due on or after `since` and before
+ * `nextDue`: the ones a note counts as paid. None when either end is unknown.
  */
 function installmentsBetween(input: {
   firstDue: string | null;
   dueDay: number;
   since: string | null;
   nextDue: string | null;
-}): number {
+}): string[] {
   const { firstDue, dueDay, since, nextDue } = input;
-  if (!firstDue || !since || !nextDue) return 0;
+  if (!firstDue || !since || !nextDue) return [];
   const from = firstDue > since ? firstDue : since;
-  let count = 0;
+  const dues: string[] = [];
   // Months counted from year 0, so December steps into January by itself.
   for (let m = Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7)) - 1; ; m++) {
     const [year, month] = [Math.floor(m / 12), (m % 12) + 1];
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const due = `${year}-${String(month).padStart(2, "0")}-${String(Math.min(dueDay, lastDay)).padStart(2, "0")}`;
-    if (due >= nextDue) return count;
-    if (due >= from) count++;
+    if (due >= nextDue) return dues;
+    if (due >= from) dues.push(due);
   }
 }
 
@@ -1599,6 +1609,9 @@ export async function collectAcquiredCandidates(
     .where(inArray(notePayments.noteId, noteIds));
 
   const ledgerByNote = toAcquiredLedgerEntries(ledgerRows);
+  // A modification restarts the schedule at its new due date and amount. The
+  // installments before it still count, at what they were.
+  const modified = await schedulesBeforeModification(db, orgId, noteIds);
   const orgTimeZone = await resolveOrgTimeZone(orgId);
 
   const propertyIds = rows.map((r) => r.propertyId).filter((id): id is number => id !== null);
@@ -1629,10 +1642,11 @@ export async function collectAcquiredCandidates(
     propertyParcel: r.propertyId ? (propertyById.get(r.propertyId)?.parcel ?? null) : null,
     ledgerStartsOn: dayInZone(r.createdAt, orgTimeZone),
     installments: {
-      firstDue: toIsoDay(r.firstPaymentDate) ?? toIsoDay(r.originationDate),
+      firstDue: toIsoDay(modified.get(r.id)?.firstPaymentDate === undefined ? r.firstPaymentDate : modified.get(r.id)?.firstPaymentDate) ?? toIsoDay(r.originationDate),
       dueDay: r.paymentDueDay,
       nextDue: toIsoDay(r.nextPaymentDate),
       amountCents: r.paymentAmountCents,
+      earlierAmounts: modified.get(r.id)?.earlierAmounts,
       interestOnly: r.paymentAmountCents <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
     },
     ledger: ledgerByNote.get(r.id) ?? [],

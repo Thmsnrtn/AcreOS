@@ -41,11 +41,12 @@ import { lateFeeAssessments, paymentApplications, type PaymentApplication } from
 import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
 import { openInstallmentCredit } from "../notes/servicedPaymentAllocation";
 import { acquiredNotes, notePayments, type AcquiredNote } from "@shared/schema/notes-vertical";
-import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
 import { installmentDueCents, installmentsDueCents } from "@shared/notes/installmentDue";
+import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
@@ -226,15 +227,15 @@ export async function generateStatementsForCycle(
   // whether each row generates — most acquired notes will SKIP because
   // their servicingArrangement defaults to 'passive_holder'. The skip
   // ledger captures every skip with its §-citation for examiner audit.
-  // Pull only rows in active servicing states; paid-off / sold notes
-  // never owe a current statement.
+  // An ended note (paid off, sold, foreclosed, written off) gets no
+  // monthly statement.
   const activeAcquiredNotes = await db
     .select()
     .from(acquiredNotes)
     .where(
       and(
         eq(acquiredNotes.organizationId, organizationId),
-        sql`${acquiredNotes.status} NOT IN ('paid_off', 'sold')`,
+        notInArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES]),
         options.loansAsOf ? lte(acquiredNotes.createdAt, options.loansAsOf) : undefined,
       ),
     );

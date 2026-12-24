@@ -68,7 +68,7 @@ export const PAUSE_GATE_EXEMPT_PREFIXES = [
  * matches only when the path has EXACTLY the pattern's segment count, every
  * literal segment is equal, and `:id` stands for one non-empty segment.
  * Each entry below is a verified mutating route (routes-notes.ts,
- * routes-note-workout.ts); GET-only candidates need no entry because reads
+ * routes-note-workout.ts, routes-note-lifecycle.ts); GET-only candidates need no entry because reads
  * always pass.
  */
 export const PAUSE_SERVICING_PATH_PATTERNS: readonly string[] = [
@@ -78,6 +78,9 @@ export const PAUSE_SERVICING_PATH_PATTERNS: readonly string[] = [
   "/api/loss-mit-cases/:id",                    // PATCH — update an existing case
   "/api/loss-mit-cases/:id/actions",            // POST — log an action on an existing case
   "/api/notes/:id/workout-analyses",            // POST — workout analysis for a held note
+  "/api/notes/:id/paid-through",                // POST — correct a held note's paid-through date
+  "/api/notes/:id/mark-sold",                   // POST — record that a held note was sold
+  "/api/notes/:id/reopen",                      // POST — undo an ending recorded by mistake
 ];
 
 /**

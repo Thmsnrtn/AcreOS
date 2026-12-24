@@ -46,6 +46,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useOrganization } from "@/hooks/use-organization";
 import { getTerm, personaForInvestorType } from "@/lib/personaVocabulary-runtime";
 import { formatDate } from "@/lib/format";
+import { NOTE_STATUSES, NOTE_STATUS_LABEL, isEndedNoteStatus, noteStatusLabel, type NoteStatus } from "@shared/notes/acquiredNoteStatus";
 
 /**
  * Delinquency bands. Mirrors `NoteDelinquencyStatus` in
@@ -89,7 +90,7 @@ interface AcquiredNoteRow {
   maturityDate: string;
   acquisitionDate: string;
   acquisitionPriceCents: number;
-  status: "performing" | "late" | "default" | "paid_off" | "sold";
+  status: NoteStatus;
   payerName: string;
   payerAddress?: { line1?: string; city?: string; state?: string; zip?: string } | null;
   originalLender: string | null;
@@ -146,47 +147,19 @@ const NOTES_PAGE_SIZE = 100;
  */
 const STATUS_FILTER_OPTIONS = [
   { value: "all", label: "All statuses" },
-  { value: "performing", label: "Performing" },
-  { value: "late", label: "Late" },
-  { value: "default", label: "Default" },
-  { value: "paid_off", label: "Paid off" },
-  { value: "sold", label: "Sold" },
-] as const;
+  ...NOTE_STATUSES.map((value) => ({ value, label: NOTE_STATUS_LABEL[value] })),
+];
 
 // Map our note status to StatusBadge kinds. The badge accepts arbitrary
 // strings, but mapping into the canonical kinds gives us the correct
 // tone (green/amber/red/etc) without hardcoding colors.
-function statusKindFor(status: AcquiredNoteRow["status"]): StatusKind {
+function statusKindFor(status: string): StatusKind {
   switch (status) {
-    case "performing":
-      return "active";
-    case "late":
-      return "warning";
-    case "default":
-      return "error";
-    case "paid_off":
-      return "success";
-    case "sold":
-      return "inactive";
-    default:
-      return "pending";
-  }
-}
-
-function statusLabel(status: AcquiredNoteRow["status"]): string {
-  switch (status) {
-    case "performing":
-      return "Performing";
-    case "late":
-      return "Late";
-    case "default":
-      return "Default";
-    case "paid_off":
-      return "Paid off";
-    case "sold":
-      return "Sold";
-    default:
-      return status;
+    case "performing": return "active";
+    case "late": return "warning";
+    case "default": return "error";
+    case "paid_off": return "success";
+    default: return isEndedNoteStatus(status) ? "inactive" : "pending";
   }
 }
 
@@ -263,13 +236,13 @@ const FALLBACK_CHIP = {
  * Delinquency-ladder buckets for the notes on this page (V-Notes-2 Leg 1). The
  * stage comes from the ONE shared definition (`ladderStageFor`) the note page
  * and the aging sweep use; a note whose aging cannot be determined is counted
- * as such, never as current. Paid-off and sold notes are off the ladder.
+ * as such, never as current. Notes that have ended are off the ladder.
  */
 function LadderBuckets({ notes }: { notes: Array<{ status: string; daysDelinquent: number; nextPaymentDate: string | null | undefined }> }) {
   const counts = new Map<string, number>();
   let unknown = 0;
   for (const n of notes) {
-    if (n.status === "paid_off" || n.status === "sold") continue;
+    if (isEndedNoteStatus(n.status)) continue;
     if (!delinquencyIsDeterminable(n.nextPaymentDate)) {
       unknown++;
       continue;
@@ -318,7 +291,7 @@ export { delinquencyIsDeterminable };
 
 /** The action that turns an undeterminable note into a readable one. */
 export const AGING_UNKNOWN_ACTION =
-  "Set this note's paid-through or first-payment date to give the schedule an anchor.";
+  "Open the note and choose \"Correct paid-through date\" to set it.";
 
 /**
  * The neutral chip for a note with no due date, worded by REASON.
@@ -351,12 +324,14 @@ export function agingUnknownChipCopy(reason: string | null | undefined): {
  * word "Current" from it.
  */
 function DelinquencyChip({
+  noteStatus,
   status,
   days,
   nextPaymentDate,
   nextPaymentDateReason,
   testId,
 }: {
+  noteStatus: string;
   status: NoteDelinquencyStatus | string;
   days: number;
   /** Null/absent ⇒ the server could not derive a due date; aging is unknown. */
@@ -365,6 +340,11 @@ function DelinquencyChip({
   testId?: string;
 }) {
   const chip = chipFor(status);
+
+  // An ended note is not late and not current: nothing on it is due.
+  if (isEndedNoteStatus(noteStatus)) {
+    return <span className="text-xs text-muted-foreground" data-testid={testId}>Not aging</span>;
+  }
 
   // UNKNOWN — visibly neutral. Not "Current" (a claim we cannot support), not a
   // severity tone (we are not asserting lateness either), and not a bare dash
@@ -410,6 +390,7 @@ function DelinquencyChip({
  * derivation erased — or an explained blank.
  */
 function NextPaymentCell({ note }: { note: AcquiredNoteRow }) {
+  if (isEndedNoteStatus(note.status)) return <div className="text-muted-foreground">None, this note has ended</div>;
   if (!note.nextPaymentDate) {
     return (
       <div className="max-w-[22rem]">
@@ -658,10 +639,11 @@ export default function NotesPage() {
                   <div className="flex items-center justify-between gap-3 mt-2">
                     <StatusBadge
                       status={statusKindFor(note.status)}
-                      label={statusLabel(note.status)}
+                      label={noteStatusLabel(note.status)}
                       size="sm"
                     />
                     <DelinquencyChip
+                      noteStatus={note.status}
                       status={note.delinquencyStatus}
                       days={note.daysDelinquent}
                       nextPaymentDate={note.nextPaymentDate}
@@ -670,7 +652,9 @@ export default function NotesPage() {
                     />
                   </div>
                   <div className="mt-2 text-xs">
-                    {note.nextPaymentDate ? (
+                    {isEndedNoteStatus(note.status) ? (
+                      <span className="text-muted-foreground">No payment due, this note has ended</span>
+                    ) : note.nextPaymentDate ? (
                       <span
                         className={`tabular-nums ${note.daysDelinquent > 0 ? "text-acr-neg font-medium" : "text-muted-foreground"}`}
                       >
@@ -740,6 +724,7 @@ export default function NotesPage() {
                     </td>
                     <td className="px-4 py-3">
                       <DelinquencyChip
+                        noteStatus={note.status}
                         status={note.delinquencyStatus}
                         days={note.daysDelinquent}
                         nextPaymentDate={note.nextPaymentDate}
@@ -750,7 +735,7 @@ export default function NotesPage() {
                     <td className="px-4 py-3">
                       <StatusBadge
                         status={statusKindFor(note.status)}
-                        label={statusLabel(note.status)}
+                        label={noteStatusLabel(note.status)}
                         size="sm"
                       />
                     </td>

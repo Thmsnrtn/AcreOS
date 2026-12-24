@@ -44,6 +44,7 @@ import { logger } from "../../utils/logger";
 import { routeParam } from "../../utils/routeParams";
 import { parseIsoDateUtc } from "../notePaymentMath";
 import { generatePayoffLetter } from "./payoffLetter";
+import { payoffRefusal } from "../notes/noteLifecycle";
 import { generateLienRelease, LienReleaseRefusedError } from "./lienRelease";
 import { deliverRailLetterByMail, railDeliveryHttpError } from "./delivery";
 import {
@@ -119,6 +120,8 @@ export function registerSettlementRailRoutes(app: Express): void {
         } catch {
           return Errors.badRequest(res, "payoffDate must be a valid ISO date (YYYY-MM-DD)");
         }
+        const noPayoff = await payoffRefusal(orgId, noteId);
+        if (noPayoff) return Errors.unprocessable(res, noPayoff);
         const result = await generatePayoffLetter({
           organizationId: orgId,
           noteId,

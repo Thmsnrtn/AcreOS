@@ -21,13 +21,11 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { acquiredNotes } from "@shared/schema";
+import { NOTE_STATUSES as ACQUIRED_NOTE_STATUSES, isEndedNoteStatus } from "@shared/notes/acquiredNoteStatus";
 import { capListRead, LIST_READ_CAP } from "../../storage/listCap";
 
-/** Acquired-note lifecycle (shared/schema/notes-vertical.ts). */
-const ACQUIRED_NOTE_TERMINAL_STATUSES = ["paid_off", "sold"] as const;
-
 function isLiveAcquiredNote(status: string): boolean {
-  return !(ACQUIRED_NOTE_TERMINAL_STATUSES as readonly string[]).includes(status);
+  return !isEndedNoteStatus(status);
 }
 
 export interface AcquiredNotePaxRow {
@@ -168,8 +166,6 @@ export function buildNotesCoverageStatement(servicedCount: number, acquiredCount
 
 /** The serviced book's status words (shared/schema.ts `notes.status`). */
 const SERVICED_NOTE_STATUSES = ["pending", "active", "paid_off", "defaulted", "foreclosed"] as const;
-/** The acquired book's status words (shared/schema/notes-vertical.ts `acquired_notes.status`). */
-const ACQUIRED_NOTE_STATUSES = ["performing", "late", "default", "paid_off", "sold"] as const;
 
 interface NotesStatusFilter {
   status: string;
