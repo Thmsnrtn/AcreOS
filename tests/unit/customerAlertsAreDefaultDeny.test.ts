@@ -301,11 +301,11 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   "server/services/usageLimits.ts": "internal",
   "server/services/churnEngine.ts": "internal",
   "server/services/externalStatusMonitor.ts": "internal",
+  "server/services/leaseExpiryDetector.ts": "internal", // was this ended lease already raised?
   "server/services/refunds/requestGuaranteeRefund.ts": "internal",
   "server/jobs/autonomousHealthMonitor.ts": "internal",
   "server/jobs/growthAutomation.ts": "internal",
   "server/jobs/redemptionClockRefresh.ts": "internal",
-  "server/services/leaseExpiryDetector.ts": "internal", // was this ended lease already raised?
 };
 
 describe("every reader of system_alerts has a declared audience", () => {
