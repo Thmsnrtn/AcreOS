@@ -16,7 +16,7 @@ import { logger } from "../utils/logger";
 // database as it loads, and texting code imports this file.
 import type { TeamNoticeItem } from "./notificationDispatcher";
 import { realNote } from "./onboarding/sampleFilters";
-import { detectOptKeyword, hasStopClause } from "./tcpaCompliance";
+import { detectOptKeyword } from "./tcpaCompliance";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const fullName = (p: { firstName: string | null; lastName: string | null }) => [p.firstName, p.lastName].filter(Boolean).join(" ").trim();
@@ -33,16 +33,13 @@ const failed = (what: string, orgId: number, err: unknown) =>
 export async function tellTeamSellerReplied(reply: {
   orgId: number;
   lead: Pick<Lead, "id" | "firstName" | "lastName">;
-  body: string;
   /** `emailId` is our stored row; `messageId` is the sender's, the same on every retry. */
-  via: { channel: "text"; messageId: number } | { channel: "email"; emailId: number; messageId: string | null };
+  via: { channel: "text"; messageId: number; body: string } | { channel: "email"; emailId: number; messageId: string | null };
 }): Promise<void> {
   const { orgId, lead, via } = reply;
   try {
-    // An email is judged on its first line: what follows is usually our own
-    // message quoted back, with its unsubscribe line in it.
-    const firstLine = reply.body.split(/\r?\n/).find((line) => line.trim()) ?? "";
-    if (via.channel === "text" ? detectOptKeyword(reply.body) === "opt_out" : hasStopClause(firstLine)) return;
+    // An emailed request to stop never gets here (inboundEmailService).
+    if (via.channel === "text" && detectOptKeyword(via.body) === "opt_out") return;
 
     // The email webhook remembers what it has seen in memory only, so a retry
     // after a restart is stored a second time. It is still one reply.

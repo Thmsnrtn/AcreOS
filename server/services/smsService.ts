@@ -885,7 +885,7 @@ export async function handleIncomingSMS(
     await pauseSequencesOnResponse(organizationId, leadId);
     // Not awaited: the carrier is waiting for an answer and the reply is stored.
     if (matchedLead) {
-      void tellTeamSellerReplied({ orgId: organizationId, lead: matchedLead, body, via: { channel: "text", messageId: newMessage.id } });
+      void tellTeamSellerReplied({ orgId: organizationId, lead: matchedLead, via: { channel: "text", messageId: newMessage.id, body } });
     }
   }
 

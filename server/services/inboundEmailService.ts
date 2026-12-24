@@ -8,6 +8,8 @@ import { wsServer } from "../websocket";
 import { clock } from "../utils/clock";
 import { pauseSequencesOnResponse } from "./leadResponse";
 import { tellTeamSellerReplied } from "./teamNotices";
+import { emailStopRequest, ownHtml } from "./emailStopRequest";
+import { recordEmailedStop } from "./emailOptOut";
 import { mayMoveToResponded } from "./leadRespondedStatus";
 
 const HMAC_SECRET = process.env.INBOUND_EMAIL_HMAC_SECRET
@@ -66,6 +68,16 @@ export interface InboundEmailPayload {
   inReplyTo?: string;
 }
 
+/** The words in which this email asks us to stop, or null. Many programs send HTML alone. */
+async function stopRequestIn(payload: InboundEmailPayload): Promise<string | null> {
+  let text = payload.textBody ?? "";
+  if (!text.trim() && payload.htmlBody) {
+    const { htmlToPlainText } = await import("./esign/sealedDocumentPdf");
+    text = htmlToPlainText(ownHtml(payload.htmlBody));
+  }
+  return emailStopRequest({ from: payload.from, subject: payload.subject, text });
+}
+
 /**
  * Process an inbound email received via webhook (SES → SNS → HTTPS).
  * Extracts the lead from the to-address, verifies the hash, stores the email,
@@ -94,6 +106,20 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
     if (!verifyReplyHash(leadId, lead.organizationId, hash)) {
       logger.warn("Inbound email hash verification failed", { leadId });
       return { success: false, error: "Invalid hash" };
+    }
+
+    // Asked us to stop. Written before anything else is stored: if it cannot be
+    // written this throws, the webhook answers 500, and the delivery comes again.
+    const stopWords = await stopRequestIn(payload);
+    if (stopWords) {
+      await recordEmailedStop({
+        organizationId: lead.organizationId,
+        lead,
+        from: payload.from,
+        words: stopWords,
+        messageId: payload.messageId,
+      });
+      logger.info("Inbound email asked to stop; address opted out of email", { leadId });
     }
 
     // Store the email
@@ -184,12 +210,14 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
     await pauseSequencesOnResponse(lead.organizationId, leadId);
 
     // Not awaited: the reply is stored, and the webhook must not wait on email.
-    void tellTeamSellerReplied({
-      orgId: lead.organizationId,
-      lead,
-      body: payload.textBody ?? "",
-      via: { channel: "email", emailId: stored.id, messageId: stored.messageId },
-    });
+    // A request to stop is not a reply.
+    if (!stopWords) {
+      void tellTeamSellerReplied({
+        orgId: lead.organizationId,
+        lead,
+        via: { channel: "email", emailId: stored.id, messageId: stored.messageId },
+      });
+    }
 
     logger.info("Inbound email processed", { leadId, emailId: stored.id });
     return { success: true, leadId };

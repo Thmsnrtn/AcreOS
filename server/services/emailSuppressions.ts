@@ -247,6 +247,15 @@ export async function filterSuppressed(emails: string[]): Promise<{
   }
 }
 
+/**
+ * True when any address in a typed "To" line is on the list. For the two send
+ * paths that do not go through emailService, which filters for every other one.
+ */
+export async function recipientIsSuppressed(to: string): Promise<boolean> {
+  const addresses = to.split(/[\s<>,;:"'()[\]]+/).filter((part) => part.includes("@"));
+  return (await filterSuppressed(addresses)).suppressed.length > 0;
+}
+
 // unsuppress deleted 2026-08-29 — zero callers, adversarially verified (rule-1 register close-out).
 
 /**
