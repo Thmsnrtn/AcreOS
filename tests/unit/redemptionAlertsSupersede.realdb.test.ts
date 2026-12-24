@@ -61,6 +61,14 @@ describe.runIf(realDbAvailable)("redemption alerts, night by night — real data
     const { runRedemptionClockRefresh } = await import("../../server/jobs/redemptionClockRefresh");
     expect((await runRedemptionClockRefresh()).errors).toBe(0);
   };
+  /** The phone job as scheduled: 18:15 UTC the same day. */
+  const noon = async (offset: number) => {
+    const { clock } = await import("../../server/utils/clock");
+    vi.spyOn(clock, "now").mockImplementation(() => new Date(Date.parse(DEADLINE) + offset * DAY + (18 * 60 + 15) * 60_000));
+    h.push.mockClear();
+    const { runRedemptionPush } = await import("../../server/jobs/redemptionPush");
+    return runRedemptionPush();
+  };
   const alerts = async (id: string) => {
     const { db } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
@@ -140,12 +148,46 @@ describe.runIf(realDbAvailable)("redemption alerts, night by night — real data
     await night(0);
     expect(await open(certId)).toEqual([expect.objectContaining({ type: "redemption_clock_threshold", title: "Redemption window closes today", severity: "critical" })]);
     expect((await alerts(certId)).some((a) => a.type === "cert_foreclosure_eligible")).toBe(false);
-    expect(calledFor(h.push, 1, `${tag}-A`)).toBe(1);
-    // The same night again raises and buzzes nothing.
+    // 2026-12-24: the phone buzzes from the daytime job, never from the night one.
+    expect(calledFor(h.push, 1, `${tag}-A`)).toBe(0);
+    await noon(0);
+    expect(h.push.mock.calls.filter((c: unknown[]) => JSON.stringify(c[1]).includes(`${tag}-A`))).toEqual([
+      [h.org.id, expect.objectContaining({ family: "redemption_alert", about: { kind: "payload", data: { certificateId: certId } }, title: "Redemption window closes today", body: expect.stringContaining(DEADLINE), url: "/redemption-clock" })],
+    ]);
+    expect(h.push.mock.calls.filter((c: unknown[]) => JSON.stringify(c[1]).includes(`${tag}-C`)).map((c: unknown[]) => c[0])).toEqual([h.otherOrg]);
+    // The same night again raises nothing.
     const before = (await alerts(certId)).length;
     await night(0);
     expect((await alerts(certId)).length).toBe(before);
-    expect(calledFor(h.push, 1, `${tag}-A`)).toBe(0);
+  });
+
+  it("the phone hears only of an alert raised today, still open, on a certificate still active", async () => {
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    const clear = () => db.execute(sql`DELETE FROM system_alerts WHERE organization_id IN (${h.org.id}, ${h.otherOrg})`);
+    const buzzed = async (offset: number) => {
+      await noon(offset);
+      return ["A", "B", "C"].filter((c) => calledFor(h.push, 1, `${tag}-${c}`) > 0);
+    };
+    await clear();
+    await night(-8);
+    expect(await buzzed(-8), "a 30-day alert is not a last-week one").toEqual([]);
+    await night(-7);
+    expect(await buzzed(-7)).toEqual(["A", "B", "C"]);
+    // The night job did not run: yesterday's alert says the wrong number of days.
+    expect(await buzzed(-6)).toEqual([]);
+    await night(-5);
+    await db.execute(sql`UPDATE system_alerts SET status = 'dismissed' WHERE metadata->>'certificateId' = ${neighbourId}`);
+    await db.execute(sql`UPDATE tax_certificates SET status = 'redeemed' WHERE id = ${otherId}`);
+    // Another organization's alert that names this certificate counts for nothing.
+    await db.execute(sql`INSERT INTO system_alerts (organization_id, type, severity, title, message, metadata) SELECT ${h.otherOrg}, type, severity, title, message, metadata FROM system_alerts WHERE metadata->>'certificateId' = ${certId} AND status NOT IN ('resolved', 'dismissed')`);
+    try {
+      expect(await buzzed(-5)).toEqual(["A"]);
+      expect(calledFor(h.push, 1, `${tag}-A`)).toBe(1);
+    } finally {
+      await db.execute(sql`UPDATE tax_certificates SET status = 'active' WHERE id = ${otherId}`);
+      await clear();
+    }
   });
 
   it("Today shows the sentence and opens the clock, for every kind of redemption alert", async () => {

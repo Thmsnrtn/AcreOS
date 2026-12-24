@@ -403,6 +403,37 @@ export function startCollateralWatchJob() {
     });
 }
 
+// ── Redemption deadline push (daily 18:15 UTC) ────────────────────────────
+// The phone half of redemption_clock_refresh, at an hour people are awake.
+// NO boot catch-up: nothing records that a push went out, so a second run on
+// the same day would buzz the phone twice. Today still shows the alert.
+export function startRedemptionPushJob() {
+  const ONE_DAY = 24 * 60 * 60 * 1000;
+  const TTL_SECONDS = 30 * 60;
+  log('Registering redemption deadline push (daily 18:15 UTC, self-rescheduling)', 'redemption-push');
+
+  import('./scheduler')
+    .then(({ scheduleSelfRescheduling, nextDailyUtcDelayMs }) => {
+      scheduleSelfRescheduling({
+        name: 'redemption_push',
+        intervalMs: ONE_DAY,
+        initialDelayMs: nextDailyUtcDelayMs(18, 15, clock.nowMs()),
+        run: async () => {
+          const due = await withJobLock('redemption_push', TTL_SECONDS, async () => {
+            const { runRedemptionPush } = await import('./redemptionPush');
+            const r = await runRedemptionPush();
+            log(`[redemption-push] due=${r.due} delivered=${r.delivered}`, 'redemption-push');
+            return r.due;
+          });
+          return due ?? 0;
+        },
+      });
+    })
+    .catch((err) => {
+      log(`[redemption-push] scheduler import failed: ${err}`, 'redemption-push');
+    });
+}
+
 // One call site for the three W5a starters: runScheduledJobs.ts is under
 // a strictly-down linecount ratchet, and three separate call lines there
 // would net +1 against its baseline even after the trustJobs import is
@@ -412,4 +443,5 @@ export function startTrustWallClockJobs() {
   startOwnerOptOutDeadlinesJob();
   startGivingMonthlyJob();
   startCollateralWatchJob();
+  startRedemptionPushJob();
 }

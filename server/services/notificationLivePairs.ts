@@ -34,7 +34,7 @@ interface LiveNotification {
 export const LIVE_NOTIFICATIONS: LiveNotification[] = [
   // Push only, and about a tax certificate. It is stored under the closing
   // reminder's id because that is the id the sender has always read.
-  { eventId: "deal.closing_reminder", channels: ["push"], file: "server/jobs/redemptionClockRefresh.ts", symbol: "runRedemptionClockRefresh" },
+  { eventId: "deal.closing_reminder", channels: ["push"], file: "server/jobs/redemptionPush.ts", symbol: "runRedemptionPush" },
 
   { eventId: "lead.imported", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamLeadsImported" },
   { eventId: "lead.responded", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamSellerReplied" },

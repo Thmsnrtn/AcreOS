@@ -104,7 +104,7 @@ function sendsIn(file: string, text: string): Send[] {
 
 /** About a record, or about more than everyone may see. How many calls; every one must decide who gets it. */
 const SCOPED: Record<string, number> = {
-  'server/jobs/redemptionClockRefresh.ts > runRedemptionClockRefresh > push family: "redemption_alert"': 1,
+  'server/jobs/redemptionPush.ts > runRedemptionPush > push family: "redemption_alert"': 1,
   'server/routes-comments.ts > <module> > "entity_comment"': 1,
   'server/routes-team-messaging.ts > registerTeamMessagingRoutes > "message.new"': 1,
   "server/services/approvalKernel.ts > publishNeedsYou > PAX_NEEDS_YOU_EVENT": 2,
