@@ -47,6 +47,7 @@ export const ACCOUNT_ALERT_LINKS: Record<string, { href: string; label: string }
   finance_delinquency: { href: "/money", label: "View notes" },
   conversion_drop: { href: "/pipeline#leads", label: "View leads" },
   lead_aging: { href: "/pipeline#leads", label: "View leads" },
+  lease_ended_undecided: { href: "/leases", label: "View leases" },
   vision_change_detected: { href: "/pipeline#properties", label: "View properties" },
   direct_mail_failure: { href: "/campaigns", label: "View campaigns" },
   trial_ending: { href: "/settings#billing", label: "See plans" },

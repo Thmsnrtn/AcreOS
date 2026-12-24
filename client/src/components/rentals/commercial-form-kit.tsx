@@ -21,6 +21,8 @@ export interface CommercialLease {
   id: string;
   propertyId: number;
   unitLabel: string | null;
+  /** Property, unit and tenants, named by the server. */
+  label?: string;
   status: string;
   monthlyRentCents: number;
   rentableSqft: number | null;

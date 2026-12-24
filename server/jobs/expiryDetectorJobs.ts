@@ -103,7 +103,7 @@ export function startLeaseExpiryDetectorJob() {
         withJobLock('lease_expiry_scan', TTL_SECONDS, async () => {
           const r = await runLeaseExpiryScan();
           log(
-            `Lease expiry scan: scanned=${r.scanned} inWindow=${r.inWindow} published=${r.published} emitted=${r.emitted} errors=${r.errors}`,
+            `Lease expiry scan: scanned=${r.scanned} inWindow=${r.inWindow} published=${r.published} emitted=${r.emitted} pastEnd=${r.pastEnd} alerted=${r.alerted} errors=${r.errors}`,
             'lease-expiry',
           );
         }).catch(err => {

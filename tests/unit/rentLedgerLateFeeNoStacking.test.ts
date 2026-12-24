@@ -51,6 +51,8 @@ function chain(result: unknown) {
     where: () => link,
     orderBy: () => link,
     innerJoin: () => link,
+    leftJoin: () => link,
+    groupBy: () => link,
     limit: () => link,
     for: () => link,
     then: (resolve: any, reject: any) => Promise.resolve(result).then(resolve, reject),
@@ -329,6 +331,12 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
     dbMock.select
       .mockReturnValueOnce(chain([{ ...LEASE, ...imported, status: "active", isSection8: false, hapPortionCents: null, tenantPortionCents: null }]))
       .mockReturnValueOnce(chain([{ leaseId: LEASE.id, chargedForMonth: "2026-07-01" }]))
+      .mockReturnValueOnce(chain([]))
+      // 2026-12-21: the route also reads the org's time zone, the leases past
+      // their end, and each lease's place and tenants (rentMonthTwo.realdb.test.ts).
+      .mockReturnValueOnce(chain([{ timezone: "UTC" }]))
+      .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([{ id: LEASE.id, address: "12 Oak St", unitLabel: "3B" }]))
       .mockReturnValueOnce(chain([]));
     const res = fakeRes();
     await handlerFor("get", "/api/rent-charges/scheduled-preview")(req({ query: { throughDate: "2026-09-15" } }), res);

@@ -45,6 +45,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { PAST_END_CHOICES, pastEndFact, type LeasePastEnd } from "@shared/rental/leasePastEnd";
 import { Link, useSearch } from "wouter";
 import { Building2, FileText, PlusCircle } from "lucide-react";
 
@@ -92,6 +93,10 @@ interface Lease {
   isSection8: boolean;
   state: string;
   versionNumber: number;
+  /** Property, unit and tenants, named by the server. */
+  label?: string;
+  /** Set while the lease is active past its end date. */
+  pastEnd?: LeasePastEnd | null;
 }
 
 /** What the server says about a lease it just created or activated. */
@@ -571,7 +576,14 @@ export default function LeasesPage() {
                     </td>
                     <td className="px-3 py-2"><Badge variant={statusTone(l.status)} className="text-xs">{l.status.replace(/_/g, " ")}</Badge></td>
                     <td className="px-3 py-2">{l.startDate}</td>
-                    <td className="px-3 py-2">{l.endDate ?? "month-to-month"}</td>
+                    <td className="px-3 py-2">
+                      {l.endDate ?? "month-to-month"}
+                      {l.pastEnd && (
+                        <p className="mt-1 max-w-xs text-xs text-acr-warning" data-testid={`lease-past-end-${l.id}`}>
+                          {pastEndFact(l.pastEnd)} {PAST_END_CHOICES}
+                        </p>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-right">{fmtUsd(l.monthlyRentCents)}</td>
                     <td className="px-3 py-2 text-xs space-x-1">
                       {l.isSection8 && <Badge variant="default" className="text-micro">Sec 8</Badge>}
@@ -628,10 +640,7 @@ export default function LeasesPage() {
                       <LeaseRowActions
                         lease={l}
                         isCommercial={isCommercial}
-                        name={[
-                          leaseProperties.data?.get(l.propertyId) ? propertyLabel(leaseProperties.data.get(l.propertyId)!) : null,
-                          l.unitLabel ? `unit ${l.unitLabel}` : null,
-                        ].filter(Boolean).join(", ") || "this lease"}
+                        name={l.label ?? "This lease"}
                       />
                     </td>
                   </tr>

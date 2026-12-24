@@ -9,6 +9,8 @@ import { useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PRODUCT_NAME } from "@shared/brand";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -26,8 +28,9 @@ interface RunningLease {
   id: string;
   status: string;
   endDate: string | null;
-  isSection8: boolean;
 }
+
+export type LeaseAction = "end" | "renew";
 
 interface PostedCharge {
   id: string;
@@ -55,7 +58,8 @@ interface EndResult {
 }
 
 interface RenewResult {
-  lease: { startDate: string; endDate: string; monthlyRentCents: number };
+  /** endDate null: month to month. */
+  lease: { startDate: string; endDate: string | null; monthlyRentCents: number };
   currentLeaseEndDate: string;
   heldCreditCents: number;
   voucherSplitCleared: boolean;
@@ -77,7 +81,7 @@ function refreshLeaseFollowers() {
 }
 
 export function LeaseRowActions({ lease, name, isCommercial = false }: { lease: RunningLease; name: string; isCommercial?: boolean }) {
-  const [open, setOpen] = useState<"end" | "renew" | null>(null);
+  const [open, setOpen] = useState<LeaseAction | null>(null);
   const endable = (ENDABLE_LEASE_STATUSES as readonly string[]).includes(lease.status);
   const close = () => setOpen(null);
 
@@ -97,10 +101,22 @@ export function LeaseRowActions({ lease, name, isCommercial = false }: { lease: 
       ) : lease.status === "draft" ? null : (
         <span className="text-xs text-muted-foreground">—</span>
       )}
-      {open === "end" && <EndLeaseDialog lease={lease} name={name} onClose={close} />}
-      {open === "renew" && <RenewLeaseDialog lease={lease} name={name} isCommercial={isCommercial} onClose={close} />}
+      {open && <LeaseActionDialog action={open} lease={lease} name={name} isCommercial={isCommercial} onClose={close} />}
     </>
   );
+}
+
+/**
+ * The dialog on its own, for a page that offers these actions from a list the
+ * lease leaves once it is settled. Keep it mounted ABOVE that list, or the
+ * result disappears with the row.
+ */
+export function LeaseActionDialog({ action, lease, name, isCommercial = false, onClose }: {
+  action: LeaseAction; lease: RunningLease; name: string; isCommercial?: boolean; onClose: () => void;
+}) {
+  return action === "end"
+    ? <EndLeaseDialog lease={lease} name={name} onClose={onClose} />
+    : <RenewLeaseDialog lease={lease} name={name} isCommercial={isCommercial} onClose={onClose} />;
 }
 
 function Shell({ title, description, onClose, children, footer }: {
@@ -173,7 +189,10 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               <p>{deposit.unknownReason}</p>
             )}
             {deposit.tracked === null && (
-              <p role="alert" className="text-destructive">The deadline could not be saved on the deposit record. The Rent roll still shows it.</p>
+              <p role="alert" className="text-destructive">
+                The deadline could not be saved on the deposit record.{" "}
+                {deposit.recordedCents + deposit.petDepositCents > 0 ? "The Rent roll still shows it." : "Write it down."}
+              </p>
             )}
             {deposit.tracked === false && deposit.recordedCents > 0 && (
               <p>No tenant is attached to this lease, so no deposit record was opened.</p>
@@ -224,6 +243,12 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
         <Label htmlFor="end-lease-date">Move-out date</Label>
         <Input id="end-lease-date" type="date" max={todayIso()} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
       </div>
+      {lease.endDate && endDate > lease.endDate && (
+        <p data-testid="end-lease-unposted">
+          This lease ended {lease.endDate}, and {PRODUCT_NAME} posts no rent for the time from then to {endDate}. If the tenant owes it,
+          renew the lease month to month first, post the rent from the Rent roll, and then end it.
+        </p>
+      )}
       <div>
         <Label htmlFor="end-lease-outcome">How it ended</Label>
         <select
@@ -246,6 +271,7 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
 }) {
   const [startDate, setStartDate] = useState(() => defaultRenewalStart(lease.endDate, todayIso()));
   const [endDate, setEndDate] = useState("");
+  const [monthToMonth, setMonthToMonth] = useState(false);
   const [rent, setRent] = useState("");
   // Kept once shown: a later refusal for another reason must not hide the tick.
   const [leadPaintRefusal, setLeadPaintRefusal] = useState<LeaseRefusal | null>(null);
@@ -254,7 +280,7 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
   const renew = useMutation({
     mutationFn: () => postJson<RenewResult>(`/api/leases/${lease.id}/renew`, {
       newStartDate: startDate,
-      newEndDate: endDate,
+      newEndDate: monthToMonth ? null : endDate,
       newMonthlyRentCents: parsedRent.kind === "amount" ? parsedRent.cents : undefined,
       leadPaintDisclosureConfirmed: leadPaintConfirmed || undefined,
     }),
@@ -267,15 +293,28 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
 
   if (renew.data) {
     const r = renew.data;
+    const term = r.lease.endDate ? `from ${r.lease.startDate} to ${r.lease.endDate}` : `month to month from ${r.lease.startDate}`;
+    const oldEnded = r.currentLeaseEndDate < todayIso();
     return (
       <Shell
         title="Lease renewed"
-        description={`${name}: ${formatCents(r.lease.monthlyRentCents)} a month from ${r.lease.startDate} to ${r.lease.endDate}. The current lease keeps charging rent through ${r.currentLeaseEndDate}.`}
+        description={`${name}: ${formatCents(r.lease.monthlyRentCents)} a month, ${term}. ${oldEnded ? `The old lease ended ${r.currentLeaseEndDate}.` : `The current lease keeps charging rent through ${r.currentLeaseEndDate}.`}`}
         onClose={onClose}
         footer={<Button onClick={onClose}>Done</Button>}
       >
         <div data-testid="renew-lease-result" className="space-y-2">
           {r.earlierStartNotice && <p>{r.earlierStartNotice}</p>}
+          {oldEnded && !r.earlierStartNotice && r.lease.startDate <= todayIso() && (
+            <p>
+              Rent for the full months that have begun since {r.lease.startDate} is posted to the new lease overnight, or now from
+              Rent due on the Rent roll. Record anything the tenant already paid for them.
+            </p>
+          )}
+          {defaultRenewalStart(r.currentLeaseEndDate, todayIso()) < r.lease.startDate && (
+            <p>
+              No lease covers the time between {r.currentLeaseEndDate} and {r.lease.startDate}, so no rent is posted for it.
+            </p>
+          )}
           {r.leadPaintUnchecked && !isCommercial && <p>{LEAD_PAINT_UNCHECKED}</p>}
           {r.unpostedChangeoverMonth && (
             <p>
@@ -309,7 +348,7 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
         <>
           <Button variant="outline" onClick={onClose}>{Verbs.CANCEL}</Button>
           <Button
-            disabled={!startDate || !endDate || parsedRent.kind === "invalid" || (leadPaintRefusal !== null && !leadPaintConfirmed) || renew.isPending}
+            disabled={!startDate || (!monthToMonth && !endDate) || parsedRent.kind === "invalid" || (leadPaintRefusal !== null && !leadPaintConfirmed) || renew.isPending}
             onClick={() => renew.mutate()}
             data-testid="button-renew-lease-submit"
           >
@@ -325,8 +364,12 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
         </div>
         <div>
           <Label htmlFor="renew-lease-end">New term ends</Label>
-          <Input id="renew-lease-end" type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          <Input id="renew-lease-end" type="date" min={startDate} value={monthToMonth ? "" : endDate} disabled={monthToMonth} onChange={(e) => setEndDate(e.target.value)} />
         </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <Checkbox id="renew-lease-month-to-month" checked={monthToMonth} onCheckedChange={(v) => setMonthToMonth(v === true)} />
+        <Label htmlFor="renew-lease-month-to-month">Month to month (no end date)</Label>
       </div>
       <div>
         <Label htmlFor="renew-lease-rent">New monthly rent ($, optional)</Label>

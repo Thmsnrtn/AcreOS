@@ -18,7 +18,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, isNull } from "drizzle-orm";
 import { db } from "./db";
 import {
   moveInspections,
@@ -212,13 +212,28 @@ export function registerMoveInspectionRoutes(app: Express): void {
       const totalDeductions = parsed.data.deductions.reduce((s, d) => s + d.amountCents, 0);
       const refundCents = Math.max(0, deposit.heldCents - totalDeductions);
 
+      // What this writes is worked out. Once the operator has recorded what they
+      // really returned, or the statement they delivered, that record stands: it
+      // is corrected on the rent roll, never overwritten from here.
       const [updatedDeposit] = await db.update(securityDeposits).set({
         moveOutInspectionId: insp.id,
         deductions: parsed.data.deductions,
         deductionsTotalCents: totalDeductions,
         refundCents,
         updatedAt: appClock.now(),
-      }).where(eq(securityDeposits.id, deposit.id)).returning();
+      }).where(and(
+        eq(securityDeposits.id, deposit.id),
+        eq(securityDeposits.organizationId, orgId),
+        isNull(securityDeposits.refundedAt),
+        isNull(securityDeposits.dispositionLetterDeliveredAt),
+      )).returning();
+      if (!updatedDeposit) {
+        return Errors.conflict(
+          res,
+          "This deposit is already recorded as returned or itemized, so nothing was changed. To correct it, open the deposit on the rent roll. To work it out again from this inspection, clear that record first.",
+          { code: "DEPOSIT_ALREADY_RECORDED" },
+        );
+      }
 
       // Stamp the inspection with damages total.
       await db.update(moveInspections).set({

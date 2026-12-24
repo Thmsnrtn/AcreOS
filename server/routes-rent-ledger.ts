@@ -113,6 +113,10 @@ import {
   buildRentCardCheckoutParams,
 } from "./services/customerMoneyRouting";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
+import { leaseLabels, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { recordDepositReturn } from "./services/rental/depositReturn";
+import { STATEMENT_DELIVERY_METHODS } from "@shared/rental/depositReturn";
+import { orgToday } from "./utils/orgToday";
 import {
   buildDispositionLetter,
   DispositionLetterBlockedError,
@@ -252,6 +256,17 @@ const applyLateFeeSchema = z.object({
 const depositClockSchema = z.object({
   /** Override the resolved trigger date (e.g. keys came back later). */
   moveOutDate: isoDate.optional(),
+});
+
+/** The whole record every time, so sending it again corrects it; all blank removes it. */
+const depositReturnSchema = z.object({
+  returned: z.object({ on: isoDate, amountCents: z.number().int().positive() }).nullable(),
+  statement: z.object({ on: isoDate, method: z.enum(STATEMENT_DELIVERY_METHODS).nullable() }).nullable(),
+  kept: z.array(z.object({
+    description: z.string().trim().min(1, "Say what this amount was kept for.").max(500),
+    amountCents: z.number().int().positive(),
+    category: z.string().max(100).optional(),
+  })).max(50),
 });
 
 const dispositionLetterSchema = z.object({
@@ -1052,10 +1067,18 @@ export function registerRentLedgerRoutes(app: Express): void {
         throughDate,
         leaseId: parsed.data.leaseId,
       });
+      // An active lease past its end date has nothing to post, so the plan is
+      // silent about it. Said here, or a tenant who stayed looks paid up.
+      const only = parsed.data.leaseId;
+      const pastEnd = [...(await leasesPastEnd(orgId, (await orgToday(orgId)).toISOString().slice(0, 10)))]
+        .filter(([id]) => !only || id === only);
+      const labels = await leaseLabels(orgId, [...preview.leases.map((l) => l.leaseId), ...pastEnd.map(([id]) => id)]);
 
       return res.json({
         throughDate,
         ...preview,
+        leases: preview.leases.map((l) => ({ ...l, label: labels.get(l.leaseId) })),
+        pastEnd: pastEnd.map(([leaseId, p]) => ({ leaseId, label: labels.get(leaseId), ...p })),
         // Partial first/final periods are NOT generated: proration is a lease
         // term AcreOS does not hold, and inventing a convention would overcharge
         // somebody. They come back per-lease as `skipped`; AcreOS has no
@@ -1873,8 +1896,10 @@ export function registerRentLedgerRoutes(app: Express): void {
         ORDER BY rc.due_date ASC
       `);
 
+      const labels = await leaseLabels(orgId, (rows.rows ?? []).map((r) => String(r.lease_id)));
       const charges = (rows.rows ?? []).map((r: any) => ({
         ...r,
+        lease_label: labels.get(String(r.lease_id)),
         days_overdue: Number(r.days_overdue) || 0,
       }));
       const buckets = {
@@ -2053,6 +2078,28 @@ export function registerRentLedgerRoutes(app: Express): void {
         return Errors.notFound(res, "Security deposit (open the deposit ledger on the lease first)");
       }
       return res.json(outcome);
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
+  // Record what the operator did with the deposit: money returned, a statement
+  // delivered, what was kept and why. Writes dates and amounts; moves nothing.
+  app.put("/api/leases/:id/security-deposit/return", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const parsed = depositReturnSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+      const result = await recordDepositReturn({
+        organizationId: orgId,
+        leaseId: routeParam(req.params.id),
+        record: parsed.data,
+        userId: getUserId(req),
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") return Errors.unprocessable(res, result.reason, { code: result.code });
+      return res.json({ deposit: result.deposit });
     } catch (err) {
       return Errors.internal(res, err);
     }
