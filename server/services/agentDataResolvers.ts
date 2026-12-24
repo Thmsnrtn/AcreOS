@@ -18,7 +18,8 @@ import {
   campaigns, featureRequests, churnRiskScores, leads, properties,
   deals, decisionsInboxItems, revenueProtectionInterventions,
 } from "@shared/schema";
-import { eq, and, gte, desc, count, sum, sql, inArray } from "drizzle-orm";
+import { eq, and, gte, desc, count, sum, sql, inArray, ne } from "drizzle-orm";
+import { REVERSED_PAYMENT_STATUS } from "@shared/notes/handRecordedPayment";
 import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -259,7 +260,7 @@ resolvers.ledger_finance = async () => {
     db.select({ total: sum(apiUsageLogs.estimatedCostCents) }).from(apiUsageLogs)
       .where(gte(apiUsageLogs.createdAt, thirtyDaysAgo)),
     db.select({ total: sum(payments.amount) }).from(payments)
-      .where(gte(payments.createdAt, thirtyDaysAgo)),
+      .where(and(gte(payments.createdAt, thirtyDaysAgo), ne(payments.status, REVERSED_PAYMENT_STATUS))),
     db.select({ count: count() }).from(organizations)
       .where(sql`subscription_tier NOT IN ('free') AND subscription_status = 'active'`),
   ]);

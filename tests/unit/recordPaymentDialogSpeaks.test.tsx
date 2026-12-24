@@ -38,6 +38,8 @@ beforeEach(async () => {
   onClose = vi.fn();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
+  // The extra-principal checkbox measures itself; jsdom has no ResizeObserver.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -183,5 +185,35 @@ describe("Record payment — the date received (DEFECT-0265 (3))", () => {
     expect(sentKey(0)).toBeTruthy();
     expect(sentKey(1)).toBe(sentKey(0));
     expect(sentKey(2)).not.toBe(sentKey(0));
+  });
+});
+
+describe("Record payment — extra principal", () => {
+  const ok = () => new Response(JSON.stringify({ id: 1 }), { status: 201, headers: { "Content-Type": "application/json" } });
+  const sentBody = (i: number) => JSON.parse(String((fetchMock.mock.calls[i][1] as RequestInit).body)) as Record<string, unknown>;
+  const sentKey = (i: number) => new Headers((fetchMock.mock.calls[i][1] as RequestInit).headers).get("Idempotency-Key");
+  const box = () => container.querySelector<HTMLButtonElement>('[data-testid="checkbox-extra-principal"]')!;
+  const tick = () => act(async () => box().click());
+
+  it("is a labelled checkbox, off unless ticked, and off it sends nothing new", async () => {
+    expect(container.querySelector(`label[for="${box().id}"]`)?.textContent).toBe("Extra principal");
+    expect(box().getAttribute("aria-checked")).toBe("false");
+    fetchMock.mockResolvedValue(ok());
+    await typeAmount("1000");
+    await submit();
+    expect(sentBody(0)).not.toHaveProperty("extraPrincipal");
+  });
+
+  it("ticked: the preview puts it all on principal, and it is a different payment from the same amount unticked", async () => {
+    fetchMock.mockResolvedValue(serverRefusal(400, "try again"));
+    await typeAmount("1000");
+    expect(container.querySelector("dl")!.textContent).toMatch(/Interest \(est\.\)\$75\.00/);
+    await submit();
+    await tick();
+    expect(container.querySelector("dl")!.textContent).toMatch(/Principal \(est\.\)\$1,000\.00/);
+    expect(container.querySelector("dl")!.textContent).toMatch(/Interest \(est\.\)\$0\.00/);
+    await submit();
+    expect(sentBody(1)).toMatchObject({ noteId: 7, amount: "1000", extraPrincipal: true });
+    expect(sentKey(1)).not.toBe(sentKey(0));
   });
 });
