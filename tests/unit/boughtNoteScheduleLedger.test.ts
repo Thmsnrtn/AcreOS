@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import {
   advancePaidThrough,
-  carriedInstallmentCents,
+  carriedInstallment,
   creditInstallment,
   nextPaymentVerdict,
   periodsBetween,
@@ -26,8 +26,12 @@ const facts = (over: Partial<AcquiredNoteScheduleFacts> = {}): AcquiredNoteSched
   paidThroughDate: "2026-10-01",
   ...over,
 });
-const credit = (carriedCents: number, servicedCents: number, scheduledCents: number | null = MONTH) =>
-  creditInstallment({ carriedCents, servicedCents, scheduledCents });
+/** Principal and interest only, unless a test is about escrow. */
+const credit = (carriedCents: number, servicedCents: number, scheduledCents: number | null = MONTH) => {
+  const r = creditInstallment({ carried: { cents: carriedCents, escrowCents: 0 }, servicedCents, escrowCents: 0, scheduledCents });
+  expect(r.carried.escrowCents).toBe(0);
+  return { periods: r.periods, carriedCents: r.carried.cents };
+};
 
 let n = 0;
 const entry = (over: Partial<NoteLedgerEntry> & { periods?: number; before?: string | null } = {}): NoteLedgerEntry => {
@@ -37,6 +41,7 @@ const entry = (over: Partial<NoteLedgerEntry> & { periods?: number; before?: str
     paymentType: "regular",
     paymentDate: "2026-11-01",
     servicedCents: MONTH,
+    escrowCents: 0,
     originalPaymentId: null,
     scheduledCents: MONTH,
     posting: periods === undefined ? null : { periods, paidThroughBefore: before ?? "2026-10-01", closedNote: false },
@@ -93,6 +98,51 @@ describe("part payments add up to a month", () => {
     }
   });
 
+  // Escrow is held for the county. The separate audit found $700 and then a
+  // full $812.50 with $200 of escrow counted as two months.
+  describe("escrow never earns a month on top", () => {
+    /** [principal + interest, escrow] for each entry; the months each one earned. */
+    const months = (pieces: Array<[number, number]>, scheduledCents = MONTH) => {
+      let carried = { cents: 0, escrowCents: 0 };
+      return pieces.map(([loan, escrowCents]) => {
+        const c = creditInstallment({ carried, servicedCents: loan + escrowCents, escrowCents, scheduledCents });
+        carried = c.carried;
+        return c.periods;
+      });
+    };
+
+    it("a part payment, then a full payment with escrow: one month, and the part payment still waits", () => {
+      expect(months([[70_000, 0], [MONTH, 20_000]])).toEqual([0, 1]);
+      expect(months([[70_000, 0], [MONTH, 20_000], [11_250, 0]])).toEqual([0, 1, 1]);
+    });
+
+    it("escrow inside the part payment does not either", () => {
+      expect(months([[70_000, 10_000], [MONTH + 1_250, 0]])).toEqual([0, 1]);
+      expect(months([[70_000, 10_000], [MONTH + 11_250, 0]])).toEqual([0, 2]);
+    });
+
+    it("the money left after a completed month is principal and interest only", () => {
+      expect(months([[70_000, 0], [20_000, 60_000], [80_000, 0]])).toEqual([0, 1, 1]);
+      expect(months([[70_000, 0], [20_000, 60_000], [70_000, 0]])).toEqual([0, 1, 0]);
+    });
+
+    it("full payments with any escrow earn what they earn without it", () => {
+      for (let part = 1_000; part < MONTH; part += 7_919) {
+        for (let escrow = 0; escrow < MONTH; escrow += 9_973) {
+          const pays = (e: number): Array<[number, number]> => [[part, 0], [MONTH, e], [MONTH, e], [MONTH - part, 0], [MONTH, e]];
+          expect(months(pays(escrow)), `part ${part}, escrow ${escrow}`).toEqual(months(pays(0)));
+        }
+      }
+    });
+
+    it("a note whose scheduled payment includes escrow is still paid by the whole payment, in one piece or two", () => {
+      const withEscrow = MONTH + 20_000;
+      expect(months([[MONTH, 20_000]], withEscrow)).toEqual([1]);
+      expect(months([[40_000, 10_000], [41_250, 10_000]], withEscrow)).toEqual([0, 1]);
+      expect(months([[2 * MONTH, 40_000]], withEscrow)).toEqual([2]);
+    });
+  });
+
   it("no scheduled amount on file reads as one month, as before", () => {
     expect(credit(0, 5_000, null)).toEqual({ periods: 1, carriedCents: 0 });
   });
@@ -101,14 +151,14 @@ describe("part payments add up to a month", () => {
     const short = entry({ servicedCents: 20_000 });
     const bounced = entry({ servicedCents: 30_000 });
     expect(
-      carriedInstallmentCents([
+      carriedInstallment([
         short,
         entry({ paymentType: "partial", servicedCents: 0 }),
         entry({ paymentType: "extra_principal", servicedCents: 50_000 }),
         bounced,
         entry({ paymentType: "nsf_reversal", servicedCents: -30_000, originalPaymentId: bounced.id }),
       ]),
-    ).toBe(20_000);
+    ).toEqual({ cents: 20_000, escrowCents: 0 });
   });
 });
 

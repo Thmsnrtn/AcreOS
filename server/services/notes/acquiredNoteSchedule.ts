@@ -554,6 +554,8 @@ export interface NoteLedgerEntry {
   paymentDate: string;
   /** Principal + interest + escrow. */
   servicedCents: number;
+  /** The escrow inside `servicedCents`. */
+  escrowCents: number;
   /** For a reversal: the entry it takes back. */
   originalPaymentId: string | null;
   /** The scheduled payment when this entry was posted. null = not known. */
@@ -574,53 +576,76 @@ function periodsAlone(servicedCents: number, scheduledCents: number | null): num
   return Math.floor(servicedCents / scheduledCents);
 }
 
+/** Part-payment money waiting for the rest of its month. */
+export interface CarriedInstallment {
+  cents: number;
+  /** How much of `cents` was paid as escrow. */
+  escrowCents: number;
+}
+
+const NOTHING_CARRIED: CarriedInstallment = { cents: 0, escrowCents: 0 };
+
 /**
  * Periods an entry completes together with part payments already applied, and
  * the part-payment money left for the next one. The money carried is always
  * less than one scheduled payment, so one exact payment never counts twice.
  * The excess of a payment that covers a month by itself is not carried: that
  * is extra principal, not a start on the next month.
+ *
+ * Escrow can be part of a month (some notes' payment includes it) but never
+ * earns one on top: once an entry covers its own month, only principal and
+ * interest can complete another with what was carried.
  */
 export function creditInstallment(input: {
-  carriedCents: number;
+  carried: CarriedInstallment;
+  /** Principal + interest + escrow. */
   servicedCents: number;
+  /** The escrow inside `servicedCents`. */
+  escrowCents: number;
   scheduledCents: number | null;
-}): { periods: number; carriedCents: number } {
-  const { carriedCents, servicedCents, scheduledCents } = input;
-  if (servicedCents <= 0) return { periods: 0, carriedCents };
+}): { periods: number; carried: CarriedInstallment } {
+  const { carried: before, servicedCents, scheduledCents } = input;
+  if (servicedCents <= 0) return { periods: 0, carried: before };
   const alone = periodsAlone(servicedCents, scheduledCents);
-  if (!scheduledCents || scheduledCents <= 0) return { periods: alone, carriedCents: 0 };
+  if (!scheduledCents || scheduledCents <= 0) return { periods: alone, carried: NOTHING_CARRIED };
   // The scheduled payment can have been lowered since the part payment.
-  const carried = Math.min(carriedCents, scheduledCents - 1);
-  const total = Math.floor((carried + servicedCents) / scheduledCents);
-  if (alone >= 1 && total === alone) return { periods: alone, carriedCents: carried };
-  return { periods: total, carriedCents: carried + servicedCents - total * scheduledCents };
+  const cents = Math.min(before.cents, scheduledCents - 1);
+  const carried = { cents, escrowCents: Math.min(before.escrowCents, cents) };
+  const total = Math.floor((carried.cents + servicedCents) / scheduledCents);
+  if (alone === 0 && total === 0) {
+    return { periods: 0, carried: { cents: cents + servicedCents, escrowCents: carried.escrowCents + input.escrowCents } };
+  }
+
+  const loanCents = carried.cents - carried.escrowCents + servicedCents - input.escrowCents;
+  const periods = Math.max(1, alone, Math.floor(loanCents / scheduledCents));
+  if (periods === alone) return { periods, carried };
+  return { periods, carried: { cents: Math.max(0, loanCents - periods * scheduledCents), escrowCents: 0 } };
 }
 
 /** Walk entries in posting order, skipping reversals and what they took back. */
-function walkLedger(entries: NoteLedgerEntry[], without: ReadonlySet<string>): { periods: Map<string, number>; carriedCents: number } {
+function walkLedger(entries: NoteLedgerEntry[], without: ReadonlySet<string>): { periods: Map<string, number>; carried: CarriedInstallment } {
   const periods = new Map<string, number>();
-  let carriedCents = 0;
+  let carried = NOTHING_CARRIED;
   for (const e of entries) {
     if (without.has(e.id) || !SCHEDULE_ADVANCING_PAYMENT_TYPES.has(e.paymentType)) continue;
     if (e.paymentType === "payoff") {
       periods.set(e.id, e.posting?.periods ?? periodsAlone(e.servicedCents, e.scheduledCents));
-      carriedCents = 0;
+      carried = NOTHING_CARRIED;
       continue;
     }
-    const credit = creditInstallment({ carriedCents, servicedCents: e.servicedCents, scheduledCents: e.scheduledCents });
-    carriedCents = credit.carriedCents;
+    const credit = creditInstallment({ ...e, carried });
+    carried = credit.carried;
     periods.set(e.id, e.posting ? credit.periods : periodsAlone(e.servicedCents, e.scheduledCents));
   }
-  return { periods, carriedCents };
+  return { periods, carried };
 }
 
 const reversedIds = (entries: NoteLedgerEntry[]): Set<string> =>
   new Set(entries.flatMap((e) => (e.paymentType === "nsf_reversal" && e.originalPaymentId ? [e.originalPaymentId] : [])));
 
 /** Money applied toward the month now due that has not completed it. */
-export function carriedInstallmentCents(entries: NoteLedgerEntry[]): number {
-  return walkLedger(entries, reversedIds(entries)).carriedCents;
+export function carriedInstallment(entries: NoteLedgerEntry[]): CarriedInstallment {
+  return walkLedger(entries, reversedIds(entries)).carried;
 }
 
 export type ReversalRestoration =
@@ -714,12 +739,12 @@ export function restoreAfterReversal(input: {
 
   // A payoff from before postings were recorded: rebuild from the ledger.
   let paidThroughDate = input.startPaidThrough;
-  let carriedCents = 0;
+  let carried = NOTHING_CARRIED;
   for (const e of entries) {
     if (goneNow.has(e.id) || e === payoff || e.servicedCents <= 0 || !SCHEDULE_ADVANCING_PAYMENT_TYPES.has(e.paymentType)) continue;
     if (e.scheduledCents === null) return { known: false };
-    const credit = creditInstallment({ carriedCents, servicedCents: e.servicedCents, scheduledCents: e.scheduledCents });
-    carriedCents = credit.carriedCents;
+    const credit = creditInstallment({ ...e, carried });
+    carried = credit.carried;
     paidThroughDate = advancePaidThrough({ ...facts, paidThroughDate }, credit.periods) ?? paidThroughDate;
   }
   return { known: true, paidThroughDate, ...rest };

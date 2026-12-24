@@ -59,7 +59,7 @@ import { recordPostedPaymentApplication } from "./services/paymentApplication";
 // The ONE schedule engine for the acquired book (pure — no db, no clock).
 import {
   advancePaidThrough,
-  carriedInstallmentCents,
+  carriedInstallment,
   computeNoteDelinquency,
   creditInstallment,
   delinquencyIsDeterminable,
@@ -72,6 +72,7 @@ import {
   shiftDueDate,
   type AcquiredNoteScheduleFacts,
   type NoteDelinquencyStatus,
+  type CarriedInstallment,
   type NoteLedgerEntry,
   type ReversalRestoration,
 } from "./services/notes/acquiredNoteSchedule";
@@ -488,8 +489,8 @@ export interface PaymentScheduleInput {
   principalCents: number;
   interestCents: number;
   escrowCents: number;
-  /** Part-payment money already applied toward the month now due (`carriedInstallmentCents`). */
-  carriedCents?: number;
+  /** Part-payment money already applied toward the month now due (`carriedInstallment`). */
+  carried?: CarriedInstallment;
   /** acquired_notes.payment_amount_cents — the scheduled amount for a period. */
   scheduledPaymentAmountCents: number | null;
   /** Balance AFTER this payment (payoff detection). */
@@ -533,15 +534,16 @@ export function periodsSatisfiedByPayment(input: {
   principalCents: number;
   interestCents: number;
   escrowCents: number;
-  carriedCents?: number;
+  carried?: CarriedInstallment;
   scheduledPaymentAmountCents: number | null;
 }): number {
   if (!SCHEDULE_ADVANCING_PAYMENT_TYPES.has(input.paymentType)) return 0;
   // No scheduled amount on file: we can tell money serviced the loan but not
   // how many periods it covers. One period is the only defensible reading.
   return creditInstallment({
-    carriedCents: input.carriedCents ?? 0,
+    carried: input.carried ?? { cents: 0, escrowCents: 0 },
     servicedCents: input.principalCents + input.interestCents + input.escrowCents,
+    escrowCents: input.escrowCents,
     scheduledCents: input.scheduledPaymentAmountCents,
   }).periods;
 }
@@ -810,6 +812,7 @@ async function readNoteScheduleLedger(
         paymentType: r.paymentType,
         paymentDate: r.paymentDate,
         servicedCents: Number(r.principalCents) + Number(r.interestCents) + Number(r.escrowCents),
+        escrowCents: Number(r.escrowCents),
         originalPaymentId: r.originalPaymentId,
         scheduledCents: posting ? posting.scheduledCents : scheduledOn(r.createdAt),
         posting: posting ? { periods: posting.periods, paidThroughBefore: posting.paidThroughBefore, closedNote: posting.closedNote } : null,
@@ -2610,7 +2613,7 @@ export function registerNoteRoutes(app: Express): void {
                 principalCents: data.principalCents,
                 interestCents: data.interestCents,
                 escrowCents: data.escrowCents,
-                carriedCents: carriedInstallmentCents(ledger.entries),
+                carried: carriedInstallment(ledger.entries),
                 scheduledPaymentAmountCents: note.paymentAmountCents ?? null,
                 newCurrentBalanceCents: newCurrentBalance,
                 facts,
