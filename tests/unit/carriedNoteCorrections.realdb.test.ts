@@ -365,6 +365,34 @@ describe.runIf(realDbAvailable)("corrections on a carried note (real DB, real ro
       expect(await state(id)).toEqual(before);
     });
 
+    it("a later payment dated earlier is still on top of it", async () => {
+      const { id } = await makeNote();
+      const first = await record(id, "500", "2026-11-20");
+      expect((await record(id, "500", "2026-11-05")).status).toBe(201);
+      const before = await state(id);
+      const out = await reverse(first.body.id);
+      expect([out.status, out.body.error]).toEqual([409, "LATER_PAYMENT_RECORDED"]);
+      expect(await state(id)).toEqual(before);
+    });
+
+    // A whole month's deferral lands on a date a payment could have left.
+    it("a month's deferral granted since is not taken for an installment this payment paid", async () => {
+      const { id } = await makeNote();
+      const paid = await record(id, "500", "2026-11-01");
+      await db.update(schema.notes).set({ nextPaymentDate: noon("2027-01-01") }).where(d.eq(schema.notes.id, id));
+      const before = await state(id);
+      const out = await reverse(paid.body.id);
+      expect([out.status, out.body.error]).toEqual([409, "DUE_DATE_CHANGED"]);
+      expect(await state(id)).toEqual(before);
+      // Extra principal never moved the date, so it can still be taken back.
+      const other = await makeNote();
+      const was = await state(other.id);
+      const extra = await record(other.id, "1000", "2026-11-01", { extraPrincipal: true });
+      await db.update(schema.notes).set({ nextPaymentDate: noon("2026-12-01") }).where(d.eq(schema.notes.id, other.id));
+      expect((await reverse(extra.body.id)).status).toBe(200);
+      expect(await state(other.id)).toEqual({ ...was, due: "2026-12-01T12:00:00.000Z" });
+    });
+
     it("a due date set by hand since is not guessed over; a default declared since stands", async () => {
       const moved = await makeNote();
       const paid = await record(moved.id, "500", "2026-11-01");

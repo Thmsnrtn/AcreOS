@@ -1762,8 +1762,14 @@ export async function reverseHandRecordedPayment(
       return refuse("NOTE_CLOSED", `This note is now ${note.status.replace(/_/g, " ")}, so its payments cannot be reversed here.`);
     }
 
+    // Extra principal never moved the date. Otherwise the date must be the one
+    // this payment left: a month's deferral granted since is a whole step too,
+    // and would read as an installment this payment had paid.
+    const dateMovedSince = around !== null && around.nextPaymentDateAfter?.getTime() !== note.nextPaymentDate?.getTime();
     const restored = isExtraPrincipalPayment(original.transactionId)
       ? { installments: 0, nextPaymentDate: note.nextPaymentDate }
+      : dateMovedSince
+      ? null
       : installmentsPaidBetween({
           before: dueDateBefore(original, around),
           after: note.nextPaymentDate,
@@ -1778,10 +1784,7 @@ export async function reverseHandRecordedPayment(
     // The status goes back only if it is still the one this payment left. A
     // default declared since then is the lender's decision and stands.
     const status = around && note.status === around.statusAfter ? around.statusBefore : note.status;
-    const rowsMarked =
-      around && around.nextPaymentDateAfter?.getTime() === note.nextPaymentDate?.getTime()
-        ? around.scheduleRowsMarked
-        : restored.installments;
+    const rowsMarked = around ? around.scheduleRowsMarked : restored.installments;
 
     const label = HAND_REVERSAL_LABELS[input.reason];
     const { reversal, created } = await reverseWholePayment(tx, original, {
