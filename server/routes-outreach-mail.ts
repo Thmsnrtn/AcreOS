@@ -70,6 +70,7 @@ import { assignTrackingNumberForMailShipment } from "./services/comms/tracking-p
 import { registerQrRedirectRoutes } from "./routes/public-qr-redirect";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { aboutLeadInScope } from "./storage/leadScope";
 import { inLeadScope, type AssignedLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
@@ -1267,6 +1268,7 @@ export function registerOutreachMailRoutes(app: Express): void {
           .limit(1);
         if (!parent) return Errors.notFound(res, "Mail shipment");
 
+        const theirs = aboutLeadInScope(orgId, await assignedLeadScopeForRequest(req), mailShipmentPieces.leadId);
         const pieces = await db
           .select()
           .from(mailShipmentPieces)
@@ -1274,6 +1276,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             and(
               eq(mailShipmentPieces.shipmentId, idParam),
               eq(mailShipmentPieces.organizationId, orgId),
+              theirs,
             ),
           )
           .orderBy(desc(mailShipmentPieces.createdAt))
@@ -1287,6 +1290,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             and(
               eq(mailShipmentPieces.shipmentId, idParam),
               eq(mailShipmentPieces.organizationId, orgId),
+              theirs,
             ),
           );
 
@@ -1692,6 +1696,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             and(
               eq(mailShipmentPieces.shipmentId, shipmentId),
               eq(mailShipmentPieces.organizationId, orgId),
+              aboutLeadInScope(orgId, await assignedLeadScopeForRequest(req), mailShipmentPieces.leadId),
             ),
           );
 

@@ -554,6 +554,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const documentData = req.body;
       
       const { documentIntelligenceService } = await import("./services/documentIntelligence");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: documentData.propertyId, dealId: documentData.dealId }))) return Errors.notFound(res, "Record");
       const analysis = await documentIntelligenceService.uploadDocument(org.id, documentData);
       
       res.json(analysis);
@@ -571,7 +572,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const { documentIntelligenceService } = await import("./services/documentIntelligence");
       const documents = await documentIntelligenceService.getDocumentsByProperty(org.id, propertyId);
       
-      res.json(documents);
+      res.json(await linkedVisibleTo(org.id, await leadViewerForRequest(req), documents));
     } catch (error) {
       logger.error("Get document analysis error", error);
       Errors.internal(res, error);

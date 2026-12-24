@@ -67,7 +67,7 @@ export const auditRepo = {
 
     return await db.select().from(auditLog)
       .where(and(...conditions))
-      .orderBy(desc(auditLog.createdAt))
+      .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
       .limit(limit)
       .offset(offset);
   },

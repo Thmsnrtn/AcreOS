@@ -43,7 +43,7 @@ import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
 import { getOrganization, type AuthenticatedRequest } from "./types/request";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import type { LeadViewer } from "./services/noticeLeadScope";
-import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
+import { linkedVisibleTo, mayOpenDocument, mayOpenRecord } from "./services/recordsForViewer";
 
 /**
  * Answer a malformed signer list with a named 400. Lives at module scope, away
@@ -230,6 +230,18 @@ async function packageFor(req: AuthenticatedRequest, id: number) {
   const orgId = getOrganization(req).id;
   const pkg = await storage.getDocumentPackage(orgId, id);
   return pkg && (await mayOpenRecord(orgId, await leadViewerForRequest(req), pkg)) ? pkg : undefined;
+}
+
+/** Whether this person may put these together: the deal, the property and every document named. Nothing is read for someone who sees every lead. */
+async function mayPutInPackage(req: AuthenticatedRequest, named: { dealId?: unknown; propertyId?: unknown; documents?: unknown }): Promise<boolean> {
+  const viewer = await leadViewerForRequest(req);
+  if (!viewer.scope) return true;
+  const orgId = getOrganization(req).id;
+  if (!(await mayOpenRecord(orgId, viewer, { dealId: named.dealId, propertyId: named.propertyId }))) return false;
+  for (const { documentId } of [named.documents ?? []].flat() as Array<{ documentId?: number }>) {
+    if (documentId && !(await mayOpenDocument(orgId, viewer, documentId))) return false;
+  }
+  return true;
 }
 
 /** For what is kept beside a document. Never true, and nothing is read, for someone who sees every lead. */
@@ -1719,6 +1731,7 @@ export function registerDocSystemRoutes(app: Express): void {
       if (!name) {
         return Errors.badRequest(res, "Package name is required");
       }
+      if (!(await mayPutInPackage(req, { dealId, propertyId, documents }))) return Errors.notFound(res, "Record");
       
       const pkg = await storage.createDocumentPackage({
         organizationId: org.id,
@@ -1754,6 +1767,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       const { name, description, dealId, propertyId, documents, status, sentAt, completedAt } = req.body;
+      if (!(await mayPutInPackage(req, { dealId, propertyId, documents }))) return Errors.notFound(res, "Record");
       
       const updated = await storage.updateDocumentPackage(id, {
         name,
@@ -1815,6 +1829,7 @@ export function registerDocSystemRoutes(app: Express): void {
       if (!templateId && !documentId) {
         return Errors.badRequest(res, "Either templateId or documentId is required");
       }
+      if (!(await mayPutInPackage(req, { documents: [{ documentId }] }))) return Errors.notFound(res, "Document");
       
       const currentDocs = pkg.documents || [];
       const newOrder = currentDocs.length + 1;

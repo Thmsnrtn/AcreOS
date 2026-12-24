@@ -16,6 +16,8 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
 
+// 2026-12-24: the route now asks which leads the caller may see. This caller sees every lead; the assigned-only rule has its own suite (assignedOnlyLeadRoutes.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForRequest: async () => undefined, leadViewerForRequest: async () => ({}) }));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));

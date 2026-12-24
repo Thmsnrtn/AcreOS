@@ -566,6 +566,8 @@ export function registerTeamMessagingRoutes(app: Express): void {
         if (refusal) return Errors.badRequest(res, refusal);
       }
 
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: parsed.data.propertyId }))) return Errors.notFound(res, "Property");
+
       const letter = await storage.createOfferLetter({
         ...parsed.data,
         organizationId: org.id,
@@ -803,6 +805,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: parsed.data.propertyId }))) return Errors.notFound(res, "Property");
       
       // Once a letter is queued its text is what is mailed (or was): changing it
       // then would leave a record that disagrees with the paper.

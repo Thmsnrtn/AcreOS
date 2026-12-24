@@ -61,10 +61,18 @@ import { withdrawAssignmentDocument } from "./services/wholesale/withdrawAssignm
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
-import { mayOpenRecord } from "./services/recordsForViewer";
+import { linkedVisibleTo, mayOpenDocument, mayOpenRecord } from "./services/recordsForViewer";
+import type { LeadViewer } from "./services/noticeLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
 import { recordCommissionOnClose } from "./services/dealCloseCommission";
+
+/** Of these contract assignments, the ones whose deal and end buyer this person may see. */
+async function assignmentsFor<T extends { id: number; dealId: number }>(orgId: number, viewer: LeadViewer, rows: T[]): Promise<T[]> {
+  if (!viewer.scope) return rows;
+  const seen = new Set((await linkedVisibleTo(orgId, viewer, rows.map(({ id, dealId }) => ({ id, dealId, assignmentId: id })))).map((r) => r.id));
+  return rows.filter((r) => seen.has(r.id));
+}
 
 /**
  * agent_investor item 3 — the assignment/book validation the generic deal
@@ -293,7 +301,7 @@ export function registerDealRoutes(app: Express): void {
       const dealId = Number(routeParam(req.params.id));
       if (!Number.isFinite(dealId)) return Errors.badRequest(res, "Invalid deal id");
       const deal = await storage.getDeal(org.id, dealId);
-      if (!deal) return Errors.notFound(res, "Deal");
+      if (!deal || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
 
       const eventTypes = req.query.eventTypes ? (req.query.eventTypes as string).split(",") : undefined;
       const events: any[] = await storage.getActivityEvents(org.id, "deal", dealId, eventTypes);
@@ -525,12 +533,13 @@ export function registerDealRoutes(app: Express): void {
       const org = req.organization;
       const dealId = Number(routeParam(req.params.id));
       const deal = await storage.getDeal(org.id, dealId);
-      if (!deal) return Errors.notFound(res, "Deal");
+      const viewer = await leadViewerForRequest(req);
+      if (!deal || !(await mayOpenRecord(org.id, viewer, { dealId }))) return Errors.notFound(res, "Deal");
       const rows = await db
         .select()
         .from(contractAssignments)
         .where(and(eq(contractAssignments.organizationId, org.id), eq(contractAssignments.dealId, dealId)));
-      res.json(rows);
+      res.json(await assignmentsFor(org.id, viewer, rows));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -541,13 +550,15 @@ export function registerDealRoutes(app: Express): void {
       const org = req.organization;
       const dealId = Number(routeParam(req.params.id));
       const deal = await storage.getDeal(org.id, dealId);
-      if (!deal) return Errors.notFound(res, "Deal");
+      const viewer = await leadViewerForRequest(req);
+      if (!deal || !(await mayOpenRecord(org.id, viewer, { dealId }))) return Errors.notFound(res, "Deal");
 
       const parsed = assignmentCreateSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       if (!parsed.data.endBuyerProfileId && !parsed.data.endBuyerName) {
         return Errors.badRequest(res, "Provide an end buyer (profile id or name)");
       }
+      if (!(await mayOpenRecord(org.id, viewer, { buyerProfileId: parsed.data.endBuyerProfileId }))) return Errors.notFound(res, "Buyer");
 
       // Assignment-legality guard: surface the state rule with the record so
       // the client can warn/block per wholesalerStateRules (license_required,
@@ -604,9 +615,18 @@ export function registerDealRoutes(app: Express): void {
       // the deal.assignment_pending transition below (audit Wave 1, wholesaler
       // beta→core). Org-scoped so a cross-tenant guess reads nothing.
       const [beforeAssignment] = await db
-        .select({ status: contractAssignments.status, dealId: contractAssignments.dealId })
+        .select({ id: contractAssignments.id, status: contractAssignments.status, dealId: contractAssignments.dealId })
         .from(contractAssignments)
         .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)));
+
+      const viewer = await leadViewerForRequest(req);
+      if (viewer.scope) {
+        if (!beforeAssignment || (await assignmentsFor(org.id, viewer, [beforeAssignment])).length === 0) return Errors.notFound(res, "Assignment");
+        if (!(await mayOpenRecord(org.id, viewer, { buyerProfileId: parsed.data.endBuyerProfileId }))) return Errors.notFound(res, "Buyer");
+        // Cancelling withdraws the document the assignment names.
+        const { generatedDocumentId } = parsed.data;
+        if (generatedDocumentId !== undefined && !(await mayOpenDocument(org.id, viewer, generatedDocumentId))) return Errors.notFound(res, "Document");
+      }
 
       const nextStatus = parsed.data.status;
       if (beforeAssignment && nextStatus && nextStatus !== beforeAssignment.status) {

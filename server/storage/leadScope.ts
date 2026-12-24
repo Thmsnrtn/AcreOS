@@ -57,6 +57,19 @@ export async function rowsInLeadScope<T>(
 }
 
 /**
+ * The predicate to AND into a query over rows that may name a lead: about no
+ * lead, or about one in scope. Undefined when unrestricted.
+ */
+export function aboutLeadInScope(organizationId: number, scope: AssignedLeadScope | undefined, leadId: AnyColumn): SQL | undefined {
+  if (!scope) return undefined;
+  const theirs = db
+    .select({ id: leads.id })
+    .from(leads)
+    .where(and(eq(leads.organizationId, organizationId), isNull(leads.deletedAt), inLeadScope(scope)));
+  return or(isNull(leadId), inArray(leadId, theirs));
+}
+
+/**
  * The predicate to AND into a query over messages: one linked to a lead in
  * scope, or one linked to no lead whose sender is not someone else's lead.
  * Undefined when unrestricted.

@@ -25,10 +25,10 @@
  * known gap. The open list may only shrink.
  *
  * What would leave this green with the defect present? A handler that calls the
- * shared rule and ignores the answer (the database tests are for that), or a
- * route returning rows ABOUT a lead that never reads `leads` (the inbox,
- * offers, seller communications): those are not lead reads, are not in the
- * census, and are recorded as open in the 2026-12-21 entry.
+ * shared rule and ignores the answer: the database tests are for that. A route
+ * returning rows ABOUT a lead without reading `leads` (a task, an offer, a
+ * mail piece) is not in this census; assignedOnlyLinkedRecords.test.ts starts
+ * from those tables instead (2026-12-24).
  */
 import { describe, expect, it, vi } from "vitest";
 import { effectivePermissions } from "../../server/utils/permissions";

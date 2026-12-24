@@ -19,6 +19,14 @@ import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
 import { calendarDayIn } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
+import { mayOpenRecord, tasksVisibleTo } from "./services/recordsForViewer";
+
+/** This organization's task, unless it is, to this person, not there. */
+export async function taskFor(req: AuthenticatedRequest, id: number) {
+  const orgId = getOrganization(req).id;
+  const task = await storage.getTask(orgId, id);
+  return task && (await tasksVisibleTo(orgId, await leadViewerForRequest(req), [task])).length > 0 ? task : undefined;
+}
 
 export function registerCRMExtrasRoutes(app: Express): void {
   const api = app;
@@ -217,7 +225,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       }
       
       const tasks = await storage.getTasks(orgId, Object.keys(filters).length > 0 ? filters : undefined);
-      res.json(tasks);
+      res.json(await tasksVisibleTo(orgId, await leadViewerForRequest(req), tasks));
     } catch (error) {
       logger.error("Get tasks error", error);
       Errors.internal(res, error);
@@ -235,7 +243,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const orgId = req.organization!.id;
       
       // Get all pending/in_progress tasks
-      const allTasks = await storage.getTasks(orgId);
+      const allTasks = await tasksVisibleTo(orgId, await leadViewerForRequest(req), await storage.getTasks(orgId));
       const activeTasks = allTasks.filter(t => t.status === "pending" || t.status === "in_progress");
       
       // Today where the customer is, not where the server is.
@@ -291,7 +299,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       // /api/tasks/my matched here first and died as NaN.
       if (!Number.isInteger(id)) return next();
       
-      const task = await storage.getTask(orgId, id);
+      const task = await taskFor(req, id);
       if (!task) {
         return Errors.notFound(res, "Task");
       }
@@ -315,6 +323,9 @@ export function registerCRMExtrasRoutes(app: Express): void {
         dueDate: req.body.dueDate ? new Date(req.body.dueDate) : null,
         nextOccurrence: req.body.nextOccurrence ? new Date(req.body.nextOccurrence) : null,
       });
+      
+      const { entityType, entityId } = validated;
+      if (!(await mayOpenRecord(orgId, await leadViewerForRequest(req), { entityType, entityId }))) return Errors.notFound(res, "Record");
       
       const task = await storage.createTask(validated);
       
@@ -351,7 +362,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const userId = req.user.id;
       const id = parseInt(routeParam(req.params.id));
       
-      const existingTask = await storage.getTask(orgId, id);
+      const existingTask = await taskFor(req, id);
       if (!existingTask) {
         return Errors.notFound(res, "Task");
       }
@@ -362,6 +373,12 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const updates: any = omitProtectedFields(req.body);
       if (updates.dueDate) updates.dueDate = new Date(updates.dueDate);
       if (updates.nextOccurrence) updates.nextOccurrence = new Date(updates.nextOccurrence);
+      
+      // Linking it to another record is held to the same rule as opening that record.
+      if (updates.entityType !== undefined || updates.entityId !== undefined) {
+        const { entityType, entityId } = { ...existingTask, ...updates };
+        if (!(await mayOpenRecord(orgId, await leadViewerForRequest(req), { entityType, entityId }))) return Errors.notFound(res, "Record");
+      }
       
       const task = await storage.updateTask(id, updates, orgId);
       
@@ -399,7 +416,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const orgId = req.organization!.id;
       const id = parseInt(routeParam(req.params.id));
       
-      const task = await storage.getTask(orgId, id);
+      const task = await taskFor(req, id);
       if (!task) {
         return Errors.notFound(res, "Task");
       }
@@ -433,7 +450,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const userId = req.user.id;
       const id = parseInt(routeParam(req.params.id));
       
-      const existingTask = await storage.getTask(orgId, id);
+      const existingTask = await taskFor(req, id);
       if (!existingTask) {
         return Errors.notFound(res, "Task");
       }
@@ -464,7 +481,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
   api.post("/api/tasks/process-recurring", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const recurringTasksDue = await storage.getRecurringTasksDue(org.id);
+      const recurringTasksDue = await tasksVisibleTo(org.id, await leadViewerForRequest(req), await storage.getRecurringTasksDue(org.id));
       const createdTasks = [];
       
       for (const task of recurringTasksDue) {

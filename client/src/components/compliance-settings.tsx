@@ -118,7 +118,8 @@ function AuditLogViewer() {
     offset: 0
   });
 
-  const { data, isLoading, refetch, isFetching } = useQuery<{ logs: AuditLogEntry[]; count: number }>({
+  // Someone limited to their assigned leads gets no total (null), only whether there is more.
+  const { data, isLoading, refetch, isFetching } = useQuery<{ logs: AuditLogEntry[]; count: number | null; hasMore?: boolean }>({
     queryKey: ["/api/audit-log", filters],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -258,7 +259,7 @@ function AuditLogViewer() {
             
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-foreground">
-                Showing {data.logs.length} of {data.count} entries
+                Showing {data.logs.length}{data.count === null ? "" : ` of ${data.count}`} entries
               </span>
               <div className="flex gap-2">
                 <Button
@@ -273,7 +274,7 @@ function AuditLogViewer() {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={filters.offset + filters.limit >= (data.count || 0)}
+                  disabled={data.count === null ? !data.hasMore : filters.offset + filters.limit >= data.count}
                   onClick={() => setFilters(f => ({ ...f, offset: f.offset + f.limit }))}
                   data-testid="button-audit-next"
                 >

@@ -739,7 +739,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       if (Number.isNaN(id)) return Errors.notFound(res, "Message");
-      const existing = await storage.getInboxMessage(org.id, id);
+      const existing = await storage.getInboxMessage(org.id, id, await assignedLeadScopeForRequest(req));
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }

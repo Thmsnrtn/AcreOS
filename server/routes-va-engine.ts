@@ -12,7 +12,7 @@ import { logger } from "./utils/logger";
 import { Errors } from "./utils/errors";
 import { answerWriteFailure } from "./utils/writeFailure";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
-import { getOrganizationId } from "./types/request";
+import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import * as vaManagement from "./services/vaManagement";
 import { clock } from "./utils/clock";
 import { OfferBatchUnavailableError, assertOfferBatchCreatable } from "./services/offerBatchGate";
@@ -21,6 +21,15 @@ import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import type { InsertAdPosting, InsertDdAssignment } from "@shared/schema";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
+
+/** Of these buyer reservations, the ones this person may see. A reservation's `buyerId` is the buyer's lead. */
+async function reservationsFor<T extends { id: number; buyerId: number | null; propertyId: number }>(req: AuthenticatedRequest, rows: T[]): Promise<T[]> {
+  const viewer = await leadViewerForRequest(req);
+  if (!viewer.scope) return rows;
+  const about = rows.map(({ id, buyerId, propertyId }) => ({ id, leadId: buyerId, propertyId }));
+  const seen = new Set((await linkedVisibleTo(getOrganizationId(req), viewer, about)).map((r) => r.id));
+  return rows.filter((r) => seen.has(r.id));
+}
 
 export async function registerVAEngineRoutes(app: Express): Promise<void> {
   const api = app;
@@ -257,6 +266,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         ...req.body,
         organizationId: org.id,
       });
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: validated.propertyId }))) return Errors.notFound(res, "Property");
       const offer = await storage.createOffer(validated);
 
       // Phase 5 §5 Part E (team readiness) — offer approval workflow.
@@ -308,9 +318,11 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const existing = await storage.getOfferById(org.id, id);
-      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
+      const viewer = await leadViewerForRequest(req);
+      if (!existing || !(await mayOpenRecord(org.id, viewer, existing))) {
         return Errors.notFound(res, "Offer");
       }
+      if (!(await mayOpenRecord(org.id, viewer, { propertyId: req.body?.propertyId }))) return Errors.notFound(res, "Property");
       const offer = await storage.updateOffer(org.id, id, omitProtectedFields(req.body));
 
       // ── Close the loop: an offer resolving IS an outcome ──────────────────
@@ -570,7 +582,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.get("/api/buyer-prequalifications", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const prequalifications = await storage.getBuyerPrequalifications(org.id);
+      const prequalifications = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getBuyerPrequalifications(org.id));
       res.json(prequalifications);
     } catch (error) {
       logger.error("Get buyer prequalifications error", error);
@@ -600,7 +612,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const prequal = await storage.getBuyerPrequalificationById(org.id, id);
-      if (!prequal) {
+      if (!prequal || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), prequal))) {
         return Errors.notFound(res, "Buyer prequalification");
       }
       res.json(prequal);
@@ -617,6 +629,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
         ...req.body,
         organizationId: org.id,
       });
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: validated.propertyId }))) return Errors.notFound(res, "Property");
       const prequal = await storage.createBuyerPrequalification(validated);
       res.status(201).json(prequal);
     } catch (error: any) {
@@ -630,9 +643,11 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const existing = await storage.getBuyerPrequalificationById(org.id, id);
-      if (!existing) {
+      const viewer = await leadViewerForRequest(req);
+      if (!existing || !(await mayOpenRecord(org.id, viewer, existing))) {
         return Errors.notFound(res, "Buyer prequalification");
       }
+      if (!(await mayOpenRecord(org.id, viewer, { propertyId: req.body?.propertyId }))) return Errors.notFound(res, "Property");
       const prequal = await storage.updateBuyerPrequalification(org.id, id, omitProtectedFields(req.body));
       res.json(prequal);
     } catch (error: any) {
@@ -646,7 +661,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const existing = await storage.getBuyerPrequalificationById(org.id, id);
-      if (!existing) {
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
         return Errors.notFound(res, "Buyer prequalification");
       }
       await storage.deleteBuyerPrequalification(org.id, id);
@@ -902,7 +917,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.get("/api/buyer-reservations", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const reservations = await storage.getBuyerReservations(org.id);
+      const reservations = await reservationsFor(req, await storage.getBuyerReservations(org.id));
       res.json(reservations);
     } catch (error) {
       logger.error("Get buyer reservations error", error);
@@ -915,7 +930,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const reservation = await storage.getBuyerReservationById(org.id, id);
-      if (!reservation) {
+      if (!reservation || (await reservationsFor(req, [reservation])).length === 0) {
         return Errors.notFound(res, "Buyer reservation");
       }
       res.json(reservation);
@@ -935,7 +950,7 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
     try {
       const org = req.organization;
       const propertyId = parseInt(routeParam(req.params.propertyId));
-      const reservations = await storage.getBuyerReservationsByProperty(org.id, propertyId);
+      const reservations = await reservationsFor(req, await storage.getBuyerReservationsByProperty(org.id, propertyId));
       res.json(reservations);
     } catch (error) {
       logger.error("Get property reservations error", error);
@@ -946,6 +961,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.post("/api/buyer-reservations", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
+      const { buyerId, propertyId } = req.body ?? {};
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId: buyerId, propertyId }))) return Errors.notFound(res, "Buyer or property");
       const reservation = await storage.createBuyerReservation({
         ...omitServerOwnedFields(req.body),
         organizationId: org.id,
@@ -962,9 +979,11 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       const existing = await storage.getBuyerReservationById(org.id, id);
-      if (!existing) {
+      if (!existing || (await reservationsFor(req, [existing])).length === 0) {
         return Errors.notFound(res, "Buyer reservation");
       }
+      const { buyerId, propertyId } = req.body ?? {};
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId: buyerId, propertyId }))) return Errors.notFound(res, "Buyer or property");
       const reservation = await storage.updateBuyerReservation(org.id, id, omitProtectedFields(req.body));
       res.json(reservation);
     } catch (error: any) {
@@ -977,7 +996,11 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
-      const success = await storage.deleteBuyerReservation(org.id, id);
+      // Read first only for someone who may not see every reservation.
+      const viewer = await leadViewerForRequest(req);
+      const existing = viewer.scope ? await storage.getBuyerReservationById(org.id, id) : undefined;
+      const hidden = !!viewer.scope && (!existing || (await reservationsFor(req, [existing])).length === 0);
+      const success = !hidden && (await storage.deleteBuyerReservation(org.id, id));
       if (!success) {
         return Errors.notFound(res, "Buyer reservation");
       }

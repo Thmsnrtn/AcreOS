@@ -23,6 +23,9 @@ import request from "supertest";
 import { eq, inArray } from "drizzle-orm";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
 import { deleteOrgRows } from "../helpers/deleteOrgRows";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 useRealDb("assignedOnlyLeadRoutes");
 
@@ -61,6 +64,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   const linked = () => ({
     lead: none, property: none, deal: none, note: none, buyer: none, qualification: none, dossier: none, queued: none, document: none, version: none, signature: none,
     package: none, message: none, conversation: none, offer: none, sellerMessage: none, letter: none,
+    task: none, assignment: none, prequalification: none, reservation: none, analysis: none,
   });
   type Linked = ReturnType<typeof linked>;
   const theirs = linked();
@@ -71,6 +75,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   /** Mail linked to no lead, from the address of the teammate's lead. */
   let unlinked = 0;
   let mailing = 0;
+  let shipment = 0;
 
   const insert = async (table: any, values: Record<string, unknown>): Promise<{ id: number }> => {
     const rows = (await db.insert(table).values(values as never).returning()) as unknown[];
@@ -143,6 +148,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       organizationId, name: "Batch", pricingMatrix: { targetMargin: 0.25, minOfferAmount: 1, maxOfferAmount: 2, roundTo: 1, adjustments: [] },
     })).id;
     mailing = (await insert(schema.mailingOrders, { organizationId, mailType: "postcard_4x6", totalPieces: 2 })).id;
+    shipment = (await insert(schema.mailShipments, { organizationId, status: "sent", pieceType: "postcard_4x6", speed: "standard", pieceCount: 2, perPieceCents: 1, totalCents: 2, leavesAt: old })).id;
     for (const [set, who] of [[theirs, secret], [own, mine]] as const) {
       const name = `${who.firstName} Owner`;
       set.buyer = (await insert(schema.buyerProfiles, { organizationId, leadId: set.lead, profileType: "individual", isActive: true })).id;
@@ -162,6 +168,14 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       await insert(schema.mailingOrderPieces, {
         mailingOrderId: mailing, leadId: set.lead, recipientName: name, recipientAddressLine1: "1 Main", recipientCity: "Tucson", recipientState: "AZ", recipientZipCode: "85701",
       });
+      set.task = (await insert(schema.tasks, { organizationId, title: `Call ${name}`, createdBy: owner, entityType: "deal", entityId: set.deal, dueDate: old })).id;
+      set.assignment = (await insert(schema.contractAssignments, { organizationId, dealId: set.deal, endBuyerProfileId: set.buyer, endBuyerName: name, assignmentFeeCents: 100, status: "draft" })).id;
+      set.prequalification = (await insert(schema.buyerPrequalifications, { organizationId, leadId: set.lead, propertyId: set.property, followUpNotes: name })).id;
+      set.reservation = (await insert(schema.buyerReservations, { organizationId, propertyId: set.property, buyerId: set.lead, buyerName: name, buyerPhone: who.phone })).id;
+      set.analysis = (await insert(schema.documentAnalysis, { organizationId, propertyId: set.property, dealId: set.deal, documentType: "contract", documentName: `Contract with ${name}`, rawText: name, status: "completed" })).id;
+      await insert(schema.paymentReminders, { organizationId, noteId: set.note, borrowerId: set.lead, type: "due", scheduledFor: old, content: `Dear ${name}` });
+      await insert(schema.leadEmails, { organizationId, leadId: set.lead, direction: "inbound", fromEmail: who.email, toEmail: "us@here.test", bodyText: name });
+      await insert(schema.mailShipmentPieces, { organizationId, shipmentId: shipment, leadId: set.lead, recipientName: name, addressLine1: "1 Main", city: "Tucson", state: "AZ", zip: "85701" });
       await insert(schema.borrowerMessages, { orgId: organizationId, noteId: set.note, senderType: "borrower", content: `From ${name}` });
       for (const [entityType, entityId] of [["property", set.property], ["deal", set.deal]] as const) {
         await insert(schema.activityEvents, { organizationId, entityType, entityId, eventType: "note", description: `Called ${name}`, eventDate: old });
@@ -181,7 +195,12 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     // Neither has an `organization_id`, so the sweep below does not see them.
     if (db) await db.delete(schema.landCreditScores).where(inArray(schema.landCreditScores.propertyId, db.select({ id: schema.properties.id }).from(schema.properties).where(inArray(schema.properties.organizationId, orgIds))));
     if (db) await db.delete(schema.borrowerMessages).where(inArray(schema.borrowerMessages.orgId, orgIds));
-    if (db) await deleteOrgRows(db, orgIds);
+    // Task calls write chained audit rows, which the database never deletes (audit_log_chain_block
+    // trigger), so the organization itself stays as an empty shell; everything else in it goes.
+    if (db) {
+      await deleteOrgRows(db, orgIds).catch(() => undefined);
+      expect(await db.select({ id: schema.leads.id }).from(schema.leads).where(inArray(schema.leads.organizationId, orgIds))).toEqual([]);
+    }
   }, 60_000);
 
   // Each call comes from its own address: the limits are per caller, and a refused call proves nothing here.
@@ -261,6 +280,34 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     expect(ownerSaw).toBeGreaterThanOrEqual(20);
   }, 240_000);
 
+  it("no GET route over a table that hangs off a lead shows a VA another member's, and most show it to the owner", async () => {
+    const { LINKED_REVIEWED, classOfLinked, linkedRoutesIn, serverSources } = await import("../helpers/linkedRoutePopulation");
+    const src = serverSources();
+    const gets = linkedRoutesIn(src).routes.filter((r) => r.verb === "GET" && !["role", "outsider"].includes(classOfLinked(r, src.get(r.file)) ?? ""));
+    expect(gets.length).toBeGreaterThanOrEqual(60);
+    // What each path's last id names, read from the segment before it.
+    const NAMES: Array<[RegExp, (r: Linked) => number]> = [
+      [/\/entity\/:/, (r) => r.deal], [/shipments?\/:|results\/:|funnel\/:/, () => shipment], [/mailing-orders\/:/, () => mailing], [/offer-batches\/:|batch\/:/, () => batch],
+      [/leads?\/:/, (r) => r.lead], [/deals?\/:/, (r) => r.deal], [/propert(?:y|ies)\/:|ai\/documents\/:/, (r) => r.property], [/versions\/:/, (r) => r.version], [/signatures\/:/, (r) => r.signature],
+      [/packages\/:/, (r) => r.package], [/document-intelligence\/documents\/:/, (r) => r.analysis], [/documents\/:/, (r) => r.document],
+      [/inbox\/:/, (r) => r.message], [/conversations\/:/, (r) => r.conversation], [/offers\/:/, (r) => r.offer], [/seller-communications\/:/, (r) => r.sellerMessage],
+      [/tasks\/:/, (r) => r.task], [/prequalifications\/:/, (r) => r.prequalification], [/reservations\/:/, (r) => r.reservation],
+    ];
+    const wrong: string[] = [];
+    let ownerSaw = 0;
+    for (const r of gets) {
+      const id = NAMES.find(([at]) => at.test(r.fullPath))?.[1](theirs);
+      if (/:/.test(r.fullPath) && id === undefined) { wrong.push(`${r.key}: this test does not know what its id names`); continue; }
+      const url = `${r.fullPath.replace(":entityType", "deal").replace(/:[A-Za-z]+/g, String(id)).replace(/(.)\/$/, "$1")}?propertyId=${theirs.property}&dealId=${theirs.deal}&limit=50`;
+      const [asVa, asOwner] = [await get(va, url), await get(owner, url)];
+      if (asVa.status === 429 || asOwner.status === 429) wrong.push(`${r.key}: rate limited, so it proves nothing`);
+      if (holdsSecret(asVa)) wrong.push(`${r.key} (${asVa.status})${LINKED_REVIEWED[r.key] ? ": its written reason is not true" : ""}`);
+      if (holdsSecret(asOwner)) ownerSaw++;
+    }
+    expect(wrong).toEqual([]);
+    expect(ownerSaw).toBeGreaterThanOrEqual(35);
+  }, 240_000);
+
   it("a write that names another member's lead in its body answers like a lead that does not exist", async () => {
     const missing = await get(va, "/api/leads/2000000000");
     expect(missing.status).toBe(404);
@@ -271,6 +318,10 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       ["/api/communications/send", { leadId: ids.secret, type: "email", content: "Hello" }],
       ["/api/leads/bulk-enrich", { leadIds: [String(ids.secret)] }],
       ["/api/leads/batch-score", { leadIds: [`${ids.secret}x`] }],
+      // The property is their own, so only the lead can refuse these.
+      ["/api/offer-letters", { leadId: ids.secret, propertyId: own.property, offerAmount: "5000" }],
+      ["/api/documents/offer-letter", { leadId: ids.secret, propertyId: own.property, offerAmount: 5000 }],
+      ["/api/agents/deals/generate-offer", { leadId: ids.secret, propertyId: own.property, offerPrice: 5000 }],
     ];
     for (const [url, body] of calls) {
       const r = await post(va, url, body);
@@ -278,7 +329,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       expect(r.body.message).toBe(missing.body.message);
     }
     expect((await post(va, "/api/leads/batch-score", { leadIds: [ids.mine] })).status).not.toBe(404);
-    expect((await post(owner, "/api/leads/batch-score", { leadIds: [ids.secret] })).status).not.toBe(404);
+    for (const [url, body] of [calls[0], ...calls.slice(-3)]) expect((await post(owner, url, body)).status, url).not.toBe(404);
   });
 
   it("an action the older VA helper proposed about another member's lead does not exist for a VA", async () => {
@@ -414,6 +465,55 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     ["GET", (r) => `/api/notes/${r.note}/schedule/pdf`],
     ["POST", (r) => `/api/notes/${r.note}/dunning`, () => ({ action: "record_contact" })],
     ["POST", (r) => `/api/notes/${r.note}/send-reminder`, () => ({ type: "due" })],
+    // 2026-12-24: what hangs off a deal, property, note or buyer and was still open.
+    ["GET", (r) => `/api/notes/${r.note}/reminders`],
+    ["GET", (r) => `/api/notes/${r.note}/dunning`],
+    ["POST", (r) => `/api/inbox/${r.message}/unarchive`],
+    ["GET", (r) => `/api/deals/${r.deal}/track`],
+    ["GET", (r) => `/api/deals/${r.deal}/assignments`],
+    ["POST", (r) => `/api/deals/${r.deal}/assignments`, () => ({ endBuyerName: "Someone", assignmentFeeCents: 100 })],
+    ["PATCH", (r) => `/api/deals/${own.deal}/assignments/${r.assignment}`, () => ({ notes: "x" })],
+    ["POST", (r) => `/api/deals/${r.deal}/fraud-check/wire-change`],
+    ["GET", (r) => `/api/buyer-prequalifications/${r.prequalification}`],
+    ["PATCH", (r) => `/api/buyer-prequalifications/${r.prequalification}`, () => ({ intendedUse: "farming" })],
+    ["GET", (r) => `/api/buyer-reservations/${r.reservation}`],
+    ["PATCH", (r) => `/api/buyer-reservations/${r.reservation}`, () => ({ status: "pending" })],
+    ["GET", (r) => `/api/tasks/${r.task}`],
+    ["PUT", (r) => `/api/tasks/${r.task}`, () => ({ priority: "high" })],
+    ["POST", (r) => `/api/tasks/${r.task}/complete`],
+    ["PUT", (r) => `/api/tasks/${r.task}/complete`],
+    ["GET", (r) => `/api/document-intelligence/documents/${r.analysis}/text`],
+    ["GET", (r) => `/api/document-intelligence/documents/${r.analysis}/key-terms`],
+    ["GET", (r) => `/api/document-intelligence/documents/${r.analysis}/risks`],
+    ["GET", (r) => `/api/document-intelligence/documents/${r.analysis}/summary`],
+    ["POST", (r) => `/api/document-intelligence/documents/${r.analysis}/process`],
+    ["POST", (r) => `/api/document-intelligence/documents/${r.analysis}/compare`, () => ({ compareDocumentId: own.analysis })],
+    ["POST", () => `/api/document-intelligence/documents/${own.analysis}/compare`, (r) => ({ compareDocumentId: r.analysis })],
+    // Something new of their own, tied in the request to someone else's record.
+    ["POST", () => "/api/tasks", (r) => ({ title: "Call", entityType: "deal", entityId: r.deal })],
+    ["POST", () => "/api/tasks", (r) => ({ title: "Call", entityType: "lead", entityId: r.lead })],
+    ["POST", () => `/api/deals/${own.deal}/assignments`, (r) => ({ endBuyerProfileId: r.buyer, assignmentFeeCents: 100 })],
+    ["POST", () => "/api/offers", (r) => ({ propertyId: r.property, cashOffer: "5000" })],
+    ["POST", () => "/api/offer-letters", (r) => ({ propertyId: r.property, offerAmount: "5000" })],
+    ["POST", () => "/api/offer-letters", (r) => ({ leadId: own.lead, propertyId: r.property, offerAmount: "5000" })],
+    ["POST", () => "/api/flip-analyzer/offer", (r) => ({ propertyId: r.property, offerCents: 100, reviewDueAt: null })],
+    ["POST", () => "/api/document-packages", (r) => ({ name: "Set", dealId: r.deal })],
+    ["POST", () => "/api/document-packages", (r) => ({ name: "Set", propertyId: r.property })],
+    ["POST", () => "/api/document-packages", (r) => ({ name: "Set", documents: [{ templateId: template, documentId: r.document, order: 1, status: "pending" }] })],
+    ["POST", () => `/api/document-packages/${own.package}/documents`, (r) => ({ documentId: r.document })],
+    ["POST", () => "/api/buyer-prequalifications", (r) => ({ leadId: own.lead, propertyId: r.property })],
+    ["POST", () => "/api/buyer-reservations", (r) => ({ propertyId: r.property, buyerName: "Someone" })],
+    ["POST", () => "/api/buyer-reservations", (r) => ({ propertyId: own.property, buyerId: r.lead, buyerName: "Someone" })],
+    ["POST", () => "/api/buyer-reservations", (r) => ({ propertyId: own.property, buyerId: String(r.lead), buyerName: "Someone" })],
+    ["POST", () => "/api/document-intelligence/upload", (r) => ({ name: "Deed", propertyId: r.property })],
+    ["POST", () => "/api/document-intelligence/upload", (r) => ({ name: "Deed", dealId: String(r.deal) })],
+    ["POST", () => "/api/ai/documents/analyze", (r) => ({ propertyId: r.property, documentType: "deed" })],
+    ["POST", () => "/api/agents/research/due-diligence", (r) => ({ propertyId: r.property })],
+    ["POST", () => "/api/agents/execute", (r) => ({ agentType: "communications", action: "compose_email", parameters: { leadId: r.lead } })],
+    ["POST", () => "/api/agents/execute", (r) => ({ agentType: "deals", action: "generate_offer", parameters: { propertyId: String(r.property) } })],
+    ["POST", () => "/api/agents/execute", (r) => ({ agentType: "deals", action: "execute_skill", parameters: { skillId: "none", params: { buyerId: r.lead } } })],
+    ["POST", () => "/api/agents/skills/none/execute", (r) => ({ params: { noteId: r.note } })],
+    ["POST", () => "/api/agents/skills/none/execute", (r) => ({ params: { options: { deals: [{ deal_id: r.deal }] } } })],
   ];
 
   it("a record that hangs off another member's lead answers a VA like one that does not exist, and answers everyone else", async () => {
@@ -454,7 +554,19 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       ["GET", `/api/mailing-orders/${mailing}/pieces`],
       ["GET", "/api/buyer-qualification/org/qualified"],
       ["GET", "/api/buyer-qualification/org/high-risk"],
+      ["GET", "/api/audit-log"],
+      ["GET", "/api/tasks"],
+      ["GET", "/api/tasks/dashboard-summary"],
+      ["GET", "/api/today"],
+      ["GET", "/api/buyer-prequalifications"],
+      ["GET", "/api/buyer-reservations"],
+      ["GET", `/api/outreach/mail/shipment/${shipment}/pieces`],
+      ["GET", `/api/outreach/mail/results/${shipment}/export.csv`],
     ];
+    // The tasks above were finished by the calls before this; Today and the summary show open ones.
+    for (const [set, name] of [[theirs, SECRET], [own, MINE]] as const) {
+      await insert(schema.tasks, { organizationId: orgIds[0], title: `Call ${name}`, createdBy: owner, entityType: "deal", entityId: set.deal, dueDate: new Date(Date.now() - 5 * 86_400_000) });
+    }
     const wrong: string[] = [];
     for (const [verb, url] of LISTS) {
       const [asOwner, asTeammate, asVa] = [await call(owner, verb, url), await call(teammate, verb, url), await call(va, verb, url)];
@@ -463,7 +575,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     }
     expect.soft(wrong).toEqual([]);
     // An offer in the list carries ids and amounts, not names.
-    const ofOffers = async (u: string) => ((await get(u, "/api/offers")).body as Array<{ propertyId: number }>).map((o) => o.propertyId).sort();
+    const ofOffers = async (u: string) => [...new Set(((await get(u, "/api/offers")).body as Array<{ propertyId: number }>).map((o) => o.propertyId))].sort();
     expect.soft([await ofOffers(owner), await ofOffers(teammate), await ofOffers(va)]).toEqual([[theirs.property, own.property].sort(), [theirs.property, own.property].sort(), [own.property]]);
     const inBatch = async (u: string) => (await get(u, `/api/offer-batches/${batch}/offers`)).body.map((o: { propertyId: number }) => o.propertyId);
     const batchCount = async (u: string) => (await get(u, `/api/offer-batches/${batch}`)).body.offersCount;
@@ -484,6 +596,11 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       (r) => `/api/generated-documents/${r.document}/versions`,
       (r) => `/api/deals/${r.deal}/packages`,
       (r) => `/api/properties/${r.property}/packages`,
+      (r) => `/api/tasks/entity/deal/${r.deal}`,
+      (r) => `/api/buyer-reservations/by-property/${r.property}`,
+      (r) => `/api/document-intelligence/properties/${r.property}/documents`,
+      (r) => `/api/document-intelligence/deals/${r.deal}/documents`,
+      (r) => `/api/ai/documents/${r.property}`,
     ];
     const wrong: string[] = [];
     for (const url of EMPTY) {
@@ -534,11 +651,17 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   it("a VA may not text or email another member's lead by typing the address", async () => {
     const text = (u: string, to: string, more: Record<string, unknown> = {}) => post(u, "/api/sms/send", { to, message: "Hello", ...more });
     const email = (u: string, to: unknown) => post(u, "/api/send-email", { to, subject: "Hello", text: "Hello" });
+    // From their own lead's thread, to an address they type.
+    const reply = (u: string, to: string) => post(u, `/api/leads/${own.lead}/emails/reply`, { to, subject: "Hello", body: "Hello" });
+    const [organizationId] = orgIds;
+    await insert(schema.leads, { organizationId, status: "new", type: "seller", firstName: "Apos", lastName: "Trophe", email: `O'${tag}@elsewhere.test`, assignedTo: null });
     const missing = await get(va, "/api/leads/2000000000");
     const refused = [
       await text(va, `+1 (520) 555-0188`),
       await text(va, "5205550189", { noteId: theirs.note, purpose: "servicing" }),
       await email(va, `${SECRET}@ELSEWHERE.test`),
+      await reply(va, `${SECRET}@Elsewhere.test`),
+      await reply(va, `o'${tag}@elsewhere.test`),
       await email(va, ["friend@elsewhere.test", `Someone <${SECRET.toLowerCase()}@elsewhere.test>`]),
     ];
     expect.soft(refused.map((r) => `${r.status} ${r.body.message}`)).toEqual(refused.map(() => `404 ${missing.body.message}`));
@@ -547,6 +670,9 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       await text(owner, SECRET_PHONE),
       await text(teammate, SECRET_PHONE),
       await email(va, `${MINE.toLowerCase()}@elsewhere.test`),
+      await reply(va, `${MINE.toLowerCase()}@elsewhere.test`),
+      await reply(owner, `${SECRET.toLowerCase()}@elsewhere.test`),
+      await reply(teammate, `${SECRET.toLowerCase()}@elsewhere.test`),
       await email(owner, `${SECRET.toLowerCase()}@elsewhere.test`),
       await email(teammate, `${SECRET.toLowerCase()}@elsewhere.test`),
     ]) {
@@ -594,12 +720,85 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   });
 
   it("deleting a record that hangs off another member's lead answers a VA with not found and deletes nothing", async () => {
-    for (const url of [(r: Linked) => `/api/offers/${r.offer}`, (r: Linked) => `/api/offer-letters/${r.letter}`, (r: Linked) => `/api/document-packages/${r.package}`]) {
+    for (const url of [(r: Linked) => `/api/offers/${r.offer}`, (r: Linked) => `/api/offer-letters/${r.letter}`, (r: Linked) => `/api/document-packages/${r.package}`,
+      (r: Linked) => `/api/tasks/${r.task}`, (r: Linked) => `/api/buyer-prequalifications/${r.prequalification}`, (r: Linked) => `/api/buyer-reservations/${r.reservation}`]) {
       const [hidden, missing] = [await call(va, "DELETE", url(theirs)), await call(va, "DELETE", url(nowhere))];
       expect.soft([hidden.status, hidden.body.message], url(theirs)).toEqual([404, missing.body.message]);
       expect.soft((await call(va, "DELETE", url(own))).status, url(own)).toBeLessThan(300);
       expect.soft((await call(teammate, "DELETE", url(theirs))).status, url(theirs)).toBeLessThan(300);
     }
+  });
+
+  it("a record of a VA's own may not be moved onto someone else's record", async () => {
+    const [organizationId] = orgIds;
+    const document = (r: Linked) => ({ documents: [{ templateId: template, documentId: r.document, order: 1, status: "pending" }] });
+    // [verb, path, what to insert, the link the request names]. A fresh one each time: the owner's own move goes through.
+    const MOVES: Array<[string, (id: number) => string, any, Record<string, unknown>, (r: Linked) => Record<string, unknown>]> = [
+      ["PATCH", (id) => `/api/offers/${id}`, schema.offers, { propertyId: own.property }, (r) => ({ propertyId: r.property })],
+      ["PUT", (id) => `/api/offer-letters/${id}`, schema.offerLetters, { leadId: own.lead, propertyId: own.property, offerAmount: "1" }, (r) => ({ propertyId: r.property })],
+      ["PUT", (id) => `/api/document-packages/${id}`, schema.documentPackages, { name: "Set" }, (r) => ({ dealId: r.deal })],
+      ["PUT", (id) => `/api/document-packages/${id}`, schema.documentPackages, { name: "Set" }, (r) => ({ propertyId: r.property })],
+      ["PUT", (id) => `/api/document-packages/${id}`, schema.documentPackages, { name: "Set" }, document],
+      ["PATCH", (id) => `/api/buyer-prequalifications/${id}`, schema.buyerPrequalifications, { leadId: own.lead }, (r) => ({ propertyId: r.property })],
+      ["PATCH", (id) => `/api/buyer-reservations/${id}`, schema.buyerReservations, { propertyId: own.property, buyerName: "x" }, (r) => ({ propertyId: r.property })],
+      ["PATCH", (id) => `/api/buyer-reservations/${id}`, schema.buyerReservations, { propertyId: own.property, buyerName: "x" }, (r) => ({ buyerId: r.lead })],
+      ["PATCH", (id) => `/api/deals/${own.deal}/assignments/${id}`, schema.contractAssignments, { dealId: own.deal }, (r) => ({ endBuyerProfileId: r.buyer })],
+      ["PATCH", (id) => `/api/deals/${own.deal}/assignments/${id}`, schema.contractAssignments, { dealId: own.deal }, (r) => ({ status: "cancelled", generatedDocumentId: r.document })],
+      ["PUT", (id) => `/api/tasks/${id}`, schema.tasks, { title: "x", createdBy: va }, (r) => ({ entityType: "deal", entityId: r.deal })],
+      ["PUT", (id) => `/api/tasks/${id}`, schema.tasks, { title: "x", createdBy: va, entityType: "lead", entityId: own.lead }, (r) => ({ entityId: r.lead })],
+    ];
+    const wrong: string[] = [];
+    for (const [verb, url, table, row, link] of MOVES) {
+      const fresh = async () => (await insert(table, { organizationId, ...row })).id;
+      const id = await fresh();
+      const stored = async () => JSON.stringify(await db.select().from(table).where(eq(table.id, id)));
+      const before = await stored();
+      const [hidden, missing] = [await call(va, verb, url(id), link(theirs)), await call(va, verb, url(id), link(nowhere))];
+      const what = `${verb} ${url(id)} ${JSON.stringify(link(theirs))}`;
+      if (hidden.status !== 404 || missing.status !== 404 || hidden.body.message !== missing.body.message) wrong.push(`${what}: hidden ${hidden.status}, missing ${missing.status}`);
+      if ((await stored()) !== before) wrong.push(`${what}: something was written`);
+      for (const [who, r] of [[va, own], [owner, theirs], [teammate, theirs]] as const) {
+        const a = await call(who, verb, url(await fresh()), link(r));
+        if (a.status >= 300) wrong.push(`${what}: ${who.slice(tag.length + 1)} gets ${a.status} ${a.text}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("a VA sees and finishes a task they were given, and not one about someone else's lead", async () => {
+    const [organizationId] = orgIds;
+    const [{ id: vaMember }] = await db.select({ id: schema.teamMembers.id }).from(schema.teamMembers).where(eq(schema.teamMembers.userId, va));
+    const task = async (more: Record<string, unknown>) =>
+      (await insert(schema.tasks, { organizationId, title: "t", createdBy: owner, entityType: "property", entityId: theirs.property, ...more })).id;
+    const [hidden, given, unlinkedTask] = [await task({}), await task({ assignedTo: vaMember }), await task({ entityType: "none", entityId: null })];
+    const listed = async (u: string) => ((await get(u, "/api/tasks")).body as Array<{ id: number }>).map((t) => t.id).filter((id) => [hidden, given, unlinkedTask].includes(id)).sort();
+    expect.soft([await listed(owner), await listed(teammate), await listed(va)]).toEqual([[hidden, given, unlinkedTask].sort(), [hidden, given, unlinkedTask].sort(), [given, unlinkedTask].sort()]);
+    // Bulk completion and repeats touch what this person may see, and nothing else.
+    const status = async (id: number) => (await db.select({ status: schema.tasks.status }).from(schema.tasks).where(eq(schema.tasks.id, id)))[0].status;
+    const complete = async (u: string) => (await post(u, "/api/bulk/tasks/complete", { ids: [hidden, given] })).status;
+    expect.soft([await complete(va), await status(hidden), await status(given)]).toEqual([200, "pending", "completed"]);
+    expect.soft([await complete(teammate), await status(hidden)]).toEqual([200, "completed"]);
+    await db.update(schema.tasks).set({ isRecurring: true, recurrenceRule: "daily", nextOccurrence: new Date(Date.now() - 1000) }).where(inArray(schema.tasks.id, [hidden, given]));
+    const repeated = async (u: string) => (await post(u, "/api/tasks/process-recurring", {})).body.created.map((t: { parentTaskId: number }) => t.parentTaskId);
+    expect.soft([await repeated(va), await repeated(owner)]).toEqual([[given], [hidden]]);
+  });
+
+  it("counts beside mail, email and the activity log cover a VA's own", async () => {
+    const three = async (read: (u: string) => Promise<unknown>) => [await read(owner), await read(teammate), await read(va)];
+    expect.soft(await three(async (u) => (await get(u, `/api/outreach/mail/shipment/${shipment}/pieces`)).body.total)).toEqual([2, 2, 1]);
+    expect.soft(await three(async (u) => (await get(u, "/api/emails/unread-count")).body.count)).toEqual([2, 2, 1]);
+    const search = async (u: string) => (await post(u, "/api/document-intelligence/search", { query: "Contract with" })).body.results.map((d: { id: number }) => d.id).sort();
+    expect.soft(await three(search)).toEqual([[theirs.analysis, own.analysis].sort(), [theirs.analysis, own.analysis].sort(), [own.analysis]]);
+    const log = async (u: string, q = "limit=1") => (await get(u, `/api/audit-log?${q}`)).body;
+    const [all, seen] = [await log(owner), await log(va)];
+    expect.soft([typeof all.count, all.logs.length, seen.count, seen.logs.length, seen.hasMore]).toEqual(["number", 1, null, 1, true]);
+    expect.soft((await log(va, "limit=100&offset=100")).hasMore).toBe(false);
+  });
+
+  it("a skill that runs on a whole list of leads is refused to a VA, with the reason", async () => {
+    const run = (u: string) => post(u, "/api/agents/skills/none/execute", { agentType: "deals", params: { batchId: batch } });
+    const nested = (u: string) => post(u, "/api/agents/execute", { agentType: "operations", action: "execute_skill", parameters: { skillId: "none", params: { listId: 1 } } });
+    for (const ask of [run, nested]) expect.soft([(await ask(owner)).status, (await ask(teammate)).status, (await ask(va)).status]).toEqual([200, 200, 403]);
   });
 
   it("the weekly digest goes to members, not to someone whose membership was switched off", async () => {

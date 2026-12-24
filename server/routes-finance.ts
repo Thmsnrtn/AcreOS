@@ -735,7 +735,7 @@ export function registerFinanceRoutes(app: Express): void {
     const org = req.organization;
     const noteId = Number(routeParam(req.params.id));
     const note = await storage.getNote(org.id, noteId);
-    if (!note) return Errors.notFound(res, "Note");
+    if (!note || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
     const reminders = await storage.getRemindersForNote(org.id, noteId);
     res.json(reminders);
@@ -869,7 +869,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const noteId = Number(routeParam(req.params.id));
       const note = await storage.getNote(org.id, noteId);
-      if (!note) return Errors.notFound(res, "Note");
+      if (!note || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
       const reminders = await storage.getRemindersForNote(org.id, noteId);
       // Delinquency is DERIVED from the payment record at read time (the

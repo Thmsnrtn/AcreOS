@@ -62,8 +62,8 @@ export function routeFor(key: string): Route | undefined {
 export const ADMIN_PERMISSIONS = ["canExportData", "canImportData", "canCreateCampaign", "canDeleteLeads"] as const;
 
 /** The shared rule (alone, or with the login beside it), or one of the two write guards built on it. */
-const NARROWED = /\b(?:assignedLeadScopeForRequest|leadViewerForRequest|refuseBulkLeadWrite|assertAssignedLeadWritable|actionsInLeadScope)\(|\bpermissions\??\.viewOnlyAssignedLeads\b/;
-const ROLE = new RegExp(
+export const NARROWED = /\b(?:assignedLeadScopeForRequest|leadViewerForRequest|refuseBulkLeadWrite|assertAssignedLeadWritable|actionsInLeadScope)\(|\bpermissions\??\.viewOnlyAssignedLeads\b/;
+export const ROLE = new RegExp(
   String.raw`\brequireFounder\b|\bisFounderAdmin\b|\bownerOrAdmin\b|requireRole\(\["owner", "admin"\]|requireScope\("tenant_pii_(?:read|write)"\)|requirePermission\("(?:${ADMIN_PERMISSIONS.join("|")})"\)`,
 );
 /** Handlers that refuse everyone but an owner, an admin or a founder in their first statement. */
@@ -71,7 +71,7 @@ const ROLE_IN_HANDLER = /^async \([^)]*\)[^{]*\{\s*(?:try \{\s*const org = \(req
 const BODY_LEAD = /\bleadIds?\b/;
 const READS_BODY = /\breq\.body\b/;
 
-const OUTSIDER_FILES = new Set([
+export const OUTSIDER_FILES = new Set([
   "server/routes-borrower.ts",
   "server/api-v1/leads.ts",
   "server/index.ts",
