@@ -7,6 +7,7 @@
 **Proof.**
 - Both queries were run on the same database and compared row by row: 416 rows each, no difference either way. The lookup went from 31.8 seconds to 0.4.
 - The real-database test now fails if "Clear data" takes 15 seconds or more. With the old query put back it fails at 25.4 seconds; with the new one the whole run took 0.15 seconds.
+- After the separate audit the test also holds an offer, a deal and a due-diligence item that block the delete, and a second organization with the same records. Ignoring the blocking links, or widening the delete to other organizations, passed before; each now fails it.
 - Reading the wrong kind of foreign key (ones that only blank a field) fails the same test, because bought notes would be deleted.
 - `npm run check`: rc 0
 

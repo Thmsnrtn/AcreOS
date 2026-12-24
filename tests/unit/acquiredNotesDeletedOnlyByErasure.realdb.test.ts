@@ -25,6 +25,7 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 
 const tag = `andoe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 let orgId = 0;
+let otherOrgId = 0;
 
 const n = (q: unknown): number => Number((q as { rows: Array<{ n: number | string }> }).rows[0].n);
 
@@ -32,6 +33,10 @@ describe.runIf(realDbAvailable)("acquired notes are deleted only by org erasure 
   afterAll(async () => {
     const { db, pool } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
+    if (otherOrgId) {
+      const { deleteOrganization } = await import("../../server/services/orgDeletion");
+      await deleteOrganization(otherOrgId);
+    }
     if (orgId) await db.execute(sql`DELETE FROM organizations WHERE id = ${orgId}`).catch(() => undefined);
     await pool.end();
   });
@@ -103,6 +108,37 @@ describe.runIf(realDbAvailable)("acquired notes are deleted only by org erasure 
       )
     `);
 
+    // Records that hold on to a lead, a property and a deal through foreign keys
+    // that refuse the delete: one table with an organization of its own, one that
+    // belongs to an organization only through its parent. A second organization,
+    // created later, holds the same and must keep every row.
+    const [other] = await db.insert(organizations).values({ name: `${tag}-x`, slug: `${tag}-x`, ownerId: `${tag}-xo` } as never).returning();
+    otherOrgId = other.id;
+    expect(otherOrgId).toBeGreaterThan(orgId);
+    const one = async (q: ReturnType<typeof sql>) => (await db.execute(q)).rows[0].id as number;
+    const held = async (org: number, lead: number, property: number) => ({
+      lead,
+      property,
+      offer: await one(sql`INSERT INTO offers (organization_id, lead_id, property_id) VALUES (${org}, ${lead}, ${property}) RETURNING id`),
+      deal: await one(sql`INSERT INTO deals (organization_id, property_id, type, status) VALUES (${org}, ${property}, 'acquisition', 'negotiating') RETURNING id`),
+      item: await one(sql`INSERT INTO due_diligence_items (property_id, item_name, category) VALUES (${property}, 'Title', 'title') RETURNING id`),
+    });
+    const ours = await held(orgId, borrowerId, propertyId);
+    const theirs = await held(
+      otherOrgId,
+      await one(sql`INSERT INTO leads (organization_id, first_name, last_name, type, status, source) VALUES (${otherOrgId}, 'Test', ${tag}, 'buyer', 'active', 'import') RETURNING id`),
+      await one(sql`INSERT INTO properties (organization_id, apn, county, state, size_acres, status) VALUES (${otherOrgId}, ${`${tag}-apn`}, 'Test', 'TX', '1', 'owned') RETURNING id`),
+    );
+    const left = async (r: typeof ours) => ({
+      lead: n(await db.execute(sql`SELECT count(*)::int AS n FROM leads WHERE id = ${r.lead}`)),
+      property: n(await db.execute(sql`SELECT count(*)::int AS n FROM properties WHERE id = ${r.property}`)),
+      offer: n(await db.execute(sql`SELECT count(*)::int AS n FROM offers WHERE id = ${r.offer}`)),
+      deal: n(await db.execute(sql`SELECT count(*)::int AS n FROM deals WHERE id = ${r.deal}`)),
+      item: n(await db.execute(sql`SELECT count(*)::int AS n FROM due_diligence_items WHERE id = ${r.item}`)),
+    });
+    const all = { lead: 1, property: 1, offer: 1, deal: 1, item: 1 };
+    expect([await left(ours), await left(theirs)]).toEqual([all, all]);
+
     const counts = async () => ({
       note: n(await db.execute(sql`SELECT count(*)::int AS n FROM acquired_notes WHERE id = ${noteId}`)),
       observations: n(await db.execute(sql`SELECT count(*)::int AS n FROM note_field_observations WHERE note_id = ${noteId}`)),
@@ -124,6 +160,8 @@ describe.runIf(realDbAvailable)("acquired notes are deleted only by org erasure 
     expect(clear.cleared.properties).toBe(1);
     expect(clear.cleared.leads).toBe(1);
     expect(clear.cleared.acquired_notes).toBeUndefined();
+    expect(await left(ours)).toEqual({ lead: 0, property: 0, offer: 0, deal: 0, item: 0 });
+    expect(await left(theirs), "another organization's records").toEqual(all);
     expect(await counts()).toEqual({ note: 1, observations: 1, events: 1, properties: 0, leads: 0 });
     // The SET NULL edges fired: the note survives detached from the cleared parents.
     const links = await db.execute(sql`SELECT property_id, borrower_id FROM acquired_notes WHERE id = ${noteId}`);
@@ -134,6 +172,7 @@ describe.runIf(realDbAvailable)("acquired notes are deleted only by org erasure 
     expect(erased.orgRowDeleted).toBe(true);
     expect(erased.residualTables).toEqual([]);
     expect(await counts()).toEqual({ note: 0, observations: 0, events: 0, properties: 0, leads: 0 });
+    expect(await left(theirs), "another organization's records").toEqual(all);
     orgId = 0;
   });
 });
