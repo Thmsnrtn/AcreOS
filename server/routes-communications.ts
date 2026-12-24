@@ -24,6 +24,10 @@ import { workflowEngine, LAND_INVESTING_WORKFLOW_TEMPLATES } from "./services/wo
 import { processMentions } from "./services/mentionService";
 import { clock } from "./utils/clock";
 import { withoutOthersTickets } from "./services/support/ticketAccess";
+import { activityForViewer } from "./services/activityForViewer";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
+import { rowsInLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 import { getUserId, type AuthenticatedRequest } from "./types/request";
 import { taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
@@ -576,7 +580,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!order || order.organizationId !== org.id) {
         return Errors.notFound(res, "Mailing order");
       }
-      const pieces = await storage.getMailingOrderPieces(org.id, orderId);
+      const pieces = await rowsInLeadScope(org.id, await assignedLeadScopeForRequest(req), await storage.getMailingOrderPieces(org.id, orderId), (p) => p.leadId);
       res.json(pieces);
     } catch (error: any) {
       logger.error("Get mailing order pieces error", error instanceof Error ? error : undefined);
@@ -598,7 +602,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const { limit, offset } = inboxPage(req.query.limit, req.query.offset);
 
       // Every filter, starred included, is applied in SQL before the limit.
-      const messages = await storage.getInboxMessages(org.id, { isRead, isArchived, isStarred, limit, offset });
+      const messages = await storage.getInboxMessages(org.id, { isRead, isArchived, isStarred, limit, offset, leadScope: await assignedLeadScopeForRequest(req) });
 
       res.json(messages);
     } catch (error: any) {
@@ -624,7 +628,8 @@ export function registerCommunicationRoutes(app: Express): void {
       const isArchived = req.query.isArchived !== undefined ? req.query.isArchived === 'true' : undefined;
       const isStarred = req.query.isStarred !== undefined ? req.query.isStarred === 'true' : undefined;
       const { limit, offset } = inboxPage(req.query.limit, req.query.offset);
-      const emailFilter = { isRead, isArchived, isStarred };
+      const leadScope = await assignedLeadScopeForRequest(req);
+      const emailFilter = { isRead, isArchived, isStarred, leadScope };
 
       // Every filter, starred included, is applied in SQL before the limit;
       // `emailTotal` counts the matching emails over the whole mailbox, so the
@@ -632,7 +637,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const [emails, emailTotal, smsConversations] = await Promise.all([
         wantEmail ? storage.getInboxMessages(org.id, { ...emailFilter, limit, offset }) : Promise.resolve([]),
         wantEmail ? storage.countInboxMessages(org.id, emailFilter) : Promise.resolve(0),
-        wantSms ? storage.getConversations(org.id, { channel: "sms" }) : Promise.resolve([]),
+        wantSms ? storage.getConversations(org.id, { channel: "sms" }).then((all) => rowsInLeadScope(org.id, leadScope, all, (c) => c.leadId)) : Promise.resolve([]),
       ]);
 
       res.json({ emails, emailTotal, smsConversations, generatedAt: clock.now().toISOString() });
@@ -646,7 +651,7 @@ export function registerCommunicationRoutes(app: Express): void {
   api.get("/api/inbox/unread-count", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const count = await storage.getUnreadInboxCount(org.id);
+      const count = await storage.getUnreadInboxCount(org.id, await assignedLeadScopeForRequest(req));
       res.json({ count });
     } catch (error: any) {
       logger.error("Get unread count error", error instanceof Error ? error : undefined);
@@ -662,7 +667,7 @@ export function registerCommunicationRoutes(app: Express): void {
       if (Number.isNaN(id)) {
         return Errors.notFound(res, "Message");
       }
-      const message = await storage.getInboxMessage(org.id, id);
+      const message = await storage.getInboxMessage(org.id, id, await assignedLeadScopeForRequest(req));
       // Task #2: IDOR prevention — verify resource belongs to requesting org
       if (!message || message.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
@@ -679,7 +684,7 @@ export function registerCommunicationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
-      const existing = await storage.getInboxMessage(org.id, id);
+      const existing = await storage.getInboxMessage(org.id, id, await assignedLeadScopeForRequest(req));
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
@@ -698,7 +703,7 @@ export function registerCommunicationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
-      const existing = await storage.getInboxMessage(org.id, id);
+      const existing = await storage.getInboxMessage(org.id, id, await assignedLeadScopeForRequest(req));
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
@@ -715,7 +720,7 @@ export function registerCommunicationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
-      const currentMessage = await storage.getInboxMessage(org.id, id);
+      const currentMessage = await storage.getInboxMessage(org.id, id, await assignedLeadScopeForRequest(req));
       // Task #2: IDOR prevention — verify resource belongs to requesting org
       if (!currentMessage || currentMessage.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
@@ -734,7 +739,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       if (Number.isNaN(id)) return Errors.notFound(res, "Message");
-      const existing = await storage.getInboxMessage(org.id, id);
+      const existing = await storage.getInboxMessage(org.id, id, await assignedLeadScopeForRequest(req));
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
@@ -751,7 +756,7 @@ export function registerCommunicationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
-      const existing = await storage.getInboxMessage(org.id, id);
+      const existing = await storage.getInboxMessage(org.id, id, await assignedLeadScopeForRequest(req));
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Message");
       }
@@ -772,6 +777,8 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!to || !subject || (!html && !text)) {
         return Errors.badRequest(res, "Missing required fields: to, subject, and html or text");
       }
+      // Someone limited to their assigned leads may not write to another lead by typing the address.
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { to }))) return Errors.notFound(res, "Lead");
 
       // A reply to a lead carries that lead's reply-to address, so the lead's
       // next answer comes back to the lead and not to a mailbox AcreOS never sees.
@@ -858,7 +865,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
       const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
 
-      const activities = await storage.getActivityFeed(org.id, { entityType, limit, offset });
+      const activities = await activityForViewer(org.id, await leadViewerForRequest(req), { entityType, limit, offset });
       res.json(await withoutOthersTickets(req, activities));
     } catch (error: any) {
       logger.error("Get activity feed error", error instanceof Error ? error : undefined);

@@ -74,6 +74,7 @@ describe.runIf(realDbAvailable)("who did it is a person, not a number read off t
     registerDocSystemRoutes(app);
     registerLeadRoutes(app);
     registerRosyRiverRoutes(app);
+    (await import("../../server/routes-ai-operations")).registerAIOperationsRoutes(app);
     app.use("/api/portfolio-sentinel", (await import("../../server/routes-portfolio-sentinel")).default);
   }, 200_000);
 
@@ -99,6 +100,17 @@ describe.runIf(realDbAvailable)("who did it is a person, not a number read off t
       actor.user = userId;
       const [alert] = await db.insert(schema.portfolioAlerts).values({ organizationId: org, propertyId: property, alertType: "tax_due", title: tag }).returning();
       const res = await request(app).patch(`/api/portfolio-sentinel/alerts/${alert.id}/ack`);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const [row] = await db.select().from(schema.portfolioAlerts).where(eq(schema.portfolioAlerts.id, alert.id));
+      expect([row.status, row.acknowledgedBy]).toEqual(["acknowledged", memberOf[userId]]);
+    });
+
+    // 2026-12-23: the portfolio page's own route took the person from the request's body.
+    it("acknowledges it through the portfolio page's route too, whoever the request says it is", async () => {
+      actor.user = userId;
+      const [alert] = await db.insert(schema.portfolioAlerts).values({ organizationId: org, propertyId: property, alertType: "tax_due", title: tag }).returning();
+      const someoneElse = userId === LETTER_FIRST ? DIGIT_FIRST : LETTER_FIRST;
+      const res = await request(app).patch(`/api/ai/portfolio/alerts/${alert.id}`).send({ action: "acknowledge", userId: String(memberOf[someoneElse]) });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       const [row] = await db.select().from(schema.portfolioAlerts).where(eq(schema.portfolioAlerts.id, alert.id));
       expect([row.status, row.acknowledgedBy]).toEqual(["acknowledged", memberOf[userId]]);

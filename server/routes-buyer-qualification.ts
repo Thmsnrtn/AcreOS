@@ -26,6 +26,9 @@ import {
 import { Errors } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
 import { answerWriteFailure } from "./utils/writeFailure";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import type { LeadViewer } from "./services/noticeLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 const router = Router();
 
@@ -63,7 +66,7 @@ const updateStatusSchema = z.object({
  * independent serial sequence. Proving you own row 41 of one table and then
  * reading row 41 of another is not a tenancy check.
  */
-async function requireOwnedQualification(req: Request, res: Response) {
+async function requireOwnedQualification(req: Request, res: Response, viewer: LeadViewer) {
   const id = parseInt(routeParam(req.params.id));
   if (isNaN(id)) { Errors.badRequest(res, "Invalid qualification ID"); return null; }
   const org = req.organization;
@@ -72,7 +75,9 @@ async function requireOwnedQualification(req: Request, res: Response) {
   // follow is kept — belt and braces on an IDOR guard is cheap, and it states
   // the invariant at the site a reader checks.
   const qualification = await buyerQualificationBotService.getQualificationById(org.id, id);
-  if (!qualification || qualification.organizationId !== org.id) {
+  // A buyer who is someone else's lead is, to a person limited to their own, not there.
+  const visible = qualification && (await mayOpenRecord(org.id, viewer, { buyerProfileId: qualification.buyerProfileId }));
+  if (!qualification || !visible || qualification.organizationId !== org.id) {
     Errors.notFound(res, "Qualification");
     return null;
   }
@@ -91,6 +96,7 @@ router.post("/start", isAuthenticated, getOrCreateOrg, async (req: Request, res:
     if (!Number.isInteger(profileId) || profileId <= 0) {
       return Errors.badRequest(res, "buyerProfileId is required");
     }
+    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { buyerProfileId: profileId }))) return Errors.notFound(res, "Buyer profile");
     const qualification = await buyerQualificationBotService.startQualification(
       org.id,
       profileId
@@ -104,7 +110,7 @@ router.post("/start", isAuthenticated, getOrCreateOrg, async (req: Request, res:
 // Get qualification by ID
 router.get("/:id", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     const qualification = await buyerQualificationBotService.getQualificationById(
@@ -122,7 +128,7 @@ router.get("/:id", isAuthenticated, getOrCreateOrg, async (req: Request, res: Re
 router.get("/org/qualified", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const buyers = await buyerQualificationBotService.getQualifiedBuyers(org.id);
+    const buyers = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await buyerQualificationBotService.getQualifiedBuyers(org.id));
     res.json({ buyers });
   } catch (err) {
     Errors.internal(res, err);
@@ -133,7 +139,7 @@ router.get("/org/qualified", isAuthenticated, getOrCreateOrg, async (req: Reques
 router.get("/org/high-risk", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const buyers = await buyerQualificationBotService.getHighRiskBuyers(org.id);
+    const buyers = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await buyerQualificationBotService.getHighRiskBuyers(org.id));
     res.json({ buyers });
   } catch (err) {
     Errors.internal(res, err);
@@ -143,7 +149,7 @@ router.get("/org/high-risk", isAuthenticated, getOrCreateOrg, async (req: Reques
 // Run financial check
 router.post("/:id/financial", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     const result = await buyerQualificationBotService.runFinancialCheck(req.organization.id, id);
@@ -156,7 +162,7 @@ router.post("/:id/financial", isAuthenticated, getOrCreateOrg, async (req: Reque
 // Run background checks
 router.post("/:id/background", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     const result = await buyerQualificationBotService.runBackgroundChecks(req.organization.id, id);
@@ -169,7 +175,7 @@ router.post("/:id/background", isAuthenticated, getOrCreateOrg, async (req: Requ
 // Assess financing readiness
 router.post("/:id/financing", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     const result = await buyerQualificationBotService.assessFinancingReadiness(req.organization.id, id);
@@ -182,7 +188,7 @@ router.post("/:id/financing", isAuthenticated, getOrCreateOrg, async (req: Reque
 // Generate full assessment
 router.post("/:id/assess", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     const assessment = await buyerQualificationBotService.generateAssessment(req.organization.id, id);
@@ -195,7 +201,7 @@ router.post("/:id/assess", isAuthenticated, getOrCreateOrg, async (req: Request,
 // Get qualification report
 router.get("/:id/report", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     const report = await buyerQualificationBotService.generateQualificationReport(req.organization.id, id);
@@ -208,7 +214,7 @@ router.get("/:id/report", isAuthenticated, getOrCreateOrg, async (req: Request, 
 // Estimate closing probability
 router.get("/:id/probability", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     const propertyId = parseInt(String(req.query.propertyId));
@@ -233,7 +239,7 @@ router.get("/:id/probability", isAuthenticated, getOrCreateOrg, async (req: Requ
 // Update qualification status
 router.patch("/:id/status", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
-    const owned = await requireOwnedQualification(req, res);
+    const owned = await requireOwnedQualification(req, res, await leadViewerForRequest(req));
     if (owned === null) return;
     const id = owned.id;
     // The column is free text: only the four service-named statuses may be

@@ -25,6 +25,8 @@ import {
 import { cn } from "@/lib/utils";
 import type { TeamConversation, TeamMessage } from "@shared/schema";
 import { formatDate } from "@/lib/format";
+import { useToast } from "@/hooks/use-toast";
+import { mentionNotice } from "@/lib/mention-notice";
 
 interface ConversationWithDetails extends TeamConversation {
   participantNames?: string[];
@@ -287,6 +289,7 @@ function ChatView({
     refetchIntervalInBackground: false,
   });
 
+  const { toast } = useToast();
   const sendMessageMutation = useMutation({
     mutationFn: async (body: string) => {
       const res = await apiRequest(
@@ -296,7 +299,9 @@ function ChatView({
       );
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (sent: { notNotified?: string[] }) => {
+      const notice = mentionNotice(sent.notNotified, "conversation");
+      if (notice) toast(notice);
       queryClient.invalidateQueries({ 
         queryKey: ["/api/team-messaging/conversations", conversation.id, "messages"] 
       });

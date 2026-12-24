@@ -61,6 +61,8 @@ export interface BriefCard {
   headline: string | null;
   sections: BriefSections;
   dismissed: boolean;
+  /** False when past briefs are not this person's to open: they hold the whole organization's figures. */
+  archive?: boolean;
 }
 
 interface ArchiveRow {
@@ -336,7 +338,7 @@ export function MorningBrief({ brief, card }: MorningBriefProps) {
             >
               {PAX_CONTROLS_LABEL} →
             </Link>
-            {card && pastBriefsButton}
+            {card && card.archive !== false && pastBriefsButton}
             {card?.id != null && (
               <button
                 type="button"

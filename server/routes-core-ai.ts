@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
 import { storage } from "./storage";
 import { z } from "zod";
 import { isAuthenticated } from "./auth";
@@ -8,6 +8,24 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord, mayRunOn } from "./services/recordsForViewer";
+
+/** Some skills are given a whole marketing list or offer batch: everyone's leads at once. */
+const NAMES_A_WHOLE_LIST = /"(?:list|batch)Id"\s*:/;
+
+/** Answers, and says so, when someone limited to their assigned leads may not have this run. Nobody else is asked anything. */
+async function refusedToRun(req: AuthenticatedRequest, res: Response, parameters: unknown): Promise<boolean> {
+  const viewer = await leadViewerForRequest(req);
+  if (!viewer.scope) return false;
+  if (NAMES_A_WHOLE_LIST.test(JSON.stringify(parameters ?? null))) {
+    Errors.forbidden(res, "This runs on a whole list of leads, and your access covers the leads assigned to you.");
+    return true;
+  }
+  if (await mayRunOn(getOrganizationId(req), viewer, parameters)) return false;
+  Errors.notFound(res, "Record");
+  return true;
+}
 
 export function registerCoreAIRoutes(app: Express): void {
   const api = app;
@@ -64,6 +82,7 @@ export function registerCoreAIRoutes(app: Express): void {
       const user = req.user;
       const skillId = routeParam(req.params.skillId);
       const { params, agentType } = req.body;
+      if (await refusedToRun(req, res, params)) return;
       
       const { executeAgentTask } = await import('./services/core-agents');
       
@@ -114,6 +133,7 @@ export function registerCoreAIRoutes(app: Express): void {
       }
 
       const { agentType, action, parameters } = parseResult.data;
+      if (await refusedToRun(req, res, parameters)) return;
       const { executeAgentTask } = await import('./services/core-agents');
       
       const result = await executeAgentTask(agentType, {
@@ -143,6 +163,7 @@ export function registerCoreAIRoutes(app: Express): void {
       if (!propertyId) {
         return Errors.badRequest(res, "propertyId is required");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { executeAgentTask } = await import('./services/core-agents');
       const result = await executeAgentTask("research", {
@@ -162,6 +183,7 @@ export function registerCoreAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { leadId, propertyId, offerPrice, terms } = req.body;
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { executeAgentTask } = await import('./services/core-agents');
       const result = await executeAgentTask("deals", {
@@ -308,13 +330,14 @@ export function registerCoreAIRoutes(app: Express): void {
       const unreadOnly = req.query.unread === "true";
 
       const { paxObserver } = await import('./services/paxObserver');
+      const viewer = await leadViewerForRequest(req);
 
       if (unreadOnly) {
-        const count = await paxObserver.getUnreadPassiveCount(org.id);
+        const count = await paxObserver.getUnreadPassiveCount(org.id, viewer);
         return res.json({ count });
       }
 
-      const observations = await paxObserver.getActiveObservations(org.id, limit);
+      const observations = await paxObserver.getActiveObservations(org.id, limit, viewer);
       res.json({ observations });
     } catch (err) {
       logger.error("Pax observations error", err);
@@ -333,7 +356,7 @@ export function registerCoreAIRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid observation ID");
       }
       const { paxObserver } = await import('./services/paxObserver');
-      const ok = await paxObserver.acknowledgeObservation(getOrganizationId(req as AuthenticatedRequest), observationId);
+      const ok = await paxObserver.acknowledgeObservation(getOrganizationId(req as AuthenticatedRequest), observationId, await leadViewerForRequest(req));
       res.json({ success: ok });
     } catch (err) {
       logger.error("Acknowledge observation error", err);

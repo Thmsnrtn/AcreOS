@@ -27,6 +27,8 @@ import { BoundedMap } from "./utils/boundedMap";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 /** The values `due_diligence_dossiers.priority` takes. */
 const DOSSIER_PRIORITIES = new Set(["urgent", "high", "normal", "low"]);
@@ -60,6 +62,7 @@ router.post("/request/:propertyId", isAuthenticated, getOrCreateOrg, async (req:
     const org = req.organization;
     const propertyId = parseInt(routeParam(req.params.propertyId));
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
+    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
     // The service's third argument is the priority string, not the body.
     const requested = req.body?.priority;
     const priority = typeof requested === "string" && DOSSIER_PRIORITIES.has(requested) ? requested : undefined;
@@ -80,7 +83,9 @@ router.get("/dossier/:id", isAuthenticated, getOrCreateOrg, async (req: Request,
     const id = parseInt(routeParam(req.params.id));
     if (isNaN(id)) return Errors.badRequest(res, "Invalid dossier ID");
     const dossier = await dueDiligencePodService.getDossier(id, getOrganizationId(req));
-    if (!dossier) return Errors.notFound(res, "Dossier");
+    if (!dossier || !(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId: dossier.propertyId }))) {
+      return Errors.notFound(res, "Dossier");
+    }
     res.json({ dossier });
   } catch (err) {
     Errors.internal(res, err);
@@ -93,6 +98,8 @@ router.get("/property/:propertyId", isAuthenticated, getOrCreateOrg, async (req:
     const org = req.organization;
     const propertyId = parseInt(routeParam(req.params.propertyId));
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
+    // None on a property that is not theirs, as on one that does not exist.
+    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return res.json({ dossiers: [] });
     const dossiers = await dueDiligencePodService.getPropertyDossiers(org.id, propertyId);
     res.json({ dossiers });
   } catch (err) {
@@ -106,6 +113,9 @@ router.post("/:id/run", isAuthenticated, getOrCreateOrg, async (req: Request, re
     const id = parseInt(routeParam(req.params.id));
     if (isNaN(id)) return Errors.badRequest(res, "Invalid dossier ID");
     const existing = await dueDiligencePodService.getDossier(id, getOrganizationId(req));
+    if (existing && !(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId: existing.propertyId }))) {
+      return Errors.notFound(res, "Dossier");
+    }
     if (existing && !(await refuseRedeemableDeedSpend(res, getOrganizationId(req), existing.propertyId, "Running a due-diligence dossier"))) return;
     const dossier = await dueDiligencePodService.runDossierPod(id, getOrganizationId(req));
     res.json({ dossier });
@@ -196,6 +206,7 @@ router.get("/:propertyId/owner", isAuthenticated, getOrCreateOrg, async (req: Re
   try {
     const propertyId = parseInt(routeParam(req.params.propertyId));
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
+    if (!(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
     const findings = await dueDiligencePodService.researchOwner(propertyId, getOrganizationId(req));
     res.json({ findings });
   } catch (err) {
@@ -209,7 +220,9 @@ router.get("/dossier/:id/summary", isAuthenticated, getOrCreateOrg, async (req: 
     const id = parseInt(routeParam(req.params.id));
     if (isNaN(id)) return Errors.badRequest(res, "Invalid dossier ID");
     const dossier = await dueDiligencePodService.getDossier(id, getOrganizationId(req));
-    if (!dossier) return Errors.notFound(res, "Dossier");
+    if (!dossier || !(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId: dossier.propertyId }))) {
+      return Errors.notFound(res, "Dossier");
+    }
     const summary = await dueDiligencePodService.aggregateToExecutiveSummary(dossier);
     res.json({ summary });
   } catch (err) {
@@ -223,7 +236,9 @@ router.get("/dossier/:id/recommendation", isAuthenticated, getOrCreateOrg, async
     const id = parseInt(routeParam(req.params.id));
     if (isNaN(id)) return Errors.badRequest(res, "Invalid dossier ID");
     const dossier = await dueDiligencePodService.getDossier(id, getOrganizationId(req));
-    if (!dossier) return Errors.notFound(res, "Dossier");
+    if (!dossier || !(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId: dossier.propertyId }))) {
+      return Errors.notFound(res, "Dossier");
+    }
     // generateRecommendation takes the calculated scores + findings, both
     // persisted on the dossier row (was incorrectly called with the whole row).
     const scores = {
@@ -251,6 +266,8 @@ router.get("/:propertyId/dd-report", isAuthenticated, getOrCreateOrg, async (req
     const org = req.organization;
     const propertyId = parseInt(routeParam(req.params.propertyId));
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
+
+    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
     const { generateFullReport } = await import("./services/dueDiligenceReportGenerator");
     const result = await generateFullReport(propertyId, org.id);

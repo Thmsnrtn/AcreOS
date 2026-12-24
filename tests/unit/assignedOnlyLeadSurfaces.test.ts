@@ -25,22 +25,22 @@
  * known gap. The open list may only shrink.
  *
  * What would leave this green with the defect present? A handler that calls the
- * shared rule and ignores the answer (the database tests are for that), or a
- * route returning rows ABOUT a lead that never reads `leads` (the inbox,
- * offers, seller communications): those are not lead reads, are not in the
- * census, and are recorded as open in the 2026-12-21 entry.
+ * shared rule and ignores the answer: the database tests are for that. A route
+ * returning rows ABOUT a lead without reading `leads` (a task, an offer, a
+ * mail piece) is not in this census; assignedOnlyLinkedRecords.test.ts starts
+ * from those tables instead (2026-12-24).
  */
 import { describe, expect, it, vi } from "vitest";
 import { effectivePermissions } from "../../server/utils/permissions";
 import { PAX_LEAD_RULES } from "../../server/ai/paxLeadScope";
 import { toolDefinitions } from "../../server/ai/tools";
-import { ADMIN_PERMISSIONS, REVIEWED, classOf, routeFor, routeKeys, toolKeys, type Route } from "../helpers/leadRoutePopulation";
+import { ADMIN_PERMISSIONS, REVIEWED, classOf, routeFor, routeKeys, routesOf, toolKeys, type Route } from "../helpers/leadRoutePopulation";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 /** Known gaps. Close one and lower this; never raise it. */
-const OPEN_BASELINE = 34;
+const OPEN_BASELINE = 2;
 
 describe("every REST route that returns leads is held to the assigned-only rule or written down", () => {
   const routes = routeKeys.map((k) => [k, routeFor(k)] as const);
@@ -122,5 +122,31 @@ describe("every Pax tool says whether it reaches leads", () => {
   it("every scoped tool says how: by the leads it names, the address it writes to, or its read", () => {
     const vague = Object.entries(PAX_LEAD_RULES).filter(([, r]) => r.kind === "scoped" && !r.leadIds && !r.sendsTo && !r.narrowsRead);
     expect(vague.map(([n]) => n)).toEqual([]);
+  });
+});
+
+// Added 2026-12-23: a new route that shows a document's signing links read the
+// document from storage itself, so a limited person got a colleague's links.
+describe("a route about one document asks who may open it", () => {
+  const ASKS = /\b(?:documentFor|isHiddenDocument)\(req,/;
+  /** The document read from storage, with nothing before it asking who is there. */
+  const readsUnasked = (handler: string): boolean => {
+    const read = handler.indexOf("storage.getGeneratedDocument(");
+    const asked = handler.search(ASKS);
+    return read >= 0 && (asked < 0 || asked > read);
+  };
+
+  it("in every document route, by id or in the body", () => {
+    const routes = [...routesOf("server/routes-doc-system.ts").values()];
+    const byId = routes.filter((r) => /\/generated-documents\/:\w+/.test(r.fullPath));
+    expect(byId.length).toBeGreaterThanOrEqual(8);
+    expect(byId.filter((r) => !ASKS.test(r.handler)).map((r) => r.key)).toEqual([]);
+    expect(routes.filter((r) => readsUnasked(r.handler)).map((r) => r.key)).toEqual([]);
+  });
+
+  it("the check sees the shape it forbids", () => {
+    expect(readsUnasked("async (req, res) => { const d = await storage.getGeneratedDocument(org.id, id); }")).toBe(true);
+    expect(readsUnasked("async (req, res) => { const d = await storage.getGeneratedDocument(org.id, id); await documentFor(req, id); }")).toBe(true);
+    expect(readsUnasked("async (req, res) => { if (!(await documentFor(req, id))) return; await storage.getGeneratedDocument(org.id, id); }")).toBe(false);
   });
 });

@@ -20,6 +20,8 @@ import { teamMemberIdOf } from "./services/teamMemberId";
 import { Errors } from "./utils/errors";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 const router = Router();
 
@@ -32,7 +34,7 @@ function getUser(req: Request) {
 router.get("/alerts", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const filters: any = {};
+    const filters: any = { viewer: await leadViewerForRequest(req as AuthenticatedRequest) };
     if (req.query.severity) filters.severity = req.query.severity;
     if (req.query.alertType) filters.alertType = req.query.alertType;
     if (req.query.propertyId) filters.propertyId = parseInt(req.query.propertyId as string);
@@ -47,7 +49,7 @@ router.get("/alerts", isAuthenticated, getOrCreateOrg, async (req: Request, res:
 router.get("/alerts/summary", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const summary = await portfolioSentinelService.generateAlertSummary(org.id);
+    const summary = await portfolioSentinelService.generateAlertSummary(org.id, await leadViewerForRequest(req as AuthenticatedRequest));
     res.json({ summary });
   } catch (err) {
     Errors.internal(res, err);
@@ -60,6 +62,7 @@ router.get("/property/:id", isAuthenticated, getOrCreateOrg, async (req: Request
     const org = req.organization;
     const propertyId = parseInt(routeParam(req.params.id));
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
+    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req as AuthenticatedRequest), { propertyId }))) return Errors.notFound(res, "Property");
     const result = await portfolioSentinelService.monitorProperty(org.id, propertyId);
     res.json({ result });
   } catch (err) {
@@ -73,7 +76,7 @@ router.get("/property/:id/alerts", isAuthenticated, getOrCreateOrg, async (req: 
     const org = req.organization;
     const propertyId = parseInt(routeParam(req.params.id));
     if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
-    const alerts = await portfolioSentinelService.getPropertyAlerts(org.id, propertyId);
+    const alerts = await portfolioSentinelService.getPropertyAlerts(org.id, propertyId, await leadViewerForRequest(req as AuthenticatedRequest));
     res.json({ alerts });
   } catch (err) {
     Errors.internal(res, err);
@@ -84,7 +87,7 @@ router.get("/property/:id/alerts", isAuthenticated, getOrCreateOrg, async (req: 
 router.post("/monitor", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const results = await portfolioSentinelService.monitorPortfolio(org.id);
+    const results = await linkedVisibleTo(org.id, await leadViewerForRequest(req as AuthenticatedRequest), await portfolioSentinelService.monitorPortfolio(org.id));
     res.json({ results });
   } catch (err) {
     Errors.internal(res, err);
@@ -103,7 +106,7 @@ router.patch("/alerts/:id/ack", isAuthenticated, getOrCreateOrg, async (req: Req
     const alertId = parseInt(routeParam(req.params.id));
     if (isNaN(alertId)) return Errors.badRequest(res, "Invalid alert ID");
     const orgId = getOrganizationId(req as AuthenticatedRequest);
-    const alert = await portfolioSentinelService.acknowledgeAlert(orgId, alertId, await teamMemberIdOf(orgId, user.id));
+    const alert = await portfolioSentinelService.acknowledgeAlert(orgId, alertId, await teamMemberIdOf(orgId, user.id), await leadViewerForRequest(req as AuthenticatedRequest));
     if (!alert) return Errors.notFound(res, "Alert");
     res.json({ alert });
   } catch (err) {
@@ -122,7 +125,7 @@ router.patch("/alerts/:id/resolve", isAuthenticated, getOrCreateOrg, async (req:
     if (typeof resolution !== "string" || resolution.trim() === "") {
       return Errors.badRequest(res, "resolution is required");
     }
-    const alert = await portfolioSentinelService.resolveAlert(getOrganizationId(req as AuthenticatedRequest), alertId, resolution);
+    const alert = await portfolioSentinelService.resolveAlert(getOrganizationId(req as AuthenticatedRequest), alertId, resolution, await leadViewerForRequest(req as AuthenticatedRequest));
     if (!alert) return Errors.notFound(res, "Alert");
     res.json({ alert });
   } catch (err) {
@@ -135,7 +138,7 @@ router.patch("/alerts/:id/dismiss", isAuthenticated, getOrCreateOrg, async (req:
   try {
     const alertId = parseInt(routeParam(req.params.id));
     if (isNaN(alertId)) return Errors.badRequest(res, "Invalid alert ID");
-    const alert = await portfolioSentinelService.dismissAlert(getOrganizationId(req as AuthenticatedRequest), alertId);
+    const alert = await portfolioSentinelService.dismissAlert(getOrganizationId(req as AuthenticatedRequest), alertId, await leadViewerForRequest(req as AuthenticatedRequest));
     if (!alert) return Errors.notFound(res, "Alert");
     res.json({ alert });
   } catch (err) {
@@ -148,7 +151,7 @@ router.get("/alerts/:id/suggest", isAuthenticated, getOrCreateOrg, async (req: R
   try {
     const alertId = parseInt(routeParam(req.params.id));
     if (isNaN(alertId)) return Errors.badRequest(res, "Invalid alert ID");
-    const suggestions = await portfolioSentinelService.suggestActions(getOrganizationId(req as AuthenticatedRequest), alertId);
+    const suggestions = await portfolioSentinelService.suggestActions(getOrganizationId(req as AuthenticatedRequest), alertId, await leadViewerForRequest(req as AuthenticatedRequest));
     res.json({ suggestions });
   } catch (err) {
     Errors.internal(res, err);

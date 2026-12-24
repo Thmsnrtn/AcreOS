@@ -231,6 +231,7 @@ const JOB_OUTPUT_READERS: JobOutputReader[] = [
     note: "Resumes customer workflow runs parked on a delay step; the engine carries them on." },
   { job: "pax_nudges", kind: "customer-surface", writer: "server/services/paxNudges.ts",
     output: "paxNudges", reader: "server/routes-ai.ts",
+    readVia: { file: "server/services/paxNudges.ts", symbol: "openNudgesFor" },
     note: "Generates Pax nudges; the Pax nudge route serves them." },
   { job: "voice_learning_refresh", kind: "customer-surface", writer: "server/services/voiceLearning.ts",
     output: "voiceLearningService", reader: "server/routes-voice-learning.ts",

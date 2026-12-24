@@ -4,7 +4,7 @@
 // refactor. Methods are merged into DatabaseStorage.prototype at construction
 // time; `this` refers to the full DatabaseStorage instance.
 
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
@@ -28,6 +28,7 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
+import { fromLeadInScope, type AssignedLeadScope } from "./leadScope";
 
 /**
  * The inbox list filter. Every filter is applied in SQL, before any limit:
@@ -40,14 +41,17 @@ export interface InboxMessageFilter {
   isArchived?: boolean;
   isStarred?: boolean;
   leadId?: number;
+  /** Set for someone limited to their assigned leads. */
+  leadScope?: AssignedLeadScope;
 }
 
 function inboxMessageConditions(orgId: number, options?: InboxMessageFilter) {
-  const conditions = [eq(inboxMessages.organizationId, orgId)];
+  const conditions: Array<SQL | undefined> = [eq(inboxMessages.organizationId, orgId)];
   if (options?.isRead !== undefined) conditions.push(eq(inboxMessages.isRead, options.isRead));
   if (options?.isArchived !== undefined) conditions.push(eq(inboxMessages.isArchived, options.isArchived));
   if (options?.isStarred !== undefined) conditions.push(eq(inboxMessages.isStarred, options.isStarred));
   if (options?.leadId !== undefined) conditions.push(eq(inboxMessages.leadId, options.leadId));
+  conditions.push(fromLeadInScope(orgId, options?.leadScope, inboxMessages.leadId, inboxMessages.senderEmail));
   return conditions;
 }
 
@@ -152,8 +156,13 @@ export const mailRepo = {
   },
 
   // Tier 1F: org-scoped by construction.
-  async getInboxMessage(this: DatabaseStorage, organizationId: number, id: number): Promise<InboxMessage | undefined> {
-    return await forOrg(organizationId).findById(inboxMessages, id);
+  async getInboxMessage(this: DatabaseStorage, organizationId: number, id: number, leadScope?: AssignedLeadScope): Promise<InboxMessage | undefined> {
+    if (!leadScope) return await forOrg(organizationId).findById(inboxMessages, id);
+    const [message] = await db
+      .select()
+      .from(inboxMessages)
+      .where(and(...inboxMessageConditions(organizationId, { leadScope }), eq(inboxMessages.id, id)));
+    return message;
   },
 
   /** How many messages match the filter, over the whole mailbox (no limit). */
@@ -165,13 +174,11 @@ export const mailRepo = {
     return Number(result[0]?.count ?? 0);
   },
 
-  async getUnreadInboxCount(this: DatabaseStorage, orgId: number): Promise<number> {
+  async getUnreadInboxCount(this: DatabaseStorage, orgId: number, leadScope?: AssignedLeadScope): Promise<number> {
     const result = await db.select({ count: count() })
       .from(inboxMessages)
       .where(and(
-        eq(inboxMessages.organizationId, orgId),
-        eq(inboxMessages.isRead, false),
-        eq(inboxMessages.isArchived, false)
+        ...inboxMessageConditions(orgId, { leadScope, isRead: false, isArchived: false })
       ));
     return result[0]?.count || 0;
   },

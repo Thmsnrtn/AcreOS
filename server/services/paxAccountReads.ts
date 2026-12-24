@@ -55,6 +55,8 @@ import { clock } from "../utils/clock";
 import { effectiveTierFor } from "./effectiveTier";
 import { resolveViewOnlyAssignedLeads } from "../utils/permissions";
 import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
+import { activityVisibleTo } from "./activityForViewer";
+import { visiblePage, type LeadViewer } from "./noticeLeadScope";
 import { activityInLeadScope } from "../storage/workspaceActivityRepo";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -302,7 +304,7 @@ export async function readInboxRepliesForPax(
 
 export async function readTeamActivityForPax(
   organizationId: number,
-  opts: { days?: unknown; role?: unknown; limit?: unknown; ownerUserId?: string | null; leadScope?: AssignedLeadScope } = {},
+  opts: { days?: unknown; role?: unknown; limit?: unknown; ownerUserId?: string | null; viewer?: LeadViewer } = {},
 ) {
   const days = clampInt(opts.days, 1, 30, 1);
   const limit = clampInt(opts.limit, 1, 100, 50);
@@ -336,31 +338,40 @@ export async function readTeamActivityForPax(
         )
       : undefined;
 
+  const viewer = opts.viewer ?? {};
+  const read = (take: number, skip: number) => {
+    const page = db
+      .select({
+        userId: activityLog.userId,
+        teamMemberId: activityLog.teamMemberId,
+        agentType: activityLog.agentType,
+        action: activityLog.action,
+        entityType: activityLog.entityType,
+        entityId: activityLog.entityId,
+        description: activityLog.description,
+        createdAt: activityLog.createdAt,
+        // What the entry is about, for the rule below; neither is returned.
+        ...(viewer.scope ? { changes: activityLog.changes, metadata: activityLog.metadata } : {}),
+      })
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.organizationId, organizationId),
+          gte(activityLog.createdAt, since),
+          personFilter ?? sql`true`,
+          activityInLeadScope(organizationId, viewer.scope),
+        ),
+      )
+      .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+      .limit(take);
+    return skip ? page.offset(skip) : page;
+  };
   const rows =
     role && !personFilter
       ? []
-      : await db
-          .select({
-            userId: activityLog.userId,
-            teamMemberId: activityLog.teamMemberId,
-            agentType: activityLog.agentType,
-            action: activityLog.action,
-            entityType: activityLog.entityType,
-            entityId: activityLog.entityId,
-            description: activityLog.description,
-            createdAt: activityLog.createdAt,
-          })
-          .from(activityLog)
-          .where(
-            and(
-              eq(activityLog.organizationId, organizationId),
-              gte(activityLog.createdAt, since),
-              personFilter ?? sql`true`,
-              activityInLeadScope(organizationId, opts.leadScope),
-            ),
-          )
-          .orderBy(desc(activityLog.createdAt))
-          .limit(limit);
+      : !viewer.scope
+        ? await read(limit, 0)
+        : await visiblePage(viewer, { limit }, read, (entries) => activityVisibleTo(organizationId, viewer, entries));
 
   const byUser = new Map(members.map((m) => [m.userId, m]));
   const byMember = new Map(members.map((m) => [m.id, m]));

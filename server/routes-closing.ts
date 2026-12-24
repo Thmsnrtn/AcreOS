@@ -17,6 +17,8 @@ import { eq, and, gt, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerClosingRoutes(app: Express): void {
 
@@ -144,6 +146,7 @@ export function registerClosingRoutes(app: Express): void {
       const dealId = Number(routeParam(req.params.id));
       const deal = await storage.getDeal(org.id, dealId);
       if (!deal) return Errors.notFound(res, "Deal");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
 
       const property = deal.propertyId ? await storage.getProperty(org.id, deal.propertyId) : null;
 

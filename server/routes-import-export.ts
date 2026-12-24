@@ -41,7 +41,9 @@ import rateLimit from "express-rate-limit";
 import { getClientIp, clientIpOrNull } from "./utils/clientIp";
 import { CSV_IMPORT_MAX_ROWS_PER_FILE, BULK_EXPORT_DAILY_CAP } from "@shared/product-limits";
 import { clock } from "./utils/clock";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { visiblePage } from "./services/noticeLeadScope";
+import { auditVisibleTo } from "./services/recordsForViewer";
 import { routeParam } from "./utils/routeParams";
 import type { ConsentSource } from "./services/consentEvents";
 
@@ -638,6 +640,21 @@ export function registerImportExportRoutes(app: Express): void {
       if (req.query.limit) filters.limit = Math.min(100, parseInt(req.query.limit as string));
       if (req.query.offset) filters.offset = parseInt(req.query.offset as string);
       
+      // Someone limited to their assigned leads gets their page of the entries
+      // they may see. A total over the rest would count what they may not.
+      const viewer = await leadViewerForRequest(req);
+      if (viewer.scope) {
+        const { limit, offset, ...wanted } = filters;
+        const size = limit || 100;
+        const mine = await visiblePage(
+          viewer,
+          { limit: size + 1, offset: offset || 0 },
+          (take, skip) => storage.getAuditLogs(orgId, { ...wanted, limit: take, offset: skip }),
+          (entries) => auditVisibleTo(orgId, viewer, entries),
+        );
+        return res.json({ logs: mine.slice(0, size), count: null, hasMore: mine.length > size });
+      }
+
       const [logs, count] = await Promise.all([
         storage.getAuditLogs(orgId, filters),
         storage.getAuditLogCount(orgId, filters)

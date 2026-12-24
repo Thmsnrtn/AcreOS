@@ -14,6 +14,9 @@ import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { tasksVisibleTo } from "./services/recordsForViewer";
+import { taskFor } from "./routes-crm-extras";
 
 export function registerAnalyticsRoutes(app: Express): void {
   const api = app;
@@ -252,7 +255,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       const entityId = routeParam(req.params.entityId);
       
       const tasks = await storage.getTasksByEntity(org.id, entityType, parseInt(entityId));
-      res.json(tasks);
+      res.json(await tasksVisibleTo(org.id, await leadViewerForRequest(req), tasks));
     } catch (error) {
       logger.error("Get entity tasks error", error);
       Errors.internal(res, error);
@@ -265,7 +268,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
       
-      const existing = await storage.getTask(org.id, id);
+      const existing = await taskFor(req, id);
       if (!existing) {
         return Errors.notFound(res, "Task");
       }

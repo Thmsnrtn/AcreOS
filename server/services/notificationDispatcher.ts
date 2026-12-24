@@ -673,7 +673,7 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
         wsServer.broadcastToOrg(event.orgId, "notification", toast({ limited: true }), (userId) => limited.has(userId));
       }
     } else {
-      for (const member of members) wsServer.sendToUser(member.userId, "notification", toast(member));
+      for (const member of members) wsServer.sendToUser(event.orgId, member.userId, "notification", toast(member));
     }
   } catch (err) {
     logger.warn(
