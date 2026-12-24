@@ -8,6 +8,7 @@ import { enrichmentCircuitBreaker, countyApiCircuitBreaker, CircuitOpenError } f
 import { getSetting } from "./settings";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { fetchNriCounty, nriRating } from "./femaRiskIndex";
 
 export type AccessTier = "free" | "cached" | "byok" | "paid";
 export type LookupCategory =
@@ -1448,8 +1449,21 @@ export class DataSourceBroker {
     throw new Error(RETIRED_CATEGORIES.infrastructure!.reason);
   }
 
+  /**
+   * What has been recorded near a point: recent quakes, active fires, the FEMA
+   * flood row. These are events, not a rating of the land. It used to call a
+   * month without a quake "low" earthquake risk, and a lookup that failed "low"
+   * too. The ratings are FEMA's and the Forest Service's (`femaRiskIndex.ts`).
+   * A lookup that did not answer is null here and named in `notChecked`.
+   */
   private async queryNaturalHazards(lat: number, lng: number): Promise<any> {
     const results: Record<string, any> = {};
+    const notChecked: string[] = [];
+    // ArcGIS reports a refused query as a 200 with an `error` body.
+    const rows = <Row>(data: { error?: unknown; features?: Row[] }, what: string): Row[] => {
+      if (data?.error || !Array.isArray(data?.features)) throw new Error(`${what} lookup refused`);
+      return data.features;
+    };
 
     const geometryParam = encodeURIComponent(JSON.stringify({ 
       x: lng, y: lat, spatialReference: { wkid: 4326 } 
@@ -1461,12 +1475,10 @@ export class DataSourceBroker {
         headers: { "User-Agent": "AcreOS Real Estate Platform" },
         signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       });
-      if (femaResponse.ok) {
-        const femaData = await femaResponse.json();
-        results.floodHazard = femaData.features?.[0]?.attributes || null;
-      }
-    } catch (error) {
-      results.floodHazard = null;
+      if (!femaResponse.ok) throw new Error(`FEMA ${femaResponse.status}`);
+      results.floodHazard = rows<ArcGisFeature>(await femaResponse.json(), "Flood")[0]?.attributes || null;
+    } catch {
+      notChecked.push("flood zone");
     }
 
     try {
@@ -1475,17 +1487,15 @@ export class DataSourceBroker {
         headers: { "User-Agent": "AcreOS Real Estate Platform" },
         signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       });
-      if (quakeResponse.ok) {
-        const quakeData = await quakeResponse.json();
-        results.recentEarthquakes = (quakeData.features || []).map((f: UsgsQuakeFeature) => ({
-          magnitude: f.properties.mag,
-          place: f.properties.place,
-          time: new Date(f.properties.time).toISOString(),
-          depth: f.geometry.coordinates[2],
-        }));
-      }
-    } catch (error) {
-      results.recentEarthquakes = [];
+      if (!quakeResponse.ok) throw new Error(`USGS ${quakeResponse.status}`);
+      results.recentEarthquakes = rows<UsgsQuakeFeature>(await quakeResponse.json(), "Earthquake").map((f: UsgsQuakeFeature) => ({
+        magnitude: f.properties.mag,
+        place: f.properties.place,
+        time: new Date(f.properties.time).toISOString(),
+        depth: f.geometry.coordinates[2],
+      }));
+    } catch {
+      notChecked.push("recent earthquakes");
     }
 
     try {
@@ -1494,21 +1504,15 @@ export class DataSourceBroker {
         headers: { "User-Agent": "AcreOS Real Estate Platform" },
         signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       });
-      if (wildfireResponse.ok) {
-        const wildfireData = await wildfireResponse.json();
-        results.activeWildfires = (wildfireData.features || []).slice(0, 10).map((f: ArcGisFeature) => ({
-          name: f.attributes.poly_IncidentName,
-          acres: f.attributes.poly_GISAcres,
-          discoveryDate: f.attributes.attr_FireDiscoveryDateTime,
-        }));
-      }
-    } catch (error) {
-      results.activeWildfires = [];
+      if (!wildfireResponse.ok) throw new Error(`WFIGS ${wildfireResponse.status}`);
+      results.activeWildfires = rows<ArcGisFeature>(await wildfireResponse.json(), "Wildfire").slice(0, 10).map((f: ArcGisFeature) => ({
+        name: f.attributes.poly_IncidentName,
+        acres: f.attributes.poly_GISAcres,
+        discoveryDate: f.attributes.attr_FireDiscoveryDateTime,
+      }));
+    } catch {
+      notChecked.push("wildfire perimeters");
     }
-
-    const earthquakeRisk = (results.recentEarthquakes || []).length > 5 ? "high" :
-      (results.recentEarthquakes || []).length > 0 ? "medium" : "low";
-    const wildfireRisk = (results.activeWildfires || []).length > 0 ? "high" : "low";
 
     // FEMA FIRM panel lookup (panel ID, effective date, digitized flag)
     try {
@@ -1517,38 +1521,33 @@ export class DataSourceBroker {
         headers: { "User-Agent": "AcreOS Real Estate Platform" },
         signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       });
-      if (firmResponse.ok) {
-        const firmData = await firmResponse.json();
-        const firmAttr = firmData.features?.[0]?.attributes;
-        if (firmAttr) {
-          results.firmPanel = {
-            panelId: firmAttr.FIRM_PAN,
-            panelNumber: firmAttr.PANEL,
-            suffix: firmAttr.SUFFIX,
-            effectiveDate: firmAttr.EFF_DATE ? new Date(firmAttr.EFF_DATE).toISOString().split("T")[0] : null,
-            caseNumber: firmAttr.CASE_NO,
-            status: firmAttr.STATUS,
-            newPanel: firmAttr.NP_DATE ? true : false,
-            sourceCitation: firmAttr.SOURCE_CIT,
-          };
-        } else {
-          results.firmPanel = null;
-        }
+      if (!firmResponse.ok) throw new Error(`FEMA ${firmResponse.status}`);
+      const firmAttr = rows<{ attributes: Record<string, any> }>(await firmResponse.json(), "Flood map panel")[0]?.attributes;
+      if (firmAttr) {
+        results.firmPanel = {
+          panelId: firmAttr.FIRM_PAN,
+          panelNumber: firmAttr.PANEL,
+          suffix: firmAttr.SUFFIX,
+          effectiveDate: firmAttr.EFF_DATE ? new Date(firmAttr.EFF_DATE).toISOString().split("T")[0] : null,
+          caseNumber: firmAttr.CASE_NO,
+          status: firmAttr.STATUS,
+          newPanel: firmAttr.NP_DATE ? true : false,
+          sourceCitation: firmAttr.SOURCE_CIT,
+        };
+      } else {
+        results.firmPanel = null;
       }
-    } catch (_) {
-      results.firmPanel = null;
+    } catch {
+      notChecked.push("flood map panel");
     }
+    if (notChecked.length === 4) throw new Error("None of the hazard lookups answered");
 
     return {
-      floodHazard: results.floodHazard,
-      firmPanel: results.firmPanel,
-      recentEarthquakes: results.recentEarthquakes || [],
-      activeWildfires: results.activeWildfires || [],
-      riskAssessment: {
-        earthquake: earthquakeRisk,
-        wildfire: wildfireRisk,
-        flood: results.floodHazard ? "medium" : "low",
-      },
+      floodHazard: results.floodHazard ?? null,
+      firmPanel: results.firmPanel ?? null,
+      recentEarthquakes: results.recentEarthquakes ?? null,
+      activeWildfires: results.activeWildfires ?? null,
+      notChecked,
       source: "USGS/FEMA/WFIGS",
       lastUpdated: clock.now().toISOString(),
     };
@@ -2444,30 +2443,22 @@ export class DataSourceBroker {
 
   private async queryFemaNri(lat: number, lng: number): Promise<any> {
     try {
-      // FEMA National Risk Index - county-level hazard risk scores
-      const url = `https://hazards.fema.gov/nri/rest/services/NRI/MapServer/3/query?geometry=${lng}%2C${lat}&geometryType=esriGeometryPoint&spatialRel=esriSpatialRelIntersects&outFields=RISK_SCORE%2CCFLD_RISKR%2CHWAV_RISKR%2CTRND_RISKR%2CHAIL_RISKR%2CWFIR_RISKR%2CLTNG_RISKR%2CEQK_RISKR%2CDRGT_RISKR%2CCOUNTY%2CSTATE&f=json`;
-      const response = await fetch(url, {
-        headers: { "User-Agent": "AcreOS Real Estate Platform" },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!response.ok) throw new Error(`FEMA NRI API error: ${response.status}`);
-      const data = await response.json();
-
-      const attrs = data?.features?.[0]?.attributes;
-      if (!attrs) throw new Error("No FEMA NRI data for location");
-
+      const county = await fetchNriCounty(lat, lng);
+      if (!county) throw new Error("No FEMA NRI data for location");
       return {
-        compositeScore: attrs.RISK_SCORE ? parseFloat(attrs.RISK_SCORE) : null,
-        riverineFloodRisk: attrs.CFLD_RISKR || null,
-        hurricaneRisk: attrs.HWAV_RISKR || null,
-        tornadoRisk: attrs.TRND_RISKR || null,
-        hailRisk: attrs.HAIL_RISKR || null,
-        wildfireRisk: attrs.WFIR_RISKR || null,
-        lightningRisk: attrs.LTNG_RISKR || null,
-        earthquakeRisk: attrs.EQK_RISKR || null,
-        droughtRisk: attrs.DRGT_RISKR || null,
-        county: attrs.COUNTY || null,
-        state: attrs.STATE || null,
+        compositeScore: typeof county.RISK_SCORE === "number" ? county.RISK_SCORE : null,
+        // The key keeps its old name; since December 2025 FEMA calls this inland flooding.
+        riverineFloodRisk: nriRating(county, "Inland Flooding"),
+        hurricaneRisk: nriRating(county, "Hurricane"),
+        tornadoRisk: nriRating(county, "Tornado"),
+        hailRisk: nriRating(county, "Hail"),
+        wildfireRisk: nriRating(county, "Wildfire"),
+        lightningRisk: nriRating(county, "Lightning"),
+        earthquakeRisk: nriRating(county, "Earthquake"),
+        droughtRisk: nriRating(county, "Drought"),
+        landslideRisk: nriRating(county, "Landslide"),
+        county: county.COUNTY || null,
+        state: county.STATE || null,
         source: "FEMA National Risk Index",
         lastUpdated: clock.now().toISOString(),
       };
