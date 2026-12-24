@@ -123,6 +123,7 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
     (await import("../../server/routes-team-messaging")).registerTeamMessagingRoutes(app);
     (await import("../../server/routes-admin")).registerAdminRoutes(app);
     (await import("../../server/routes-micro-features")).registerMicroFeatureRoutes(app);
+    (await import("../../server/routes-crm-extras")).registerCRMExtrasRoutes(app);
 
     const { wsServer } = await import("../../server/websocket");
     const { clients } = wsServer as unknown as { clients: Map<string, unknown> };
@@ -138,7 +139,7 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
 
   const clear = async () => {
     for (const t of [
-      s.entityComments, s.notifications, s.activityLog, s.paxNudges, s.paxObservations, s.portfolioAlerts, s.systemAlerts, s.pendingActions,
+      s.entityComments, s.notifications, s.activityLog, s.activityEvents, s.paxNudges, s.paxObservations, s.portfolioAlerts, s.systemAlerts, s.pendingActions,
       s.paxMorningBriefs, s.digestSubscriptions,
     ]) await db.delete(t).where(orm.eq(t.organizationId, orgId));
   };
@@ -258,6 +259,32 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
       expect(ids((await as(ANA).get("/api/activity-feed?limit=2&offset=2")).body)).toEqual(hers.slice(2));
       const newest = ids(await db.select().from(s.activityLog).where(orm.eq(s.activityLog.organizationId, orgId)).orderBy(orm.desc(s.activityLog.createdAt)).limit(20));
       for (const who of EVERYONE_ELSE) expect(ids((await as(who).get("/api/activity-feed?limit=20")).body), who).toEqual(newest);
+    });
+
+    it("the Activity page: Ana's pages, and whether there are more, are over what is hers; nobody else's changed", async () => {
+      const event = (over: Partial<typeof s.activityEvents.$inferInsert>, minute: number) => ({
+        organizationId: orgId, entityType: "lead", entityId: lead.ana, eventType: "email_sent", description: "Sent it", userId: OWNER, eventDate: new Date(Date.now() - 6 * 3_600_000 + minute * 60_000), ...over,
+      });
+      const hers = ids(await db.insert(s.activityEvents).values([
+        event({}, 1), event({ entityType: "property", entityId: property.ana, eventType: "call_made" }, 2), event({ entityType: "deal", entityId: deal.ana }, 3),
+      ]).returning()).reverse();
+      await db.insert(s.activityEvents).values(Array.from({ length: 130 }, (_, i) =>
+        event([
+          { entityId: lead.ben }, { entityType: "property", entityId: property.ben }, { entityType: "deal", entityId: deal.ben },
+          { description: `Emailed ${BEN_LEAD}` }, { metadata: { leadId: lead.ben } },
+        ][i % 5], 10 + i)));
+      const page = async (who: string, query: string) => {
+        const res = await as(who).get(`/api/activity?${query}`);
+        expect(res.status, who).toBe(200);
+        return { ids: ids(res.body.events), hasMore: res.body.hasMore, total: res.body.total };
+      };
+      // How many there are in all is a figure about everyone's leads, so she gets none.
+      expect(await page(ANA, "limit=2")).toEqual({ ids: hers.slice(0, 2), hasMore: true, total: null });
+      expect(await page(ANA, "limit=2&offset=2")).toEqual({ ids: hers.slice(2), hasMore: false, total: null });
+      expect(await page(ANA, "eventTypes=call_made")).toEqual({ ids: [hers[1]], hasMore: false, total: null });
+      expect(JSON.stringify((await as(ANA).get("/api/activity?limit=100")).body)).not.toContain(BEN_LEAD);
+      const newest = ids(await db.select().from(s.activityEvents).where(orm.eq(s.activityEvents.organizationId, orgId)).orderBy(orm.desc(s.activityEvents.eventDate)).limit(20));
+      for (const who of EVERYONE_ELSE) expect(await page(who, "limit=20"), who).toEqual({ ids: newest, hasMore: true, total: 133 });
     });
 
     it("one record's activity: none for one that is not hers, and hers as before", async () => {
