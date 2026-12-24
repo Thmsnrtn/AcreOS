@@ -19,11 +19,13 @@
  *   - The recorded requirements must not be STALE (source older than 12
  *     months — the procedure object's own stale-law rule). Bidding locks
  *     on stale law; sending a legal notice on stale law locks too.
- *   - The redemption amount must be DETERMINABLE: computed from the
- *     encoded state rule, or supplied by the operator from the county's
- *     records WITH its source (the operator-entered pattern the deadline
- *     itself uses). With neither, the notice refuses — a notice stating a
- *     guessed amount is worse than no notice.
+ *   - The redemption amount must be DETERMINABLE: supplied by the operator
+ *     from the county's records WITH its source (the operator-entered
+ *     pattern the deadline itself uses), or computed from the encoded state
+ *     rule. The county's own figure wins when both exist: the owner pays the
+ *     county. AcreOS's figure covers the certificate and its interest only,
+ *     so it says which later taxes it leaves out. With neither, the notice
+ *     refuses — a notice stating a guessed amount is worse than no notice.
  *   - A mailed notice needs the owner of record's complete mailing
  *     address on the certificate. A download (the operator mails it
  *     themselves) does not.
@@ -47,6 +49,25 @@ export interface TaxNoticeAmount {
   basisText: string;
 }
 
+/** The owner's mailing address as a certificate stores it: every part may be missing. */
+export interface OwnerMailingAddress {
+  line1?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zip?: string | null;
+}
+
+/**
+ * What a mailed notice still needs from the address, in words; empty when it is
+ * complete. The ONE rule: the notice gate below, the certificate create and
+ * update schemas, the import's note and the address form all read it.
+ */
+export function missingOwnerAddressParts(a: OwnerMailingAddress | null | undefined): string[] {
+  return ([["line1", "street address"], ["city", "city"], ["state", "state"], ["zip", "ZIP code"]] as const)
+    .filter(([key]) => !a?.[key]?.trim())
+    .map(([, label]) => label);
+}
+
 export type TaxNoticeReadiness =
   | {
       ready: true;
@@ -63,12 +84,16 @@ export interface TaxNoticeGateInput {
   today: string;
   /** The encoded-rule computation: cents when it computed, refusal text when it did not. */
   computedAmount: { cents: number; citation: string | null } | { refusalReason: string };
-  /** The operator's county-sourced amount, when they supplied one (both or neither). */
-  operatorAmount: { cents: number; source: string } | null;
+  /** Later taxes the holder recorded paying on this certificate, corrections netted out. */
+  subsequentTaxesCents: number;
+  /** The operator's county-sourced amount, when they supplied one (both or neither), and its date if they know it. */
+  operatorAmount: { cents: number; source: string; asOf: string | null } | null;
   ownerName: string | null;
-  ownerAddress: { line1?: string; city?: string; state?: string; zip?: string } | null;
+  ownerAddress: OwnerMailingAddress | null;
   lane: TaxNoticeLane;
 }
+
+const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function assessTaxNoticeReadiness(i: TaxNoticeGateInput): TaxNoticeReadiness {
   if (i.status !== "active") {
@@ -95,16 +120,23 @@ export function assessTaxNoticeReadiness(i: TaxNoticeGateInput): TaxNoticeReadin
     };
   }
   let amount: TaxNoticeAmount;
-  if ("cents" in i.computedAmount) {
+  if (i.operatorAmount) {
+    amount = {
+      cents: i.operatorAmount.cents,
+      basis: "operator_supplied",
+      basisText: `the county's figure${i.operatorAmount.asOf ? ` as of ${i.operatorAmount.asOf}` : ""}, supplied by the operator from the county's records — source: ${i.operatorAmount.source}`,
+    };
+  } else if ("cents" in i.computedAmount) {
+    // Whether later taxes are repaid on redemption, and with what interest, is
+    // the county's rule (shared/tax/ledger.ts), so they are named, not added.
+    const leavesOut = i.subsequentTaxesCents > 0
+      ? `; it does not include ${usd(i.subsequentTaxesCents)} of later taxes the certificate holder recorded paying on this property`
+      : "";
     amount = {
       cents: i.computedAmount.cents,
       basis: "computed_preliminary",
-      basisText: i.computedAmount.citation
-        ? `computed by Eighty Chains from its encoded state rule (${i.computedAmount.citation}) — preliminary, not attorney-reviewed; confirm with the county`
-        : "computed by Eighty Chains from its encoded state rule — preliminary, not attorney-reviewed; confirm with the county",
+      basisText: `computed by Eighty Chains from its encoded state rule${i.computedAmount.citation ? ` (${i.computedAmount.citation})` : ""} — preliminary, not attorney-reviewed; confirm with the county${leavesOut}`,
     };
-  } else if (i.operatorAmount) {
-    amount = { cents: i.operatorAmount.cents, basis: "operator_supplied", basisText: `supplied by the operator from the county's records — source: ${i.operatorAmount.source}` };
   } else {
     return {
       ready: false,
@@ -115,7 +147,7 @@ export function assessTaxNoticeReadiness(i: TaxNoticeGateInput): TaxNoticeReadin
   let recipient: Extract<TaxNoticeReadiness, { ready: true }>["recipient"] = null;
   if (i.lane !== "download") {
     const a = i.ownerAddress;
-    const complete = !!(i.ownerName?.trim() && a?.line1?.trim() && a?.city?.trim() && a?.state?.trim() && a?.zip?.trim());
+    const complete = !!i.ownerName?.trim() && missingOwnerAddressParts(a).length === 0;
     if (!complete) {
       return {
         ready: false,

@@ -12,6 +12,8 @@
  *   PATCH  /api/tax-certificates/:id            — update status / mark redeemed
  *   GET    /api/tax-certificates/:id/redemption-amount?asOf=YYYY-MM-DD
  *                                                 — payoff calculator
+ *   POST   /api/tax-certificates/:id/ledger/:entryId/correction
+ *                                                 — take a mistyped later-tax payment off
  *   DELETE /api/tax-certificates/:id            — remove (county error etc)
  */
 
@@ -30,20 +32,18 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireRole } from "./middleware/roleGuard";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
-import {
-  computeRedemptionAmount,
-  scraTollingHold,
-  STATE_REDEMPTION_RULES,
-} from "./services/redemptionClock";
+import { scraTollingHold, STATE_REDEMPTION_RULES } from "./services/redemptionClock";
+import { certificateRedemptionAmount, certificateStanding, redemptionAmountAsOf } from "./services/tax/certificateStanding";
+import { isCalendarDate } from "@shared/dates/calendar";
 import { emitCertRedeemed } from "./services/certificateEvents";
 import {
   announceCertAcquired,
   certEventRowFrom,
+  completeOwnerAddressSchema,
   createTaxCertificateSchema,
   importTaxCertificates,
   prepareTaxCertificate,
   TAX_CERT_IMPORT_MAX_ROWS,
-  taxCertificateAddressSchema,
   validateTaxCertificateImport,
   writePreparedTaxCertificate,
 } from "./services/tax/createTaxCertificate";
@@ -53,17 +53,18 @@ import { routeParam } from "./utils/routeParams";
 import { deadlineBasisOf, REDEMPTION_CLOCK_ROLES } from "./services/tax/certificateClock";
 import { resolveRedemptionAlerts } from "./services/tax/redemptionAlerts";
 
-import { ledgerEntrySchema, happenedOnOf } from "./services/tax/ledgerEntryInput";
+import { ledgerCorrectionSchema, ledgerEntrySchema, happenedOnOf } from "./services/tax/ledgerEntryInput";
 
 const patchSchema = z.object({
   status: z.enum(TAX_CERT_STATUSES).optional(),
   redeemedAt: z.string().optional(),
-  redeemedAmountCents: z.number().int().nonnegative().optional(),
+  // null clears it: the amount is not known.
+  redeemedAmountCents: z.number().int().nonnegative().nullable().optional(),
   ownerOccupiedAtSale: z.boolean().optional(),
   scraTollingApplied: z.boolean().optional(),
   bidDownRateBps: z.number().int().min(0).max(10_000).optional(),
-  ownerName: z.string().max(240).optional(),
-  ownerAddress: taxCertificateAddressSchema.optional(),
+  ownerName: z.string().max(240).nullable().optional(),
+  ownerAddress: completeOwnerAddressSchema.nullable().optional(),
   notes: z.string().max(8_000).optional(),
 });
 
@@ -116,30 +117,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         // dashboard renders the running total without N+1 calls from the
         // client.
         const today = clock.now().toISOString().slice(0, 10);
-        const decorated = rows.map((row) => {
-          const amt = computeRedemptionAmount({
-            state: row.state,
-            saleDate: row.saleDate as unknown as string,
-            asOfDate: today,
-            purchaseAmountCents: row.purchaseAmountCents,
-            bidDownRateBps: row.bidDownRateBps ?? undefined,
-            ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
-          });
-          const deadline = new Date(row.redemptionDeadline as unknown as string);
-          const daysRemaining = Math.ceil(
-            (deadline.getTime() - new Date(today).getTime()) / 86_400_000,
-          );
-          return {
-            ...row,
-            currentRedemptionAmountCents: amt.totalRedemptionCents,
-            currentInterestCents: amt.interestCents,
-            appliedRateBps: amt.appliedRateBps,
-            modelUsed: amt.modelUsed,
-            amountRefusalReason: amt.refusalReason,
-            preliminary: amt.preliminary,
-            daysRemaining,
-          };
-        });
+        const decorated = rows.map((row) => ({ ...row, ...certificateStanding(row, today) }));
 
         return res.json({
           certificates: decorated,
@@ -172,14 +150,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         if (!row) return Errors.notFound(res, "Certificate");
 
         const today = clock.now().toISOString().slice(0, 10);
-        const amt = computeRedemptionAmount({
-          state: row.state,
-          saleDate: row.saleDate as unknown as string,
-          asOfDate: today,
-          purchaseAmountCents: row.purchaseAmountCents,
-          bidDownRateBps: row.bidDownRateBps ?? undefined,
-          ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
-        });
+        const amt = certificateRedemptionAmount(row, today);
 
         const rule = STATE_REDEMPTION_RULES[row.state];
         return res.json({
@@ -284,6 +255,35 @@ export function registerTaxCertificateRoutes(app: Express): void {
     },
   );
 
+  // A later-tax payment recorded by mistake: a linked correcting entry takes it
+  // off the total. The table is append-only, so nothing is edited or deleted,
+  // and each payment can be corrected once.
+  app.post(
+    "/api/tax-certificates/:id/ledger/:entryId/correction",
+    isAuthenticated,
+    getOrCreateOrg,
+    ownerOrAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const certificateId = routeParam(req.params.id);
+        const entryId = z.string().uuid().safeParse(routeParam(req.params.entryId));
+        if (!entryId.success) return Errors.notFound(res, "Tax payment");
+        const parsed = ledgerCorrectionSchema.safeParse(req.body);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        const { correctSubsequentTax, buildCertificateLedger } = await import("./services/tax/certificateLedger");
+        const outcome = await correctSubsequentTax(orgId, certificateId, entryId.data, parsed.data.source, req.user?.id ?? "unknown");
+        if (outcome === "not_found") return Errors.notFound(res, "Tax payment");
+        if (outcome === "already_corrected") return Errors.conflict(res, "That payment was already taken off this record. Nothing changed.");
+        const { latestTaxEvents } = await import("./services/tax/taxEvents");
+        const events = await latestTaxEvents(orgId, certificateId);
+        res.json({ ledger: await buildCertificateLedger(orgId, certificateId, deadlineBasisOf(events.redemption_expiry?.ruleCited ?? null)) });
+      } catch (err) {
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
   // ── The statutory redemption notice, on the rail (P3-2 transplant, T-P1) ──
   // Drafted in-product from the certificate record and — on the mail lanes —
   // sent through the Settlement & Documents Rail, which records the send in
@@ -301,18 +301,27 @@ export function registerTaxCertificateRoutes(app: Express): void {
         const parsed = z
           .object({
             delivery: z.enum(["download", "mail", "certified_mail"]).default("certified_mail"),
-            // The county's own redemption figure, for a state AcreOS has no
-            // encoded rule for. Supplied with its source or not at all —
-            // the same operator-entered discipline as the deadline.
+            // The county's own redemption figure. The notice states it in
+            // place of AcreOS's. Supplied with its source or not at all — the
+            // same operator-entered discipline as the deadline — and with the
+            // date it is good for, when known.
             redemptionAmountCents: z.number().int().positive().optional(),
             redemptionAmountSource: z.string().trim().min(3).max(500).optional(),
+            redemptionAmountAsOf: z.string().refine(isCalendarDate, "a calendar date (YYYY-MM-DD)").optional(),
           })
           .refine((d) => (d.redemptionAmountCents === undefined) === (d.redemptionAmountSource === undefined), {
             message: "a redemption amount you supply needs its source (e.g. the county's payoff quote), and a source needs the amount",
             path: ["redemptionAmountSource"],
           })
+          .refine((d) => d.redemptionAmountAsOf === undefined || d.redemptionAmountCents !== undefined, {
+            message: "a date for the county's figure needs the figure",
+            path: ["redemptionAmountAsOf"],
+          })
           .safeParse(req.body ?? {});
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+        if (parsed.data.redemptionAmountAsOf && parsed.data.redemptionAmountAsOf > clock.now().toISOString().slice(0, 10)) {
+          return Errors.unprocessable(res, "The date of the county's figure is in the future. Enter the date the county gave it for, or leave the date blank.");
+        }
         const { sendTaxRedemptionNotice, TaxNoticeRefusedError } = await import("./services/settlementRail/taxNotice");
         const { railDeliveryHttpError } = await import("./services/settlementRail/delivery");
         try {
@@ -323,6 +332,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
             recordedByUserId: req.user?.id ?? "unknown",
             operatorAmountCents: parsed.data.redemptionAmountCents ?? null,
             operatorAmountSource: parsed.data.redemptionAmountSource ?? null,
+            operatorAmountAsOf: parsed.data.redemptionAmountAsOf ?? null,
           });
           if (parsed.data.delivery === "download") {
             res.setHeader("Content-Type", "application/pdf");
@@ -539,7 +549,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         // payoff workflow lane (a status edit that was already "redeemed" is a
         // no-op in the emitter).
         const [preImage] = await db
-          .select({ status: taxCertificates.status, redemptionDeadline: taxCertificates.redemptionDeadline, scraTollingApplied: taxCertificates.scraTollingApplied })
+          .select({ status: taxCertificates.status, redemptionDeadline: taxCertificates.redemptionDeadline, scraTollingApplied: taxCertificates.scraTollingApplied, redeemedAt: taxCertificates.redeemedAt })
           .from(taxCertificates)
           .where(and(eq(taxCertificates.id, routeParam(req.params.id)), eq(taxCertificates.organizationId, orgId)))
           .limit(1);
@@ -565,34 +575,13 @@ export function registerTaxCertificateRoutes(app: Express): void {
           }
         }
 
-        // If marking redeemed and amount not specified, snapshot the live
-        // computed amount as of the redeemedAt date so the running total
-        // is captured at the moment of redemption. Marcus: "the redemption
-        // amount calculation matches the county clerk's calculation to the
-        // cent" — this snapshot is what any future audit reconciles
-        // against.
-        if (parsed.data.status === "redeemed" && parsed.data.redeemedAmountCents === undefined) {
-          const [row] = await db
-            .select()
-            .from(taxCertificates)
-            .where(and(eq(taxCertificates.id, routeParam(req.params.id)), eq(taxCertificates.organizationId, orgId)))
-            .limit(1);
-          if (row) {
-            const asOf = parsed.data.redeemedAt ?? clock.now().toISOString().slice(0, 10);
-            const amt = computeRedemptionAmount({
-              state: row.state,
-              saleDate: row.saleDate as unknown as string,
-              asOfDate: asOf,
-              purchaseAmountCents: row.purchaseAmountCents,
-              bidDownRateBps: row.bidDownRateBps ?? undefined,
-              ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
-            });
-            // No encoded rule → no computed amount; the snapshot stays empty
-            // (unknown) rather than recording a guessed figure. The operator
-            // can PATCH the amount the county actually collected.
-            if (amt.totalRedemptionCents !== null) update.redeemedAmountCents = amt.totalRedemptionCents;
-            if (!update.redeemedAt) update.redeemedAt = asOf;
-          }
+        // The redeemed amount is what the county PAID, so only the customer can
+        // say it. Until 2026-12-21 a blank amount was filled with AcreOS's own
+        // computed payoff, which then read as money received. Now it stays
+        // unknown and every reader says "amount not recorded"; the computed
+        // figure for that day is GET .../redemption-amount?asOf=.
+        if (parsed.data.status === "redeemed" && !parsed.data.redeemedAt && !preImage.redeemedAt) {
+          update.redeemedAt = today;
         }
 
         const row = await db.transaction(async (tx) => {
@@ -635,15 +624,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
           .limit(1);
         if (!row) return Errors.notFound(res, "Certificate");
 
-        const amt = computeRedemptionAmount({
-          state: row.state,
-          saleDate: row.saleDate as unknown as string,
-          asOfDate: asOf,
-          purchaseAmountCents: row.purchaseAmountCents,
-          bidDownRateBps: row.bidDownRateBps ?? undefined,
-          ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
-        });
-        return res.json(amt);
+        return res.json(redemptionAmountAsOf(row, asOf));
       } catch (err) {
         logger.error("taxCertificates.amount failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);

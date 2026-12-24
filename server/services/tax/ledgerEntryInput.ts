@@ -18,6 +18,9 @@ export const ledgerEntrySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("foreclosure_filing_deadline"), date: ledgerDate, source: ledgerSource }),
 ]);
 
+/** Taking a mistyped later-tax payment off the record: why, in the customer's words. The amount is the payment's own, never supplied. */
+export const ledgerCorrectionSchema = z.object({ source: ledgerSource });
+
 export type LedgerEntryInput = z.infer<typeof ledgerEntrySchema>;
 
 /** The date an entry says something HAPPENED on (null for a deadline, which is a future date by nature). */

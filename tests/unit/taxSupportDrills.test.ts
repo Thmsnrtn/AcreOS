@@ -192,6 +192,7 @@ describe("T9 drill 1 — the notice gate: ready only on recorded requirements + 
     today: "2026-11-23",
     computedAmount: { cents: 720_000, citation: "O.C.G.A. §48-4-42" },
     operatorAmount: null,
+    subsequentTaxesCents: 0,
     ownerName: "SYNTHETIC Owner",
     ownerAddress: { line1: "1 Synthetic Way", city: "Atlanta", state: "GA", zip: "30303" },
     lane: "certified_mail",

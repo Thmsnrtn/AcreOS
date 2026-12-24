@@ -14,9 +14,8 @@
  *
  * Fail-closed, per shared/tax/notice.ts: no recorded county notice
  * requirements (or stale ones) → refusal, never improvised statutory text;
- * no determinable redemption amount (no encoded rule and no
- * operator-supplied county figure with its source) → refusal, never a
- * guessed amount; no complete owner address → no mail lane. A download
+ * no determinable redemption amount (no operator-supplied county figure
+ * with its source, and no encoded rule) → refusal, never a guessed amount; no complete owner address → no mail lane. A download
  * drafts the notice in-product and records NOTHING as sent — the operator
  * mailing it themselves afterwards records it the old way, as theirs.
  *
@@ -28,7 +27,9 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { organizations, taxCertificates, taxEvents, type TaxRuleCited } from "@shared/schema";
 import { assessTaxNoticeReadiness, type TaxNoticeLane, type TaxNoticeRefusalCode } from "@shared/tax/notice";
-import { computeRedemptionAmount, STATE_REDEMPTION_RULES } from "../redemptionClock";
+import { subsequentTaxTotalCents } from "@shared/tax/ledger";
+import { STATE_REDEMPTION_RULES } from "../redemptionClock";
+import { certificateRedemptionAmount } from "../tax/certificateStanding";
 import { currentProcedure } from "../tax/taxProcedures";
 import { deadlineBasisOf } from "../tax/certificateClock";
 import { latestTaxEvents } from "../tax/taxEvents";
@@ -64,6 +65,8 @@ export async function sendTaxRedemptionNotice(args: {
   /** The operator's county-sourced redemption amount (both fields or neither). */
   operatorAmountCents?: number | null;
   operatorAmountSource?: string | null;
+  /** The date the county's figure is good for, when the operator knows it. */
+  operatorAmountAsOf?: string | null;
 }): Promise<TaxNoticeResult> {
   const [cert] = await db
     .select()
@@ -81,14 +84,11 @@ export async function sendTaxRedemptionNotice(args: {
   const holderName = org?.name ?? "Certificate holder";
 
   const procedure = await currentProcedure(args.organizationId, cert.state, cert.county);
-  const computed = computeRedemptionAmount({
-    state: cert.state,
-    saleDate: cert.saleDate as unknown as string,
-    asOfDate: today,
-    purchaseAmountCents: cert.purchaseAmountCents,
-    bidDownRateBps: cert.bidDownRateBps ?? undefined,
-    ownerOccupied: cert.ownerOccupiedAtSale ?? undefined,
-  });
+  const computed = certificateRedemptionAmount(cert, today);
+  const recordedTaxes = await db
+    .select({ eventType: taxEvents.eventType, detail: taxEvents.detail })
+    .from(taxEvents)
+    .where(and(eq(taxEvents.organizationId, args.organizationId), eq(taxEvents.certificateId, cert.id), eq(taxEvents.eventType, "subsequent_tax_paid")));
   const readiness = assessTaxNoticeReadiness({
     status: cert.status,
     procedureFields: procedure?.fields ?? null,
@@ -97,9 +97,10 @@ export async function sendTaxRedemptionNotice(args: {
       computed.totalRedemptionCents !== null
         ? { cents: computed.totalRedemptionCents, citation: STATE_REDEMPTION_RULES[cert.state.toUpperCase()]?.citation ?? null }
         : { refusalReason: computed.refusalReason ?? "Eighty Chains does not compute a redemption amount for this certificate." },
+    subsequentTaxesCents: subsequentTaxTotalCents(recordedTaxes),
     operatorAmount:
       args.operatorAmountCents != null && args.operatorAmountSource
-        ? { cents: args.operatorAmountCents, source: args.operatorAmountSource }
+        ? { cents: args.operatorAmountCents, source: args.operatorAmountSource, asOf: args.operatorAmountAsOf ?? null }
         : null,
     ownerName: cert.ownerName,
     ownerAddress: cert.ownerAddress ?? null,
@@ -173,6 +174,7 @@ export async function sendTaxRedemptionNotice(args: {
       expectedDeliveryDate: receipt.expectedDeliveryDate,
       amountCents: readiness.amount.cents,
       amountBasis: readiness.amount.basis,
+      amountBasisText: readiness.amount.basisText,
     },
     recordedBy: args.recordedByUserId,
   });
