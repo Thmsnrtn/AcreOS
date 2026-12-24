@@ -27,6 +27,7 @@
  *      pre-cure ones — a migration may move a job, never rename it.
  */
 
+import { hourIn, isQuietAt, quietWindow } from "../../server/utils/quietHours";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -106,6 +107,7 @@ const svc = vi.hoisted(() => ({
   optOut: vi.fn(async (_now: Date) => ({ alerted: 2, expired: 1 })),
   giving: vi.fn(async (_now: Date) => ({ month: "2026-11", payingMembers: 42, pledgeCents: 12345 })),
   collateral: vi.fn(async () => ({ checked: 7, parcels: 9, alerts: 1, notWatched: 2 })),
+  push: vi.fn(async () => ({ due: 3, delivered: 2 })),
 }));
 vi.mock("../../server/services/trust/ownerOptOut", () => ({
   runOwnerOptOutDeadlineCheck: svc.optOut,
@@ -113,6 +115,7 @@ vi.mock("../../server/services/trust/ownerOptOut", () => ({
 vi.mock("../../server/services/trust/givingService", () => ({
   computeGivingMonth: svc.giving,
 }));
+vi.mock("../../server/jobs/redemptionPush", () => ({ runRedemptionPush: svc.push }));
 vi.mock("../../server/services/trust/collateralWatchService", () => ({
   runCollateralWatch: svc.collateral,
 }));
@@ -121,6 +124,7 @@ import {
   startOwnerOptOutDeadlinesJob,
   startGivingMonthlyJob,
   startCollateralWatchJob,
+  startRedemptionPushJob,
   startTrustWallClockJobs,
 } from "../../server/jobs/wallClockDailyJobs";
 
@@ -159,6 +163,7 @@ beforeEach(() => {
   svc.optOut.mockClear();
   svc.giving.mockClear();
   svc.collateral.mockClear();
+  svc.push.mockClear();
 });
 
 afterEach(() => {
@@ -256,11 +261,41 @@ describe("collateral_watch — pinned to 09:00 UTC, no catch-up", () => {
   });
 });
 
-describe("startTrustWallClockJobs — the aggregator starts all three", () => {
-  it("invokes all three starters (their registrations are pinned in the describes above)", () => {
+describe("redemption_push — sent while people are awake, no catch-up", () => {
+  it("fires once a day, outside the default quiet hours in every state, winter and summer", async () => {
+    for (const boot of [Date.UTC(2027, 0, 15, 3, 0), Date.UTC(2027, 6, 15, 3, 0)]) {
+      schedules.calls.length = 0;
+      clockCtl.nowMs = boot;
+      startRedemptionPushJob();
+      await flushImports();
+      const s = schedules.calls.find((c) => c.name === "redemption_push")!;
+      expect(s.intervalMs).toBe(DAY_MS);
+      const sentAt = new Date(boot + (s.initialDelayMs ?? 0));
+      // The alerts it reads are keyed to the UTC day the 03:15 refresh ran in.
+      expect(sentAt.getUTCDate()).toBe(new Date(boot).getUTCDate());
+      expect(sentAt.getUTCHours()).toBeGreaterThan(3);
+      for (const zone of ["Pacific/Honolulu", "America/Anchorage", "America/Los_Angeles", "America/Phoenix", "America/Denver", "America/Chicago", "America/New_York"]) {
+        expect(isQuietAt(quietWindow({ enabled: true })!, hourIn(zone, sentAt)), `${zone} at ${sentAt.toISOString()}`).toBe(false);
+      }
+    }
+  });
+
+  it("does not run at boot: a second run on the same day would buzz twice", async () => {
+    clockCtl.nowMs = Date.UTC(2027, 0, 15, 19, 0);
+    startRedemptionPushJob();
+    await flushImports();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(svc.push).not.toHaveBeenCalled();
+    await schedules.calls[0].run();
+    expect(svc.push).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("startTrustWallClockJobs — the aggregator starts all of them", () => {
+  it("invokes every starter (their registrations are pinned in the describes above)", () => {
     // Each starter logs its registration line synchronously on entry,
-    // before its async scheduler import — so the three lines are the
-    // deterministic proof the aggregator wired all three. (Asserting
+    // before its async scheduler import — so the lines are the
+    // deterministic proof the aggregator wired them all. (Asserting
     // the three schedule registrations here would need three
     // concurrent dynamic imports of one module to settle under fake
     // timers, which vite-node's runner does not do reliably; the
@@ -273,6 +308,7 @@ describe("startTrustWallClockJobs — the aggregator starts all three", () => {
       expect.stringContaining("owner opt-out deadlines"),
       expect.stringContaining("giving pledge"),
       expect.stringContaining("collateral watch"),
+      expect.stringContaining("redemption deadline push"),
     ]);
   });
 });
