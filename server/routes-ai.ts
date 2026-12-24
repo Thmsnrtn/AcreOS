@@ -12,7 +12,7 @@ import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { countPaxMessage, type PaxMessage } from "./services/paxMessageCount";
-import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, PaxAiPausedError } from "./ai/executive";
+import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, outOfCreditMessage, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
 import { preparePaxAttachments } from "./ai/paxAttachments";
 import { resolvePaxMentions } from "./ai/paxMentions";
@@ -449,7 +449,7 @@ export function registerAIRoutes(app: Express): void {
         // as "Insufficient credits." to a customer who has plenty.
         return Errors.serviceUnavailable(
           res,
-          "The AI provider is temporarily out of credits. We've been notified — please try again shortly.",
+          outOfCreditMessage(error.onOwnKey),
         );
       }
       if (error instanceof PaxAiPausedError) {
@@ -712,22 +712,20 @@ export function registerAIRoutes(app: Express): void {
         return;
       }
       logger.error(`AI Stream error at step=${step}`, error instanceof Error ? error : undefined);
-      const providerOutOfCredits =
-        "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
       if (!res.headersSent) {
         // Nothing has gone out yet: an ordinary refusal, as /api/ai/chat gives.
         res.removeHeader("Content-Type");
         if (error instanceof PaxAiPausedError) {
           return refusePaxPaused(res, error);
         }
-        if (error instanceof ProviderCreditError) return Errors.serviceUnavailable(res, providerOutOfCredits);
+        if (error instanceof ProviderCreditError) return Errors.serviceUnavailable(res, outOfCreditMessage(error.onOwnKey));
         return Errors.internal(res, error);
       }
       const reason =
         error instanceof PaxAiPausedError
           ? error.message
           : error instanceof ProviderCreditError
-            ? providerOutOfCredits
+            ? outOfCreditMessage(error.onOwnKey)
             : "Something went wrong on our side and Pax couldn't finish this answer. Please try again.";
       res.write(`data: ${JSON.stringify({ type: "error", error: reason })}\n\n`);
       res.end();

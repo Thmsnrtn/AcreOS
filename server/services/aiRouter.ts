@@ -9,6 +9,7 @@ import { MODELS, priceFor, isKnownModel, OPENAI_DIRECT_MODELS, openAiModelIdFor 
 import { ANTHROPIC_CACHE_MIN_CHARS } from "./promptCache";
 import { checkQuota, recordUsage, AIQuotaExceeded } from "./aiQuotaService";
 import { withAiConcurrencySlot } from "./aiConcurrency";
+import { reportAiCreditRefusal } from "./aiProviderCredit";
 import {
   recordAiCall as recordCascadeCall,
   complexityClassFromTaskType,
@@ -1530,6 +1531,7 @@ async function routeAITaskUnbounded(
       ?? 0;
   } catch (err: any) {
     const latencyMs = clock.nowMs() - startTime;
+    reportAiCreditRefusal(err, { provider, byok: !!config.byok });
     // P1-5 R5: a failed attempt is NOT $0. The provider may have billed
     // tokens before the failure (timeout after generation, mid-stream
     // drop, the SDK's own retry); with no usage block to read, record
