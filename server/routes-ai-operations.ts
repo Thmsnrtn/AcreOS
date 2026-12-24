@@ -167,6 +167,7 @@ import { BuyerMatchPropertyNotFoundError, BuyerMatchRefusal } from "./services/b
 import { Errors, sendErrorWithFields } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 
 export function registerAIOperationsRoutes(app: Express): void {
   const router = createRouter();
@@ -477,6 +478,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         limit: Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50),
         offset: req.query.offset ? parseInt(req.query.offset as string) : 0,
         status: req.query.status as string | undefined,
+        viewer: await leadViewerForRequest(req),
       };
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
@@ -487,8 +489,8 @@ export function registerAIOperationsRoutes(app: Express): void {
       // (DEFECT-0171). Without it the response stays the bare array the
       // founder AI console reads.
       if (req.query.withTotal === "1") {
-        const { severities, status } = options;
-        const counts = await portfolioSentinelService.countActiveAlerts(org.id, { severities, status });
+        const { severities, status, viewer } = options;
+        const counts = await portfolioSentinelService.countActiveAlerts(org.id, { severities, status, viewer });
         return res.json({ alerts, total: counts.total, bySeverity: counts.bySeverity });
       }
 
@@ -506,13 +508,14 @@ export function registerAIOperationsRoutes(app: Express): void {
       const { action, resolution, userId } = req.body;
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
+      const viewer = await leadViewerForRequest(req);
       let alert;
       if (action === "acknowledge") {
-        alert = await portfolioSentinelService.acknowledgeAlert(org.id, alertId, userId);
+        alert = await portfolioSentinelService.acknowledgeAlert(org.id, alertId, userId, viewer);
       } else if (action === "resolve") {
-        alert = await portfolioSentinelService.resolveAlert(org.id, alertId, resolution);
+        alert = await portfolioSentinelService.resolveAlert(org.id, alertId, resolution, viewer);
       } else if (action === "dismiss") {
-        alert = await portfolioSentinelService.dismissAlert(org.id, alertId);
+        alert = await portfolioSentinelService.dismissAlert(org.id, alertId, viewer);
       }
       
       if (!alert) {

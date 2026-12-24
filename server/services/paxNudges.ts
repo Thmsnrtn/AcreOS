@@ -15,6 +15,7 @@ import { getPaxControls } from "./paxControls";
 import { clock } from "../utils/clock";
 import { orgToday } from "../utils/orgToday";
 import { pushOrgEvent } from "./orgPushFanout";
+import { aboutVisibleTo, nudgeSubject, visiblePage, type LeadViewer } from "./noticeLeadScope";
 
 /**
  * Phone push for a freshly created nudge (autonomy gap slice 7).
@@ -47,6 +48,36 @@ function pushUrgentNudge(
 }
 
 const MAX_NUDGES_PER_ORG = 5;
+
+/** The open cards this person may see, most urgent first. */
+export function openNudgesFor(orgId: number, viewer: LeadViewer, limit = 5): Promise<Array<typeof paxNudges.$inferSelect>> {
+  const now = clock.now();
+  return visiblePage(
+    viewer,
+    { limit },
+    async (take, skip) => {
+      const page = db.select().from(paxNudges)
+        .where(and(
+          eq(paxNudges.organizationId, orgId),
+          isNull(paxNudges.dismissedAt),
+          // Exclude snoozed nudges (snoozedUntil IS NULL OR snoozedUntil < NOW)
+          or(isNull(paxNudges.snoozedUntil), lte(paxNudges.snoozedUntil, now)),
+        ))
+        .orderBy(paxNudges.priority, paxNudges.createdAt, paxNudges.id)
+        .limit(take);
+      return skip ? page.offset(skip) : page;
+    },
+    (cards) => aboutVisibleTo(orgId, viewer, cards, nudgeSubject),
+  );
+}
+
+/** Whether this person may act on a card. One they may not see is, to them, one that is not there. */
+export async function mayActOnNudge(orgId: number, viewer: LeadViewer, nudgeId: number): Promise<boolean> {
+  if (!viewer.scope) return true;
+  const card = await db.select().from(paxNudges).where(and(eq(paxNudges.organizationId, orgId), eq(paxNudges.id, nudgeId)));
+  return (await aboutVisibleTo(orgId, viewer, card, nudgeSubject)).length > 0;
+}
+
 // Interval before regenerating nudges for an org (6 hours)
 const REGEN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -142,6 +173,8 @@ async function generateNudgesForOrg(org: Organization): Promise<void> {
         organizationId: orgId,
         content: `${overdueTasks.length} tasks are overdue. The oldest: "${overdueTasks[0]?.title}".`,
         category: "task_due",
+        entityType: "task",
+        entityId: overdueTasks[0]?.id,
         priority: 3,
         actionPrompt: `/tasks — I have ${overdueTasks.length} overdue tasks. Help me prioritize and tackle them.`,
       });
@@ -182,6 +215,8 @@ async function generateNudgesForOrg(org: Organization): Promise<void> {
         organizationId: orgId,
         content: `${newLeads.length} new leads added this month. Score and prioritize them to keep your pipeline fresh.`,
         category: "opportunity",
+        // A count over the whole organization's leads, so it is about leads and no one of them.
+        entityType: "lead",
         priority: 5,
         actionPrompt: `/score — I have ${newLeads.length} new leads this month. Score them and identify the best acquisition opportunities.`,
       });
@@ -331,7 +366,7 @@ export async function handleDomainEvent(event: {
       // Push via SSE to connected clients
       try {
         const { pushObservationSSE } = await import("../routes-ai");
-        pushObservationSSE(orgId, { type: "nudge", ...nudge });
+        await pushObservationSSE(orgId, { type: "nudge", ...nudge }, nudgeSubject(nudge));
       } catch {}
 
       // Phone push (urgent cards only; best-effort, never throws).

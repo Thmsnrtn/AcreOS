@@ -23,6 +23,7 @@ import { eq, and, desc, gte, ne, sql, like, lt, lte, isNull } from "drizzle-orm"
 import { logger } from "../utils/logger";
 import { publishableCrossOrgLearnings } from "./paxLearning";
 import { clock } from "../utils/clock";
+import { observationsVisibleTo, observationSubject, visiblePage, type LeadViewer } from "./noticeLeadScope";
 
 export type ObservationSeverity = 'info' | 'low' | 'medium' | 'high';
 export type NotificationType = 'none' | 'passive' | 'active';
@@ -435,32 +436,40 @@ class PaxObserverService {
     // Push via SSE to connected clients
     try {
       const { pushObservationSSE } = await import("../routes-ai");
-      pushObservationSSE(observation.organizationId, {
+      await pushObservationSSE(observation.organizationId, {
         id: observation.id,
         type: observation.type,
         severity: observation.severity,
         title: observation.title,
         description: observation.description,
         createdAt: observation.createdAt ?? clock.now(),
-      });
+      }, observationSubject(observation));
     } catch {}
   }
 
   /**
-   * Get active observations for an organization
+   * Get active observations for an organization, of which `viewer` sees the ones they may
    */
-  async getActiveObservations(orgId: number, limit = 20): Promise<PaxObservation[]> {
+  async getActiveObservations(orgId: number, limit = 20, viewer: LeadViewer = {}): Promise<PaxObservation[]> {
     try {
-      return await db
-        .select()
-        .from(paxObservations)
-        .where(and(
-          eq(paxObservations.organizationId, orgId),
-          ne(paxObservations.status, 'dismissed'),
-          ne(paxObservations.status, 'auto_resolved')
-        ))
-        .orderBy(desc(paxObservations.detectedAt))
-        .limit(limit);
+      return await visiblePage(
+        viewer,
+        { limit },
+        async (take, skip) => {
+          const page = db
+            .select()
+            .from(paxObservations)
+            .where(and(
+              eq(paxObservations.organizationId, orgId),
+              ne(paxObservations.status, 'dismissed'),
+              ne(paxObservations.status, 'auto_resolved')
+            ))
+            .orderBy(desc(paxObservations.detectedAt), desc(paxObservations.id))
+            .limit(take);
+          return skip ? page.offset(skip) : page;
+        },
+        (rows) => observationsVisibleTo(orgId, viewer, rows),
+      );
     } catch (error) {
       logger.error('[paxObserver] Error getting active observations', error);
       return [];
@@ -470,16 +479,22 @@ class PaxObserverService {
   /**
    * Get unread passive notifications count (for badge display)
    */
-  async getUnreadPassiveCount(orgId: number): Promise<number> {
+  async getUnreadPassiveCount(orgId: number, viewer: LeadViewer = {}): Promise<number> {
     try {
+      const unread = and(
+        eq(paxObservations.organizationId, orgId),
+        eq(paxObservations.status, 'detected'),
+        eq(paxObservations.notificationType, 'passive')
+      );
+      // The badge says "9+" past nine, so the newest 200 are enough to count a limited member's.
+      if (viewer.scope) {
+        const newest = await db.select().from(paxObservations).where(unread).orderBy(desc(paxObservations.id)).limit(200);
+        return (await observationsVisibleTo(orgId, viewer, newest)).length;
+      }
       const result = await db
         .select({ count: sql<number>`count(*)` })
         .from(paxObservations)
-        .where(and(
-          eq(paxObservations.organizationId, orgId),
-          eq(paxObservations.status, 'detected'),
-          eq(paxObservations.notificationType, 'passive')
-        ));
+        .where(unread);
 
       return result[0]?.count || 0;
     } catch (error) {
@@ -496,8 +511,16 @@ class PaxObserverService {
    * id alone let any authenticated user acknowledge or dismiss ANOTHER tenant's
    * Pax observation.
    */
-  async acknowledgeObservation(organizationId: number, observationId: number): Promise<boolean> {
+  async acknowledgeObservation(organizationId: number, observationId: number, viewer: LeadViewer = {}): Promise<boolean> {
     try {
+      // One this person may not see is, to them, one that is not there: nothing changes, and the answer is the same.
+      if (viewer.scope) {
+        const named = await db
+          .select()
+          .from(paxObservations)
+          .where(and(eq(paxObservations.id, observationId), eq(paxObservations.organizationId, organizationId)));
+        if ((await observationsVisibleTo(organizationId, viewer, named)).length === 0) return true;
+      }
       await db
         .update(paxObservations)
         .set({

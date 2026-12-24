@@ -22,6 +22,7 @@ import {
 import { relative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Verbs } from "@/lib/labels";
+import { mentionNotice } from "@/lib/mention-notice";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -345,8 +346,10 @@ export function TeamChatPanel() {
         if (!r.ok) return r.json().then(e => Promise.reject(e));
         return r.json();
       }),
-    onSuccess: (newMsg: TeamMessage) => {
+    onSuccess: (newMsg: TeamMessage & { notNotified?: string[] }) => {
       setDraft("");
+      const notice = mentionNotice(newMsg.notNotified, "conversation");
+      if (notice) toast(notice);
       qc.setQueryData(
         ["/api/team-messaging/messages", activeConvId],
         (old: MessagesResponse | undefined) =>

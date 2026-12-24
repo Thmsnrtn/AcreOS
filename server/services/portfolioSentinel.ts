@@ -12,13 +12,14 @@ import {
   type PortfolioAlert,
   type Property,
 } from "@shared/schema";
-import { eq, and, desc, gte, lte, or, isNull, sql } from "drizzle-orm";
+import { eq, and, desc, gte, inArray, or, sql } from "drizzle-orm";
 import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
+import { aboutVisibleTo, type LeadViewer } from "./noticeLeadScope";
 export type AlertType = "tax_due" | "market_change" | "competitor_activity" | "maintenance" | "document_expiring" | "compliance";
 export type AlertSeverity = "low" | "medium" | "high" | "critical";
 
@@ -27,6 +28,8 @@ export interface AlertFilterOptions {
   severities?: AlertSeverity[];
   status?: string;
   propertyId?: number;
+  /** Who is reading. A member limited to their assigned leads gets the alerts on properties they may know about. */
+  viewer?: LeadViewer;
   limit?: number;
   offset?: number;
 }
@@ -537,7 +540,33 @@ class PortfolioSentinelService {
    * this operation: `complianceAI.acknowledgeAlert(org.id, …)` and
    * `leadQualificationService.acknowledgeAlert(org.id, …)`.
    */
-  async acknowledgeAlert(organizationId: number, alertId: number, teamMemberId: number | null): Promise<PortfolioAlert | null> {
+  /** The alerts a list or a count reads. Every alert is on a property, so a limited member's are chosen by property. */
+  private async alertsFor(organizationId: number, options: AlertFilterOptions) {
+    const conditions = activeAlertConditions(organizationId, options);
+    if (options.viewer?.scope) {
+      const on = await db.selectDistinct({ propertyId: portfolioAlerts.propertyId }).from(portfolioAlerts).where(and(...conditions));
+      conditions.push(inArray(portfolioAlerts.propertyId, await this.propertiesVisibleTo(organizationId, options.viewer, on)));
+    }
+    return and(...conditions);
+  }
+
+  private async propertiesVisibleTo(organizationId: number, viewer: LeadViewer, on: Array<{ propertyId: number }>): Promise<number[]> {
+    const visible = await aboutVisibleTo(organizationId, viewer, on, (p) => ({ kind: "record", entityType: "property", entityId: p.propertyId }));
+    return visible.map((p) => p.propertyId);
+  }
+
+  /** An alert a limited member may not see is, to them, one that is not there. */
+  private async maySeeAlert(organizationId: number, alertId: number, viewer: LeadViewer): Promise<boolean> {
+    if (!viewer.scope) return true;
+    const on = await db
+      .select({ propertyId: portfolioAlerts.propertyId })
+      .from(portfolioAlerts)
+      .where(and(eq(portfolioAlerts.id, alertId), eq(portfolioAlerts.organizationId, organizationId)));
+    return (await this.propertiesVisibleTo(organizationId, viewer, on)).length > 0;
+  }
+
+  async acknowledgeAlert(organizationId: number, alertId: number, teamMemberId: number | null, viewer: LeadViewer = {}): Promise<PortfolioAlert | null> {
+    if (!(await this.maySeeAlert(organizationId, alertId, viewer))) return null;
     const [updated] = await db
       .update(portfolioAlerts)
       .set({
@@ -552,7 +581,8 @@ class PortfolioSentinelService {
     return updated || null;
   }
 
-  async resolveAlert(organizationId: number, alertId: number, resolution: string): Promise<PortfolioAlert | null> {
+  async resolveAlert(organizationId: number, alertId: number, resolution: string, viewer: LeadViewer = {}): Promise<PortfolioAlert | null> {
+    if (!(await this.maySeeAlert(organizationId, alertId, viewer))) return null;
     const [updated] = await db
       .update(portfolioAlerts)
       .set({
@@ -567,7 +597,8 @@ class PortfolioSentinelService {
     return updated || null;
   }
 
-  async dismissAlert(organizationId: number, alertId: number): Promise<PortfolioAlert | null> {
+  async dismissAlert(organizationId: number, alertId: number, viewer: LeadViewer = {}): Promise<PortfolioAlert | null> {
+    if (!(await this.maySeeAlert(organizationId, alertId, viewer))) return null;
     const [updated] = await db
       .update(portfolioAlerts)
       .set({
@@ -587,7 +618,7 @@ class PortfolioSentinelService {
     const alerts = await db
       .select()
       .from(portfolioAlerts)
-      .where(and(...activeAlertConditions(organizationId, options)))
+      .where(await this.alertsFor(organizationId, options))
       .orderBy(
         sql`CASE ${portfolioAlerts.severity} 
           WHEN 'critical' THEN 1 
@@ -616,7 +647,7 @@ class PortfolioSentinelService {
     const rows = await db
       .select({ severity: portfolioAlerts.severity, alertType: portfolioAlerts.alertType, n: alertRowCount })
       .from(portfolioAlerts)
-      .where(and(...activeAlertConditions(organizationId, options)))
+      .where(await this.alertsFor(organizationId, options))
       .groupBy(portfolioAlerts.severity, portfolioAlerts.alertType);
 
     const counts: AlertCounts = { total: 0, bySeverity: {}, byType: {} };
@@ -629,7 +660,8 @@ class PortfolioSentinelService {
     return counts;
   }
 
-  async getPropertyAlerts(organizationId: number, propertyId: number): Promise<PortfolioAlert[]> {
+  async getPropertyAlerts(organizationId: number, propertyId: number, viewer: LeadViewer = {}): Promise<PortfolioAlert[]> {
+    if ((await this.propertiesVisibleTo(organizationId, viewer, [{ propertyId }])).length === 0) return [];
     const alerts = await db
       .select()
       .from(portfolioAlerts)
@@ -644,16 +676,17 @@ class PortfolioSentinelService {
     return alerts;
   }
 
-  async generateAlertSummary(organizationId: number): Promise<string> {
+  async generateAlertSummary(organizationId: number, viewer: LeadViewer = {}): Promise<string> {
     // The totals are counted over every open alert; the page below is only
     // the worst-first sample whose titles the summary quotes.
-    const counts = await this.countActiveAlerts(organizationId);
+    const counts = await this.countActiveAlerts(organizationId, { viewer });
 
     if (counts.total === 0) {
+      if (viewer.scope) return "There are no active alerts on the properties you can see.";
       return "Your portfolio is healthy with no active alerts. All properties are performing as expected.";
     }
 
-    const activeAlerts = await this.getActiveAlerts(organizationId);
+    const activeAlerts = await this.getActiveAlerts(organizationId, { viewer });
     const alertsByType = counts.byType;
     const alertsBySeverity = counts.bySeverity;
 
@@ -709,14 +742,14 @@ Provide a 2-3 paragraph summary with specific recommendations.`,
     }
   }
 
-  async suggestActions(organizationId: number, alertId: number): Promise<string[]> {
+  async suggestActions(organizationId: number, alertId: number, viewer: LeadViewer = {}): Promise<string[]> {
     const [alert] = await db
       .select()
       .from(portfolioAlerts)
       .where(and(eq(portfolioAlerts.id, alertId), eq(portfolioAlerts.organizationId, organizationId)))
       .limit(1);
 
-    if (!alert) {
+    if (!alert || !(await this.maySeeAlert(organizationId, alertId, viewer))) {
       return ["Alert not found"];
     }
 

@@ -46,7 +46,8 @@ describe("createNotification → WebSocket publish", () => {
     } as any);
 
     expect(sendToUser).toHaveBeenCalledTimes(1);
-    expect(sendToUser).toHaveBeenCalledWith("user-A", "notification.new", {
+    // 2026-12-21: the organization goes with it, so the person's socket in another one is not sent it.
+    expect(sendToUser).toHaveBeenCalledWith(7, "user-A", "notification.new", {
       id: 101,
       type: "team_mention",
     });
@@ -60,7 +61,7 @@ describe("createNotification → WebSocket publish", () => {
       title: "Deal moved",
     } as any);
 
-    const targetedUserIds = sendToUser.mock.calls.map((c) => c[0]);
+    const targetedUserIds = sendToUser.mock.calls.map((c) => c[1]);
     expect(targetedUserIds).toEqual(["user-A"]);
     expect(targetedUserIds).not.toContain("user-B");
   });
