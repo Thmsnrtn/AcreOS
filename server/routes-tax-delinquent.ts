@@ -15,6 +15,7 @@ import { Router, type Request, type Response } from "express";
 import { Errors, sendError } from "./utils/errors";
 import { taxDelinquentPipeline } from "./services/taxDelinquentPipeline";
 import { routeParam } from "./utils/routeParams";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 
 const router = Router();
 
@@ -30,6 +31,7 @@ router.get("/", async (req: Request, res: Response) => {
       risk: risk as string | undefined,
       limit: Math.min(parseInt(String(limit)), 200),
       page: parseInt(String(page)),
+      leadScope: await assignedLeadScopeForRequest(req),
     });
     res.json(list);
   } catch (err) {

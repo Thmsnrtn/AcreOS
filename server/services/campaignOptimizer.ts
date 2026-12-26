@@ -12,6 +12,7 @@ import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
 import { meteredChatCompletion } from "./aiSpendGuard";
 import { untrackedCampaignEngagementPhrase } from "@shared/outreach/campaignEngagement";
+import { withLoggedReplies } from "../storage/campaignReplies";
 
 /**
  * Only what is measured. Open, click and delivery rates are NOT here: nothing
@@ -20,10 +21,14 @@ import { untrackedCampaignEngagementPhrase } from "@shared/outreach/campaignEnga
  * nothing measured — and it drove a "low open rate" issue, a score penalty and
  * a subject-line suggestion on every campaign. The optimizer advises only on
  * what it can see.
+ *
+ * Both are null until a reply is logged. Replies are counted only when they
+ * are logged (shared/outreach/campaignReplies.ts), so none on record is not a
+ * 0% response rate: it scores nothing, raises no issue and asks the AI nothing.
  */
 export interface CampaignMetrics {
-  responseRate: number;
-  costPerResponse: number;
+  responseRate: number | null;
+  costPerResponse: number | null;
 }
 
 export interface OptimizationSuggestion {
@@ -32,6 +37,8 @@ export interface OptimizationSuggestion {
   reasoning: string;
   priority: "high" | "medium" | "low";
 }
+
+export type OptimizationSource = "ai" | "rules" | "none" | "no_replies";
 
 const PERFORMANCE_BENCHMARKS = {
   responseRate: { poor: 1, good: 3 },
@@ -44,17 +51,18 @@ export class CampaignOptimizerService {
     const totalResponded = campaign.totalResponded || 0;
     const spent = Number(campaign.spent) || 0;
 
-    const responseRate = totalSent > 0 ? (totalResponded / totalSent) * 100 : 0;
-    const costPerResponse = totalResponded > 0 ? spent / totalResponded : spent;
+    if (totalSent <= 0 || totalResponded <= 0) return { responseRate: null, costPerResponse: null };
 
     return {
-      responseRate: Number(responseRate.toFixed(2)),
-      costPerResponse: Number(costPerResponse.toFixed(2)),
+      responseRate: Number(((totalResponded / totalSent) * 100).toFixed(2)),
+      costPerResponse: Number((spent / totalResponded).toFixed(2)),
     };
   }
 
-  calculateOptimizationScore(campaign: Campaign): number {
+  /** Null when no reply is logged: there is nothing to score. */
+  calculateOptimizationScore(campaign: Campaign): number | null {
     const metrics = this.analyzeCampaignPerformance(campaign);
+    if (metrics.responseRate === null || metrics.costPerResponse === null) return null;
     let score = 50;
 
     if (metrics.responseRate >= PERFORMANCE_BENCHMARKS.responseRate.good) {
@@ -79,10 +87,10 @@ export class CampaignOptimizerService {
   identifyIssues(metrics: CampaignMetrics): string[] {
     const issues: string[] = [];
 
-    if (metrics.responseRate < PERFORMANCE_BENCHMARKS.responseRate.poor) {
+    if (metrics.responseRate !== null && metrics.responseRate < PERFORMANCE_BENCHMARKS.responseRate.poor) {
       issues.push("low_response_rate");
     }
-    if (metrics.costPerResponse > PERFORMANCE_BENCHMARKS.costPerResponse.poor) {
+    if (metrics.costPerResponse !== null && metrics.costPerResponse > PERFORMANCE_BENCHMARKS.costPerResponse.poor) {
       issues.push("high_cost_per_response");
     }
 
@@ -92,14 +100,19 @@ export class CampaignOptimizerService {
   /**
    * `source` says what produced the suggestions: the AI call ("ai"), the
    * built-in rules when no AI answer was available ("rules"), or nothing
-   * because the campaign meets every benchmark ("none", no AI call) — callers
+   * because the campaign meets every benchmark ("none", no AI call), or
+   * nothing because no reply is logged ("no_replies", no AI call) — callers
    * must not present a non-AI answer as AI. Past the allowance the wall's refusal propagates (it is the
    * answer, not a reason to fall back silently).
    */
   async generateOptimizations(
     campaign: Campaign,
     opts: { origin: "customer" | "background" } = { origin: "customer" },
-  ): Promise<{ suggestions: OptimizationSuggestion[]; source: "ai" | "rules" | "none" }> {
+  ): Promise<{ suggestions: OptimizationSuggestion[]; source: OptimizationSource }> {
+    if (this.analyzeCampaignPerformance(campaign).responseRate === null) {
+      return { suggestions: [], source: "no_replies" };
+    }
+
     const openai = getOpenAIClient();
     if (!openai) {
       logger.info("OpenAI API key not configured, skipping AI optimization generation");
@@ -208,7 +221,7 @@ Respond in JSON format:
     const metrics = this.analyzeCampaignPerformance(campaign);
     const suggestions: OptimizationSuggestion[] = [];
 
-    if (metrics.responseRate < PERFORMANCE_BENCHMARKS.responseRate.poor) {
+    if (metrics.responseRate !== null && metrics.responseRate < PERFORMANCE_BENCHMARKS.responseRate.poor) {
       suggestions.push({
         type: "audience",
         suggestion: "Refine your target audience criteria. Focus on property owners with higher motivation indicators such as out-of-state owners, properties with back taxes, or inherited properties.",
@@ -217,7 +230,7 @@ Respond in JSON format:
       });
     }
 
-    if (metrics.costPerResponse > PERFORMANCE_BENCHMARKS.costPerResponse.poor) {
+    if (metrics.costPerResponse !== null && metrics.costPerResponse > PERFORMANCE_BENCHMARKS.costPerResponse.poor) {
       suggestions.push({
         type: "budget",
         suggestion: "Consider reallocating budget to higher-performing segments. Pause spending on lists or demographics with zero responses, and increase investment in segments showing positive engagement.",
@@ -230,15 +243,16 @@ Respond in JSON format:
   }
 
   async optimizeCampaign(
-    campaign: Campaign,
+    stored: Campaign,
     opts: { origin: "customer" | "background" } = { origin: "customer" },
   ): Promise<{
     metrics: CampaignMetrics;
-    score: number;
+    score: number | null;
     suggestions: OptimizationSuggestion[];
     savedOptimizations: number;
-    source: "ai" | "rules" | "none";
+    source: OptimizationSource;
   }> {
+    const [campaign] = await withLoggedReplies(stored.organizationId, [stored]);
     const metrics = this.analyzeCampaignPerformance(campaign);
     const score = this.calculateOptimizationScore(campaign);
     const { suggestions, source } = await this.generateOptimizations(campaign, opts);
@@ -263,7 +277,8 @@ Respond in JSON format:
 
     await db.update(campaigns)
       .set({
-        lastOptimizedAt: clock.now(),
+        // Nothing was analyzed when no reply is logged.
+        lastOptimizedAt: source === "no_replies" ? campaign.lastOptimizedAt : clock.now(),
         optimizationScore: score,
         updatedAt: clock.now(),
       })
@@ -290,7 +305,12 @@ Respond in JSON format:
     };
 
     try {
-      const campaignsToProcess = await storage.getCampaignsNeedingOptimization(organizationId);
+      // A campaign with no logged reply has nothing to analyze, so it is left
+      // out before anything is reserved: it used to be read as a 0% response
+      // rate and spend an AI turn (and past the allowance, credits) on advice
+      // about a number nobody measured.
+      const due = await storage.getCampaignsNeedingOptimization(organizationId);
+      const campaignsToProcess = (await withLoggedReplies(organizationId, due)).filter((c) => (c.totalResponded ?? 0) > 0);
 
       for (const campaign of campaignsToProcess.slice(0, limit)) {
         // Same rule as a Pax turn (founder decision 2026-10-17), decided per
@@ -331,19 +351,19 @@ Respond in JSON format:
   async getCampaignAnalytics(organizationId: number): Promise<{
     totalCampaigns: number;
     activeCampaigns: number;
-    averageResponseRate: number;
+    averageResponseRate: number | null;
     totalSpent: number;
     totalResponses: number;
-    averageCostPerResponse: number;
+    averageCostPerResponse: number | null;
     topPerformingCampaigns: Array<{
       id: number;
       name: string;
       responseRate: number;
-      score: number;
+      score: number | null;
     }>;
     campaignsNeedingAttention: number;
   }> {
-    const allCampaigns = await storage.getCampaigns(organizationId);
+    const allCampaigns = await withLoggedReplies(organizationId, await storage.getCampaigns(organizationId));
     
     let totalResponseRate = 0;
     let totalSpent = 0;
@@ -354,14 +374,13 @@ Respond in JSON format:
       id: number;
       name: string;
       responseRate: number;
-      score: number;
+      score: number | null;
     }> = [];
 
     for (const campaign of allCampaigns) {
       const metrics = this.analyzeCampaignPerformance(campaign);
       const score = this.calculateOptimizationScore(campaign);
 
-      totalResponseRate += metrics.responseRate;
       totalSpent += Number(campaign.spent) || 0;
       totalResponses += campaign.totalResponded || 0;
 
@@ -369,10 +388,13 @@ Respond in JSON format:
         activeCampaigns++;
       }
 
-      if (score < 50) {
+      if (score !== null && score < 50) {
         needingAttention++;
       }
 
+      // No logged reply, no rate: left out of the average and the ranking.
+      if (metrics.responseRate === null) continue;
+      totalResponseRate += metrics.responseRate;
       campaignsWithMetrics.push({
         id: campaign.id,
         name: campaign.name,
@@ -381,17 +403,17 @@ Respond in JSON format:
       });
     }
 
-    const campaignCount = allCampaigns.length || 1;
-
     return {
       totalCampaigns: allCampaigns.length,
       activeCampaigns,
-      averageResponseRate: Number((totalResponseRate / campaignCount).toFixed(2)),
+      averageResponseRate: campaignsWithMetrics.length > 0
+        ? Number((totalResponseRate / campaignsWithMetrics.length).toFixed(2))
+        : null,
       totalSpent,
       totalResponses,
       averageCostPerResponse: totalResponses > 0 
         ? Number((totalSpent / totalResponses).toFixed(2)) 
-        : 0,
+        : null,
       topPerformingCampaigns: campaignsWithMetrics
         .sort((a, b) => b.responseRate - a.responseRate)
         .slice(0, 5),

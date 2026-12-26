@@ -15,6 +15,7 @@
  */
 
 import { db } from "../db";
+import { appOrigin } from "../utils/appOrigin";
 import {
   organizations,
   leads,
@@ -249,7 +250,7 @@ async function sendMilestoneReferralNudge(
     "milestone_nudge",
     {
       milestoneLabel: label,
-      subject: `🎉 Congrats on reaching ${label} with AcreOS!`,
+      subject: `🎉 Congrats on reaching ${label} with Eighty Chains!`,
     },
     { to: email, organizationId: orgId },
   );
@@ -284,9 +285,9 @@ async function triggerRescue(
     {
       subject: "We noticed you haven't been around lately",
       headline: "Haven't seen you in a while",
-      body: `We noticed you haven't logged into AcreOS recently. We want to make sure you're getting value from the platform.\n\nIs there something you're struggling with? A feature you wish existed? We'd love to hear from you — just reply to this email.\n\nOr log in now to pick up where you left off.`,
+      body: `We noticed you haven't logged into Eighty Chains recently. We want to make sure you're getting value from the platform.\n\nIs there something you're struggling with? A feature you wish existed? We'd love to hear from you — just reply to this email.\n\nOr log in now to pick up where you left off.`,
       ctaText: "Log back in",
-      ctaUrl: `${process.env.APP_URL ?? "https://app.acreos.io"}/today`,
+      ctaUrl: `${appOrigin()}/today`,
     },
     { to: email, organizationId: orgId },
   );
@@ -324,7 +325,7 @@ export const churnEngine = {
           sql`${organizations.subscriptionTier} != 'free'`,
           // The founder's own org (enterprise, rarely "active" in the product)
           // is not a customer: scoring it raised a quiet-payer churn signal
-          // that ranked retain_at_risk against AcreOS itself every tick.
+          // that ranked retain_at_risk against Eighty Chains itself every tick.
           sql`coalesce(${organizations.isFounder}, false) = false`
         )
       )

@@ -1,18 +1,19 @@
 /**
  * Growth Ad Service
  *
- * Runs AcreOS's own paid acquisition campaigns on Meta (Facebook/Instagram).
+ * Runs Eighty Chains' own paid acquisition campaigns on Meta (Facebook/Instagram).
  * This is DIFFERENT from metaAdsService.ts which runs campaigns for app users.
  *
  * Uses founder-owned Meta ad account credentials stored in founder_ad_accounts table.
  *
  * Templates:
- *   - land_investors_signup   → Targets property investors to sign up for AcreOS
+ *   - land_investors_signup   → Targets property investors to sign up for Eighty Chains
  *   - retargeting_visitors    → Retargets landing page visitors who didn't convert
  *   - lookalike_subscribers   → Custom audience of current subscribers + lookalike
  */
 
 import type { FounderAdAccount } from "@shared/schema";
+import { APP_ORIGIN } from "@shared/brand";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -115,7 +116,7 @@ const CAMPAIGN_TEMPLATES: Record<string, CampaignTemplate> = {
     adCopy: {
       headline: "Run Your Land Business on Autopilot",
       primaryText:
-        "AcreOS is the all-in-one CRM built for property investors — deepest in land. AI-powered lead scoring, automated follow-ups, deal pipelines, and seller financing — all in one place. Try free for 14 days.",
+        "Eighty Chains is the all-in-one CRM built for property investors — deepest in land. AI-powered lead scoring, automated follow-ups, deal pipelines, and seller financing — all in one place. Try free for 14 days.",
       description: "Built for serious property investors.",
       callToAction: "LEARN_MORE",
     },
@@ -134,9 +135,9 @@ const CAMPAIGN_TEMPLATES: Record<string, CampaignTemplate> = {
       custom_audiences: [],
     },
     adCopy: {
-      headline: "You Checked Out AcreOS — Here's What You're Missing",
+      headline: "You Checked Out Eighty Chains — Here's What You're Missing",
       primaryText:
-        "Stop managing land deals in spreadsheets. AcreOS automates your follow-ups, scores your leads with AI, and tracks every deal to close. Start your free trial today.",
+        "Stop managing land deals in spreadsheets. Eighty Chains automates your follow-ups, scores your leads with AI, and tracks every deal to close. Start your free trial today.",
       description: "14-day free trial, no credit card required.",
       callToAction: "SIGN_UP",
     },
@@ -157,7 +158,7 @@ const CAMPAIGN_TEMPLATES: Record<string, CampaignTemplate> = {
     adCopy: {
       headline: "The CRM Built for Property Investors",
       primaryText:
-        "Source more deals, automate follow-ups, and close faster with AcreOS. AI deal scoring. Seller financing tracking. 14-day free trial.",
+        "Source more deals, automate follow-ups, and close faster with Eighty Chains. AI deal scoring. Seller financing tracking. 14-day free trial.",
       description: "The property-investor operating system.",
       callToAction: "LEARN_MORE",
     },
@@ -203,7 +204,7 @@ export interface CampaignStats {
 
 class GrowthAdService {
   /**
-   * Launches a new AcreOS growth campaign on Meta.
+   * Launches a new Eighty Chains growth campaign on Meta.
    * Returns the Meta campaign ID, or null if a real API key isn't configured.
    */
   async launchCampaign(input: LaunchCampaignInput): Promise<string | null> {
@@ -216,7 +217,7 @@ class GrowthAdService {
       : `act_${adAccount.adAccountId}`;
 
     // Derive the landing page URL — use META_APP_URL env or fall back to placeholder
-    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || "https://app.acreos.io";
+    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || APP_ORIGIN;
     const landingUrl = `${appUrl}${template.landingPagePath}&utm_campaign=${encodeURIComponent(name)}`;
 
     // Apply country targeting override if provided
@@ -287,7 +288,7 @@ class GrowthAdService {
       ? adAccount.adAccountId
       : `act_${adAccount.adAccountId}`;
 
-    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || "https://app.acreos.io";
+    const appUrl = process.env.PUBLIC_APP_URL || process.env.META_APP_URL || APP_ORIGIN;
     const sep = template.landingPagePath.includes("?") ? "&" : "?";
     const landingUrl = `${appUrl}${template.landingPagePath}${sep}utm_campaign=${encodeURIComponent(name)}`;
 
@@ -417,7 +418,7 @@ class GrowthAdService {
   }
 
   /**
-   * Report an AcreOS conversion event to the founder's Meta pixel (CAPI).
+   * Report an Eighty Chains conversion event to the founder's Meta pixel (CAPI).
    * Called on signup and subscription.
    */
   async reportConversion(

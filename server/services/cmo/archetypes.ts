@@ -32,7 +32,7 @@ export const HOOK_ARCHETYPES: ArchetypeDef[] = [
     description:
       "Name a precise, visceral problem the viewer has felt in the last week. No vague pain. The hook is a sentence the viewer would say out loud about their own day.",
     examplePrompt:
-      "'You spent the weekend running comps on twelve parcels and ended up with two you'd actually buy.' Then demonstrate AcreOS doing the same work in 90 seconds.",
+      "'You spent the weekend running comps on twelve parcels and ended up with two you'd actually buy.' Then demonstrate Eighty Chains doing the same work in 90 seconds.",
   },
   {
     slug: "contrarian_question",
@@ -64,7 +64,7 @@ export const HOOK_ARCHETYPES: ArchetypeDef[] = [
     description:
       "Show the old way next to the new way without naming a competitor. Side-by-side timeline beats any superlative claim.",
     examplePrompt:
-      "Left: spreadsheet, twelve hours, three leads ranked. Right: AcreOS, thirty seconds, sorted queue. VO: 'Same Monday. Different operating system.'",
+      "Left: spreadsheet, twelve hours, three leads ranked. Right: Eighty Chains, thirty seconds, sorted queue. VO: 'Same Monday. Different operating system.'",
   },
   {
     slug: "objection_handle",
@@ -80,7 +80,7 @@ export const HOOK_ARCHETYPES: ArchetypeDef[] = [
     description:
       "Compress a one-week timeline of friction into 12 seconds, then end on the after state with the product. Strongest when paired with a literal calendar visual.",
     examplePrompt:
-      "Calendar week 1: scattered notes, missed calls. Week 2 with AcreOS: clean pipeline, three closed deals. VO: 'Two weeks. Same operator.'",
+      "Calendar week 1: scattered notes, missed calls. Week 2 with Eighty Chains: clean pipeline, three closed deals. VO: 'Two weeks. Same operator.'",
   },
   {
     slug: "founder_voice_direct",
@@ -88,15 +88,15 @@ export const HOOK_ARCHETYPES: ArchetypeDef[] = [
     description:
       "Cloned founder voice narrates a single specific insight. No screen graphics in the first three seconds — the voice carries it.",
     examplePrompt:
-      "VO over slow B-roll of a parcel: 'The reason most land deals die isn't the offer. It's the silence after week two.' Cut to AcreOS auto-follow-up demo.",
+      "VO over slow B-roll of a parcel: 'The reason most land deals die isn't the offer. It's the silence after week two.' Cut to Eighty Chains auto-follow-up demo.",
   },
   {
     slug: "stat_then_demo",
     displayName: "Stat then demo",
     description:
-      "Lead with a category-level stat (industry-wide, not AcreOS-specific). Then show how AcreOS solves the gap that stat implies.",
+      "Lead with a category-level stat (industry-wide, not specific to Eighty Chains). Then show how Eighty Chains solves the gap that stat implies.",
     examplePrompt:
-      "'73% of land investors lose deals to slower follow-up.' Cut to AcreOS sending an auto-drafted reply within 60 seconds of a seller text.",
+      "'73% of land investors lose deals to slower follow-up.' Cut to Eighty Chains sending an auto-drafted reply within 60 seconds of a seller text.",
   },
   {
     slug: "anti_guru_pattern_break",
@@ -118,7 +118,7 @@ export const HOOK_ARCHETYPES: ArchetypeDef[] = [
     slug: "operator_day_montage",
     displayName: "Operator day montage",
     description:
-      "Quick montage of a real operator day — calls, field visits, kids — with the AcreOS surface as the through-line. Sells the lifestyle without claiming it.",
+      "Quick montage of a real operator day — calls, field visits, kids — with the Eighty Chains surface as the through-line. Sells the lifestyle without claiming it.",
     examplePrompt:
       "Truck cab, parcel walk, kid's soccer game, evening dashboard check showing the day's work already triaged. VO: 'The platform runs while you do.'",
   },

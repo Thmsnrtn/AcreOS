@@ -195,6 +195,35 @@ describe("Deals: failed totals are not 0 / $0", () => {
     expect(byId("text-pipeline-value")?.textContent).toContain("$0");
     expect(byId("error-state-deals-totals")).toBeNull();
   });
+
+  // 2026-12-21: /deals?type= filtered the 25 rows on screen, so a page without
+  // that type read as "no deals yet" under totals that counted some.
+  describe("?type= scopes the whole book, not the page on screen", () => {
+    afterEach(() => window.history.replaceState({}, "", "/"));
+
+    it("asks the server for the type, and an empty answer is an empty view, not a new account", async () => {
+      window.history.replaceState({}, "", "/deals?type=disposition");
+      route(/\/api\/deals\?(?!.*type=)/, { ...dealsPage, data: [{ id: 1, type: "acquisition", status: "negotiating" }], total: 60 });
+      route(/\/api\/deals\?.*type=disposition/, dealsPage);
+      route(/\/api\/deals\/aggregates/, zeros);
+      await mount(<DealsPage />);
+      expect(h.calls.some((u) => /\/api\/deals\?.*type=disposition/.test(u))).toBe(true);
+      expect(byId("empty-state-deals-filtered")?.textContent).toContain("No disposition");
+      expect(text()).not.toContain("working show up here");
+      await click(byId("button-show-all-deals"));
+      expect(byId("empty-state-deals-filtered")).toBeNull();
+      expect(h.calls.some((u) => /\/api\/deals\?(?!.*type=)/.test(u))).toBe(true);
+    });
+
+    it("a type the server does not know reads as every deal, and a book with none is still the first-run state", async () => {
+      window.history.replaceState({}, "", "/deals?type=nonsense");
+      route(/\/api\/deals\?/, dealsPage);
+      route(/\/api\/deals\/aggregates/, zeros);
+      await mount(<DealsPage />);
+      expect(h.calls.some((u) => u.includes("nonsense"))).toBe(false);
+      expect(text()).toContain("working show up here");
+    });
+  });
 });
 
 // ── Finance ─────────────────────────────────────────────────────────────────
@@ -326,12 +355,13 @@ describe("Today: a failed read is not the first-run card", () => {
     expect(text()).not.toContain("Ready to find your first deal?");
   });
 
-  it("429: says 'too many refreshes' with the server's wait, not 'can't reach our servers'", async () => {
+  it("429: says it has not loaded, with the server's wait, not 'can't reach our servers'", async () => {
     h.limited = { retryAfter: "17" };
     await mount(<TodayPage />);
     const banner = byId("today-query-error");
     expect(banner).not.toBeNull();
-    expect(byId("today-query-error-description")?.textContent).toContain("Too many refreshes — try again in 17 seconds");
+    // 2026-12-21: the wording scolded a person for opening pages ("Slow down", "Too many refreshes").
+    expect(byId("today-query-error-description")?.textContent).toContain("This hasn't loaded yet. Try again in 17 seconds");
     expect(text()).not.toContain("can't reach");
     expect(text()).not.toContain("Ready to find your first deal?");
     expect(byId("today-query-error-retry-button")).not.toBeNull();
@@ -343,7 +373,7 @@ describe("Today: a failed read is not the first-run card", () => {
     route(/\/api\/today/, today(false));
     h.limited = { retryAfter: "8", only: /\/api\/dashboard\/stats/ };
     await mount(<TodayPage />);
-    expect(byId("today-query-error-description")?.textContent).toContain("try again in 8 seconds");
+    expect(byId("today-query-error-description")?.textContent).toContain("Try again in 8 seconds");
     expect(text()).not.toContain("Ready to find your first deal?");
   });
 

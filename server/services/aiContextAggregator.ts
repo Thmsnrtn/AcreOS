@@ -1,6 +1,8 @@
 import { storage } from "../storage";
 import { paxBookContext } from "../storage/paxBookContext";
 import { clock } from "../utils/clock";
+import { calendarDayIn } from "@shared/dates/calendar";
+import type { AssignedLeadScope } from "../storage/leadScope";
 import {
   listAcquiredNotesForPax,
   summarizeAcquiredBook,
@@ -48,7 +50,14 @@ export interface SystemContext {
 const CACHE_TTL_MS = 60000;
 const contextCache = new Map<number, { context: SystemContext; fetchedAt: number }>();
 
-export async function getSystemContext(organizationId: number): Promise<SystemContext> {
+/**
+ * `leadScope` narrows the lead figures and names to one team member's assigned
+ * leads. A narrowed context is built fresh and never cached: the cache is one
+ * per organization, so a stored one would be served to the next person.
+ */
+export async function getSystemContext(organizationId: number, leadScope?: AssignedLeadScope): Promise<SystemContext> {
+  if (leadScope) return buildSystemContext(organizationId, leadScope);
+
   const cached = contextCache.get(organizationId);
   if (cached && clock.nowMs() - cached.fetchedAt < CACHE_TTL_MS) {
     return cached.context;
@@ -63,7 +72,7 @@ export function invalidateContextCache(organizationId: number): void {
   contextCache.delete(organizationId);
 }
 
-async function buildSystemContext(organizationId: number): Promise<SystemContext> {
+async function buildSystemContext(organizationId: number, leadScope?: AssignedLeadScope): Promise<SystemContext> {
   const now = clock.now();
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
@@ -71,7 +80,7 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
   // over the whole book, not sums over the newest 5000 rows of each.
   const [org, book, tasks, campaigns, acquiredNotes] = await Promise.all([
     storage.getOrganization(organizationId),
-    paxBookContext(organizationId, weekAgo),
+    paxBookContext(organizationId, weekAgo, leadScope),
     storage.getTasks(organizationId),
     storage.getCampaigns(organizationId),
     // HYB-DEF-5: the acquired book is part of Pax's notes coverage. Before
@@ -90,7 +99,7 @@ async function buildSystemContext(organizationId: number): Promise<SystemContext
   const totalOutstanding = book.servicedNotes.totalOutstanding;
 
   const pendingTasks = tasks.filter(t => t.status === "pending" || t.status === "in_progress");
-  const overdueTasks = pendingTasks.filter(t => t.dueDate && new Date(t.dueDate) < now);
+  const overdueTasks = pendingTasks.filter(t => t.dueDate && new Date(t.dueDate) < calendarDayIn(now, org?.timezone));
 
   const newLeadsCount = book.leads.byStatus["new"] ?? 0;
   const leadsByStatus = book.leads.byStatus;

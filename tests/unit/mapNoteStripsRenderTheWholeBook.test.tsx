@@ -181,6 +181,14 @@ describe("failure is not an empty book; an empty book says what it left out", ()
     expect(testIds()).not.toContain("persona-map-notes-sample-excluded");
   });
 
+  // Fees and escrow are held by each note (import column, note page). The link
+  // opened the tax settings, which hold neither (fixed 2026-12-21).
+  it("note_servicer: the fee and escrow link opens the notes, not tax settings", async () => {
+    figures = () => json({ ...FIGURES, activeCount: 0, delinquentCount: 0, mostLate: null });
+    await render("note_servicer");
+    expect(host.querySelector('[data-testid="persona-map-fee-escrow"]')?.closest("a")?.getAttribute("href")).toBe("/notes");
+  });
+
   it.each(NOTE_PERSONAS)("%s: a sample-only workspace's empty state says the sample notes were left out", async (persona) => {
     figures = () => json({ ...FIGURES, activeCount: 0, outstanding: 0, financed: 0, weightedRate: null, delinquentCount: 0, mostLate: null, sampleNotesExcluded: 4 });
     const text = await render(persona);

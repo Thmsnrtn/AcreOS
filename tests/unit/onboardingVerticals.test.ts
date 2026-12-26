@@ -96,7 +96,7 @@ describe("Tailoring — the ruling's named examples", () => {
     expect(v.finish.path).toBe("/rent-roll");
   });
 
-  it("short_term_rental finishes on the Bookings tab and no longer says AcreOS only models term leases (STR-DEF-1)", () => {
+  it("short_term_rental finishes on the Bookings tab and no longer says Eighty Chains only models term leases (STR-DEF-1)", () => {
     const v = VERTICAL_ONBOARDING.short_term_rental;
     expect(v.finish.path).toBe("/leases?tab=bookings");
     const copy = `${v.dataSub} ${v.finish.blurb}`.toLowerCase();
@@ -131,7 +131,7 @@ describe("Tailoring — the ruling's named examples", () => {
   it("no vertical's data step is headed by the product instead of the vertical's job", () => {
     for (const id of BUSINESS_TYPE_IDS) {
       const heading = VERTICAL_ONBOARDING[id].dataTitle.join(" ");
-      expect(heading, id).not.toMatch(/acreos/i);
+      expect(heading, id).not.toMatch(/eighty\s*chains|acreos/i);
     }
   });
 
@@ -167,7 +167,10 @@ describe("getDataStepCopy — note-role fork", () => {
     const invest = getDataStepCopy(DATA, "note_investor", "invest");
     const originate = getDataStepCopy(DATA, "note_investor", "originate");
     expect(invest.jobHref).toBe("/notes?action=new");
-    expect(originate.jobHref).toBe("/settings?tab=tax-compliance");
+    // 2026-12-21: was the tax settings tab, under "Set origination terms". No
+    // default rate or term exists there or anywhere; the note form asks for both.
+    expect(originate.jobHref).toBe("/finance?action=new");
+    expect(`${originate.dataSub} ${originate.jobLabel}`).not.toMatch(/default rate|origination terms/i);
     expect(invest.dataSub).not.toBe(originate.dataSub);
   });
 

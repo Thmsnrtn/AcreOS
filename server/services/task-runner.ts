@@ -350,9 +350,9 @@ class TaskRunnerService {
       }, task.organizationId);
 
       // Rename the conversation to make it identifiable
-      await storage.updateAiConversation(result.conversationId, {
+      await storage.updateAiConversation(org.id, userId, result.conversationId, {
         title: `[Scheduled] ${task.name} — ${date}`,
-      }, org.id);
+      });
 
       // Log run history (insert failures swallowed, as in the Pax runner —
       // a history-write failure must not fail the run itself)

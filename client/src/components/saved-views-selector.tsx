@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type MutableRefObject } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,35 @@ interface SavedViewsSelectorProps {
   allColumns?: { key: string; label: string }[];
   onApplyView: (view: SavedView) => void;
   onColumnsChange?: (columns: string[]) => void;
+  /**
+   * False until this visit's opening filter is settled. The page owns it (a
+   * ref, not state here) because the selector can mount more than once in a
+   * visit, and a default applied twice would undo what the person chose since.
+   * A page opened by a link that already filters it starts this at true.
+   */
+  openingFilterSettled: MutableRefObject<boolean>;
+}
+
+/** The filters that narrow the list: "all", blank and missing narrow nothing. */
+function activeFilters(entries: [string, unknown][]): Map<string, string> {
+  return new Map(
+    entries
+      .filter(([, v]) => v !== "" && v !== null && v !== undefined && v !== "all")
+      .map(([field, v]) => [field, String(v)]),
+  );
+}
+
+/** Is the list on screen filtered and sorted exactly as this view says? */
+function viewIsApplied(
+  view: SavedView,
+  current: Map<string, string>,
+  sort: { field: string; order: "asc" | "desc" } | undefined,
+): boolean {
+  const wanted = activeFilters((view.filters ?? []).map((f) => [f.field, f.value]));
+  if (wanted.size !== current.size) return false;
+  for (const [field, value] of wanted) if (current.get(field) !== value) return false;
+  if ((view.sortBy ?? null) !== (sort?.field ?? null)) return false;
+  return !sort || view.sortOrder === sort.order;
 }
 
 export function SavedViewsSelector({
@@ -49,6 +78,7 @@ export function SavedViewsSelector({
   allColumns = [],
   onApplyView,
   onColumnsChange,
+  openingFilterSettled,
 }: SavedViewsSelectorProps) {
   const { toast } = useToast();
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
@@ -64,7 +94,7 @@ export function SavedViewsSelector({
     }
   });
 
-  const { data: views = [], isLoading } = useQuery<SavedView[]>({
+  const { data: views = [], isSuccess: viewsLoaded } = useQuery<SavedView[]>({
     queryKey: ["/api/saved-views", entityType],
     queryFn: async () => {
       const res = await fetch(`/api/saved-views?entityType=${entityType}`);
@@ -153,22 +183,38 @@ export function SavedViewsSelector({
     onColumnsChange(newColumns);
   };
 
+  const current = activeFilters(Object.entries(currentFilters));
+  const unfiltered = current.size === 0 && !currentSort;
   const selectedView = views.find((v) => v.id === selectedViewId);
-  const defaultView = views.find((v) => v.isDefault);
+  // The button names a view only while the list is really filtered that way.
+  // It used to name the remembered view, or the default, over an unfiltered list.
+  const appliedView = selectedView && viewIsApplied(selectedView, current, currentSort) ? selectedView : undefined;
+
+  // Their own default wins over the team's.
+  const defaultView = views.find((v) => v.isDefault && v.createdBy && !v.isShared) ?? views.find((v) => v.isDefault);
+
+  // The default view filters the list when the list opens, once per visit, and
+  // never over a filter that is already on.
+  useEffect(() => {
+    if (openingFilterSettled.current || !viewsLoaded) return;
+    openingFilterSettled.current = true;
+    if (defaultView && unfiltered) handleApplyView(defaultView);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewsLoaded]);
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" className="gap-2" data-testid="button-saved-views">
-            {selectedView ? (
+            {appliedView ? (
               <>
-                {selectedView.name}
-                {selectedView.isDefault && <Star className="w-3 h-3 text-acr-warn fill-acr-warn" aria-hidden="true" />}
+                {appliedView.name}
+                {appliedView.id === defaultView?.id && <Star className="w-3 h-3 text-acr-warn fill-acr-warn" aria-hidden="true" />}
               </>
             ) : (
               <>
-                {defaultView ? defaultView.name : "All"}
+                {unfiltered ? "All" : "Saved views"}
               </>
             )}
             <ChevronDown className="w-4 h-4" aria-hidden="true" />
@@ -209,11 +255,11 @@ export function SavedViewsSelector({
               data-testid={`dropdown-view-${view.id}`}
             >
               <div className="flex items-center gap-2">
-                {view.isDefault && <Star className="w-3 h-3 text-acr-warn fill-acr-warn" aria-hidden="true" />}
+                {view.id === defaultView?.id && <Star className="w-3 h-3 text-acr-warn fill-acr-warn" aria-hidden="true" />}
                 {view.name}
                 {view.isShared && <Badge variant="secondary" className="text-xs">Shared</Badge>}
               </div>
-              {selectedViewId === view.id && <Check className="w-4 h-4" />}
+              {appliedView?.id === view.id && <Check className="w-4 h-4" />}
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
@@ -227,18 +273,18 @@ export function SavedViewsSelector({
       {selectedView && selectedView.id > 0 && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="View actions" data-testid="button-view-actions">
+            <Button variant="ghost" size="icon" aria-label={`Actions for the view ${selectedView.name}`} data-testid="button-view-actions">
               <Settings className="w-4 h-4" aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuItem
               onClick={() => setDefaultMutation.mutate(selectedView.id)}
-              disabled={selectedView.isDefault ?? false}
+              disabled={selectedView.id === defaultView?.id}
               data-testid="button-set-default-view"
             >
               <Star className="w-4 h-4 mr-2" aria-hidden="true" />
-              Set as default
+              Set “{selectedView.name}” as default
             </DropdownMenuItem>
             <DropdownMenuItem
               className="text-destructive"
@@ -246,7 +292,7 @@ export function SavedViewsSelector({
               data-testid="button-delete-view"
             >
               <Trash2 className="w-4 h-4 mr-2" aria-hidden="true" />
-              Delete view
+              Delete “{selectedView.name}”
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

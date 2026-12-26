@@ -143,6 +143,15 @@ export function parcelKey(ref: ParcelRef): string {
 }
 
 /**
+ * An APN's letters and digits only, upper-case: "123-45-678" and "12345678"
+ * become the same string. For FINDING rows (search, candidate lookup); never
+ * proof that two parcels are one.
+ */
+export function looseApn(rawApn: string | null | undefined): string {
+  return (rawApn ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/**
  * A LOOSE key for candidate lookup. NOT an identity.
  *
  * Strips every non-alphanumeric character from the APN, so "12-345-678" and
@@ -153,7 +162,7 @@ export function parcelKey(ref: ParcelRef): string {
  * passes by accident.
  */
 export function parcelMatchKey(ref: ParcelRef): string {
-  return `${ref.state} ${ref.county} ${ref.apn.replace(/[^A-Z0-9]/g, "")}`;
+  return `${ref.state} ${ref.county} ${looseApn(ref.apn)}`;
 }
 
 /** True when both refs denote the same parcel under the strict rule. */
@@ -189,7 +198,7 @@ export function sameParcel(a: ParcelRef, b: ParcelRef): boolean {
 export function apnQueryVariants(rawApn: string | null | undefined): string[] {
   const given = collapse(rawApn ?? "");
   if (!given) return [];
-  const stripped = given.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const stripped = looseApn(given);
   const variants = [stripped, given, stripped.replace(/^0+/, "")];
   return variants.filter((v, i, arr) => v !== "" && arr.indexOf(v) === i);
 }

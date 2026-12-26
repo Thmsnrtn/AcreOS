@@ -27,11 +27,26 @@ vi.mock("../../server/storage", () => ({
   },
 }));
 
+// 2026-12-21: replies are read from the logged rows, not the stored column
+// (server/storage/campaignReplies.ts; proven on a real database in
+// campaignRepliesAreLogged.realdb.test.ts). Here `replies` is what is logged.
+const logged = vi.hoisted(() => ({ replies: 0 }));
+vi.mock("../../server/storage/campaignReplies", () => ({
+  withLoggedReplies: async (_org: number, rows: object[]) => rows.map((c) => ({ ...c, totalResponded: logged.replies })),
+}));
+
 // ── Credits mock ───────────────────────────────────────────────────────────────
 vi.mock("../../server/services/credits", () => ({
   usageMeteringService: {
     recordUsage: vi.fn().mockResolvedValue({ insufficientCredits: false }),
   },
+}));
+
+const funding = vi.hoisted(() => ({ reserve: vi.fn(async () => ({ ok: false })) }));
+vi.mock("../../server/services/paxTurnFunding", () => ({
+  paxTurnFunding: async () => ({}),
+  reservePaxTurn: funding.reserve,
+  settlePaxTurn: vi.fn(),
 }));
 
 import { CampaignOptimizerService } from "../../server/services/campaignOptimizer";
@@ -112,11 +127,11 @@ describe("CampaignOptimizerService", () => {
       expect(a).toEqual(b);
     });
 
-    it("costPerResponse equals spent when no responses (division guard)", () => {
+    // 2026-12-21: this pinned the defect. Replies count only when logged, so
+    // none on record is not a 0% rate at a cost of everything spent.
+    it("no logged reply gives no response rate and no cost per response", () => {
       const campaign = makeCampaign({ totalResponded: 0, spent: "500" });
-      const metrics = optimizer.analyzeCampaignPerformance(campaign);
-      // Service returns spent itself when totalResponded = 0
-      expect(metrics.costPerResponse).toBe(500);
+      expect(optimizer.analyzeCampaignPerformance(campaign)).toEqual({ responseRate: null, costPerResponse: null });
     });
 
     it("all metrics are numeric (no NaN)", () => {
@@ -136,20 +151,26 @@ describe("CampaignOptimizerService", () => {
 
   // ── Optimization score ─────────────────────────────────────────────────────
   describe("calculateOptimizationScore", () => {
+    // 2026-12-21: this used zero responses, which scored 25 from a response
+    // rate nobody measured. One logged reply is the poorest measured case.
     it("starts from base of 50 and adjusts up/down based on benchmarks", () => {
-      // Zero responses at $1000 spent → both measured metrics below poor
+      // One response at $1000 spent → both measured metrics below poor
       const zeroCampaign = makeCampaign({
         totalSent: 1000,
         totalDelivered: 0,
         totalOpened: 0,
         totalClicked: 0,
-        totalResponded: 0,
+        totalResponded: 1,
         spent: "1000",
       });
       const score = optimizer.calculateOptimizationScore(zeroCampaign);
       // 50 base -15 (response) -10 (cost). Opens, clicks and delivery no
       // longer subtract 25 more for numbers nobody measured.
       expect(score).toBe(25);
+    });
+
+    it("no logged reply gives no score", () => {
+      expect(optimizer.calculateOptimizationScore(makeCampaign({ totalResponded: 0, spent: "1000" }))).toBeNull();
     });
 
     it("opened / clicked / delivered on the row never move the score", () => {
@@ -188,7 +209,7 @@ describe("CampaignOptimizerService", () => {
         totalDelivered: 0,
         totalOpened: 0,
         totalClicked: 0,
-        totalResponded: 0,
+        totalResponded: 1,
         spent: "10000",
       });
 
@@ -242,6 +263,30 @@ describe("CampaignOptimizerService", () => {
       const metrics = { responseRate: 5, costPerResponse: 15 };
       const issues = optimizer.identifyIssues(metrics);
       expect(issues).toHaveLength(0);
+    });
+  });
+
+  // 2026-12-21: a campaign with nothing logged is not analyzed at all.
+  describe("no logged replies", () => {
+    it("asks the AI nothing, saves nothing and does not stamp the campaign as analyzed", async () => {
+      logged.replies = 0;
+      const { db } = await import("../../server/db");
+      const { storage } = await import("../../server/storage");
+      // The stored column says 40; nothing is logged. The column is not read.
+      const out = await optimizer.optimizeCampaign(makeCampaign({ totalResponded: 40 }));
+      expect(out).toMatchObject({ source: "no_replies", score: null, suggestions: [], savedOptimizations: 0 });
+      expect(storage.createCampaignOptimization).not.toHaveBeenCalled();
+      const set = vi.mocked(db.update).mock.results[0].value.set.mock.calls.at(-1)[0];
+      expect(set.optimizationScore).toBeNull();
+      expect(set.lastOptimizedAt).toBeNull();
+    });
+
+    it("the background run reserves nothing for it", async () => {
+      logged.replies = 0;
+      const { storage } = await import("../../server/storage");
+      vi.mocked(storage.getCampaignsNeedingOptimization).mockResolvedValue([makeCampaign({ status: "active" })]);
+      expect(await optimizer.processOrganizationCampaigns(1)).toEqual({ processed: 0, totalSuggestions: 0, creditsUsed: 0, errors: [] });
+      expect(funding.reserve).not.toHaveBeenCalled();
     });
   });
 

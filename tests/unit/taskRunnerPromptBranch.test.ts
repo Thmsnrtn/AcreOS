@@ -35,7 +35,7 @@ const H = vi.hoisted(() => ({
     getScheduledTask: vi.fn(),
     updateScheduledTask: vi.fn(async (_id: number, _u: unknown) => undefined),
     getOrganization: vi.fn(),
-    updateAiConversation: vi.fn(async (_id: number, _u: unknown, _orgId: number) => undefined),
+    updateAiConversation: vi.fn(async (_orgId: number, _userId: string, _id: number, _u: unknown) => undefined),
     createScheduledTaskRun: vi.fn(async (_run: unknown) => ({})),
     getDueScheduledTasks: vi.fn(async () => [] as unknown[]),
   },
@@ -179,10 +179,12 @@ describe("task-runner pax_prompt branch", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ taskId: 42, organizationId: 7, status: "success", conversationId: 555, summary: "All quiet overnight." });
 
+    // 2026-12-21: the rename names the person the prompt runs as, not only the organization.
     expect(H.storage.updateAiConversation).toHaveBeenCalledWith(
+      7,
+      "user-1",
       555,
       { title: expect.stringMatching(/^\[Scheduled\] Morning briefing — /) },
-      7,
     );
   });
 

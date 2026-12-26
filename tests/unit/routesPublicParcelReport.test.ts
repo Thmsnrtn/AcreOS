@@ -240,7 +240,7 @@ describe("page routes", () => {
     const shell = path.join(os.tmpdir(), `acreos-test-shell-${Date.now()}.html`);
     fs.writeFileSync(
       shell,
-      `<html><head><title>AcreOS</title><meta name="description" content="generic" /></head><body><div id="root"></div></body></html>`,
+      `<html><head><title>Eighty Chains</title><meta name="description" content="generic" /></head><body><div id="root"></div></body></html>`,
     );
     h.shellPath = shell;
     h.getExistingReport.mockResolvedValue(REPORT);
@@ -260,7 +260,7 @@ describe("page routes", () => {
     const shell = path.join(os.tmpdir(), `acreos-test-shell-${Date.now()}.html`);
     fs.writeFileSync(
       shell,
-      `<html><head><title>AcreOS</title></head><body></body></html>`,
+      `<html><head><title>Eighty Chains</title></head><body></body></html>`,
     );
     h.shellPath = shell;
     h.getExistingReport.mockResolvedValue(null);
@@ -270,6 +270,19 @@ describe("page routes", () => {
     expect(res.text).toContain('name="robots" content="noindex"');
     expect(h.getOrCreateReport).not.toHaveBeenCalled();
     fs.unlinkSync(shell);
+  });
+
+  it("the share card carries the drawn logo once, never the name in live text beside it", async () => {
+    const { buildOgSvg } = await vi.importActual<typeof import("../../server/services/publicParcelReport")>(
+      "../../server/services/publicParcelReport",
+    );
+    const { EIGHTY_CHAINS_MARK_PATHS, EIGHTY_CHAINS_NAME_PATH, LIT_PARCEL_COLOR } = await import("../../shared/brandLogo");
+    const svg = buildOgSvg(REPORT as unknown as Parameters<typeof buildOgSvg>[0]);
+    for (const d of [EIGHTY_CHAINS_MARK_PATHS.land, EIGHTY_CHAINS_MARK_PATHS.parcel, EIGHTY_CHAINS_NAME_PATH]) {
+      expect(svg.split(`d="${d}"`).length - 1).toBe(1);
+    }
+    expect(svg.split(LIT_PARCEL_COLOR).length - 1).toBe(1);
+    expect(svg).toContain(">Public parcel report</text>");
   });
 
   it("renders og.png from the saved report and 404s when absent", async () => {

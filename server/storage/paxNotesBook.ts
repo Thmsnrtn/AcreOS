@@ -17,6 +17,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "../db";
 import { leads, type Lead, type Note } from "@shared/schema";
 import { readAllNotes } from "./wholeBookReads";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 const ID_CHUNK = 1000;
 
@@ -28,14 +29,18 @@ export async function servicedNotesForPax(orgId: number): Promise<Note[]> {
   });
 }
 
-export async function borrowerLeadsById(orgId: number, ids: Array<number | null | undefined>): Promise<Map<number, Lead>> {
+export async function borrowerLeadsById(
+  orgId: number,
+  ids: Array<number | null | undefined>,
+  scope?: AssignedLeadScope,
+): Promise<Map<number, Lead>> {
   const wanted = [...new Set(ids.filter((id): id is number => typeof id === "number"))];
   const out = new Map<number, Lead>();
   for (let i = 0; i < wanted.length; i += ID_CHUNK) {
     const rows = await db
       .select()
       .from(leads)
-      .where(and(eq(leads.organizationId, orgId), inArray(leads.id, wanted.slice(i, i + ID_CHUNK)), isNull(leads.deletedAt)));
+      .where(and(eq(leads.organizationId, orgId), inArray(leads.id, wanted.slice(i, i + ID_CHUNK)), isNull(leads.deletedAt), inLeadScope(scope)));
     for (const l of rows) out.set(l.id, l);
   }
   return out;

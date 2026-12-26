@@ -537,13 +537,13 @@ class PortfolioSentinelService {
    * this operation: `complianceAI.acknowledgeAlert(org.id, …)` and
    * `leadQualificationService.acknowledgeAlert(org.id, …)`.
    */
-  async acknowledgeAlert(organizationId: number, alertId: number, userId: number): Promise<PortfolioAlert | null> {
+  async acknowledgeAlert(organizationId: number, alertId: number, teamMemberId: number | null): Promise<PortfolioAlert | null> {
     const [updated] = await db
       .update(portfolioAlerts)
       .set({
         status: "acknowledged",
         acknowledgedAt: clock.now(),
-        acknowledgedBy: userId,
+        acknowledgedBy: teamMemberId,
         updatedAt: clock.now(),
       })
       .where(and(eq(portfolioAlerts.id, alertId), eq(portfolioAlerts.organizationId, organizationId)))

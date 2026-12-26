@@ -4,7 +4,7 @@
  * ── Why ────────────────────────────────────────────────────────────────
  * The auction worksheet's "Won" button wrote a bid-log row and set the
  * listing status to `won`. It did NOT create the certificate. So in the one
- * flow AcreOS owns end to end — operator standing at a courthouse auction,
+ * flow Eighty Chains owns end to end — operator standing at a courthouse auction,
  * phone in hand, hammer just fell — the next step was to re-type the APN,
  * county, state, sale type, sale date and purchase amount into the
  * certificate form. Every field was already on the listing.
@@ -26,7 +26,7 @@
  * and calculates. The purchase money moves between the operator and the
  * county on the operator's own rails. Nothing here collects, holds, routes
  * or transfers funds, and `committedCents` is a ledger of what the operator
- * says they bid — not a balance AcreOS custodies.
+ * says they bid — not a balance Eighty Chains custodies.
  *
  * Pure module — no DB, no Express. Unit-testable without DATABASE_URL.
  */
@@ -184,7 +184,7 @@ export function buildCertificateFromWonLot(input: BuildCertificateInput): BuildC
     }
     redemptionDeadline = override;
     deadlineSource = "operator_supplied";
-    deadlineBasis = `Entered by the operator at certificate creation. AcreOS did not derive this date${
+    deadlineBasis = `Entered by the operator at certificate creation. Eighty Chains did not derive this date${
       coverage.status === "not_encoded" ? ` (${state} redemption rules are not encoded).` : "."
     }`;
   } else if (coverage.status === "preliminary") {
@@ -202,7 +202,7 @@ export function buildCertificateFromWonLot(input: BuildCertificateInput): BuildC
     return {
       ok: false,
       code: "redemption_deadline_required",
-      message: `${coverage.reason} Enter the statutory redemption deadline for this parcel and AcreOS will record the certificate with your date, marked as operator-supplied.`,
+      message: `${coverage.reason} Enter the statutory redemption deadline for this parcel and Eighty Chains will record the certificate with your date, marked as operator-supplied.`,
       coverage,
     };
   }

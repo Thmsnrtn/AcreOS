@@ -18,6 +18,7 @@
  *     the same number the ledger shows, never a marketing figure.
  */
 import { logger } from "../../utils/logger";
+import { APP_ORIGIN } from "@shared/brand";
 import { clock } from "../../utils/clock";
 
 export type ReadinessStatus = "ready" | "action_needed" | "attention";
@@ -150,7 +151,7 @@ export async function buildStepAwayReadiness(): Promise<StepAwayReadiness> {
           setTimeout(() => c.abort(), ms);
           return c.signal;
         };
-        const liveRes = await fetch("https://acreos.io/api/version", { signal: timeout(8000) });
+        const liveRes = await fetch(`${APP_ORIGIN}/api/version`, { signal: timeout(8000) });
         const live = liveRes.ok ? ((await liveRes.json()) as { sha?: string }) : null;
         if (!live?.sha) {
           checks.push({ ...base, status: "attention", detail: "The live site's /api/version is unreachable — production may be down or unhealthy.", fix: "Check the site and Fly status before stepping away." });

@@ -1,4 +1,4 @@
-# AcreOS Eval Harness v0
+# Eighty Chains Eval Harness v0
 
 Phase 2 Week 5 (P1-35). A lightweight golden-set runner that scores Pax / agent responses on three axes:
 

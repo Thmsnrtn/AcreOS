@@ -8,12 +8,16 @@ import { inArray, or } from "drizzle-orm";
 import { knowledgeBaseArticles, paxMemory, systemAlerts, organizations } from "@shared/schema";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { costClass } from "./utils/costClass";
 import { notifyFounderOfTicket } from "./services/supportNotifications";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getUserId } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { ticketForCaller } from "./services/support/ticketAccess";
+import { TICKET_WAITS_FOR_TEAM } from "./services/support/ticketResolutionSettlement";
+import { toCustomerThread, toCustomerTicketView } from "./services/customerComms/supportTicketView";
 
 export function registerSupportTicketRoutes(app: Express): void {
   const api = app;
@@ -60,14 +64,14 @@ export function registerSupportTicketRoutes(app: Express): void {
         logger.warn("[support] ticket-created founder notification failed", { ticketId: ticket.id, err: String(notifyErr) });
       }
 
-      res.status(201).json(ticket);
+      res.status(201).json(toCustomerTicketView(ticket));
     } catch (error) {
       logger.error("[support] Error creating ticket", error);
       Errors.internal(res, error);
     }
   });
   
-  // Get user's support tickets
+  // Get the signed-in user's own support tickets
   api.get("/api/support/tickets", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization!;
@@ -80,7 +84,7 @@ export function registerSupportTicketRoutes(app: Express): void {
         userId: user.id
       });
       
-      res.json(tickets);
+      res.json(tickets.map(toCustomerTicketView));
     } catch (error) {
       logger.error("[support] Error fetching tickets", error);
       Errors.internal(res, error);
@@ -90,23 +94,13 @@ export function registerSupportTicketRoutes(app: Express): void {
   // Get ticket details with messages
   api.get("/api/support/tickets/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      const ticketId = parseInt(routeParam(req.params.id));
-      const { getTicketMessages } = await import("./ai/supportAgent");
-
-      const [ticket] = await db.select()
-        .from(supportTickets)
-        .where(eq(supportTickets.id, ticketId));
-
+      const ticket = await ticketForCaller(req, routeParam(req.params.id));
       if (!ticket) {
         return Errors.notFound(res, "Ticket");
       }
-      // Org-scope guard: a customer may only read their own org's tickets.
-      if (ticket.organizationId !== org.id && !org.isFounder) {
-        return Errors.forbidden(res);
-      }
 
-      const messages = await getTicketMessages(ticketId);
+      const { getTicketMessages } = await import("./ai/supportAgent");
+      const messages = await getTicketMessages(ticket.id);
 
       // SLA metrics (wire-for-real: measurementLoops.computeSla). First-reply =
       // the first agent message; resolution = resolvedAt. Best-effort.
@@ -123,7 +117,13 @@ export function registerSupportTicketRoutes(app: Express): void {
         });
       } catch { /* SLA is best-effort metadata */ }
 
-      res.json({ ticket, messages, sla });
+      // The raw rows hold internal notes (see supportTicketView.ts); the SLA
+      // breach flags are AcreOS's own targets, not a promise to the customer.
+      res.json({
+        ticket: toCustomerTicketView(ticket),
+        messages: toCustomerThread(messages),
+        ...(req.isFounder === true ? { sla } : {}),
+      });
     } catch (error) {
       logger.error("[support] Error fetching ticket", error);
       Errors.internal(res, error);
@@ -135,26 +135,19 @@ export function registerSupportTicketRoutes(app: Express): void {
     try {
       const org = req.organization!;
       const user = req.user;
-      const ticketId = parseInt(routeParam(req.params.id));
       const { message } = req.body;
       
-      if (!message) {
+      if (typeof message !== "string" || !message.trim()) {
         return Errors.badRequest(res, "Message is required");
       }
 
-      // Org-scope guard: a customer may only post to their own org's tickets.
-      // Must run BEFORE any grading/mutation below so we never touch a
-      // sibling org's ticket. 404 when the ticket doesn't exist at all.
-      const [ticketForGuard] = await db
-        .select({ organizationId: supportTickets.organizationId })
-        .from(supportTickets)
-        .where(eq(supportTickets.id, ticketId));
+      // Must run BEFORE any grading/mutation below so we never touch a ticket
+      // someone else opened.
+      const ticketForGuard = await ticketForCaller(req, routeParam(req.params.id));
       if (!ticketForGuard) {
         return Errors.notFound(res, "Ticket");
       }
-      if (ticketForGuard.organizationId !== org.id && !org.isFounder) {
-        return Errors.forbidden(res);
-      }
+      const ticketId = ticketForGuard.id;
 
       // Andrei — calibration loop. A customer posting again on an auto-resolved
       // ticket is the strongest signal the auto-resolve DIDN'T land: it's a
@@ -195,11 +188,33 @@ export function registerSupportTicketRoutes(app: Express): void {
         content: message
       });
 
-      // Process with Pax
-      const { processSupportChat } = await import("./ai/supportAgent");
-      const response = await processSupportChat(message, org, user.id, ticketId);
-      
-      res.json(response);
+      const { whyNotPax, queueCustomerReplyForTeam, reopenForPax } = await import("./services/support/customerTicketReply");
+      const heldBecause = await whyNotPax(ticketForGuard, message);
+      if (heldBecause) {
+        await queueCustomerReplyForTeam(ticketForGuard, message, heldBecause);
+        return res.json({ response: null, inSupportQueue: true });
+      }
+
+      await reopenForPax(ticketForGuard);
+      let reply: string;
+      try {
+        // Process with Pax
+        const { processSupportChat } = await import("./ai/supportAgent");
+        reply = (await processSupportChat(message, org, user.id, ticketId)).response;
+      } catch (chatErr) {
+        // The message is already on the ticket, so a failed answer must not
+        // read as a failed send (the customer would post it twice).
+        logger.error("[support] Pax could not answer a ticket reply; handing the ticket to the support queue", chatErr);
+        await queueCustomerReplyForTeam({ ...ticketForGuard, status: "open" }, message, "Pax could not produce an answer");
+        return res.json({ response: null, inSupportQueue: true });
+      }
+
+      res.json({ response: reply, inSupportQueue: false });
+
+      // Same email step as every other agent reply; after the response so a
+      // slow provider never holds up the conversation. It never throws.
+      const { emailSupportReplyToCustomer } = await import("./services/customerComms/supportReply");
+      await emailSupportReplyToCustomer({ ticketId, organizationId: ticketForGuard.organizationId, content: reply, agentName: "Pax" });
     } catch (error) {
       logger.error("[support] Error processing message", error);
       Errors.internal(res, error);
@@ -221,30 +236,16 @@ export function registerSupportTicketRoutes(app: Express): void {
     async (req, res) => {
       try {
         const org = getOrganization(req as AuthenticatedRequest);
-        const ticketId = parseInt(routeParam(req.params.id), 10);
-        if (Number.isNaN(ticketId)) {
-          return Errors.badRequest(res, "Invalid ticket id");
-        }
-
-        const [ticket] = await db
-          .select()
-          .from(supportTickets)
-          .where(eq(supportTickets.id, ticketId));
+        const ticket = await ticketForCaller(req, routeParam(req.params.id));
         if (!ticket) {
           return Errors.notFound(res, "Ticket");
         }
-        // Org-scope guard: a customer may only resolve their own org's tickets.
-        if (ticket.organizationId !== org.id && !org.isFounder) {
-          return Errors.forbidden(res);
-        }
 
         const { resolveTicketWithPax } = await import("./ai/paxSupportResolver");
-        // The person asking is not the person the ticket is about. Both go to
-        // the permission ladder, which takes the intersection — this route
-        // authorises the ORGANIZATION and nothing else, and `/api/support/` is
-        // on VIEWER_WRITE_EXEMPT_PREFIXES, so without this a read-only viewer
-        // could resolve a ticket the owner filed and reach the billing,
-        // settings and job-queue tools through the owner's scopes.
+        // The caller is the opener, or the founder asking on someone else's
+        // ticket. Both people go to the permission ladder, which takes the
+        // intersection, so a tool never does more than either could.
+        const ticketId = ticket.id;
         const result = await resolveTicketWithPax(ticketId, org, {
           requestedByUserId: getUserId(req as AuthenticatedRequest),
         });
@@ -254,7 +255,9 @@ export function registerSupportTicketRoutes(app: Express): void {
           escalated: result.escalated,
           confidence: result.confidence,
           resolutionType: result.resolutionType,
-          response: result.response,
+          // A draft that was not good enough to post is not an answer, and its
+          // wording can promise a person. An escalated ticket says what is true.
+          response: result.escalated ? TICKET_WAITS_FOR_TEAM : result.response,
           toolsUsed: result.toolsUsed,
           geniusResolved: result.geniusResolved ?? false,
           superseded: result.superseded ?? false,
@@ -269,20 +272,13 @@ export function registerSupportTicketRoutes(app: Express): void {
   // Close/resolve ticket
   api.post("/api/support/tickets/:id/close", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      const ticketId = parseInt(routeParam(req.params.id));
       const { resolution, rating, feedback } = req.body;
 
-      // Org-scope guard: a customer may only close their own org's tickets.
-      const [ticket] = await db.select({ organizationId: supportTickets.organizationId })
-        .from(supportTickets)
-        .where(eq(supportTickets.id, ticketId));
+      const ticket = await ticketForCaller(req, routeParam(req.params.id));
       if (!ticket) {
         return Errors.notFound(res, "Ticket");
       }
-      if (ticket.organizationId !== org.id && !org.isFounder) {
-        return Errors.forbidden(res);
-      }
+      const ticketId = ticket.id;
 
       await db.update(supportTickets)
         .set({
@@ -293,7 +289,7 @@ export function registerSupportTicketRoutes(app: Express): void {
           customerFeedback: feedback,
           updatedAt: clock.now()
         })
-        .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, org.id)));
+        .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, ticket.organizationId)));
 
       // Andrei — calibration loop. A low CSAT (≤2★ of 5) on a Pax auto-resolved
       // ticket labels that auto-resolve a miss: outcome → 'csat_negative' (a
@@ -332,8 +328,6 @@ export function registerSupportTicketRoutes(app: Express): void {
   // the conversation summary before persisting the draft.
   api.post("/api/support/tickets/:id/resolve-human", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const ticketId = parseInt(routeParam(req.params.id));
-      const org = req.organization;
       const user = req.user;
       const { resolution, rating, feedback, addToKnowledgeBase, publishable } = req.body;
       // Accept either name; publishable wins when both present.
@@ -343,22 +337,14 @@ export function registerSupportTicketRoutes(app: Express): void {
         return Errors.badRequest(res, "Resolution is required");
       }
       
-      const [ticket] = await db.select()
-        .from(supportTickets)
-        .where(eq(supportTickets.id, ticketId));
-      
+      // This handler once had no guard at all while its siblings did: any
+      // signed-in user could write a resolution onto another tenant's ticket and
+      // feed its text into Pax's learning corpus (2026-08-20 audit, ledger 49).
+      const ticket = await ticketForCaller(req, routeParam(req.params.id));
       if (!ticket) {
         return Errors.notFound(res, "Ticket");
       }
-      // Org-scope guard: a customer may only resolve their own org's tickets.
-      // THIS LINE WAS MISSING while the four sibling handlers in this file (the
-      // read at :103, the update at :153, and :235/:272) all performed it — so
-      // this one route let any authenticated user write a resolution onto another
-      // tenant's ticket and then feed that tenant's text into Pax's learning
-      // corpus. Found by the 2026-08-20 rule-2 audit; see ledger 49.
-      if (ticket.organizationId !== org.id && !org.isFounder) {
-        return Errors.forbidden(res);
-      }
+      const ticketId = ticket.id;
       
       // Mark ticket as resolved by human
       await db.update(supportTickets)
@@ -372,7 +358,7 @@ export function registerSupportTicketRoutes(app: Express): void {
           customerFeedback: feedback,
           updatedAt: clock.now()
         })
-        .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, org.id)));
+        .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, ticket.organizationId)));
       
       let learningResult = null;
       let knowledgeBaseArticle = null;
@@ -380,7 +366,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       // Trigger Pax self-learning from this resolution
       try {
         const { paxLearningService } = await import("./services/paxLearning");
-        learningResult = await paxLearningService.learnFromHumanResolution(org.id, ticketId);
+        learningResult = await paxLearningService.learnFromHumanResolution(ticket.organizationId, ticketId);
         logger.info(`[support] Pax learned from human resolution: ${JSON.stringify(learningResult)}`);
         
         // Tahoe E3 Sub-2 — if the resolver marked the resolution as
@@ -518,7 +504,12 @@ export function registerSupportTicketRoutes(app: Express): void {
       
       const [article] = await db.select()
         .from(knowledgeBaseArticles)
-        .where(eq(knowledgeBaseArticles.slug, slug));
+        .where(and(
+          eq(knowledgeBaseArticles.slug, slug),
+          // As the list above: a draft can be written from a customer's ticket.
+          eq(knowledgeBaseArticles.isPublished, true),
+          or(eq(knowledgeBaseArticles.isDraft, false), sql`${knowledgeBaseArticles.isDraft} IS NULL`),
+        ));
       
       if (!article) {
         return Errors.notFound(res, "Article");
@@ -570,7 +561,7 @@ export function registerSupportTicketRoutes(app: Express): void {
       const org = req.organization!;
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       
-      const alerts = await proactiveMonitor.getActiveAlerts(org.id);
+      const alerts = await proactiveMonitor.getActiveAlerts(org.id, await leadViewerForRequest(req));
       
       res.json({
         alerts: alerts.map(a => ({
@@ -591,9 +582,7 @@ export function registerSupportTicketRoutes(app: Express): void {
   // Founder endpoint: Get all support tickets across all orgs
   api.get("/api/founder/support/tickets", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
       
@@ -612,9 +601,7 @@ export function registerSupportTicketRoutes(app: Express): void {
   // Founder endpoint: Support analytics
   api.get("/api/founder/support/analytics", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
       
@@ -661,8 +648,7 @@ export function registerSupportTicketRoutes(app: Express): void {
   // single index hit on (draft_status, created_at).
   api.get("/api/founder/support/kb-drafts", isAuthenticated, getOrCreateOrg, costClass("low"), async (req, res) => {
     try {
-      const org = req.organization!;
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
 
@@ -693,8 +679,7 @@ export function registerSupportTicketRoutes(app: Express): void {
   // /api/support/knowledge-base on the next read.
   api.post("/api/founder/support/kb-drafts/:id/publish", isAuthenticated, getOrCreateOrg, costClass("low"), async (req, res) => {
     try {
-      const org = req.organization!;
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
 
@@ -736,8 +721,7 @@ export function registerSupportTicketRoutes(app: Express): void {
   // never made the bar).
   api.post("/api/founder/support/kb-drafts/:id/dismiss", isAuthenticated, getOrCreateOrg, costClass("low"), async (req, res) => {
     try {
-      const org = req.organization!;
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
 
@@ -777,9 +761,7 @@ export function registerSupportTicketRoutes(app: Express): void {
   // Founder endpoint: Get escalated tickets with full context
   api.get("/api/founder/escalations", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
       
@@ -876,9 +858,7 @@ export function registerSupportTicketRoutes(app: Express): void {
   // Founder endpoint: Generate a prompt for Replit Agent from a single escalation
   api.post("/api/founder/escalations/:id/generate-prompt", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
       
@@ -1024,9 +1004,7 @@ This ticket was escalated by Pax (AI Support Agent) because it could not be reso
   // Founder endpoint: Generate batch prompt for multiple escalations
   api.post("/api/founder/escalations/batch-prompt", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
       
@@ -1120,9 +1098,7 @@ ${Object.entries(byCategory).map(([cat, tix]) => `- ${cat}: ${tix.length} ticket
   // Founder endpoint: Mark escalation as resolved
   api.post("/api/founder/escalations/:id/resolve", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
       
@@ -1156,9 +1132,7 @@ ${Object.entries(byCategory).map(([cat, tix]) => `- ${cat}: ${tix.length} ticket
   // Get Pax's cross-org learnings (what Pax has learned)
   api.get("/api/founder/pax/learnings", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization!;
-      
-      if (!org.isFounder) {
+      if (req.isFounder !== true) {
         return Errors.forbidden(res, "Founder access required");
       }
       

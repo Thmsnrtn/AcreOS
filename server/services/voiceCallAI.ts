@@ -12,6 +12,7 @@ import {
 import { eq, and, desc, gte, lte, sql, avg } from "drizzle-orm";
 import { isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
 import { getOpenAIClient } from "../utils/openaiClient";
+import { isTranscriptionConfigured, transcribeAudio, type AudioTranscription } from "./audioTranscription";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { checkOperatorUrl } from "./providers/ssrf-guard";
@@ -160,11 +161,6 @@ export class VoiceCallAIService {
       throw new Error(`Transcript ${transcriptId} not found`);
     }
 
-    const openai = getOpenAIClient();
-    let transcriptRaw = "";
-    let transcriptFormatted: TranscriptSegment[] = [];
-    let confidence = 0.95;
-
     // The audio URL can come from a customer's own record; never fetch a
     // non-https or private/loopback/metadata address from the server.
     const audioUrlCheck = audioUrl ? checkOperatorUrl(audioUrl) : { ok: false };
@@ -173,58 +169,46 @@ export class VoiceCallAIService {
         metadata: { transcriptId, reason: audioUrlCheck.reason },
       });
     }
-    if (openai && audioUrl && audioUrlCheck.ok) {
+
+    let result: AudioTranscription | null = null;
+    if (!isTranscriptionConfigured()) {
+      logger.warn("[voice-call-ai] recording not transcribed: transcription is not configured", {
+        metadata: { transcriptId },
+      });
+    } else if (audioUrlCheck.ok) {
       try {
         const response = await fetch(audioUrl);
-        if (response.ok) {
-          const audioBuffer = await response.arrayBuffer();
-          const audioFile = new File([audioBuffer], "audio.mp3", { type: "audio/mpeg" });
-          
-          // AI_SPEND_EXEMPTION: whisper_transcription — deliberately unmetered;
-          // see server/services/aiSpendExemptions.ts (P1-5 R2).
-          const whisperResponse = await openai.audio.transcriptions.create({
-            file: audioFile,
-            model: "whisper-1",
-            response_format: "verbose_json",
-          });
-
-          transcriptRaw = whisperResponse.text;
-          confidence = 0.92;
-
-          if (whisperResponse.segments) {
-            transcriptFormatted = whisperResponse.segments.map((seg: any, idx: number) => ({
-              speaker: idx % 2 === 0 ? "Agent" : "Customer",
-              text: seg.text,
-              startTime: seg.start,
-              endTime: seg.end,
-              confidence: seg.avg_logprob ? Math.exp(seg.avg_logprob) : 0.9,
-            }));
-          } else {
-            transcriptFormatted = [{
-              speaker: "Unknown",
-              text: transcriptRaw,
-              startTime: 0,
-              endTime: transcript.duration || 0,
-              confidence: 0.9,
-            }];
-          }
-        }
+        if (!response.ok) throw new Error(`recording download answered ${response.status}`);
+        result = await transcribeAudio({
+          data: await response.arrayBuffer(),
+          filename: "audio.mp3",
+          mimeType: "audio/mpeg",
+        });
       } catch (error) {
         logger.error("[voice-call-ai] Whisper transcription error", error);
       }
     }
 
-    if (!transcriptRaw) {
-      transcriptRaw = "[Transcription placeholder - no audio available]";
-      transcriptFormatted = [{
-        speaker: "System",
-        text: transcriptRaw,
-        startTime: 0,
-        endTime: 0,
-        confidence: 1.0,
-      }];
-      confidence = 1.0;
-    }
+    // No transcript: leave the record as it was. It used to be filled with a
+    // bracketed placeholder at confidence 1.0 and announced as transcribed.
+    if (!result?.text) return transcript;
+
+    const transcriptRaw = result.text;
+    // One recording, no speaker labels: who said what is not known.
+    const transcriptFormatted: TranscriptSegment[] = result.segments?.length
+      ? result.segments.map((seg) => ({
+          speaker: "Unknown",
+          text: seg.text,
+          startTime: seg.start,
+          endTime: seg.end,
+          ...(seg.avg_logprob === undefined ? {} : { confidence: Math.exp(seg.avg_logprob) }),
+        }))
+      : [{
+          speaker: "Unknown",
+          text: transcriptRaw,
+          startTime: 0,
+          endTime: result.duration ?? transcript.duration ?? 0,
+        }];
 
     const [updated] = await db
       .update(callTranscripts)
@@ -232,7 +216,8 @@ export class VoiceCallAIService {
         transcriptRaw,
         transcriptFormatted,
         transcriptionProvider: "whisper",
-        transcriptionConfidence: confidence.toString(),
+        // The provider gives no confidence for a whole recording.
+        transcriptionConfidence: null,
         updatedAt: clock.now(),
       })
       .where(eq(callTranscripts.id, transcriptId))
@@ -244,7 +229,6 @@ export class VoiceCallAIService {
       eventSource: "voice_call_ai",
       payload: {
         transcriptId,
-        confidence,
         segmentCount: transcriptFormatted.length,
       },
       relatedEntityType: "call_transcript",
@@ -529,11 +513,13 @@ Respond in JSON format:
       }
     }
 
-    const totalWords = agentWordCount + customerWordCount;
-    const talkToListenRatio = totalWords > 0 ? agentWordCount / totalWords : 0.5;
-
-    coachingInsights.talkToListenRatio = parseFloat(talkToListenRatio.toFixed(2));
-    coachingInsights.questionCount = questionCount;
+    // Both figures need to know which words were ours. A transcript with no
+    // speaker labels cannot say, so they stay unknown.
+    if (agentWordCount > 0) {
+      const talkToListenRatio = agentWordCount / (agentWordCount + customerWordCount);
+      coachingInsights.talkToListenRatio = parseFloat(talkToListenRatio.toFixed(2));
+      coachingInsights.questionCount = questionCount;
+    }
 
     const openai = getOpenAIClient();
     if (openai && transcriptText && !transcriptText.includes("[Transcription placeholder")) {
@@ -692,11 +678,19 @@ Respond in JSON format:
         // A status read out of a call transcript must be a real, legal next
         // stage — the same state machine every other writer is held to.
         const proposedStatus = updates.dealUpdates.status;
-        const statusRefusal = proposedStatus
+        let statusRefusal = proposedStatus
           ? (isDealStatus(proposedStatus) && isDealStatus(deal.status ?? "")
               ? validateDealTransition(deal.status as string, proposedStatus)
               : `not a deal stage: ${proposedStatus}`)
           : null;
+        // Asked before the write, because the repository would refuse the whole
+        // update and the call's notes would be lost with the stage.
+        if (proposedStatus === "closed" && deal.status !== "closed" && !statusRefusal) {
+          const { storage } = await import("../storage");
+          const { dealsBlockedFromClosing } = await import("../storage/dealRepo");
+          const blocked = await dealsBlockedFromClosing(storage, transcript.organizationId, [deal.id]);
+          if (blocked.length > 0) statusRefusal = `${blocked[0].openItems.length} required closing item(s) still open`;
+        }
         if (proposedStatus && statusRefusal) {
           logger.warn("[voice-call-ai] deal status from call not applied", { dealId: deal.id, reason: statusRefusal });
         }

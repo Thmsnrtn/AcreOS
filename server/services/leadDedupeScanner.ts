@@ -21,6 +21,7 @@
 import { db } from "../db";
 import { leads, type Lead } from "@shared/schema";
 import { and, eq, notInArray, sql } from "drizzle-orm";
+import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 
 import { ADMINISTRATIVE_LEAD_STATUSES, TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { identitiesAreDistinct, parcelIdentityOf, type ParcelIdentity } from "./leads/parcelDedupe";
@@ -60,7 +61,7 @@ function nameAddressKey(lead: Lead): string | null {
  * counts the clusters and duplicates from this array before slicing, so the
  * figures it states cover the book, not the page (DEFECT-0171).
  */
-export async function findDuplicateClusters(organizationId: number): Promise<LeadCluster[]> {
+export async function findDuplicateClusters(organizationId: number, scope?: AssignedLeadScope): Promise<LeadCluster[]> {
   // Skip leads that are already terminal states — dead / converted —
   // dedupe is about live prospects.
   const rows = await db
@@ -77,6 +78,8 @@ export async function findDuplicateClusters(organizationId: number): Promise<Lea
         eq(leads.organizationId, organizationId),
         sql`${leads.deletedAt} IS NULL`,
         notInArray(leads.status, [...TERMINAL_LEAD_STATUSES, ...ADMINISTRATIVE_LEAD_STATUSES]),
+        // One team member's assigned leads: only pairs they can see both of.
+        inLeadScope(scope),
       ),
     )
     .limit(50000);

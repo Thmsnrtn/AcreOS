@@ -172,7 +172,7 @@ export function proposeLateFee(args: {
       status: "no_rule_for_state",
       graceDays: null,
       explanation:
-        `No late-fee rule is on record for ${base.state}, so AcreOS proposes no fee. ` +
+        `No late-fee rule is on record for ${base.state}, so Eighty Chains proposes no fee. ` +
         "Confirm the statutory cap and grace period for this jurisdiction before charging anything.",
     };
   }
@@ -227,7 +227,7 @@ export function proposeLateFee(args: {
       unitBranch,
       explanation:
         `${base.state} rule on record sets no chargeable late fee (no flat fee, no per-day amount, no cap) ` +
-        `${rule.citation ? `(${rule.citation}) ` : ""}— AcreOS proposes no fee.${conservativeNote}`,
+        `${rule.citation ? `(${rule.citation}) ` : ""}— Eighty Chains proposes no fee.${conservativeNote}`,
     };
   }
 

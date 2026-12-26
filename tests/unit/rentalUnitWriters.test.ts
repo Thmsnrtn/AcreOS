@@ -32,7 +32,7 @@
  * pedantry: a previous test in this repo matched a comment that quoted the very
  * line it was meant to pin and passed vacuously after the code moved.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import { stripComments } from "../helpers/stripComments";
@@ -467,12 +467,16 @@ describe("the /leases unit field feeds the find-or-create", () => {
   });
 
   it("surfaces the server's refusal message instead of 'Failed (400)'", async () => {
-    // The page reads a refusal through refusalFrom (the plain-sentence reader) …
-    expect(pageCode).toContain("refusalFrom(res)");
-    // … and that reader hands back the server's own sentence, never a bare status.
-    const { refusalFrom } = await import("../../client/src/lib/lease-form");
-    const refused = new Response(JSON.stringify({ message: "Lead-based-paint disclosure required" }), { status: 400 });
-    const err = await refusalFrom(refused);
+    // The page POSTs through postJson, which hands back the server's own
+    // sentence, never a bare status. (2026-12-21: postJson moved from the page
+    // to lib/lease-form, shared with the End/Renew dialogs, so this calls it
+    // instead of looking for its body in the page source.)
+    expect(pageCode).toContain('postJson("/api/leases"');
+    const { postJson } = await import("../../client/src/lib/lease-form");
+    vi.stubGlobal("document", { cookie: "" });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ message: "Lead-based-paint disclosure required" }), { status: 400 }));
+    const err = await postJson("/api/leases", {}).then(() => { throw new Error("the refusal was swallowed"); }, (e: Error) => e);
+    vi.unstubAllGlobals();
     expect(err.message).toBe("Lead-based-paint disclosure required.");
     expect(err.message).not.toMatch(/Failed \(\d+\)/);
   });

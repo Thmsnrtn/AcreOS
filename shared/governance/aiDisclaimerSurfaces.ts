@@ -97,6 +97,8 @@ export const AI_DISCLAIMER_SURFACES: readonly AiDisclaimerSurface[] = [
   { file: `${C}seller-intent-panel.tsx`, status: "not-advice", reason: "No importer in client/src today (unmounted); intent-score panel, revisit if it is mounted." },
   { file: `${C}pax-why-explainer.tsx`, status: "not-advice", reason: "Explains why Pax took an action (transparency); not advice." },
   { file: `${C}pax/pax-recourse-panel.tsx`, status: "not-advice", reason: "Appeals and refusals of Pax actions; not advice." },
+  { file: `${C}wholesale/BuyerDialog.tsx`, status: "not-advice", reason: "Saves a buyer's buy box through a route that sits under /api/ai; no model is called and nothing generated is shown." },
+  { file: `${C}wholesale/BuyersSection.tsx`, status: "not-advice", reason: "Compares buy boxes with the property's own record by fixed rules (matchPropertyToBuyers); no model is called, and the page says so." },
   { file: `${C}growth/PaxLanguageCard.tsx`, status: "not-advice", reason: "Pax language preference setting." },
   { file: `${C}pax-memory-panel.tsx`, status: "not-advice", reason: "Pax memory management panel; shown from inside the rail, which carries the disclaimer." },
   { file: `${C}pax-knowledge-panel.tsx`, status: "not-advice", reason: "Pax knowledge-base management panel (rail sheet)." },

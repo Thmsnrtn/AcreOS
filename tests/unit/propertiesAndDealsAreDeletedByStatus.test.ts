@@ -29,8 +29,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { listServerSources, parseSource, rel, REPO_ROOT } from "../helpers/serverPopulation";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// Walks the server tree through a shared helper; the coverage run does not fit it in 30s.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const TABLES = ["properties", "deals"] as const;
 type Table = (typeof TABLES)[number];

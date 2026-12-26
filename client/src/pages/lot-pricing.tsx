@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useSearch } from "wouter";
 import { DollarSign, Plus, Trash2, Lock, Sparkles } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
@@ -88,14 +88,16 @@ function csrfHeader(): Record<string, string> {
 }
 
 export default function LotPricingPage() {
-  useDocumentTitle("Lot pricing — AcreOS");
-  const [location] = useLocation();
+  useDocumentTitle("Lot pricing — Eighty Chains");
+  // useLocation() is the path only, so the parcel in `?parcelId=` was never
+  // found there and this page always opened with no parcel.
+  const search = useSearch();
   const { toast } = useToast();
   const parcelId = useMemo(() => {
-    const params = new URLSearchParams(location.split("?")[1] ?? "");
+    const params = new URLSearchParams(search);
     const id = parseInt(params.get("parcelId") ?? "0", 10);
     return Number.isFinite(id) && id > 0 ? id : null;
-  }, [location]);
+  }, [search]);
 
   const [name, setName] = useState("Standard rural");
   const [basePriceSource, setBasePriceSource] = useState<"avm_per_acre" | "fixed_per_acre">("avm_per_acre");

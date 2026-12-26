@@ -1,6 +1,6 @@
 /**
  * ParcelBiography — the "Biography" strip on the parcel-detail overview
- * (Iyari #1: "PropStream shows you today; AcreOS shows you the story").
+ * (Iyari #1: "PropStream shows you today; Eighty Chains shows you the story").
  *
  * Renders the longitudinal story the parcel-biography engine mines from the
  * append-only parcel_observations log:
@@ -435,7 +435,7 @@ export function ParcelBiography({ propertyId }: ParcelBiographyProps) {
           >
             <p className="font-medium text-foreground">No history recorded yet</p>
             <p className="mt-0.5">
-              AcreOS captures a parcel&rsquo;s assessed value, owner, and tax status every time we
+              Eighty Chains captures a parcel&rsquo;s assessed value, owner, and tax status every time we
               look it up. As soon as we observe this parcel more than once, its trajectory appears
               here — the story a snapshot can&rsquo;t show.
             </p>

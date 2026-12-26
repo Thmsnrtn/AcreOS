@@ -113,7 +113,7 @@ export default function IntegrationsSettingsPage() {
         <div>
           <h1 className="text-hero">Integrations</h1>
           <p className="text-sm text-muted-foreground">
-            Get a message in Slack or Teams the moment something important happens in AcreOS.
+            Get a message in Slack or Teams the moment something important happens in Eighty Chains.
           </p>
         </div>
 
@@ -225,7 +225,7 @@ export default function IntegrationsSettingsPage() {
               <EmptyState
                 icon={Webhook}
                 headline="No webhooks configured yet"
-                subtitle="Send AcreOS events to Slack or Microsoft Teams. Add a webhook above to start receiving deal-closed, big-lead, and approval notifications."
+                subtitle="Send Eighty Chains events to Slack or Microsoft Teams. Add a webhook above to start receiving deal-closed, big-lead, and approval notifications."
                 // TODO(cta): the "Add webhook" form is already on this page above — no separate action needed
                 cta={{ label: "", _noOp: true }}
                 testId="integrations-empty"

@@ -6,7 +6,7 @@
  * REWORKED 2026-09-01. The original version was a gate that COULD NOT FAIL:
  * it token-matched every extracted claim against a "source" built from the
  * page's own body text, so every sentence verified against itself. A planted
- * "AcreOS guarantees a 900% return in 3 days under Tex. Fake Code §99.999"
+ * "Eighty Chains guarantees a 900% return in 3 days under Tex. Fake Code §99.999"
  * passed 536/536. Worse, under that green light nine of ten pages' valueProps
  * advertised statute-specific product features with NO implementation (a
  * "§5.077 annual-statement generator", a "§2923.55 pre-foreclosure notice
@@ -133,7 +133,7 @@ export const PRODUCT_CLAIM_RULES: ProductClaimRule[] = [
     claim: "the BLM master-title plat lookup surfaced as a parcel-detail check",
     truth:
       "no BLM master-title lookup exists in the product. Checking a parcel against the plat " +
-      "is the operator's own diligence (the pages may advise it; they may not claim AcreOS surfaces it).",
+      "is the operator's own diligence (the pages may advise it; they may not claim Eighty Chains surfaces it).",
   },
   {
     id: "pax-ose-water-rights-watch",
@@ -157,7 +157,7 @@ export const PRODUCT_CLAIM_RULES: ProductClaimRule[] = [
     pattern: /generated per state configuration|contract-for-deed documents are generated/i,
     claim: "Texas contract-for-deed documents are generated per state configuration",
     truth:
-      "generation is refused: the template carries no statutory disclosure text and AcreOS does not " +
+      "generation is refused: the template carries no statutory disclosure text and Eighty Chains does not " +
       "author it (server/services/documents.ts, generateLandContract throws DisclosureRequiredError).",
   },
   {

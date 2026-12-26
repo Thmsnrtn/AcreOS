@@ -21,11 +21,10 @@ import { appOrigin } from "./utils/appOrigin";
 import { checkOutreachTemplate, refusesSend, type OutreachFinding } from "@shared/regulatory/ethicalOutreach";
 import { DELIVERABLE_MAIL_PIECE_TYPES, DELIVERABLE_MAIL_SPEEDS } from "@shared/outreach/mailOptions";
 import { OUTREACH_LANGUAGES, outreachLanguageForLead, type OutreachLanguage, type OutreachLanguageVerdict } from "@shared/outreach/outreachLanguage";
-import { limitsTierFor } from "@shared/billing/tier-limits";
 import type { Express, Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
@@ -43,8 +42,10 @@ import {
   mailShipments,
   mailShipmentPieces,
   type MailShipmentRow,
+  type Organization,
 } from "@shared/schema";
-import { TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
+import { effectiveTierFor } from "./services/effectiveTier";
+import { trialStartOf } from "./services/trialAiAllowance";
 import { creditExamples, type CreditAction } from "@shared/billing/credit-weights";
 import { poolDebit, refundPoolDebit, poolRefusalDetails, poolSnapshot } from "./services/creditPool";
 import {
@@ -68,6 +69,8 @@ import { mintQrCode, qrRedirectUrl, qrSigningConfigured } from "./services/mail/
 import { assignTrackingNumberForMailShipment } from "./services/comms/tracking-pool";
 import { registerQrRedirectRoutes } from "./routes/public-qr-redirect";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { inLeadScope, type AssignedLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
@@ -88,15 +91,23 @@ const PIECE_TYPES = DELIVERABLE_MAIL_PIECE_TYPES;
 // mail_shipments rows, so a cancel within the hold window gives the pieces
 // back. All witnessed-send / live-send interlocks are untouched — this only
 // widens WHO may queue, never HOW mail leaves the building.
+//
+// Founder ruling 20 (2026-12-22): the count does not apply during the 14-day
+// trial, and what was queued in the trial does not use up the five afterwards.
+// Only the COUNT is lifted: every piece is still paid by the org's own Lob or
+// PostGrid account or by purchased credits, never by the trial.
 export const FREE_TIER_LIFETIME_PIECES = 5;
 
 /**
  * Lifetime pieces a free org has used: pieces of non-cancelled shipments,
  * less those that were never mailed and were refunded (suppressed during the
  * hold, or failed at the provider) — those give the allowance back, as a
- * cancel does.
+ * cancel does. Shipments queued inside the org's trial are not counted
+ * (`queued_at` says which those are).
  */
-async function freeTierPiecesUsed(organizationId: number, exec: Pick<typeof db, "select"> = db): Promise<number> {
+async function freeTierPiecesUsed(org: Organization, exec: Pick<typeof db, "select"> = db): Promise<number> {
+  const organizationId = org.id;
+  const trialStart = trialStartOf(org);
   const [agg] = await exec
     .select({
       used: sql<number>`count(${mailShipmentPieces.id})::int`,
@@ -109,6 +120,9 @@ async function freeTierPiecesUsed(organizationId: number, exec: Pick<typeof db, 
         eq(mailShipmentPieces.organizationId, organizationId),
         sql`${mailShipments.status} != 'cancelled'`,
         sql`${mailShipmentPieces.status} not in ('suppressed', 'failed')`,
+        trialStart && org.trialEndsAt
+          ? or(lt(mailShipments.queuedAt, trialStart), gte(mailShipments.queuedAt, new Date(org.trialEndsAt)))
+          : undefined,
       ),
     );
   return agg?.used ?? 0;
@@ -288,6 +302,7 @@ const normCounty = (c: string) => removeCountySuffix(c.trim().toLowerCase()).rep
 async function resolveAudience(
   organizationId: number,
   filter: z.infer<typeof audienceFilterSchema>,
+  leadScope: AssignedLeadScope | undefined,
 ): Promise<Recipient[]> {
   if (filter.leadListIds && filter.leadListIds.length > 0) {
     throw new AudienceRefusal(
@@ -357,7 +372,8 @@ async function resolveAudience(
       outreachLanguageSource: leads.outreachLanguageSource,
     })
     .from(leads)
-    .where(and(...conditions))
+    // A person limited to their assigned leads chooses among those.
+    .where(and(...conditions, inLeadScope(leadScope)))
     .orderBy(asc(leads.id))
     .limit(MAX_AUDIENCE + 1);
 
@@ -582,7 +598,7 @@ export function registerOutreachMailRoutes(app: Express): void {
 
       try {
         const orgId = getOrganizationId(req);
-        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter);
+        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
         const quote = await buildQuote(orgId, recipients, parsed.data.pieceType, parsed.data.speed, parsed.data.copy, parsed.data.language ?? "en");
         res.json(quote);
       } catch (err) {
@@ -594,7 +610,7 @@ export function registerOutreachMailRoutes(app: Express): void {
 
   // ── GET /api/outreach/mail/lane ──────────────────────────────────────────
   // Which physical-mail lane this org's postcards and letters will use
-  // (founder decision 2026-10-17): its own Lob key (no credits) or AcreOS
+  // (founder decision 2026-10-17): its own Lob key (no credits) or Eighty Chains
   // house mail (credits per piece, read from the canonical credit weights).
   // Settings and the mail composer render exactly this — no copy of the rates.
   app.get(
@@ -626,7 +642,7 @@ export function registerOutreachMailRoutes(app: Express): void {
       }
       try {
         const orgId = getOrganizationId(req);
-        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter);
+        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
         const offset = parsed.data.offset ?? 0;
         const limit = parsed.data.limit ?? 50;
         res.json({
@@ -721,7 +737,7 @@ export function registerOutreachMailRoutes(app: Express): void {
         // ONE audience read. The quote, the cap, the debit and the pieces
         // written all come from this set (it used to be read twice, so the
         // count charged and the pieces queued could differ).
-        const recipients = await resolveAudience(org.id, audienceFilter);
+        const recipients = await resolveAudience(org.id, audienceFilter, await assignedLeadScopeForRequest(req));
         if (recipients.length === 0) {
           return Errors.badRequest(res, "No recipients match this audience filter");
         }
@@ -737,7 +753,7 @@ export function registerOutreachMailRoutes(app: Express): void {
         }
 
         // The physical-mail lane (founder decision 2026-10-17, mail/mailLane.ts):
-        // the org's own key carries the pieces for no credits, or AcreOS house
+        // the org's own key carries the pieces for no credits, or Eighty Chains house
         // mail carries them for credits under the org's VERIFIED return
         // address. A refused lane (no verified address, no house account)
         // stops here — nothing is charged or queued.
@@ -753,7 +769,7 @@ export function registerOutreachMailRoutes(app: Express): void {
           if (lane.lane === "own_account") ownAccountPool = await poolSnapshot(org.id);
           if (lane.lane === "house") houseLane = lane;
         }
-        // A house LETTER is charged per piece at send, after AcreOS renders and
+        // A house LETTER is charged per piece at send, after Eighty Chains renders and
         // counts it — not here, where its length is unknown. A house postcard
         // is pre-paid now.
         const houseChargedAtSend = houseLane !== null && pieceType.startsWith("letter");
@@ -764,9 +780,9 @@ export function registerOutreachMailRoutes(app: Express): void {
         // poolRefusalDetails' shape (one refusal component client-side) but
         // points at the plan comparison, not BYOK — the wedge's job is to
         // convert, not to dead-end.
-        const orgTier: SubscriptionTier = limitsTierFor(org.subscriptionTier);
-        if (!req.isFounder && orgTier === "free") {
-          const used = await freeTierPiecesUsed(org.id);
+        const lifetimeCapApplies = !req.isFounder && effectiveTierFor(org) === "free";
+        if (lifetimeCapApplies) {
+          const used = await freeTierPiecesUsed(org);
           const remainingPieces = Math.max(0, FREE_TIER_LIFETIME_PIECES - used);
           if (remainingPieces === 0) {
             return Errors.limitExceeded(res, {
@@ -833,8 +849,8 @@ export function registerOutreachMailRoutes(app: Express): void {
             await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`mail_queue:${org.id}`}))`);
             const concurrent = await findExisting(tx);
             if (concurrent) return { replay: concurrent };
-            if (!req.isFounder && orgTier === "free") {
-              const usedNow = await freeTierPiecesUsed(org.id, tx);
+            if (lifetimeCapApplies) {
+              const usedNow = await freeTierPiecesUsed(org, tx);
               if (usedNow + quote.pieceCount > FREE_TIER_LIFETIME_PIECES) {
                 throw new FreeTierRaceRefusal(Math.max(0, FREE_TIER_LIFETIME_PIECES - usedNow));
               }
@@ -851,7 +867,7 @@ export function registerOutreachMailRoutes(app: Express): void {
                   lane: houseLane,
                   units: quote.pieceCount,
                   externalEventId: mailDebitKey,
-                  notes: `Mail queue: ${pieceType} via AcreOS mail (${quote.pieceCount} pieces)`,
+                  notes: `Mail queue: ${pieceType} via Eighty Chains mail (${quote.pieceCount} pieces)`,
                   tx: tx as unknown as PrimaryDb,
                 })
               : null;

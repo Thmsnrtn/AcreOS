@@ -10,13 +10,13 @@ import { CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
 // Item 281: In-app knowledge base articles
 export const KNOWLEDGE_BASE = [
-  { id: "getting-started", title: "Getting Started with AcreOS", category: "Basics", content: "Welcome to AcreOS! Start by adding your first leads, then explore the Deal Feed for opportunities.", keywords: ["start", "begin", "new", "onboarding"] },
-  { id: "import-leads", title: "Importing Leads from CSV", category: "CRM", content: "Go to Leads > Import. Upload your CSV file. AcreOS will auto-detect columns and map them to fields.", keywords: ["import", "csv", "upload", "leads", "spreadsheet"] },
+  { id: "getting-started", title: "Getting Started with Eighty Chains", category: "Basics", content: "Welcome to Eighty Chains! Start by adding your first leads, then explore the Deal Feed for opportunities.", keywords: ["start", "begin", "new", "onboarding"] },
+  { id: "import-leads", title: "Importing Leads from CSV", category: "CRM", content: "Go to Leads > Import. Upload your CSV file. Eighty Chains will auto-detect columns and map them to fields.", keywords: ["import", "csv", "upload", "leads", "spreadsheet"] },
   { id: "deal-feed", title: "Using the Deal Feed", category: "Discovery", content: "The Deal Feed surfaces opportunities scored by AI. Save opportunities you like, pass on ones you dont.", keywords: ["feed", "opportunities", "deals", "discovery"] },
   { id: "seller-financing", title: "Setting Up Seller Financing", category: "Finance", content: "Go to Money > Notes > New Note. Enter the buyer, property, terms, and payment schedule.", keywords: ["financing", "notes", "payments", "seller", "buyer"] },
   { id: "campaigns", title: "Creating Your First Campaign", category: "Marketing", content: "Navigate to Campaigns > New. Choose your audience, write your message, and schedule the send.", keywords: ["campaign", "mail", "email", "sms", "marketing"] },
-  { id: "pax-ai", title: "Using Pax AI Assistant", category: "AI", content: "Click the Pax icon or press Cmd+K. Ask anything about your business, properties, or AcreOS features.", keywords: ["pax", "ai", "assistant", "help", "question"] },
-  { id: "due-diligence", title: "Running Due Diligence Reports", category: "Intelligence", content: "From any property, click Run DD Report. AcreOS checks environmental, legal, and market factors.", keywords: ["due diligence", "dd", "report", "environmental", "legal"] },
+  { id: "pax-ai", title: "Using Pax AI Assistant", category: "AI", content: "Click the Pax icon or press Cmd+K. Ask anything about your business, properties, or Eighty Chains features.", keywords: ["pax", "ai", "assistant", "help", "question"] },
+  { id: "due-diligence", title: "Running Due Diligence Reports", category: "Intelligence", content: "From any property, click Run DD Report. Eighty Chains checks environmental, legal, and market factors.", keywords: ["due diligence", "dd", "report", "environmental", "legal"] },
   { id: "marketplace", title: "Listing Properties for Sale", category: "Marketplace", content: "Go to Marketplace > New Listing. Add photos, description, and pricing.", keywords: ["marketplace", "listing", "sell", "buy"] },
 ];
 

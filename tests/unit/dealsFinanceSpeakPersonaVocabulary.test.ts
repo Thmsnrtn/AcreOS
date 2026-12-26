@@ -194,6 +194,8 @@ const POPULATION: Array<{ file: string; floor: number }> = [
   { file: "client/src/components/door-sections.tsx", floor: 2 },
   { file: "client/src/components/deals/DealCoach.tsx", floor: 4 },
   { file: "client/src/components/deals/ForecastCalibration.tsx", floor: 6 },
+  // Asks for the agreed price when a card is accepted or closed (2026-12-21).
+  { file: "client/src/components/deals/StageDetailsDialog.tsx", floor: 7 },
   { file: "client/src/components/ui/deal-journey.tsx", floor: 3 },
   { file: "client/src/pages/money.tsx", floor: 6 },
   { file: "client/src/pages/finance.tsx", floor: 210 },

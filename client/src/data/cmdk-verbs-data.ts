@@ -1,5 +1,5 @@
 /**
- * ⌘K palette verb DATA — the 30 PALETTE_VERBS records.
+ * ⌘K palette verb DATA — the PALETTE_VERBS records.
  *
  * Source of truth for the verb registry, but NOT part of the client
  * bundle: the command palette loads the same data as the served asset
@@ -27,8 +27,8 @@
  *   • `scope`     which scope chip surfaces this verb when active
  *   • `iconKey`   lucide-react icon name (resolved in command-palette.tsx)
  *
- * Side-effect verbs that need a modal use `path` with a `?action=` query
- * string — the destination page reads it and opens the modal. This
+ * A verb that opens a dialog uses `path` with a `?action=` query string —
+ * the destination page must read it and open the dialog. This
  * keeps the palette stateless.
  *
  * Regenerate the asset after editing:
@@ -39,8 +39,13 @@ import { Verbs } from "@/lib/labels";
 import type { PaletteVerb } from "@/lib/cmdkVerbs";
 
 /**
- * 30 verbs spanning the full lifecycle. Order doesn't matter — the
- * matcher re-sorts on every keystroke.
+ * Order doesn't matter — the matcher re-sorts on every keystroke.
+ *
+ * Every entry must do something on arrival. An action that needs a chosen
+ * record (close a deal as won, qualify or archive a lead) has no entry here:
+ * it linked to a list that ignored it. Find the record by name instead; its
+ * row offers those actions. tests/unit/paletteVerbsArrive.test.tsx checks that
+ * each destination reads the parameter its link carries.
  */
 export const PALETTE_VERBS: readonly PaletteVerb[] = [
   // ── Lead lifecycle ──────────────────────────────────────────────────
@@ -48,7 +53,7 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
     id: "verb:lead-add",
     label: Verbs.LEAD_CREATE,
     hint: "Capture a new lead",
-    path: "/leads?new=true",
+    path: "/leads?action=new",
     keywords: ["lead", "new", "create", "capture", "prospect"],
     scope: "leads",
     iconKey: "UserPlus",
@@ -62,43 +67,10 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
     iconKey: "ClipboardList",
   },
   {
-    id: "verb:lead-mark-contacted",
-    label: Verbs.LEAD_CONTACT,
-    hint: "Log that you spoke or wrote",
-    path: "/leads?action=mark-contacted",
-    keywords: ["contacted", "called", "reached", "outreach"],
-    scope: "leads",
-    iconKey: "CheckCircle",
-  },
-  {
-    id: "verb:lead-qualify",
-    label: Verbs.LEAD_QUALIFY,
-    path: "/leads?action=qualify",
-    keywords: ["qualify", "score", "vet"],
-    scope: "leads",
-    iconKey: "Filter",
-  },
-  {
-    id: "verb:lead-dismiss",
-    label: Verbs.LEAD_DISMISS,
-    path: "/leads?action=dismiss",
-    keywords: ["dismiss", "reject", "drop"],
-    scope: "leads",
-    iconKey: "Trash2",
-  },
-  {
-    id: "verb:lead-assign",
-    label: Verbs.LEAD_ASSIGN,
-    path: "/leads?action=assign",
-    keywords: ["assign", "delegate", "team"],
-    scope: "leads",
-    iconKey: "Users",
-  },
-  {
     id: "verb:skip-trace",
     label: "Skip trace",
     hint: "Look up phone, email, & address",
-    path: "/leads?action=skip-trace",
+    path: "/skip-tracing",
     keywords: ["skip", "trace", "lookup", "find", "owner"],
     scope: "leads",
     iconKey: "Search",
@@ -108,7 +80,7 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
   {
     id: "verb:property-add",
     label: Verbs.PROPERTY_CREATE,
-    path: "/properties?new=true",
+    path: "/properties?action=new",
     keywords: ["parcel", "land", "new"],
     scope: "properties",
     iconKey: "Home",
@@ -130,61 +102,21 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
     scope: "properties",
     iconKey: "TrendingUp",
   },
-  {
-    id: "verb:property-flag-dd",
-    label: Verbs.PROPERTY_FLAG_DD,
-    path: "/properties?action=flag-dd",
-    keywords: ["due", "diligence", "dd", "review"],
-    scope: "properties",
-    iconKey: "Tag",
-  },
 
   // ── Deal lifecycle ──────────────────────────────────────────────────
   {
     id: "verb:deal-new",
     label: Verbs.DEAL_CREATE,
-    path: "/deals?new=true",
+    path: "/deals?action=new",
     keywords: ["deal", "transaction", "open"],
     scope: "deals",
     iconKey: "FileText",
   },
   {
-    id: "verb:deal-advance",
-    label: Verbs.DEAL_ADVANCE,
-    path: "/deals?action=advance",
-    keywords: ["advance", "next", "progress", "stage"],
-    scope: "deals",
-    iconKey: "Handshake",
-  },
-  {
-    id: "verb:deal-close-won",
-    label: Verbs.DEAL_CLOSE_WON,
-    path: "/deals?action=close-won",
-    keywords: ["won", "closed", "closing", "complete"],
-    scope: "deals",
-    iconKey: "CheckCircle",
-  },
-  {
-    id: "verb:deal-close-lost",
-    label: Verbs.DEAL_CLOSE_LOST,
-    path: "/deals?action=close-lost",
-    keywords: ["lost", "dead", "killed"],
-    scope: "deals",
-    iconKey: "Trash2",
-  },
-  {
-    id: "verb:deal-reopen",
-    label: Verbs.DEAL_REOPEN,
-    path: "/deals?action=reopen",
-    keywords: ["reopen", "revive"],
-    scope: "deals",
-    iconKey: "RefreshCw",
-  },
-  {
     id: "verb:generate-offer",
     label: "Generate offer",
     hint: "Draft an offer letter",
-    path: "/offers?generate=true",
+    path: "/offers",
     keywords: ["offer", "draft", "letter", "generate"],
     scope: "deals",
     iconKey: "Sparkles",
@@ -194,7 +126,7 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
   {
     id: "verb:send-letter",
     label: Verbs.SEND_LETTER,
-    path: "/campaigns?action=send-letter",
+    path: "/outreach/mail",
     keywords: ["mail", "post", "letter", "direct"],
     scope: "inbox",
     iconKey: "Mail",
@@ -202,7 +134,8 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
   {
     id: "verb:send-text",
     label: Verbs.SEND_SMS,
-    path: "/campaigns?action=send-text",
+    hint: "From a campaign",
+    path: "/campaigns",
     keywords: ["sms", "text", "message"],
     scope: "inbox",
     iconKey: "MessageSquare",
@@ -210,7 +143,8 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
   {
     id: "verb:send-email",
     label: Verbs.SEND_EMAIL,
-    path: "/inbox?action=compose",
+    hint: "From a campaign",
+    path: "/campaigns",
     keywords: ["email", "compose", "send"],
     scope: "inbox",
     iconKey: "Send",
@@ -219,7 +153,7 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
     id: "verb:make-call",
     label: Verbs.CALL,
     hint: "Place a call from a lead's record",
-    path: "/leads?action=call",
+    path: "/leads",
     keywords: ["call", "dial", "phone"],
     scope: "inbox",
     iconKey: "Phone",
@@ -235,34 +169,10 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
 
   // ── Generic CRUD ────────────────────────────────────────────────────
   {
-    id: "verb:archive",
-    label: Verbs.ARCHIVE,
-    path: "/?action=archive",
-    keywords: ["archive", "hide", "stash"],
-    scope: "global",
-    iconKey: "Archive",
-  },
-  {
-    id: "verb:restore",
-    label: Verbs.RESTORE,
-    path: "/?action=restore",
-    keywords: ["restore", "unarchive"],
-    scope: "global",
-    iconKey: "RefreshCw",
-  },
-  {
-    id: "verb:delete",
-    label: Verbs.DELETE,
-    path: "/?action=delete",
-    keywords: ["delete", "remove", "trash"],
-    scope: "global",
-    iconKey: "Trash2",
-  },
-  {
     id: "verb:export",
     label: Verbs.EXPORT,
     hint: "Download CSV / Excel",
-    path: "/?action=export",
+    path: "/data-export",
     keywords: ["export", "download", "csv", "excel"],
     scope: "global",
     iconKey: "Download",
@@ -271,7 +181,7 @@ export const PALETTE_VERBS: readonly PaletteVerb[] = [
     id: "verb:import",
     label: Verbs.IMPORT,
     hint: "Upload CSV / mapping",
-    path: "/?action=import",
+    path: "/import",
     keywords: ["import", "upload", "csv", "load"],
     scope: "global",
     iconKey: "Upload",

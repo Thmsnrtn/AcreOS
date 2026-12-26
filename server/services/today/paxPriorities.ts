@@ -59,9 +59,11 @@ export function buildPaxPriorities(input: PaxPriorityInputs): PaxPriority[] {
       type: "acrescore",
       priority: "high",
       title: `Score ${unscoredCount} unscored lead${unscoredCount !== 1 ? "s" : ""}`,
-      description: `You have ${unscoredCount} lead${unscoredCount !== 1 ? "s" : ""} awaiting AcreScore™ analysis. Scored leads convert 3× faster — don't leave them cold.`,
-      actionLabel: "Score Now",
-      actionUrl: "/leads?filter=unscored",
+      description: `You have ${unscoredCount} lead${unscoredCount !== 1 ? "s" : ""} without a score yet.`,
+      // The Leads list has no "unscored" or "stale" filter, so neither link
+      // promises one: it opens the list.
+      actionLabel: "Open leads",
+      actionUrl: "/leads",
       count: unscoredCount,
     });
   }
@@ -73,8 +75,8 @@ export function buildPaxPriorities(input: PaxPriorityInputs): PaxPriority[] {
       priority: staleCount > 10 ? "high" : "medium",
       title: `Follow up with ${Math.min(staleCount, 5)} seller${staleCount > 1 ? "s" : ""} who haven't responded`,
       description: `${staleCount} lead${staleCount !== 1 ? "s" : ""} haven't been contacted in 28+ days. Consistent follow-up is the key to conversion.`,
-      actionLabel: "View Stale Leads",
-      actionUrl: "/leads?filter=stale",
+      actionLabel: "Open leads",
+      actionUrl: "/leads",
       count: staleCount,
     });
   }

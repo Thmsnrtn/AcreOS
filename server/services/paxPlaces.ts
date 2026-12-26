@@ -93,7 +93,8 @@ const SETTINGS_SECTIONS = {
     tab: "account",
     section: "Cancel",
     evidence: [
-      { file: SETTINGS_PAGE, marker: 'aria-label="Cancel subscription"', withinSettingsTab: "account" },
+      { file: SETTINGS_PAGE, marker: "{subscriptionPanel ??", withinSettingsTab: "account" },
+      { file: "client/src/components/billing/SubscriptionPanel.tsx", marker: 'aria-label="Cancel subscription"' },
       { file: "client/src/lib/labels.ts", marker: 'CANCEL: "Cancel"' },
     ],
   },
@@ -179,7 +180,7 @@ export const OTHER_PLACES = {
     evidence: [
       { file: "client/src/pages/campaigns.tsx", marker: 'value="sequences"' },
       { file: "client/src/pages/campaigns.tsx", marker: "Sequences\n" },
-      { file: "client/src/components/sequences-content.tsx", marker: 'data-testid="select-enrollment-trigger"' },
+      { file: "client/src/components/sequences-content.tsx", marker: "Enroll leads\n" },
     ],
   },
 } as const satisfies Record<string, { text: string; evidence: PlaceEvidence[] }>;

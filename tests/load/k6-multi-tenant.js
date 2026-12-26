@@ -1,5 +1,5 @@
 /**
- * AcreOS Multi-Tenant Isolation — Load Test (k6)
+ * Eighty Chains Multi-Tenant Isolation — Load Test (k6)
  *
  * Tests that 10,000+ users across many organizations don't interfere with
  * each other. Validates: no cross-tenant data leakage, noisy neighbors
@@ -274,7 +274,7 @@ function textSummary(data) {
   const count = (key) => (m[key]?.values?.count ?? 0);
 
   return [
-    "AcreOS Multi-Tenant Isolation — Summary",
+    "Eighty Chains Multi-Tenant Isolation — Summary",
     "========================================",
     `Total requests              : ${count("http_reqs")}`,
     `Error rate                  : ${rate("http_req_failed")}%`,
