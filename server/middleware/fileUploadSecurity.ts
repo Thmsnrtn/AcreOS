@@ -38,7 +38,7 @@ const MAGIC_BYTES: Array<{ bytes: number[]; mime: string; category: string }> = 
   { bytes: [0x42, 0x4d], mime: "image/bmp", category: "image" },
 ];
 
-function detectMimeFromBuffer(buffer: Buffer): { mime: string; category: string } | null {
+export function detectMimeFromBuffer(buffer: Buffer): { mime: string; category: string } | null {
   for (const sig of MAGIC_BYTES) {
     if (sig.bytes.every((b, i) => buffer[i] === b)) {
       return { mime: sig.mime, category: sig.category };

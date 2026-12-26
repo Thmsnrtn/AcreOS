@@ -77,7 +77,6 @@ function resetState() {
 }
 
 const TABLES = vi.hoisted(() => ({ payments: null as any, applications: null as any }));
-const LAST_TXN = vi.hoisted(() => ({ id: "" }));
 
 vi.mock("../../server/db", () => {
   const tx = {
@@ -109,7 +108,7 @@ vi.mock("../../server/db", () => {
             then: (ok: any, no: any) => {
               const rows =
                 table === TABLES.payments
-                  ? [state.payments.get(LAST_TXN.id)!]
+                  ? [...state.payments.values()]
                   : [{ ...NOTE_ROW, currentBalance: state.noteBalance, version: state.noteVersion }];
               return Promise.resolve(rows).then(ok, no);
             },
@@ -124,6 +123,8 @@ vi.mock("../../server/db", () => {
           returning: async () => {
             state.noteBalance = vals.currentBalance;
             state.noteVersion = vals.version;
+            // 2026-12-21: every note write of a posting is this one UPDATE.
+            state.updateNoteCalls.push({ id: NOTE_ROW.id, patch: vals });
             return [{ id: NOTE_ROW.id }];
           },
         }),
@@ -254,7 +255,6 @@ describe("DEFECT-0116 — Payment Link payments post through the one rule, keyed
   beforeEach(() => {
     resetState();
     LEDGER.assessed = [];
-    LAST_TXN.id = "cs_link_1";
   });
 
   it("(1) a note_payment Checkout Session posts ONE row keyed on the session, cents-split, and emits payment.received", async () => {

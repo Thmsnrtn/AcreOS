@@ -353,7 +353,7 @@ describe("state-rules — an unencoded jurisdiction says so, and nothing is atto
   it("the detail route renders the server's refusal for an unencoded state, not a default rule", async () => {
     window.history.pushState({}, "", "/state-rules/PR");
     const serverMessage =
-      "Tax-sale rules for 'PR' — not encoded in AcreOS. Nothing is assumed on your behalf";
+      "Tax-sale rules for 'PR' — not encoded in Eighty Chains. Nothing is assumed on your behalf";
     installFetch(({ url }) => {
       if (url === "/api/tax-rules/PR") {
         return { status: 404, body: { error: "not_found", message: serverMessage, statusCode: 404 } };
@@ -398,7 +398,7 @@ describe("state-rules — an unencoded jurisdiction says so, and nothing is atto
 // ===========================================================================
 
 describe("auction worksheet — CSV lot-list import reports bad rows instead of dropping them", () => {
-  const BAD_ROW_MESSAGE = '"call clerk" is not a dollar amount AcreOS can read.';
+  const BAD_ROW_MESSAGE = '"call clerk" is not a dollar amount Eighty Chains can read.';
 
   const PREVIEW = {
     committed: false,
@@ -617,7 +617,7 @@ describe("auction worksheet — a Won tap yields one certificate and decrements 
             remainingCents: BUDGET_CENTS - committedCents,
             overBudget: false,
             remainingIsUpperBound: false,
-            moneyCustody: "none — AcreOS tracks this figure; the funds move on your own rails",
+            moneyCustody: "none — Eighty Chains tracks this figure; the funds move on your own rails",
           },
         };
       }
@@ -635,7 +635,7 @@ describe("auction worksheet — a Won tap yields one certificate and decrements 
                 certificateId: "cert-0001",
                 redemptionDeadline: "2027-08-04",
                 deadlineSource: "derived_preliminary",
-                deadlineBasis: "sale date 2026-08-04 + 12 months, per AcreOS's encoded TN rule.",
+                deadlineBasis: "sale date 2026-08-04 + 12 months, per Eighty Chains' encoded TN rule.",
                 citation: "T.C.A. §67-5-2701",
                 attorneyReviewed: false,
                 caveat: CAVEAT,
@@ -656,7 +656,7 @@ describe("auction worksheet — a Won tap yields one certificate and decrements 
     expect(byTestId("session-budget")).not.toBeNull();
     expect(byTestId("text-budget-remaining")!.textContent).toBe("$10,000.00");
     expect(byTestId("text-budget-committed")!.textContent).toBe("$0.00");
-    expect(text()).toContain("AcreOS tracks this figure");
+    expect(text()).toContain("Eighty Chains tracks this figure");
 
     await click(byTestId("button-won-11"));
     // The dialog opens EMPTY (V-Tax-1 T3a): what was paid is a fact only the

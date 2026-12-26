@@ -43,7 +43,14 @@ const state = vi.hoisted(() => ({
   /** The locked note's status, and the status the posting wrote. */
   noteStatus: "active",
   statusWritten: undefined as string | undefined,
-  updateNoteCalls: [] as Array<{ id: number; patch: Record<string, unknown>; orgId: number | undefined }>,
+  /**
+   * What the posting wrote to the note. 2026-12-21: the due date, the schedule
+   * and the pending-checkout slot are written with the balance, in the one
+   * UPDATE under the row lock; they used to be a storage.updateNote after it.
+   */
+  updateNoteCalls: [] as Array<{ patch: Record<string, unknown> }>,
+  /** Columns on the LOCKED note that differ from NOTE_ROW. */
+  lockedNote: {} as Record<string, unknown>,
   emails: [] as Array<Record<string, unknown>>,
   activities: [] as Array<Record<string, unknown>>,
   events: [] as Array<{ type: string; orgId: number; entityId: number; data: Record<string, any> }>,
@@ -60,6 +67,7 @@ function resetState() {
   state.noteStatus = "active";
   state.statusWritten = undefined;
   state.updateNoteCalls.length = 0;
+  state.lockedNote = {};
   state.emails.length = 0;
   state.activities.length = 0;
   state.events.length = 0;
@@ -100,8 +108,8 @@ vi.mock("../../server/db", () => {
             then: (ok: any, no: any) => {
               const rows =
                 table === MOCK_TABLES.payments
-                  ? [state.payments.get(LAST_CONFLICT_ID.id)!]
-                  : [{ ...NOTE_ROW, currentBalance: state.noteBalance, version: state.noteVersion, status: state.noteStatus }];
+                  ? [...state.payments.values()]
+                  : [{ ...NOTE_ROW, currentBalance: state.noteBalance, version: state.noteVersion, status: state.noteStatus, ...state.lockedNote }];
               return Promise.resolve(rows).then(ok, no);
             },
           };
@@ -116,6 +124,7 @@ vi.mock("../../server/db", () => {
             state.noteBalance = vals.currentBalance;
             state.noteVersion = vals.version;
             state.statusWritten = vals.status;
+            state.updateNoteCalls.push({ patch: vals });
             return [{ id: NOTE_ROW.id }];
           },
         }),
@@ -128,18 +137,12 @@ vi.mock("../../server/db", () => {
   };
 });
 
-// Which table a `select().from(x)` was asked for, and which transaction id the
-// conflict branch is re-reading. The schema tables are real objects, so the mock
-// compares identity.
+// Which table a `select().from(x)` was asked for. The schema tables are real
+// objects, so the mock compares identity.
 const MOCK_TABLES = vi.hoisted(() => ({ payments: null as any, applications: null as any }));
-const LAST_CONFLICT_ID = vi.hoisted(() => ({ id: "" }));
 
 vi.mock("../../server/storage", () => ({
   storage: {
-    updateNote: vi.fn(async (id: number, patch: Record<string, unknown>, orgId?: number) => {
-      state.updateNoteCalls.push({ id, patch, orgId });
-      return { ...NOTE_ROW, ...patch };
-    }),
     getLead: vi.fn(async () => ({ id: 9, email: "borrower@example.com", firstName: "Bea", lastName: "Rowe" })),
     getOrganization: vi.fn(async () => ({ id: 7, name: "Acme Lender" })),
     logActivity: vi.fn(async (entry: Record<string, unknown>) => {
@@ -226,7 +229,6 @@ function session(overrides: Partial<PortalCheckoutSession> = {}): PortalCheckout
 }
 
 async function post(source: "borrower_portal" | "stripe_webhook" | "payment_link", s = session()) {
-  LAST_CONFLICT_ID.id = s.id;
   return postBorrowerPortalCheckoutPayment({ note: NOTE_ROW, stripeSession: s, source, now: NOW });
 }
 
@@ -409,7 +411,7 @@ describe("postBorrowerPortalCheckoutPayment — one rule for both writers", () =
 
   it("does not clear a pending-checkout slot that names a NEWER session", async () => {
     const olderNote = { ...NOTE_ROW, pendingCheckoutSessionId: "cs_newer" } as Note;
-    LAST_CONFLICT_ID.id = "cs_1";
+    state.lockedNote = { pendingCheckoutSessionId: "cs_newer" };
     await postBorrowerPortalCheckoutPayment({
       note: olderNote,
       stripeSession: session(),
@@ -422,7 +424,6 @@ describe("postBorrowerPortalCheckoutPayment — one rule for both writers", () =
 
   it("applies no late fee when the note states no grace period", async () => {
     const noGrace = { ...NOTE_ROW, gracePeriodDays: null } as Note;
-    LAST_CONFLICT_ID.id = "cs_1";
     const result = await postBorrowerPortalCheckoutPayment({
       note: noGrace,
       stripeSession: session(),
@@ -439,22 +440,26 @@ describe("postBorrowerPortalCheckoutPayment — one rule for both writers", () =
 describe("an overpayment beyond the payoff is recorded, reported and disclosed", () => {
   beforeEach(resetState);
 
-  it("a $100 payment on a $50 balance: full amount kept, $49.75 unapplied, lender and borrower told", async () => {
-    // 6% on $50 → $0.25 interest; principal is capped at the $50 balance.
+  it("a $100 payment on a $50 balance: full amount kept, $47.85 unapplied, lender and borrower told", async () => {
+    // Principal is capped at the $50 balance. 2026-12-21: the interest is the
+    // payoff quote's, as for every payment that settles a note — 6% on $50 for
+    // the 262 days since the note began (nothing has been paid yet) = $2.15.
+    // It was one month's ($0.25) however long the note had run.
     const note = { ...NOTE_ROW, currentBalance: "50.00" } as typeof NOTE_ROW;
     state.noteBalance = "50.00";
     const out = await postBorrowerPortalCheckoutPayment({ note, stripeSession: session(), source: "borrower_portal", now: NOW });
     expect(out.outcome).toBe("posted");
     if (out.outcome !== "posted") return;
     expect(out.principalCents).toBe(5_000);
-    expect(out.unappliedCents).toBe(4_975);
+    expect(out.interestCents).toBe(215);
+    expect(out.unappliedCents).toBe(4_785);
     // The ledger row still carries every cent the borrower sent.
     expect(Number(out.payment.amount)).toBe(100);
     // The lender sees it.
     expect(state.activities).toHaveLength(1);
-    expect(String(state.activities[0].description)).toMatch(/exceeded the payoff by \$49\.75/);
+    expect(String(state.activities[0].description)).toMatch(/exceeded the payoff by \$47\.85/);
     // The borrower is told.
-    expect(String(state.emails[0].html)).toMatch(/\$49\.75 more than the remaining payoff/);
+    expect(String(state.emails[0].html)).toMatch(/\$47\.85 more than the remaining payoff/);
   });
 
   it("an ordinary installment records nothing unapplied", async () => {
@@ -469,7 +474,6 @@ describe("an operator-recorded payment posts through the same rule (audit of 224
   beforeEach(resetState);
 
   it("advances the installment and due date, applies the late-fee rule, emits payment.received — and sends no card receipt", async () => {
-    LAST_CONFLICT_ID.id = "op:7:key-0001";
     const out = await postServicedNotePayment({
       note: NOTE_ROW,
       amountCents: 12_500,

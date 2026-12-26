@@ -11,6 +11,7 @@ import React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TooltipProvider } from "../../client/src/components/ui/tooltip";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "../helpers/stripComments";
@@ -33,7 +34,7 @@ vi.mock("../../client/src/lib/queryClient", async () => {
   };
 });
 
-import WholesaleBuyBoxPage, { criteriaFromForm } from "../../client/src/pages/wholesale/buy-box";
+import WholesaleBuyBoxPage, { criteriaFromForm, formFromCriteria } from "../../client/src/pages/wholesale/buy-box";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -48,10 +49,14 @@ function setValue(el: HTMLInputElement, value: string) {
 }
 async function render() {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => data[String(queryKey[0])] } },
+    defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => {
+      const answer = data[String(queryKey[0])];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    } } },
   });
   await act(async () => {
-    root.render(React.createElement(QueryClientProvider, { client }, React.createElement(WholesaleBuyBoxPage)));
+    root.render(React.createElement(TooltipProvider, null, React.createElement(QueryClientProvider, { client }, React.createElement(WholesaleBuyBoxPage))));
   });
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20));
@@ -112,6 +117,61 @@ describe("the buy-box page", () => {
     expect(q("buy-box-current")?.textContent).toMatch(/Version 2 is current \(2 saved\)/);
     expect(q("triage-1")?.textContent).toMatch(/Doesn't fit \(50%\).*ZIP 75201/);
     expect(q("triage-2")?.textContent).toMatch(/Retired.*No activity since 2026-01-15/);
+  });
+});
+
+describe("2026-12-21: the page shows what is saved", () => {
+  const saved = {
+    states: ["TX", "FL"],
+    counties: [{ county: "Harris", state: "TX" }, { county: "Miami-Dade", state: "FL" }],
+    zips: ["77002"],
+    maxPurchasePriceCents: 20_000_050,
+    minAssignmentFeeCents: 0,
+    staleAfterDays: 45,
+  };
+  const box = { current: { version: 3, criteria: saved, createdAt: "" }, versions: [{}, {}, {}] };
+
+  it("a form filled from saved criteria saves them back unchanged", () => {
+    expect(criteriaFromForm(formFromCriteria(saved))).toEqual(saved);
+    expect(criteriaFromForm(formFromCriteria({ states: ["TX"], staleAfterDays: 30 }))).toEqual({ states: ["TX"], staleAfterDays: 30 });
+  });
+
+  it("changing one field keeps the rest of the buy box", async () => {
+    data["/api/wholesale/buy-box"] = box;
+    data["/api/wholesale/candidates/triage"] = { buyBoxVersion: 3, candidatesRead: 0, capped: false, rows: [] };
+    await render();
+    expect(byId("bb-counties").value).toBe("Harris TX, Miami-Dade FL");
+    expect(byId("bb-staleDays").value).toBe("45");
+    setValue(byId("bb-maxPrice"), "150000");
+    await act(async () => {
+      q("buy-box-save")!.click();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(posts[0].body).toEqual({ criteria: { ...saved, maxPurchasePriceCents: 15_000_000 } });
+  });
+
+  it("a buy box that could not be read cannot be saved over", async () => {
+    data["/api/wholesale/buy-box"] = new Error("500: Server error");
+    await render();
+    expect((q("buy-box-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(byId("bb-states").disabled).toBe(true);
+  });
+
+  it("a failed triage read is shown as failed, and a capped one says how many it scored", async () => {
+    data["/api/wholesale/buy-box"] = box;
+    data["/api/wholesale/candidates/triage"] = new Error("500: Server error");
+    await render();
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(q("buy-box-triage-error")).not.toBeNull();
+    expect(q("buy-box-triage")).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    data["/api/wholesale/candidates/triage"] = { buyBoxVersion: 3, candidatesRead: 500, capped: true, rows: [] };
+    await render();
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(q("buy-box-triage-error")).toBeNull();
+    expect(q("buy-box-triage-capped")?.textContent).toContain("Scoring your 500 most recently updated candidates");
   });
 });
 

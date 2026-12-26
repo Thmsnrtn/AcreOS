@@ -83,3 +83,22 @@ export function parseCalendarDate(value: string | Date | null | undefined): Date
 export function isCalendarDate(value: string | Date | null | undefined): boolean {
   return parseCalendarDate(value) !== null;
 }
+
+/**
+ * The calendar day `now` falls on in `timeZone`, in the form a calendar date is
+ * stored (UTC midnight). "Overdue" and "due today" compare a stored date with
+ * THIS, never with the clock: a task due today was "overdue" the moment UTC's
+ * day began, and one due tomorrow became so on the evening before. A missing
+ * or unknown zone reads as UTC.
+ */
+export function calendarDayIn(now: Date, timeZone: string | null | undefined): Date {
+  let parts: Intl.DateTimeFormatPart[];
+  const fields = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+  try {
+    parts = new Intl.DateTimeFormat("en-US", { ...fields, timeZone: timeZone || "UTC" }).formatToParts(now);
+  } catch {
+    parts = new Intl.DateTimeFormat("en-US", { ...fields, timeZone: "UTC" }).formatToParts(now);
+  }
+  const field = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return new Date(Date.UTC(field("year"), field("month") - 1, field("day")));
+}

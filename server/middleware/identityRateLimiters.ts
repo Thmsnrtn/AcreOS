@@ -38,6 +38,7 @@
  */
 
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { BRAND_EMAIL } from "@shared/brand";
 import type { Express, Request } from "express";
 import { getClerkAuth } from "../types/request";
 import { getClientIp } from "../utils/clientIp";
@@ -121,7 +122,7 @@ export function mountIdentityRateLimiters(app: Express): void {
     legacyHeaders: false,
     store: createLimiterStore("export-user"),
     keyGenerator: (req) => `export:${identityRateLimitKey(req)}`,
-    message: { message: `Bulk-export rate limit exceeded. The daily cap is ${BULK_EXPORT_DAILY_CAP} per user. Email support@acreos.io for one-off lifts.` },
+    message: { message: `Bulk-export rate limit exceeded. The daily cap is ${BULK_EXPORT_DAILY_CAP} per user. Email ${BRAND_EMAIL.support} for one-off lifts.` },
   });
   for (const path of EXPORT_PATHS) app.use(path, exportLimiter);
 

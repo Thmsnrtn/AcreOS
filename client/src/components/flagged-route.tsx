@@ -17,7 +17,7 @@
 import React, { Suspense, lazy } from "react";
 import { Redirect } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { useFeatureFlags } from "@/hooks/use-feature-flags";
+import { WhenRouteOn } from "@/components/when-route-on";
 import { RouteFallback } from "@/components/route-fallback";
 
 // The not-available view loads on demand: FlaggedRoute is in the entry
@@ -25,20 +25,21 @@ import { RouteFallback } from "@/components/route-fallback";
 const FeatureNotAvailable = lazy(() => import("./flagged-route-unavailable"));
 
 export function FlaggedRoute({ route, component: Component }: { route: string; component: React.ComponentType }) {
-  const { user, isLoading: authLoading } = useAuth();
-  const { isRouteEnabled, isLoading: flagsLoading } = useFeatureFlags();
+  const { user, isLoading } = useAuth();
 
-  if (authLoading || flagsLoading) {
-    return <RouteFallback />;
-  }
-
+  if (isLoading) return <RouteFallback />;
   if (!user) return <Redirect to="/auth" />;
-  if (!isRouteEnabled(route)) {
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <FeatureNotAvailable />
-      </Suspense>
-    );
-  }
-  return <Component />;
+  return (
+    <WhenRouteOn
+      route={route}
+      loading={<RouteFallback />}
+      otherwise={
+        <Suspense fallback={<RouteFallback />}>
+          <FeatureNotAvailable />
+        </Suspense>
+      }
+    >
+      <Component />
+    </WhenRouteOn>
+  );
 }

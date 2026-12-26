@@ -1,5 +1,6 @@
 import { PageShell } from "@/components/page-shell";
 import type { EnrichmentData } from "@/components/property-enrichment-widget";
+import { hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
 import { usePersona, useTerm } from "@/hooks/use-persona";
 import { propertyListTools, applyPropertyListFilters } from "@/lib/propertyListFit";
 import { PropertyListHeading, FetchBoundariesButton, PropertyListFilterTools, PropertyCardFacts } from "@/components/properties/property-list-parts";
@@ -16,18 +17,20 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import { ContentReveal } from "@/components/ContentReveal";
 import { useFetchPropertyParcel, useFetchAllParcels } from "@/hooks/use-parcels";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useOrganization } from "@/hooks/use-organization";
-import { useSearch, useLocation } from "wouter";
+import { useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { propertyFormSchema } from "@shared/forms/entity-forms";
+import { PROPERTY_STATUSES, PROPERTY_STATUS_LABELS, canPursueOrPass, statusAfterDecision, type PursueOrPass } from "@shared/lifecycle/property-statuses";
+import { EditPropertyButton } from "@/components/properties/property-edit-dialog";
+import { formatCalendarDate } from "@/lib/calendar-date";
+import { isPaidCompsRead } from "@/lib/propertyReads";
 import type { Property } from "@shared/schema";
 import { z } from "zod";
-
-// APN validation pattern - supports common formats like 123-456-789, 123-45-678-901, 12345678
 
 // Helper to compute centroid from GeoJSON polygon boundary
 function computeCentroidFromBoundary(boundary: { type: string; coordinates: number[][][] | number[][][][] } | null): { lat: number; lng: number } | null {
@@ -76,12 +79,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, MapPin, Ruler, DollarSign, Trash2, Loader2, Map as MapIcon, RefreshCw, FileText, Download, Upload, CheckCircle, AlertCircle, AlertTriangle, ClipboardCheck, Calculator, BarChart2, X, CheckSquare, Droplets, Leaf, Building2, Flame, Users, Brain, Shield, Zap, Mountain, TreePine, Car, TrendingUp, Thermometer, Cloud, Waves, Wheat, Factory, Grid3x3, Target, ThumbsUp, ThumbsDown, List as ListIcon, Filter as FilterIcon, ChevronDown, ChevronUp } from "lucide-react";
+import { Plus, MapPin, Ruler, DollarSign, Trash2, Loader2, Map as MapIcon, RefreshCw, FileText, Download, Upload, CheckCircle, AlertCircle, AlertTriangle, ClipboardCheck, Calculator, BarChart2, X, CheckSquare, Droplets, Leaf, Building2, Flame, Users, Brain, Shield, Mountain, TreePine, Car, TrendingUp, Thermometer, Cloud, Waves, Wheat, Factory, Grid3x3, ThumbsUp, ThumbsDown, List as ListIcon, ChevronDown, ChevronUp } from "lucide-react";
 import { LandCreditBadge } from "@/components/land-credit-badge";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { serverSentence } from "@/lib/error-utils";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { DealCalculator } from "@/components/deal-calculator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FirstHelloEmpty, EmptyFilter } from "@/components/empty-state";
@@ -147,9 +151,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const refetch = propertiesQuery.refetch;
   const delayedLoading = useDelayedLoading(isLoading, 200);
   const searchString = useSearch();
-  const [, navigate] = useLocation();
   const urlParams = new URLSearchParams(searchString);
-  const actionFromUrl = urlParams.get("action");
 
   // r6 Tasha mobile capture: /maps can hand off a lat/lng via query
   // params after the user taps "Use my location." If these are present
@@ -170,7 +172,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   // viewMode means a map-mode mount simply skips restoration. Disabled when
   // embedded in /pipeline (several list pages share one route's scroll).
   useScrollRestoration(!isLoading && viewMode === "list", { enabled: !embedded });
-  const [isCreateOpen, setIsCreateOpen] = useState(actionFromUrl === "new" || addFromLocation);
+  const [isCreateOpen, setIsCreateOpen] = useCreateDialog(addFromLocation);
   const [deletingProperty, setDeletingProperty] = useState<Property | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -196,6 +198,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const { filters: gisFilters, setFilters: setGisFilters, resetFilters: resetGisFilters, getShareableUrl } = usePersistedGisFilters();
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const openingFilterSettled = useRef(false);
   const [distressFilter, setDistressFilter] = useState<string>("any");
   const { toast } = useToast();
   const { mutate: fetchAllParcels, isPending: isFetchingAllParcels } = useFetchAllParcels();
@@ -214,8 +217,8 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
       distress: distressFilter,
       statusOf: (p) => p.status,
       distressScoreOf: (p) => {
-        const enrichment = p.enrichmentData as any;
-        return enrichment?.scores?.overallScore ?? enrichment?.scores?.investmentScore ?? null;
+        const scores = readScores(p.enrichmentData as EnrichmentData | null);
+        return scores.overallScore ?? scores.investmentScore ?? null;
       },
       gisActive: !!(gisFilters.excludeFloodZones || gisFilters.nearInfrastructure || gisFilters.lowHazardRiskOnly || gisFilters.minimumInvestmentScore > 0),
       gisPasses: (property) => applyGisFiltersToProperty(property, property.dueDiligenceData as Record<string, any> | null, gisFilters),
@@ -525,30 +528,14 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                 <Button variant="outline" className="min-h-[44px] pointer-fine:md:min-h-8" onClick={handleBulkExportProperties} data-testid="button-bulk-export-properties">
                   <Download className="w-4 h-4 mr-1" /> {Verbs.EXPORT}
                 </Button>
-                {selectedPropertyIds.size >= 2 && (
-                  <Button
-                    variant="outline"
-                    className="min-h-[44px] pointer-fine:md:min-h-8"
-                    onClick={() => {
-                      const ids = Array.from(selectedPropertyIds).slice(0, 4);
-                      navigate(`/properties/compare?ids=${ids.join(",")}`);
-                    }}
-                    data-testid="button-bulk-compare-properties"
-                  >
-                    <Grid3x3 className="w-4 h-4 mr-1" aria-hidden="true" /> Compare
-                  </Button>
-                )}
                 <Select onValueChange={handleBulkStatusChange} disabled={isBulkUpdating}>
                   <SelectTrigger className="min-h-[44px] pointer-fine:md:min-h-8 w-full md:w-[150px]" aria-label="Change status for selected properties" data-testid="select-bulk-status-properties">
                     <SelectValue placeholder={isBulkUpdating ? "Updating..." : "Status"} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="available">Available</SelectItem>
-                    <SelectItem value="under_contract">Under Contract</SelectItem>
-                    <SelectItem value="due_diligence">Due Diligence</SelectItem>
-                    <SelectItem value="closing">Closing</SelectItem>
-                    <SelectItem value="sold">Sold</SelectItem>
-                    <SelectItem value="listed">Listed</SelectItem>
+                    {PROPERTY_STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>{PROPERTY_STATUS_LABELS[s]}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
                 <Button variant="destructive" className="min-h-[44px] pointer-fine:md:min-h-8 col-span-2 md:col-span-1" onClick={() => setShowBulkDeleteConfirm(true)} disabled={isBulkDeleting} data-testid="button-bulk-delete-properties">
@@ -583,6 +570,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
               <SavedViewsSelector
                 entityType="property"
                 currentFilters={{ status: statusFilter }}
+                openingFilterSettled={openingFilterSettled}
                 onApplyView={(view: SavedView) => {
                   if (view.filters && Array.isArray(view.filters)) {
                     const statusDef = view.filters.find((f: any) => f.field === "status");
@@ -995,7 +983,7 @@ function PropertyCard({ property, onDelete, monthlyRentCents, rentUnreadable }: 
         )}
         <div className="absolute top-2 right-2 flex gap-1 z-docked items-center">
           <LandCreditBadge propertyId={property.id} size="sm" />
-          <Badge variant={property.status === 'available' ? 'default' : 'secondary'} className="capitalize shadow-sm text-xs">
+          <Badge variant={property.status === 'owned' || property.status === 'listed' ? 'default' : 'secondary'} className="capitalize shadow-sm text-xs">
             {property.status.replace(/_/g, ' ')}
           </Badge>
         </div>
@@ -1144,7 +1132,10 @@ function PropertyForm({
       description: prefill?.latitude && prefill?.longitude
         ? `Captured from current location: ${prefill.latitude}, ${prefill.longitude}`
         : "",
-      status: "available",
+      status: "prospect",
+      // "Use my location" on the Map hands these over; without them no
+      // flood, wetlands or soil lookup can run on the parcel.
+      ...(prefill?.latitude && prefill?.longitude ? { latitude: prefill.latitude, longitude: prefill.longitude } : {}),
     }
   });
 
@@ -1178,7 +1169,13 @@ function PropertyForm({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
+      <form
+        onSubmit={form.handleSubmit(onSubmit, (errors) => {
+          // The refused field may sit in the closed panel, where nobody sees it.
+          if (errors.apn || errors.sizeAcres) setShowLandDetails(true);
+        })}
+        className="space-y-4 pt-4"
+      >
         {isLandType && (
           <div className="grid grid-cols-2 gap-4">
             <FormField
@@ -1188,7 +1185,7 @@ function PropertyForm({
                 <FormItem>
                   <FormLabel>APN <span className="text-destructive" aria-label="required">*</span></FormLabel>
                   <FormControl>
-                    <Input {...field} placeholder="123-456-789" inputMode="numeric" autoComplete="off" data-testid="input-apn" />
+                    <Input {...field} placeholder="123-456-789" autoComplete="off" data-testid="input-apn" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -1232,7 +1229,7 @@ function PropertyForm({
                     <FormItem>
                       <FormLabel>APN</FormLabel>
                       <FormControl>
-                        <Input {...field} placeholder="123-456-789 or N/A" inputMode="numeric" autoComplete="off" data-testid="input-apn" />
+                        <Input {...field} placeholder="123-456-789 or N/A" autoComplete="off" data-testid="input-apn" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1395,107 +1392,66 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
   const hasOwnerData = parcelData?.owner || parcelData?.ownerAddress;
   const hasUtilities = utilities && Object.values(utilities).some(Boolean);
 
-  // --- Quick Verdict: investment score computation ---
-  const verdictData = useMemo(() => {
-    let score = 0;
-    const factors: { label: string; met: boolean }[] = [];
-    const enrichment = currentProperty.enrichmentData as any;
-    const ddData = currentProperty.dueDiligenceData as any;
-
-    // Factor 1: Has assessed value
-    const hasAssessedValue = !!currentProperty.assessedValue && Number(currentProperty.assessedValue) > 0;
-    factors.push({ label: "Assessed value on file", met: hasAssessedValue });
-    if (hasAssessedValue) score += 1;
-
-    // Factor 2: Has market value or enrichment value data
-    const hasMarketValue = !!currentProperty.marketValue && Number(currentProperty.marketValue) > 0;
-    factors.push({ label: "Market value available", met: hasMarketValue });
-    if (hasMarketValue) score += 1;
-
-    // Factor 3: Taxes current (check DD data)
-    const taxesCurrent = ddData?.taxesCurrent === true;
-    factors.push({ label: "Taxes current", met: taxesCurrent });
-    if (taxesCurrent) score += 1;
-
-    // Factor 4: Has comps / enrichment intelligence data
-    const hasIntelligence = !!(enrichment?.scores) || !!(ddData?.hazards) || !!currentProperty.parcelBoundary;
-    factors.push({ label: "Intelligence / parcel data", met: hasIntelligence });
-    if (hasIntelligence) score += 1;
-
-    // Derive traffic light
-    let signal: "green" | "yellow" | "red" | "gray";
-    let signalLabel: string;
-    if (factors.every(f => !f.met)) {
-      signal = "gray";
-      signalLabel = "Insufficient Data";
-    } else if (score >= 3) {
-      signal = "green";
-      signalLabel = "Strong Buy";
-    } else if (score === 2) {
-      signal = "yellow";
-      signalLabel = "Investigate";
-    } else {
-      signal = "red";
-      signalLabel = "Pass";
-    }
-
-    // Key metrics
-    const pricePerAcre = currentProperty.sizeAcres && Number(currentProperty.sizeAcres) > 0 && currentProperty.marketValue && Number(currentProperty.marketValue) > 0
+  // --- Facts on file ---
+  // This was a "Quick Verdict" that read "Strong Buy" once three fields were
+  // filled in and "Pass" when one was. A count of filled fields says nothing
+  // about a price, so it is now only a count.
+  const factsOnFile = useMemo(() => {
+    const amount = (v: unknown) => Number(v) > 0;
+    const enrichment = currentProperty.enrichmentData as { scores?: unknown } | null;
+    const facts = [
+      { label: "Assessed value", met: amount(currentProperty.assessedValue) },
+      { label: "Market value", met: amount(currentProperty.marketValue) },
+      { label: "Annual tax", met: amount(currentProperty.parcelData?.taxAmount) },
+      { label: "Parcel boundary or land data", met: !!currentProperty.parcelBoundary || !!enrichment?.scores },
+    ];
+    return { facts, count: facts.filter((f) => f.met).length };
+  }, [currentProperty]);
+  const pricePerAcre =
+    Number(currentProperty.sizeAcres) > 0 && Number(currentProperty.marketValue) > 0
       ? Number(currentProperty.marketValue) / Number(currentProperty.sizeAcres)
       : null;
 
-    return { score, factors, signal, signalLabel, pricePerAcre };
-  }, [currentProperty]);
-
-  // Verdict decision mutation (Pursue = due_diligence, Pass = rejected).
-  // Optimistic: the Pursue/Pass buttons collapse into the decision badge
-  // instantly — the ["/api/properties"] prefix walk patches every cached
-  // list AND the single-entity detail cache (["/api/properties", id])
-  // in place, with snapshot + rollback on server reject. Deliberately no
+  // The user's own Pursue / Pass decision, saved through PUT (the PATCH these
+  // buttons used to send has no route). PUT merges `dueDiligenceData`, so only
+  // the decision's keys are sent. Optimistic: the ["/api/properties"] prefix
+  // walk patches every cached list AND the single-entity detail cache in
+  // place, with snapshot + rollback on server reject. Deliberately no
   // detailKey here: the list-key prefix already matches the detail entry,
   // and passing both would snapshot the already-patched value.
-  const buildVerdictPatch = (decision: "pursue" | "pass") => ({
-    status: decision === "pursue" ? "due_diligence" : "rejected",
-    dueDiligenceData: {
-      ...((currentProperty.dueDiligenceData as any) || {}),
-      verdictDecision: decision,
-      verdictDecisionAt: new Date().toISOString(),
-      verdictScore: verdictData.score,
-    },
+  const decisionFields = (decision: PursueOrPass) => ({
+    status: statusAfterDecision(currentProperty.status, decision),
+    dueDiligenceData: { verdictDecision: decision, verdictDecisionAt: new Date().toISOString() },
   });
-  const verdictMutation = useOptimisticUpdate<{ decision: "pursue" | "pass" }, Property>(
+  const verdictMutation = useOptimisticUpdate<{ decision: PursueOrPass }, Property>(
     {
       mutationFn: async ({ decision }) => {
-        const res = await apiRequest("PATCH", `/api/properties/${currentProperty.id}`, buildVerdictPatch(decision));
-        if (!res.ok) throw new Error("Failed to update property decision");
+        const res = await apiRequest("PUT", `/api/properties/${currentProperty.id}`, decisionFields(decision));
         return res.json();
       },
       listKeys: [["/api/properties"]],
       getId: () => currentProperty.id,
-      buildPatch: ({ decision }) => buildVerdictPatch(decision),
-      extraInvalidateKeys: [["/api/properties", currentProperty.id]],
+      buildPatch: ({ decision }) => {
+        const { status, dueDiligenceData } = decisionFields(decision);
+        return { status, dueDiligenceData: { ...currentProperty.dueDiligenceData, ...dueDiligenceData } };
+      },
+      extraInvalidateKeys: [["/api/properties", currentProperty.id], [`/api/properties/${currentProperty.id}`]],
+      skipInvalidate: isPaidCompsRead,
       successToast: false,
     },
     {
-      onSuccess: (_data, { decision }) => {
+      onSuccess: (saved, { decision }) => {
         toast({
-          title: decision === "pursue" ? "Moved to Due Diligence" : "Marked as Passed",
+          title: decision === "pursue" ? "Marked as pursuing" : "Marked as passed",
           description: decision === "pursue"
-            ? "This property is now in Due Diligence. Continue verifying title, taxes, and hazards."
-            : "You can still reopen this record — nothing is deleted.",
+            ? "Next: check title, taxes and hazards on the Due Diligence tab."
+            : `Its status is now ${String(saved.status).replace(/_/g, " ")}. Nothing is deleted, and you can change your mind here.`,
         });
       },
     },
   );
-
-  const signalColors: Record<string, { bg: string; text: string; border: string; dot: string }> = {
-    green: { bg: "bg-acr-pos-soft dark:bg-acr-pos-soft/30", text: "text-acr-pos-soft-ink dark:text-acr-pos-soft-ink", border: "border-acr-pos-soft dark:border-acr-pos-soft", dot: "bg-acr-pos" },
-    yellow: { bg: "bg-acr-warn-soft dark:bg-acr-warn-soft/30", text: "text-acr-warn-soft-ink dark:text-acr-warn-soft-ink", border: "border-acr-warn/30 dark:border-acr-warn/30", dot: "bg-acr-warn" },
-    red: { bg: "bg-acr-neg-soft dark:bg-acr-neg-soft/30", text: "text-acr-neg-soft-ink dark:text-acr-neg-soft-ink", border: "border-acr-neg/30 dark:border-acr-neg/30", dot: "bg-acr-neg" },
-    gray: { bg: "bg-muted/50", text: "text-muted-foreground", border: "border-muted", dot: "bg-muted-foreground" },
-  };
-  const sc = signalColors[verdictData.signal];
-  const existingDecision = (currentProperty.dueDiligenceData as any)?.verdictDecision as string | undefined;
+  const existingDecision = (currentProperty.dueDiligenceData as { verdictDecision?: PursueOrPass } | null)?.verdictDecision;
+  const canDecide = canPursueOrPass(currentProperty.status);
 
   return (
     <>
@@ -1536,6 +1492,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                 <Bot className="w-4 h-4 mr-2" aria-hidden="true" />
                 Analyze with AI
               </Button>
+              <EditPropertyButton property={currentProperty} className="min-h-[44px] pointer-fine:sm:min-h-8 w-full sm:w-auto" />
             </div>
           </div>
           <ResponsiveModalDescription className="flex items-center gap-2 sm:gap-4 flex-wrap text-xs sm:text-sm">
@@ -1561,24 +1518,14 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
 
-        {/* FRICTION-0007: Quick Verdict — synthesized go/no-go recommendation */}
-        <Card className={`${sc.bg} ${sc.border} border`} data-testid="quick-verdict-card">
+        <Card className="bg-muted/50" data-testid="facts-on-file-card">
           <CardContent className="p-4">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              {/* Signal indicator + score */}
-              <div className="flex items-center gap-3 shrink-0">
-                <div className="flex items-center gap-2">
-                  <div className={`w-3 h-3 rounded-full ${sc.dot} shrink-0`} data-testid="verdict-signal-dot" />
-                  <div>
-                    <div className={`text-sm font-semibold ${sc.text}`} data-testid="verdict-signal-label">
-                      {verdictData.signalLabel}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      Score: {verdictData.score}/4
-                    </div>
-                  </div>
+              <div className="shrink-0">
+                <div className="text-sm font-semibold" data-testid="facts-on-file-count">
+                  Facts on file: {factsOnFile.count} of {factsOnFile.facts.length}
                 </div>
-                <Target className={`w-5 h-5 ${sc.text} hidden sm:block`} aria-hidden="true" />
+                <div className="text-xs text-muted-foreground">Not a recommendation</div>
               </div>
 
               {/* Key metrics */}
@@ -1596,9 +1543,9 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
 
                       OUR number and the COUNTY's number are different claims and
                       they get different chips. Ours can say when we made it —
-                      `enrichedAt` is exactly the vintage of an AcreOS estimate.
+                      `enrichedAt` is exactly the vintage of an Eighty Chains estimate.
                       The county's cannot: `parcelData.lastUpdated` is `new Date()`
-                      at the moment AcreOS called the parcel API
+                      at the moment Eighty Chains called the parcel API
                       (server/services/parcel.ts), not the county's recording or
                       assessment date, and `enrichedAt`/`updatedAt` are likewise
                       when WE touched the row. Beside "County assessor" with the
@@ -1609,7 +1556,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                       it still names the source and keeps the dot. */}
                   {currentProperty.marketValue ? (
                     <DataProvenanceChip
-                      source={currentProperty.enrichedAt ? "AcreOS estimate" : "User entered"}
+                      source={currentProperty.enrichedAt ? "Eighty Chains estimate" : "User entered"}
                       sourceAsOf={currentProperty.enrichedAt || currentProperty.updatedAt}
                       classification={currentProperty.enrichedAt ? "estimate" : null}
                     />
@@ -1620,7 +1567,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                 <div className="space-y-0.5">
                   <span className="text-muted-foreground text-xs">Price per acre</span>
                   <p className="font-semibold tabular-nums" data-testid="verdict-price-per-acre">
-                    {verdictData.pricePerAcre ? usd(Math.round(verdictData.pricePerAcre), { noCents: true }) : "—"}
+                    {pricePerAcre ? usd(Math.round(pricePerAcre), { noCents: true }) : "—"}
                   </p>
                 </div>
                 <div className="space-y-0.5">
@@ -1643,56 +1590,56 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
 
               {/* Decision buttons */}
               <div className="flex gap-2 shrink-0">
-                {existingDecision ? (
+                {existingDecision && (
                   <Badge
-                    variant={existingDecision === "pursue" ? "default" : "destructive"}
+                    variant={existingDecision === "pursue" ? "default" : "outline"}
                     className="text-xs px-3 py-1.5"
                     data-testid="verdict-decision-badge"
                   >
                     {existingDecision === "pursue" ? "Pursuing" : "Passed"}
                   </Badge>
-                ) : (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="default"
-                      className="min-h-[36px]"
-                      onClick={() => verdictMutation.mutate({ decision: "pursue" })}
-                      disabled={verdictMutation.isPending}
-                      aria-label="Pursue this property"
-                      data-testid="verdict-pursue-button"
-                    >
-                      {verdictMutation.isPending ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" aria-hidden="true" />
-                      ) : (
-                        <ThumbsUp className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-                      )}
-                      Pursue
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="min-h-[36px]"
-                      onClick={() => verdictMutation.mutate({ decision: "pass" })}
-                      disabled={verdictMutation.isPending}
-                      aria-label="Pass on this property"
-                      data-testid="verdict-pass-button"
-                    >
-                      {verdictMutation.isPending ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" aria-hidden="true" />
-                      ) : (
-                        <ThumbsDown className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-                      )}
-                      Pass
-                    </Button>
-                  </>
+                )}
+                {canDecide && existingDecision !== "pursue" && (
+                  <Button
+                    size="sm"
+                    variant="default"
+                    className="min-h-[36px]"
+                    onClick={() => verdictMutation.mutate({ decision: "pursue" })}
+                    disabled={verdictMutation.isPending}
+                    aria-label="Pursue this property"
+                    data-testid="verdict-pursue-button"
+                  >
+                    {verdictMutation.isPending ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" aria-hidden="true" />
+                    ) : (
+                      <ThumbsUp className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                    )}
+                    Pursue
+                  </Button>
+                )}
+                {canDecide && existingDecision !== "pass" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[36px]"
+                    onClick={() => verdictMutation.mutate({ decision: "pass" })}
+                    disabled={verdictMutation.isPending}
+                    aria-label="Pass on this property"
+                    data-testid="verdict-pass-button"
+                  >
+                    {verdictMutation.isPending ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" aria-hidden="true" />
+                    ) : (
+                      <ThumbsDown className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                    )}
+                    Pass
+                  </Button>
                 )}
               </div>
             </div>
 
-            {/* Score factors (collapsed detail) */}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs" data-testid="verdict-factors">
-              {verdictData.factors.map((f) => (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs" data-testid="facts-on-file-list">
+              {factsOnFile.facts.map((f) => (
                 <span key={f.label} className={`flex items-center gap-1 ${f.met ? "text-foreground" : "text-muted-foreground"}`}>
                   {f.met ? (
                     <CheckCircle className="w-3 h-3 text-acr-pos" aria-hidden="true" />
@@ -1700,6 +1647,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                     <AlertCircle className="w-3 h-3 text-muted-foreground/50" aria-hidden="true" />
                   )}
                   {f.label}
+                  <span className="sr-only">{f.met ? "on file" : "not on file"}</span>
                 </span>
               ))}
             </div>
@@ -1891,7 +1839,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                     <p className="font-medium">{formatCurrency(currentProperty.marketValue)}</p>
                     {currentProperty.marketValue && Number(currentProperty.marketValue) > 0 && (
                       <DataProvenanceChip
-                        source={currentProperty.enrichedAt ? "AcreOS estimate" : "User entered"}
+                        source={currentProperty.enrichedAt ? "Eighty Chains estimate" : "User entered"}
                         sourceAsOf={currentProperty.enrichedAt || currentProperty.updatedAt}
                         classification={currentProperty.enrichedAt ? "estimate" : null}
                       />
@@ -1910,7 +1858,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                   {currentProperty.purchaseDate && (
                     <div className="space-y-1">
                       <span className="text-muted-foreground text-xs">Purchase Date</span>
-                      <p className="font-medium">{formatDate(currentProperty.purchaseDate)}</p>
+                      <p className="font-medium">{formatCalendarDate(currentProperty.purchaseDate)}</p>
                     </div>
                   )}
                   <div className="space-y-1">
@@ -1935,7 +1883,7 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                       </div>
                       <div className="space-y-1">
                         <span className="text-muted-foreground text-xs">Sold Date</span>
-                        <p className="font-medium">{formatDate(currentProperty.soldDate)}</p>
+                        <p className="font-medium">{formatCalendarDate(currentProperty.soldDate)}</p>
                       </div>
                     </>
                   )}
@@ -2141,8 +2089,8 @@ function PropertyDetailDialog({ property, open, onOpenChange }: {
                 <div className="text-xs text-muted-foreground pt-2">
                   {/* Fetch time, said as fetch time. This read "Parcel data last
                       updated", which a reader takes as the county's vintage; it is
-                      when AcreOS called the API. Honest and useful once labelled. */}
-                  Parcel data fetched by AcreOS: {formatDate(parcelData.lastUpdated)}
+                      when Eighty Chains called the API. Honest and useful once labelled. */}
+                  Parcel data fetched by Eighty Chains: {formatDate(parcelData.lastUpdated)}
                 </div>
               )}
             </div>
@@ -2333,6 +2281,9 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
   const { toast } = useToast();
   
   const enrichmentData = (property.enrichmentData as EnrichmentData | null) || (property.dueDiligenceData as EnrichmentData | null);
+  const risk = hazardRisk(enrichmentData?.hazards);
+  const scores = readScores(enrichmentData);
+  const missingLine = missingReadingsLine(risk);
   const hasData = enrichmentData && (
     enrichmentData.hazards ||
     enrichmentData.environment ||
@@ -2498,23 +2449,22 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div className="space-y-1" data-testid="score-overall">
                     <span className="text-muted-foreground text-xs">Overall Score</span>
-                    <p className="font-bold text-xl">{enrichmentData.scores.overallScore ?? "N/A"}<span className="text-sm font-normal text-muted-foreground">/100</span></p>
+                    <p className="font-bold text-xl">{scores.overallScore ?? "Unknown"}{scores.overallScore !== undefined && <span className="text-sm font-normal text-muted-foreground">/100</span>}</p>
                   </div>
                   <div className="space-y-1" data-testid="score-investment">
                     <span className="text-muted-foreground text-xs">Investment</span>
-                    <p className="font-medium text-lg">{enrichmentData.scores.investmentScore ?? "N/A"}</p>
+                    <p className="font-medium text-lg">{scores.investmentScore ?? "Unknown"}</p>
                   </div>
                   <div className="space-y-1" data-testid="score-development">
                     <span className="text-muted-foreground text-xs">Development</span>
-                    <p className="font-medium">{enrichmentData.scores.developmentScore ?? "N/A"}</p>
+                    <p className="font-medium">{scores.developmentScore ?? "Unknown"}</p>
                   </div>
                   <div className="space-y-1" data-testid="score-risk">
                     <span className="text-muted-foreground text-xs">Risk Score</span>
-                    <p className={`font-medium ${(enrichmentData.scores.riskScore ?? 0) > 50 ? "text-acr-neg" : (enrichmentData.scores.riskScore ?? 0) > 25 ? "text-acr-warn" : "text-acr-pos"}`}>
-                      {enrichmentData.scores.riskScore ?? "N/A"}
-                    </p>
+                    <p className={`font-medium ${getRiskColor(risk.level ?? undefined)}`}>{scores.riskScore ?? "Unknown"}</p>
                   </div>
                 </div>
+                {missingLine && <p className="text-xs text-muted-foreground mt-3" data-testid="scores-missing">{missingLine}</p>}
                 <p className="text-xs text-muted-foreground mt-3 pt-3 border-t">
                   Derived from the data below — not an appraisal. Use alongside your own diligence.
                 </p>
@@ -2542,8 +2492,12 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                   </div>
                   <div className="flex items-center justify-between" data-testid="wetlands-present">
                     <span className="text-muted-foreground">Wetlands Present</span>
-                    <span className={enrichmentData.hazards.wetlandsPresent ? "text-acr-warn" : "text-acr-pos"}>
-                      {enrichmentData.hazards.wetlandsPresent ? `Yes (${enrichmentData.hazards.wetlandsPercentage}%)` : "No"}
+                    <span className={enrichmentData.hazards.wetlandsPresent == null ? "text-muted-foreground" : enrichmentData.hazards.wetlandsPresent ? "text-acr-warn" : "text-acr-pos"}>
+                      {enrichmentData.hazards.wetlandsPresent == null
+                        ? "Unknown"
+                        : enrichmentData.hazards.wetlandsPresent
+                          ? enrichmentData.hazards.wetlandsPercentage != null ? `Yes (${enrichmentData.hazards.wetlandsPercentage}%)` : "Yes"
+                          : "No"}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground pt-1">FEMA NFHL</p>
@@ -2578,10 +2532,8 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                   </div>
                   <div className="flex items-center justify-between" data-testid="overall-risk">
                     <span className="text-muted-foreground">Overall Risk</span>
-                    <span className={getRiskColor(enrichmentData.hazards.overallRiskLevel)}>
-                      {enrichmentData.hazards.overallRiskScore !== undefined 
-                        ? `${enrichmentData.hazards.overallRiskScore}/100 (${enrichmentData.hazards.overallRiskLevel})`
-                        : "N/A"}
+                    <span className={getRiskColor(risk.level ?? undefined)}>
+                      {risk.score === null ? "Unknown" : `${risk.score}/100${risk.level ? ` (${risk.level})` : ""}`}
                     </span>
                   </div>
                 </div>
@@ -2599,8 +2551,8 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                 <div className="space-y-2 text-sm">
                   <div className="flex items-center justify-between" data-testid="superfund-sites">
                     <span className="text-muted-foreground">EPA Sites Nearby</span>
-                    <span className={enrichmentData.environment.epaFacilitiesNearby && enrichmentData.environment.epaFacilitiesNearby > 0 ? "text-acr-warn" : "text-acr-pos"}>
-                      {enrichmentData.environment.epaFacilitiesNearby ?? 0}
+                    <span className={enrichmentData.environment.epaFacilitiesNearby == null ? "text-muted-foreground" : enrichmentData.environment.epaFacilitiesNearby > 0 ? "text-acr-warn" : "text-acr-pos"}>
+                      {enrichmentData.environment.epaFacilitiesNearby ?? "Not checked"}
                     </span>
                   </div>
                   <div className="flex items-center justify-between" data-testid="epa-risk">

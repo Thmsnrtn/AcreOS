@@ -68,7 +68,8 @@ vi.mock("../services/eventMeshPublisher", () => {
 
 import { dealRepo } from "./dealRepo";
 
-const storageThis = {} as any; // seams under test never touch `this`
+// 2026-12-21: closing a deal asks the closing gate first; no items are open here.
+const storageThis = { checkStageGate: async () => ({ canAdvance: true, incompleteItems: [] }) } as any;
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));

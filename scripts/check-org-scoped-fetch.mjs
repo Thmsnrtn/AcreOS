@@ -668,7 +668,6 @@ const BASELINE_FUNCTION_UNUSED_ORG = new Set([
   // on null). The lint fires on the SELECT projection, not on an input.
   // Adjudicated 2026-08-20, ledger 49.
   "server/services/founder-chat/assert-entity-org.ts::resolveEntityOrg",
-  "server/services/leadQualification.ts::checkForHotLeads",
   "server/services/mail/mailFlusher.ts::bookFreeSendAcquisitionCogs",
   "server/services/migrationJobs.ts::runExportJob",
   "server/services/onboardingAutonomy.ts::handleActivationVerdict",
@@ -1980,7 +1979,6 @@ const RULE3_BASELINE = new Set([
   "server/services/onboardingAutonomy.ts::listJourneys::onboardingJourneys",
   "server/services/outcomeLedger.ts::scoreDueCheckIns::decisionsInboxItems",
   "server/services/paymentApplication/index.ts::applyPayment::suspenseBalances",
-  "server/services/periodicStatements/index.ts::generateOneAcquiredStatement::paymentApplications",
   "server/services/periodicStatements/index.ts::generateOneAcquiredStatement::periodicStatements",
   "server/services/periodicStatements/index.ts::generateOneStatement::periodicStatements",
   "server/services/portfolioOptimizer.ts::analyzeDiversification::properties",

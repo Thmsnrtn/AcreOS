@@ -142,7 +142,7 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers (chromium + webkit)
-        run: npx playwright install --with-deps chromium webkit
+        run: bash scripts/ci/install-playwright.sh chromium webkit
 
       - name: Build app
         id: build

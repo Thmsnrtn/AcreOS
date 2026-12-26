@@ -668,10 +668,14 @@ function ImportMaintenanceDialog({
       }),
     onSuccess: (result) => {
       setReport(result);
-      toast({
-        title: "Maintenance rolled in",
-        description: `${result.createdCount} new, ${result.existedCount} already recorded.`,
-      });
+      if (result.createdCount > 0) {
+        toast({
+          title: "Maintenance rolled in",
+          description: `${result.createdCount} new, ${result.existedCount} already recorded.`,
+        });
+      } else {
+        toast({ title: "Nothing was added" });
+      }
       onDone();
     },
     onError: (e) => toast({ title: getErrorTitle(e), description: getErrorMessage(e), variant: "destructive" }),
@@ -704,7 +708,10 @@ function ImportMaintenanceDialog({
           {report && (
             <div className="sm:col-span-2 rounded-md border border-border p-3 text-xs space-y-1" data-testid="import-maintenance-result">
               <p className="font-medium">
-                {report.createdCount === 0
+                {report.attemptedCount === 0
+                  ? "Nothing was added. No completed maintenance ticket for this property has an invoice amount" +
+                    `${from || to ? " in these dates" : ""}. Add the amount to the ticket on the Maintenance page, then roll in again.`
+                  : report.createdCount === 0
                   ? `Nothing new. All ${report.attemptedCount} completed invoice(s) were already recorded.`
                   : `Recorded ${report.createdCount} new expense(s). ${report.existedCount} already there and left untouched.`}
               </p>

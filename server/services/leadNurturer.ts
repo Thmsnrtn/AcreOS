@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { leads, type Lead, type NurturingStage, type InsertLeadActivity } from "@shared/schema";
 import { storage } from "../storage";
 import { leadInsightFigures } from "../storage/bookAggregates";
+import type { AssignedLeadScope } from "../storage/leadScope";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn } from "./paxTurnFunding";
 import { alertingService } from "./alerting";
 import { getOpenAIClient } from "../utils/openaiClient";
@@ -278,7 +279,7 @@ Respond in JSON format:
     if (updated.nurturingStage !== stage) {
       await db
         .update(leads)
-        .set({ nurturingStage: stage, updatedAt: clock.now() })
+        .set({ nurturingStage: stage })
         .where(and(eq(leads.id, lead.id), eq(leads.organizationId, lead.organizationId)));
 
       if (attribution) {
@@ -387,22 +388,27 @@ Respond in JSON format:
     try {
       await storage.setJobStatus(JOB_TYPE, 'running');
       
-      const cursor = await storage.getJobCursor(JOB_TYPE);
-      const lastProcessedId = cursor?.lastProcessedId || 0;
-      
+      // No id cursor. The query is the bound: at most `scoringLimit` leads, only
+      // those never scored or last scored over a day ago, longest-waiting first,
+      // and scoring stamps lastScoreAt so a lead leaves the set for a day. The
+      // cursor this had only ever rose, so every lead was scored once for life.
       const leadsNeedingScoring = await storage.getLeadsNeedingScoring(organizationId, scoringLimit);
-      const unprocessedLeads = leadsNeedingScoring.filter(l => l.id > lastProcessedId);
-      
-      let maxProcessedId = lastProcessedId;
-      for (const lead of unprocessedLeads) {
+
+      for (const lead of leadsNeedingScoring) {
         try {
           const scoredLead = await this.scoreLead(lead, attribution);
           result.scored++;
 
-          const nextFollowUp = this.getNextFollowUpDate(scoredLead.nurturingStage as NurturingStage);
-          await this.scheduleFollowUp(organizationId, lead.id, nextFollowUp);
-          result.followUpsScheduled++;
+          // Only when none is set: leads are rescored daily, and pushing the
+          // date each time would mean it never arrives.
+          if (!lead.nextFollowUpAt) {
+            const nextFollowUp = this.getNextFollowUpDate(scoredLead.nurturingStage as NurturingStage);
+            await this.scheduleFollowUp(organizationId, lead.id, nextFollowUp);
+            result.followUpsScheduled++;
+          }
 
+          // The timeline records a change, not a daily "40 to 40".
+          if (lead.score === scoredLead.score && lead.nurturingStage === scoredLead.nurturingStage) continue;
           await storage.createLeadActivity({
             organizationId,
             leadId: lead.id,
@@ -415,8 +421,6 @@ Respond in JSON format:
               stage: scoredLead.nurturingStage,
             },
           });
-          maxProcessedId = Math.max(maxProcessedId, lead.id);
-          await storage.updateJobCursor(JOB_TYPE, maxProcessedId, 'running');
         } catch (err) {
           result.errors.push(`Failed to score lead ${lead.id}: ${err}`);
         }
@@ -496,7 +500,7 @@ Respond in JSON format:
     return result;
   }
 
-  async getLeadInsights(organizationId: number): Promise<{
+  async getLeadInsights(organizationId: number, scope?: AssignedLeadScope): Promise<{
     totalLeads: number;
     byStage: Record<NurturingStage, number>;
     averageScore: number;
@@ -506,7 +510,7 @@ Respond in JSON format:
     // Every live lead (DEFECT-0171): this tallied the capped getLeads list,
     // so past 5000 leads `totalLeads` read 5000 and the rest described only
     // the newest leads.
-    const f = await leadInsightFigures(organizationId, clock.now());
+    const f = await leadInsightFigures(organizationId, clock.now(), scope);
 
     const byStage: Record<NurturingStage, number> = {
       hot: 0,

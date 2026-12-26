@@ -92,10 +92,13 @@ describe.runIf(realDbAvailable)("G11 fidelity fix — real database", () => {
   // ───────────────────────── Defect 1 ─────────────────────────
   describe("Defect 1 — originated notes import", () => {
     const head = "Borrower First Name,Borrower Last Name,Borrower Email,Original Principal,Interest Rate,Term (Months),Monthly Payment";
+    // 2026-12-21: these rows' first payments have passed, and the importer now
+    // refuses such a row unless it says when the next payment is due (it used to
+    // land silently years late). Each row states it: nothing paid yet.
     it("originated notes import succeeds with a Start Date column", async () => {
       const orgId = await newOrg("d1a");
       const { importNotesFromCSV, parseCSV } = await import("../../server/services/importExport");
-      const csv = `${head},Start Date,First Payment Date\nAnn,Synth,ann-${tag}@example.test,"$12,000",8,12,1043.88,2026-01-01,2026-02-01\nBob,Synth,bob-${tag}@example.test,24000,6,24,1063.7,3/15/2026,4/15/2026`;
+      const csv = `${head},Start Date,First Payment Date,Next Payment Date\nAnn,Synth,ann-${tag}@example.test,"$12,000",8,12,1043.88,2026-01-01,2026-02-01,2026-02-01\nBob,Synth,bob-${tag}@example.test,24000,6,24,1063.7,3/15/2026,4/15/2026,4/15/2026`;
       const r = await importNotesFromCSV(parseCSV(csv), orgId);
       expect(r).toMatchObject({ totalRows: 2, successCount: 2, errorCount: 0 });
       const { db } = await import("../../server/db");
@@ -110,8 +113,8 @@ describe.runIf(realDbAvailable)("G11 fidelity fix — real database", () => {
     it("originated notes import with a fieldMap supplying Start Date succeeds", async () => {
       const orgId = await newOrg("d1b");
       const { importNotesFromCSV, parseCSV } = await import("../../server/services/importExport");
-      const csv = `${head},Begin,FirstDue\nAnn,Synth,,12000,8,12,1043.88,2026-01-01,2026-02-01\nBob,Synth,,24000,6,24,1063.7,2026-03-15,2026-04-15`;
-      const r = await importNotesFromCSV(parseCSV(csv), orgId, { Begin: "startDate", FirstDue: "firstPaymentDate", "Start Date": "startDate", "First Payment Date": "firstPaymentDate" });
+      const csv = `${head},Begin,FirstDue,NowDue\nAnn,Synth,,12000,8,12,1043.88,2026-01-01,2026-02-01,2026-02-01\nBob,Synth,,24000,6,24,1063.7,2026-03-15,2026-04-15,2026-04-15`;
+      const r = await importNotesFromCSV(parseCSV(csv), orgId, { Begin: "startDate", FirstDue: "firstPaymentDate", NowDue: "nextPaymentDate", "Start Date": "startDate", "First Payment Date": "firstPaymentDate" });
       expect(r).toMatchObject({ successCount: 2, errorCount: 0 });
     });
 
@@ -132,9 +135,10 @@ describe.runIf(realDbAvailable)("G11 fidelity fix — real database", () => {
       const { storage } = await import("../../server/storage");
       const spy = vi.spyOn(storage, "createNote").mockRejectedValue(new Error("boom"));
       try {
-        const csv = `${head},Start Date,First Payment Date\nAnn,Synth,ann@example.test,12000,8,12,1043.88,2026-01-01,2026-02-01`;
+        const csv = `${head},Start Date,First Payment Date,Next Payment Date\nAnn,Synth,ann@example.test,12000,8,12,1043.88,2026-01-01,2026-02-01,2026-02-01`;
         const r = await importNotesFromCSV(parseCSV(csv), orgId);
         expect(r).toMatchObject({ successCount: 0, errorCount: 1 });
+        expect(spy).toHaveBeenCalledTimes(1); // the row reached the write; it was not refused earlier
       } finally {
         spy.mockRestore();
       }
@@ -160,7 +164,7 @@ describe.runIf(realDbAvailable)("G11 fidelity fix — real database", () => {
       const a = await newOrg("d1f-a");
       const b = await newOrg("d1f-b");
       const { importNotesFromCSV, exportNotesToCSV, parseCSV } = await import("../../server/services/importExport");
-      const csv = `${head},Start Date,First Payment Date\nAnn,Synth,ann-${tag}@example.test,12000,8,12,1043.88,2026-01-01,2026-02-01`;
+      const csv = `${head},Start Date,First Payment Date,Next Payment Date\nAnn,Synth,ann-${tag}@example.test,12000,8,12,1043.88,2026-01-01,2026-02-01,2026-02-01`;
       expect((await importNotesFromCSV(parseCSV(csv), a)).successCount).toBe(1);
       const r = await importNotesFromCSV(parseCSV(await exportNotesToCSV(a)), b);
       expect(r).toMatchObject({ totalRows: 1, successCount: 0, errorCount: 1 });

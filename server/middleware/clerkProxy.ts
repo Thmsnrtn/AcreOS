@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { MAIN_DOMAIN, OWN_DOMAINS, ownDomainOf } from "@shared/brand";
 import { e2eTestAuthEnabled } from "../auth/testAuth";
 import { logger } from "../utils/logger";
 import { Errors } from "../utils/errors";
@@ -85,7 +86,7 @@ export async function probeSignInProxy(fetchImpl: typeof fetch = fetch): Promise
 function isAccountsHost(loc: string): boolean {
   try {
     const host = new URL(loc).hostname;
-    return host === "accounts.acreos.io" || host.endsWith(".accounts.acreos.io");
+    return OWN_DOMAINS.some((d) => host === `accounts.${d}` || host.endsWith(`.accounts.${d}`));
   } catch {
     return false;
   }
@@ -108,7 +109,7 @@ export function createClerkProxyHandler(fetchImpl: typeof fetch = fetch) {
       // lives at acreos.io makes it answer with acreos.io-bound script
       // URLs; the browser's cross-origin script load is then denied
       // (WebKit) and Clerk JS never loads (issue #359).
-      const publicHost = req.headers.host || "acreos.io";
+      const publicHost = req.headers.host || MAIN_DOMAIN;
       // CLERK_PROXY_PUBLIC_ORIGIN overrides this when the instance cannot attribute the host (dev has no proxy URL); unset = host-derived.
 const publicOrigin = process.env.CLERK_PROXY_PUBLIC_ORIGIN?.trim().replace(/\/+$/, "") || `https://${publicHost}`;
 
@@ -170,12 +171,13 @@ const publicOrigin = process.env.CLERK_PROXY_PUBLIC_ORIGIN?.trim().replace(/\/+$
         const cookieNames = setCookies.map((c) => c.split("=")[0]);
         logger.info(`[clerk-proxy] ${req.method} ${clerkPath} -> Set-Cookie: ${cookieNames.join(", ")}`);
         for (const raw of setCookies) {
-          // On the production domain the cookie is shared across subdomains
-          // (.acreos.io). Anywhere else (staging, previews) the cookie must be
+          // On one of our own domains (OWN_DOMAINS) the cookie is shared across its
+          // subdomains (.acreos.io). Anywhere else (staging, previews) the cookie must be
           // host-scoped to the proxy's own host — a .acreos.io domain attribute
           // on a staging response is rejected and the session never sticks.
-          const rewritten = publicHost === "acreos.io" || publicHost.endsWith(".acreos.io")
-            ? raw.replace(/domain=[^;]+/gi, "domain=.acreos.io")
+          const own = ownDomainOf(publicHost);
+          const rewritten = own
+            ? raw.replace(/domain=[^;]+/gi, `domain=.${own}`)
             : raw.replace(/;\s*domain=[^;]+/gi, "");
           res.appendHeader("Set-Cookie", rewritten);
         }

@@ -1,8 +1,8 @@
 import type { Express } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
-import { insertPropertySchema, landStatusSchema, notes } from "@shared/schema";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { insertPropertySchema, landStatusSchema, notes, properties, rentalLeases } from "@shared/schema";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { checkUsageLimit } from "./services/usageLimits";
@@ -140,6 +140,62 @@ export function propertyDeletionRefusal(
     `This property still secures ${live.length === 1 ? "a live serviced note" : `${live.length} live serviced notes`}: ${named}. ` +
     `Deleting it would remove the collateral record from under ${live.length === 1 ? "a note that is" : "notes that are"} still being serviced. ` +
     `Pay off, foreclose, or sell the note first — the property can be deleted once no live note is secured by it.`
+  );
+}
+
+/** A lease that is running, on a property that is still on the books. */
+interface RunningLease {
+  leaseId: string;
+  status: string;
+  propertyId: number;
+  address: string | null;
+  apn: string | null;
+}
+
+/**
+ * The leases that keep these properties from being deleted: the ones the rent
+ * cycle charges. Ids of properties already deleted are ignored, as the delete
+ * itself ignores them.
+ */
+async function runningLeasesOn(orgId: number, propertyIds: number[]): Promise<RunningLease[]> {
+  return db.select({
+    leaseId: rentalLeases.id,
+    status: rentalLeases.status,
+    propertyId: rentalLeases.propertyId,
+    address: properties.address,
+    apn: properties.apn,
+  })
+    .from(rentalLeases)
+    .innerJoin(properties, and(eq(properties.id, rentalLeases.propertyId), eq(properties.organizationId, orgId)))
+    .where(and(
+      eq(rentalLeases.organizationId, orgId),
+      inArray(rentalLeases.propertyId, propertyIds),
+      inArray(rentalLeases.status, ["active", "pending_signature"]),
+      ne(properties.status, "deleted"),
+    ));
+}
+
+/**
+ * Why a rental property may not be deleted, or null when it may be. The delete
+ * is a soft delete that never touched the leases, so rent kept being charged,
+ * and called late, for a building the operator had removed. Same idiom as
+ * propertyDeletionRefusal above. `name` is for the bulk delete, where "this
+ * property" would not say which. Pure.
+ */
+function propertyLeaseDeletionRefusal(
+  leases: ReadonlyArray<{ status: string }>,
+  name = "This property",
+): string | null {
+  if (leases.length === 0) return null;
+  const waiting = leases.filter((l) => l.status === "pending_signature").length;
+  const running = leases.length - waiting;
+  const counts = [
+    running > 0 ? `${running} active lease${running === 1 ? "" : "s"}` : null,
+    waiting > 0 ? `${waiting} lease${waiting === 1 ? "" : "s"} waiting for signature` : null,
+  ].filter(Boolean).join(" and ");
+  return (
+    `${name} still has ${counts}. Rent is charged for as long as a lease is running. ` +
+    `End ${leases.length === 1 ? "it" : "each one"} on the Leases page first, then delete the property.`
   );
 }
 
@@ -482,6 +538,13 @@ export function registerPropertyRoutes(app: Express): void {
       }
       
       const validated = updatePropertySchema.parse(sanitizedBody);
+      // `dueDiligenceData` is one JSON column holding several things (research
+      // notes, the Pursue / Pass decision, tax-distress facts). A caller sends
+      // the keys it changed; the rest stay. Every other field not sent is
+      // already left alone by the partial schema.
+      if (validated.dueDiligenceData && typeof validated.dueDiligenceData === "object" && existingProperty.dueDiligenceData) {
+        validated.dueDiligenceData = { ...existingProperty.dueDiligenceData, ...validated.dueDiligenceData };
+      }
       const property = await storage.updateProperty(propertyId, validated, org.id);
 
       // Wave B — property.status_changed. `existingProperty` is the real
@@ -666,6 +729,16 @@ export function registerPropertyRoutes(app: Express): void {
         });
       }
 
+      const runningLeases = await runningLeasesOn(org.id, [propertyId]);
+      const leaseRefusal = propertyLeaseDeletionRefusal(runningLeases);
+      if (leaseRefusal) {
+        return Errors.badRequest(res, leaseRefusal, {
+          code: "PROPERTY_HAS_RUNNING_LEASES",
+          propertyId,
+          runningLeases: runningLeases.map(({ leaseId, status }) => ({ id: leaseId, status })),
+        });
+      }
+
       await storage.deleteProperty(propertyId, org.id);
       
       const user = req.user;
@@ -711,6 +784,20 @@ export function registerPropertyRoutes(app: Express): void {
             code: "PROPERTY_SECURES_LIVE_NOTE",
             propertyId: pid,
             securingNotes: liveSecuringNotes(forProperty),
+          });
+        }
+      }
+
+      const bulkLeases = await runningLeasesOn(org.id, ids);
+      for (const pid of ids) {
+        const forProperty = bulkLeases.filter((l) => l.propertyId === pid);
+        const { address, apn } = forProperty[0] ?? {};
+        const refusal = propertyLeaseDeletionRefusal(forProperty, address?.trim() || (apn ? `The property with APN ${apn}` : undefined));
+        if (refusal) {
+          return Errors.badRequest(res, refusal, {
+            code: "PROPERTY_HAS_RUNNING_LEASES",
+            propertyId: pid,
+            runningLeases: forProperty.map(({ leaseId, status }) => ({ id: leaseId, status })),
           });
         }
       }

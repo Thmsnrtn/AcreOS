@@ -126,6 +126,9 @@ describe("PKG-1 — eraseDsarSubject ≡ DSAR_DOMAINS", () => {
       users: [{ id: USER_ID, email: "u+equiv@example.test" }],
       team_members: [{ orgId: ORG, organizationId: ORG }],
       legal_holds: [],
+      // 2026-12-21, ruling 17: erasure now reads which orgs the subject owns, to
+      // refuse an owner with a live subscription. This subject owns none.
+      organizations: [],
     };
     dbState.mutationReturns = {
       team_messages: [{ id: 1 }],

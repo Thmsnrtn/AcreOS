@@ -34,7 +34,7 @@ import { useReadAloud } from "@/hooks/useReadAloud";
 import { useReadAloudPrefs } from "@/hooks/useReadAloud.prefs";
 
 const SAMPLE_TEXT =
-  "AcreOS will read Pax responses and legal documents aloud at this rate and voice. Adjust the controls to your preference.";
+  "Eighty Chains will read Pax responses and legal documents aloud at this rate and voice. Adjust the controls to your preference.";
 
 export default function AccessibilitySettingsPage() {
   useDocumentTitle("Accessibility — Settings");
@@ -57,7 +57,7 @@ export default function AccessibilitySettingsPage() {
       <div>
         <h1 className="text-2xl font-bold">Accessibility</h1>
         <p className="text-muted-foreground text-sm">
-          Customize how AcreOS adapts to the way you work.
+          Customize how Eighty Chains adapts to the way you work.
         </p>
       </div>
 

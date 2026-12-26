@@ -489,7 +489,9 @@ export const landWalk: WalkSpec = defineWalkSpec({
           offerAmount: String(W.offerAmount),
           deliveryMethod: "direct_mail",
           status: "draft",
-          letterContent: "Dear {name}, we would like to offer {price} for your land in {city}, {state}.",
+          // 2026-12-21: was "{name}", which the letter merge does not fill, so it
+          // would have printed as written; the send route now refuses that.
+          letterContent: "Dear {firstName}, we would like to offer {price} for your land in {city}, {state}.",
         });
         ctx.check(created.status === 201, `POST /api/offer-letters must return 201, got ${fail(created)}`);
         const id = body(created).id;
@@ -856,7 +858,7 @@ export const landWalk: WalkSpec = defineWalkSpec({
       title: "Leg 9 — no payment link without the org's own processor (no platform fallback)",
       kind: "api",
       how: "GET /api/stripe/connect/payment-link/:noteId while the org has no connected Stripe account. Realdb also counts the note's payments.",
-      mustObserve: "400 naming the reason — AcreOS mints no link on its own account; no Stripe object is created. (Realdb: the note has 0 payments.)",
+      mustObserve: "400 naming the reason — Eighty Chains mints no link on its own account; no Stripe object is created. (Realdb: the note has 0 payments.)",
       async run(ctx) {
         const id = ctx.get<number>("note");
         const res = await ctx.api("GET", `/api/stripe/connect/payment-link/${id}`);

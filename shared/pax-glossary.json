@@ -114,7 +114,7 @@
     },
     {
       "id": "move_money",
-      "line": "move money or take a payment on AcreOS's account",
+      "line": "move money or take a payment on Eighty Chains' account",
       "gate": "tests/unit/moneyCustodyHardStop.test.ts"
     },
     {
@@ -124,7 +124,7 @@
     },
     {
       "id": "platform_sender",
-      "line": "send to a seller or buyer from an AcreOS address",
+      "line": "send to a seller or buyer from an Eighty Chains address",
       "gate": "tests/unit/connectorCatalogIsHonest.test.ts"
     }
   ],
@@ -169,7 +169,7 @@
     "switchOn": "on",
     "switchOff": "off",
     "canUse": "What Pax can use",
-    "canUseIntro": "Your own accounts — your keys, your invoices. Pax sends from these, never from an AcreOS address.",
+    "canUseIntro": "Your own accounts — your keys, your invoices. Pax sends from these, never from an Eighty Chains address.",
     "connected": "Connected",
     "connect": "Connect",
     "capabilities": {
@@ -294,7 +294,7 @@
   },
   "PAX_RULES_COPY": {
     "workflowActive": "Your workflow is now active.",
-    "aiPlatformKey": "Pax runs on AcreOS's AI account"
+    "aiPlatformKey": "Pax runs on Eighty Chains' AI account"
   },
   "PAX_SETTINGS_COPY": {
     "bucketLabel": "Pax & connections",

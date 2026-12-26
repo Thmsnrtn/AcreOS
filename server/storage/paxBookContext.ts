@@ -17,6 +17,8 @@
  *
  * "This week" is created strictly after `since`, as the JS filter was. The
  * five recent items are the newest first, as the newest-first list gave them.
+ *
+ * `scope` narrows the LEAD figures to one team member's assigned leads.
  */
 import { and, count, desc, eq, gt, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -24,6 +26,7 @@ import { deals, leads, notes, properties } from "@shared/schema";
 import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { liveNote } from "./liveNotes";
 import { openNote } from "./openNotes";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 const RECENT = 5;
 
@@ -33,12 +36,12 @@ const byKey = (rows: Array<{ k: string; n: number }>): Record<string, number> =>
   return out;
 };
 
-export async function paxBookContext(orgId: number, since: Date) {
+export async function paxBookContext(orgId: number, since: Date, scope?: AssignedLeadScope) {
   // ── Leads ───────────────────────────────────────────────────────────────
   const leadStatusRows = await db
     .select({ k: leads.status, n: count() })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)))
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(scope)))
     .groupBy(leads.status);
   const [leadTypeRow] = await db
     .select({
@@ -46,15 +49,15 @@ export async function paxBookContext(orgId: number, since: Date) {
       buyers: sql<number>`count(*) filter (where ${leads.type} = 'buyer')`,
     })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(scope)));
   const [leadNewRow] = await db
     .select({ n: count() })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), gt(leads.createdAt, since)));
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(scope), gt(leads.createdAt, since)));
   const recentLeads = await db
     .select({ id: leads.id, firstName: leads.firstName, lastName: leads.lastName, status: leads.status, type: leads.type })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), gt(leads.createdAt, since)))
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(scope), gt(leads.createdAt, since)))
     .orderBy(desc(leads.createdAt), desc(leads.id))
     .limit(RECENT);
 

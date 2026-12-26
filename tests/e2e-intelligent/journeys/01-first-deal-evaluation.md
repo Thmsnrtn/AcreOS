@@ -12,13 +12,13 @@ starting_state: Authenticated user on the dashboard with at least one lead or pr
 success_criteria:
   - User locates a specific parcel by APN, address, or list browse
   - AI Quick Analysis runs to completion and renders a five-section card
-  - Quick Verdict card displays a traffic-light score with Pursue or Pass recommendation
+  - "Facts on file" card says how many of its four facts are on file and gives no buy or pass verdict; the Pursue and Pass buttons save the user's own decision
   - User can view comparables, due-diligence flags, and valuation range
   - User makes a conscious go/no-go decision informed by the analysis
   - No console errors or broken data-provenance tags during the flow
 success_conditions:
   - AI analysis card rendered with all five sections
-  - Quick Verdict card visible with investment score
+  - "Facts on file" card visible with its count
   - Comparables tab shows at least one comp record
   - User reaches a terminal decision (pursue or pass)
 abandonment_criteria:
@@ -30,7 +30,7 @@ abandonment_criteria:
 common_failure_modes:
   - OpenRouter API key missing or expired causes silent analysis failure
   - Comp query returns parcels from wrong county due to geocoding mismatch
-  - Quick Verdict score renders but underlying data sections are empty
+  - "Facts on file" counts a fact whose section is empty
   - Property detail tabs fail to lazy-load when clicked rapidly
   - Data-provenance tags show "unknown source" instead of the actual provider
 ---
@@ -45,7 +45,7 @@ The critical moment is clicking "Run Quick Analysis." This triggers the Atlas AI
 
 Once the analysis renders, the persona reads it critically. They check whether the comparable sales are actually comparable — same county, similar acreage, sold within the last 24 months. They look at the valuation range and mentally compare it to the asking price or assessed value. They scan the risk flags for deal-breakers: flood zone, landlocked, no legal access, delinquent taxes exceeding the parcel value.
 
-The Quick Verdict card summarizes all of this into a traffic-light score (green/yellow/red) and a Pursue or Pass recommendation. The persona does not blindly follow the recommendation — they use it as a starting point and cross-reference against their own criteria. A sophisticated persona might disagree with a "Pursue" recommendation if the comps look thin or the risk flags include something the AI underweighted.
+The "Facts on file" card says how many of four named facts AcreOS holds for the parcel. It is a count, not a recommendation: the persona weighs the comps and risk flags against their own criteria, then records their own decision with Pursue or Pass.
 
 The journey ends when the persona makes a conscious decision. For a "Pursue" outcome, they might add the parcel to the deal pipeline, trigger a skip trace on the owner, or start drafting an offer. For a "Pass" outcome, they move on to the next parcel. Both outcomes are valid successes — the platform's job is to provide enough information for a confident decision, not to close deals automatically.
 

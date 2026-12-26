@@ -538,7 +538,7 @@ export default function ComposeTab() {
                   </SelectContent>
                 </Select>
                 <p id="compose-language-help" className="text-xs text-muted-foreground">
-                  You choose it. The same honesty checks read Spanish copy as English copy. AcreOS never picks a
+                  You choose it. The same honesty checks read Spanish copy as English copy. Eighty Chains never picks a
                   language from an owner&apos;s name or address.
                 </p>
               </div>
@@ -637,7 +637,7 @@ export default function ComposeTab() {
 
       {/* ── Right column: live cost + Send ─────────────────────────────── */}
       <aside className="space-y-6 lg:sticky lg:top-4 self-start">
-        {/* Which lane these pieces go out on — own Lob key or AcreOS mail (credits). */}
+        {/* Which lane these pieces go out on — own Lob key or Eighty Chains mail (credits). */}
         <MailLaneCard compact />
         <Card data-testid="card-summary">
           <CardHeader>

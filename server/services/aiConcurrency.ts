@@ -32,8 +32,8 @@ export class AIConcurrencyExceeded extends Error {
   readonly retryAfterSeconds = RETRY_AFTER_SECONDS;
   readonly cap: number;
 
-  constructor(cap: number) {
-    super(`Too many AI tasks are running at once for this organization (limit ${cap}). Please retry shortly.`);
+  constructor(cap: number, message?: string) {
+    super(message ?? `Too many AI tasks are running at once for this organization (limit ${cap}). Please retry shortly.`);
     this.name = "AIConcurrencyExceeded";
     this.cap = cap;
   }

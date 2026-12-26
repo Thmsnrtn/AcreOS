@@ -45,6 +45,7 @@ import {
   storeObjectDocument,
   type DocumentObjectKindDef,
 } from "./services/objectDocuments";
+import { listLeadDocuments, readLeadDocument } from "./services/importedDocuments";
 
 const pdfUpload = createUploadMiddleware({ maxSizeMB: 25, allowedTypes: ["pdf"] });
 const validatePdf = validateFileMiddleware(["pdf"]);
@@ -84,6 +85,59 @@ export function registerObjectDocumentRoutes(app: Express): void {
   for (const def of DOCUMENT_OBJECT_KINDS) {
     registerForKind(app, def);
   }
+  registerLeadDocuments(app);
+}
+
+/**
+ * The files a documents import attached to a lead, to list and open. There is
+ * no upload here: `uploaded_documents` has no lead parent.
+ *
+ * Both paths name the lead right after /api/leads/, so a member limited to
+ * their assigned leads gets the same 404 here as on the lead itself
+ * (assignedLeadScopeGate, chained from getOrCreateOrg).
+ */
+function registerLeadDocuments(app: Express): void {
+  const base = "/api/leads/:leadId/documents";
+  const positiveId = (raw: string): number | null => (/^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null);
+
+  app.get(base, isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const leadId = positiveId(routeParam(req.params.leadId));
+      if (!leadId) return Errors.badRequest(res, "Invalid lead id");
+      const documents = await listLeadDocuments(getOrganizationId(req), leadId);
+      if (!documents) return Errors.notFound(res, "Lead");
+      return res.json({ total: documents.length, storageAvailable: documentStorageAvailable(), documents });
+    } catch (err) {
+      logger.error("[docstore] lead document list error", err as Error);
+      return Errors.internal(res, err);
+    }
+  });
+
+  app.get(`${base}/:documentId/download`, isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const leadId = positiveId(routeParam(req.params.leadId));
+      const documentId = positiveId(routeParam(req.params.documentId));
+      if (!leadId || !documentId) return Errors.badRequest(res, "Invalid lead or document id");
+      if (!documentStorageAvailable()) return Errors.serviceUnavailable(res, DOCUMENT_DOWNLOAD_UNAVAILABLE_MESSAGE);
+      const document = await readLeadDocument(getOrganizationId(req), leadId, documentId);
+      if (!document) return Errors.notFound(res, "Document");
+      return sendDocument(res, document);
+    } catch (err) {
+      logger.error("[docstore] lead document download error", err as Error);
+      return Errors.internal(res, err);
+    }
+  });
+}
+
+/** Always an attachment, never rendered in our origin. */
+function sendDocument(res: Response, doc: { fileName: string; contentType: string; bytes: Buffer }): Response {
+  res.setHeader("Content-Type", doc.contentType);
+  res.setHeader("Content-Length", String(doc.bytes.length));
+  res.setHeader("Content-Disposition", `attachment; filename="${contentDispositionFileName(doc.fileName)}"`);
+  // Bare res.send: 200 is the default, and every precedent download in
+  // routes-documents.ts sends this way (the res-status-raw ratchet
+  // counts the explicit .status(200) as a raw-status occurrence).
+  return res.send(doc.bytes);
 }
 
 function registerForKind(app: Express, def: DocumentObjectKindDef): void {
@@ -222,16 +276,7 @@ function registerForKind(app: Express, def: DocumentObjectKindDef): void {
 
         const bytes = await readObjectDocumentBytes(orgId, document);
 
-        res.setHeader("Content-Type", document.contentType);
-        res.setHeader("Content-Length", String(bytes.length));
-        res.setHeader(
-          "Content-Disposition",
-          `attachment; filename="${contentDispositionFileName(document.fileName)}"`,
-        );
-        // Bare res.send: 200 is the default, and every precedent download in
-        // routes-documents.ts sends this way (the res-status-raw ratchet
-        // counts the explicit .status(200) as a raw-status occurrence).
-        return res.send(bytes);
+        return sendDocument(res, { fileName: document.fileName, contentType: document.contentType, bytes });
       } catch (err) {
         logger.error("[docstore] document download error", err as Error);
         return Errors.internal(res, err);

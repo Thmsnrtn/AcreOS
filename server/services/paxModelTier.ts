@@ -11,7 +11,9 @@
  * This file is the single source of truth for "which model do we run Pax on
  * for org X right now?". The mapping is:
  *
- *   Free  → Haiku 4.5 (always; $0.80/M in)
+ *   Free  → Haiku 4.5 (always; $0.80/M in). A free org inside its 14-day
+ *           trial gets Pro's row (founder ruling 20, 2026-12-22); the trial's
+ *           own $20 of AI bounds what that costs (trialAiAllowance.ts).
  *   Pro   → Sonnet 4.6 default; downgrade to Haiku once the org has sent
  *           >= MONTHLY_SOFT_CAP_PRO Pax messages this calendar month
  *   Scale → Opus default; downgrade to Sonnet at MONTHLY_SOFT_CAP_SCALE and
@@ -31,7 +33,8 @@
  * broken — versus a customer getting an error instead of an AI response.
  *
  * Counting basis: rows in `ai_call_log` filtered by `feature = 'pax_chat'`
- * within the current UTC calendar month. The Pax chat path emits one such
+ * within the current UTC calendar month, or since the org bought if that is
+ * later (a trial's messages are not the plan's). The Pax chat path emits one such
  * row per turn via the ai-telemetry layer (Pillar 7).
  */
 
@@ -41,6 +44,8 @@ import { aiCallLog } from "@shared/schema";
 import { organizations } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { effectiveTierFor } from "./effectiveTier";
+import { includedAiCountedFrom } from "./trialAiAllowance";
 
 // Constants, types and the pure tier → model rule live in paxModelChoice.ts
 // (dependency-free, so the eval harness resolves the served model through
@@ -87,15 +92,15 @@ interface OrgTierAndCount {
 
 /**
  * Read the org's subscription tier + count its Pax messages this month.
- * Both reads are run in parallel. Failures bubble up; callers (this module
- * only) catch them and fail open to Haiku.
+ * Failures bubble up; callers (this module only) catch them and fail open to
+ * Haiku.
  */
 async function loadOrgTierAndUsage(organizationId: number): Promise<OrgTierAndCount> {
-  const monthStart = startOfCurrentUtcMonth();
+  const countedFrom = await includedAiCountedFrom(organizationId, startOfCurrentUtcMonth());
 
   const [orgRows, countRows] = await Promise.all([
     db
-      .select({ subscriptionTier: organizations.subscriptionTier })
+      .select({ subscriptionTier: organizations.subscriptionTier, trialEndsAt: organizations.trialEndsAt })
       .from(organizations)
       .where(eq(organizations.id, organizationId))
       .limit(1),
@@ -106,13 +111,12 @@ async function loadOrgTierAndUsage(organizationId: number): Promise<OrgTierAndCo
         and(
           eq(aiCallLog.organizationId, organizationId),
           eq(aiCallLog.feature, "pax_chat"),
-          gte(aiCallLog.createdAt, monthStart),
+          gte(aiCallLog.createdAt, countedFrom),
         ),
       ),
   ]);
 
-  const rawTier = orgRows[0]?.subscriptionTier ?? null;
-  const tier = paxTierForSubscriptionTier(rawTier);
+  const tier = paxTierForSubscriptionTier(effectiveTierFor(orgRows[0]));
   const n = countRows[0]?.n;
   const msgCountThisMonth = typeof n === "number" ? n : Number(n ?? 0);
   return { tier, msgCountThisMonth };
@@ -124,7 +128,7 @@ async function loadOrgTierAndUsage(organizationId: number): Promise<OrgTierAndCo
  * Resolve the right Pax model for `organizationId` *right now*.
  *
  * Algorithm:
- *   1. Read the org's tier.
+ *   1. Read the org's tier (Pro during an open trial).
  *   2. Count its Pax messages this calendar month.
  *   3. Apply the tier → model + downgrade rules.
  *

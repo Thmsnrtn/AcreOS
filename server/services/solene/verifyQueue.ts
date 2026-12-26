@@ -847,8 +847,10 @@ export function buildMailShipmentVerifyCriteria(
         (isFree
           ? `Compliance posture: organization ${f.organizationId} was on the ` +
             `FREE tier, whose lifetime mail allowance is capped. Confirm the ` +
-            `org's total non-cancelled mail_shipments.piece_count sum does ` +
-            `not exceed the free lifetime cap (FREE_TIER_LIFETIME_PIECES in ` +
+            `org's total non-cancelled mail_shipments.piece_count sum, less ` +
+            `shipments queued during its 14-day trial (the cap does not apply ` +
+            `then and they never count toward it), does not ` +
+            `exceed the free lifetime cap (FREE_TIER_LIFETIME_PIECES in ` +
             `server/routes-outreach-mail.ts — read the constant from source, ` +
             `do not assume its value). HONEST LIMIT: a founder-queued send ` +
             `legitimately bypasses the cap and the shipment row does not ` +
@@ -867,7 +869,9 @@ export function buildMailShipmentVerifyCriteria(
         `time is not checkable from this shipment.`,
       check: isFree
         ? `SELECT coalesce(sum(piece_count), 0) FROM mail_shipments WHERE ` +
-          `organization_id = ${f.organizationId} AND status != 'cancelled'; ` +
+          `organization_id = ${f.organizationId} AND status != 'cancelled' AND NOT EXISTS ` +
+          `(SELECT 1 FROM organizations o WHERE o.id = mail_shipments.organization_id AND ` +
+          `queued_at >= o.trial_started_at AND queued_at < o.trial_ends_at); ` +
           `compare against FREE_TIER_LIFETIME_PIECES in server/routes-outreach-mail.ts`
         : `SELECT subscription_tier FROM organizations WHERE id = ${f.organizationId}`,
     },

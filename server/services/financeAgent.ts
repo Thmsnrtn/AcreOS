@@ -2,8 +2,8 @@
  * Finance agent — BORROWER dunning (Wave C, agent C2).
  *
  * ⚠️ NAMING: "dunning" here means a BORROWER is late on a seller-financed note
- * the AcreOS customer holds. `server/services/dunning.ts` is a DIFFERENT,
- * founder-only system (an AcreOS customer's subscription card failed). Never
+ * the Eighty Chains customer holds. `server/services/dunning.ts` is a DIFFERENT,
+ * founder-only system (an Eighty Chains customer's subscription card failed). Never
  * cross-wire the two.
  *
  * Before this wave the borrower ladder tracked stages, wrote reminder rows and
@@ -440,6 +440,7 @@ export class FinanceAgentService {
       const { pushOrgEvent } = await import("./orgPushFanout");
       await pushOrgEvent(note.organizationId, {
         family: "ladder_ready",
+        about: { kind: "record", entityType: "note", entityId: note.id },
         title: "Borrower reminder ready for your tap",
         body: `A ${String(rung.stage).replace(/_/g, " ")} reminder for note #${note.id} is prepared and waits for your approval. Nothing has been sent.`,
         url: "/finance",
@@ -787,7 +788,7 @@ export class FinanceAgentService {
         if (servicing.phase === "ended") {
           await storage.recordReminderOutcome(
             reminder.id,
-            { status: REMINDER_STATUS.blocked, reason: "lender_servicing_ended: AcreOS no longer services this lender's loans" },
+            { status: REMINDER_STATUS.blocked, reason: "lender_servicing_ended: Eighty Chains no longer services this lender's loans" },
             reminder.organizationId,
           );
           tally.blocked++;

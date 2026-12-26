@@ -78,13 +78,15 @@ describe("meteredChatCompletion", () => {
     expect(order).toEqual(["ceiling", "provider"]);
     // P1-5 R1: origin rides through so the ceiling can apply the org's
     // background sub-ceiling; customer posture stays fail-open.
-    expect(h.assertWithinAiCostCeiling).toHaveBeenCalledWith(7, { origin: "customer", failClosed: false });
+    // 2026-12-22 (founder ruling 20): and that this call holds one of the org's
+    // slots, so the trial ceiling does not count it against itself.
+    expect(h.assertWithinAiCostCeiling).toHaveBeenCalledWith(7, { origin: "customer", failClosed: false, holdsConcurrencySlot: true });
   });
 
   it("background callers ask the ceiling to fail closed", async () => {
     const { client } = openaiDouble();
     await meteredChatCompletion(client, { model: "openai/gpt-4o", messages: [] }, { taskType: "x", orgId: null, origin: "background" });
-    expect(h.assertWithinAiCostCeiling).toHaveBeenCalledWith(null, { origin: "background", failClosed: true });
+    expect(h.assertWithinAiCostCeiling).toHaveBeenCalledWith(null, { origin: "background", failClosed: true, holdsConcurrencySlot: true });
   });
 
   it("an exceeded ceiling refuses — the provider is never called", async () => {
@@ -198,7 +200,7 @@ describe("meteredAnthropicMessage", () => {
     expect(row).toMatchObject({ model: "anthropic/claude-sonnet-4-6", promptTokens: 5500, completionTokens: 100 });
     const expected = computeCostUsd("anthropic/claude-sonnet-4-6", 5500, 100, 5000);
     expect(Number(row.estimatedCostCents)).toBeCloseTo(expected * 100, 4);
-    expect(h.assertWithinAiCostCeiling).toHaveBeenCalledWith(null, { origin: "background", failClosed: true });
+    expect(h.assertWithinAiCostCeiling).toHaveBeenCalledWith(null, { origin: "background", failClosed: true, holdsConcurrencySlot: true });
   });
 
   it("a long string system becomes one cached text block with identical text", async () => {

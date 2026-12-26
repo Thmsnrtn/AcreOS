@@ -168,7 +168,7 @@ describe("every VA agent runs only what it was offered", () => {
   for (const agentType of ["executive", "sales", "acquisitions", "marketing", "collections", "research"] as VaAgentType[]) {
     it(`${agentType}: no catalog tool outside its offer runs`, async () => {
       model.pick = (offered) => CATALOG.filter((n) => !offered.includes(n));
-      const result = await vaAgentService.processAgentTask(77, agentType, "Review the account.");
+      const result = await vaAgentService.processAgentTask(77, agentType, "Review the account.", "user-1");
       // The offer was read from the request the model received.
       expect(model.offered.length, "the agent offered nothing").toBeGreaterThan(0);
       expect(model.offered.filter((n) => !CATALOG.includes(n))).toEqual([]);
@@ -188,7 +188,7 @@ describe("every VA agent runs only what it was offered", () => {
 
   it("an offered tool still runs (positive control: a loop that runs nothing is not 'scoped')", async () => {
     model.pick = (offered) => [offered[0]!];
-    const result = await vaAgentService.processAgentTask(77, "executive", "Review the account.");
+    const result = await vaAgentService.processAgentTask(77, "executive", "Review the account.", "user-1");
     expect(H.executed).toEqual([model.offered[0]]);
     expect(result.toolsUsed).toEqual([model.offered[0]]);
   });

@@ -119,7 +119,7 @@ writeFileSync(join(OUT, "scorecard.json"), JSON.stringify(scorecard, null, 1));
 // ── the one-page, plain-English version ──
 const d3 = (x: any, unit = "") => (x ? `${r1(x.p10)}${unit} / ${r1(x.p50)}${unit} / ${r1(x.p90)}${unit}` : "not run");
 const md: string[] = [];
-md.push(`# AcreOS simulation scorecard`, "", `Generated ${scorecard.generatedAt}. Ranges are **low / typical / high** (10th / 50th / 90th percentile).`, "");
+md.push(`# Eighty Chains simulation scorecard`, "", `Generated ${scorecard.generatedAt}. Ranges are **low / typical / high** (10th / 50th / 90th percentile).`, "");
 if (year) {
   md.push(`## A simulated year (${year.seeds.length} runs × ${year.days} days, real app, scripted capable brain)`, "");
   md.push(`- **Your time, minutes per week:** ${d3(year.founderMinutesPerWeek.perSeedWeek)} across every simulated week; average per run ${d3(year.founderMinutesPerWeek.perSeedMean)}; last quarter ${d3(year.founderMinutesPerWeek.lastQuarterPerSeedMean)} (target: under 24).`);

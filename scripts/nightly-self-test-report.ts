@@ -147,7 +147,7 @@ async function main(): Promise<number> {
   }
   if (output) {
     const text = fails.length
-      ? `AcreOS nightly self-test: ${fails.length} vertical(s) FAILED on staging — ${fails.map((f) => `${f.spec ? f.spec.id : "(unrecognised walk)"}${f.step ? ` at ${f.step}` : ""}`).join(", ")}`
+      ? `Eighty Chains nightly self-test: ${fails.length} vertical(s) FAILED on staging — ${fails.map((f) => `${f.spec ? f.spec.id : "(unrecognised walk)"}${f.step ? ` at ${f.step}` : ""}`).join(", ")}`
       : "";
     appendFileSync(output, `fail_count=${fails.length}\npage_text=${githubOutputValue(text)}\n`);
   }
