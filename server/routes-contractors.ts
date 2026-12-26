@@ -33,7 +33,7 @@ import { requireRole } from "./middleware/roleGuard";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { assertEntityBelongsToOrg } from "./utils/orgScope";
-import { generate1099NecPdf, type Nec1099Form } from "./services/form1099NecPdf";
+import { generate1099NecPdf, type Nec1099Address, type Nec1099Form } from "./services/form1099NecPdf";
 import { NEC_THRESHOLD_CENTS, NEC_THRESHOLD_REVIEW_NOTE, resolve1099Payer } from "./services/form1099NecPayer";
 import { requireQualified1099Output } from "./services/form1099Refusal";
 import { clock } from "./utils/clock";
@@ -115,26 +115,41 @@ function maskTaxId(raw: string | null | undefined, type: string | null | undefin
   return `XXX-XX-${last4}`;
 }
 
+// One row of the 1099-NEC batch query: a contractor's columns plus its summed
+// payments for the tax year. Postgres returns the SUM as a numeric, which the
+// driver hands back as a string, so total_cents is read through Number().
+type NecBatchRow = {
+  id: string;
+  name: string;
+  business_name: string | null;
+  legal_entity_name: string | null;
+  email: string | null;
+  address: (typeof contractors.$inferSelect)["address"];
+  tax_id_encrypted: string | null;
+  tax_id_type: string | null;
+  total_cents: string | number;
+};
+
 async function recomputeContractorTotals(orgId: number, contractorId: string) {
   const ytdYear = clock.now().getFullYear();
-  const [ytdRow] = await db.execute(sql`
+  const [ytdRow] = await db.execute<{ ytd: string | number }>(sql`
     SELECT COALESCE(SUM(amount_cents), 0) AS ytd
     FROM contractor_payments
     WHERE contractor_id = ${contractorId}
       AND organization_id = ${orgId}
       AND tax_year = ${ytdYear}
       AND excluded_from_1099 = false
-  `).then((r: any) => r.rows ?? []);
-  const [lifetimeRow] = await db.execute(sql`
+  `).then((r) => r.rows ?? []);
+  const [lifetimeRow] = await db.execute<{ total: string | number }>(sql`
     SELECT COALESCE(SUM(amount_cents), 0) AS total
     FROM contractor_payments
     WHERE contractor_id = ${contractorId}
       AND organization_id = ${orgId}
-  `).then((r: any) => r.rows ?? []);
+  `).then((r) => r.rows ?? []);
 
   await db.update(contractors).set({
-    ytdPaidCents: Number((ytdRow as any)?.ytd ?? 0),
-    lifetimePaidCents: Number((lifetimeRow as any)?.total ?? 0),
+    ytdPaidCents: Number(ytdRow?.ytd ?? 0),
+    lifetimePaidCents: Number(lifetimeRow?.total ?? 0),
     updatedAt: clock.now(),
   }).where(eq(contractors.id, contractorId));
 }
@@ -174,7 +189,7 @@ export function registerContractorRoutes(app: Express): void {
       const parsedYear = parseInt(String(req.query.taxYear ?? clock.now().getFullYear()), 10);
       const taxYear = Number.isFinite(parsedYear) ? parsedYear : clock.now().getFullYear();
 
-      const rows = await db.execute(sql`
+      const rows = await db.execute<NecBatchRow>(sql`
         SELECT c.id, c.name, c.business_name, c.legal_entity_name, c.email, c.address, c.tax_id_encrypted, c.tax_id_type,
                COALESCE(SUM(p.amount_cents), 0) AS total_cents
         FROM contractors c
@@ -189,7 +204,7 @@ export function registerContractorRoutes(app: Express): void {
         ORDER BY total_cents DESC
       `);
 
-      const contractorList = ((rows as any).rows ?? []).map((r: any) => {
+      const contractorList = (rows.rows ?? []).map((r) => {
         const issues: string[] = [];
         if (!r.tax_id_encrypted) issues.push("missing tax ID");
         if (!r.legal_entity_name && !r.name) issues.push("missing legal name");
@@ -209,8 +224,8 @@ export function registerContractorRoutes(app: Express): void {
         taxYear,
         thresholdCents: NEC_THRESHOLD_CENTS,
         contractorCount: contractorList.length,
-        readyCount: contractorList.filter((c: any) => c.ready).length,
-        blockedCount: contractorList.filter((c: any) => !c.ready).length,
+        readyCount: contractorList.filter((c) => c.ready).length,
+        blockedCount: contractorList.filter((c) => !c.ready).length,
         contractors: contractorList,
       });
     } catch (err) {
@@ -246,7 +261,7 @@ export function registerContractorRoutes(app: Express): void {
       }
       const payer = payerResolution.payer;
 
-      const rows = await db.execute(sql`
+      const rows = await db.execute<NecBatchRow>(sql`
         SELECT c.id, c.name, c.business_name, c.legal_entity_name, c.email, c.address, c.tax_id_encrypted, c.tax_id_type,
                COALESCE(SUM(p.amount_cents), 0) AS total_cents
         FROM contractors c
@@ -260,7 +275,7 @@ export function registerContractorRoutes(app: Express): void {
         HAVING COALESCE(SUM(p.amount_cents), 0) >= ${NEC_THRESHOLD_CENTS}
       `);
 
-      const eligible = ((rows as any).rows ?? []).filter((r: any) =>
+      const eligible = (rows.rows ?? []).filter((r) =>
         r.tax_id_encrypted && r.address?.line1 && (r.legal_entity_name || r.name)
       );
 
@@ -272,7 +287,9 @@ export function registerContractorRoutes(app: Express): void {
           recipient: {
             name: r.name,
             legalEntityName: r.legal_entity_name ?? r.business_name ?? undefined,
-            address: r.address,
+            // Eligibility above checks line1 only; the jsonb is passed through
+            // as it always was. Typed as the form's address, not widened.
+            address: r.address as Nec1099Address,
             taxIdMasked: maskTaxId(r.tax_id_encrypted, r.tax_id_type),
           },
           nonemployeeCompensationCents: Number(r.total_cents) || 0,
