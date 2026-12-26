@@ -110,7 +110,9 @@ describe("lane and content", () => {
   it("APP_URL unset: the production-host fallback is taken explicitly, with a warn", async () => {
     delete process.env.APP_URL;
     await run();
-    expect(rawSent()).toContain(`https://app.acreos.io/auth?invite=${TOKEN}`);
+    // 2026-12-21: was the app. host, which has no DNS; the fallback is now the main address.
+    const { APP_ORIGIN } = await import("../../shared/brand");
+    expect(rawSent()).toContain(`${APP_ORIGIN}/auth?invite=${TOKEN}`);
     expect(JSON.stringify(logged)).toContain("APP_URL is not set");
     expect(JSON.stringify(logged)).not.toContain(TOKEN);
   });

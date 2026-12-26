@@ -67,7 +67,7 @@ function fmtPct(decimal: number): string {
 }
 
 export default function BuyerAnalyticsPage() {
-  useDocumentTitle("Buyer analytics — AcreOS");
+  useDocumentTitle("Buyer analytics — Eighty Chains");
   const [windowDays, setWindowDays] = useState("30");
 
   const analytics = useQuery<AnalyticsResponse>({

@@ -7,7 +7,7 @@
   "description": "REACHABILITY ratchet. `tsc`, the test suite and every existing lint gate check TYPES and BEHAVIOUR; nothing checked whether a thing is REACHED. CLAUDE.md names 'built but unwired' as this repo's single most common defect, and every instance (services/lateFees, services/respa/earlyIntervention, calculateFlipAnalysis, taxSaleAuctions/taxSaleListings, achMandateSetup/achAutopayRun, rental_units.kind='pad', routes-contract-chain.ts, the rent-roll importer's unitKind arg) shipped GREEN and was found hours later by a manual audit. This converts that recurring audit into CI. Every count is strictly down-only, and raising one requires explicit founder/Iris-CTO sign-off (see lastBumpNote for the exceptions actually invoked): exports in server/services|jobs with no production call site; pgTables with no writer; pgTables with no reader; routes-*.ts never mounted; exports the gate cannot assert on because their module is dynamically imported in a way that hides which exports are touched; and service/job files nothing imports at all. Family 1 is TWO rules, split 2026-08-20: `unreachedExports` is the accusation (nothing anywhere references the symbol) and `internalOnlyExports` is the narrower complaint (exported, but used only inside its own module \u2014 drop the keyword, keep the code). They are baselined apart because merged, the second buried the first four to one. The count of families is deliberately not stated here \u2014 it said 'four' for as long as there were four, and would have said it forever. THE CHEAPEST WAY TO SATISFY THIS GATE IS DELETION \u2014 the north star is a smaller codebase, and every reduction must be locked in by the commit that earned it (a stale-high baseline FAILS, same as `as-any`).",
   "baselines": {
     "unreachedExports": 381,
-    "internalOnlyExports": 1192,
+    "internalOnlyExports": 1190,
     "tablesNoWriter": 52,
     "tablesNoReader": 54,
     "unregisteredRoutes": 4,
@@ -453,11 +453,6 @@
     },
     {
       "kind": "export",
-      "id": "server/services/aiConcurrency.ts::aiConcurrencyInFlight",
-      "reason": "TEST-INTROSPECTION SEAM (G10, 2026-10-30). The per-org in-flight count withAiConcurrencySlot enforces in the same module; exported so aiConcurrencyCap.test.ts can assert the cap trips at 5 and that every slot is freed on success and on throw. REVOCATION: if a production module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
       "id": "server/services/aiConcurrency.ts::__resetAiConcurrencyForTests",
       "reason": "TEST SEAM (G10, 2026-10-30). Clears the in-memory per-org counter between tests, like __resetPlatformCeilingMrrCacheForTests in aiCostCeiling. REVOCATION: remove if no test needs it."
     },
@@ -555,6 +550,16 @@
       "kind": "export",
       "id": "server/services/migrationJobs.ts::FULL_EXPORT_ENTITY_TYPES",
       "reason": "TEST-INTROSPECTION SEAM (W1a, 2026-10-09). The full-export entity set the export-everything route builds from; fullDataExportIsComplete.test.ts asserts it contains every entity the export promises (payments and the files manifest among them). REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/migrationJobs.ts::runImportJob",
+      "reason": "TEST SEAM (2026-12-21). The worker's body for one claimed import, called by runMigrationJobsTick; importedDocumentsOpen.realdb.test.ts and importPlanLimit.realdb.test.ts run their own job through it, because the queue is shared by every test file on one database. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/migrationJobs.ts::runExportJob",
+      "reason": "TEST SEAM (2026-12-21). The worker's body for one claimed export, called by runMigrationJobsTick; fullExportHoldsEveryRecordTable.realdb.test.ts builds its own archive through it, for the same reason as runImportJob. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -675,11 +680,6 @@
       "kind": "export",
       "id": "server/services/offerLetterPdf.ts::OFFER_LETTER_STRINGS",
       "reason": "TEST-INTROSPECTION SEAM. The offer letter's English and Spanish strings, consumed inside its own module by generateOfferLetterPdf; exported so tests/unit/outreachTemplatesBilingual.test.ts can prove the Spanish letter has every English key, keeps the binding notice in English and carries the English-controls note, without parsing a PDF. REVOCATION: if another module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
-      "id": "server/services/form1098Batch.ts::borrowerCopy1098",
-      "reason": "TEST-INTROSPECTION SEAM (best-in-class audit, 2026-10-20). The borrower-portal Form 1098 derivation with injected loaders; production reaches it through borrowerCopy1098ForNote in the same module. Exported so borrowerPortal1098IsTheFiledForm.test.ts proves Box 2 is the Jan 1 principal without a database. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",
@@ -1005,11 +1005,6 @@
       "kind": "export",
       "id": "server/services/browseRobots.ts::ROBOTS_FAILURE_TTL_MS",
       "reason": "TEST SEAM (PX-1 browser make-safe, 2026-11-10). The robots-fetch failure TTL browseMakeSafe.test.ts pins; production reaches the behaviour through checkWebSourcedRows / recordBrowseReceipt / checkRobots / takeBrowseVisit. REVOCATION: if a production module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
-      "id": "server/services/leadResponse.ts::RESPONSE_SOURCES",
-      "reason": "POPULATION CONTRACT + TEST SEAM (gap slice 1, stop-on-reply, 2026-11-10). The canonical list of lead-activity types that count as a seller response. Production consumes it through isResponseActivityType (sequenceProcessor.checkLeadResponded) so no second hard-coded list exists; the constant itself is exported so tests/unit/leadResponseSources.test.ts can enumerate it and prove every member is written by a real inbound seam. REVOCATION: if a production module imports the list directly, remove this entry."
     },
     {
       "kind": "export",

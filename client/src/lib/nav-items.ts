@@ -115,7 +115,7 @@ export const ALL_NAV_ITEMS: MasterNavItem[] = [
   { id: "tax-optimizer", label: "Tax Optimizer",   icon: Receipt,     href: "/tax-optimizer",  description: "Capital gains and year-end tax planning" },
   { id: "webhooks",      label: "Webhooks",        icon: Webhook,     href: "/webhooks",       description: "Outbound webhook management" },
   { id: "syndication",   label: "Syndication",     icon: Share2,      href: "/syndication",    description: "Listing copy per channel — posting runs on your own channel accounts, which can't be connected yet; Craigslist gets ready-to-paste text" },
-  { id: "model-training",label: "Valuation Model", icon: Brain,       href: "/model-training", description: "AcreOS Market Value model training and insights" },
+  { id: "model-training",label: "Valuation Model", icon: Brain,       href: "/model-training", description: "Eighty Chains Market Value model training and insights" },
   // investor-network removed 2026-10-20: a marketplace under the ~25-customer
   // ladder (founder decision #4) — frozen in shared/feature-freeze.ts.
   // Additional Pages

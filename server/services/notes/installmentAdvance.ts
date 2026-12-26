@@ -41,6 +41,19 @@ interface InstallmentAdvance {
 }
 
 /**
+ * Unpaid installments due on or before `day`, counted from the oldest one. The
+ * borrower portal's catch-up amount and the posting that applies it both count
+ * with this, so paying that amount moves the note past exactly those.
+ */
+export function installmentsDueBy(nextPaymentDate: Date | null, day: Date): number {
+  if (!nextPaymentDate) return 0;
+  const dayEnds = utcDayStart(day).getTime() + DAY_MS;
+  let due = 0;
+  for (let d = new Date(nextPaymentDate); d.getTime() < dayEnds; d = addMonths(d, 1)) due++;
+  return due;
+}
+
+/**
  * How many installments a payment moves the note past, and where that leaves
  * its next one.
  *
@@ -64,13 +77,7 @@ export function installmentAdvance(input: InstallmentAdvanceInput): InstallmentA
   }
   const funded = scheduledCents === null || scheduledCents <= 0 ? 1 : Math.floor(appliedCents / scheduledCents);
 
-  // Installments due on or before the day the money arrived.
-  let due = 0;
-  if (nextPaymentDate) {
-    const paidDayEnds = utcDayStart(paidAt).getTime() + DAY_MS;
-    for (let d = new Date(nextPaymentDate); d.getTime() < paidDayEnds; d = addMonths(d, 1)) due++;
-  }
-  const installments = Math.max(1, Math.min(funded, due));
+  const installments = Math.max(1, Math.min(funded, installmentsDueBy(nextPaymentDate, paidAt)));
 
   let next = new Date(nextPaymentDate ?? paidAt);
   for (let i = 0; i < installments; i++) next = addMonths(next, 1);

@@ -1,6 +1,6 @@
 import { db } from "../db";
-import { properties, deals, organizations } from "@shared/schema";
-import { eq, and, count, desc } from "drizzle-orm";
+import { properties } from "@shared/schema";
+import { eq, and } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { liveProperty } from "../storage/liveBook";
 

@@ -6,6 +6,9 @@
  * scores the org's own prospects against the current version, naming every
  * pass, failure and unknown, and retires stale candidates with the reason.
  * Nothing here pulls a list or contacts anyone.
+ *
+ * The form opens on the current version, because a save replaces the whole
+ * buy box: a blank form dropped every criterion the operator did not retype.
  */
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -16,16 +19,18 @@ import { PageShell } from "@/components/page-shell";
 import { QueryErrorState } from "@/components/query-error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { refusalMessage } from "@/lib/error-utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { BuyBoxCriteria, TriageRow } from "@shared/wholesale/buyBox";
 
 interface BuyBoxRow { version: number; criteria: BuyBoxCriteria; createdAt: string }
+interface BuyBoxForm { states: string; counties: string; zips: string; maxPrice: string; minFee: string; staleDays: string }
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 const dollarsToCents = (s: string) => (s.trim() === "" ? undefined : Math.round(Number(s.replace(/[$,\s]/g, "")) * 100));
 
 /** The criteria the form describes, or null while it cannot be saved. */
-export function criteriaFromForm(f: { states: string; counties: string; zips: string; maxPrice: string; minFee: string; staleDays: string }): BuyBoxCriteria | null {
+export function criteriaFromForm(f: BuyBoxForm): BuyBoxCriteria | null {
   const states = list(f.states).map((s) => s.toUpperCase());
   const staleAfterDays = Number(f.staleDays);
   if (states.length === 0 || !Number.isInteger(staleAfterDays) || staleAfterDays < 1) return null;
@@ -45,28 +50,47 @@ export function criteriaFromForm(f: { states: string; counties: string; zips: st
   };
 }
 
+const BLANK: BuyBoxForm = { states: "", counties: "", zips: "", maxPrice: "", minFee: "", staleDays: "30" };
+
+/** The form that would save these criteria unchanged (the inverse of criteriaFromForm). */
+export function formFromCriteria(c: Partial<BuyBoxCriteria>): BuyBoxForm {
+  const dollars = (cents: number | undefined) => (cents === undefined ? "" : String(cents / 100));
+  return {
+    states: (c.states ?? []).join(", "),
+    counties: (c.counties ?? []).map((k) => `${k.county} ${k.state}`).join(", "),
+    zips: (c.zips ?? []).join(", "),
+    maxPrice: dollars(c.maxPurchasePriceCents),
+    minFee: dollars(c.minAssignmentFeeCents),
+    staleDays: c.staleAfterDays === undefined ? BLANK.staleDays : String(c.staleAfterDays),
+  };
+}
+
 const VERDICT: Record<TriageRow["verdict"], string> = { fits: "Fits", fails: "Doesn't fit", undetermined: "Not enough recorded", retired: "Retired" };
 
 export default function WholesaleBuyBoxPage() {
   useDocumentTitle("Buy box");
   const box = useQuery<{ current: BuyBoxRow | null; versions: BuyBoxRow[] }>({ queryKey: ["/api/wholesale/buy-box"] });
-  const triage = useQuery<{ rows: TriageRow[]; buyBoxVersion: number; capped: boolean }>({
+  const triage = useQuery<{ rows: TriageRow[]; buyBoxVersion: number; candidatesRead: number; capped: boolean }>({
     queryKey: ["/api/wholesale/candidates/triage"],
     enabled: !!box.data?.current,
   });
-  const [f, setF] = useState({ states: "", counties: "", zips: "", maxPrice: "", minFee: "", staleDays: "30" });
-  const criteria = criteriaFromForm(f);
+  // Only what the operator changed; the rest is what the current version holds.
+  const [edits, setEdits] = useState<Partial<BuyBoxForm>>({});
+  const f: BuyBoxForm = { ...(box.data?.current ? formFromCriteria(box.data.current.criteria) : BLANK), ...edits };
+  // Not until the saved buy box is read: saving over an unread one would drop it.
+  const criteria = box.data ? criteriaFromForm(f) : null;
   const save = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/wholesale/buy-box", { criteria })).json(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/wholesale/buy-box"] });
+    onSuccess: async () => {
       queryClient.invalidateQueries({ queryKey: ["/api/wholesale/candidates/triage"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/wholesale/buy-box"] });
+      setEdits({});
     },
   });
   const field = (key: keyof typeof f, label: string, hint?: string) => (
     <div>
       <Label htmlFor={`bb-${key}`}>{label}</Label>
-      <Input id={`bb-${key}`} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} />
+      <Input id={`bb-${key}`} value={f[key]} disabled={!box.data} onChange={(e) => setEdits({ ...edits, [key]: e.target.value })} />
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
@@ -77,7 +101,7 @@ export default function WholesaleBuyBoxPage() {
         <h1 className="text-xl font-semibold">Buy box</h1>
         {box.isLoading ? <Skeleton className="h-24" /> : box.isError ? <QueryErrorState error={box.error} onRetry={() => box.refetch()} /> : (
           <p className="text-sm text-muted-foreground" data-testid="buy-box-current">
-            {box.data?.current ? `Version ${box.data.current.version} is current (${box.data.versions.length} saved).` : "No buy box saved yet."}
+            {box.data?.current ? `Version ${box.data.current.version} is current (${box.data.versions.length} saved). The form below holds its criteria; clear a field to drop it.` : "No buy box saved yet."}
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
@@ -91,7 +115,19 @@ export default function WholesaleBuyBoxPage() {
         <Button onClick={() => save.mutate()} disabled={!criteria || save.isPending} data-testid="buy-box-save">
           Save as a new version
         </Button>
+        {save.isError ? (
+          <p role="alert" className="text-sm text-destructive" data-testid="buy-box-save-error">
+            Not saved. {refusalMessage(save.error)}
+          </p>
+        ) : null}
 
+        {box.data?.current && triage.isLoading ? <Skeleton className="h-24" /> : null}
+        {triage.isError ? <QueryErrorState error={triage.error} onRetry={() => triage.refetch()} title="Couldn't score your candidates" testId="buy-box-triage-error" /> : null}
+        {triage.data?.capped ? (
+          <p className="text-sm text-muted-foreground" data-testid="buy-box-triage-capped">
+            Scoring your {triage.data.candidatesRead.toLocaleString()} most recently updated candidates. Older ones are not scored here.
+          </p>
+        ) : null}
         {triage.data ? (
           <ul className="space-y-2" data-testid="buy-box-triage">
             {triage.data.rows.map((r) => (

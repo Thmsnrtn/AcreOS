@@ -1,17 +1,19 @@
 import { SignIn, SignUp, useClerk, useUser } from "@clerk/react";
+import { OWN_DOMAINS, BRAND_EMAIL } from "@shared/brand";
 import { Link, Redirect } from "wouter";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useBrandName } from "@/hooks/use-white-label";
 import { ArrowLeft } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { usePageMeta } from "@/hooks/use-document-title";
 import { hasAnyClerkCookie } from "@/lib/clerk-session-detect";
 import { markSignupIntent } from "@/lib/acquisition-utm";
 import { trackCanonicalEvent } from "@/lib/analytics";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { AcreosLogo } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 
 /**
  * Provider-aware entry. AuthPage's body calls useClerk()/useUser() at the
@@ -44,7 +46,7 @@ export default function AuthPage() {
 function AuthPageProviderless() {
   usePageMeta(
     "Sign in",
-    "Sign in to AcreOS — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
+    "Sign in to Eighty Chains — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
   );
   const { user, isLoading } = useAuth();
   if (user) return <Redirect to="/today" />;
@@ -58,7 +60,7 @@ function AuthPageProviderless() {
         <p className="text-sm text-muted-foreground">
           {isLoading
             ? "Checking your session…"
-            : "Our sign-in service didn't load. This is usually momentary — try again, and if it keeps happening, email support@acreos.io."}
+            : `Our sign-in service didn't load. This is usually momentary — try again, and if it keeps happening, email ${BRAND_EMAIL.support}.`}
         </p>
         <div className="flex justify-center gap-3">
           <button
@@ -84,9 +86,9 @@ function AuthPageProviderless() {
 function AuthPageClerk() {
   usePageMeta(
     "Sign in",
-    "Sign in to AcreOS — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
+    "Sign in to Eighty Chains — the operating system property investors use to manage leads, properties, deals, notes, and rehabs in one place."
   );
-  const { user, isLoading, authFailCount } = useAuth();
+  const { user, isLoading, authFailCount, logout } = useAuth();
   const clerk = useClerk();
   const { isLoaded: clerkLoaded, isSignedIn: clerkSignedIn } = useUser();
 
@@ -155,7 +157,7 @@ function AuthPageClerk() {
         /* best effort */
       }
       for (const name of ["__session", "__client_uat", "__client"]) {
-        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.acreos.io`;
+        for (const d of OWN_DOMAINS) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.${d}`;
         document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
       }
       // Hard reload (not wouter navigate) so Clerk-JS reboots from scratch
@@ -302,10 +304,17 @@ function AuthPageClerk() {
     }
   }, [user, mode]);
   const inviteToken = params.get("invite");
+  // Clerk leaves this page after a sign-in. With an invitation it must come
+  // back here, or the token is lost and the accept below never runs.
+  const afterSignIn = inviteToken ? `/auth?invite=${encodeURIComponent(inviteToken)}` : "/today";
+  // Set by an explicit sign-out (F-D07 below). Not set on `afterSignIn`, so a
+  // person who signed out to use another account is taken as signed in again.
+  const loggedOutParam = params.has("_loggedout");
   const inviteAcceptedRef = useRef(false);
-  const [inviteState, setInviteState] = useState<"idle" | "accepting" | "done">(
+  const [inviteState, setInviteState] = useState<"idle" | "accepting" | "failed" | "done">(
     inviteToken ? "accepting" : "idle"
   );
+  const [inviteError, setInviteError] = useState<{ reason: string; canRetry: boolean } | null>(null);
 
   // Don't redirect while Clerk is processing an SSO callback —
   // premature redirect unmounts <SignIn> and kills the OAuth flow
@@ -317,33 +326,84 @@ function AuthPageClerk() {
   // /today. Runs once per page-load. The `inviteState` gate below prevents
   // the Redirect from firing until the accept POST resolves, so the user
   // lands on the correct org without a race.
+  const finishInvite = () => {
+    // Drop server-side-cached queries so the post-redirect /today
+    // page fetches the inviting org, not the shadow org.
+    queryClient.removeQueries({ queryKey: ["/api/auth/user"] });
+    queryClient.removeQueries({ queryKey: ["/api/organization"] });
+    queryClient.removeQueries({ queryKey: ["/api/organization/members"] });
+    setInviteState("done");
+  };
+  const acceptInvite = async () => {
+    setInviteState("accepting");
+    try {
+      await apiRequest("POST", "/api/organization/invitations/accept", {
+        token: inviteToken,
+      });
+      finishInvite();
+    } catch (err) {
+      // Hold the redirect. Carrying on put the invitee in a new, empty
+      // organization of their own while the team still showed them as pending.
+      const refusal = err instanceof ApiError ? err : null;
+      setInviteError({
+        reason: refusal?.body?.message || "We couldn't reach the server. Check your connection and try again.",
+        canRetry: !refusal || refusal.status === 429 || refusal.status >= 500,
+      });
+      setInviteState("failed");
+    }
+  };
   useEffect(() => {
-    if (!user || !inviteToken || inviteAcceptedRef.current) return;
+    if (!user || !inviteToken || loggedOutParam || inviteAcceptedRef.current) return;
     inviteAcceptedRef.current = true;
-    (async () => {
-      try {
-        await apiRequest("POST", "/api/organization/invitations/accept", {
-          token: inviteToken,
-        });
-      } catch {
-        /* non-fatal — user is still signed in; invite link may have expired */
-      } finally {
-        // Drop server-side-cached queries so the post-redirect /today
-        // page fetches the inviting org, not the shadow org.
-        queryClient.removeQueries({ queryKey: ["/api/auth/user"] });
-        queryClient.removeQueries({ queryKey: ["/api/organization"] });
-        queryClient.removeQueries({ queryKey: ["/api/organization/members"] });
-        setInviteState("done");
-      }
-    })();
+    try {
+      // They signed back in: the sign-out sentinel must not sign them out again.
+      sessionStorage.removeItem("acreos:just-logged-out");
+    } catch { /* sessionStorage unavailable */ }
+    void acceptInvite();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page load (inviteAcceptedRef)
   }, [user, inviteToken]);
+
+  if (inviteState === "failed" && inviteError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-4">
+        <div className="max-w-md w-full text-center space-y-5" role="alert" data-testid="invite-failed">
+          <h1 className="text-xl font-semibold tracking-tight">We couldn't use this invitation</h1>
+          <p className="text-sm font-medium" data-testid="invite-failed-reason">{inviteError.reason}</p>
+          <p className="text-sm text-muted-foreground">
+            {user?.email ? `You're signed in as ${user.email}. ` : ""}
+            The invitation only works for the email address it was sent to. If it has expired, ask
+            for a new one. If you've already joined the team, continue. Otherwise, continuing opens
+            your own organization, not the team's.
+          </p>
+          <div className="flex flex-col items-center gap-3">
+            {inviteError.canRetry && (
+              <Button className="min-h-11" onClick={() => void acceptInvite()} data-testid="button-invite-retry">
+                Try again
+              </Button>
+            )}
+            <Button
+              className="min-h-11"
+              variant={inviteError.canRetry ? "outline" : "default"}
+              onClick={() => void logout({ inviteToken: inviteToken ?? undefined })}
+              data-testid="button-invite-other-account"
+            >
+              Use a different account
+            </Button>
+            <Button className="min-h-11" variant="ghost" onClick={finishInvite} data-testid="button-invite-continue">
+              Continue anyway
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Hold the redirect while the invite is still being processed.
   if (inviteToken && inviteState !== "done") {
     // If the user isn't signed in yet, let the SignIn component render
     // normally. We only block the redirect once the ticket has landed
     // us a user and the accept POST is mid-flight.
-    if (user && !isHandlingCallback) {
+    if (user && !isHandlingCallback && !loggedOutParam) {
       return (
         <div
           className="min-h-screen flex items-center justify-center bg-background"
@@ -370,7 +430,6 @@ function AuthPageClerk() {
   // sentinel for 30 seconds so the resurrection can't outrun an intentional
   // logout. After 30s the sentinel is treated as stale (user may have
   // wandered off and come back genuinely wanting to sign in).
-  const loggedOutParam = params.has("_loggedout");
   let justLoggedOut = false;
   try {
     const ts = Number(sessionStorage.getItem("acreos:just-logged-out") || 0);
@@ -488,11 +547,11 @@ function AuthPageClerk() {
         </h1>
         {/* Branding — swaps to white-label tenant name when configured */}
         <div className="flex flex-col items-center gap-3">
-          {brandName === "AcreOS" ? (
-            // The one AcreOS mark + Fraunces wordmark (components/acreos-logo).
-            <AcreosLogo variant="full" size={36} className="text-foreground" aria-hidden="true" />
+          {brandName === "Eighty Chains" ? (
+            // The one logo, outlined lettering included (components/eighty-chains-logo).
+            <EightyChainsLogo size={36} className="text-foreground" aria-hidden="true" />
           ) : (
-            // White-label tenants keep their own name; no AcreOS mark.
+            // White-label tenants keep their own name; the product logo never shows.
             <span className="font-display text-2xl font-semibold tracking-tight" aria-hidden="true">{brandName}</span>
           )}
           <p className="text-sm text-muted-foreground text-center">
@@ -503,7 +562,7 @@ function AuthPageClerk() {
         {mode === "sign-in" ? (
           <SignIn
             routing="hash"
-            fallbackRedirectUrl="/today"
+            fallbackRedirectUrl={afterSignIn}
           />
         ) : (
           <div className="w-full flex flex-col items-center gap-4">
@@ -570,7 +629,9 @@ function AuthPageClerk() {
             {tosAccepted ? (
               <SignUp
                 routing="hash"
-                fallbackRedirectUrl="/today"
+                fallbackRedirectUrl={afterSignIn}
+                // The address typed on the landing page, so it is not asked for twice.
+                initialValues={{ emailAddress: params.get("email") ?? undefined }}
               />
             ) : (
               <div

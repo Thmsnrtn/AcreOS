@@ -33,6 +33,7 @@ import {
   BidEstimateUnreadableError,
   BID_ESTIMATE_UNREADABLE_COPY,
 } from "./services/bidEstimateRefusal";
+import { readPdf } from "./ai/paxAttachments";
 
 /**
  * An extraction that could not read the estimate is a 422 with fixed copy and
@@ -371,15 +372,13 @@ export function registerBidEstimateRoutes(app: Express): void {
         const file = req.file;
         if (!file) return Errors.badRequest(res, "No PDF uploaded.");
 
-        // pdf-parse 2.x exports a function default that takes a Buffer. The
-        // module load sits OUTSIDE the parse's try: failing to load it is a
-        // fault of ours (a 500), not a problem with the operator's file.
-        const pdfParseMod: any = await import("pdf-parse");
-        const pdfParse = pdfParseMod.default ?? pdfParseMod;
+        // The module loads sit OUTSIDE the parse's try: failing to load one is
+        // a fault of ours (a 500), not a problem with the operator's file.
+        await import("pdf-parse");
         let pdfText: string;
+        let unread: string;
         try {
-          const parsed = await pdfParse(file.buffer);
-          pdfText = String(parsed?.text ?? "").trim();
+          ({ text: pdfText, unread } = await readPdf(file.buffer));
         } catch (err) {
           // The file is not a PDF the parser can read. The parser's own text
           // is logged, not returned.
@@ -394,6 +393,8 @@ export function registerBidEstimateRoutes(app: Express): void {
         const { extractBidEstimate } = await import("./services/bidEstimateExtractor");
         try {
           const extracted = await extractBidEstimate(pdfText, orgId);
+          // A total worked out from part of a long PDF must say so.
+          if (unread) extracted.warnings.push(`Long PDF: ${unread.replace(/^\s*\[\.{3}|\.{3}\]$/g, "")}. Check the total against the rest.`);
           logger.info("[FF-5/FW-6] bid extracted from PDF", {
             orgId, userId, rehabId: routeParam(req.params.id),
             filename: file.originalname,

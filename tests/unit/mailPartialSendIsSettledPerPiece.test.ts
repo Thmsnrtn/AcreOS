@@ -171,7 +171,7 @@ describe("mail the provider accepted is never failed or refunded (DEFECT-0105)",
     expect(S.ship.status).toBe("failed");
   });
 
-  it("a pre-paid piece that cost AcreOS nothing (test env, simulated or own key) gets its share back", async () => {
+  it("a pre-paid piece that cost Eighty Chains nothing (test env, simulated or own key) gets its share back", async () => {
     S.route = async () => ({
       chosenProvider: "lob",
       alternatives: [],
@@ -226,7 +226,7 @@ describe("a shipment goes out only through the lane and provider it was funded f
   });
 });
 
-describe("acquisition spend is booked only for what AcreOS itself paid (audit 2026-10-18)", () => {
+describe("acquisition spend is booked only for what Eighty Chains itself paid (audit 2026-10-18)", () => {
   const sentRoute = async () => ({
     chosenProvider: "lob",
     alternatives: [],
@@ -245,13 +245,13 @@ describe("acquisition spend is booked only for what AcreOS itself paid (audit 20
     S.route = sentRoute;
   });
 
-  it("a free-tier shipment on the AcreOS pool is booked as acquisition spend", async () => {
+  it("a free-tier shipment on the Eighty Chains pool is booked as acquisition spend", async () => {
     S.claim = claim("pool");
     await flushDueMailShipments();
     expect(S.spend).toHaveLength(1);
   });
 
-  it.each(["house_at_send", "house_prepaid", "own_account"])("a %s shipment is never booked — the org paid, not AcreOS", async (lane) => {
+  it.each(["house_at_send", "house_prepaid", "own_account"])("a %s shipment is never booked — the org paid, not Eighty Chains", async (lane) => {
     S.claim = claim(lane);
     await flushDueMailShipments();
     expect(S.spend).toEqual([]);

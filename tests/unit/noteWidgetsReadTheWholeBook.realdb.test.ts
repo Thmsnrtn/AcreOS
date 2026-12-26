@@ -58,12 +58,16 @@ let app: express.Express;
 const ORDINARY = 5000;
 const OLDEST = 3;
 
-async function makeOrg(suffix: string): Promise<number> {
+async function makeOrg(suffix: string, timezone = "UTC"): Promise<number> {
   const { pool } = await import("../../server/db");
   const r = await pool.query(
-    `INSERT INTO organizations (name, slug, owner_id, legal_entity_name, onboarding_completed)
-     VALUES ($1, $2, $3, $1, true) RETURNING id`,
-    [`${tag} ${suffix}`, `${tag}-${suffix}`, `${tag}-${suffix}-owner`],
+    // UTC lenders (2026-12-21): late is counted from the lender's calendar day,
+    // and the due dates below are seeded from the UTC day. In the column's
+    // default zone (New York) "1 day past due" was "due today" until 5am UTC.
+    // The zone itself is covered by dueDatesAreCalendarDays.test.tsx.
+    `INSERT INTO organizations (name, slug, owner_id, legal_entity_name, onboarding_completed, timezone)
+     VALUES ($1, $2, $3, $1, true, $4) RETURNING id`,
+    [`${tag} ${suffix}`, `${tag}-${suffix}`, `${tag}-${suffix}-owner`, timezone],
   );
   const id = Number(r.rows[0].id);
   orgIds.push(id);
@@ -374,4 +378,41 @@ describe.runIf(realDbAvailable)("the other note surfaces, one rule (2026-12-20, 
     // Not real-only (unchanged): open = D1–D6 + D8; at risk = D6 only (20 days ≥ 16).
     expect(await noteRiskFigures(orgD)).toEqual({ activeCount: 7, atRiskCount: 1, atRiskBalance: 106 });
   });
+});
+
+/**
+ * (2026-12-21) A due date is a calendar day, and it is the lender's calendar
+ * that says when it has passed. The two zones are 25 hours apart, so at any
+ * hour at least one of these lenders is on a different day from UTC, and a
+ * route that measured against the clock gets that lender's count wrong.
+ */
+describe.runIf(realDbAvailable)("late starts the lender's next day, on every Finance and Today note figure", () => {
+  for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+    it(`${zone}: due today is not late, due yesterday is`, async () => {
+      const { pool } = await import("../../server/db");
+      const orgId = await makeOrg(`zone-${zone.split("/")[1].toLowerCase()}`, zone);
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date());
+      const base = { ageDays: 20, principal: 900, rate: 6, term: 60, payment: 10, fee: 0, escrow: false, ladder: "current" };
+      await seed(orgId, 1, { ...base, balance: 201 });
+      await seed(orgId, 1, { ...base, balance: 202 });
+      await pool.query(
+        `UPDATE notes SET next_payment_date = $2::date - (CASE WHEN current_balance = 202 THEN 1 ELSE 0 END)
+          WHERE organization_id = $1`,
+        [orgId, today],
+      );
+      const read = async (path: string) => {
+        const r = await request(app).get(path).set("x-test-org-id", String(orgId));
+        expect(r.status, path).toBe(200);
+        return r.body;
+      };
+      expect((await read("/api/notes/finance-figures")).book.lateCount).toBe(1);
+      const summary = await read("/api/notes/book-summary");
+      expect(summary.delinquentCount).toBe(1);
+      expect(summary.mostLate.daysPastDue).toBe(1);
+      const listed = await read("/api/notes/delinquent");
+      expect(listed.map((n: { currentBalance: string }) => Number(n.currentBalance))).toEqual([202]);
+      expect((await read("/api/finance/portfolio-summary")).delinquentCount).toBe(1);
+      expect((await read("/api/finance/delinquency")).totalDelinquentNotes).toBe(1);
+    }, 30_000);
+  }
 });

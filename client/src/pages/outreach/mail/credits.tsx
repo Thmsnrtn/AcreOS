@@ -7,7 +7,7 @@
  * ($20 / $50 / $100 / $250) that route through Stripe Checkout.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "@/lib/motion-features";
 import { Coins, ExternalLink, Mail, MessageSquare, Phone, Search, Sparkles, Zap } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -90,6 +90,17 @@ export default function CreditsTab() {
   });
   const recharge = useRechargeCredits();
   const { toast } = useToast();
+  // Back from Stripe: say how the checkout ended, once.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const outcome = params.get("credits");
+    if (outcome === "success") {
+      toast({ title: "Checkout complete", description: "Your credits land within a few seconds." });
+    } else if (outcome === "cancelled") {
+      toast({ title: "Checkout cancelled", description: "No credits were bought." });
+    }
+    if (outcome) window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash}`);
+  }, [toast]);
   // A pack is a purchase on the org's card: the server lets only the owner
   // (canManageBilling) start one, as on Billing. Unknown while loading → the
   // server decides.

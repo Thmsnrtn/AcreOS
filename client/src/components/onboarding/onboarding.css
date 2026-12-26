@@ -63,30 +63,6 @@
   letter-spacing: -0.02em;
   color: var(--acr-ink);
 }
-.ob-logo-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: var(--acr-brand);
-  color: var(--acr-brand-ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font: 700 16px/1 var(--font-display, var(--font-sans));
-  letter-spacing: -0.04em;
-  position: relative;
-}
-.ob-logo-mark::after {
-  content: "";
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 6px;
-  height: 6px;
-  background: var(--acr-accent);
-  border-radius: 50%;
-  border: 1.5px solid var(--acr-bg);
-}
 .ob-help {
   display: inline-flex;
   align-items: center;

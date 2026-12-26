@@ -22,6 +22,8 @@ import { recordPaxEffect } from "./paxReceipts";
 import type { PaxStance } from "@shared/pax-controls";
 import { isGapStepStatus } from "@shared/workflows/runGaps";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
+import { omitAbsentReceiptFacts } from "./receiptText";
 
 // Re-export the live-trigger source of truth for server-side consumers and
 // tests. The list itself lives in shared/ so the client (builder + gallery
@@ -294,7 +296,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: "tpl_deal_closed",
     name: "Deal Closed",
     description:
-      "When a deal reaches 'closed' stage, send a congratulations notification, request a referral from the buyer, and trigger note setup if seller-financed.",
+      "When a deal closes, notify the team and create a task to set up the note if the sale was owner-financed.",
     category: "deals",
     trigger: {
       event: "deal.stage_changed",
@@ -323,7 +325,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Set up seller-financed note (if owner-financed)",
           description:
-            "If seller financing was agreed, create the note in AcreOS Finance and generate the amortization schedule. Confirm the down payment and financed amount against the signed closing terms.",
+            "If seller financing was agreed, create the note in Eighty Chains Finance and generate the amortization schedule. Confirm the down payment and financed amount against the signed closing terms.",
           priority: "high",
           dueInDays: 3,
         },
@@ -374,12 +376,15 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       event: "lead.status_changed",
       conditions: [{ field: "status", operator: "equals", value: "under_contract" }],
     },
+    // lead.status_changed carries the lead row itself (leadEvents.ts), so the
+    // names are {{firstName}} / {{lastName}}. {{leadFirstName}} / {{leadAddress}}
+    // were never sent and printed as literal placeholders.
     actions: [
       {
         id: "action_lead_deal_title_task",
         type: "create_task",
         config: {
-          title: "Order title search for {{leadAddress}}",
+          title: "Order title search for {{firstName}} {{lastName}}'s property",
           priority: "high",
           dueInDays: 3,
         },
@@ -388,7 +393,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         id: "action_lead_deal_inspection_task",
         type: "create_task",
         config: {
-          title: "Schedule property inspection for {{leadAddress}}",
+          title: "Schedule property inspection for {{firstName}} {{lastName}}'s property",
           priority: "medium",
           dueInDays: 5,
         },
@@ -397,7 +402,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         id: "action_lead_deal_agreement_task",
         type: "create_task",
         config: {
-          title: "Prepare purchase agreement for {{leadFirstName}} {{leadLastName}}",
+          title: "Prepare purchase agreement for {{firstName}} {{lastName}}",
           priority: "high",
           dueInDays: 2,
         },
@@ -407,7 +412,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         type: "send_notification",
         config: {
           notificationType: "success",
-          message: "Lead {{leadFirstName}} {{leadLastName}} converted to deal! 3 tasks created.",
+          message: "Lead {{firstName}} {{lastName}} is under contract. 3 tasks created.",
         },
       },
     ],
@@ -557,11 +562,15 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
     id: "tpl_deal_stage_advanced",
     name: "Deal Stage Advanced",
-    description: "When a deal advances to due_diligence, create DD checklist tasks",
+    description: "When a deal moves to Accepted (the offer is agreed), create the due-diligence tasks: title, survey, and zoning",
     category: "deals",
     trigger: {
       event: "deal.stage_changed",
-      conditions: [{ field: "newStage", operator: "equals", value: "due_diligence" }],
+      // Deals have no due-diligence stage (DEAL_STATUSES); this waited for one
+      // and never ran. The checks belong at Accepted: the price is agreed, the
+      // contract is not yet in escrow, and the deal board's own next step there
+      // is "Order title" (client/src/lib/deal-utils.ts).
+      conditions: [{ field: "newStage", operator: "equals", value: "accepted" }],
     },
     actions: [
       // deal.stage_changed carries no {{dealAddress}} / {{dealName}} — only real
@@ -600,7 +609,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         type: "send_notification",
         config: {
           notificationType: "info",
-          message: "Deal advanced to due diligence ({{dealType}}) — 3 DD tasks created",
+          message: "Offer accepted ({{dealType}}) — 3 due-diligence tasks created",
         },
       },
     ],
@@ -654,7 +663,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         type: "send_email",
         config: {
           to: "{{ownerEmail}}",
-          subject: "You've closed 10 deals with AcreOS!",
+          subject: "You've closed 10 deals with Eighty Chains!",
           body: "Congratulations on closing 10 deals! Know another real estate professional who could benefit? Refer them and earn credits...",
         },
       },
@@ -704,7 +713,12 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     category: "deals",
     trigger: {
       event: "deal.stage_changed",
-      conditions: [{ field: "newStage", operator: "equals", value: "closed_won" }],
+      // `closed_won` is not a deal stage; the stage is `closed`. A sale closes
+      // too, so the deal must also be an acquisition.
+      conditions: [
+        { field: "newStage", operator: "equals", value: "closed" },
+        { field: "dealType", operator: "equals", value: "acquisition" },
+      ],
     },
     actions: [
       // deal.stage_changed carries no {{dealAddress}} / {{dealName}} /
@@ -855,13 +869,19 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
     id: "tpl_note_setup",
     name: "Seller Finance Note Setup",
-    description: "When a deal closes as owner-finance, set up the note and payment schedule",
+    description:
+      "When a sale closes and its deal analysis has an interest rate (how Eighty Chains knows you are carrying the financing), create the tasks to set up the note and payment schedule",
     category: "notes",
     trigger: {
       event: "deal.stage_changed",
       conditions: [
-        { field: "newStage", operator: "equals", value: "closed_won" },
-        { field: "dealType", operator: "equals", value: "owner_finance" },
+        // `closed_won` is not a stage and `owner_finance` is not a deal type
+        // (deals are acquisition or disposition). You carry a note on a SALE;
+        // sellerFinanced is the closing checklist's own answer for the deal
+        // (dealIsSellerFinanced), sent on the event by dealEvents.ts.
+        { field: "newStage", operator: "equals", value: "closed" },
+        { field: "dealType", operator: "equals", value: "disposition" },
+        { field: "sellerFinanced", operator: "equals", value: true },
       ],
     },
     // The note does not exist yet at deal.stage_changed, and the event carries
@@ -883,7 +903,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         id: "action_note_setup_schedule_task",
         type: "create_task",
         config: {
-          title: "Set up the payment schedule in AcreOS — enter the monthly P&I from the signed note terms",
+          title: "Set up the payment schedule in Eighty Chains — enter the monthly P&I from the signed note terms",
           priority: "high",
           dueInDays: 7,
         },
@@ -934,7 +954,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
   // ── Fix-and-flip workflow template ────────────────────────────────────
-  // Per Devon's investor critique: AcreOS has a fix-and-flipper persona
+  // Per Devon's investor critique: Eighty Chains has a fix-and-flipper persona
   // (paxPersona.ts / personaVocabulary.ts) but no rehab-flavored workflow
   // template. Without one the fix-and-flipper signup hits the leads page
   // and gets land-investor language for their next steps. This template
@@ -946,9 +966,17 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: "tpl_fix_flip_rehab_kickoff",
     name: "Fix-and-Flip — Rehab Kickoff",
     description:
-      "When a fix-and-flip deal closes, kick off the rehab tracker: budget review, contractor scheduling, ARV-vs-AVM check, and a 12-week timeline reminder.",
+      "When you close on buying a flip, kick off the rehab: budget review, contractor scheduling, ARV-vs-AVM check, and a 12-week timeline reminder.",
     category: "deals",
-    trigger: { event: "deal.stage_changed" },
+    // This had no condition, so "Rehab kicked off" fired on EVERY stage change,
+    // an offer going out included. The rehab starts when the purchase closes.
+    trigger: {
+      event: "deal.stage_changed",
+      conditions: [
+        { field: "newStage", operator: "equals", value: "closed" },
+        { field: "dealType", operator: "equals", value: "acquisition" },
+      ],
+    },
     // deal.stage_changed carries no property address, repair-cost, AVM, or ARV
     // fields — only real deal columns (dealEvents.ts's deal-event payload builder). The old
     // {{propertyAddress}} / {{estimatedRepairCost}} / {{estimatedValue}} /
@@ -1166,7 +1194,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Renewal decision — {{propertyAddress}} / {{tenantName}} (lease ends {{leaseEndDate}})",
           description:
-            "Current rent ${{currentRent}} ({{state}}). Pull the current market rent for this unit on your own rent-comp surface before you decide — AcreOS does not provide residential comps and will not invent a figure. Then choose: (a) offer a renewal, (b) renew at current rent to retain the tenant, or (c) issue notice to vacate. Confirm your state's notice-period requirement before the vacate-notice window closes.",
+            "Current rent ${{currentRent}} ({{state}}). Pull the current market rent for this unit on your own rent-comp surface before you decide — Eighty Chains does not provide residential comps and will not invent a figure. Then choose: (a) offer a renewal, (b) renew at current rent to retain the tenant, or (c) issue notice to vacate. Confirm your state's notice-period requirement before the vacate-notice window closes.",
           priority: "high",
           dueInDays: 14,
         },
@@ -1192,7 +1220,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     trigger: { event: "maintenance.request_received" },
     // audit Wave 1 (buy_and_hold beta→core): the original task interpolated
     // {{urgencyRationale}}, {{suggestedVendor}}, {{estimatedCost}} and
-    // {{responseTimeSla}} — none of which a maintenance_tickets row holds. AcreOS
+    // {{responseTimeSla}} — none of which a maintenance_tickets row holds. Eighty Chains
     // does not model vendors-per-trade, does not estimate repair cost, and has no
     // SLA engine, so those were AI-shaped fabrications. They were dropped
     // (refuse-not-fabricate); {{urgencyLevel}} now binds the REAL
@@ -1205,7 +1233,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Maintenance — {{propertyAddress}} ({{requestCategory}}, {{urgencyLevel}})",
           description:
-            "Tenant {{tenantName}} reported: {{requestDescription}}. Category: {{requestCategory}}. Severity: {{urgencyLevel}}. Triage against your own vendor list and dispatch — AcreOS does not estimate the cost or pick the vendor for you.",
+            "Tenant {{tenantName}} reported: {{requestDescription}}. Category: {{requestCategory}}. Severity: {{urgencyLevel}}. Triage against your own vendor list and dispatch — Eighty Chains does not estimate the cost or pick the vendor for you.",
           priority: "high",
           dueInDays: 1,
         },
@@ -1769,7 +1797,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Renew or turn — {{propertyAddress}} / {{tenantName}} (lease ends {{leaseEndDate}})",
           description:
-            "Current rent ${{currentRent}}. Pull the current market rent for this unit on your own rent-comp surface before you decide — AcreOS does not provide residential comps. Then choose: (a) offer a renewal, (b) renew at current rent to avoid a turn, or (c) plan the unit turn. A turn typically costs a month-plus of rent in make-ready and vacancy — price the renewal against that.",
+            "Current rent ${{currentRent}}. Pull the current market rent for this unit on your own rent-comp surface before you decide — Eighty Chains does not provide residential comps. Then choose: (a) offer a renewal, (b) renew at current rent to avoid a turn, or (c) plan the unit turn. A turn typically costs a month-plus of rent in make-ready and vacancy — price the renewal against that.",
           priority: "high",
           dueInDays: 7,
         },
@@ -1956,6 +1984,60 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   },
 ];
 
+type TriggerCondition = NonNullable<WorkflowTemplate["trigger"]["conditions"]>[number];
+
+/**
+ * The conditions four templates shipped with until 2026-12-22, which named
+ * stages and types that do not exist (or, for the rehab kickoff, named none).
+ * Installing copies the trigger onto the customer's workflow row, so rows
+ * installed before then still hold them. A row that still carries its
+ * template's name AND exactly these conditions runs on the template's current
+ * conditions; an edited row is the customer's own and is matched as written.
+ */
+const RETIRED_TEMPLATE_CONDITIONS: Readonly<Record<string, readonly TriggerCondition[]>> = {
+  tpl_deal_stage_advanced: [{ field: "newStage", operator: "equals", value: "due_diligence" }],
+  tpl_acquisition_closed: [{ field: "newStage", operator: "equals", value: "closed_won" }],
+  tpl_note_setup: [
+    { field: "newStage", operator: "equals", value: "closed_won" },
+    { field: "dealType", operator: "equals", value: "owner_finance" },
+  ],
+  tpl_fix_flip_rehab_kickoff: [],
+};
+
+function effectiveConditions(workflow: Workflow): readonly TriggerCondition[] {
+  const stored: readonly TriggerCondition[] = workflow.trigger?.conditions ?? [];
+  const template = LAND_INVESTING_WORKFLOW_TEMPLATES.find(
+    (t) => t.name === workflow.name && t.trigger.event === workflow.trigger?.event,
+  );
+  const retired = template && RETIRED_TEMPLATE_CONDITIONS[template.id];
+  if (!template || !retired || stored.length !== retired.length) return stored;
+  const untouched = retired.every(
+    (r, i) => stored[i].field === r.field && stored[i].operator === r.operator && stored[i].value === r.value,
+  );
+  return untouched ? template.trigger.conditions ?? [] : stored;
+}
+
+/**
+ * Equality for conditions. The workflow builder's value box only produces
+ * text, while events carry real numbers and booleans, so "true" typed by a
+ * customer has to equal `true` on the event.
+ */
+function conditionValueMatches(actual: unknown, wanted: unknown): boolean {
+  if (actual === wanted) return true;
+  return (
+    typeof wanted === "string" &&
+    (typeof actual === "number" || typeof actual === "boolean") &&
+    String(actual) === wanted.trim()
+  );
+}
+
+/** An `in` list: an array from a template, or the builder's "a, b, c" text. */
+function conditionValueList(wanted: unknown): readonly unknown[] {
+  if (Array.isArray(wanted)) return wanted;
+  if (typeof wanted !== "string") return [];
+  return wanted.split(",").map((v) => v.trim()).filter((v) => v !== "");
+}
+
 export type WorkflowEventData = {
   event: WorkflowTriggerEvent;
   organizationId: number;
@@ -2026,8 +2108,8 @@ class WorkflowEngine {
     data: Record<string, any>,
     previousData?: Record<string, any>
   ): boolean {
-    const conditions = workflow.trigger?.conditions;
-    if (!conditions || conditions.length === 0) {
+    const conditions = effectiveConditions(workflow);
+    if (conditions.length === 0) {
       return true;
     }
 
@@ -2037,9 +2119,9 @@ class WorkflowEngine {
 
       switch (condition.operator) {
         case "equals":
-          return value === targetValue;
+          return conditionValueMatches(value, targetValue);
         case "not_equals":
-          return value !== targetValue;
+          return !conditionValueMatches(value, targetValue);
         case "contains":
           return String(value).toLowerCase().includes(String(targetValue).toLowerCase());
         case "greater_than":
@@ -2047,9 +2129,11 @@ class WorkflowEngine {
         case "less_than":
           return Number(value) < Number(targetValue);
         case "in":
-          return Array.isArray(targetValue) && targetValue.includes(value);
-        case "not_in":
-          return Array.isArray(targetValue) && !targetValue.includes(value);
+          return conditionValueList(targetValue).some((v) => conditionValueMatches(value, v));
+        case "not_in": {
+          const list = conditionValueList(targetValue);
+          return list.length > 0 && !list.some((v) => conditionValueMatches(value, v));
+        }
         default:
           return true;
       }
@@ -2592,7 +2676,7 @@ class WorkflowEngine {
    *
    * Every send goes through `emailService.sendEmail` with
    * `purpose: "counterparty"`. Workflow mail is, by definition, the customer
-   * talking to their own sellers / buyers / borrowers / tenants — never AcreOS
+   * talking to their own sellers / buyers / borrowers / tenants — never Eighty Chains
    * talking to its users. Per the standing founder decision (2026-07-17) that
    * lane REQUIRES the org's own connected identity (their SES credentials or
    * their verified sending domain); emailService refuses it otherwise and
@@ -2620,8 +2704,8 @@ class WorkflowEngine {
   > {
     const config = action.config;
     const to = this.interpolateTemplate(config.to || "", context.variables).trim();
-    const subject = this.interpolateTemplate(config.subject || "", context.variables);
-    const body = this.interpolateTemplate(config.body || "", context.variables);
+    const subject = this.interpolateTemplate(omitAbsentReceiptFacts(config.subject || "", context.variables), context.variables);
+    const body = this.interpolateTemplate(omitAbsentReceiptFacts(config.body || "", context.variables), context.variables);
 
     // An unresolved placeholder (`{{borrowerEmail}}` with no such variable) is
     // a real configuration failure, not a compliance outcome — fail loudly
@@ -2676,7 +2760,7 @@ class WorkflowEngine {
         emailSent: false,
         emailTo: to,
         reason:
-          "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); AcreOS never sends to your sellers and buyers from the platform address.",
+          "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); Eighty Chains never sends to your sellers and buyers from the platform address.",
       };
     }
 
@@ -2741,8 +2825,9 @@ class WorkflowEngine {
     const title = this.interpolateTemplate(config.title || "", context.variables);
     const description = this.interpolateTemplate(config.description || "", context.variables);
 
+    // A due date is a calendar day, counted from today where the customer is.
     const dueDate = config.dueInDays
-      ? new Date(clock.nowMs() + config.dueInDays * 24 * 60 * 60 * 1000)
+      ? new Date((await orgToday(context.organizationId)).getTime() + config.dueInDays * 24 * 60 * 60 * 1000)
       : undefined;
 
     const task = await storage.createTask({
@@ -2884,7 +2969,7 @@ class WorkflowEngine {
         skillExecuted: false,
         skillId: configuredId,
         resolvedSkillId: resolvedId,
-        reason: `No skill ran: skill ${named} is not registered in AcreOS, so there was nothing to execute. Edit this workflow step to pick a skill that exists.`,
+        reason: `No skill ran: skill ${named} is not registered in Eighty Chains, so there was nothing to execute. Edit this workflow step to pick a skill that exists.`,
       };
     }
 
@@ -2948,16 +3033,24 @@ class WorkflowEngine {
     return params;
   }
 
+  /**
+   * One notification per active team member, by their own preferences. The row
+   * used to be addressed to a user called "system"; every reader of
+   * `notifications` filters by the signed-in user, so the step reported success
+   * and nobody ever saw it.
+   *
+   * A member who sees only their own assigned leads gets the ones about those
+   * leads (noticeLeadScope.ts), by the assignment at the moment this step runs.
+   */
   private async executeSendNotification(
     action: WorkflowAction,
     context: WorkflowExecutionContext
-  ): Promise<{ notificationSent: boolean }> {
+  ): Promise<{ notificationSent: boolean; notifiedMembers: number } | ActionUnavailableResult> {
     const config = action.config;
-    const message = this.interpolateTemplate(config.message || "", context.variables);
+    const message = this.interpolateTemplate(omitAbsentReceiptFacts(config.message || "", context.variables), context.variables);
 
-    await storage.createNotification({
-      organizationId: context.organizationId,
-      userId: "system",
+    const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
+    const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", { kind: "record", ...context.triggerData }, {
       type: config.notificationType || "info",
       title: "Workflow Notification",
       message,
@@ -2965,8 +3058,25 @@ class WorkflowEngine {
       entityId: context.triggerData.entityId,
     });
 
-    logger.info(`[WorkflowEngine] Sent notification: ${message}`);
-    return { notificationSent: true };
+    if (sent.inApp === 0) {
+      // An attempt that errored is a failure, not a missing recipient.
+      if (sent.failed > 0) throw new Error("The notification could not be saved for any team member");
+      return {
+        status: ACTION_STATUS_UNAVAILABLE,
+        notificationSent: false,
+        reason:
+          sent.members.length === 0
+            ? sent.withheld > 0
+              ? "No notification was posted: the only active team members see just their own assigned leads, and this could not be shown to be about one of them."
+              : "No notification was posted: this account has no active team member to receive it."
+            : sent.withheld > 0
+              ? "No notification was posted: some team members have workflow notices turned off in Settings → Notifications, and the others see just their own assigned leads."
+              : "No notification was posted: every team member has workflow notices turned off in Settings → Notifications.",
+      };
+    }
+
+    logger.info(`[WorkflowEngine] Notified ${sent.inApp} team member(s): ${message}`);
+    return { notificationSent: true, notifiedMembers: sent.inApp };
   }
 
   // NOTE: `delay` is deliberately NOT handled in executeAction. It is the one

@@ -25,12 +25,13 @@ import { usageMeteringService, creditService } from "./services/credits";
 import { financeAgentService } from "./services/financeAgent";
 import { originateBodySchema } from "./services/notes/originateBody";
 import { deriveServicedDelinquency } from "./services/notes/servicedDelinquency";
+import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
 import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
-import { calculateAmortizationSchedule } from "./storage/noteRepo";
+import { ATR_CURE_REFUSAL_MESSAGE, AtrDeterminationRequired, calculateAmortizationSchedule } from "./storage/noteRepo";
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { markInstallmentsPaid } from "./services/notes/installmentAdvance";
 import { decimalDollarsToCents } from "./services/notePaymentMath";
@@ -57,7 +58,7 @@ import { liveNote } from "./storage/liveNotes";
  *    error = its code (ATR_DETERMINATION_REQUIRED when an ATR basis is
  *    missing, else ACTIVATION_REFUSED), details.refusals = every failed check
  *    with its element, message and curing fact.
- *  - The pre-Leg-3 coded error (a cure / reactivation without an ATR basis,
+ *  - AtrDeterminationRequired (a cure / reactivation without an ATR basis,
  *    still thrown by noteRepo.updateNote) → ATR_DETERMINATION_REQUIRED with
  *    an empty refusal list.
  * Returns false (and sends nothing) for any other error.
@@ -81,9 +82,8 @@ function sendActivationRefusal(res: Response, e: unknown, extra?: Record<string,
     });
     return true;
   }
-  const coded = e as { code?: unknown; message?: unknown } | null;
-  if (coded?.code === "ATR_DETERMINATION_REQUIRED") {
-    sendError(res, 422, "ATR_DETERMINATION_REQUIRED", String(coded.message ?? ""), { ...base, refusals: [] });
+  if (e instanceof AtrDeterminationRequired) {
+    sendError(res, 422, e.code, ATR_CURE_REFUSAL_MESSAGE, { ...base, refusals: [] });
     return true;
   }
   return false;
@@ -277,7 +277,7 @@ export function registerFinanceRoutes(app: Express): void {
         countSampleBook(org.id),
       ]);
       const body: FinanceBookFiguresResponse = {
-        ...financeBookFigures(book, clock.now()),
+        ...financeBookFigures(book, await lenderCalendarDay(org.id)),
         sampleNotesExcluded: sample.notes,
       };
       res.json(body);
@@ -310,7 +310,7 @@ export function registerFinanceRoutes(app: Express): void {
         readAllNotes(org.id, { realOnly: true }),
         countSampleBook(org.id),
       ]);
-      const asOf = clock.now();
+      const asOf = await lenderCalendarDay(org.id);
       const body: DashboardNoteFiguresResponse = {
         ...dashboardNoteFigures(book, asOf),
         sampleNotesExcluded: sample.notes,
@@ -332,7 +332,7 @@ export function registerFinanceRoutes(app: Express): void {
     // delinquency rule; the ladder keeps reading it.
     try {
       const org = req.organization;
-      const late = lateNotes(await readAllNotes(org.id), clock.now());
+      const late = lateNotes(await readAllNotes(org.id), await lenderCalendarDay(org.id));
       res.json(await withSampleFlag(org.id, late));
     } catch (error) {
       Errors.internal(res, error);
@@ -872,7 +872,7 @@ export function registerFinanceRoutes(app: Express): void {
       // installment the payment path left due), never echoed from the stored
       // days_delinquent / delinquency_status columns, which are only as fresh
       // as the last sweep or posting.
-      const derived = deriveServicedDelinquency(note, clock.now());
+      const derived = deriveServicedDelinquency(note, await lenderCalendarDay(org.id));
       const daysDelinquent = derived.daysDelinquent;
 
       let dunningStage = "current";
@@ -1069,6 +1069,8 @@ export function registerFinanceRoutes(app: Express): void {
       const allNotes = await readAllNotes(org.id, { realOnly: true });
       const allPayments = await readAllPayments(org.id, { realOnly: true });
       const now = clock.now();
+      // Late is counted by calendar day, the same day the Finance tiles use.
+      const asOf = await lenderCalendarDay(org.id);
 
       // Founder ruling 2026-12-20, item 5: the population is the OPEN notes
       // `classifyNote` names (stored "active" or "delinquent"), the same book
@@ -1132,7 +1134,7 @@ export function registerFinanceRoutes(app: Express): void {
       // Note-investor / servicer: delinquency snapshot. Late is what
       // `classifyNote` says (stored "delinquent" OR a day or more past due),
       // over the open notes — exactly the Finance tiles' late count.
-      const { delinquentCount, delinquencyRate } = portfolioDelinquency(allNotes, now);
+      const { delinquentCount, delinquencyRate } = portfolioDelinquency(allNotes, asOf);
 
       // Net inflow MTD — sum of completed payments this calendar month.
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1268,7 +1270,7 @@ export function registerFinanceRoutes(app: Express): void {
       // above (the books differ in money representation and id type).
       const acquiredRows = await db.select().from(acquiredNotesTable).where(eq(acquiredNotesTable.organizationId, org.id));
       const acquiredPayments = await db.select().from(acquiredNotePaymentsTable).where(eq(acquiredNotePaymentsTable.organizationId, org.id));
-      const acquiredBook = summarizeAcquiredBook(acquiredRows, acquiredPayments, now);
+      const acquiredBook = summarizeAcquiredBook(acquiredRows, acquiredPayments, now, asOf);
 
       res.json({
         totalNotes: allNotes.length,
@@ -1318,13 +1320,13 @@ export function registerFinanceRoutes(app: Express): void {
       // Real book only — a sample note is not a delinquent borrower.
       const allNotes = await readAllNotes(org.id, { realOnly: true });
 
-      const now = clock.now();
+      const asOf = await lenderCalendarDay(org.id);
 
       // Founder ruling 2026-12-20, item 5: the aging is `classifyNote`'s.
       // Population = open notes (stored "active" or "delinquent"); every late
       // note sits in a late bucket by its calendar-day `daysPastDue`; a note
       // with no due date is "unknown", not "current".
-      const aging = agingReport(allNotes, now);
+      const aging = agingReport(allNotes, asOf);
       const agingBuckets = aging.buckets;
       const delinquentNotes = aging.late;
       const delinquencyRate = aging.delinquencyRate;
@@ -1371,7 +1373,7 @@ export function registerFinanceRoutes(app: Express): void {
       // figures above.
       const acquiredRowsD = await db.select().from(acquiredNotesTable).where(eq(acquiredNotesTable.organizationId, org.id));
       const acquiredPaymentsD = await db.select().from(acquiredNotePaymentsTable).where(eq(acquiredNotePaymentsTable.organizationId, org.id));
-      const acquiredBookDelinquency = acquiredDelinquency(acquiredRowsD, acquiredPaymentsD, now);
+      const acquiredBookDelinquency = acquiredDelinquency(acquiredRowsD, acquiredPaymentsD, asOf);
 
       res.json({
         delinquencyRate,

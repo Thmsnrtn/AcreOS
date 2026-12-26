@@ -18,10 +18,9 @@ let warnedNoKey = false;
  * DeepSeek. Better to fail explicitly and fix the config.
  *
  * Whisper (audio transcription) is a separate concern — OpenRouter does
- * not proxy /v1/audio/transcriptions, so the few callers that need it
- * (server/routes-field-scout.ts)
- * read process.env.OPENAI_API_KEY directly and hit OpenAI's API. Do not
- * route those through this helper.
+ * not proxy /v1/audio/transcriptions, so transcription goes to OpenAI's own
+ * API with OPENAI_API_KEY through server/services/audioTranscription.ts.
+ * Never call `audio.transcriptions` on the client returned here.
  */
 export function getOpenAIClient(): OpenAI | null {
   if (!openaiClient) {
@@ -39,7 +38,7 @@ export function getOpenAIClient(): OpenAI | null {
     openaiClient = new OpenAI({
       apiKey: openrouterKey,
       baseURL: process.env.AI_INTEGRATIONS_OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
-      defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "AcreOS" },
+      defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "Eighty Chains" },
       // P1-16 D1: 30s per request + 1 retry. The SDK default is 10 minutes /
       // 2 retries — under any provider stall that holds the Node socket for
       // up to 30 minutes per request, exhausting the connection pool.

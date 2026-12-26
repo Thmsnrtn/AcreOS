@@ -181,7 +181,7 @@ export default function WebhooksPage() {
             <div>
               <p className="text-sm font-medium text-acr-accent dark:text-acr-accent">HMAC-SHA256 signed payloads</p>
               <p className="text-xs text-acr-accent dark:text-acr-accent mt-0.5">
-                All webhook payloads are signed with a secret key. Verify the <code className="bg-acr-accent dark:bg-acr-accent px-1 rounded">X-AcreOS-Signature</code> header to ensure authenticity.
+                All webhook payloads are signed with a secret key. Verify the <code className="bg-acr-accent/15 px-1 rounded">X-AcreOS-Signature</code> header to ensure authenticity.
                 Failed deliveries are automatically retried with exponential backoff (up to <span className="tabular-nums">5</span> attempts).
               </p>
             </div>
@@ -203,7 +203,7 @@ export default function WebhooksPage() {
         <EmptyState
           icon={Webhook}
           headline="No webhook endpoints"
-          subtitle="Webhooks push events to any URL in real time — wire AcreOS into Zapier, Make, or your own systems."
+          subtitle="Webhooks push events to any URL in real time — wire Eighty Chains into Zapier, Make, or your own systems."
           cta={{
             label: "Add your first endpoint",
             onClick: () => setAddOpen(true),
@@ -396,7 +396,7 @@ export default function WebhooksPage() {
         title="Remove webhook endpoint?"
         description={
           pendingRemove
-            ? `Stop sending events to ${pendingRemove}. The endpoint will no longer receive any AcreOS webhooks until you re-add it. Existing in-flight payloads continue to retry but new events stop.`
+            ? `Stop sending events to ${pendingRemove}. The endpoint will no longer receive any Eighty Chains webhooks until you re-add it. Existing in-flight payloads continue to retry but new events stop.`
             : ""
         }
         confirmLabel="Yes, remove"

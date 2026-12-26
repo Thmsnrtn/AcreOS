@@ -162,7 +162,7 @@ export async function paxRecordSubdivisionPlanChange(orgId: number, args: Record
       message:
         `Recorded the change to plan "${updated.name}", as approved` +
         (statusMoved ? `: it is now ${STATUS_WORDS[updated.status as SubdivisionPlanStatus] ?? updated.status}. ` : ". ") +
-        "This is a record in this account only — AcreOS filed nothing with the county, recorded nothing with a recorder and contacted no one itself.",
+        "This is a record in this account only — Eighty Chains filed nothing with the county, recorded nothing with a recorder and contacted no one itself.",
       planId: updated.id,
       parentParcelId: existing.parentParcelId,
       versionNumber: updated.versionNumber,

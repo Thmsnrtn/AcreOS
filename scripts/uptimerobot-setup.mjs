@@ -33,10 +33,12 @@
  * passed in the body as `api_key=...`.
  */
 
+import { APP_ORIGIN, MAIN_DOMAIN } from "./lib/brand.mjs";
+
 const ENDPOINT = "https://api.uptimerobot.com/v2";
 const API_KEY = process.env.UPTIMEROBOT_API_KEY || process.env.UPTIMEROBOT_TOKEN || null;
 
-const STATUS_HOSTNAME = process.env.STATUS_PAGE_HOSTNAME || "status.acreos.io";
+const STATUS_HOSTNAME = process.env.STATUS_PAGE_HOSTNAME || `status.${MAIN_DOMAIN}`;
 
 // Free tier (5-min interval default). Minimum required fields only —
 // any optional setting (interval other than the default, timeout, http_method,
@@ -44,27 +46,27 @@ const STATUS_HOSTNAME = process.env.STATUS_PAGE_HOSTNAME || "status.acreos.io";
 const MONITORS = [
   {
     friendly_name: "AcreOS — site",
-    url: "https://acreos.io",
+    url: APP_ORIGIN,
     type: 1,
   },
   {
     friendly_name: "AcreOS — healthz",
-    url: "https://acreos.io/api/healthz",
+    url: `${APP_ORIGIN}/api/healthz`,
     type: 1,
   },
   {
     friendly_name: "AcreOS — status",
-    url: "https://acreos.io/api/status",
+    url: `${APP_ORIGIN}/api/status`,
     type: 1,
   },
   {
     friendly_name: "AcreOS — version",
-    url: "https://acreos.io/api/version",
+    url: `${APP_ORIGIN}/api/version`,
     type: 1,
   },
 ];
 
-const ALERT_CONTACT_EMAIL = process.env.UPTIMEROBOT_ALERT_EMAIL || "founder@acreos.io";
+const ALERT_CONTACT_EMAIL = process.env.UPTIMEROBOT_ALERT_EMAIL || `founder@${MAIN_DOMAIN}`;
 
 const ok = (msg) => console.log(`  ✓  ${msg}`);
 const info = (msg) => console.log(`  ·  ${msg}`);
@@ -110,7 +112,7 @@ async function uptime(method, params = {}) {
 }
 
 console.log(`\n══════════════════════════════════════════════════════════`);
-console.log(` UptimeRobot setup for acreos.io`);
+console.log(` UptimeRobot setup for ${MAIN_DOMAIN}`);
 console.log(`══════════════════════════════════════════════════════════`);
 console.log(` Endpoint:           ${ENDPOINT}`);
 console.log(` Status hostname:    ${STATUS_HOSTNAME}`);
@@ -190,7 +192,7 @@ async function run() {
 
   console.log(`Next steps:`);
   console.log(`  · UptimeRobot will begin polling immediately; first results visible in 5 min.`);
-  console.log(`  · For status.acreos.io to point at this status page:`);
+  console.log(`  · For ${STATUS_HOSTNAME} to point at this status page:`);
   console.log(`    Add a Cloudflare CNAME on ${STATUS_HOSTNAME} →  stats.uptimerobot.com`);
   console.log(`    (Then in UptimeRobot dashboard → PSPs → AcreOS → Custom Domain, enter ${STATUS_HOSTNAME})`);
   console.log(`  · The free tier supports 50 monitors at 5-min intervals — plenty of headroom.`);

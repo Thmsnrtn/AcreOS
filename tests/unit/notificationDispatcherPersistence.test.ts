@@ -23,6 +23,7 @@ const h = vi.hoisted(() => {
     failNextPersist: false,
   };
   const fakeStorage = {
+    getTeamMembers: async () => [],
     createNotification: async (n: any) => {
       if (state.failNextPersist) {
         state.failNextPersist = false;

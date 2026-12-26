@@ -11,6 +11,7 @@
 
 import { eventMeshService } from "./eventMeshV12";
 import { wsServer } from "../websocket";
+import { broadcastToOrgAbout } from "./orgBroadcast";
 import { notificationDispatcher } from "./notificationDispatcher";
 import { db } from "../db";
 import { eventMeshSubscriptions } from "@shared/schema";
@@ -38,7 +39,7 @@ const subscriberCallbacks: Record<string, SubscriberCallback> = {
     }
     const orgId = event.orgId;
     if (orgId) {
-      wsServer.broadcastToOrg(orgId, `event_mesh:${event.eventType}`, {
+      await broadcastToOrgAbout(orgId, { kind: "payload", data: event.payload }, `event_mesh:${event.eventType}`, {
         eventId: event.eventId,
         channel: event.channel,
         eventType: event.eventType,

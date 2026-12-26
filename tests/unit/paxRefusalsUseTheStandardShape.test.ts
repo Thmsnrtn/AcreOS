@@ -157,6 +157,51 @@ describe("with a provider configured", () => {
     expect(res.body).toMatchObject({ error: "SERVICE_UNAVAILABLE", statusCode: 503 });
   });
 
+  // 2026-12-22: the stream answered every failure with a 200 carrying the raw
+  // exception text, whatever had gone wrong and whether or not it had started.
+  it("/stream stopped before it starts is an ordinary refusal with the reason", async () => {
+    const { PaxAiPausedError, ProviderCreditError } = await import("../../server/ai/executive");
+    const failing = (err: Error) =>
+      h.processChatStream.mockImplementation(async function* () {
+        throw err;
+      });
+    const ask = async () => request(await app()).post("/api/ai/chat/stream").send({ message: "hello" });
+
+    failing(new PaxAiPausedError("platform"));
+    let res = await ask();
+    expect(res.status).toBe(429);
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(res.body.message).toBe("Pax is briefly paused platform-wide for the day. Please try again tomorrow.");
+
+    failing(new ProviderCreditError(100, "402 from provider"));
+    res = await ask();
+    expect(res.status).toBe(503);
+    expect(res.body.message).toMatch(/temporarily out of credits/);
+
+    failing(new Error("anything else"));
+    res = await ask();
+    expect(res.status).toBe(500);
+    expect(res.body.error).toBe("INTERNAL_ERROR");
+  });
+
+  it("/stream stopped part way ends with the reason, never the raw exception", async () => {
+    const { PaxAiPausedError } = await import("../../server/ai/executive");
+    const last = async (err: Error) => {
+      h.processChatStream.mockImplementation(async function* () {
+        yield { type: "content", content: "The" };
+        throw err;
+      });
+      const res = await request(await app()).post("/api/ai/chat/stream").send({ message: "hello" });
+      expect(res.status).toBe(200);
+      return JSON.parse(res.text.trim().split("\n").pop()!.slice(6));
+    };
+    expect(await last(new PaxAiPausedError("org"))).toEqual({ type: "error", error: new PaxAiPausedError("org").message });
+    const generic = await last(new Error('relation "x" does not exist'));
+    expect(generic.type).toBe("error");
+    expect(generic.error).toMatch(/Please try again/);
+    expect(generic.error).not.toContain("relation");
+  });
+
   it("no route in routes-ai.ts writes a hand-rolled 402", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");

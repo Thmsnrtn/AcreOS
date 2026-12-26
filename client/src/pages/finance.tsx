@@ -44,6 +44,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { format } from "date-fns";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { usd } from "@/lib/format";
+import { calendarDateToInput, formatCalendarDate, formatCalendarMonth, viewerCalendarDay } from "@/lib/calendar-date";
 import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { RecordPaymentModal } from "@/components/record-payment-modal";
 import "./today.css";
@@ -157,7 +158,7 @@ const FOLLOW_UP_OUTCOME_TOAST: Record<string, { title: string; description: stri
   },
   document_ready: {
     title: "Letter ready",
-    description: "The letter is written. AcreOS does not mail it — send it yourself.",
+    description: "The letter is written. Eighty Chains does not mail it — send it yourself.",
   },
   blocked: {
     title: "Not sent",
@@ -304,7 +305,8 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   // dropped the oldest ones (DEFECT-0171). They count the REAL book only: the
   // "Try with sample data" notes stay in the list below and the server reports
   // how many it left out of the tiles (founder ruling 2026-12-20, item 6).
-  const asOf = new Date();
+  // Today as a calendar day: a payment due today is not late this evening.
+  const asOf = viewerCalendarDay();
   const { data: figures, error: figuresError, refetch: refetchFigures } = useFinanceBookFigures();
   const book = figures?.book;
   // Failed is not empty: no figures means the tiles say "—", never 0.
@@ -392,6 +394,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               >
                 {isExporting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4 mr-2" aria-hidden="true" />}
                 Export CSV
+              </Button>
+              <Button variant="outline" asChild data-testid="link-form-1098">
+                <Link href="/notes/tax-readiness">Form 1098s</Link>
               </Button>
               {/* "Sync to QuickBooks" removed 2026-10-20: no route can obtain a
                   QuickBooks access token (no OAuth code exchange exists), so the
@@ -749,7 +754,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                               </div>
                               <span className="text-muted-foreground">
                                 {note.nextPaymentDate
-                                  ? `Next ${format(new Date(note.nextPaymentDate), 'MMM d')}`
+                                  ? `Next ${formatCalendarDate(note.nextPaymentDate)}`
                                   : 'No next due'}
                               </span>
                             </div>
@@ -825,7 +830,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                                 {usd(note.monthlyPayment)}
                               </TableCell>
                               <TableCell className="text-muted-foreground">
-                                {note.nextPaymentDate ? format(new Date(note.nextPaymentDate), 'MMM d, yyyy') : '-'}
+                                {note.nextPaymentDate ? formatCalendarDate(note.nextPaymentDate) : '-'}
                               </TableCell>
                               <TableCell>
                                 <span className={`text-sm font-medium ${health.color}`}>
@@ -962,7 +967,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
       if (!res.ok) {
         // The server refuses with a NAMED reason when no processor is
         // connected — surface that reason rather than a bare status code.
-        // AcreOS never falls back to collecting on its own account.
+        // Eighty Chains never falls back to collecting on its own account.
         const body = await res.json().catch(() => ({} as { message?: string }));
         throw new Error(body.message || `Server returned ${res.status}`);
       }
@@ -970,7 +975,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
       setPaymentLink(data.paymentLink);
       toast({
         title: "Payment link created",
-        description: "Stripe hosts it on your own account — the payment settles to you, and AcreOS takes no cut.",
+        description: "Stripe hosts it on your own account — the payment settles to you, and Eighty Chains takes no cut.",
       });
     } catch (err: any) {
       toast({
@@ -1330,14 +1335,14 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                   <div className="p-3 rounded-full bg-muted/50 w-fit mx-auto mb-3">
                     <Settings className="w-6 h-6 text-muted-foreground" aria-hidden="true" />
                   </div>
-                  {/* Honest about WHY, and no fallback offered: AcreOS will
+                  {/* Honest about WHY, and no fallback offered: Eighty Chains will
                       not collect your borrower's payment onto its own account
                       (founder ruling 2026-07-29). The link uses the HASH form
                       — settings.tsx reads only the hash, so `?tab=payments`
                       (what this was) silently landed on the Account tab. */}
                   <p className="text-sm text-muted-foreground mb-3">
                     Connect your own Stripe account to accept card payments here. Until you do, there&rsquo;s
-                    nowhere for a borrower payment to land &mdash; AcreOS won&rsquo;t collect it for you.
+                    nowhere for a borrower payment to land &mdash; Eighty Chains won&rsquo;t collect it for you.
                   </p>
                   <Button asChild variant="outline" size="sm">
                     <Link href="/settings#billing">
@@ -1398,7 +1403,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         Share this link with the borrower. The payment is charged on your own Stripe
-                        account and pays out to you &mdash; AcreOS doesn&rsquo;t hold it or take a share.
+                        account and pays out to you &mdash; Eighty Chains doesn&rsquo;t hold it or take a share.
                       </p>
                     </div>
                   )}
@@ -1545,7 +1550,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                 <div className="bg-muted/50 rounded-card p-3 text-center">
                   <p className="text-xs text-muted-foreground">Payoff date</p>
                   <p className="font-bold tabular-nums" data-testid="text-payoff-date">
-                    {schedule.length > 0 ? format(new Date(schedule[schedule.length - 1].dueDate), 'MMM yyyy') : '—'}
+                    {formatCalendarMonth(schedule[schedule.length - 1]?.dueDate)}
                   </p>
                 </div>
                 <div className="bg-muted/50 rounded-card p-3 text-center">
@@ -1608,7 +1613,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                               <div className="flex items-center justify-between gap-3">
                                 <span className="text-sm tabular-nums">
                                   <span className="text-muted-foreground font-medium mr-2">#{row.paymentNumber}</span>
-                                  {format(new Date(row.dueDate), 'MMM d, yyyy')}
+                                  {formatCalendarDate(row.dueDate)}
                                 </span>
                                 <span className="font-medium tabular-nums">{usd(row.payment)}</span>
                               </div>
@@ -1673,7 +1678,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                           return (
                             <TableRow key={row.paymentNumber} data-testid={`row-amort-${row.paymentNumber}`}>
                               <TableCell className="font-medium tabular-nums">{row.paymentNumber}</TableCell>
-                              <TableCell className="tabular-nums">{format(new Date(row.dueDate), 'MMM d, yyyy')}</TableCell>
+                              <TableCell className="tabular-nums">{formatCalendarDate(row.dueDate)}</TableCell>
                               <TableCell className="text-right tabular-nums">{usd(row.payment)}</TableCell>
                               <TableCell className="text-right tabular-nums text-muted-foreground">
                                 {usd(row.principal)}
@@ -2046,7 +2051,8 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
     resolver: zodResolver(noteCreateFormSchema),
     defaultValues: {
       status: "active",
-      startDate: new Date(),
+      // Today where the lender is, stored the way a picked date is.
+      startDate: viewerCalendarDay(),
       gracePeriodDays: 10,
       serviceFee: "0",
       // No late fee unless the lender types one: the daily job bills this
@@ -2305,7 +2311,7 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
                   <Input
                     type="date"
                     onChange={(e) => field.onChange(new Date(e.target.value))}
-                    defaultValue={new Date().toISOString().split('T')[0]}
+                    defaultValue={calendarDateToInput(viewerCalendarDay())}
                     className="tabular-nums"
                     data-testid="input-start-date"
                   />
@@ -2340,7 +2346,7 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
                   </FormControl>
                 </div>
                 <FormDescription>
-                  Leave blank if the note has no late-fee clause. AcreOS charges this amount as entered once the grace period passes. It does not check your state&apos;s limit on late fees.
+                  Leave blank if the note has no late-fee clause. Eighty Chains charges this amount as entered once the grace period passes. It does not check your state&apos;s limit on late fees.
                 </FormDescription>
                 <FormMessage />
               </FormItem>

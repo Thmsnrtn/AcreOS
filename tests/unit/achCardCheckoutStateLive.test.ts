@@ -3,7 +3,7 @@
  * payable?". `achAutopayMoneyPath.test.ts` drives the engine with a fake
  * processor; this pins what `stripeAchProcessor.getCardCheckoutState` asks
  * Stripe: the org's CURRENT connected account first (where the card page
- * runs), the mandate's account second, and never AcreOS's own account.
+ * runs), the mandate's account second, and never Eighty Chains' own account.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -63,7 +63,7 @@ describe("stripeAchProcessor.getCardCheckoutState", () => {
     expect(h.retrieves.map((r) => r.options)).toEqual([{ stripeAccount: "acct_current" }, { stripeAccount: "acct_mandate" }]);
   });
 
-  it("with no current account, asks the mandate's — never an unscoped (AcreOS-account) retrieve", async () => {
+  it("with no current account, asks the mandate's — never an unscoped (Eighty Chains-account) retrieve", async () => {
     h.currentAccount = null;
     h.sessions.set("acct_mandate/cs_1", "expired");
     expect(await ask()).toBe("expired");

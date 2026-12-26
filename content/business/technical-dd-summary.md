@@ -1,4 +1,4 @@
-# AcreOS — Technical Due Diligence Summary
+# Eighty Chains — Technical Due Diligence Summary
 
 ## Architecture
 

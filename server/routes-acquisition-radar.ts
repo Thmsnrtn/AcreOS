@@ -3,6 +3,7 @@ import { Errors } from './utils/errors';
 import { acquisitionRadar } from './services/acquisitionRadar';
 import { omitServerOwnedFields } from "./utils/updatePayload";
 import { routeParam } from "./utils/routeParams";
+import { RADAR_OPPORTUNITY_STATUSES, type RadarOpportunityStatus } from "@shared/schema";
 
 const router = Router();
 
@@ -13,6 +14,11 @@ function positiveIdParam(text: string): number | null {
   const id = Number(text);
   return Number.isSafeInteger(id) ? id : null;
 }
+
+function opportunityStatus(text: string): RadarOpportunityStatus | null {
+  return RADAR_OPPORTUNITY_STATUSES.find((s) => s === text.trim()) ?? null;
+}
+const STATUS_CHOICES = `The status must be one of: ${RADAR_OPPORTUNITY_STATUSES.join(", ")}.`;
 
 // =====================
 // CONFIGURATION
@@ -59,14 +65,22 @@ router.put('/config/:id', async (req: Request, res: Response) => {
 router.get('/opportunities', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const { limit, county, state, opportunityType, minScore, status } = req.query;
+    const { limit, county, state, opportunityType, minScore } = req.query;
+    // An unknown status matches nothing, and an empty list reads as "you have
+    // no opportunities".
+    let status: RadarOpportunityStatus | undefined;
+    if (req.query.status !== undefined && req.query.status !== "") {
+      const known = typeof req.query.status === "string" ? opportunityStatus(req.query.status) : null;
+      if (!known) return Errors.badRequest(res, STATUS_CHOICES);
+      status = known;
+    }
     const opportunities = await acquisitionRadar.getTopOpportunities(org.id, {
       limit: limit ? parseInt(limit as string) : 20,
       county: county as string | undefined,
       state: state as string | undefined,
       opportunityType: opportunityType as any,
       minScore: minScore ? parseInt(minScore as string) : 40,
-      status: status as string | undefined,
+      status,
     });
     res.json({ opportunities });
   } catch (error) {
@@ -128,13 +142,15 @@ router.patch('/opportunities/:id/status', async (req: Request, res: Response) =>
     if (typeof status !== "string" || status.trim() === "") {
       return Errors.badRequest(res, "Send the opportunity's new status.");
     }
+    const nextStatus = opportunityStatus(status);
+    if (!nextStatus) return Errors.badRequest(res, STATUS_CHOICES);
     if (reviewNotes !== undefined && reviewNotes !== null && typeof reviewNotes !== "string") {
       return Errors.badRequest(res, "Review notes must be text.");
     }
     const updated = await acquisitionRadar.updateOpportunityStatus(
       opportunityId,
       org.id,
-      status.trim(),
+      nextStatus,
       reviewNotes ?? undefined,
     );
     // No row came back: no opportunity of this org has that id. Answering

@@ -132,10 +132,12 @@ describe("borrower-portal mounts the letter as a lazy tab behind the existing Ta
   it("passes the verified email and the lender name it already holds — no new request", () => {
     const start = portal.indexOf('<TabsContent value="your-data">');
     const block = portal.slice(start, portal.indexOf("</TabsContent>", start));
-    expect(block).toContain("emailOnFile={verifiedEmail ?? null}");
+    // (2026-12-21) The address comes from the session, not the sign-in form: a
+    // borrower who is still signed in never typed one on this visit.
+    expect(block).toContain("emailOnFile={data.signedInEmail}");
     expect(block).toContain("lenderName={data.lenderName ?? null}");
     expect(block).toContain("loanNumber={note.id}");
     expect(block).not.toMatch(/fetch\s*\(/);
-    expect(portal).toContain("verifiedEmail={email.trim()}");
+    expect(read("server/services/borrower/portalView.ts")).toMatch(/\bsignedInEmail,/);
   });
 });

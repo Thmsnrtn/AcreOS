@@ -41,9 +41,13 @@ describe("S-05 wire: borrower send notifies the lender", () => {
     const src = read("server/services/borrowerMessageNotify.ts");
     expect(src).toContain('family: "borrower_message"');
     expect(src).toContain("pushOrgEvent(notice.orgId");
-    expect(src).toContain("shouldNotify(");
+    // Rewritten 2026-12-21: the in-app leg is the shared one-row-per-member writer,
+    // which also applies the assigned-leads rule; the preference gate lives there.
+    expect(src).toContain("notifyActiveMembersInApp(notice.orgId, BORROWER_MESSAGE_EVENT_ID");
+    const writer = read("server/services/orgMemberNotices.ts");
+    expect(writer).toContain("shouldNotify(");
+    expect(writer).toContain("storage.createNotification(");
     expect(src).toContain('BORROWER_MESSAGE_EVENT_ID = "finance.borrower_message"');
-    expect(src).toContain("storage.createNotification(");
     expect(src).toContain('entityType: "note"');
   });
 });

@@ -24,8 +24,8 @@
  * (mergeMailCopy merges name/city/state only, unless a price is passed).
  *
  * SCOPE. Letters whose deliveryMethod is direct_mail (or both — this is
- * their mail leg). Email-only letters are not this lane's; they are counted
- * as skipped and left queued for an email lane, never silently consumed.
+ * their mail leg). Email-only letters are not this lane's; they are not claimed
+ * and stay queued, never silently consumed. (Queueing one is now refused.)
  * A recipient who opted out, was deleted, or has no usable address is a
  * per-letter failure recorded on the letter, not a cycle failure.
  */
@@ -140,7 +140,10 @@ export async function drainQueuedOfferLetters(limit = 25): Promise<OfferMailTran
   )
     .select()
     .from(offerLetters)
-    .where(eq(offerLetters.status, "queued"))
+    // Email-only letters are not this lane's and stay queued, so they are left
+    // out of the claim: they are the oldest rows, and enough of them filled the
+    // batch every cycle and stopped every organization's offer mail.
+    .where(and(eq(offerLetters.status, "queued"), sql`${offerLetters.deliveryMethod} IS DISTINCT FROM 'email'`))
     .orderBy(asc(offerLetters.createdAt))
     .limit(limit);
   let sent = 0;

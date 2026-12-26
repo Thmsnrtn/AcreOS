@@ -32,6 +32,7 @@ vi.mock("../../server/storage", () => {
         ...n,
       })),
       getNotifications: vi.fn(async () => []),
+      getTeamMembers: vi.fn(async () => []),
       markNotificationRead: vi.fn(async () => undefined),
     },
   };

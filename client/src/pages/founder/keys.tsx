@@ -30,7 +30,7 @@ interface SystemKeyRow {
 }
 
 export default function FounderKeysPage() {
-  useDocumentTitle("System API keys — AcreOS");
+  useDocumentTitle("System API keys — Eighty Chains");
 
   const { data: rows = [], isLoading, error, refetch } = useQuery<SystemKeyRow[]>({
     queryKey: ["/api/admin/system-api-keys"],

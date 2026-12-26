@@ -89,7 +89,7 @@ describe.runIf(realDbAvailable)("the redeemable-deed gate refuses UPDATES on a h
   const refused = (r: request.Response) => {
     expect(r.status, r.text).toBe(422);
     expect(r.body.details).toMatchObject({ redeemableDeedGate: true });
-    expect(r.body.message).toMatch(/waits until this parcel is marketable in AcreOS.*still redeemable until 2099-06-01/);
+    expect(r.body.message).toMatch(/waits until this parcel is marketable in Eighty Chains.*still redeemable until 2099-06-01/);
   };
 
   it("PATCH /api/rehabs/:id: refused on a held parcel, row untouched; allowed on a free one", async () => {

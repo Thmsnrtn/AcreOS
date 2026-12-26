@@ -2,7 +2,7 @@ import { AlertCircle, RefreshCw, WifiOff, ServerCrash, Database, Shield, KeyRoun
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { motion } from "@/lib/motion-features";
-import { classifyError, retryAfterSecondsOf } from "@/lib/error-utils";
+import { classifyError, retryAfterSecondsOf, retryWhen } from "@/lib/error-utils";
 
 type ErrorType = "network" | "server" | "auth" | "forbidden" | "notFound" | "rateLimited" | "planLimit" | "generic";
 
@@ -60,11 +60,9 @@ function getErrorType(error: Error | null): ErrorType {
   return "generic";
 }
 
-/** "Too many refreshes — try again in 12 seconds." Never invents a number the server did not send. */
+/** "This hasn't loaded yet. Try again in 12 seconds." Never invents a number the server did not send. */
 export function rateLimitedCopy(error: Error | null): string {
-  const n = retryAfterSecondsOf(error);
-  if (n === null) return "Too many refreshes — try again in a moment. Your data is safe.";
-  return `Too many refreshes — try again in ${n} second${n === 1 ? "" : "s"}. Your data is safe.`;
+  return `This hasn't loaded yet. Try again ${retryWhen(retryAfterSecondsOf(error))}. Your data is safe.`;
 }
 
 function getErrorConfig(type: ErrorType, error: Error | null) {
@@ -72,7 +70,7 @@ function getErrorConfig(type: ErrorType, error: Error | null) {
     case "rateLimited":
       return {
         icon: AlertCircle,
-        title: "Slow down a moment",
+        title: "Not loaded yet",
         description: rateLimitedCopy(error),
         iconColor: "text-acr-warn",
         bgColor: "from-acr-warn/20 to-acr-warn/5",
@@ -89,7 +87,7 @@ function getErrorConfig(type: ErrorType, error: Error | null) {
       return {
         icon: WifiOff,
         title: "Offline",
-        description: "AcreOS can't reach our servers right now. Check your connection and try again — your data is safe.",
+        description: "Eighty Chains can't reach our servers right now. Check your connection and try again — your data is safe.",
         iconColor: "text-acr-warn",
         bgColor: "from-acr-warn/20 to-acr-warn/5",
       };
@@ -97,7 +95,7 @@ function getErrorConfig(type: ErrorType, error: Error | null) {
       return {
         icon: ServerCrash,
         title: "We're having a moment",
-        description: "AcreOS servers hit an issue loading this. Most retries succeed within a few seconds.",
+        description: "Eighty Chains servers hit an issue loading this. Most retries succeed within a few seconds.",
         iconColor: "text-acr-neg",
         bgColor: "from-acr-neg/20 to-acr-neg/5",
       };

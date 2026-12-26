@@ -128,6 +128,9 @@ interface RollupMetrics {
   totalParentAcres: number | null;
   parentBasisCents: number | null;
   soldChildCount: number;
+  /** Sold lots whose price nobody recorded: their proceeds are unknown, not $0. */
+  soldWithoutPriceCount: number;
+  /** The recorded sold prices only; short by any lot counted above. */
   soldProceedsCents: number;
   remainingChildCount: number;
   remainingChildAcres: number;
@@ -145,6 +148,7 @@ function computeRollup(
   let totalChildAcres = 0;
   let remainingChildAcres = 0;
   let soldChildCount = 0;
+  let soldWithoutPriceCount = 0;
   let pendingAskingCents = 0;
   const pipelineCounts: Record<string, number> = {};
 
@@ -154,10 +158,14 @@ function computeRollup(
 
     pipelineCounts[c.status] = (pipelineCounts[c.status] ?? 0) + 1;
 
-    if (c.status === "sold" && c.soldPrice) {
-      const sold = Math.round(parseFloat(c.soldPrice) * 100);
-      if (Number.isFinite(sold)) soldProceedsCents += sold;
+    // Sold is what the status says. A sold lot with no price used to fall into
+    // the unsold branch: its acres stayed "remaining" and its list price stayed
+    // in the asking total.
+    if (c.status === "sold") {
       soldChildCount++;
+      const sold = c.soldPrice ? Math.round(parseFloat(c.soldPrice) * 100) : NaN;
+      if (Number.isFinite(sold)) soldProceedsCents += sold;
+      else soldWithoutPriceCount++;
     } else {
       if (Number.isFinite(acres)) remainingChildAcres += acres;
       if (c.listPrice) {
@@ -172,14 +180,17 @@ function computeRollup(
     : null;
   const totalParentAcres = parent.sizeAcres ? parseFloat(parent.sizeAcres) : null;
 
+  // Both figures subtract the proceeds, so with a sold price missing they are
+  // unknown rather than overstated.
+  const proceedsKnown = soldWithoutPriceCount === 0;
   let blendedCostPerRemainingAcreCents: number | null = null;
-  if (parentBasisCents !== null && remainingChildAcres > 0) {
+  if (proceedsKnown && parentBasisCents !== null && remainingChildAcres > 0) {
     const remainingBasis = parentBasisCents - soldProceedsCents;
     blendedCostPerRemainingAcreCents = Math.round(remainingBasis / remainingChildAcres);
   }
 
   let breakevenAtCurrentAskingCents: number | null = null;
-  if (parentBasisCents !== null) {
+  if (proceedsKnown && parentBasisCents !== null) {
     breakevenAtCurrentAskingCents = parentBasisCents - soldProceedsCents - pendingAskingCents;
   }
 
@@ -189,6 +200,7 @@ function computeRollup(
     totalParentAcres,
     parentBasisCents,
     soldChildCount,
+    soldWithoutPriceCount,
     soldProceedsCents,
     remainingChildCount: children.length - soldChildCount,
     remainingChildAcres,
@@ -614,6 +626,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             p.purchase_price,
             (SELECT COUNT(*) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND ${livePropertyAs("c")}) AS child_count,
             (SELECT COUNT(*) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND c.status = 'sold') AS sold_count,
+            (SELECT COUNT(*) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND c.status = 'sold' AND c.sold_price IS NULL) AS sold_without_price_count,
             (SELECT COALESCE(SUM(c.sold_price::numeric * 100), 0) FROM properties c WHERE c.parent_parcel_id = p.id AND c.organization_id = ${orgId} AND c.status = 'sold') AS sold_proceeds_cents
           FROM properties p
           WHERE p.organization_id = ${orgId}
@@ -631,11 +644,13 @@ export function registerSubdivisionRoutes(app: Express): void {
 
         let totalChildren = 0;
         let soldChildren = 0;
+        let soldWithoutPrice = 0;
         let totalParentBasisCents = 0;
         let totalSoldProceedsCents = 0;
         for (const p of parents) {
           totalChildren += Number(p.child_count) || 0;
           soldChildren += Number(p.sold_count) || 0;
+          soldWithoutPrice += Number(p.sold_without_price_count) || 0;
           if (p.purchase_price) {
             totalParentBasisCents += Math.round(parseFloat(String(p.purchase_price)) * 100);
           }
@@ -659,6 +674,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           parentCount: parents.length,
           totalChildLots: totalChildren,
           soldChildLots: soldChildren,
+          soldLotsWithoutPrice: soldWithoutPrice,
           totalParentBasisCents,
           totalSoldProceedsCents,
           recoveredPct: totalParentBasisCents > 0

@@ -614,7 +614,10 @@ export class BuyerMatchingAIService {
       );
     }
 
-    if (preferredCounties.length > 0) {
+    // County names repeat across states (many have a
+    // Washington County), so a county counts only in a state the buyer named. A buy box with
+    // counties and no states is matched by name alone, as it was written.
+    if (preferredCounties.length > 0 && (preferredStates.length === 0 || stateMatch)) {
       countyMatch = preferredCounties.some(
         c => c.toLowerCase() === property.county?.toLowerCase()
       );

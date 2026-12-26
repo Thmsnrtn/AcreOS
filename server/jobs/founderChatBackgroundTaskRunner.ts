@@ -394,7 +394,7 @@ async function maybeFirePushNotification(args: {
     const pushResult = await sendPushToPerson(args.founderUserId, {
       title: `Atlas — ${args.label} ${args.status}`,
       body: `Open chat for details.`,
-      url: `/founder?thread=${args.threadId}`,
+      url: "/founder/bridge", // the page that holds the Atlas chat
       tag: `atlas-task-${args.threadId}`,
     } as any);
 
