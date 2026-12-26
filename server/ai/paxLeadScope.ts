@@ -129,6 +129,7 @@ export const PAX_LEAD_RULES: Readonly<Record<string, PaxLeadRule>> = {
   get_wholesale_disposition_packet: none("the packet a buyer is shown about the property; it names no lead"),
   get_subdivision_decision: none(NO_LEAD_FIELD),
   get_lot_pricing: none(NO_LEAD_FIELD),
+  create_subdivision_lots: none(NO_LEAD_FIELD),
 
   // ── Tasks and the person's own memory ────────────────────────────────────
   get_tasks: none("the team's task list, the same one the Today door serves; the lead a task is about is not returned"),
