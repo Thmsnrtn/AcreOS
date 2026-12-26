@@ -13,6 +13,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// The last test reads every server file.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const user = { id: "u-1", email: "owner@example.test" };
 const now = new Date("2026-12-26T12:00:00.000Z");
