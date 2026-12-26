@@ -18,6 +18,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { dataSourceBroker } from "../services/data-source-broker.js";
 import { propertyEnrichmentService } from "../services/propertyEnrichment.js";
+import { attributionFor } from "../services/providers/data-licenses.js";
 import { storage } from "../storage.js";
 import { activeNoteTotals } from "../storage/bookAggregates";
 import {
@@ -419,6 +420,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
           category: data.category,
           type: data.type,
           source: "OpenStreetMap Nominatim",
+          attribution: attributionFor("OpenStreetMap"),
         }, "Reverse geocode result:");
       } catch (e: any) {
         return err(e.message);
@@ -456,6 +458,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
             address: r.address,
             type: r.type,
             source: "OpenStreetMap Nominatim",
+            attribution: attributionFor("OpenStreetMap"),
           })),
           `Geocode results for "${address}":`
         );
