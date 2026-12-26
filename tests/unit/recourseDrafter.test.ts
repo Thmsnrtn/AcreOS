@@ -170,7 +170,7 @@ vi.mock("../../server/db", () => {
 // ── aiRouter mock — the cheap drafter ────────────────────────────────────────
 const routeAITaskMock = vi.fn(async () => ({
   content:
-    "Hi — I saw your note about the county data being wrong, and that's on me. I've pulled that source for review and I'll personally confirm the fix on your parcel by tomorrow. Thanks for telling us straight. — Tom, AcreOS",
+    "Hi — I saw your note about the county data being wrong, and that's on me. I've pulled that source for review and I'll personally confirm the fix on your parcel by tomorrow. Thanks for telling us straight. — Tom, Eighty Chains",
   model: "anthropic/claude-haiku-4-5-20251001",
   provider: "openrouter",
 }));

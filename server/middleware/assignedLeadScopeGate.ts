@@ -18,7 +18,8 @@
  *
  * WHAT IT DOES
  * ------------
- *   - the path names no lead id → next() (no cost: no read at all);
+ *   - neither the path nor the body names a lead id → next() (no cost: no read
+ *     at all);
  *   - the caller is not assigned-only, or has no membership → next() (the
  *     route's own authorization decides);
  *   - the id segment is not in canonical form (`^[1-9]\d*$`) but some parser a
@@ -60,7 +61,20 @@ const LEAD_ID_PATH_PREFIXES: readonly string[] = [
   "/api/skip-tracing/trace/",
   "/api/data-intel/prospect/",
   "/api/seller-motivation/",
+  // The id is a lead's: both read the `leads` row it names.
+  "/api/tax-delinquent/",
+  "/api/enhancements/lead-score-explanation/",
 ];
+
+/**
+ * Body fields that name leads. A write that names a lead in its BODY reaches
+ * the same row a path id does (`POST /api/communications/send { leadId }`), so
+ * it is held to the same rule. `primaryId` / `duplicateId` name leads only on
+ * the merge route and are read only there.
+ */
+const LEAD_ID_BODY_FIELDS: readonly string[] = ["leadId", "lead_id", "leadIds", "lead_ids", "relatedLeadId"];
+const MERGE_PATH = "/api/leads/merge";
+const MERGE_BODY_FIELDS: readonly string[] = ["primaryId", "duplicateId"];
 
 const CANONICAL_ID = /^[1-9]\d*$/;
 
@@ -103,14 +117,37 @@ export function parseLeadIdSegment(rawPath: string): LeadIdSegment | null {
   return { ids, canonical: false };
 }
 
+/**
+ * The leads a request body names, or `null` when it names none. A value no
+ * handler could mean as a lead id makes the segment non-canonical, which an
+ * assigned-only caller is refused on, as for a path.
+ */
+function parseLeadIdsInBody(rawPath: string, body: unknown): LeadIdSegment | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const fields = rawPath.toLowerCase().replace(/\/+$/, "") === MERGE_PATH
+    ? [...LEAD_ID_BODY_FIELDS, ...MERGE_BODY_FIELDS]
+    : LEAD_ID_BODY_FIELDS;
+  const values = fields
+    .flatMap((f) => (body as Record<string, unknown>)[f] ?? [])
+    .filter((v) => v !== null && v !== "");
+  if (values.length === 0) return null;
+  const ids = values.filter((v) => (typeof v === "number" || typeof v === "string") && CANONICAL_ID.test(String(v))).map(Number);
+  return { ids: [...new Set(ids)], canonical: ids.length === values.length };
+}
+
 export async function assignedLeadScopeGate(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   const fullPath = `${req.baseUrl ?? ""}${req.path ?? ""}`;
-  const segment = parseLeadIdSegment(fullPath);
-  if (!segment) return next();
+  const inPath = parseLeadIdSegment(fullPath);
+  const inBody = parseLeadIdsInBody(fullPath, req.body);
+  if (!inPath && !inBody) return next();
+  const segment: LeadIdSegment = {
+    ids: [...new Set([...(inPath?.ids ?? []), ...(inBody?.ids ?? [])])],
+    canonical: (inPath?.canonical ?? true) && (inBody?.canonical ?? true),
+  };
 
   const authed = req as AuthenticatedRequest;
   const user = authed.user;

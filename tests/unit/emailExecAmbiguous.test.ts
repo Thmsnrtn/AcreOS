@@ -283,6 +283,15 @@ describe("email exec keeps provably-unperformed failures as failed (N1)", () => 
     expect(sesSend).toHaveBeenCalledTimes(2);
   });
 
+  it("a lender with no connected email is refused with the same type, keyed or not", async () => {
+    const lender = { ...BASE, purpose: "counterparty" as const };
+    const plain = await emailService.sendEmail(lender);
+    const keyed = await emailService.sendEmail({ ...lender, idempotencyKey: "email-amb:no-identity:1" });
+    expect(plain).toMatchObject({ success: false, errorType: "configuration_error", attempts: 0 });
+    expect(keyed).toMatchObject({ success: false, errorType: "configuration_error", attempts: 0, error: plain.error });
+    expect(sesSend).not.toHaveBeenCalled();
+  });
+
   it("pre-transport refusal (invalid address, attempts 0) → failed, SES never called", async () => {
     const key = "email-amb:invalid:1";
 
@@ -291,6 +300,8 @@ describe("email exec keeps provably-unperformed failures as failed (N1)", () => 
     expect(first.error).toMatch(/Invalid email address/);
     expect(S.row!.status).toBe("failed");
     expect(sesSend).not.toHaveBeenCalled();
+    // The refusal keeps its type through the boundary: a keyed caller decides on it.
+    expect(first).toMatchObject({ errorType: "recipient_rejected", attempts: 0, retryable: false });
 
     const second = await emailService.sendEmail({ ...BASE, to: "not-an-email", idempotencyKey: key });
     expect(second.success).toBe(false);

@@ -14,7 +14,7 @@ import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioCountryCode, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendError } from "./utils/errors";
 import { omitProtectedFields } from "./utils/updatePayload";
-import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
+import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
@@ -638,7 +638,7 @@ export function registerIntegrationRoutes(app: Express): void {
         to: recipientEmail,
         templateData: {
           title: 'Test Email',
-          message: `This is a test email from AcreOS. If you received this, your AWS SES configuration is working correctly.`,
+          message: `This is a test email from Eighty Chains. If you received this, your AWS SES configuration is working correctly.`,
           subject: 'Test Email - AWS SES Configuration',
         },
         organizationId: org.id,
@@ -1811,7 +1811,7 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const entityType = req.query.entityType as string | undefined;
-      const views = await storage.getSavedViews(org.id, entityType);
+      const views = await storage.getSavedViews(org.id, getUserId(req as AuthenticatedRequest), entityType);
       res.json(views);
     } catch (err) {
       Errors.internal(res, err);
@@ -1822,7 +1822,7 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
-      const view = await storage.getSavedView(org.id, id);
+      const view = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!view) {
         return Errors.notFound(res, "Saved view");
       }
@@ -1871,7 +1871,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
 
-      const existing = await storage.getSavedView(org.id, id);
+      const existing = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
@@ -1904,7 +1904,7 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
 
-      const existing = await storage.getSavedView(org.id, id);
+      const existing = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
@@ -1937,12 +1937,12 @@ export function registerIntegrationRoutes(app: Express): void {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
 
-      const existing = await storage.getSavedView(org.id, id);
+      const existing = await storage.getSavedView(org.id, getUserId(req as AuthenticatedRequest), id);
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
 
-      const updated = await storage.setDefaultView(org.id, existing.entityType, id);
+      const updated = await storage.setDefaultView(org.id, getUserId(req as AuthenticatedRequest), existing);
 
       try {
         const user = req.user;
@@ -2071,7 +2071,7 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.badRequest(
           res,
           `Unknown webhook event(s): ${[...unknown].sort().join(", ")}. ` +
-            "A subscription to an event AcreOS does not emit would be stored and " +
+            "A subscription to an event Eighty Chains does not emit would be stored and " +
             "never delivered, so it is refused rather than accepted silently.",
           { unknownEvents: [...unknown].sort() },
         );
@@ -2119,7 +2119,7 @@ export function registerIntegrationRoutes(app: Express): void {
         event: "webhook.test",
         timestamp: clock.now().toISOString(),
         organizationId: org.id,
-        data: { message: "This is a test event from AcreOS" },
+        data: { message: "This is a test event from Eighty Chains" },
       });
 
       const headers: Record<string, string> = {
@@ -2131,7 +2131,7 @@ export function registerIntegrationRoutes(app: Express): void {
       // Sent to the address that was checked, not to whatever the name
       // resolves to a moment later: validateUrl resolves the name once and
       // fetch would resolve it again, so a name answering public to the check
-      // and private to the connection (DNS rebinding) reached AcreOS's own
+      // and private to the connection (DNS rebinding) reached Eighty Chains' own
       // network. safePinnedPost resolves once, refuses unless every address is
       // public, connects to exactly that address, and never follows a
       // redirect — one to an internal address would turn this test into a

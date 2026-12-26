@@ -172,7 +172,8 @@ vi.mock("../../server/utils/logger", () => ({
 vi.mock("../../server/websocket", () => ({
   wsServer: { broadcastToOrg: (...args: unknown[]) => mem.broadcastToOrg(...args) },
 }));
-vi.mock("../../server/storage", () => ({ storage: {} }));
+// No member is limited to their own leads here: every read below is the whole organization's.
+vi.mock("../../server/storage", () => ({ storage: { getTeamMember: async () => undefined, getTeamMembers: async () => [] } }));
 vi.mock("../../server/ai/tools", () => ({ executeTool: vi.fn(), toolDefinitions: {} }));
 vi.mock("../../server/ai/supportAgent", () => ({ executeSupportTool: vi.fn(), supportToolDefinitions: {} }));
 vi.mock("../../server/services/paxAskExecutors", () => ({ executeApprovedAsk: vi.fn() }));

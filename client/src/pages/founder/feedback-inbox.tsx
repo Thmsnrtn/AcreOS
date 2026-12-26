@@ -160,7 +160,7 @@ export default function FounderFeedbackInboxPage() {
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
               Support requests, feedback, and questions submitted from the
-              public site. Replaces the old thomas@acreos.io mailto.
+              public site. Replaces the old mailto link.
             </p>
           </div>
           {data && (

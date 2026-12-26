@@ -139,7 +139,7 @@ export interface DraftReturn {
 }
 
 export const DRAFT_DISCLAIMER =
-  "ESTIMATE — review and verify before filing. AcreOS Life-Cockpit is self-prepared " +
+  "ESTIMATE — review and verify before filing. Eighty Chains Life-Cockpit is self-prepared " +
   "tax software, not tax advice and not an e-file service. These figures are a draft " +
   "to help you transcribe into IRS Free File Fillable Forms / MassTaxConnect or hand " +
   "to a CPA. Confirm every number against your official W-2s, 1099s, and the current " +

@@ -1,8 +1,8 @@
 /**
- * White-Label Service — AcreOS Phase 4
+ * White-Label Service — Eighty Chains Phase 4
  *
  * Enables multi-tenant reseller support so franchises, coaching programs,
- * and land investing communities can run AcreOS under their own brand.
+ * and land investing communities can run Eighty Chains under their own brand.
  *
  * Features:
  * - Custom branding (logo, colors, company name)
@@ -14,11 +14,13 @@
  */
 
 import { db } from '../db';
+import { BRAND_EMAIL } from "@shared/brand";
 import { organizations, whiteLabelConfigs } from '../../shared/schema';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
 import { clock } from "../utils/clock";
 import { WhiteLabelRefusal } from "./whiteLabelRefusal";
+import { currentStoredText } from "../utils/storedProductName";
 
 export interface WhiteLabelConfig {
   tenantId: string;
@@ -47,7 +49,7 @@ export interface WhiteLabelConfig {
   };
   // Revenue share
   revenueShare: {
-    platformFeePercent: number; // AcreOS keeps this %
+    platformFeePercent: number; // Eighty Chains keeps this %
     resellerFeePercent: number; // Reseller keeps this %
   };
   // Limits
@@ -98,7 +100,7 @@ class WhiteLabelService {
       tenantId: row.tenantId,
       organizationId: row.organizationId,
       parentOrganizationId: row.parentOrganizationId,
-      brandName: row.brandName,
+      brandName: currentStoredText(row.brandName),
       logoUrl: row.logoUrl ?? undefined,
       faviconUrl: row.faviconUrl ?? undefined,
       primaryColor: row.primaryColor,
@@ -106,7 +108,7 @@ class WhiteLabelService {
       customDomain: row.customDomain ?? undefined,
       supportEmail: row.supportEmail,
       supportPhone: row.supportPhone ?? undefined,
-      footerText: row.footerText,
+      footerText: currentStoredText(row.footerText),
       features: row.features as WhiteLabelConfig['features'],
       revenueShare: row.revenueShare as WhiteLabelConfig['revenueShare'],
       limits: row.limits as WhiteLabelConfig['limits'],
@@ -143,9 +145,9 @@ class WhiteLabelService {
       primaryColor: config.primaryColor || '#2563eb',
       accentColor: config.accentColor || '#16a34a',
       customDomain: config.customDomain,
-      supportEmail: config.supportEmail || 'support@acreos.io',
+      supportEmail: config.supportEmail || BRAND_EMAIL.support,
       supportPhone: config.supportPhone,
-      footerText: config.footerText || 'Powered by AcreOS',
+      footerText: config.footerText || 'Powered by Eighty Chains',
       // Every flag in RETIRED_FEATURES defaults OFF: a reseller feature set must
       // not advertise a subsystem that is frozen, killed or already deleted.
       // `...config.features` can still set one to `true` — a caller may pass

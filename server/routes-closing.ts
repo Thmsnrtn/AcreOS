@@ -3,6 +3,7 @@
  */
 
 import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawWireConfirmation } from "./services/closingEvidence";
+import { appOrigin } from "./utils/appOrigin";
 import type { Express } from "express";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -228,7 +229,7 @@ export function registerClosingRoutes(app: Express): void {
         ON CONFLICT DO NOTHING
       `);
 
-      const shareUrl = `${(process.env.APP_URL || "https://app.acreos.io").replace(/\/$/, "")}/shared/deal/${token}`;
+      const shareUrl = `${appOrigin(req, org.id)}/shared/deal/${token}`;
 
       res.json({
         url: shareUrl,

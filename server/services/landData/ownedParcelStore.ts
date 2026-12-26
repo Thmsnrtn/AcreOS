@@ -140,7 +140,7 @@ export interface OwnedParcelHit {
   fetchedAt: Date | null;
 }
 
-/** The kept parcel containing a point, if AcreOS holds one. */
+/** The kept parcel containing a point, if Eighty Chains holds one. */
 export async function ownedParcelAtPoint(lat: number, lng: number): Promise<OwnedParcelHit | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const pad = 0.02; // ~2 km: a parcel's centroid lies within this of any point inside it (rural parcels up to ~1,000 ac)
@@ -182,7 +182,7 @@ export async function ownedParcelAtPoint(lat: number, lng: number): Promise<Owne
       boundary: g,
       centroid: { lat: r.centroid.lat, lng: r.centroid.lng },
       acres: Number(r.acres ?? 0),
-      sourceName: typeof raw.sourceName === "string" ? raw.sourceName : "AcreOS owned parcels",
+      sourceName: typeof raw.sourceName === "string" ? raw.sourceName : "Eighty Chains owned parcels",
       fetchedAt: r.fetchedAt ?? null,
     };
   }

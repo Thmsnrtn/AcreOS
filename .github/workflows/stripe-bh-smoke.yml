@@ -68,7 +68,7 @@ jobs:
         run: node scripts/stripe-bh-smoke-fixture.mjs setup
 
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-playwright.sh chromium
 
       - name: Browser payments (B1 full, B2 partial, B3 webhook-only)
         run: npx playwright test --config tests/stripe-bh-smoke.config.ts

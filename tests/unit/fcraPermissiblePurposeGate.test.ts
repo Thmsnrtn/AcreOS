@@ -228,6 +228,8 @@ const H = vi.hoisted(() => {
   return { CALLS, state, dbMock, storageMock, poolDebitMock, refundPoolDebitMock, traceState, traceMock };
 });
 
+// The caller here sees every lead; the assigned-only rule has its own suites (paxAssignedOnlyLeads and assignedOnlyLeadRoutes, realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForRequest: vi.fn(async () => undefined) }));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));

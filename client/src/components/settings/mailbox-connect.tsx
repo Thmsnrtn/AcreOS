@@ -4,7 +4,7 @@
  * The customer LINKS their Gmail / Outlook through Clerk (Clerk owns OAuth):
  * clicking Connect runs Clerk's `createExternalAccount` with mail scopes and
  * redirects to consent. On return we POST /api/mailbox to record the org-
- * scoped connection. AcreOS stores NO tokens — Clerk holds them and the
+ * scoped connection. Eighty Chains stores NO tokens — Clerk holds them and the
  * server reads one on-demand. Minimal custody at its floor.
  */
 
@@ -80,7 +80,7 @@ export function MailboxConnect() {
     onSuccess: () => {
       setChoice(null);
       queryClient.invalidateQueries({ queryKey: ["/api/mailbox"] });
-      toast({ title: "Mailbox connected", description: "AcreOS can now work your inbox with you." });
+      toast({ title: "Mailbox connected", description: "Eighty Chains can now work your inbox with you." });
     },
     onError: (err, args) => {
       const details = err instanceof ApiError ? (err.body?.details as { reason?: string; addresses?: unknown } | undefined) : undefined;
@@ -156,7 +156,7 @@ export function MailboxConnect() {
           Your business inbox
         </CardTitle>
         <CardDescription>
-          Connect your own Gmail or Outlook so AcreOS becomes the intelligent inbox over it — your account,
+          Connect your own Gmail or Outlook so Eighty Chains becomes the intelligent inbox over it — your account,
           your mail. We hold no copy of your messages, and the secure connection is managed by your sign-in
           provider, not stored here.
         </CardDescription>
@@ -208,7 +208,7 @@ export function MailboxConnect() {
               <div className="rounded-md border p-3 space-y-2" role="group" aria-label="Choose which address to connect">
                 <p className="text-sm">
                   More than one {PROVIDER_META[choice.provider]?.label ?? choice.provider} account is linked to your
-                  sign-in. Which address should AcreOS read and send from?
+                  sign-in. Which address should Eighty Chains read and send from?
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {choice.addresses.map((address) => (
@@ -250,7 +250,7 @@ export function MailboxConnect() {
             <p className="flex items-start gap-2 text-xs text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-acr-pos" aria-hidden="true" />
               The connection is managed by your sign-in provider and used only to read and send from your own
-              account. Disconnect any time — AcreOS keeps no copy of your mailbox.
+              account. Disconnect any time — Eighty Chains keeps no copy of your mailbox.
             </p>
           </>
         )}

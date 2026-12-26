@@ -431,6 +431,38 @@ export async function outstandingServicedLateFeesCents(
 }
 
 /**
+ * Of the fees recorded on this note, those whose grace ended ON or AFTER
+ * `payoffDate` (UTC midnight of the day a payoff was received). A payoff quote
+ * good through that day may not have contained them, so they do not stop the
+ * exact quoted amount from settling the note: a check that arrived on the 1st
+ * and is recorded on the 20th is not short by a fee the daily job recorded on
+ * the 16th. The fee itself stays recorded and owed; waiving it is the
+ * lender's act.
+ */
+export async function lateFeesAfterPayoffDateCents(
+  note: Pick<Note, "id" | "organizationId" | "gracePeriodDays">,
+  payoffDate: Date,
+  tx: PrimaryDb = db,
+): Promise<number> {
+  const grace = noteGracePeriodDays(note.gracePeriodDays);
+  if (grace === null) return 0;
+  const rows = await tx
+    .select({ periodStart: lateFeeAssessments.periodStart, feeAmountCents: lateFeeAssessments.feeAmountCents })
+    .from(lateFeeAssessments)
+    .where(
+      and(
+        eq(lateFeeAssessments.organizationId, note.organizationId),
+        eq(lateFeeAssessments.loanType, "note"),
+        eq(lateFeeAssessments.loanId, String(note.id)),
+        eq(lateFeeAssessments.status, "assessed"),
+      ),
+    );
+  return rows
+    .filter((r) => Date.parse(`${r.periodStart}T00:00:00Z`) + (grace + 1) * DAY_MS >= payoffDate.getTime())
+    .reduce((sum, r) => sum + r.feeAmountCents, 0);
+}
+
+/**
  * Did this payment row actually PAY its late fee? Only when the fee was
  * carved out of the amount: its parts sum to the amount (a refund reversal
  * carries the negative of every part, so a refunded fee is owed again).

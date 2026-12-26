@@ -20,8 +20,8 @@ import { db } from "./db";
 import { platformSettings, founderAudit } from "@shared/schema";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { isAuthenticated, requireFounder } from "./auth/clerkAuth";
-import { getSettingRow, setSetting, resetSetting, SettingsValidationError } from "./services/settings";
-import { sendError } from "./utils/errors";
+import { getSettingRow, setSetting, resetSetting, SettingsValidationError, UnknownSettingKey } from "./services/settings";
+import { Errors, sendError } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
 
 export function registerFounderStudioRoutes(app: Express) {
@@ -104,13 +104,16 @@ export function registerFounderStudioRoutes(app: Express) {
         });
         res.json({ dial: row });
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
         // F-D21: validRange violations return 422 so the UI can show a real
         // rejection message instead of pretending the save succeeded.
         if (err instanceof SettingsValidationError) {
-          return sendError(res, 422, "VALIDATION_FAILED", message);
+          return sendError(res, 422, "VALIDATION_FAILED", err.message);
         }
-        sendError(res, 400, "BAD_REQUEST", message);
+        // 2026-12-21 (census sendError raw-site slice): an unseeded key is a
+        // 404 with fixed copy; anything else is a fault, answered 500 — it
+        // was a 400 carrying whatever text the caught error held.
+        if (err instanceof UnknownSettingKey) return Errors.notFound(res, "Setting");
+        return Errors.internal(res, err);
       }
     },
   );
@@ -130,14 +133,16 @@ export function registerFounderStudioRoutes(app: Express) {
 
       const founderEmail = req.user?.email as string | undefined;
       try {
-        await resetSetting(body.key, founderEmail ?? "founder", {
+        // `changed` is false when the scope held no override to clear: the
+        // caller is told nothing changed, never that a reset happened.
+        const changed = await resetSetting(body.key, founderEmail ?? "founder", {
           scope: body.scope ?? "global",
           scopeRef: body.scopeRef ?? null,
         });
-        res.json({ ok: true });
+        res.json({ ok: true, changed });
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        sendError(res, 400, "BAD_REQUEST", message);
+        if (err instanceof UnknownSettingKey) return Errors.notFound(res, "Setting");
+        return Errors.internal(res, err);
       }
     },
   );

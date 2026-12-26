@@ -17,6 +17,7 @@ import { liveNote } from "./liveNotes";
 import { openNote } from "./openNotes";
 import { lateNotes, noteRiskFromBook } from "@shared/notes/noteBookReports";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 /**
  * Count, outstanding balance and scheduled monthly payment over the OPEN
@@ -44,7 +45,7 @@ export async function activeNoteTotals(orgId: number): Promise<{
   };
 }
 
-export async function leadCountsByStatusAndType(orgId: number): Promise<{
+export async function leadCountsByStatusAndType(orgId: number, scope?: AssignedLeadScope): Promise<{
   totalLeads: number;
   byStatus: Record<string, number>;
   byType: Record<string, number>;
@@ -52,7 +53,7 @@ export async function leadCountsByStatusAndType(orgId: number): Promise<{
   const rows = await db
     .select({ status: leads.status, type: leads.type, n: count() })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`))
+    .where(and(eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`, inLeadScope(scope)))
     .groupBy(leads.status, leads.type);
   const byStatus: Record<string, number> = {};
   const byType: Record<string, number> = {};
@@ -164,7 +165,7 @@ export async function lateOpenNotes(orgId: number, asOf: Date): Promise<Note[]> 
  * least any aging rule asks for (hot ≥3, warm ≥7, any ≥14). The caller
  * grades each one; this only decides who is a candidate, over the whole book.
  */
-export async function agingLeadCandidates(orgId: number, now: Date): Promise<Lead[]> {
+export async function agingLeadCandidates(orgId: number, now: Date, scope?: AssignedLeadScope): Promise<Lead[]> {
   const cutoff = new Date(now.getTime() - 3 * DAY_MS);
   return db
     .select()
@@ -175,6 +176,7 @@ export async function agingLeadCandidates(orgId: number, now: Date): Promise<Lea
         sql`${leads.deletedAt} IS NULL`,
         notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
         sql`(coalesce(${leads.lastContactedAt}, ${leads.createdAt}) IS NULL OR coalesce(${leads.lastContactedAt}, ${leads.createdAt}) <= ${cutoff})`,
+        inLeadScope(scope),
       ) as SQL,
     )
     .orderBy(asc(leads.id));
@@ -227,7 +229,7 @@ export async function digestCounts(orgId: number): Promise<{
  * no stage is `new`; the average is over scored leads only; "needing
  * attention" is a follow-up due at or before `now`.
  */
-export async function leadInsightFigures(orgId: number, now: Date): Promise<{
+export async function leadInsightFigures(orgId: number, now: Date, scope?: AssignedLeadScope): Promise<{
   total: number;
   byStage: Array<{ stage: string; n: number }>;
   scoreSum: number;
@@ -243,7 +245,7 @@ export async function leadInsightFigures(orgId: number, now: Date): Promise<{
       needingAttention: sql<string>`count(*) filter (where ${leads.nextFollowUpAt} <= ${now})`,
     })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)) as SQL)
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(scope)) as SQL)
     .groupBy(sql`coalesce(${leads.nurturingStage}, 'new')`);
   let total = 0;
   let scoreSum = 0;

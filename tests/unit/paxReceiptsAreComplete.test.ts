@@ -115,6 +115,8 @@ vi.mock("../../server/services/paxReceipts", async (importOriginal) => {
   };
 });
 vi.mock("../../server/storage", () => ({ storage: H.storage, db: {} }));
+// The caller here sees every lead; the assigned-only rule has its own suite (paxAssignedOnlyLeads.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/paxControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/paxControls")>();
   return { ...actual, getPaxControls: H.getPaxControls };
@@ -123,6 +125,7 @@ vi.mock("../../server/db", () => {
   const chain: any = {
     select: () => chain,
     from: () => chain,
+    leftJoin: () => chain,
     where: () => chain,
     limit: async () => (H.dbSelectQueue.length ? H.dbSelectQueue.shift() : H.dbSelectRows),
     insert: () => chain,

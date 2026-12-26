@@ -370,18 +370,18 @@ describe("constitution registry — enforcement CLAIMS are backed, not just poin
     it("its worked example still puts the CUSTOMER in the regulated role", () => {
       // Doctrine with a real example in the repo survives; doctrine without one
       // rots. atrSafeHarbor.ts is Ability-to-Repay under Reg-Z 1026.43 — a
-      // credit determination about a HUMAN — and AcreOS does not make it.
+      // credit determination about a HUMAN — and Eighty Chains does not make it.
       //
       // Asserted on the ATTESTATION TEXT and the REFUSAL, not on the filename,
       // because those two are what actually place the role: a first-person
       // certification by a named user at the customer, and a hard refusal when
       // the third-party verification 1026.43(c)(3) requires is absent. If a
-      // change made AcreOS the determiner, this fails.
+      // change made Eighty Chains the determiner, this fails.
       const src = read("server/services/atrSafeHarbor.ts");
       expect(
         src,
         "atrSafeHarbor no longer carries a first-person customer certification — " +
-          "if AcreOS now makes the ATR determination, the posture's worked " +
+          "if Eighty Chains now makes the ATR determination, the posture's worked " +
           "example has become an example of the opposite",
       ).toContain("I certify that I have made");
       expect(src).toMatch(/verificationGaps/);
@@ -586,12 +586,12 @@ describe("constitution ratchet — hard stops must become machine-enforced", () 
     // The permanent hard stops from CLAUDE.md's DO-NOT-DO list: four
     // founder-only action classes (spends >$500, pricing, legal signing,
     // customer-data deletion) plus two outright bans — customer money never
-    // moves on AcreOS's own account (founder ruling 2026-07-29, "be the rail,
+    // moves on Eighty Chains' own account (founder ruling 2026-07-29, "be the rail,
     // not the provider"), and paid advertising is a founder instrument with no
     // customer path in (founder ruling 2026-08-13, resolving B11). The two bans
     // are the same shape judged opposite ways, which is the point of recording
     // both: a single platform account is fatal when it holds CUSTOMER money and
-    // fine when it spends ACREOS's own.
+    // fine when it spends EIGHTY CHAINS' own.
     //
     // This count may only GROW by an explicit founder decision; it may never
     // shrink, because a hard stop is permanent.

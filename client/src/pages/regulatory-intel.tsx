@@ -229,7 +229,7 @@ function PortfolioImpactSection({ alerts, states }: { alerts: RegulatoryAlert[];
             <dd className="text-xl font-bold text-acr-warn tabular-nums">{warningCount}</dd>
             <dt className="text-xs text-muted-foreground">Warnings</dt>
           </div>
-          <div className="bg-acr-accent dark:bg-acr-accent/20 rounded-card p-2">
+          <div className="bg-acr-accent/10 dark:bg-acr-accent/20 rounded-card p-2">
             <dd className="text-xl font-bold text-acr-accent tabular-nums">{impactedStates.length}</dd>
             <dt className="text-xs text-muted-foreground">States impacted</dt>
           </div>
@@ -429,7 +429,7 @@ export default function RegulatoryIntelPage() {
         </p>
         <p className="text-xs text-muted-foreground max-w-3xl">
           State rules shown here are reference material compiled from public sources — not legal advice and not a
-          determination for your deal. Usury figures are general reference ceilings; where AcreOS's sources conflict
+          determination for your deal. Usury figures are general reference ceilings; where Eighty Chains' sources conflict
           for a state, the usury audit reports that state as <strong>not determinable</strong> rather than picking a
           number. A state with no contract-for-deed entry is <strong>not yet covered</strong> — that does not mean the
           state has no rules. Confirm the current law for your state and your transaction with your own attorney

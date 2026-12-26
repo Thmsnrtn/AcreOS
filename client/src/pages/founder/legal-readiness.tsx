@@ -2,7 +2,7 @@
  * /founder/legal-readiness — Launch Legal & Peace-of-Mind Readiness.
  *
  * A founder-readable rendering of docs/legal/launch-readiness-checklist.md:
- * every legal/operational obligation of launching AcreOS, grouped by area,
+ * every legal/operational obligation of launching Eighty Chains, grouped by area,
  * each with a plain-language status. This is the closed, handled list Tom
  * asked for so the "legal logistics" cloud becomes finite.
  *
@@ -51,7 +51,7 @@ const STATUS_CONFIG: Record<Status, { label: string; className: string }> = {
 };
 
 export default function FounderLegalReadinessPage() {
-  useDocumentTitle("Launch legal readiness — AcreOS");
+  useDocumentTitle("Launch legal readiness — Eighty Chains");
   const { sections, error } = useLegalReadinessSections();
 
   return (
@@ -62,7 +62,7 @@ export default function FounderLegalReadinessPage() {
             Launch Legal & Peace-of-Mind Readiness
           </h1>
           <p className="text-sm text-acr-ink-3">
-            Every legal and operational obligation of launching AcreOS, made
+            Every legal and operational obligation of launching Eighty Chains, made
             into a closed list with a clear status. Full detail — the "why it
             matters / what to do / who owns it" for each — lives in the{" "}
             <a

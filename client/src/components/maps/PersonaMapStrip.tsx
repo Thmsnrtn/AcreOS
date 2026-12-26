@@ -278,9 +278,9 @@ function ParcelToolsStrip({
             </Link>
           </Button>
           <Button asChild size="sm" variant="outline" className="h-7 text-xs hidden md:inline-flex">
-            <Link href="/leads?type=seller">
+            <Link href="/leads">
               <Users className="w-3 h-3 mr-1" aria-hidden="true" />
-              Owner targets
+              Leads
             </Link>
           </Button>
         </>
@@ -334,7 +334,7 @@ function PortfolioYieldStrip() {
         <EmptyState
           icon={TrendingUp}
           headline="Import your note portfolio"
-          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and AcreOS tracks the book and its yield. The map stays available, but it isn't where notes live."
+          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and Eighty Chains tracks the book and its yield. The map stays available, but it isn't where notes live."
           cta={{
             label: "Import notes",
             href: "/notes?action=new",
@@ -430,16 +430,16 @@ function OriginationStrip() {
         <EmptyState
           icon={FileSignature}
           headline="Originate your first note"
-          subtitle="Your job is creating paper, not buying it. Set your default rate and term, then turn a sale into a seller-financed note. The pipeline lives on Deals — the map is just where the collateral sits."
+          subtitle="Your job is creating paper, not buying it. Turn a sale into a seller-financed note, with the rate and term you set on it. The pipeline lives on Deals — the map is just where the collateral sits."
           cta={{
             label: "Start an origination",
             href: "/deals?action=new",
             "data-testid": "persona-map-start-origination",
           }}
           secondaryCta={{
-            label: "Set origination terms",
-            href: "/settings?tab=tax-compliance",
-            "data-testid": "persona-map-origination-terms",
+            label: "Create a note",
+            href: "/finance?action=new",
+            "data-testid": "persona-map-create-note",
           }}
           actionIcon={FileSignature}
           className="py-6"
@@ -542,15 +542,15 @@ function ServicingStrip({ propertyLabel }: { propertyLabel: string }) {
         <EmptyState
           icon={ClipboardCheck}
           headline="Import the book you service"
-          subtitle="You service notes for others — start by importing the serviced book, then set your servicing fee and escrow handling. Collateral appears on the map color-coded by days late, but the book is where you work."
+          subtitle="You service notes for others — start by importing the serviced book. The file carries each note's servicing fee, and each note's own page holds its escrow. Collateral appears on the map color-coded by days late, but the book is where you work."
           cta={{
             label: "Import serviced book",
             href: "/notes?action=new",
             "data-testid": "persona-map-import-serviced",
           }}
           secondaryCta={{
-            label: "Fee & escrow setup",
-            href: "/settings?tab=tax-compliance",
+            label: "Fees & escrow, by note",
+            href: "/notes",
             "data-testid": "persona-map-fee-escrow",
           }}
           actionIcon={ClipboardCheck}
@@ -693,7 +693,7 @@ function CurbCaptureStrip({
             </Link>
           </Button>
           <Button asChild size="sm" variant="outline" className="h-7 text-xs hidden md:inline-flex">
-            <Link href="/leads?type=seller">
+            <Link href="/leads">
               <ExternalLink className="w-3 h-3 mr-1" aria-hidden="true" />
               {leadLabel}s
             </Link>
@@ -848,6 +848,7 @@ interface SubdividerStripData {
   parentCount?: number;
   totalChildLots?: number;
   soldChildLots?: number;
+  soldLotsWithoutPrice?: number;
   totalParentBasisCents?: number;
   totalSoldProceedsCents?: number;
   recoveredPct?: number;
@@ -939,6 +940,8 @@ function SubdividerStrip({ hasAnyProperties }: { hasAnyProperties: boolean }) {
               {live.recoveredPct ?? 0}%
             </span>{" "}
             basis recovered
+            {(live.soldLotsWithoutPrice ?? 0) > 0 &&
+              ` (sold price not recorded on ${live.soldLotsWithoutPrice} ${live.soldLotsWithoutPrice === 1 ? "lot" : "lots"})`}
           </span>
         )}
       </span>

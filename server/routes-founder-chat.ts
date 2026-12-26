@@ -26,6 +26,7 @@
  */
 
 import type { Express, Response } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { Router } from "express";
 import OpenAI from "openai";
 import { z } from "zod";
@@ -127,8 +128,8 @@ function getOpenRouterClient(): OpenAI {
     apiKey: process.env.AI_INTEGRATIONS_OPENROUTER_API_KEY || "missing",
     baseURL: process.env.AI_INTEGRATIONS_OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
     defaultHeaders: {
-      "HTTP-Referer": "https://acreos.io/founder",
-      "X-Title": "AcreOS Atlas",
+      "HTTP-Referer": `${APP_ORIGIN}/founder`,
+      "X-Title": "Eighty Chains Atlas",
     },
     // P1-16 D1: 30s per request + 1 retry. The SDK default is 10 minutes /
     // 2 retries — under any provider stall that holds the Node socket for

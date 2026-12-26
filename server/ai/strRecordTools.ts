@@ -204,7 +204,7 @@ export async function paxRecordStrStay(
     data: {
       message:
         `Recorded a ${nights}-night stay on the property's Bookings ledger as ${status.replace("_", " ")}. ` +
-        "This records a stay the operator already took. AcreOS collected nothing, synced no channel and " +
+        "This records a stay the operator already took. Eighty Chains collected nothing, synced no channel and " +
         "contacted no guest. No guest name was recorded; it can be added on the Bookings tab. " +
         "An amount shown as null was not recorded, it is not zero.",
       ...after,

@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { appOrigin } from "../utils/appOrigin";
 import { digestSubscriptions, organizations, leads, campaigns, notes, payments, teamMembers, pendingActions } from '@shared/schema';
 import { eq, and, gte, lte, sql, isNull, or, lt, gt } from 'drizzle-orm';
 import { storage } from '../storage';
@@ -7,11 +8,13 @@ import { addMonths } from "../utils/dateUtils";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import { countPaxEffects } from "./paxReceiptsReader";
 import { weeklyDigestFigures } from "../storage/weeklyDigestFigures";
+import { withLoggedReplies } from "../storage/campaignReplies";
+import { campaignReplyRate } from "@shared/outreach/campaignReplies";
 import { clock } from "../utils/clock";
 import { assertWritablePatch } from "../utils/patch";
 
 /** Absolute base for the digest's deep links (same source as dunning.ts). */
-const APP_URL = process.env.APP_URL || "https://app.acreos.io";
+const APP_URL = appOrigin();
 
 export interface DigestData {
   organizationId: number;
@@ -29,8 +32,10 @@ export interface DigestData {
    */
   campaigns: {
     sent: number;
+    /** Leads with a logged reply (shared/outreach/campaignReplies.ts). */
     responded: number;
-    responseRate: number;
+    /** Null when no reply is logged: that is not a measured 0%. */
+    responseRate: number | null;
   };
   finance: {
     paymentsReceived: number;
@@ -167,7 +172,7 @@ export class DigestService {
     const segmentCounts = book.bySegment;
     const topSources = book.topSources;
 
-    const allCampaigns = await storage.getCampaigns(organizationId);
+    const allCampaigns = await withLoggedReplies(organizationId, await storage.getCampaigns(organizationId));
     const campaignStats = allCampaigns.reduce(
       (acc, c) => ({
         sent: acc.sent + (c.totalSent || 0),
@@ -221,7 +226,7 @@ export class DigestService {
       },
       campaigns: {
         ...campaignStats,
-        responseRate: campaignStats.sent > 0 ? (campaignStats.responded / campaignStats.sent) * 100 : 0,
+        responseRate: campaignReplyRate(campaignStats.responded, campaignStats.sent),
       },
       finance: {
         paymentsReceived: book.paymentsReceived,
@@ -262,10 +267,10 @@ export class DigestService {
   <style>
     body { font-family: -apple-system, system-ui, sans-serif; line-height: 1.6; color: #333; }
     .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-    .header { background: linear-gradient(135deg, #D2691E, #CD853F); color: white; padding: 20px; border-radius: 8px 8px 0 0; }
+    .header { background: #123B32; color: white; padding: 20px; border-radius: 8px 8px 0 0; }
     .section { background: #f9f9f9; padding: 15px; margin: 10px 0; border-radius: 4px; }
     .stat { display: inline-block; margin-right: 20px; }
-    .stat-value { font-size: 24px; font-weight: bold; color: #D2691E; }
+    .stat-value { font-size: 24px; font-weight: bold; color: #174B40; }
     .stat-label { font-size: 12px; color: #666; }
     .recommendation { background: #fff3cd; padding: 10px; border-left: 4px solid #ffc107; margin: 5px 0; }
   </style>
@@ -297,7 +302,7 @@ export class DigestService {
       </div>
       <div class="stat">
         <div class="stat-value">${digest.campaigns.responded}</div>
-        <div class="stat-label">Responses</div>
+        <div class="stat-label">Responses logged</div>
       </div>
     </div>
     

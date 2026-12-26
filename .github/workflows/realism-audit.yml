@@ -109,7 +109,7 @@ jobs:
       # Clerk test ticket because the persona cookie bypass is Fly-disabled.
       - name: Install Playwright browsers
         if: ${{ steps.have.outputs.clerk == '1' }}
-        run: npx playwright install --with-deps chromium webkit
+        run: bash scripts/ci/install-playwright.sh chromium webkit
 
       - name: Authed realism walk + JTBD (REALISM=1) vs staging
         if: ${{ steps.have.outputs.clerk == '1' }}

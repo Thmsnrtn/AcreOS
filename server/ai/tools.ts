@@ -37,6 +37,7 @@ import { getPaxControls, paxControlsRefusalMessage, type PaxControlsState } from
 // Per-capability rails (PX-2): the one decision both dispatch switches consult.
 import { decidePaxCall, paxRailWatchRefusalMessage } from "../services/paxRails";
 import { recordPaxEffect } from "../services/paxReceipts";
+import { notePaxDelivery } from "../services/paxTurnContext";
 // PX-3 (register P-1): daily limits, judged against the caller's EFFECTIVE controls.
 import { checkPaxLimit, paxLimitRefusalMessage, recordPaxLimitDenied } from "../services/paxLimits";
 // PX-1 (register P-4): browse receipts, per-turn `web:<host>` provenance and
@@ -56,6 +57,8 @@ import type { PaxSearchRefusalReason, PaxSearchStep } from "../services/paxBrows
 // `appIntents/catalog` would be (catalog imports executeTool from this file).
 import { userHasScope } from "../middleware/roleScope";
 import { scopeForIntent, PII_SCOPES } from "../services/appIntents/intentScopes";
+import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
+import { PAX_LEAD_RULES, paxToolReachesLeads, refuseLeadOutsideScope } from "./paxLeadScope";
 // Wave B "Wire the engine" — a lead Pax creates is a lead like any other, and
 // a status Pax moves is a status change like any other. Both fire the same
 // workflow events the human routes fire. Fire-and-forget: never throws.
@@ -129,7 +132,7 @@ export const toolDefinitions = {
           enum: ["new", "mailed", "responded", "negotiating", "accepted", "closed", "dead", "interested", "qualified", "under_contract"],
           description: "New status"
         },
-        notes: { type: "string", description: "Optional notes about the status change" }
+        notes: { type: "string", description: "Optional note about the status change. It is added below the lead's existing notes with today's date; it never replaces them" }
       },
       required: ["lead_id", "status"]
     }
@@ -237,7 +240,7 @@ export const toolDefinitions = {
   },
   record_tax_ledger_entry: {
     name: "record_tax_ledger_entry",
-    description: "Record ONE ledger entry on a certificate from what the customer tells you: a subsequent tax payment, a redemption notice THEY sent themselves outside AcreOS, or the foreclosure-filing deadline. Always give the source (where the customer got it). A date in the future is refused. This records only — it never sends a notice; to send one, say the customer must use the certificate's notice screen.",
+    description: "Record ONE ledger entry on a certificate from what the customer tells you: a subsequent tax payment, a redemption notice THEY sent themselves outside Eighty Chains, or the foreclosure-filing deadline. Always give the source (where the customer got it). A date in the future is refused. This records only — it never sends a notice; to send one, say the customer must use the certificate's notice screen.",
     parameters: {
       type: "object",
       properties: {
@@ -283,7 +286,7 @@ export const toolDefinitions = {
   },
   get_lease_ledger: {
     name: "get_lease_ledger",
-    description: "Get the ledger for one lease: every rent charge with its late fee, paid amount, balance and legal posture, every payment recorded, and how each payment was allocated across charges. The result carries a coverage statement: it shows what is recorded, not money that moved outside AcreOS and was never recorded.",
+    description: "Get the ledger for one lease: every rent charge with its late fee, paid amount, balance and legal posture, every payment recorded, and how each payment was allocated across charges. The result carries a coverage statement: it shows what is recorded, not money that moved outside Eighty Chains and was never recorded.",
     parameters: {
       type: "object",
       properties: { lease_id: { type: "string", description: "The lease id from get_rental_leases (a long identifier, not a unit label)" } },
@@ -304,7 +307,7 @@ export const toolDefinitions = {
   },
   get_property_performance: {
     name: "get_property_performance",
-    description: "Get one property's recorded occupancy (rentable units, occupied, vacant, from the units and active leases in this account) and its trailing-12-month cash-basis T-12 (rent received, operating expenses, NOI, by month and in total). Each half is reported only if rows are recorded for it; if neither is, the result refuses plainly — never estimate occupancy or a T-12. Cash basis, not a seller's pro-forma; no DSCR claim. Read-only.",
+    description: "Get one property's recorded occupancy (rentable units, occupied, vacant, from the units and active leases in this account) and its trailing-12-month cash-basis T-12 (rent received, recorded payouts of checked-out short-term stays, operating expenses, NOI, by month and in total). Each half is reported only if rows are recorded for it; if neither is, the result refuses plainly — never estimate occupancy or a T-12. Cash basis, not a seller's pro-forma; no DSCR claim. Read-only.",
     parameters: {
       type: "object",
       properties: { property_id: { type: "number", description: "The property number" } },
@@ -313,7 +316,7 @@ export const toolDefinitions = {
   },
   record_rent_payment: {
     name: "record_rent_payment",
-    description: "Record ONE rent payment the landlord has ALREADY received (on their own Stripe account or outside AcreOS) on a lease's ledger, allocated across its open charges oldest first. This records only — it never charges the tenant, never moves money, and AcreOS holds nothing. A date in the future is refused. If the payment would leave a charge under a notice to vacate still short, it is refused unless the customer confirms they accept it anyway (accepted_despite_partial).",
+    description: "Record ONE rent payment the landlord has ALREADY received (on their own Stripe account or outside Eighty Chains) on a lease's ledger, allocated across its open charges oldest first. This records only — it never charges the tenant, never moves money, and Eighty Chains holds nothing. A date in the future is refused. If the payment would leave a charge under a notice to vacate still short, it is refused unless the customer confirms they accept it anyway (accepted_despite_partial).",
     parameters: {
       type: "object",
       properties: {
@@ -331,7 +334,7 @@ export const toolDefinitions = {
   },
   generate_scheduled_rent_charges: {
     name: "generate_scheduled_rent_charges",
-    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
+    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Months from before Eighty Chains was tracking the lease are not posted (the landlord posts those under Rent due on the Rent roll). Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
     parameters: {
       type: "object",
       properties: {
@@ -376,7 +379,7 @@ export const toolDefinitions = {
   },
   get_wholesale_assignments: {
     name: "get_wholesale_assignments",
-    description: "List the contract assignments on one deal with status, end buyer and assignment fee, and the signed fee total. The fee is a record — AcreOS holds and moves no money. The result carries a coverage statement: state it.",
+    description: "List the contract assignments on one deal with status, end buyer and assignment fee, and the signed fee total. The fee is a record — Eighty Chains holds and moves no money. The result carries a coverage statement: state it.",
     parameters: {
       type: "object",
       properties: { deal_id: { type: "number", description: "The deal id from get_deals" } },
@@ -385,7 +388,7 @@ export const toolDefinitions = {
   },
   get_commission_summary: {
     name: "get_commission_summary",
-    description: "Read the agent commissions THIS account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied), plus the recorded deals behind them. A commission is a record under the rates the account saved — AcreOS holds and moves no money, and this never records or pays anything. With no saved rates and no records it says so. The result carries a coverage statement: state it.",
+    description: "Read the agent commissions THIS account's deal-close seam recorded for a year: per agent the deals closed, commission owed, paid, outstanding, and the agent's net after the account's own saved split (only where a split was applied), plus the recorded deals behind them. A commission is a record under the rates the account saved — Eighty Chains holds and moves no money, and this never records or pays anything. With no saved rates and no records it says so. The result carries a coverage statement: state it.",
     parameters: {
       type: "object",
       properties: { year: { type: "number", description: "Calendar year to read (default: the current year)" } },
@@ -446,7 +449,7 @@ export const toolDefinitions = {
   },
   get_land_listings: {
     name: "get_land_listings",
-    description: "List this account's OWN land listings (not external MLS or marketplace listings), records in oldest-first order with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through AcreOS. The result carries a coverage statement.",
+    description: "List this account's OWN land listings (not external MLS or marketplace listings), records in oldest-first order with their status (draft, listed, active, pending, sold, withdrawn) and recorded channel status. 'listed' is the operator's word that they posted it; 'active' means a channel accepted a posting through Eighty Chains. The result carries a coverage statement.",
     parameters: {
       type: "object",
       properties: { status: { type: "string", description: "Listing status filter (optional; default every status)" } }
@@ -608,7 +611,7 @@ export const toolDefinitions = {
   },
   set_note_servicing_arrangement: {
     name: "set_note_servicing_arrangement",
-    description: "Record who services ONE acquired note in this account: self_serviced (the account services it), sub_serviced (a third-party servicer does), seller_retained (the seller keeps servicing it) or passive_holder (the account only holds the paper). This is the account's own declaration, never something to infer: AcreOS prepares periodic statements only for notes marked self_serviced. Use it only when the user states who services the note. It always waits for the user's approval before anything changes, and nothing is sent to the borrower.",
+    description: "Record who services ONE acquired note in this account: self_serviced (the account services it), sub_serviced (a third-party servicer does), seller_retained (the seller keeps servicing it) or passive_holder (the account only holds the paper). This is the account's own declaration, never something to infer: Eighty Chains prepares periodic statements only for notes marked self_serviced. Use it only when the user states who services the note. It always waits for the user's approval before anything changes, and nothing is sent to the borrower.",
     parameters: {
       type: "object",
       properties: {
@@ -635,7 +638,7 @@ export const toolDefinitions = {
   },
   get_rehab_detail: {
     name: "get_rehab_detail",
-    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis. The result carries a coverage statement: it shows what is recorded, not costs paid outside AcreOS and never recorded.",
+    description: "Get one rehab project in full: scope lines with estimate / committed / actual variance (approved change orders folded into the effective estimate), the timeline against the original kickoff baseline (phase variances, listing variance), recorded holding-cost entries and their total, change orders, exit decisions, and the realized facts with their grading against the flip analysis. The result carries a coverage statement: it shows what is recorded, not costs paid outside Eighty Chains and never recorded.",
     parameters: {
       type: "object",
       properties: { rehab_id: { type: "string", description: "The rehab id from get_rehab_projects (a long identifier, not the project name or address)" } },
@@ -655,7 +658,7 @@ export const toolDefinitions = {
   },
   append_holding_cost_entry: {
     name: "append_holding_cost_entry",
-    description: "Record ONE holding-cost entry the customer has already incurred on a rehab (taxes, insurance, utilities, interest, HOA or other), as an append-only fact. A correction is a NEW negative entry whose note says what it corrects — the original entry is never edited. A date in the future is refused. This records only — AcreOS paid nothing and never sends anything.",
+    description: "Record ONE holding-cost entry the customer has already incurred on a rehab (taxes, insurance, utilities, interest, HOA or other), as an append-only fact. A correction is a NEW negative entry whose note says what it corrects — the original entry is never edited. A date in the future is refused. This records only — Eighty Chains paid nothing and never sends anything.",
     parameters: {
       type: "object",
       properties: {
@@ -782,7 +785,7 @@ export const toolDefinitions = {
   // a county and nothing is estimated. Coverage is stated on every result.
   get_permit_gates: {
     name: "get_permit_gates",
-    description: "List the permit checklists and gates recorded for one parent parcel: each gate's status, submitted / expected-return / completed dates, fee and reference number, exactly as the operator recorded them. AcreOS never files with a county, so a status reflects the operator's own record, not a county confirmation. A parcel with no checklist is reported as having none — never describe a permit status that is not recorded. The result carries a coverage statement: state it.",
+    description: "List the permit checklists and gates recorded for one parent parcel: each gate's status, submitted / expected-return / completed dates, fee and reference number, exactly as the operator recorded them. Eighty Chains never files with a county, so a status reflects the operator's own record, not a county confirmation. A parcel with no checklist is reported as having none — never describe a permit status that is not recorded. The result carries a coverage statement: state it.",
     parameters: {
       type: "object",
       properties: { parcel_id: { type: "number", description: "The parent parcel's id from get_properties" } },
@@ -896,7 +899,7 @@ export const toolDefinitions = {
         },
         listPrice: { type: "number", description: "Updated list price" },
         marketValue: { type: "number", description: "Updated market value" },
-        notes: { type: "string", description: "Updated notes" }
+        notes: { type: "string", description: "A note to add to the property's Research Notes. It is added below the existing notes with today's date; it never replaces them" }
       },
       required: ["property_id"]
     }
@@ -943,7 +946,7 @@ export const toolDefinitions = {
         deal_id: { type: "number", description: "The deal ID to update" },
         status: { type: "string", description: "New deal status" },
         offerAmount: { type: "number", description: "Updated offer amount" },
-        notes: { type: "string", description: "Updated notes" }
+        notes: { type: "string", description: "A note to add. It goes after the deal's existing notes, so send only the new text." }
       },
       required: ["deal_id"]
     }
@@ -1627,7 +1630,7 @@ export const toolDefinitions = {
 
   get_credits: {
     name: "get_credits",
-    description: "Get the organization's AcreOS credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance). Use for 'how many credits do I have' and 'what was I charged for'.",
+    description: "Get the organization's Eighty Chains credit balance (1 credit = $0.01) and its most recent credit transactions (charges, refunds, purchases, monthly allowance). Use for 'how many credits do I have' and 'what was I charged for'.",
     parameters: {
       type: "object",
       properties: {
@@ -1637,7 +1640,7 @@ export const toolDefinitions = {
   },
   quote_outbound_cost: {
     name: "quote_outbound_cost",
-    description: "Quote what a campaign send would cost BEFORE sending: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges. Accounts for sends that go out on the customer's own provider account (no AcreOS credits) and says when a channel cannot send yet. Use for 'what will 500 postcards cost'.",
+    description: "Quote what a campaign send would cost BEFORE sending: per-recipient price and total in credits and dollars for postcards, letters, email or texts, from the same prices the campaign send charges. Accounts for sends that go out on the customer's own provider account (no Eighty Chains credits) and says when a channel cannot send yet. Use for 'what will 500 postcards cost'.",
     parameters: {
       type: "object",
       properties: {
@@ -1707,7 +1710,7 @@ export const toolDefinitions = {
   },
   get_product_facts: {
     name: "get_product_facts",
-    description: "Get authoritative AcreOS product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires (own Twilio number and its plan requirement, email identity, return address) and per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101). Cite these instead of guessing.",
+    description: "Get authoritative Eighty Chains product facts for how-to answers: CSV import row caps and where Import lives, export caps and where Export lives, team roles (including the va role and assigned-leads-only), the five-door navigation, what each send channel requires (own Twilio number and its plan requirement, email identity, return address) and per-send prices, how to record a borrower payment on a note, sequences and the consent rules each step runs under, and how to cancel and what happens to your data, and where 1099-INT output stands (topic taxForms: withheld, DEFECT-0101). Cite these instead of guessing.",
     parameters: {
       type: "object",
       properties: {
@@ -1717,7 +1720,7 @@ export const toolDefinitions = {
   },
   escalate_to_support: {
     name: "escalate_to_support",
-    description: "Hand the customer's issue to the AcreOS support team as a support ticket a person will answer (it appears under Help → Support). Use ONLY when the customer asks for a human or the issue needs one (billing dispute, account problem, a bug, a request Pax cannot fulfil). Never tell the customer an issue was flagged or passed to the team unless this tool returned success.",
+    description: "Hand the customer's issue to the Eighty Chains support team as a support ticket a person will answer (it appears under Help → Support). Use ONLY when the customer asks for a human or the issue needs one (billing dispute, account problem, a bug, a request Pax cannot fulfil). Never tell the customer an issue was flagged or passed to the team unless this tool returned success.",
     parameters: {
       type: "object",
       properties: {
@@ -2093,7 +2096,7 @@ export async function executeTool(
   args: Record<string, any>,
   org: Organization,
   options?: ExecuteToolOptions
-): Promise<{ success: boolean; data?: any; error?: string; refusal?: RefusalParts; requiredScope?: string }> {
+): Promise<{ success: boolean; data?: any; error?: string; refusal?: RefusalParts; requiredScope?: string; coverage?: string }> {
   try {
     // ── Witnessed-send kernel gate (2026-06-10, T0-1 elevation blueprint) ──
     // `_approved` used to be an ordinary tool arg, which meant (a) the MODEL
@@ -2118,6 +2121,21 @@ export async function executeTool(
     // allowance (aiOriginDeclarations.test.ts).
     const aiOrigin: AiCallOrigin = aiOriginForTool(origin);
     const pauseSafe = PAUSE_SAFE_TOOLS.has(toolName);
+
+    // ── Assigned leads only (2026-12-21) ──────────────────────────────────
+    // A person limited to the leads assigned to them is limited here too, by
+    // the rule the REST routes read. FIRST, before the kernel can park an ask
+    // about someone else's lead, and again on the approved replay, where the
+    // person is whoever tapped. A call that names a lead outside the scope is
+    // answered as a lead that does not exist; the cases that read leads pass
+    // `leadScope` into their query. Which tool does which is paxLeadScope.ts.
+    const leadScope = paxToolReachesLeads(toolName)
+      ? await assignedLeadScopeForUser(org, options?.userId)
+      : undefined;
+    if (leadScope) {
+      const outside = await refuseLeadOutsideScope(toolName, args, org.id, leadScope);
+      if (outside) return outside;
+    }
 
     // ── The org's Pax controls — ONE read per invocation (spec §4.2, §4.3) ─
     // Stance + switches + pause in one call, failing CLOSED. Skipped for the
@@ -2223,6 +2241,7 @@ export async function executeTool(
       // pure projection (services/sendPricing.paxSendCost) the card renders —
       // so what Pax tells the customer and what the card says are one value.
       const artifact = pendingActionArtifact(pending);
+      notePaxDelivery();
       try {
         const { paxSendCost } = await import("../services/sendPricing");
         const cost = paxSendCost(toolName, args);
@@ -2372,7 +2391,7 @@ export async function executeTool(
           status: args.status || undefined,
           type: args.type || undefined,
           countyNormalized: countyWanted || undefined,
-        });
+        }, leadScope);
         if (countyWanted !== null) {
           matching = matching.filter(l => normalizeCountyName(l.county) === countyWanted);
         }
@@ -2433,10 +2452,14 @@ export async function executeTool(
         if (!leadBeforeUpdate) return toolRefusal({ what: "No lead with that number is in this account", why: "It may have been deleted, merged, or the number came from another list", unlock: "Search your leads by name or address to find the one you mean" });
         const leadRefusal = validateLeadTransition(leadBeforeUpdate.status, String(args.status));
         if (leadRefusal) return toolRefusal({ what: "The lead's status was not changed", why: `${plainStageWords(leadRefusal)}`, unlock: `Pick one of these stages: ${LEAD_STATUSES.map(plainStageWords).join(", ")}` });
-        const updated = await storage.updateLead(args.lead_id, {
-          status: args.status,
-          notes: args.notes
-        }, org.id);
+        let updated = await storage.updateLead(args.lead_id, { status: args.status }, org.id);
+        // Added below what is there, never over it: this wrote args.notes
+        // straight over leads.notes, and nothing kept the old text.
+        const leadNote = typeof args.notes === "string" ? args.notes.trim() : "";
+        if (leadNote) {
+          const { appendLeadNote } = await import("../storage/paxNotes");
+          updated = (await appendLeadNote(org.id, args.lead_id, leadNote, controls?.timezone)) ?? updated;
+        }
         // Wave B — emits lead.status_changed ONLY when the status actually
         // moved (Pax re-asserting the current status changes nothing and
         // must not wake automations). `notes` alone yields lead.updated.
@@ -2444,7 +2467,7 @@ export async function executeTool(
           org.id,
           leadBeforeUpdate,
           updated,
-          args.notes !== undefined ? ["status", "notes"] : ["status"],
+          leadNote ? ["status", "notes"] : ["status"],
         );
         // The receipt, with the real before → after (spec §4.7). On the
         // human-approved replay the executor writes the witnessed receipt
@@ -2655,12 +2678,12 @@ export async function executeTool(
 
       case "get_wholesale_buyers": {
         const { paxGetWholesaleBuyers, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        return wholesaleOutcomeToResult(await paxGetWholesaleBuyers(org.id, { include_inactive: args.include_inactive }));
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyers(org.id, { include_inactive: args.include_inactive }, leadScope));
       }
 
       case "get_wholesale_buyer_matches": {
         const { paxGetWholesaleBuyerMatches, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        return wholesaleOutcomeToResult(await paxGetWholesaleBuyerMatches(org.id, options?.userId ?? null, { deal_id: args.deal_id }));
+        return wholesaleOutcomeToResult(await paxGetWholesaleBuyerMatches(org.id, options?.userId ?? null, { deal_id: args.deal_id }, leadScope));
       }
 
       case "get_wholesale_assignments": {
@@ -2687,14 +2710,14 @@ export async function executeTool(
 
       case "get_wholesale_blasts": {
         const { paxGetWholesaleBlasts, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        return wholesaleOutcomeToResult(await paxGetWholesaleBlasts(org.id, { deal_id: args.deal_id }));
+        return wholesaleOutcomeToResult(await paxGetWholesaleBlasts(org.id, { deal_id: args.deal_id }, leadScope));
       }
 
       case "record_buyer_blast_response": {
         // A record, not a send (FD5): what the customer says a buyer replied. The receipt names the
         // before → after of the recipient's status and notes.
         const { paxRecordBuyerBlastResponse, wholesaleOutcomeToResult } = await import("./wholesaleTools");
-        const out = await paxRecordBuyerBlastResponse(org.id, args);
+        const out = await paxRecordBuyerBlastResponse(org.id, args, leadScope);
         if (out.ok && out.receipt && !trustedApproval) {
           await recordPaxEffect({
             orgId: org.id,
@@ -3047,7 +3070,7 @@ export async function executeTool(
         const leadById = await borrowerLeadsById(org.id, [
           ...notes.map(n => n.borrowerId),
           ...acquiredRows.map(r => r.borrowerId),
-        ]);
+        ], leadScope);
         // N9-DEF-2: the rows and the statement about them come from one
         // slice. A filtered answer says it is filtered and how many of each
         // book it lists; a status word neither book uses is refused.
@@ -3062,6 +3085,8 @@ export async function executeTool(
         const { serviced, acquired } = slice;
         return { success: true, data: {
           coverage: slice.coverage,
+          // A withheld contact must not read as "none on file".
+          ...(leadScope ? { notCovered: "Borrower contact details on leads that are not assigned to the person asking. A missing contact here does not mean there is none." } : {}),
           serviced: serviced.map(n => ({
             id: n.id,
             book: "serviced",
@@ -3172,7 +3197,7 @@ export async function executeTool(
       }
       
       case "get_dashboard_stats": {
-        const stats = await storage.getDashboardStats(org.id);
+        const stats = await storage.getDashboardStats(org.id, leadScope);
         return { success: true, data: stats };
       }
       
@@ -3180,12 +3205,12 @@ export async function executeTool(
         // Counted in SQL over every lead (DEFECT-0171): `totalLeads` was the
         // length of the 5000-row capped list.
         const { leadCountsByStatusAndType } = await import("../storage/bookAggregates");
-        return { success: true, data: await leadCountsByStatusAndType(org.id) };
+        return { success: true, data: await leadCountsByStatusAndType(org.id, leadScope) };
       }
 
       // System Context
       case "get_system_context": {
-        const context = await getSystemContext(org.id);
+        const context = await getSystemContext(org.id, leadScope);
         const formatted = formatContextForAI(context);
         return { success: true, data: { summary: formatted, raw: context } };
       }
@@ -3201,7 +3226,7 @@ export async function executeTool(
         const { readSendRails } = await import("../services/paxAccountReads");
         const channel = String(args.channel ?? "");
         if (!["postcard", "letter", "email", "sms", "mms"].includes(channel)) {
-          return toolRefusal({ what: "No price was quoted", why: "That is not a way AcreOS sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
+          return toolRefusal({ what: "No price was quoted", why: "That is not a way Eighty Chains sends", unlock: "Ask for a postcard, a letter, an email, a text, or a picture text" });
         }
         const rails = await readSendRails(org.id);
         const quote = quoteOutboundSend({
@@ -3220,14 +3245,14 @@ export async function executeTool(
 
       case "get_inbox_replies": {
         const { readInboxRepliesForPax } = await import("../services/paxAccountReads");
-        return { success: true, data: await readInboxRepliesForPax(org.id, { days: args.days, limit: args.limit }) };
+        return { success: true, data: await readInboxRepliesForPax(org.id, { days: args.days, limit: args.limit, leadScope }) };
       }
 
       case "get_team_activity": {
         const { readTeamActivityForPax } = await import("../services/paxAccountReads");
         return {
           success: true,
-          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null }),
+          data: await readTeamActivityForPax(org.id, { days: args.days, role: args.role, ownerUserId: org.ownerId ?? null, leadScope }),
         };
       }
 
@@ -3291,7 +3316,7 @@ export async function executeTool(
           data: {
             ticketId: ticket.id,
             status: ticket.status,
-            message: `Support ticket #${ticket.id} was filed for a person on the AcreOS team. The customer can follow it under Help → Support.`,
+            message: `Support ticket #${ticket.id} was filed for a person on the Eighty Chains team. The customer can follow it under Help → Support.`,
           },
         };
       }
@@ -3356,9 +3381,9 @@ export async function executeTool(
         if (args.status) updates.status = args.status;
         if (args.listPrice !== undefined) updates.listPrice = String(args.listPrice);
         if (args.marketValue !== undefined) updates.marketValue = String(args.marketValue);
-        if (args.notes) updates.notes = args.notes;
 
         const propertyBeforeUpdate = await storage.getProperty(org.id, args.property_id);
+        if (!propertyBeforeUpdate) return toolRefusal({ what: "No property with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Search your properties by APN or address to find the one you mean" });
         const before: Record<string, any> = {};
         const after: Record<string, any> = {};
         for (const key of Object.keys(updates)) {
@@ -3366,14 +3391,25 @@ export async function executeTool(
           after[key] = updates[key];
         }
 
-        const property = await storage.updateProperty(args.property_id, updates, org.id);
+        let property = await storage.updateProperty(args.property_id, updates, org.id);
 
         // Wave B — property.status_changed. `propertyBeforeUpdate` is the real
         // pre-image; when the tool didn't move `status` this emits nothing.
         emitPropertyStatusChanged(org.id, propertyBeforeUpdate, property);
 
+        // Properties have no `notes` column, so the note this took was dropped
+        // while the answer said it was saved. It goes in the Research Notes box.
+        const propertyNote = typeof args.notes === "string" ? args.notes.trim() : "";
+        if (propertyNote) {
+          const { appendPropertyResearchNote } = await import("../storage/paxNotes");
+          const noted = await appendPropertyResearchNote(org.id, args.property_id, propertyNote, controls?.timezone);
+          if (!noted) return toolFailure("The note was not saved to the property", "Add it under Research Notes on the property");
+          property = noted;
+          after.noteAdded = propertyNote;
+        }
+
         invalidateContextCache(org.id);
-        return { success: true, data: { message: "Property updated successfully", property, before, after } };
+        return { success: true, data: { message: propertyNote ? "Property updated. The note is under Research Notes on the property" : "Property updated successfully", property, before, after } };
       }
 
       // Deal CRUD
@@ -3436,16 +3472,19 @@ export async function executeTool(
         const dealUpdates: Record<string, any> = {};
         if (args.status) dealUpdates.status = args.status;
         if (args.offerAmount !== undefined) dealUpdates.offerAmount = String(args.offerAmount);
-        if (args.notes) dealUpdates.notes = args.notes;
 
         // The real pre-image, by id (DEFECT-0171): `find` over the 5000-row
         // capped list missed older deals, so the receipt's "before" values
         // were undefined and the stage-change event was dropped.
         const dealBeforeUpdate = await storage.getDeal(org.id, args.deal_id);
+        // Checked for every change: an amount or a note on a deal that is not
+        // here used to answer "Deal updated successfully".
+        if (!dealBeforeUpdate || dealBeforeUpdate.status === "deleted") return toolRefusal({ what: "No deal with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Open Deals to find the one you mean" });
+        // Notes are added to, never replaced: the customer's own are in there.
+        if (args.notes) dealUpdates.notes = [dealBeforeUpdate.notes, args.notes].filter(Boolean).join("\n\n");
         // The state machine, as every other writer (audit of 9ed61f4: this
         // wrote any string the model supplied).
         if (dealUpdates.status !== undefined) {
-          if (!dealBeforeUpdate) return toolRefusal({ what: "No deal with that number is in this account", why: "It may have been deleted, or the number came from another list", unlock: "Open Deals to find the one you mean" });
           const refusal = validateDealTransition(dealBeforeUpdate.status, String(dealUpdates.status));
           if (refusal) return toolRefusal({ what: "The deal's stage was not changed", why: `${plainStageWords(refusal)}`, unlock: `Pick one of these stages: ${DEAL_STATUSES.map(plainStageWords).join(", ")}` });
         }
@@ -4741,7 +4780,7 @@ export async function executeTool(
         // the 5000-row capped list dropped. Counted over the whole book; the
         // list is the longest-waiting, at most the cap.
         const { staleLeadsForPax } = await import("../storage/paxToolReads");
-        const { count: staleCount, rows: staleLeads } = await staleLeadsForPax(org.id, cutoffDate);
+        const { count: staleCount, rows: staleLeads } = await staleLeadsForPax(org.id, cutoffDate, leadScope);
 
         return {
           success: true,
@@ -4994,9 +5033,16 @@ export async function executeTool(
       }
 
       default:
-        return toolRefusal({ what: "That action does not exist", why: "I tried to use an action AcreOS does not have", unlock: "Ask again in other words, and I will use one it does have" });
+        return toolRefusal({ what: "That action does not exist", why: "I tried to use an action Eighty Chains does not have", unlock: "Ask again in other words, and I will use one it does have" });
     }
     })();
+
+    // Something was really done, so the turn is not a failed answer (founder
+    // ruling 24). A helper's own tool calls note theirs; a support ticket is
+    // pause-safe but is still filed.
+    if (outcome.success && toolName !== "spawn_subagent" && (!pauseSafe || toolName === "escalate_to_support")) {
+      notePaxDelivery();
+    }
 
     if (!pauseSafe && !trustedApproval && outcome.success && !receiptWritten) {
       // Never into the tool path: the effect already happened, and a
@@ -5027,6 +5073,13 @@ export async function executeTool(
       }
     }
 
+    // Say what a narrowed answer covers, so "20 leads" is not relayed as the
+    // whole account's number.
+    const leadRule = PAX_LEAD_RULES[toolName];
+    if (leadScope && outcome.success && leadRule?.kind === "scoped" && leadRule.narrowsRead) {
+      const covers = "Covers only the leads assigned to the person asking, not the whole account.";
+      return { ...outcome, coverage: outcome.coverage ? `${outcome.coverage} ${covers}` : covers };
+    }
     return outcome;
   } catch (error: any) {
     logger.warn("[executeTool] tool threw", { metadata: { toolName, err: error instanceof Error ? error.message : String(error) } });

@@ -19,6 +19,7 @@ import {
   assessClimateRisk,
 } from "./environmentalIntelligence";
 import { clock } from "../utils/clock";
+import { unansweredCoreChecks } from "./dueDiligenceEngine";
 
 interface ReportResult {
   pdf: Buffer;
@@ -47,6 +48,7 @@ function fmt$(n: number | null | undefined): string {
 function riskBadge(risk: string): string {
   if (risk === "low") return "✓";
   if (risk === "medium") return "△";
+  if (risk === "unknown") return "—"; // not checked is not a fail
   return "✗";
 }
 
@@ -106,7 +108,9 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
 
   // Gather all data in parallel — target <3 seconds
   const [ddResult, lcsResult, compsResult, valuationResult] = await Promise.allSettled([
-    import("./dueDiligenceEngine").then(m => m.runAutoDueDiligence(propertyId, orgId, lat, lng, propertyAcres, propertyStateCode)),
+    // No coordinates, no lookups: 0,0 is a point in the Atlantic, and it came
+    // back with no flood zone and no wetlands.
+    !property?.latitude || !property?.longitude ? null : import("./dueDiligenceEngine").then(m => m.runAutoDueDiligence(propertyId, orgId, lat, lng, propertyAcres, propertyStateCode)),
     import("./landCredit").then(m => {
       const svc = m.landCredit;
       return svc.calculateCreditScore(String(orgId), String(propertyId));
@@ -145,7 +149,11 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
     }
   }
 
-  const riskLevel = redFlags >= 3 ? "high" : redFlags >= 1 ? "medium" : "low";
+  // "Low" is a claim that the flood, wetlands and EPA checks came back clean.
+  // With any of them unanswered and nothing found, the report says so instead.
+  const notChecked = unansweredCoreChecks(dd?.checks);
+  const riskLevel =
+    redFlags >= 3 ? "high" : redFlags >= 1 ? "medium" : notChecked.length > 0 ? "not assessed" : "low";
 
   // ─── Generate 6-page PDF ────────────────────────────────────────────
   const doc = new jsPDF({ unit: "in", format: "letter" });
@@ -180,12 +188,15 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
   doc.setFontSize(9);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...DARK);
-  const summaryText = riskLevel === "low"
+  const unchecked = notChecked.length > 0 ? ` Not checked, no answer from the source: ${notChecked.join(", ")}.` : "";
+  const summaryText = riskLevel === "not assessed"
+    ? `This report cannot say whether the property is low risk.${unchecked} Check these yourself before relying on it.`
+    : riskLevel === "low"
     ? "This property shows favorable characteristics across most dimensions. Environmental checks are clear, and market conditions support the investment thesis."
     : riskLevel === "medium"
       ? "This property shows mixed signals. Some environmental or access concerns warrant further investigation before proceeding."
       : "This property has multiple risk factors that require careful evaluation. Review the detailed findings on the following pages before making a decision.";
-  doc.text(summaryText, margin, y, { maxWidth: pageWidth - margin * 2 });
+  doc.text(riskLevel === "not assessed" ? summaryText : `${summaryText}${unchecked}`, margin, y, { maxWidth: pageWidth - margin * 2 });
 
   // Footer
   doc.setFontSize(7);
@@ -304,7 +315,7 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
       if (climateRisk.overallRisk === "unknown") {
         // This section only ever printed for a drought/coastal HIT. In a
         // document called "due diligence", printing nothing is read as "we
-        // checked and found nothing" — so a state AcreOS has no climate data
+        // checked and found nothing" — so a state Eighty Chains has no climate data
         // for silently produced a clean bill of health. State the absence.
         doc.setFontSize(9);
         doc.setFont("helvetica", "bold");
@@ -353,7 +364,7 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
   y = addRow(doc, "Land Cover", dd?.checks?.landCover?.dominantCover || "Unknown", y, margin);
   y = addRow(doc, "Road Access", dd?.checks?.roadAccess?.roadType ? `${dd.checks.roadAccess.roadType} (${dd.checks.roadAccess.nearestRoadDistanceFeet || "?"} ft)` : "Unknown", y, margin);
   y = addRow(doc, "Utilities", property?.utilities
-    ? Object.entries(property.utilities).filter(([, v]) => v).map(([k]) => k).join(", ") || "None"
+    ? Object.entries(property.utilities).filter(([, v]) => v).map(([k]) => k).join(", ") || "None on record"
     : "Unknown", y, margin);
 
   // ─── Page 4: Market Analysis ────────────────────────────────────────
@@ -464,7 +475,7 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
     "OpenStreetMap — Road access analysis",
     "USDA Web Soil Survey — Soil type & farmland class",
     "USGS Elevation — Topography/slope",
-    "AcreOS Land Credit — 6-dimension scoring",
+    "Eighty Chains Land Credit — 6-dimension scoring",
     "County records — Comparable sales",
     "USDA NASS — Agricultural land values",
     "Census Bureau — Demographics",
@@ -497,7 +508,7 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
   doc.setFontSize(7);
   // Honest count: the footer claims exactly the sources enumerated on the
   // Data Sources & Methodology page above — never a marketing number.
-  doc.text(`Powered by AcreOS — ${sources.length} data sources analyzed`, margin, 10.3);
+  doc.text(`Powered by Eighty Chains — ${sources.length} data sources analyzed`, margin, 10.3);
 
   const pdf = Buffer.from(doc.output("arraybuffer"));
 
@@ -534,7 +545,7 @@ export async function generatePreviewReport(apn: string, state: string): Promise
   doc.setFontSize(9);
   doc.setTextColor(...GRAY);
   doc.text(
-    "This is a preview of the full 6-page Due Diligence Report. Sign up for AcreOS to access the complete report with environmental checks, market analysis, financial projections, and more.",
+    "This is a preview of the full 6-page Due Diligence Report. Sign up for Eighty Chains to access the complete report with environmental checks, market analysis, financial projections, and more.",
     margin,
     y,
     { maxWidth: pageWidth - margin * 2 },
@@ -557,7 +568,7 @@ export async function generatePreviewReport(apn: string, state: string): Promise
 
   doc.setFontSize(9);
   doc.setTextColor(...GRAY);
-  doc.text("Full environmental analysis requires a free AcreOS account.", margin, y);
+  doc.text("Full environmental analysis requires a free Eighty Chains account.", margin, y);
 
   return Buffer.from(doc.output("arraybuffer"));
 }

@@ -7,6 +7,7 @@ import { activityLogger } from "./activityLogger";
 import { wsServer } from "../websocket";
 import { clock } from "../utils/clock";
 import { pauseSequencesOnResponse } from "./leadResponse";
+import { mayMoveToResponded } from "./leadRespondedStatus";
 
 const HMAC_SECRET = process.env.INBOUND_EMAIL_HMAC_SECRET
   || process.env.SESSION_SECRET
@@ -138,12 +139,12 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
       );
     }
 
-    // Mark lead as responded
+    // Mark lead as responded, unless it is already past that stage.
     await db.update(leads).set({
       status: "responded",
       updatedAt: clock.now(),
     }).where(
-      and(eq(leads.id, leadId), eq(leads.organizationId, lead.organizationId))
+      and(eq(leads.id, leadId), eq(leads.organizationId, lead.organizationId), mayMoveToResponded())
     );
 
     // TTFM companion metric — the org's first seller response. Idempotent
@@ -220,13 +221,11 @@ export async function getLeadEmailThread(leadId: number, organizationId: number)
     .orderBy(leadEmails.receivedAt);
 }
 
-/**
- * Mark emails as read.
- */
-export async function markEmailsRead(emailIds: number[], organizationId: number): Promise<void> {
+/** Mark emails on ONE lead's thread as read. */
+export async function markEmailsRead(emailIds: number[], organizationId: number, leadId: number): Promise<void> {
   for (const id of emailIds) {
     await db.update(leadEmails).set({ readAt: clock.now() }).where(
-      and(eq(leadEmails.id, id), eq(leadEmails.organizationId, organizationId))
+      and(eq(leadEmails.id, id), eq(leadEmails.organizationId, organizationId), eq(leadEmails.leadId, leadId))
     );
   }
 }

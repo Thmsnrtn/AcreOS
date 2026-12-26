@@ -361,7 +361,7 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
               </span>
             </div>
             <DataProvenanceChip
-              source={`AcreOS comp analysis (${analysis.sampleSize} comps)`}
+              source={`Eighty Chains comp analysis (${analysis.sampleSize} comps)`}
               classification="estimate"
             />
           </CardContent>
@@ -388,9 +388,9 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
                   {formatCurrency(data.offerPrices.conservative.min)} - {formatCurrency(data.offerPrices.conservative.max)}
                 </p>
                 <p className="text-xs text-muted-foreground mt-1 m-0">40-50% of market value</p>
-                <DataProvenanceChip source="AcreOS comp analysis" classification="estimate" className="mt-1" />
+                <DataProvenanceChip source="Eighty Chains comp analysis" classification="estimate" className="mt-1" />
               </li>
-              <li className="p-3 rounded-md bg-acr-accent dark:bg-acr-accent/20 border border-acr-accent dark:border-acr-accent">
+              <li className="p-3 rounded-md bg-acr-accent/10 dark:bg-acr-accent/20 border border-acr-accent dark:border-acr-accent">
                 <div className="flex items-center gap-2 mb-1">
                   <Badge variant="outline" className="bg-acr-accent/15 dark:bg-acr-accent/40 text-acr-accent dark:text-acr-accent border-acr-accent dark:border-acr-accent">
                     Standard
@@ -400,7 +400,7 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
                   {formatCurrency(data.offerPrices.standard.min)} - {formatCurrency(data.offerPrices.standard.max)}
                 </p>
                 <p className="text-xs text-muted-foreground mt-1 m-0">50-65% of market value</p>
-                <DataProvenanceChip source="AcreOS comp analysis" classification="estimate" className="mt-1" />
+                <DataProvenanceChip source="Eighty Chains comp analysis" classification="estimate" className="mt-1" />
               </li>
               <li className="p-3 rounded-md bg-acr-warn-soft dark:bg-acr-warn-soft/20 border border-acr-warn-soft dark:border-acr-warn-soft">
                 <div className="flex items-center gap-2 mb-1">
@@ -412,7 +412,7 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
                   {formatCurrency(data.offerPrices.aggressive.min)} - {formatCurrency(data.offerPrices.aggressive.max)}
                 </p>
                 <p className="text-xs text-muted-foreground mt-1 m-0">65-80% of market value</p>
-                <DataProvenanceChip source="AcreOS comp analysis" classification="estimate" className="mt-1" />
+                <DataProvenanceChip source="Eighty Chains comp analysis" classification="estimate" className="mt-1" />
               </li>
             </ul>
           </CardContent>

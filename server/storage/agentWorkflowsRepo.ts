@@ -73,6 +73,32 @@ export interface PaxPromptTaskView {
   updatedAt: Date | null;
 }
 
+/**
+ * What Pax answered on a scheduled run belongs to the conversation of the
+ * person who scheduled the prompt, and a Pax conversation is private
+ * (aiRepo.ts). The team still sees that the prompt exists, when it runs and
+ * whether it succeeded; the answer's text and the link to the conversation go
+ * only to that person. A prompt whose person was never recorded ("unknown")
+ * shows its answer to no one.
+ */
+export function promptTaskAsSeenBy(view: PaxPromptTaskView, userId: string): PaxPromptTaskView {
+  return view.userId === userId ? view : { ...view, lastRunSummary: null, lastRunConversationId: null };
+}
+
+const PRIVATE_RUN_SUMMARY = "Only the person who scheduled this prompt can see Pax's answer.";
+
+/** The same rule on a task's run history. Tasks that are not Pax prompts are unchanged. */
+export function taskRunsAsSeenBy(
+  task: Pick<ScheduledTask, "type" | "config">,
+  runs: ScheduledTaskRun[],
+  userId: string,
+): ScheduledTaskRun[] {
+  if (task.type !== "pax_prompt" || task.config?.userId === userId) return runs;
+  // Only a successful run's summary is Pax's answer; a failed or skipped run
+  // carries the system's own words about the run, which the team may read.
+  return runs.map((r) => (r.status === "success" ? { ...r, summary: PRIVATE_RUN_SUMMARY, conversationId: null } : r));
+}
+
 export const agentWorkflowsRepo = {
   // Agent Tasks — extracted from the god-class 2026-09-06 alongside the
   // empty-patch guard below. They belong here rather than in storage.ts:

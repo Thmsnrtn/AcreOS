@@ -41,6 +41,7 @@ import { queryClient } from "@/lib/queryClient";
 import { ScoreBreakdownCard, TcpaConsentBadge, TcpaConsentToggle } from "@/pages/leads";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import { LeadOutreachLanguage } from "@/components/growth/LeadOutreachLanguage";
+import { LeadDocuments } from "@/components/leads/LeadDocuments";
 import { MakeDealAction } from "@/components/leads/MakeDealAction";
 import { ClickToCallAction } from "@/components/leads/ClickToCallAction";
 import type { Lead } from "@shared/schema";
@@ -423,6 +424,8 @@ export function LeadDetailContent({
                 </CardContent>
               </Card>
             )}
+
+            <LeadDocuments leadId={lead.id} />
 
             <Card className="glass-panel">
               <CardContent className="pt-6">

@@ -7,7 +7,7 @@
  * (server/services/periodicStatements/predicate.ts) reads them at Gates 1–2:
  * a note that is not both is out of §1026.41 scope. Like the servicing
  * arrangement, these are records of what the operator declares from the loan
- * documents, not determinations AcreOS makes.
+ * documents, not determinations Eighty Chains makes.
  *
  * Data only — browser-safe. Shared by the commit route, the per-note PATCH
  * and the two client controls so the questions cannot drift between them.
@@ -43,7 +43,7 @@ export const NOTE_SCOPE_QUESTIONS: ReadonlyArray<{
 
 /** The one sentence that says what the answers turn on — shown beside every control. */
 export const NOTE_SCOPE_EFFECT =
-  "AcreOS prepares periodic statements only for consumer-purpose loans secured by a dwelling. These are your declarations from the loan documents — AcreOS does not determine them for you.";
+  "Eighty Chains prepares periodic statements only for consumer-purpose loans secured by a dwelling. These are your declarations from the loan documents — Eighty Chains does not determine them for you.";
 
 export function isNoteScopeDeclaration(v: unknown): v is NoteScopeDeclaration {
   if (typeof v !== "object" || v === null) return false;
