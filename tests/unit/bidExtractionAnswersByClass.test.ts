@@ -65,10 +65,16 @@ vi.mock("../../server/services/aiRouter", () => ({
     return { content: h.modelReply ?? "" };
   },
 }));
+// Rewritten 2026-12-21: this mocked pdf-parse as a callable default, which the
+// installed 2.x does not have, so the suite passed while every real PDF was
+// refused. The fake has the 2.x shape now; bidPdfIsRead.test.ts uses the real one.
 vi.mock("pdf-parse", () => ({
-  default: async () => {
-    if (h.pdfFault) throw h.pdfFault;
-    return { text: h.pdfText };
+  PDFParse: class {
+    async getText() {
+      if (h.pdfFault) throw h.pdfFault;
+      return { pages: [{ num: 1, text: h.pdfText }], total: 1 };
+    }
+    async destroy() {}
   },
 }));
 
@@ -176,7 +182,7 @@ describe("the parser is loaded outside the parse's try", () => {
     const src = stripComments(readFileSync("server/routes-bid-estimates.ts", "utf8"));
     const load = src.indexOf('await import("pdf-parse")');
     const tryAt = src.indexOf("try {", load);
-    const parseAt = src.indexOf("await pdfParse(file.buffer)");
+    const parseAt = src.indexOf("await readPdf(file.buffer)");
     expect(load).toBeGreaterThan(-1);
     expect(tryAt).toBeGreaterThan(load);
     expect(parseAt).toBeGreaterThan(tryAt);

@@ -103,6 +103,7 @@ const complianceCheckSchema = z.object({
 // Buyer Matching
 const buyerProfileSchema = z.object({
   leadId: z.number().optional(),
+  targetStates: z.array(z.string()).optional(),
   targetCounties: z.array(z.string()).optional(),
   priceRangeMin: z.number().optional(),
   priceRangeMax: z.number().optional(),
@@ -667,6 +668,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       // and only fields the caller actually supplied are set — a profile
       // created with no flat fields stores the same nulls it always did.
       const preferences = {
+        ...(body.targetStates !== undefined ? { states: body.targetStates } : {}),
         ...(body.targetCounties !== undefined ? { counties: body.targetCounties } : {}),
         ...(body.priceRangeMin !== undefined ? { minPrice: body.priceRangeMin } : {}),
         ...(body.priceRangeMax !== undefined ? { maxPrice: body.priceRangeMax } : {}),

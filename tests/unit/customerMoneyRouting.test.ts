@@ -9,13 +9,13 @@
  *
  *   V1  `routes-borrower.ts` called `stripe.checkout.sessions.create(params)`
  *       with NO second argument. Consumer mortgage payments settled into
- *       AcreOS's own platform balance with no payout path, for any org — even
+ *       Eighty Chains' own platform balance with no payout path, for any org — even
  *       one that had never connected Stripe. A grep for banned parameter names
  *       finds nothing wrong with a missing argument.
  *
  *   V2  `stripeConnect.createPaymentIntent` built `transfer_data.destination`
  *       plus a 2.5% `application_fee_amount` without `on_behalf_of`, making
- *       AcreOS the settlement merchant AND taking a cut.
+ *       Eighty Chains the settlement merchant AND taking a cut.
  *
  * So the four properties pinned here are the ones an omission breaks:
  *
@@ -25,8 +25,8 @@
  *   2. An org with no usable processor is REFUSED with a typed reason, and
  *      ZERO Stripe charge calls are made. No platform fallback exists.
  *   3. No customer-money call carries a platform take, at any nesting depth.
- *   4. AcreOS-as-vendor subscription billing is UNCHANGED — it still charges
- *      on AcreOS's own account with no `stripeAccount` scope, because AcreOS
+ *   4. Eighty Chains-as-vendor subscription billing is UNCHANGED — it still charges
+ *      on Eighty Chains' own account with no `stripeAccount` scope, because Eighty Chains
  *      really is the merchant for its own subscriptions.
  *
  * Everything runs against injected ports and a fake Stripe: no DATABASE_URL
@@ -211,7 +211,7 @@ describe("resolveOrgCardProcessor — refuses instead of falling back", () => {
 
   it("has no branch that returns a platform account — every refusal stays a refusal", async () => {
     // Exhaustive over the failure states: none of them may hand back an
-    // account id, and in particular none may hand back AcreOS's.
+    // account id, and in particular none may hand back Eighty Chains'.
     const failures: CustomerMoneyRoutingDeps[] = [
       deps({ isSimulated: () => true }),
       deps({ getConnectedAccountId: async () => null }),
@@ -232,7 +232,7 @@ describe("resolveOrgCardProcessor — refuses instead of falling back", () => {
 
   it("tells the BORROWER what's unavailable without telling them to connect Stripe", async () => {
     // A borrower cannot connect their lender's processor. Sending them to
-    // AcreOS settings would be both useless and a hint that AcreOS collects.
+    // Eighty Chains settings would be both useless and a hint that Eighty Chains collects.
     const routing = await resolveOrgCardProcessor(
       7,
       deps({ getConnectedAccountId: async () => null }),
@@ -443,7 +443,7 @@ describe("stripeConnect customer-money calls — scoped, feeless, refusing", () 
 
     const link = await stripeConnectService.getPaymentLink(7, 42, 1200);
 
-    // Stripe hosts it — not an AcreOS route, and definitely not /pay/<secret>.
+    // Stripe hosts it — not an Eighty Chains route, and definitely not /pay/<secret>.
     expect(link.url).toMatch(/^https:\/\/buy\.stripe\.com\//);
     expect(link.url).not.toContain("/pay/");
     expect(link.url).not.toContain("client_secret");
@@ -594,7 +594,7 @@ describe("ratchet — every customer-money Stripe call is org-scoped", () => {
     expect(
       offenders,
       "A customer-money Stripe call with no `stripeAccount` scope settles into " +
-        "AcreOS's own platform balance — the exact V1 defect (a missing second " +
+        "Eighty Chains' own platform balance — the exact V1 defect (a missing second " +
         "argument, which no banned-identifier grep can catch). Build it with " +
         `prepareCustomerMoneyCall() / customerMoneyReadOptions().\n${offenders.join("\n")}`,
     ).toEqual([]);
@@ -635,14 +635,14 @@ describe("ratchet — every customer-money Stripe call is org-scoped", () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-// 7. AcreOS-as-vendor billing is a DIFFERENT lane and must stay unchanged
+// 7. Eighty Chains-as-vendor billing is a DIFFERENT lane and must stay unchanged
 // ───────────────────────────────────────────────────────────────────────────
 
-describe("AcreOS-as-vendor subscription billing is untouched", () => {
-  it("subscription checkout still charges on AcreOS's own account (no stripeAccount scope)", async () => {
-    // AcreOS really IS the merchant for its own subscriptions — this lane is
+describe("Eighty Chains-as-vendor subscription billing is untouched", () => {
+  it("subscription checkout still charges on Eighty Chains' own account (no stripeAccount scope)", async () => {
+    // Eighty Chains really IS the merchant for its own subscriptions — this lane is
     // doctrine-permitted, and scoping it to a customer's account would break
-    // AcreOS's revenue. Pinned so a future custody sweep doesn't "fix" it.
+    // Eighty Chains' revenue. Pinned so a future custody sweep doesn't "fix" it.
     vi.doMock("../../server/stripeClient", () => ({
       STRIPE_API_VERSION: "2026-02-25.clover",
       getUncachableStripeClient: async () => ({
@@ -665,7 +665,7 @@ describe("AcreOS-as-vendor subscription billing is untouched", () => {
     expect(call!.options?.stripeAccount).toBeUndefined();
     expect(call!.params.mode).toBe("subscription");
     // Vendor billing carries no application fee either — there is no third
-    // party to split with; AcreOS is simply the merchant.
+    // party to split with; Eighty Chains is simply the merchant.
     expect(() => assertNoPlatformTake("subscription_checkout", call!.params)).not.toThrow();
     vi.doUnmock("../../server/stripeClient");
   });

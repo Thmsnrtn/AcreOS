@@ -72,6 +72,11 @@ export class RealDbDriver implements WalkDriver {
       } as never)
       .returning();
     this.orgId = org.id;
+    // Every product path that sets organizations.owner_id writes the owner's
+    // active member row (server/services/orgOwnerRow.ts), so a walk org has one
+    // too. Without it a workflow notice has nobody to reach.
+    const { ensureActiveOwnerRow } = await import("../../../server/services/orgOwnerRow");
+    await ensureActiveOwnerRow(db, { organizationId: org.id, userId: `${tag}-owner` });
     this.app = await this.buildApp(spec);
     return { orgId: org.id };
   }
@@ -306,6 +311,8 @@ export class RealDbDriver implements WalkDriver {
           );
       }
     }
+    // The owner's row is setupOrg's, not the spec's, so it goes for every walk.
+    await pool.query(`DELETE FROM team_members WHERE organization_id = $1`, [numericOrg]);
     if (retainOrgForAuditTrail) return;
     await pool.query(`DELETE FROM organizations WHERE id = $1`, [numericOrg]);
   }

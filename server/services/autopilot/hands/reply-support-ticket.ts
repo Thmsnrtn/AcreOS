@@ -2,12 +2,13 @@
  * Founder Autopilot — reply_support_ticket hand (Stage 2, the Support role
  * worker's only customer-facing effect).
  *
- * Answers a ticket an AcreOS customer opened: the reply is written on the
- * ticket thread (what the customer sees in-app) and the customer is told by
- * SYSTEM mail on the AcreOS identity. The recipient is never model-chosen — it
+ * Answers a ticket an Eighty Chains customer opened: the reply is written on the
+ * ticket thread (what the customer sees under Help → Support) and the customer
+ * is told by SYSTEM mail on the Eighty Chains identity, both through the shared writer
+ * (customerComms/supportReply.ts). The recipient is never model-chosen — it
  * is the user who opened the ticket, read from the ticket row — so this hand
  * cannot be pointed at a customer's seller, buyer or borrower (founder rulings
- * 2026-07-17 / 2026-08-16: the autopilot only ever mails AcreOS's own users).
+ * 2026-07-17 / 2026-08-16: the autopilot only ever mails Eighty Chains' own users).
  *
  * Governance: customer-facing → requiresApproval (the registry refuses it
  * otherwise). A model call FREEZES it as a pending action; it runs only on a
@@ -19,26 +20,11 @@ import { and, eq } from "drizzle-orm";
 import { registerHand } from "./registry";
 import { handError, type HandResult } from "./types";
 import { unscopedForPlatformOps } from "../../../utils/orgScopedDb";
-import { organizations, supportTickets, teamMembers } from "@shared/schema";
-import { users } from "@shared/models/auth";
-import { sendEmail } from "../../emailService";
-import { filterSuppressed } from "../../emailSuppressions";
+import { supportTickets } from "@shared/schema";
 import { logger } from "../../../utils/logger";
 import { clock } from "../../../utils/clock";
 
 const NAME = "reply_support_ticket";
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-/** Plain-text reply → minimal HTML paragraphs. Pure. */
-function replyToHtml(message: string): string {
-  return message
-    .split(/\n{2,}/)
-    .map((p) => `<p>${escapeHtml(p.trim()).replace(/\n/g, "<br>")}</p>`)
-    .join("\n");
-}
 
 async function handler(input: Record<string, unknown>): Promise<HandResult> {
   const started = clock.nowMs();
@@ -51,8 +37,8 @@ async function handler(input: Record<string, unknown>): Promise<HandResult> {
       return { success: false, output: "reply_support_ticket: 'ticket_id', 'organization_id' and a non-empty 'message' are required.", durationMs: clock.nowMs() - started };
     }
     // Platform-scope read by ticket id: the Support worker serves every
-    // customer of AcreOS (the business's own support desk).
-    const db = unscopedForPlatformOps("Solene support reply hand: AcreOS's own support desk answers the ticket an AcreOS customer opened (witnessed send)");
+    // customer of Eighty Chains (the business's own support desk).
+    const db = unscopedForPlatformOps("Solene support reply hand: Eighty Chains' own support desk answers the ticket an Eighty Chains customer opened (witnessed send)");
     const [ticket] = await db.select().from(supportTickets).where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, organizationId))).limit(1);
     if (!ticket) {
       return { success: false, output: `reply_support_ticket: ticket #${ticketId} not found in org ${organizationId}.`, durationMs: clock.nowMs() - started };
@@ -77,45 +63,10 @@ async function handler(input: Record<string, unknown>): Promise<HandResult> {
       })
       .where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, ticket.organizationId)));
 
-    // Tell the customer by SYSTEM mail. The recipient is the ticket opener —
-    // and only while that user still belongs to the ticket's organization (its
-    // owner or a team member). Anyone else gets nothing by mail; the reply
-    // stays on the ticket in-app.
-    const [u] = await db
-      .select({ email: users.email, firstName: users.firstName })
-      .from(users)
-      .where(eq(users.id, ticket.userId))
-      .limit(1);
-    const [org] = await db
-      .select({ ownerId: organizations.ownerId })
-      .from(organizations)
-      .where(eq(organizations.id, ticket.organizationId))
-      .limit(1);
-    const [member] = await db
-      .select({ id: teamMembers.id })
-      .from(teamMembers)
-      .where(and(eq(teamMembers.organizationId, ticket.organizationId), eq(teamMembers.userId, ticket.userId)))
-      .limit(1);
-    const belongs = org?.ownerId === ticket.userId || !!member;
-    let emailed = false;
-    let emailNote = u?.email ? "the ticket opener no longer belongs to the ticket's organization; reply left in-app only" : "no email on file for the ticket opener";
-    if (u?.email && belongs) {
-      const { allowed } = await filterSuppressed([u.email]);
-      if (allowed.length === 0) {
-        emailNote = "ticket opener has unsubscribed/suppressed; reply left in-app only";
-      } else {
-        const r = await sendEmail({
-          to: u.email,
-          subject: `Re: ${ticket.subject} [ticket #${ticketId}]`,
-          html: `${replyToHtml(message)}\n<p>You can reply on the ticket in AcreOS → Settings → Support.</p>`,
-          // AcreOS answering its own customer about AcreOS: the system lane, stated.
-          purpose: "system",
-          isCampaignEmail: false,
-        });
-        emailed = r.success;
-        emailNote = r.success ? "emailed" : `email failed: ${r.error ?? r.errorType ?? "unknown"}`;
-      }
-    }
+    // The canonical writer already emailed the ticket opener (one shared step
+    // for every agent reply); this hand only reports what happened.
+    const emailed = posted.email?.emailed ?? false;
+    const emailNote = posted.email?.note ?? "no email outcome was reported; the reply is on the ticket";
     logger.info("[autopilot/hands] reply_support_ticket", { metadata: { ticketId, resolve, emailed } });
     return {
       success: true,
@@ -132,7 +83,7 @@ registerHand({
   schema: {
     name: NAME,
     description:
-      "Reply to a support ticket an AcreOS customer opened: the reply is posted on the ticket and the customer is notified by AcreOS system mail (the recipient is always the ticket opener — never a free-form address). Set resolve=true only when the reply fully answers the request. REQUIRES a founder tap or a founder-issued support grant.",
+      "Reply to a support ticket an Eighty Chains customer opened: the reply is posted on the ticket and the customer is notified by Eighty Chains system mail (the recipient is always the ticket opener — never a free-form address). Set resolve=true only when the reply fully answers the request. REQUIRES a founder tap or a founder-issued support grant.",
     input_schema: {
       type: "object",
       properties: {

@@ -186,6 +186,7 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
       parentCount: 1,
       totalChildLots: 3,
       soldChildLots: 2,
+      soldLotsWithoutPrice: 0,
       totalParentBasisCents: 12_000_050,
       totalSoldProceedsCents: 9_500_025,
       recoveredPct: 79,
@@ -299,6 +300,7 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
       totalParentAcres: 20,
       parentBasisCents: 5_000_025,
       soldChildCount: 1,
+      soldWithoutPriceCount: 0,
       soldProceedsCents: 2_100_050,
       remainingChildCount: 2,
       remainingChildAcres: 15,
@@ -306,5 +308,43 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
       breakevenAtCurrentAskingCents: 5_000_025 - 2_100_050 - 1_500_000,
       pipelineCounts: { sold: 1, listed: 1, owned: 1 },
     });
+  });
+
+  it("a lot sold with no recorded price is sold, and its proceeds are unknown rather than $0", async () => {
+    const [org] = await q<{ id: number }>("INSERT INTO organizations (name, slug, owner_id) VALUES ($1, $1, $2) RETURNING id", `${tag}-np`, `${tag}-onp`);
+    try {
+      const app = await appFor(org.id);
+      const parentId = (await q<{ id: number }>(
+        "INSERT INTO properties (organization_id, apn, county, state, size_acres, status, purchase_price) VALUES ($1, $2, 'Worcester', 'MA', '20', 'owned', 50000) RETURNING id",
+        org.id, `${tag}-np-parent`,
+      ))[0].id;
+      const lot = (n: string, acres: string, status: string, list: number | null, sold: number | null) =>
+        q(
+          "INSERT INTO properties (organization_id, apn, county, state, size_acres, status, parent_parcel_id, child_lot_number, list_price, sold_price) VALUES ($1, $2, 'Worcester', 'MA', $3, $4, $5, $6, $7, $8)",
+          org.id, `${tag}-np-${n}`, acres, status, parentId, n, list, sold,
+        );
+      await lot("1", "5", "sold", 20000, 21000);
+      await lot("2", "7", "sold", 15000, null);
+      await lot("3", "8", "listed", 30000, null);
+
+      const res = await request(app).get(`/api/parcels/${parentId}/subdivision`);
+      expect(res.status).toBe(200);
+      expect(res.body.metrics).toMatchObject({
+        soldChildCount: 2,
+        soldWithoutPriceCount: 1,
+        soldProceedsCents: 2_100_000,
+        remainingChildCount: 1,
+        remainingChildAcres: 8,
+        // Both subtract the proceeds, and one lot's are missing.
+        blendedCostPerRemainingAcreCents: null,
+        breakevenAtCurrentAskingCents: null,
+      });
+
+      const dash = await request(app).get("/api/subdivider/dashboard");
+      expect(dash.status).toBe(200);
+      expect(dash.body).toMatchObject({ soldChildLots: 2, soldLotsWithoutPrice: 1, totalSoldProceedsCents: 2_100_000 });
+    } finally {
+      await q("DELETE FROM organizations WHERE id = $1", org.id);
+    }
   });
 });

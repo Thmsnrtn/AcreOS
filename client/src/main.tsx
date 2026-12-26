@@ -152,10 +152,10 @@ createRoot(document.getElementById("root")!).render(
       signUpFallbackRedirectUrl="/onboarding-v2"
       appearance={{
         // Clerk's default brand color is purple (#6c47ff). Override to our
-        // terracotta primary so the Sign In / Sign Up widgets match the
-        // rest of AcreOS. Hex mirrors hsl(18 48% 52%) = terracotta.
+        // Fieldstone's Pine so the Sign In / Sign Up widgets match the
+        // rest of the app. Hex = --acr-brand (light) in index.css.
         variables: {
-          colorPrimary: "#c17a4c",
+          colorPrimary: "#174B40",
           borderRadius: "0.625rem",
           fontFamily: "inherit",
         },

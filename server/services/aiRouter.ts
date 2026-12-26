@@ -9,6 +9,7 @@ import { MODELS, priceFor, isKnownModel, OPENAI_DIRECT_MODELS, openAiModelIdFor 
 import { ANTHROPIC_CACHE_MIN_CHARS } from "./promptCache";
 import { checkQuota, recordUsage, AIQuotaExceeded } from "./aiQuotaService";
 import { withAiConcurrencySlot } from "./aiConcurrency";
+import { reportAiCreditRefusal } from "./aiProviderCredit";
 import {
   recordAiCall as recordCascadeCall,
   complexityClassFromTaskType,
@@ -732,7 +733,7 @@ function getOpenRouterClient(): OpenAI | null {
       maxRetries: 1,
       defaultHeaders: {
         "HTTP-Referer": "https://acreos.fly.dev",
-        "X-Title": "AcreOS",
+        "X-Title": "Eighty Chains",
       },
     });
   }
@@ -1284,9 +1285,11 @@ async function routeAITaskUnbounded(
       await assertWithinAiCostCeiling(config.orgId ?? null, {
         origin: callOrigin,
         failClosed: callOrigin === "background",
+        holdsConcurrencySlot: true,
       });
     } catch (err) {
-      if ((err as { code?: string })?.code === "AI_COST_CEILING_EXCEEDED") throw err;
+      const code = (err as { code?: string })?.code;
+      if (code === "AI_COST_CEILING_EXCEEDED" || code === "AI_CONCURRENCY_EXCEEDED") throw err;
       logger.warn("[AIRouter] cost ceiling check failed — allowing call", {
         metadata: { detail: err instanceof Error ? err.message : err },
       });
@@ -1528,6 +1531,7 @@ async function routeAITaskUnbounded(
       ?? 0;
   } catch (err: any) {
     const latencyMs = clock.nowMs() - startTime;
+    reportAiCreditRefusal(err, { provider, byok: !!config.byok });
     // P1-5 R5: a failed attempt is NOT $0. The provider may have billed
     // tokens before the failure (timeout after generation, mid-stream
     // drop, the SDK's own retry); with no usage block to read, record

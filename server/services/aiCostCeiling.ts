@@ -22,6 +22,9 @@ import { aiCostCeilingOverrides, aiTelemetryEvents, organizations } from "@share
 import { and, eq, gte, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { AIConcurrencyExceeded } from "./aiConcurrency";
+import { paxTurnMarkFor } from "./paxTurnContext";
+import { TRIAL_AI_ALLOWANCE_CENTS, endedTrialSpentCents, trialAiLeft } from "./trialAiAllowance";
 
 const PLATFORM_DEFAULT_DAILY_CEILING_CENTS = 5000;
 const PLATFORM_DEFAULT_MONTHLY_CEILING_CENTS = 100_000;
@@ -195,7 +198,7 @@ export class AiCostCeilingExceededError extends Error {
   readonly code = "AI_COST_CEILING_EXCEEDED" as const;
   constructor(
     public readonly orgId: number,
-    public readonly windowKey: "daily" | "monthly" | "background_monthly",
+    public readonly windowKey: "daily" | "monthly" | "background_monthly" | "trial",
     public readonly currentCents: number,
     public readonly ceilingCents: number,
   ) {
@@ -490,6 +493,8 @@ export async function assertWithinAiCostCeiling(
      * reserve uses), everyone else is customer-facing.
      */
     origin?: "customer" | "background";
+    /** The caller already holds one of the org's aiConcurrency slots for this call. */
+    holdsConcurrencySlot?: boolean;
     /**
      * E2E test traffic (the customer-journey harness) is exempt from the
      * ceiling refusal — the mirror of the ai_requests usage-cap exemption
@@ -538,7 +543,28 @@ export async function assertWithinAiCostCeiling(
       fireCeilingTripAlert({ scope: "org", orgId, windowKey: "daily", currentCents: dailyCents, ceilingCents: ceilings.dailyCents });
       throw new AiCostCeilingExceededError(orgId, "daily", dailyCents, ceilings.dailyCents);
     }
-    const monthlyCents = await sumCostCentsSince(orgId, monthMs);
+    // The trial's own ceiling (founder ruling 20): $20 of AI for the whole
+    // trial, every origin. It stands in for the monthly one, whose 30 days can
+    // reach back before the trial. A turn paid from the org's own credits is
+    // not part of what the trial gives away: past the $20, credits the customer
+    // buys must work, so the trial's spend is not held against them, in the
+    // trial or after it. The daily ceiling above still bounds them.
+    const turn = paxTurnMarkFor(orgId);
+    const paidByOrg = turn?.creditFunded === true;
+    const trial = await trialAiLeft(orgId, {
+      insideTurn: turn !== null,
+      holdsSlot: opts?.holdsConcurrencySlot === true,
+    });
+    if (trial && !paidByOrg) {
+      if (trial.verdict === "spent") {
+        throw new AiCostCeilingExceededError(orgId, "trial", trial.spentCents, TRIAL_AI_ALLOWANCE_CENTS);
+      }
+      if (trial.verdict === "busy") throw new AIConcurrencyExceeded(trial.othersRunning);
+    }
+    let monthlyCents = trial ? 0 : await sumCostCentsSince(orgId, monthMs);
+    if (paidByOrg && monthlyCents >= ceilings.monthlyCents) {
+      monthlyCents -= await endedTrialSpentCents(orgId, new Date(clock.nowMs() - monthMs));
+    }
     if (monthlyCents >= ceilings.monthlyCents) {
       fireCeilingTripAlert({ scope: "org", orgId, windowKey: "monthly", currentCents: monthlyCents, ceilingCents: ceilings.monthlyCents });
       throw new AiCostCeilingExceededError(orgId, "monthly", monthlyCents, ceilings.monthlyCents);
@@ -562,7 +588,7 @@ export async function assertWithinAiCostCeiling(
       }
     }
   } catch (err) {
-    if (err instanceof AiCostCeilingExceededError) throw err;
+    if (err instanceof AiCostCeilingExceededError || err instanceof AIConcurrencyExceeded) throw err;
     // W4.3 — enforce against the last-known-good daily total when the live
     // read fails (≤10 min stale). The old posture disabled the ceiling
     // entirely on any telemetry hiccup — exactly when a runaway loop is

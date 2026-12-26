@@ -115,7 +115,7 @@ export async function paxGetPermitGates(orgId: number, parcelId: unknown): Promi
       note:
         checklists.length === 0
           ? "No permit checklist is recorded for this parcel — say so; never describe a permit status that is not recorded."
-          : "These are the operator's own records of each gate. AcreOS never files with a county; a gate marked submitted or approved reflects what the operator recorded, not a county confirmation.",
+          : "These are the operator's own records of each gate. Eighty Chains never files with a county; a gate marked submitted or approved reflects what the operator recorded, not a county confirmation.",
       coverage: `Coverage: the permit checklists and gates recorded for this parcel. ${NOT_COVERED}`,
     },
   };

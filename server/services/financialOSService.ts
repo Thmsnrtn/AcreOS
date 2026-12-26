@@ -2,7 +2,7 @@
  * Financial Operating System (EPIC 7 — Land's QuickBooks)
  *
  * Real estate professionals have zero good tools for their financial back office.
- * AcreOS should own this entirely.
+ * Eighty Chains should own this entirely.
  *
  * Expert land investing financial wisdom:
  *
@@ -569,7 +569,7 @@ export async function generateTaxReport(
   longTermGains: number;
   /**
    * Always null. Dealer-vs-investor is a professional classification with a
-   * facts-and-circumstances test, made by the filer's CPA — not by AcreOS, and
+   * facts-and-circumstances test, made by the filer's CPA — not by Eighty Chains, and
    * not by counting rows. This previously returned a hardcoded 0, which reads
    * as "we checked and there is none" rather than "we do not make this call."
    */
@@ -741,7 +741,7 @@ export async function generateTaxReport(
   }
   coverageLines.push(
     "",
-    "NOT DEDUCTED: selling costs are not tracked in AcreOS, so `grossSaleProceeds`",
+    "NOT DEDUCTED: selling costs are not tracked in Eighty Chains, so `grossSaleProceeds`",
     "is the gross amount realized. Capital improvements are not tracked either and",
     "are reported as null rather than zero.",
   );
@@ -754,11 +754,11 @@ Tax Year ${taxYear} Land Investing Summary for Organization ${organizationId}:
   - Total net gain/loss: $${totalTaxableGain.toLocaleString()}
 ${coverageLines.join("\n")}
 
-IMPORTANT: This is a worksheet assembled from figures recorded in AcreOS, not a
+IMPORTANT: This is a worksheet assembled from figures recorded in Eighty Chains, not a
 tax return and not tax advice. Every amount above traces to a column a user
-filled in; AcreOS does not estimate, impute or infer any of them. Dealer-vs-
+filled in; Eighty Chains does not estimate, impute or infer any of them. Dealer-vs-
 investor classification is a facts-and-circumstances determination made by your
-CPA — AcreOS does not make it, which is why \`dealerIncome\` is null rather than 0.
+CPA — Eighty Chains does not make it, which is why \`dealerIncome\` is null rather than 0.
 Consult a licensed CPA or tax professional before filing.
   `.trim();
 

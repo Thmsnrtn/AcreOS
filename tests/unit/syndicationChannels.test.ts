@@ -5,7 +5,7 @@
  * founder decision 2026-10-20 #3) is not connected says so instead of
  * faking "synced"; manual-only channels say so; real sync errors surface;
  * counts come from syndicationTargets records. This used to pin which of
- * AcreOS's own env keys were missing.
+ * Eighty Chains' own env keys were missing.
  */
 import { describe, it, expect } from "vitest";
 
@@ -33,8 +33,8 @@ describe("isKnownChannel", () => {
   });
 });
 
-describe("channelConnected — the org's own account, never AcreOS env keys", () => {
-  it("a portal is not connected while no own-account credentials resolve, whatever AcreOS's env holds", async () => {
+describe("channelConnected — the org's own account, never Eighty Chains env keys", () => {
+  it("a portal is not connected while no own-account credentials resolve, whatever Eighty Chains' env holds", async () => {
     process.env.LANDFLIP_API_KEY = "platform-key";
     process.env.LANDFLIP_MEMBER_ID = "platform-member";
     try {

@@ -58,7 +58,7 @@ function CountyNotFound() {
         </p>
         <div className="flex gap-2 justify-center">
           <Button asChild variant="default" data-testid="button-county-back-home">
-            <Link href="/">Back to AcreOS</Link>
+            <Link href="/">Back to Eighty Chains</Link>
           </Button>
         </div>
       </div>
@@ -101,7 +101,7 @@ function CountyPrimerLoadError({ onRetry }: { onRetry: () => void }) {
             Try again
           </Button>
           <Button asChild variant="outline">
-            <Link href="/">Back to AcreOS</Link>
+            <Link href="/">Back to Eighty Chains</Link>
           </Button>
         </div>
       </div>
@@ -121,11 +121,11 @@ function buildCountySchema(content: CountyLearnContent, canonicalUrl: string) {
     dateModified: content.generatedAt,
     publisher: {
       "@type": "Organization",
-      name: "AcreOS",
+      name: "Eighty Chains",
       url: SITE_URL,
       logo: { "@type": "ImageObject", url: `${SITE_URL}/favicon.png` },
     },
-    author: { "@type": "Organization", name: "AcreOS", url: SITE_URL },
+    author: { "@type": "Organization", name: "Eighty Chains", url: SITE_URL },
     mainEntityOfPage: { "@type": "WebPage", "@id": canonicalUrl },
     spatialCoverage: {
       "@type": "AdministrativeArea",
@@ -157,7 +157,7 @@ function buildCountySchema(content: CountyLearnContent, canonicalUrl: string) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "AcreOS", item: SITE_URL },
+      { "@type": "ListItem", position: 1, name: "Eighty Chains", item: SITE_URL },
       { "@type": "ListItem", position: 2, name: "Learn", item: `${SITE_URL}/learn` },
       {
         "@type": "ListItem",
@@ -263,7 +263,7 @@ export default function CountyLandingPage() {
         <Button asChild variant="ghost" size="sm" data-testid="button-county-back">
           <Link href="/">
             <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" />
-            Back to AcreOS
+            Back to Eighty Chains
           </Link>
         </Button>
       }
@@ -314,14 +314,14 @@ export default function CountyLandingPage() {
             Automate this across your {content.stateName} buy-box
           </h2>
           <p className="text-base leading-relaxed text-muted-foreground">
-            AcreOS runs flood, soil, elevation, and wetlands checks on every
+            Eighty Chains runs flood, soil, elevation, and wetlands checks on every
             parcel from free government data — so each {placeName} parcel is
             screened on the diligence that kills resale. You only reach
             for paid data providers once your deal volume earns it.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 mt-5">
             <Button asChild size="lg" data-testid="button-county-cta-primary">
-              <Link href="/auth?mode=register">Try AcreOS free</Link>
+              <Link href="/auth?mode=register">Try Eighty Chains free</Link>
             </Button>
             <Button asChild variant="outline" size="lg" data-testid="button-county-cta-pricing">
               <Link href="/pricing">See pricing</Link>

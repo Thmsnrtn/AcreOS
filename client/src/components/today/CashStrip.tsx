@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DollarSign, TrendingUp, Banknote, ArrowRight, type LucideIcon } from "lucide-react";
-import { usd, dollarsCompact } from "@/lib/format";
+import { usd, dollarsCompact, plural } from "@/lib/format";
 import { KpiSparkline } from "./KpiSparkline";
 
 interface CashStripProps {
@@ -19,12 +19,23 @@ interface CashStripProps {
   openDealsCount: number;
   pendingPayments30: number; // dollars projected next 30d
   lateCount: number;
+  /** The notes they bought: a second book, shown under its own name. null = it could not be read. */
+  acquired?: AcquiredBookToday | null;
   /**
    * 90-day weekly history for the three sparklines, handed down from the ONE
    * Today read. An empty or missing series means "no honest history to plot"
    * and the sparkline draws nothing.
    */
   history?: CashStripHistory;
+}
+
+export interface AcquiredBookToday {
+  activeNotes: number;
+  lateCount: number;
+  /** Notes with no due date to judge by. */
+  undeterminableCount: number;
+  pendingPayments30: number; // dollars
+  pendingPayments90: number; // dollars
 }
 
 interface CashStripHistory {
@@ -71,6 +82,7 @@ export function CashStrip({
   openDealsCount,
   pendingPayments30,
   lateCount,
+  acquired,
   history,
 }: CashStripProps) {
   const cashHistory = history?.cashHistory ?? [];
@@ -149,6 +161,19 @@ export function CashStrip({
           spark={<KpiSparkline data={pendingHistory} label="Pending payments next 30d (90d weekly)" />}
         />
       </dl>
+      {acquired === null && (
+        <p className="mt-2 text-caption text-muted-foreground" role="status" data-testid="cash-strip-acquired">
+          The notes you bought couldn&apos;t be read just now, so they are not in these figures.
+        </p>
+      )}
+      {acquired && acquired.activeNotes > 0 && (
+        <p className="mt-2 text-caption text-muted-foreground tabular-nums" data-testid="cash-strip-acquired">
+          Not included above: {plural(acquired.activeNotes, "note")} you bought,{" "}
+          {usd(acquired.pendingPayments30, { noCents: true })} scheduled in the next 30 days and{" "}
+          {usd(acquired.pendingPayments90, { noCents: true })} in 90 days
+          {acquired.lateCount > 0 && <>, {acquired.lateCount} past due</>}.
+        </p>
+      )}
     </div>
   );
 }

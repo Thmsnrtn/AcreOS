@@ -3,8 +3,8 @@
  *
  * Pillar 5 cross-cutting (2026-05-22). Per-channel credential management
  * for Pro+ customers who want to plug their own provider accounts in
- * behind AcreOS. When a credential is active for a channel, that
- * channel's spend bypasses the AcreOS credit pool — the customer pays
+ * behind Eighty Chains. When a credential is active for a channel, that
+ * channel's spend bypasses the Eighty Chains credit pool — the customer pays
  * the provider directly.
  *
  * Surface:
@@ -14,7 +14,7 @@
  *   - Revoke button when BYOK active → DELETE /api/byok/:channel
  *
  * Plain-language explainer at the top: "When you use your own keys, your
- * spend on that channel doesn't draw from your AcreOS credit pool — you
+ * spend on that channel doesn't draw from your Eighty Chains credit pool — you
  * pay the provider directly."
  */
 
@@ -47,7 +47,7 @@ import { MailboxConnect } from "@/components/settings/mailbox-connect";
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
 import { useOrganization } from "@/hooks/use-organization";
 import { QueryErrorState } from "@/components/query-error-state";
-import { planMayListByok } from "@/lib/byok-plan";
+import { planMayListByok, tierInEffect } from "@/lib/byok-plan";
 import { Link } from "wouter";
 
 interface ChannelStatus {
@@ -116,7 +116,7 @@ export default function ByokSettingsPage() {
   // Bring-your-own keys are a paid-plan feature: the server answers 403 to a
   // free org, so do not ask until the plan is known and allows it.
   const { data: organization, isLoading: orgLoading, isError: orgFailed, refetch: refetchOrg } = useOrganization();
-  const byokAllowed = planMayListByok(organization?.subscriptionTier);
+  const byokAllowed = planMayListByok(tierInEffect(organization));
   const { data, isLoading: keysLoading } = useQuery<ByokGetResponse>({
     queryKey: ["/api/byok"],
     enabled: byokAllowed,
@@ -162,7 +162,7 @@ export default function ByokSettingsPage() {
       <div className="mb-4">
         <h1 className="text-hero">Your provider keys</h1>
         <p className="text-sm text-muted-foreground">
-          Use your own API keys for any channel — your spend goes straight to the provider, not through AcreOS credits.
+          Use your own API keys for any channel — your spend goes straight to the provider, not through Eighty Chains credits.
         </p>
       </div>
       <Card>
@@ -175,15 +175,15 @@ export default function ByokSettingsPage() {
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
             Texts and email to your sellers always go out on your own
-            connected accounts. Printed mail can go out on AcreOS's Lob
+            connected accounts. Printed mail can go out on Eighty Chains' Lob
             account for credits, under your verified return address, or on
-            your own Lob or PostGrid key. Other paid actions run on AcreOS's
-            provider accounts and use your AcreOS credit pool unless you
+            your own Lob or PostGrid key. Other paid actions run on Eighty Chains'
+            provider accounts and use your Eighty Chains credit pool unless you
             paste your own key here.
           </p>
           <p>
             <strong>When you use your own keys, your spend on that channel
-            doesn't draw from your AcreOS credit pool — you pay the
+            doesn't draw from your Eighty Chains credit pool — you pay the
             provider directly.</strong> We keep doing the orchestration; you
             keep your existing volume discounts and invoices.
           </p>
@@ -231,7 +231,7 @@ export default function ByokSettingsPage() {
                 Provider keys are on paid plans
               </CardTitle>
               <CardDescription>
-                Your plan runs on AcreOS's own provider accounts, so there is nothing to connect here yet.
+                Your plan runs on Eighty Chains' own provider accounts, so there is nothing to connect here yet.
                 Paid plans can bring their own AI key, and Pro and above can bring their own SMS, mail and data accounts.
               </CardDescription>
             </CardHeader>
@@ -241,6 +241,10 @@ export default function ByokSettingsPage() {
               </Button>
             </CardContent>
           </Card>
+          <KeptKeysCard
+            onRemove={(channel) => revokeMutation.mutate(channel)}
+            removing={revokeMutation.isPending}
+          />
           <MailLaneCard />
         </div>
       ) : (
@@ -399,5 +403,59 @@ export default function ByokSettingsPage() {
         </DialogContent>
       </Dialog>
     </PageShell>
+  );
+}
+
+/**
+ * Keys the org connected on a trial or an earlier plan. They keep working and
+ * the provider keeps billing the org for them, so a Free org must still be able
+ * to see and remove each one. Renders nothing when there are none.
+ */
+function KeptKeysCard({ onRemove, removing }: { onRemove: (channel: string) => void; removing: boolean }) {
+  const { data, isError, refetch } = useQuery<ByokGetResponse>({ queryKey: ["/api/byok"] });
+  if (isError) {
+    return (
+      <QueryErrorState
+        error={new Error("provider keys")}
+        onRetry={() => refetch()}
+        title="Couldn't check for keys you connected earlier"
+        compact
+        testId="byok-kept-keys-error"
+      />
+    );
+  }
+  const kept = (data?.channels ?? []).filter((c) => c.status === "byok");
+  if (kept.length === 0) return null;
+  return (
+    <Card data-testid="byok-kept-keys">
+      <CardHeader>
+        <CardTitle className="text-base">Keys you already connected</CardTitle>
+        <CardDescription>
+          These still work, and the provider still bills you directly. You can remove them at any time. Connecting
+          or replacing a key needs a paid plan.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="divide-y">
+        {kept.map((row) => {
+          const name = CHANNEL_LABELS[row.channel]?.name ?? row.channel;
+          return (
+            <div key={row.channel} className="flex items-center justify-between py-3">
+              <span className="text-sm">
+                <span className="font-medium">{name}</span> · …{row.fingerprint}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove ${name} key`}
+                onClick={() => onRemove(row.channel)}
+                disabled={removing}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }

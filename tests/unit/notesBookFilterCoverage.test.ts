@@ -48,6 +48,8 @@ vi.mock("../../server/services/notes/acquiredBookRead", async (importOriginal) =
   ...(await importOriginal<any>()),
   listAcquiredNotesForPax: vi.fn(async () => H.acquired),
 }));
+// The caller here sees every lead; the assigned-only rule has its own suite (paxAssignedOnlyLeads.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/paxControls", async (importOriginal) => ({
   ...(await importOriginal<any>()),
   getPaxControls: vi.fn(async () => ({

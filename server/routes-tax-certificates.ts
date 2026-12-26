@@ -51,6 +51,7 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
 import { deadlineBasisOf, REDEMPTION_CLOCK_ROLES } from "./services/tax/certificateClock";
+import { resolveRedemptionAlerts } from "./services/tax/redemptionAlerts";
 
 import { ledgerEntrySchema, happenedOnOf } from "./services/tax/ledgerEntryInput";
 
@@ -594,11 +595,17 @@ export function registerTaxCertificateRoutes(app: Express): void {
           }
         }
 
-        const [row] = await db
-          .update(taxCertificates)
-          .set(update)
-          .where(and(eq(taxCertificates.id, routeParam(req.params.id)), eq(taxCertificates.organizationId, orgId)))
-          .returning();
+        const row = await db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(taxCertificates)
+            .set(update)
+            .where(and(eq(taxCertificates.id, routeParam(req.params.id)), eq(taxCertificates.organizationId, orgId)))
+            .returning();
+          // Nothing is left to redeem: its open alerts ("file foreclosure",
+          // "closes in N days") end with the status that ended the window.
+          if (updated && updated.status !== "active") await resolveRedemptionAlerts(tx, orgId, updated.id, null);
+          return updated;
+        });
         if (!row) return Errors.notFound(res, "Certificate");
         // Fire the redeemed-payoff workflow lane ONLY on a genuine
         // active→redeemed transition. Fire-and-forget; never blocks the response.

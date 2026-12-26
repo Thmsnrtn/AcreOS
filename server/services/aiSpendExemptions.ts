@@ -38,11 +38,9 @@ export interface AiSpendExemption {
 export const AI_SPEND_EXEMPTIONS: readonly AiSpendExemption[] = [
   {
     key: "whisper_transcription",
-    sites: [
-      "server/services/voiceCallAI.ts",
-      "server/routes-ai.ts",
-      "server/routes-field-scout.ts",
-    ],
+    // The one helper every transcription goes through (Pax voice input, field
+    // voice memos, call recordings).
+    sites: ["server/services/audioTranscription.ts"],
     reason:
       "Whisper transcription bills per audio minute, which the per-token aiCostRates table cannot price honestly. " +
       "OpenRouter does not proxy the audio transcriptions endpoint, so these calls go to OpenAI direct and cannot ride the chat gateway. " +

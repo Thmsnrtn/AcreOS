@@ -36,6 +36,7 @@ import { startCostOptimizerSelfReschedulingJob } from "./costOptimizer";
 import { startBorrowerServicingJobs } from "./servicingWindDownJob";
 import { startSubscriptionLifecycleJobs } from "./subscriptionLifecycleJobs";
 import { startForecastingMonthlyJob } from "./forecastingJobs";
+import { startPeriodicStatementsMonthlyJob } from "./periodicStatementsJob";
 import { seedFounderDecisionCardsOnStartup } from "./seedFounderDecisionCards";
 import { runDecisionExecutorTickBounded, AUTONOMOUS_DECISION_EXECUTOR_MAX_USD_PER_TICK, AUTONOMOUS_DECISION_EXECUTOR_MAX_DECISIONS_PER_TICK } from "./decisionExecutorTick";
 import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 2026-11-08)
@@ -1973,82 +1974,6 @@ function startCompanyBriefingJob() {
       })();
     }
   }, 5 * 60 * 1000); // Check every 5 minutes
-}
-
-/**
- * §1026.41 periodic statements — monthly cron.
- *
- * Fires once an hour and checks for the 1st-of-month / 09:00 UTC slot;
- * when matched, walks every active organization and generates one
- * statement per active loan for the previous-month cycle. Idempotent
- * via the (loan_id, cycle_start) unique index — re-running is a no-op.
- *
- * Lock TTL: 50 minutes — generation must finish within 30s per org per
- * the elite-engineering performance budget, but we give head-room for
- * an org with multiple thousand loans + slow PDF rendering.
- */
-function startPeriodicStatementsMonthlyJob() {
-  const ONE_HOUR = 60 * 60 * 1000;
-  const TTL_SECONDS = 50 * 60;
-
-  log('Registering §1026.41 periodic statements monthly job (1st of month, 09:00 UTC)', 'compliance');
-
-  trackInterval(() => {
-    const now = clock.now();
-    const dayOfMonth = now.getUTCDate();
-    const utcHour = now.getUTCHours();
-
-    // 1st of the month at 09:00 UTC = the canonical fire slot. The
-    // ONE_HOUR interval means we get one shot per hour — the lock
-    // guarantees only one process actually runs the work.
-    if (dayOfMonth === 1 && utcHour === 9) {
-      void withJobLock('periodic_statements_monthly', TTL_SECONDS, async () => {
-        const { generateStatementsForCycle } = await import(
-          '../services/periodicStatements'
-        );
-        const { orgsStillServiced } = await import('../services/borrower/servicingPhase');
-
-        // Last month's last day — the cycle anchor.
-        const asOfDate = new Date(
-          Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0),
-        );
-
-        // Every lender whose borrowers AcreOS still services — not just
-        // 'active' ones (ruling 2026-09-29 #3, DEFECT-0106).
-        const servicedOrgs = (await orgsStillServiced(now)).map((id) => ({ id }));
-
-        log(
-          `Running §1026.41 statements for ${servicedOrgs.length} orgs, asOfDate=${asOfDate.toISOString().slice(0, 10)}`,
-          'compliance',
-        );
-
-        let totalGenerated = 0;
-        let totalErrors = 0;
-        for (const org of servicedOrgs) {
-          try {
-            const result = await generateStatementsForCycle(org.id, asOfDate);
-            totalGenerated += result.statementsGenerated;
-            totalErrors += result.errors.length;
-            if (result.errors.length > 0) {
-              log(
-                `§1026.41 errors for org ${org.id}: ${JSON.stringify(result.errors.slice(0, 5))}`,
-                'compliance',
-              );
-            }
-          } catch (err) {
-            totalErrors += 1;
-            log(`§1026.41 fatal error for org ${org.id}: ${err}`, 'compliance');
-          }
-        }
-        log(
-          `§1026.41 monthly run complete — generated=${totalGenerated} errors=${totalErrors}`,
-          'compliance',
-        );
-      }).catch((err) => {
-        log(`§1026.41 monthly job failed to acquire lock or run: ${err}`, 'compliance');
-      });
-    }
-  }, ONE_HOUR);
 }
 
 /**

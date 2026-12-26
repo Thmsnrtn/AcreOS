@@ -1,8 +1,8 @@
 /**
- * "How AcreOS sources data" — customer-facing data-disclosure surface.
+ * "How Eighty Chains sources data" — customer-facing data-disclosure surface.
  *
  * Quinn (Chief of Alignment) item #5. Transparent sourcing is the differentiator
- * the paid black boxes cannot match: every number in AcreOS has a named source,
+ * the paid black boxes cannot match: every number in Eighty Chains has a named source,
  * a license, and a freshness story, and this page is where we say so plainly.
  *
  * Reachable from Settings and linkable from each datum's "i" affordance via the
@@ -86,7 +86,7 @@ function sourceAnchor(name: string): string {
 }
 
 export default function DataSourcesPage() {
-  useDocumentTitle("How AcreOS sources data");
+  useDocumentTitle("How Eighty Chains sources data");
 
   const { data, isLoading, isError, error, refetch, isFetching } =
     useQuery<DataSourcesResponse>({
@@ -94,7 +94,7 @@ export default function DataSourcesPage() {
     });
 
   return (
-    <PageShell label="How AcreOS sources data">
+    <PageShell label="How Eighty Chains sources data">
       <div className="mb-6">
         <Button
           asChild
@@ -115,12 +115,12 @@ export default function DataSourcesPage() {
             <Database className="w-5 h-5" />
           </span>
           <div>
-            <h1 className="text-hero">How AcreOS sources data</h1>
+            <h1 className="text-hero">How Eighty Chains sources data</h1>
             <p className="text-muted-foreground mt-1 max-w-2xl">
-              Every number in AcreOS carries a named source, a license, and a
+              Every number in Eighty Chains carries a named source, a license, and a
               freshness story. County and federal records are systems of record —
               the same files a paid aggregator resells. When a value is an
-              estimate or a model score, AcreOS labels it that way, and when a
+              estimate or a model score, Eighty Chains labels it that way, and when a
               value has not been pulled yet, you see a blank, never a guess.
             </p>
           </div>
@@ -139,7 +139,7 @@ export default function DataSourcesPage() {
           onRetry={() => refetch()}
           isRetrying={isFetching}
           title="Couldn't load the data-sources list"
-          description="AcreOS couldn't reach the sourcing register. Try again — your data is unaffected."
+          description="Eighty Chains couldn't reach the sourcing register. Try again — your data is unaffected."
           testId="data-sources-error"
         />
       ) : data ? (
@@ -150,7 +150,7 @@ export default function DataSourcesPage() {
               <CardHeader>
                 <CardTitle id="legend-heading">What the labels mean</CardTitle>
                 <CardDescription>
-                  Every value in AcreOS is one of these. The label travels with
+                  Every value in Eighty Chains is one of these. The label travels with
                   the number wherever it appears.
                 </CardDescription>
               </CardHeader>

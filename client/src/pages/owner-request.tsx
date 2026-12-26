@@ -1,7 +1,7 @@
 /**
  * Public: "Stop contacting me / delete my information" (W5a).
  *
- * For property owners — not AcreOS customers. No sign-in. Asks only for what
+ * For property owners — not Eighty Chains customers. No sign-in. Asks only for what
  * we match on (email, phone, mailing address) and a way to confirm it is
  * them: an emailed link, or a code mailed to the address. Never a government
  * identifier. Also the landing page for the emailed confirmation link
@@ -34,7 +34,7 @@ function errorText(r: { status: number; body: any }): string {
 export default function OwnerRequestPage() {
   usePageMeta(
     "Stop contact and delete my information",
-    "Ask AcreOS to stop all contact from any AcreOS customer and to delete your information. No account needed.",
+    "Ask Eighty Chains to stop all contact from any Eighty Chains customer and to delete your information. No account needed.",
   );
   const [phase, setPhase] = useState<Phase>({ kind: "form" });
   const [error, setError] = useState<string | null>(null);
@@ -101,8 +101,8 @@ export default function OwnerRequestPage() {
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold">Stop contact and delete my information</h1>
         <p className="text-muted-foreground">
-          AcreOS is software that land investors use to find and contact property owners. If you own property and want no
-          more letters, emails, texts or calls sent through AcreOS — from any of its customers — tell us here. You do not
+          Eighty Chains is software that land investors use to find and contact property owners. If you own property and want no
+          more letters, emails, texts or calls sent through Eighty Chains — from any of its customers — tell us here. You do not
           need an account.
         </p>
       </header>
@@ -117,7 +117,7 @@ export default function OwnerRequestPage() {
         <section className="space-y-2 rounded-md border border-border p-4" aria-live="polite">
           <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-5 w-5 text-primary" aria-hidden="true" /> Confirmed.</p>
           <p className="text-sm text-muted-foreground">
-            From now on AcreOS will not send mail, email, texts or calls to the details you gave, for any of its customers.
+            From now on Eighty Chains will not send mail, email, texts or calls to the details you gave, for any of its customers.
             If you asked us to delete your information, each customer's copy is reviewed and erased within the legal deadline.
           </p>
         </section>
@@ -160,7 +160,7 @@ export default function OwnerRequestPage() {
           </fieldset>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="focus-visible:ring-2 focus-visible:ring-ring" checked={f.wantsDeletion} onChange={(e) => setF({ ...f, wantsDeletion: e.target.checked })} />
-            Also delete my information held in AcreOS customers' accounts
+            Also delete my information held in Eighty Chains customers' accounts
           </label>
           {field("residenceState", "State you live in (sets the legal deadline; optional)", { maxLength: 2 })}
           <p className="text-xs text-muted-foreground">We never ask for a Social Security number or any other government ID.</p>

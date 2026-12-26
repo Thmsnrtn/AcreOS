@@ -34,13 +34,16 @@ export function categorizeResponse(text: string): "interested" | "not_interested
 }
 
 // Item 113: Campaign performance benchmarks
-export function getCampaignBenchmarks(): { avgOpenRate: number; avgResponseRate: number; avgConversionRate: number } {
-  return {
-    avgOpenRate: 31,
-    avgResponseRate: 4.2,
-    avgConversionRate: 1.8,
-  };
-}
+/*
+ * `getCampaignBenchmarks()` was here and is DELETED (2026-12-21). It returned
+ * a 31% open rate, a 4.2% response rate and a 1.8% conversion rate that no
+ * source backs, and nothing in production called it. A "benchmark" with no
+ * source would read like a measured industry figure the first time a surface
+ * showed it next to a real campaign. The campaign-engagement gate
+ * (tests/unit/campaignEngagementIsMeasuredOrAbsent.test.ts) had registered it
+ * as a known defect awaiting deletion; that register entry goes with it, so a
+ * constant rate default here now fails the gate.
+ */
 
 // Item 117: Holiday send prevention
 export function isHoliday(date: Date): boolean {

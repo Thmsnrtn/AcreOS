@@ -86,7 +86,7 @@ function acquiredNote(overrides: Partial<AcquiredNote> = {}): AcquiredNote {
 describe("qualifiesForRegZStatementSync — Beatrice 2026-06-02 ruling", () => {
   // ── QUALIFIES (4 scenarios) ────────────────────────────────────────────
   describe("qualifies", () => {
-    it("originated note always qualifies (AcreOS is servicer by construction)", () => {
+    it("originated note always qualifies (Eighty Chains is servicer by construction)", () => {
       const result = qualifiesForRegZStatementSync({
         kind: "note",
         row: { id: 42 } as Note,

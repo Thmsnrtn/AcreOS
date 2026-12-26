@@ -69,7 +69,8 @@ const PER_DOCUMENT = [
 function handler(marker: string): string {
   const at = routes.indexOf(marker);
   expect(at, `${marker} is gone — renamed?`).toBeGreaterThan(-1);
-  const end = routes.indexOf("});", at);
+  // 2026-12-22: the six are wrapped, `countAiTurn(async (req) => { … }));`.
+  const end = routes.indexOf("\n}));", at);
   return routes.slice(at, end === -1 ? at + 900 : end);
 }
 
@@ -212,7 +213,7 @@ describe("every gpt-4o endpoint is metered, as the file's own note claims", () =
     it(`${marker} runs the meter and counts the turn`, () => {
       const h = handler(marker);
       expect(h, `${marker} bypasses the ai_requests meter`).toContain("...aiMeter");
-      expect(h, `${marker} does not count its turn`).toContain("countAiTurn(req)");
+      expect(h, `${marker} does not count its turn`).toContain("countAiTurn(async (req)");
     });
   }
 

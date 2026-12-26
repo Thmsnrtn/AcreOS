@@ -52,6 +52,8 @@ const H = vi.hoisted(() => ({
   notifyFounderOfTicket: vi.fn(async () => undefined),
 }));
 
+// The caller here sees every lead; the assigned-only rule has its own suite (paxAssignedOnlyLeads.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/paxControls", async (orig) => ({
   ...(await orig<typeof import("../../server/services/paxControls")>()),
   getPaxControls: H.getPaxControls,
@@ -172,7 +174,7 @@ describe("quote_outbound_cost reads the same prices the campaign send charges", 
     expect(r.data.chargedTo).toBe("acreos_credits");
   });
 
-  it("texts on the org's own Twilio number cost no AcreOS credits; without one they cannot send", async () => {
+  it("texts on the org's own Twilio number cost no Eighty Chains credits; without one they cannot send", async () => {
     const own: any = await run("quote_outbound_cost", { channel: "sms", recipients: 10 });
     expect(own.data).toMatchObject({ listPriceCredits: CAMPAIGN_SEND_PRICE_CREDITS.sms, unitCredits: 0, chargedTo: "your_own_account", blocked: false });
     H.reads.readSendRails.mockResolvedValueOnce({ ownMailAccount: false, ownEmailAccount: false, emailCanSend: false, smsConnected: false });

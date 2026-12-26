@@ -10,8 +10,8 @@
 #      state: a failed run means "was down at this tick".
 #   4. It pages DEPLOY_ALERT_WEBHOOK only when the state CHANGES. It reads the
 #      conclusion of the previous completed run of this workflow:
-#        - previous run not failed, now down → "AcreOS is DOWN" page;
-#        - previous run failed, now up       → "AcreOS is back up" page;
+#        - previous run not failed, now down → "Eighty Chains is DOWN" page;
+#        - previous run failed, now up       → "Eighty Chains is back up" page;
 #        - no change                          → no page.
 #      If the previous run cannot be read, a down tick pages anyway: a
 #      duplicate page is cheaper than a silent outage.
@@ -90,7 +90,7 @@ if [ "$code" = "200" ]; then
     echo "::warning::prod was up but the sample ingest returned $ingest"
   fi
   if [ "$prev" = "failure" ]; then
-    page "AcreOS is back up" "✅ AcreOS is back up: /api/healthz answers 200 again. ${RUN_LINK}" "default" "white_check_mark" || true
+    page "Eighty Chains is back up" "✅ Eighty Chains is back up: /api/healthz answers 200 again. ${RUN_LINK}" "default" "white_check_mark" || true
   fi
   exit 0
 fi
@@ -99,6 +99,6 @@ echo "prod /api/healthz returned $code twice — recording nothing (this gap = d
 if [ "$prev" = "failure" ]; then
   echo "Still down since the previous run; already paged, not paging again."
 else
-  page "AcreOS is DOWN" "🚨 AcreOS is DOWN: /api/healthz returned $code twice, ${UPTIME_RETRY_SECONDS:-20}s apart, from GitHub's network. ${RUN_LINK}" "urgent" "rotating_light" || true
+  page "Eighty Chains is DOWN" "🚨 Eighty Chains is DOWN: /api/healthz returned $code twice, ${UPTIME_RETRY_SECONDS:-20}s apart, from GitHub's network. ${RUN_LINK}" "urgent" "rotating_light" || true
 fi
 exit 1

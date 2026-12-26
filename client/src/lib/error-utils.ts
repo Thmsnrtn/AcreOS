@@ -58,7 +58,7 @@ export function classifyError(error: unknown): ErrorKind {
   const { status, message } = shapeFromError(error);
 
   // A plan cap is a 429 too, but it is not a rate limit: waiting does not
-  // clear it, so "You're moving too fast" is wrong advice. The server's code
+  // clear it, so "try again in a moment" is wrong advice. The server's code
   // says which it is; read it before the status.
   if (serverBody(error)?.error === PLAN_LIMIT_REACHED) return "plan_limit";
 
@@ -127,7 +127,7 @@ export function getErrorMessage(error: unknown): string {
     case "validation":
       return "We couldn't process that — check the highlighted fields.";
     case "rate_limited":
-      return "You're moving too fast. Try again in a moment.";
+      return `A lot was asked for at once, so this was held back. Try again ${retryWhen(retryAfterSecondsOf(error))}.`;
     case "plan_limit": {
       // Built server-side from the plan table — render it as sent.
       const sent = serverBody(error)?.message;
@@ -168,7 +168,7 @@ export function getErrorTitle(error: unknown): string {
     case "validation":
       return "Check your input";
     case "rate_limited":
-      return "Slow down";
+      return "That didn't go through";
     case "plan_limit":
       return "Plan limit reached";
     case "server":
@@ -186,6 +186,19 @@ export function getErrorTitle(error: unknown): string {
 export function retryAfterSecondsOf(error: unknown): number | null {
   const v = (error as { retryAfterSeconds?: unknown } | null | undefined)?.retryAfterSeconds;
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.ceil(v) : null;
+}
+
+/** "in 12 seconds" / "in about 2 minutes"; "in a moment" when the server named no wait. */
+export function retryWhen(seconds: number | null): string {
+  if (seconds === null) return "in a moment";
+  if (seconds < 60) return `in ${seconds} second${seconds === 1 ? "" : "s"}`;
+  const minutes = Math.ceil(seconds / 60);
+  return `in about ${minutes} minute${minutes === 1 ? "" : "s"}`;
+}
+
+/** True for a rate limit. A plan cap is a 429 too, and waiting does not lift that one. */
+export function isThrottleError(error: unknown): boolean {
+  return classifyError(error) === "rate_limited";
 }
 
 /** True for 401 / "unauthorized" classification. */
@@ -217,6 +230,8 @@ export function shouldRetry(error: unknown, attempt: number): boolean {
   return isRetryableError(error);
 }
 
+const LIMITER_VOICE = /requests faster than|slow down|too many requests/i;
+
 /**
  * The sentence the server sent for a refused write, or null when it sent none.
  *
@@ -230,6 +245,9 @@ export function serverSentence(error: unknown): string | null {
   const status = (error as { status?: unknown } | null | undefined)?.status;
   if (typeof status !== "number" || status < 400 || status >= 500) return null;
   const sent = serverBody(error)?.message;
+  // A limiter's own sentence ("You're sending requests faster than…", "Please
+  // slow down") blames the customer for what the app asked for.
+  if (typeof sent === "string" && isThrottleError(error) && LIMITER_VOICE.test(sent)) return null;
   return typeof sent === "string" && sent.trim() !== "" ? sent.trim() : null;
 }
 

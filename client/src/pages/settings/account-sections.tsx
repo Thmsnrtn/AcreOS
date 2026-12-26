@@ -11,6 +11,7 @@
  * accident.
  */
 import { useQuery } from "@tanstack/react-query";
+import { APP_ORIGIN } from "@shared/brand";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,7 +35,7 @@ import { PrivacyDataRights } from "@/pages/privacy-settings";
 
 export function ReferralSettings() {
   const { toast } = useToast();
-  const appUrl = typeof window !== "undefined" ? window.location.origin : "https://app.acreos.io";
+  const appUrl = typeof window !== "undefined" ? window.location.origin : APP_ORIGIN;
 
   const codeQuery = useQuery<{ code: string }>({
     queryKey: ["/api/referral/code"],
@@ -115,7 +116,7 @@ export function ReferralSettings() {
                   {Object.keys(stats.terms.milestones)
                     .map((n) => `${n}th`)
                     .join(" and ")}{" "}
-                  successful referral. Credits apply to AcreOS invoices only.
+                  successful referral. Credits apply to Eighty Chains invoices only.
                 </p>
               </div>
             </div>

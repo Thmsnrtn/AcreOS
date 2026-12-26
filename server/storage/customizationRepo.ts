@@ -4,7 +4,7 @@
 // in the storage refactor. Methods are merged into DatabaseStorage.prototype
 // at construction time; `this` refers to the full DatabaseStorage instance.
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import {
@@ -22,6 +22,14 @@ import {
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
+
+/**
+ * Which saved views a person may see: the ones shared with the team, and their
+ * own. A view that records no creator belongs to nobody, so hiding it would
+ * hide it from everyone; it stays visible to the organization.
+ */
+const savedViewVisibleTo = (viewerId: string) =>
+  or(eq(savedViews.isShared, true), eq(savedViews.createdBy, viewerId), isNull(savedViews.createdBy));
 
 export const customizationRepo = {
   // Custom Field Definitions
@@ -133,23 +141,19 @@ export const customizationRepo = {
   },
 
   // Saved Views
-  async getSavedViews(this: DatabaseStorage, orgId: number, entityType?: string): Promise<SavedView[]> {
-    if (entityType) {
-      return await db.select().from(savedViews)
-        .where(and(
-          eq(savedViews.organizationId, orgId),
-          eq(savedViews.entityType, entityType)
-        ))
-        .orderBy(desc(savedViews.isDefault), savedViews.name);
-    }
+  // `viewerId` is the signed-in person: another member's unshared view is not
+  // listed for them and cannot be read by its id (savedViewVisibleTo).
+  async getSavedViews(this: DatabaseStorage, orgId: number, viewerId: string, entityType?: string): Promise<SavedView[]> {
+    const conditions = [eq(savedViews.organizationId, orgId), savedViewVisibleTo(viewerId)];
+    if (entityType) conditions.push(eq(savedViews.entityType, entityType));
     return await db.select().from(savedViews)
-      .where(eq(savedViews.organizationId, orgId))
+      .where(and(...conditions))
       .orderBy(desc(savedViews.isDefault), savedViews.name);
   },
 
-  async getSavedView(this: DatabaseStorage, orgId: number, id: number): Promise<SavedView | undefined> {
+  async getSavedView(this: DatabaseStorage, orgId: number, viewerId: string, id: number): Promise<SavedView | undefined> {
     const [view] = await db.select().from(savedViews)
-      .where(and(eq(savedViews.organizationId, orgId), eq(savedViews.id, id)));
+      .where(and(eq(savedViews.organizationId, orgId), savedViewVisibleTo(viewerId), eq(savedViews.id, id)));
     return view;
   },
 
@@ -174,12 +178,19 @@ export const customizationRepo = {
     await db.delete(savedViews).where(and(...conditions));
   },
 
-  async setDefaultView(this: DatabaseStorage, orgId: number, entityType: string, viewId: number): Promise<SavedView> {
+  // A person's own unshared default replaces only their own previous one. A
+  // shared default replaces the team's, and theirs; never another member's own.
+  async setDefaultView(this: DatabaseStorage, orgId: number, viewerId: string, view: SavedView): Promise<SavedView> {
+    const viewId = view.id;
+    const isTheirOwn = !view.isShared && view.createdBy === viewerId;
     await db.update(savedViews)
       .set({ isDefault: false, updatedAt: clock.now() })
       .where(and(
         eq(savedViews.organizationId, orgId),
-        eq(savedViews.entityType, entityType)
+        eq(savedViews.entityType, view.entityType),
+        isTheirOwn
+          ? and(eq(savedViews.createdBy, viewerId), sql`${savedViews.isShared} IS NOT TRUE`)
+          : savedViewVisibleTo(viewerId),
       ));
     
     const [updated] = await db.update(savedViews)

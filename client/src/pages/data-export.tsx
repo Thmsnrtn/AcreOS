@@ -202,7 +202,7 @@ export default function DataExportPage() {
       const downloadUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = downloadUrl;
-      a.download = "acreos-account-archive.zip";
+      a.download = "eighty-chains-account-archive.zip";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -225,7 +225,7 @@ export default function DataExportPage() {
       <div>
         <h1 className="text-2xl md:text-3xl font-bold">Data export</h1>
         <p className="text-muted-foreground text-sm md:text-base">
-          Download your AcreOS data in bulk. All exports are scoped to your organization.
+          Download your Eighty Chains data in bulk. All exports are scoped to your organization.
         </p>
       </div>
 
@@ -260,8 +260,10 @@ export default function DataExportPage() {
           <div className="flex-1 min-w-[200px]">
             <div className="font-medium text-sm">Full account archive</div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              All your data as a single ZIP file: leads, properties, deals, communications,
-              notes, payments, and an audit log. The archive is built as a background job —
+              Your records as a single ZIP file: leads, properties, deals, communications,
+              notes, payments, rentals and rent ledger, tax certificates, custom fields,
+              campaigns, tasks, and an audit log. Tenants&apos; dates of birth, ID digits and
+              screening records, and your settings, are left out. The archive is built as a background job —
               the download starts automatically when it's ready.
             </p>
             {archiveState === "running" && (

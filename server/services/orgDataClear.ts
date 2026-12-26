@@ -6,7 +6,7 @@
  * (offers, conversations, campaign responses…). ~90 tables reference the
  * root tables with NO ACTION/RESTRICT rules, and the set grows with the
  * schema — so instead of a hand-maintained list, this walks the live FK
- * graph from information_schema at call time:
+ * graph from Postgres's own catalog at call time:
  *
  *   1. Compute the closure of tables that transitively BLOCK deletion of
  *      the roots (NO ACTION / RESTRICT foreign keys only — SET NULL and
@@ -120,22 +120,31 @@ export function buildVictimSubquery(
   return parts.length > 0 ? parts.join(" UNION ") : null;
 }
 
+/**
+ * Every NO ACTION / RESTRICT foreign key in the public schema.
+ *
+ * Read from pg_constraint. The same question asked of information_schema
+ * (four of its views joined) took about 31 seconds on this schema, past the
+ * pool's 30-second statement limit, so "Clear data" failed before it deleted
+ * anything. Same rows, measured 2026-12-23: 416 of 416.
+ */
 async function loadBlockingEdges(): Promise<FkEdge[]> {
   const result = await db.execute(sql`
-    SELECT tc.table_name  AS child,
-           kcu.column_name AS child_col,
-           ccu.table_name  AS parent,
-           ccu.column_name AS parent_col
-    FROM information_schema.table_constraints tc
-    JOIN information_schema.key_column_usage kcu
-      ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-    JOIN information_schema.constraint_column_usage ccu
-      ON tc.constraint_name = ccu.constraint_name AND tc.table_schema = ccu.table_schema
-    JOIN information_schema.referential_constraints rc
-      ON tc.constraint_name = rc.constraint_name AND tc.table_schema = rc.constraint_schema
-    WHERE tc.constraint_type = 'FOREIGN KEY'
-      AND tc.table_schema = 'public'
-      AND rc.delete_rule IN ('NO ACTION', 'RESTRICT')
+    SELECT child.relname      AS child,
+           child_col.attname  AS child_col,
+           parent.relname     AS parent,
+           parent_col.attname AS parent_col
+    FROM pg_catalog.pg_constraint c
+    JOIN pg_catalog.pg_class child ON child.oid = c.conrelid
+    JOIN pg_catalog.pg_class parent ON parent.oid = c.confrelid
+    CROSS JOIN LATERAL unnest(c.conkey, c.confkey) AS k(child_num, parent_num)
+    JOIN pg_catalog.pg_attribute child_col
+      ON child_col.attrelid = c.conrelid AND child_col.attnum = k.child_num
+    JOIN pg_catalog.pg_attribute parent_col
+      ON parent_col.attrelid = c.confrelid AND parent_col.attnum = k.parent_num
+    WHERE c.contype = 'f'
+      AND c.connamespace = 'public'::regnamespace
+      AND c.confdeltype IN ('a', 'r')
   `);
   return (result.rows as Array<Record<string, unknown>>).map((r) => ({
     child: String(r.child),

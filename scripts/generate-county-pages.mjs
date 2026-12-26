@@ -314,17 +314,17 @@ function buildContent(seed) {
     countyName: seed.countyName,
     headline: `${place} land due diligence: flood, soil, and elevation from free public data`,
     metaDescription: `What the free government data shows for ${place}, ${seed.stateName} — FEMA flood-zone read, dominant SSURGO soils, and elevation band for land investors, with named sources.`,
-    intro: `Before you buy vacant land in ${place}, three free federal datasets tell you most of what kills a resale: the FEMA flood zone, the dominant soil order (which drives septic feasibility), and the elevation band. AcreOS runs all three on every parcel — here is the county-level read, with sources.`,
+    intro: `Before you buy vacant land in ${place}, three free federal datasets tell you most of what kills a resale: the FEMA flood zone, the dominant soil order (which drives septic feasibility), and the elevation band. Eighty Chains runs all three on every parcel — here is the county-level read, with sources.`,
     centroid: seed.centroid,
     dataSnapshot: {
-      scope: `${place} reference read, sampled at the county centroid from the same free federal datasets AcreOS runs on every parcel`,
+      scope: `${place} reference read, sampled at the county centroid from the same free federal datasets Eighty Chains runs on every parcel`,
       figures,
       disclaimer: `Figures are a ${place} reference read from public federal datasets and do not replace a parcel-level lookup. Coverage and currency vary by county GIS; always pull the parcel's own FEMA NFHL zone, SSURGO map unit, and 3DEP elevation before relying on these.`,
     },
     faq: [
       {
         q: `Is land in ${place} in a flood zone?`,
-        a: `It depends on the parcel. ${figures[2].note} The only reliable answer is the parcel's own FEMA NFHL zone, which the free AcreOS parcel check pulls in seconds.`,
+        a: `It depends on the parcel. ${figures[2].note} The only reliable answer is the parcel's own FEMA NFHL zone, which the free Eighty Chains parcel check pulls in seconds.`,
       },
       {
         q: `What kind of soil does ${place} have?`,
@@ -332,7 +332,7 @@ function buildContent(seed) {
       },
       {
         q: `Do I need to pay for data to do diligence in ${place}?`,
-        a: `No. The flood, soil, and elevation reads above come from free federal datasets (FEMA, USDA NRCS, USGS). AcreOS runs them on every parcel at no cost; you only reach for paid data providers once your deal volume earns it.`,
+        a: `No. The flood, soil, and elevation reads above come from free federal datasets (FEMA, USDA NRCS, USGS). Eighty Chains runs them on every parcel at no cost; you only reach for paid data providers once your deal volume earns it.`,
       },
     ],
     sources: Array.from(sourceByName.values()),

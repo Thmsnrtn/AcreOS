@@ -20,11 +20,15 @@
  * or another engine — only by wiring something a customer touches.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { stripComments } from "../helpers/stripComments";
 import { schemaFileDeclaring, schemaFileDeclaringConst } from "../helpers/schemaTableSource";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// Walks the server tree through a shared helper; the coverage run does not fit it in 30s.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const ROOT = path.resolve(__dirname, "../..");
 

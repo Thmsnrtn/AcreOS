@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import {
   Search,
   Phone,
@@ -252,10 +252,16 @@ export function MobileLeadList() {
   const leads: MobileLead[] = Array.isArray(data) ? (data as MobileLead[]) : [];
 
   const [filter, setFilter] = useState<FilterKey>("all");
-  const [q, setQ] = useState("");
+  // `?q=` and `?import=1` arrive from links; the desktop page reads the same two.
+  const urlParams = new URLSearchParams(useSearch());
+  const queryFromUrl = urlParams.get("q") ?? "";
+  const [q, setQ] = useState(queryFromUrl);
+  useEffect(() => {
+    setQ(queryFromUrl);
+  }, [queryFromUrl]);
   // Importing a list is the first job a land flipper does on a phone; it used
   // to be desktop-only (the persona walks found it a dead end at /leads).
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(() => urlParams.get("import") === "1");
   const listHeight = useMobileListHeight();
 
   const filtered = useMemo(() => {
@@ -273,6 +279,8 @@ export function MobileLeadList() {
     }
     const term = q.trim().toLowerCase();
     if (term) {
+      // "(555) 123-4567" and "5551234567" are the same number.
+      const termDigits = /[a-z@]/.test(term) ? "" : term.replace(/\D/g, "");
       xs = xs.filter((l) => {
         const name = `${l.firstName ?? ""} ${l.lastName ?? ""}`.toLowerCase();
         const phone = (l.phone ?? "").toLowerCase();
@@ -280,6 +288,8 @@ export function MobileLeadList() {
         return (
           name.includes(term) ||
           phone.includes(term) ||
+          (termDigits.length >= 7 && phone.replace(/\D/g, "").includes(termDigits)) ||
+          (l.email ?? "").toLowerCase().includes(term) ||
           addr.includes(term)
         );
       });
@@ -323,7 +333,7 @@ export function MobileLeadList() {
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
         <Input
-          aria-label="Search leads by name, phone or address"
+          aria-label="Search leads by name, phone, email or address"
           type="search"
           inputMode="search"
           placeholder="Search name, phone, address…"

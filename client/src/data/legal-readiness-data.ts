@@ -2,7 +2,7 @@
  * Launch Legal & Peace-of-Mind Readiness checklist DATA.
  *
  * Source of truth for the /founder/legal-readiness page's copy: every
- * legal/operational obligation of launching AcreOS, grouped by area,
+ * legal/operational obligation of launching Eighty Chains, grouped by area,
  * each with a plain-language status (a founder-readable mirror of
  * docs/legal/launch-readiness-checklist.md). This module is NOT bundled
  * by the client: the page (client/src/pages/founder/legal-readiness.tsx)
@@ -65,7 +65,7 @@ export const LEGAL_READINESS_DATA: LegalReadinessData = {
       title: "1. Business entity, registered agent, EIN",
       icon: "Building2",
       items: [
-        { label: "Form the operating entity (LLC)", status: "needs-tom", note: "No entity = Tom is personally AcreOS today. The #1 item. Tom decides LLC-now vs. deferred C-corp." },
+        { label: "Form the operating entity (LLC)", status: "needs-tom", note: "No entity = Tom is personally Eighty Chains today. The #1 item. Tom decides LLC-now vs. deferred C-corp." },
         { label: "Operating Agreement", status: "needs-vendor", note: "Reinforces the liability shield. Template via formation service; ~1 lawyer hour to review." },
         { label: "EIN (federal tax ID)", status: "open", note: "Free, ~10 min at IRS.gov once the entity exists." },
         { label: "Registered agent", status: "needs-vendor", note: "Receives legal service; also keeps Tom's home address off emails + Terms." },
@@ -110,7 +110,7 @@ export const LEGAL_READINESS_DATA: LegalReadinessData = {
       title: "5. Payments, refunds, dunning, sales tax",
       icon: "CreditCard",
       items: [
-        { label: "Stripe processor (no card data stored)", status: "done", note: "Keeps AcreOS out of heavy PCI scope; Stripe handles it." },
+        { label: "Stripe processor (no card data stored)", status: "done", note: "Keeps Eighty Chains out of heavy PCI scope; Stripe handles it." },
         { label: "Auto-renewal clear-and-conspicuous", status: "needs-tom", note: "FTC Negative Option Rule: annual total must be equal-weight to monthly (Iris/Soren)." },
         { label: "Easy cancellation", status: "done", note: "Constitution #4 + FTC click-to-cancel. Keep it true." },
         { label: "Refund policy", status: "needs-tom", note: "Terms are a Tom business decision; Beatrice drafts the language once chosen." },

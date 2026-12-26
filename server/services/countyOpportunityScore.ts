@@ -1,7 +1,7 @@
 /**
  * County Opportunity Score & Market Cycle Intelligence (EPIC 6)
  *
- * Transforms AcreOS market intelligence from descriptive to predictive:
+ * Transforms Eighty Chains market intelligence from descriptive to predictive:
  *   - What HAPPENED (sales data, prices)  → What IS HAPPENING (trends, velocity)
  *   - What IS HAPPENING → What WILL HAPPEN (cycle position, lead indicators)
  *   - What WILL HAPPEN → What TO DO (prescriptive county recommendations)
@@ -57,7 +57,7 @@ import { clock } from "../utils/clock";
  *
  * Why the whole interface is nullable
  * ───────────────────────────────────
- * This model was designed for a live market feed AcreOS does not have. All
+ * This model was designed for a live market feed Eighty Chains does not have. All
  * three production callers responded to that by passing literal constants —
  * `avgDaysOnMarket: 90`, `monthsOfSupply: 6`, `estimatedInvestorMailingCount:
  * 10`, `distanceToNearestMetroMiles: 80`, four `has…: false` — and the model
@@ -73,7 +73,7 @@ import { clock } from "../utils/clock";
  * reviewer and `countyOpportunityHonesty.test.ts` can both see it.
  *
  * Booleans are nullable for the same reason and it matters most there:
- * `hasRecentInfrastructureAnnouncement: false` ASSERTS that AcreOS checked and
+ * `hasRecentInfrastructureAnnouncement: false` ASSERTS that Eighty Chains checked and
  * found none. `null` says it never looked.
  */
 export interface CountyOpportunityScoreInput {
@@ -117,7 +117,7 @@ export interface CountyOpportunityScoreInput {
 /**
  * The signals without which there is no market to score. Fewer than all four
  * and the model refuses outright rather than scoring a county from its
- * defaults — which is how a county AcreOS holds no data for used to come back
+ * defaults — which is how a county Eighty Chains holds no data for used to come back
  * with "Opportunity Score: 61/100 — Buy Selectively".
  */
 export const REQUIRED_SIGNALS = [
@@ -334,7 +334,7 @@ export function computeCountyOpportunityScore(
   const demandScore = norm(demand);
 
   // ── Investor Competition (lower competition = higher score) ──────────────
-  // This dimension carries 30% of the model on ONE signal AcreOS has never
+  // This dimension carries 30% of the model on ONE signal Eighty Chains has never
   // measured: how many investors are mailing a county. Every caller passed a
   // literal 10, which lands in the "Low competition — excellent opportunity"
   // band and pushed a fixed +80 into 30% of every score ever produced. With
@@ -713,7 +713,7 @@ ${score.keyInsights.length > 0 ? "\n### Key Insights\n" + score.keyInsights.map(
 | Low Competition | ${sub(score.investorCompetitionScore)} | 30% |
 | Growth Potential | ${sub(score.growthPotentialScore)} | 15% |
 
-*Report generated ${clock.now().toLocaleDateString()} · AcreOS Market Intelligence*
+*Report generated ${clock.now().toLocaleDateString()} · Eighty Chains Market Intelligence*
 `.trim();
 }
 

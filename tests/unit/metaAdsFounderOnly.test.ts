@@ -3,7 +3,7 @@
  *
  * BLOCKERS B11 asked the question and the founder answered it on 2026-08-13:
  *
- *   > this was meant for me as the founder to run ads for this AcreOS only.
+ *   > this was meant for me as the founder to run ads for this Eighty Chains only.
  *   > Never for a customer to be able to run their own ads. That's how it
  *   > should work properly.
  *
@@ -16,18 +16,18 @@
  * `META_AD_ACCOUNT_ID` with `META_ACCESS_TOKEN` — one platform ad account, no
  * per-org account anywhere. That is structurally the same shape the 2026-07-29
  * ruling deleted for payments: one platform `ACTUM_MERCHANT_ID` for all orgs,
- * so borrower money would have moved on AcreOS's own merchant account.
+ * so borrower money would have moved on Eighty Chains' own merchant account.
  *
  * The shape is the same and the verdict is opposite, because the question the
  * ruling asks is *whose money is it*. Customer money on the platform's account
- * is banned. AcreOS's own money on AcreOS's own account, buying AcreOS's own
- * advertising, is AcreOS being its own customer — there is no customer to
+ * is banned. Eighty Chains' own money on Eighty Chains' own account, buying Eighty Chains' own
+ * advertising, is Eighty Chains being its own customer — there is no customer to
  * protect and no funds transiting anything.
  *
  * **The only thing keeping those two apart is that no customer path exists.**
  * Which is why that is what this file asserts, rather than asserting something
  * about ad accounts: the day a customer can reach these routes, the ads rail
- * stops being AcreOS advertising itself and becomes AcreOS fronting its ad
+ * stops being Eighty Chains advertising itself and becomes Eighty Chains fronting its ad
  * account for customers — the same re-fronting the BYO email-sender ruling
  * forbids, and with no cost recovery at all.
  *
@@ -35,7 +35,7 @@
  * `[isAuthenticated, getOrCreateOrg]` and nothing else until this ruling. It
  * returns spend, impressions, clicks and cost-per-lead for ANY campaign id on
  * the platform ad account, so any authenticated member of any org could read
- * AcreOS's own marketing performance by iterating ids. Gating the spend and
+ * Eighty Chains' own marketing performance by iterating ids. Gating the spend and
  * leaving the reads open is the half-applied rule B11 was written about, one
  * layer down.
  */
@@ -82,7 +82,7 @@ describe("every meta-ads route is founder-only", () => {
         line,
         `${line.trim().slice(0, 90)}… is reachable without requireFounder. Paid ` +
           `advertising is a founder instrument (founder ruling 2026-08-13): it ` +
-          `spends AcreOS's own money on AcreOS's own ad account, which is only ` +
+          `spends Eighty Chains' own money on Eighty Chains' own ad account, which is only ` +
           `acceptable BECAUSE no customer can reach it.`,
       ).toContain("requireFounder");
     }

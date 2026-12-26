@@ -1,5 +1,5 @@
 /**
- * AcreOS Production Readiness Audit
+ * Eighty Chains Production Readiness Audit
  *
  * Simulates real users going through every critical flow.
  * Tests against the live production instance at acreos.io.
@@ -92,7 +92,7 @@ async function testPublicPages(page: Page) {
     await page.waitForTimeout(2000);
     const text = await page.textContent("body");
     if (text?.includes("land investor")) throw new Error("Still says 'land investor' — should say 'real estate'");
-    if (!text?.includes("AcreOS")) throw new Error("Missing AcreOS branding");
+    if (!text?.includes("Eighty Chains")) throw new Error("Missing Eighty Chains branding");
   });
 
   await test("Pricing page shows tiers", async () => {
@@ -458,7 +458,7 @@ async function testStripeEndpoints(page: Page) {
 
 async function main() {
   console.log("╔══════════════════════════════════════════════════╗");
-  console.log("║    AcreOS Production Readiness Audit             ║");
+  console.log("║    Eighty Chains Production Readiness Audit             ║");
   console.log("║    Target: https://acreos.io                     ║");
   console.log("╚══════════════════════════════════════════════════╝\n");
 
