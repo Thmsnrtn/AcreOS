@@ -42,7 +42,7 @@
       "body": "Arkansas property tax is due October 15 of the following year (taxes on the 2024 assessed value are due October 15, 2025). The lag confuses both seller and buyer in escrow setups — the seller financing the parcel mid-year is paying taxes assessed before they ever owned it. Model the proration carefully in the closing sheet."
     }
   ],
-  "valueProp": "Arkansas's statewide cadastral source is gated until its licence terms clear, so Arkansas parcel lookups are not live in AcreOS yet — coverage arrives county by county as assessor endpoints seed and verify. What runs today: a Land Credit Score that a daily job rescores on active parcels once it is more than 30 days old, closing-cost estimates from Arkansas state defaults, and workflow templates firing on real events from lead stored through deal closed. A seller-finance note against a property, whether entered directly or carried from a closed deal, is usury-checked against that property's state table and a violating rate is refused at creation, and the servicing stack afterward — Reg-Z statements, the deterministic dunning ladder, the borrower portal — is the same refuse-first machinery every state gets.",
+  "valueProp": "Arkansas's statewide cadastral source is gated until its licence terms clear, so Arkansas parcel lookups are not live in Eighty Chains yet — coverage arrives county by county as assessor endpoints seed and verify. What runs today: a Land Credit Score that a daily job rescores on active parcels once it is more than 30 days old, closing-cost estimates from Arkansas state defaults, and workflow templates firing on real events from lead stored through deal closed. A seller-finance note against a property, whether entered directly or carried from a closed deal, is usury-checked against that property's state table and a violating rate is refused at creation, and the servicing stack afterward — Reg-Z statements, the deterministic dunning ladder, the borrower portal — is the same refuse-first machinery every state gets.",
   "faq": [
     {
       "q": "Do I need an Arkansas real-estate license to flip my own land?",
@@ -121,7 +121,7 @@
     }
   ],
   "dataSnapshot": {
-    "scope": "Statewide reference, sampled from the same free federal datasets AcreOS runs on every parcel",
+    "scope": "Statewide reference, sampled from the same free federal datasets Eighty Chains runs on every parcel",
     "figures": [
       {
         "label": "Elevation band",
@@ -134,7 +134,7 @@
       {
         "label": "Dominant soil orders (SSURGO)",
         "value": "Ultisols & Alfisols",
-        "note": "Interior-highland Ultisols are clay-rich and low-fertility; Delta Alfisols are more fertile but sit in flood-prone bottomland — AcreOS surfaces the SSURGO map unit per parcel either way.",
+        "note": "Interior-highland Ultisols are clay-rich and low-fertility; Delta Alfisols are more fertile but sit in flood-prone bottomland — Eighty Chains surfaces the SSURGO map unit per parcel either way.",
         "source": "USDA NRCS / Encyclopedia of Arkansas — Soils",
         "asOf": "2026-06-06",
         "sourceUrl": "https://encyclopediaofarkansas.net/entries/soils-5141/"
@@ -142,7 +142,7 @@
       {
         "label": "Flood-risk read",
         "value": "Delta & alluvial floodplains",
-        "note": "Arkansas flood risk concentrates in the Mississippi Alluvial Plain and Delta; AcreOS pulls the FEMA NFHL zone for any parcel so a bottomland flag surfaces before you buy.",
+        "note": "Arkansas flood risk concentrates in the Mississippi Alluvial Plain and Delta; Eighty Chains pulls the FEMA NFHL zone for any parcel so a bottomland flag surfaces before you buy.",
         "source": "FEMA — National Flood Hazard Layer (NFHL)",
         "asOf": "2026-06-06",
         "sourceUrl": "https://www.fema.gov/flood-maps"

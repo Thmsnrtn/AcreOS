@@ -429,7 +429,7 @@ export default function RegulatoryIntelPage() {
         </p>
         <p className="text-xs text-muted-foreground max-w-3xl">
           State rules shown here are reference material compiled from public sources — not legal advice and not a
-          determination for your deal. Usury figures are general reference ceilings; where AcreOS's sources conflict
+          determination for your deal. Usury figures are general reference ceilings; where Eighty Chains' sources conflict
           for a state, the usury audit reports that state as <strong>not determinable</strong> rather than picking a
           number. A state with no contract-for-deed entry is <strong>not yet covered</strong> — that does not mean the
           state has no rules. Confirm the current law for your state and your transaction with your own attorney

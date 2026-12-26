@@ -47,7 +47,7 @@ const NO_LEAD_FIELD = "its records hold no lead: no name, contact detail, status
 const PROPERTY_ROW = "a property row, the same one the property page serves; a lead appears in it only as an id";
 const DEAL_ROW = "a deal row, the same one the Deals door serves; no lead is read or changed";
 const ARITHMETIC = "arithmetic on the figures given";
-const OUTSIDE_SYSTEM = "reads or writes a system outside AcreOS on the account's own connection, not the lead table";
+const OUTSIDE_SYSTEM = "reads or writes a system outside Eighty Chains on the account's own connection, not the lead table";
 const PARCEL_RESEARCH = "public parcel, sales or web data about land";
 
 /** The lead a task is attached to, when it is attached to one. */

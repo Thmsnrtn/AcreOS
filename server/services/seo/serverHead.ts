@@ -17,7 +17,7 @@
 import { APP_ORIGIN } from "@shared/brand";
 
 export interface HeadSpec {
-  /** Full document title (already includes the "· AcreOS" suffix if wanted). */
+  /** Full document title (already includes the "· Eighty Chains" suffix if wanted). */
   title: string;
   /** Search-snippet description (~140-160 chars ideal; will be escaped). */
   description: string;
@@ -110,9 +110,9 @@ export function injectHead(shellHtml: string, spec: HeadSpec, baseUrl: string): 
 
 export function headForFieldNotesArchive(): HeadSpec {
   return {
-    title: "Field Notes — land investing intel from the AcreOS desk · AcreOS",
+    title: "Field Notes — land investing intel from the Eighty Chains desk · Eighty Chains",
     description:
-      "Short, practical notes on land deals, county data, direct-mail response rates, and running a land business — published from the AcreOS operating desk.",
+      "Short, practical notes on land deals, county data, direct-mail response rates, and running a land business — published from the Eighty Chains operating desk.",
     canonicalPath: "/field-notes",
     ogType: "website",
   };
@@ -128,8 +128,8 @@ export function headForFieldNote(note: {
   const bodyText = note.plainBody?.trim() || stripHtmlToText(note.htmlBody, 5000);
   const description = stripHtmlToText(note.plainBody ?? note.htmlBody, 160);
   return {
-    title: `${note.subject} · AcreOS Field Notes`,
-    description: description || "A field note from the AcreOS land-investing desk.",
+    title: `${note.subject} · Eighty Chains Field Notes`,
+    description: description || "A field note from the Eighty Chains land-investing desk.",
     canonicalPath: `/field-notes/${note.slug}`,
     ogType: "article",
     jsonLd: {
@@ -137,8 +137,8 @@ export function headForFieldNote(note: {
       "@type": "Article",
       headline: note.subject,
       datePublished: note.publishedAt ? note.publishedAt.toISOString() : undefined,
-      author: { "@type": "Organization", name: "AcreOS" },
-      publisher: { "@type": "Organization", name: "AcreOS", url: APP_ORIGIN },
+      author: { "@type": "Organization", name: "Eighty Chains" },
+      publisher: { "@type": "Organization", name: "Eighty Chains", url: APP_ORIGIN },
       mainEntityOfPage: `${APP_ORIGIN}/field-notes/${note.slug}`,
       // Full text in structured data — crawlers read this even though the
       // visible body is client-rendered.
@@ -159,8 +159,8 @@ export function competitorFromSlug(slug: string): string {
 export function headForCompare(slug: string): HeadSpec {
   const competitor = competitorFromSlug(slug);
   return {
-    title: `AcreOS vs ${competitor} — land investing platform comparison · AcreOS`,
-    description: `How AcreOS compares to ${competitor} for land investors: county data, direct mail, seller-response capture, deal pipeline, and pricing — feature by feature.`,
+    title: `Eighty Chains vs ${competitor} — land investing platform comparison · Eighty Chains`,
+    description: `How Eighty Chains compares to ${competitor} for land investors: county data, direct mail, seller-response capture, deal pipeline, and pricing — feature by feature.`,
     canonicalPath: `/compare/${slug}`,
     ogType: "website",
     // Match the client's noindex until the competitor matrices are
@@ -176,7 +176,7 @@ export function headForCompare(slug: string): HeadSpec {
  */
 export function headForParcelCheck(): HeadSpec {
   return {
-    title: "Free parcel check — soils, flood, wetlands, road access · AcreOS",
+    title: "Free parcel check — soils, flood, wetlands, road access · Eighty Chains",
     description:
       "Look up any US parcel free: soil quality, flood zone, wetlands, elevation, and road access from public data — no signup required. See what the land is really like before you offer.",
     canonicalPath: "/tools/parcel-check",
@@ -187,7 +187,7 @@ export function headForParcelCheck(): HeadSpec {
 /** /tools/calculator — the free land-deal calculator. */
 export function headForCalculator(): HeadSpec {
   return {
-    title: "Free land deal calculator — offer, margin, carry cost · AcreOS",
+    title: "Free land deal calculator — offer, margin, carry cost · Eighty Chains",
     description:
       "Run the numbers on a land deal in seconds: offer price bands, expected margin, holding costs, and resale scenarios. Free, no signup.",
     canonicalPath: "/tools/calculator",
@@ -206,7 +206,7 @@ export function headForPublicParcelReport(state: string, county: string, apn: st
   const countyLabel = pretty(county);
   const stateLabel = state.toUpperCase();
   return {
-    title: `Parcel ${apn} — ${countyLabel} County, ${stateLabel} · AcreOS parcel report`,
+    title: `Parcel ${apn} — ${countyLabel} County, ${stateLabel} · Eighty Chains parcel report`,
     description: `Free parcel report for APN ${apn} in ${countyLabel} County, ${stateLabel}: soils, flood zone, wetlands, elevation, road access, and owner-of-record from public data.`,
     canonicalPath: `/p/${state}/${county}/${apn}`,
     ogType: "website",
@@ -224,8 +224,8 @@ export function headForLearnPath(path: string): HeadSpec {
       .join(" ");
   const label = segments.length ? segments.map(pretty).reverse().join(" — ") : "Guides";
   return {
-    title: `${label} · AcreOS Learn`,
-    description: `${label}: statute-grade guidance, county data, and practical playbooks for land investors — free from AcreOS.`,
+    title: `${label} · Eighty Chains Learn`,
+    description: `${label}: statute-grade guidance, county data, and practical playbooks for land investors — free from Eighty Chains.`,
     canonicalPath: path,
     ogType: "article",
   };

@@ -1,5 +1,5 @@
 /**
- * AcreOS glossary tooltip registry.
+ * Eighty Chains glossary tooltip registry.
  *
  * Land-investing has dense vocabulary (yellow letter, AVM, ALTA, executory
  * contract, §5.069, etc.). Every prominent first-use of a term should be
@@ -121,7 +121,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   "1099-INT": {
     term: "1099-INT",
     definition:
-      "IRS information return for interest PAID to a recipient. AcreOS withholds its 1099-INT output until a tax review settles which form applies to interest your borrowers pay you.",
+      "IRS information return for interest PAID to a recipient. Eighty Chains withholds its 1099-INT output until a tax review settles which form applies to interest your borrowers pay you.",
   },
   borrower: {
     term: "Borrower",

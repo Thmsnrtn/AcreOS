@@ -110,7 +110,7 @@ export function buildClosingEvent(
 ): CalendarEvent {
   return {
     summary: `Closing: ${propertyAddress}${titleCompany ? ` at ${titleCompany}` : ""}`,
-    description: `AcreOS deal closing for ${propertyAddress}`,
+    description: `Eighty Chains deal closing for ${propertyAddress}`,
     location: titleCompany || undefined,
     start: { date: closingDate },
     end: { date: closingDate },

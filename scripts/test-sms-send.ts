@@ -1,4 +1,4 @@
-// Usage: npx tsx scripts/test-sms-send.ts --to +15551234567 --message "Hello from AcreOS"
+// Usage: npx tsx scripts/test-sms-send.ts --to +15551234567 --message "Hello from Eighty Chains"
 import { smsService } from "../server/services/smsService";
 
 async function main() {
@@ -13,7 +13,7 @@ async function main() {
     process.exit(1);
   }
 
-  const text = message || "This is a test SMS from AcreOS.";
+  const text = message || "This is a test SMS from Eighty Chains.";
 
   console.log(`Sending test SMS to ${to}...`);
   try {

@@ -27,7 +27,7 @@ const defaultProps: CmoAdProps = {
   voiceAudioUrl: "",
   brollClips: [],
   brand: {
-    displayName: "AcreOS",
+    displayName: "Eighty Chains",
     primaryColor: "#123B32",
     secondaryColor: "#192C28",
     accentColor: "#BFE04A",

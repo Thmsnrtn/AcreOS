@@ -79,7 +79,7 @@ function conditionTone(c: string): "default" | "secondary" | "outline" | "destru
 }
 
 export default function InspectionDetailPage() {
-  useDocumentTitle("Inspection — AcreOS");
+  useDocumentTitle("Inspection — Eighty Chains");
   const { toast } = useToast();
   const [, params] = useRoute("/inspections/:id");
   const id = params?.id ?? "";

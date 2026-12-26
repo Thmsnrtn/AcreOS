@@ -79,7 +79,7 @@ describe.runIf(realDbAvailable)("the org's billing interval follows its Stripe s
     expect(sent).toEqual([orgId]);
   });
 
-  it("an interval AcreOS does not sell leaves the stored one alone; moving to monthly is written", async () => {
+  it("an interval Eighty Chains does not sell leaves the stored one alone; moving to monthly is written", async () => {
     expect(await subscriptionEvent("week")).toBe("yearly");
     expect(await subscriptionEvent("month")).toBe("monthly");
   });

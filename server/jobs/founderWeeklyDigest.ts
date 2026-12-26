@@ -76,11 +76,11 @@ interface DateRange { start: Date; end: Date; }
 
 interface RevenueMetrics {
   /**
-   * AcreOS subscription MRR at list price (billed, not collected), from
+   * Eighty Chains subscription MRR at list price (billed, not collected), from
    * liveMrrDetail() — the one source runway, the snapshot job and the gate
    * watcher read. null when it could not be read: rendered "not measured".
    * Never the `payments` table: those are borrower note payments, the
-   * CUSTOMERS' money, not AcreOS revenue.
+   * CUSTOMERS' money, not Eighty Chains revenue.
    */
   mrrCents: number | null;
   /** MRR change vs the newest weekly snapshot older than 6 days; null = not measured. */
@@ -719,7 +719,7 @@ function generateDigestEmail(data: WeeklyDigestData, appUrl: string, ranOnItsOwn
 <div style="background:#123B32;padding:28px;border-radius:12px;margin-bottom:20px;">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;">
     <div>
-      <h1 style="color:white;margin:0;font-size:20px;">AcreOS Founder Weekly Digest</h1>
+      <h1 style="color:white;margin:0;font-size:20px;">Eighty Chains Founder Weekly Digest</h1>
       <p style="color:rgba(255,255,255,0.7);margin:6px 0 0;font-size:13px;">${data.weekOf} · Auto-generated</p>
     </div>
     <div style="text-align:right;">
@@ -894,7 +894,7 @@ ${data.growth.highActivityOrgs.length > 0 ? `
 </div>
 
 <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:20px;">
-  AcreOS Founder Weekly Digest · Auto-generated ${format(data.generatedAt, "MMMM d, yyyy 'at' h:mm a 'CT'")}<br>
+  Eighty Chains Founder Weekly Digest · Auto-generated ${format(data.generatedAt, "MMMM d, yyyy 'at' h:mm a 'CT'")}<br>
   This email is sent only to verified founder email addresses.<br>
   <a href="${appUrl}/founder/intelligence" style="color:#9ca3af;">View live dashboard</a> ·
   <a href="${appUrl}/settings/notifications" style="color:#9ca3af;">Manage preferences</a>
@@ -935,7 +935,7 @@ export async function sendFounderWeeklyDigest(): Promise<{ sent: number; failed:
 
     const vibeLabel = { green: "All Clear", yellow: "Review Needed", red: "Action Required" }[data.overallVibe];
     const subjectEmoji = { green: "🟢", yellow: "🟡", red: "🔴" }[data.overallVibe];
-    const subject = `${subjectEmoji} AcreOS Weekly Digest — ${vibeLabel} · ${data.weekOf}`;
+    const subject = `${subjectEmoji} Eighty Chains Weekly Digest — ${vibeLabel} · ${data.weekOf}`;
 
     for (const email of founderEmails) {
       try {
@@ -943,7 +943,7 @@ export async function sendFounderWeeklyDigest(): Promise<{ sent: number; failed:
           to: email,
           subject,
           html,
-          text: `AcreOS Weekly Digest (${data.weekOf})\n\nStatus: ${data.overallVibe.toUpperCase()} — ${data.vibeStatement}\n\nRevenue: ${data.revenue.mrrCents == null ? "MRR not measured" : `${fmtCents(data.revenue.mrrCents)} ${LIST_PRICE_MRR_LABEL}`} | AI Cost: ${fmtCents(data.aiCosts.totalCostCentsThisWeek)}/wk | ${data.automation.successRate.toFixed(0)}% job success rate\n\nFounder actions needed: ${data.founderActions.length}\n\nRan on its own this week: ${ranOnItsOwn.length} (undo in Decisions: ${appUrl}/founder/decisions)\n\nOpen dashboard: ${appUrl}/founder/intelligence`,
+          text: `Eighty Chains Weekly Digest (${data.weekOf})\n\nStatus: ${data.overallVibe.toUpperCase()} — ${data.vibeStatement}\n\nRevenue: ${data.revenue.mrrCents == null ? "MRR not measured" : `${fmtCents(data.revenue.mrrCents)} ${LIST_PRICE_MRR_LABEL}`} | AI Cost: ${fmtCents(data.aiCosts.totalCostCentsThisWeek)}/wk | ${data.automation.successRate.toFixed(0)}% job success rate\n\nFounder actions needed: ${data.founderActions.length}\n\nRan on its own this week: ${ranOnItsOwn.length} (undo in Decisions: ${appUrl}/founder/decisions)\n\nOpen dashboard: ${appUrl}/founder/intelligence`,
         });
         sent++;
         logger.info(`[FounderDigest] Sent weekly digest to ${email}`);

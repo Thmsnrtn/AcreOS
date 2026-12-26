@@ -22,7 +22,7 @@
  * We do not default to 30 days. See shared/regulatory/depositReturnRules.ts.
  *
  * No money moves here. This module writes dates and text onto a ledger row —
- * AcreOS never holds, transmits or refunds a tenant deposit (founder ruling
+ * Eighty Chains never holds, transmits or refunds a tenant deposit (founder ruling
  * "be the rail, not the provider").
  */
 
@@ -120,10 +120,10 @@ export async function resolveMoveOutDate(args: {
     moveOutDate: null,
     basis: "none",
     reason: tenancyOver
-      ? "This lease is marked ended but carries no end date and has no move-out inspection, so AcreOS " +
+      ? "This lease is marked ended but carries no end date and has no move-out inspection, so Eighty Chains " +
         "has no date to run the deposit clock from. Record the move-out inspection date."
       : "The tenancy has not ended on record (no move-out inspection, and the lease is not marked " +
-        "ended or terminated), so no deposit clock is running yet. AcreOS will not start one from a " +
+        "ended or terminated), so no deposit clock is running yet. Eighty Chains will not start one from a " +
         "future lease end date.",
   };
 }

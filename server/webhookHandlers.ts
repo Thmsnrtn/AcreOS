@@ -292,7 +292,7 @@ export class WebhookHandlers {
   /**
    * Tri-state ownership resolution for the revenue-sense gate. The old
    * boolean conflated "not ours" with "the lookup failed": its catch-all
-   * returned false, so a storage error silently dropped a real AcreOS
+   * returned false, so a storage error silently dropped a real Eighty Chains
    * revenue event exactly the way a Foundry event is dropped (P-4 D3-b).
    * 'unresolved' (no customer id, or the lookup threw) is kept distinct
    * so the skip can be made loud instead of masquerading as foreign.
@@ -312,7 +312,7 @@ export class WebhookHandlers {
 
   private static emitRevenueSense(event: Stripe.Event): void {
     // Shared live account: land sales + Foundry emit events here too. Only
-    // perceive events billed to an AcreOS org so their revenue/churn/dunning
+    // perceive events billed to an Eighty Chains org so their revenue/churn/dunning
     // never pollutes the autopilot signal bus. Best-effort — but a skip of
     // a CONSUMED event type is never silent (P-4 D3-b): it is ledgered as
     // a revenue_sense_skipped sense row with its reason, and an UNRESOLVED
@@ -424,7 +424,7 @@ export class WebhookHandlers {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.metadata?.type === 'borrower_portal_payment') {
         // This endpoint is verified with the PLATFORM secret, so its events
-        // come from AcreOS's own account and carry no `account`. A borrower
+        // come from Eighty Chains' own account and carry no `account`. A borrower
         // payment never runs there (customerMoneyRouting), so the handler
         // refuses it: only the lender's own connected account can post one.
         return WebhookHandlers.processBorrowerPortalPayment(session, event.account ?? null);
@@ -555,8 +555,8 @@ export class WebhookHandlers {
       severity: 'critical',
       title: `Checkout completed for an organization that no longer exists (#${orgId})`,
       message: subscriptionId
-        ? `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${orgId}, which is not in AcreOS. If it is an erased customer, cancel the subscription in Stripe now or it will keep charging, and decide on a refund.`
-        : `Checkout ${session.id} took a payment for organization #${orgId}, which is not in AcreOS. If it is an erased customer, decide on a refund in Stripe.`,
+        ? `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${orgId}, which is not in Eighty Chains. If it is an erased customer, cancel the subscription in Stripe now or it will keep charging, and decide on a refund.`
+        : `Checkout ${session.id} took a payment for organization #${orgId}, which is not in Eighty Chains. If it is an erased customer, decide on a refund in Stripe.`,
       metadata: { organizationId: orgId, checkoutSessionId: session.id, subscriptionId },
     });
     return true;
@@ -688,9 +688,9 @@ export class WebhookHandlers {
           if (userEmail) {
             await emailService.sendEmail({
               to: userEmail,
-              subject: `Welcome to AcreOS ${tierName}!`,
+              subject: `Welcome to Eighty Chains ${tierName}!`,
               html: `
-                <h2>Welcome to AcreOS ${tierName}!</h2>
+                <h2>Welcome to Eighty Chains ${tierName}!</h2>
                 <p>Your subscription is now active. Here's what's included in your plan:</p>
                 <ul>
                   <li><strong>Leads:</strong> ${limits.leads}</li>
@@ -698,9 +698,9 @@ export class WebhookHandlers {
                   <li><strong>Included AI:</strong> ${limits.ai}</li>
                 </ul>
                 <p><a href="${appOrigin()}">Go to your dashboard</a></p>
-                <p>— The AcreOS Team</p>
+                <p>— The Eighty Chains Team</p>
               `,
-              text: `Welcome to AcreOS ${tierName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${appOrigin()}`,
+              text: `Welcome to Eighty Chains ${tierName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${appOrigin()}`,
             });
             logger.info(`[webhook] Welcome email sent to ${userEmail} for ${tierName} plan`);
           }
@@ -737,7 +737,7 @@ export class WebhookHandlers {
       if (!interval || !Number.isFinite(priceCents)) return;
       const { autoRenewalTermsText, autoRenewalAcknowledgment } = await import('@shared/billing/autoRenewalTerms');
       const termsText = autoRenewalTermsText({
-        planName: m.auto_renewal_plan || 'AcreOS',
+        planName: m.auto_renewal_plan || 'Eighty Chains',
         priceCents,
         interval,
         currency: m.auto_renewal_currency || 'usd',
@@ -784,10 +784,10 @@ export class WebhookHandlers {
       const { emailService } = await import('./services/emailService');
       await emailService.sendEmail({
         to,
-        subject: `Your AcreOS subscription renews on ${renewsOn}`,
+        subject: `Your Eighty Chains subscription renews on ${renewsOn}`,
         html: `
-          <h2>Your AcreOS subscription renews soon</h2>
-          <p>This is a reminder that your AcreOS subscription will renew automatically on
+          <h2>Your Eighty Chains subscription renews soon</h2>
+          <p>This is a reminder that your Eighty Chains subscription will renew automatically on
           <strong>${renewsOn}</strong> for <strong>${amount}</strong>, charged to your payment
           method on file.</p>
           <p>No action is needed to continue. If you'd like to make a change, you can manage
@@ -795,9 +795,9 @@ export class WebhookHandlers {
           billing period, with no calls and no forms:</p>
           <p><a href="${billingUrl}">Manage subscription</a></p>
           <p>Questions? Just reply to this email.</p>
-          <p>— The AcreOS Team</p>
+          <p>— The Eighty Chains Team</p>
         `,
-        text: `Your AcreOS subscription renews automatically on ${renewsOn} for ${amount}, charged to your payment method on file.\n\nNo action is needed to continue. To manage or cancel (effective at the end of the current period): ${billingUrl}\n\nQuestions? Just reply to this email.\n— The AcreOS Team`,
+        text: `Your Eighty Chains subscription renews automatically on ${renewsOn} for ${amount}, charged to your payment method on file.\n\nNo action is needed to continue. To manage or cancel (effective at the end of the current period): ${billingUrl}\n\nQuestions? Just reply to this email.\n— The Eighty Chains Team`,
       });
       logger.info(`[webhook] Renewal reminder sent to ${to} (renews ${renewsOn}, ${amount})`);
     } catch (err) {
@@ -1009,15 +1009,15 @@ export class WebhookHandlers {
         if (owner?.email) {
           await emailService.sendEmail({
             to: owner.email,
-            subject: 'Your AcreOS subscription has been cancelled',
+            subject: 'Your Eighty Chains subscription has been cancelled',
             html: `
               <h2>Subscription Cancelled</h2>
-              <p>Your AcreOS ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.</p>
+              <p>Your Eighty Chains ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.</p>
               <p>Your data is preserved — you can re-subscribe at any time to pick up where you left off.</p>
               <p><a href="${appOrigin()}/settings">Re-subscribe</a></p>
-              <p>— The AcreOS Team</p>
+              <p>— The Eighty Chains Team</p>
             `,
-            text: `Your AcreOS ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The AcreOS Team`,
+            text: `Your Eighty Chains ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The Eighty Chains Team`,
           });
         }
       } catch (emailErr) {
@@ -2070,7 +2070,7 @@ export class WebhookHandlers {
       //
       // That is not a lost record, it is a lost PAYMENT. Under the founder
       // ruling of 2026-07-29 the charge is a direct charge on the lender's own
-      // connected processor; AcreOS never sees the money and its ledger is the
+      // connected processor; Eighty Chains never sees the money and its ledger is the
       // lender's only account of it. Nothing reconciles it back. The borrower's
       // next statement still shows the amount due and delinquency advances
       // against someone who has paid.
@@ -2156,7 +2156,7 @@ export class WebhookHandlers {
    *
    * ── WHY THIS EXISTS ───────────────────────────────────────────────────────
    * SCOPE, precisely: the PLATFORM dispatcher in this file already handled
-   * both `charge.refunded` (→ processChargeRefunded, which reverses AcreOS's
+   * both `charge.refunded` (→ processChargeRefunded, which reverses Eighty Chains'
    * OWN subscription revenue recognition) and `charge.dispute.*` (→
    * processChargeDispute). Neither touches a borrower's note ledger, and
    * neither ever saw these events: a borrower's card payment is a DIRECT
@@ -2215,7 +2215,7 @@ export class WebhookHandlers {
     const { refundReversalTransactionId } = await import('./services/form1098Batch');
     const stripe = await getUncachableStripeClient();
 
-    // Scoped to the lender's account — the charge lives there, not in AcreOS's.
+    // Scoped to the lender's account — the charge lives there, not in Eighty Chains'.
     const sessions = await stripe.checkout.sessions.list(
       { payment_intent: paymentIntentId, limit: 10 },
       customerMoneyReadOptions({ accountId: connectedAccountId }, 'borrower.card.refund.session.lookup'),
@@ -2245,7 +2245,7 @@ export class WebhookHandlers {
 
     if (!original) {
       logger.error(
-        '[webhook] Refund of a borrower payment AcreOS never recorded — no ledger row to reverse',
+        '[webhook] Refund of a borrower payment Eighty Chains never recorded — no ledger row to reverse',
         new Error(`checkoutSession=${session.id} charge=${charge.id}`),
       );
       return;

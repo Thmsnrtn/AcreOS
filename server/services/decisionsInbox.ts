@@ -307,7 +307,7 @@ export const decisionsInboxService = {
     opts?: { options?: DecisionCardOption[]; prediction?: OutcomePrediction },
   ): Promise<number | null> {
     const alert = await unscopedForPlatformOps(
-      "system alert by primary key for the founder's inbox: systemAlerts is AcreOS's own infrastructure-alert table and the caller holds only the alert id",
+      "system alert by primary key for the founder's inbox: systemAlerts is Eighty Chains' own infrastructure-alert table and the caller holds only the alert id",
     ).query.systemAlerts.findFirst({
       where: eq(systemAlerts.id, alertId),
     });

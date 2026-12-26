@@ -57,7 +57,7 @@ const ASKS_FOR_ID = /\b(?:ids?|uuids?)\b/i;
 const REAL_WORLD_ID: Array<{ pattern: RegExp; why: string }> = [
   {
     pattern: /\btax id\b/i,
-    why: "a government tax identification number (EIN/SSN/ITIN) the customer has on their own tax documents — not an AcreOS record id",
+    why: "a government tax identification number (EIN/SSN/ITIN) the customer has on their own tax documents — not an Eighty Chains record id",
   },
 ];
 
