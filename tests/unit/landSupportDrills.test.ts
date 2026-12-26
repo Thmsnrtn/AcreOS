@@ -388,6 +388,9 @@ describe("capability pin, cured — the resolver subset is the prior set + exact
     "get_wholesale_buyer_matches_view",
     "get_wholesale_assignments_view",
     "get_commission_summary_view",
+    // Agent-investor own-book desk decision and dual-agency record (2026-12-22): reads only.
+    "get_agent_own_book_decision_view",
+    "get_dual_agency_record_view",
     "get_wholesale_decision_view",
     "get_wholesale_disposition_packet_view",
     "get_wholesale_blasts_view",

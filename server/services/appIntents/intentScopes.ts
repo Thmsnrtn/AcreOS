@@ -144,6 +144,8 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_wholesale_buyer_matches: { door: "deals", scope: "deal_read" },
   get_wholesale_assignments: { door: "deals", scope: "deal_read" },
   get_commission_summary: { door: "finance", scope: "financial_read" },
+  get_agent_own_book_decision: { door: "finance", scope: "financial_read" },
+  get_dual_agency_record: { door: "deals", scope: "deal_read" },
   get_wholesale_decision: { door: "deals", scope: "deal_read" },
   get_wholesale_disposition_packet: { door: "deals", scope: "deal_read" },
   get_wholesale_blasts: { door: "deals", scope: "deal_read" },
