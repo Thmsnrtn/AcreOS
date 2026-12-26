@@ -1,6 +1,6 @@
-# Checkout says so when Stripe Tax isn't set up
+## 2026-12-26 — Checkout says so when Stripe Tax isn't set up
 
-Date: 2026-12-26
+**Session:** Duet checkout thread. **Branch:** `claude/duet-checkout-stripe-tax-not-ready`.
 
 ## What changed
 
