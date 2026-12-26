@@ -6,12 +6,11 @@
  * answers a clear 503 CHECKOUT_UNAVAILABLE and logs the exact setting to
  * finish. Tax stays on: whether to charge it is a founder decision.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   checkoutError: null as unknown,
   org: { id: 7, name: "Mesa Land", stripeCustomerId: "cus_1", stripeSubscriptionId: null, subscriptionTier: "free", trialUsed: true } as any,
-  logged: [] as Array<{ msg: string; meta: unknown }>,
 }));
 
 vi.mock("../../server/storage", () => ({
@@ -28,12 +27,9 @@ vi.mock("../../server/utils/permissions", () => ({ requirePermission: () => (_q:
 vi.mock("../../server/utils/auditLog", () => ({ auditFromRequest: vi.fn(), AuditActions: {} }));
 vi.mock("../../server/utils/customerAudit", () => ({ customerAuditFromRequest: vi.fn(), CustomerAuditActions: {} }));
 vi.mock("../../server/db", () => ({ withTransaction: vi.fn(), db: {} }));
-vi.mock("../../server/utils/logger", () => ({
-  logger: {
-    info: vi.fn(), warn: vi.fn(), debug: vi.fn(),
-    error: (msg: string, meta?: unknown) => { h.logged.push({ msg, meta }); },
-  },
-}));
+// The REAL logger runs here, so the test reads the line it actually prints.
+// A stand-in logger once hid that an object passed as logger.error's second
+// argument prints as "[object Object]".
 vi.mock("../../server/routes-subscription", () => ({ recordSubscriptionHistoryEvent: async () => undefined }));
 vi.mock("../../server/stripeService", () => ({
   stripeService: {
@@ -82,7 +78,13 @@ function stripeError(code: string) {
   return e;
 }
 
-beforeEach(() => { h.checkoutError = null; h.logged = []; });
+let printed: string[] = [];
+beforeEach(() => {
+  h.checkoutError = null;
+  printed = [];
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { printed.push(args.map(String).join(" ")); });
+});
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("checkout when Stripe Tax is not set up", () => {
   it("answers 503 CHECKOUT_UNAVAILABLE with copy that says nothing was charged, not the generic 500", async () => {
@@ -96,11 +98,13 @@ describe("checkout when Stripe Tax is not set up", () => {
   it("logs the exact Stripe setting to finish, with Stripe's request id", async () => {
     h.checkoutError = stripeError("stripe_tax_inactive");
     await checkout();
-    const line = h.logged.find((l) => (l.meta as { code?: string } | undefined)?.code === "STRIPE_TAX_INACTIVE");
-    expect(line, JSON.stringify(h.logged)).toBeDefined();
-    expect((line!.meta as { fix: string }).fix).toMatch(/Settings > Tax/);
-    expect((line!.meta as { stripeRequestId: string }).stripeRequestId).toBe("req_test_1");
-    expect(h.logged.some((l) => l.msg === "Internal server error")).toBe(false);
+    const line = printed.find((l) => l.includes("Stripe Tax is not set up"));
+    expect(line, printed.join("\n")).toBeDefined();
+    expect(line).toContain("STRIPE_TAX_INACTIVE");
+    expect(line).toContain("Settings > Tax");
+    expect(line).toContain("req_test_1");
+    expect(line).not.toContain("[object Object]");
+    expect(printed.some((l) => l.includes("Internal server error"))).toBe(false);
   });
 
   it("leaves any other Stripe refusal on the generic 500", async () => {

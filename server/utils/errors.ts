@@ -569,10 +569,15 @@ export const Errors = {
     // NOT switched off here; whether to charge tax is a founder decision.
     // Shape-detected by the Stripe error code (utils does not import stripe).
     if (isStripeTaxInactive(error)) {
-      logger.error("Stripe Tax is not set up, so Stripe refused to start checkout", {
-        code: "STRIPE_TAX_INACTIVE",
-        fix: STRIPE_TAX_SETUP_FIX,
-        stripeRequestId: (error as { requestId?: string }).requestId,
+      // logger.error's second argument is the error itself; the detail goes
+      // in metadata so the real logger prints it (an object passed second is
+      // stringified to "[object Object]").
+      logger.error("Stripe Tax is not set up, so Stripe refused to start checkout", undefined, {
+        metadata: {
+          code: "STRIPE_TAX_INACTIVE",
+          fix: STRIPE_TAX_SETUP_FIX,
+          stripeRequestId: (error as { requestId?: string }).requestId,
+        },
       });
       sendError(res, 503, "CHECKOUT_UNAVAILABLE", CHECKOUT_UNAVAILABLE_COPY, undefined, buildDocsUrl(opts));
       return;
