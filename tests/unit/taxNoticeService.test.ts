@@ -210,7 +210,7 @@ describe("T-P1 service — refusals send nothing and record nothing", () => {
 
   it("a mail-lane refusal (T-DEF-2's shape: sender identity unverified) propagates and records NOTHING — no receipt, no ledger entry", async () => {
     const laneRefusal = Object.assign(
-      new Error('AcreOS mail only goes out under a verified return address, and "Main office" is not verified yet.'),
+      new Error('Eighty Chains mail only goes out under a verified return address, and "Main office" is not verified yet.'),
       { name: "RailDeliveryRefusedError", reason: "sender_identity_unverified" },
     );
     deliverMock.mockRejectedValue(laneRefusal);

@@ -204,7 +204,9 @@ export function registerSoleneChatRoutes(app: Express): void {
       res.flushHeaders?.();
 
       const abortController = new AbortController();
-      req.on("close", () => {
+      // The RESPONSE closing is what says the founder pressed Stop or left. The
+      // request emits "close" once its body has been read, not on a disconnect.
+      res.on("close", () => {
         if (!res.writableEnded) {
           abortController.abort();
         }

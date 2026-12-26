@@ -289,6 +289,29 @@ export class DirectMailService {
   }
 
   /**
+   * The org's own client, honouring the org's OWN test switch
+   * (`settings.mailMode`). The dialog says "No actual mail will be sent or
+   * charged" in test mode, but a send on the org's key used that key whatever
+   * the mode, so a LIVE key printed and billed every piece. A test send never
+   * reaches a live key: an own TEST key is used as it is, a live one is
+   * replaced by the platform's Lob sandbox, and with no sandbox configured
+   * nothing is sent. Same rule as lobService.prepareLobSend.
+   */
+  private async ownClientForMode(
+    orgClient: Awaited<ReturnType<DirectMailService['getOrgLobClient']>>,
+    mode: MailMode,
+  ): Promise<Awaited<ReturnType<DirectMailService['getOrgLobClient']>>> {
+    if (!orgClient || mode !== 'test' || orgClient.isTestKey) return orgClient;
+    if (!this.testLob) {
+      const { ProviderNotContactedError } = await import('./actions/outwardAction');
+      throw new ProviderNotContactedError(
+        'Mail is in test mode and your Lob key is a live key, so nothing was mailed. Switch mail to Live to send, or save a Lob test key.',
+      );
+    }
+    return { client: this.testLob, source: 'platform', isTestKey: true };
+  }
+
+  /**
    * Pre-pay one HOUSE piece from purchased credits, immediately before Lob is
    * called (after simulation and the stop-loss gate, which send nothing).
    * Own-key and prepaid pieces are never charged. Per-attempt key: see
@@ -363,7 +386,7 @@ export class DirectMailService {
     // mail) — org keys by prefix, platform keys by interlock-degraded mode.
     let usedTestEnv: boolean;
 
-    const orgClient = prepared.orgClient;
+    const orgClient = await this.ownClientForMode(prepared.orgClient, mode);
     if (orgClient) {
       lob = orgClient.client;
       credentialSource = orgClient.source;
@@ -502,7 +525,7 @@ export class DirectMailService {
     // See sendPostcard — honest test-environment tracking.
     let usedTestEnv: boolean;
 
-    const orgClient = prepared.orgClient;
+    const orgClient = await this.ownClientForMode(prepared.orgClient, mode);
     if (orgClient) {
       lob = orgClient.client;
       credentialSource = orgClient.source;

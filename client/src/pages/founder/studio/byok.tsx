@@ -149,9 +149,9 @@ function ByokRowEditor({ row }: { row: ByokRow }) {
             size="sm"
             className="h-8 w-8 p-0"
             asChild
-            aria-label={`Inspect ${row.channel} adoption`}
+            aria-label="Open the audit log"
           >
-            <a href="/founder/inspector/audit?area=byok">
+            <a href="/founder/inspector/audit">
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           </Button>

@@ -17,6 +17,7 @@
  */
 
 import type { ReactNode } from "react";
+import { MAIN_DOMAIN } from "@shared/brand";
 import { Link } from "wouter";
 import type { LandingCopy } from "./copy";
 import { emitMarketingTouch } from "@/lib/marketing-touch";
@@ -58,7 +59,7 @@ function Frame({
 /** The Map door — parcel map + the intelligence panel with the LCS read. */
 function MapShot() {
   return (
-    <Frame url="app.acreos.io/maps" label="Map — every parcel carries its Land Credit Score" wide>
+    <Frame url={`${MAIN_DOMAIN}/maps`} label="Map — every parcel carries its Land Credit Score" wide>
       <div className="lp-shot-map-layout">
         <div className="lp-shot-map">
           <svg viewBox="0 0 300 190" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -94,7 +95,7 @@ function MapShot() {
 /** The Today door — the decision queue the operator clears each morning. */
 function TodayShot() {
   return (
-    <Frame url="app.acreos.io/today" label="Today — the work, already triaged">
+    <Frame url={`${MAIN_DOMAIN}/today`} label="Today — the work, already triaged">
       <div className="lp-shot-queue">
         <div className="lp-shot-queue-item">
           <span className="lp-shot-queue-tag lp-shot-tag-reply">Reply drafted</span>
@@ -117,7 +118,7 @@ function TodayShot() {
 /** The Pax door — the seller thread with a draft waiting for one tap. */
 function PaxShot() {
   return (
-    <Frame url="app.acreos.io/ai" label="Pax — drafts wait for your tap, nothing sends itself">
+    <Frame url={`${MAIN_DOMAIN}/ai`} label="Pax — drafts wait for your tap, nothing sends itself">
       <div className="lp-shot-thread">
         <div className="lp-shot-msg lp-shot-msg-in">
           <span>Seller</span>

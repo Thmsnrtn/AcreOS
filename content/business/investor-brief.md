@@ -1,4 +1,4 @@
-# AcreOS — The Operating System for Real Estate Investors
+# Eighty Chains — The Operating System for Real Estate Investors
 
 ## One-Page Investor Brief
 
@@ -10,7 +10,7 @@ The US real estate investor technology market exceeds $12 billion annually. Over
 
 ### The Product
 
-AcreOS is an AI-powered platform covering the complete investor workflow: deal discovery → property analysis → offer generation → negotiation → closing → seller-financed note servicing → portfolio management. It supports 7 investor types (land flipper, buy-and-hold, wholesaler, developer, commercial, fix-and-flip, seller finance) from a single codebase.
+Eighty Chains is an AI-powered platform covering the complete investor workflow: deal discovery → property analysis → offer generation → negotiation → closing → seller-financed note servicing → portfolio management. It supports 7 investor types (land flipper, buy-and-hold, wholesaler, developer, commercial, fix-and-flip, seller finance) from a single codebase.
 
 Key capabilities:
 - **Deal Feed:** AI-scored daily opportunities across target counties

@@ -2,12 +2,12 @@
  * Customers bring their own data and listing accounts (founder decision
  * 2026-10-20 #3, a corollary of "be the rail, not the provider").
  *
- * Listing syndication read AcreOS's own process.env for every channel, so one
- * AcreOS account would have posted every customer's listings — and the
+ * Listing syndication read Eighty Chains' own process.env for every channel, so one
+ * Eighty Chains account would have posted every customer's listings — and the
  * Facebook path used META_ACCESS_TOKEN, the founder-only ads token, from a
  * customer route. Two checks, both falsified against the behaviour:
  *
- *   1. BEHAVIOUR — with AcreOS's env fully keyed, publishing to every API
+ *   1. BEHAVIOUR — with Eighty Chains' env fully keyed, publishing to every API
  *      channel makes NO network call and refuses, naming the customer's own
  *      account. Re-introduce one env read and a fetch happens: red.
  *   2. POPULATION — every customer-acting integration file is enumerated and
@@ -45,7 +45,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("listing channels never post or delete through AcreOS's own credentials", () => {
+describe("listing channels never post or delete through Eighty Chains' own credentials", () => {
   it("with every platform key set, no API channel makes a network call", async () => {
     Object.assign(process.env, PLATFORM_ENV);
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));

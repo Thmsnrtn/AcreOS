@@ -52,6 +52,7 @@ import { twilioProvider } from "./comms/providers/twilio";
 // the router even though no caller uses it directly today.
 import "./comms/providers/telnyx";
 import { clock } from "../utils/clock";
+import { mayMoveToResponded } from "./leadRespondedStatus";
 
 const SMS_STOP_WORDS = new Set(["stop", "stopall", "unsubscribe", "cancel", "end", "quit"]);
 
@@ -854,7 +855,7 @@ export async function handleIncomingSMS(
       await db
         .update(leads)
         .set({ status: "responded", updatedAt: clock.now() })
-        .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)));
+        .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId), mayMoveToResponded()));
     } catch (err) {
       logger.warn(
         "[SMS] failed to mark lead responded (message stored fine)",

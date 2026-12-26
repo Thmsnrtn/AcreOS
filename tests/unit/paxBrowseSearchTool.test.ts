@@ -49,6 +49,8 @@ const H = vi.hoisted(() => {
 });
 H.openNavigator.mockImplementation(async () => ({ navigate: H.navigate, close: H.close }));
 
+// The caller here sees every lead; the assigned-only rule has its own suite (paxAssignedOnlyLeads.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/paxControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/paxControls")>();
   const shared = await import("../../shared/pax-controls");

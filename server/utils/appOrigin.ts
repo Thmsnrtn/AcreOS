@@ -24,13 +24,12 @@
  */
 
 import type { Request } from "express";
-
-const DEFAULT_APP_ORIGIN = "https://app.acreos.io";
+import { APP_ORIGIN } from "@shared/brand";
 
 /** `APP_URL` without a trailing slash, or the production app origin. */
 function configuredAppOrigin(): string {
   const raw = (process.env.APP_URL || "").trim();
-  return (raw || DEFAULT_APP_ORIGIN).replace(/\/+$/, "");
+  return (raw || APP_ORIGIN).replace(/\/+$/, "");
 }
 
 /**

@@ -139,7 +139,22 @@ const SCHEDULE_WRITERS = new Set([
   "server/services/borrower/portalPaymentPosting.ts", // marks existing rows paid; builds no dates
 ]);
 
+/**
+ * (2026-12-21) The borrower portal's allowlist names each schedule field it
+ * sends. It copies stored rows out; it neither dates one nor saves one.
+ */
+const SCHEDULE_COPIES = new Set(["server/services/borrower/portalView.ts"]);
+
 describe("schedule population", () => {
+  it("a file that only copies stored rows out dates none and saves none", () => {
+    for (const rel of SCHEDULE_COPIES) {
+      const code = FILES.find((f) => f.rel === rel)!.code;
+      expect(code, rel).toMatch(/amortizationSchedule:\s*\(note\.amortizationSchedule/);
+      expect([...code.matchAll(/\bdueDate\s*:\s*([^,]+),/g)].map((m) => m[1]), rel).toEqual(["row.dueDate"]);
+      expect(code, rel).not.toMatch(/\.(insert|update)\(|updateNote|createNote/);
+    }
+  });
+
   it("reads a real population (vacuity floor)", () => {
     expect(FILES.length).toBeGreaterThan(1000);
   });
@@ -147,12 +162,12 @@ describe("schedule population", () => {
   it("only the known files build dated schedule rows", () => {
     const found = FILES.filter((f) => /paymentNumber\s*:\s*[^,}]+,[\s\S]{0,200}?dueDate\s*:/.test(f.code) || /dueDate\s*:[^,}]+,[\s\S]{0,200}?paymentNumber\s*:/.test(f.code))
       .map((f) => f.rel)
-      .filter((rel) => !rel.endsWith("scheduleAnchor.ts"));
+      .filter((rel) => !rel.endsWith("scheduleAnchor.ts") && !SCHEDULE_COPIES.has(rel));
     expect(new Set(found)).toEqual(ROW_BUILDERS);
   });
 
   it("only the known files persist a note's amortizationSchedule", () => {
-    const found = FILES.filter((f) => /\bamortizationSchedule\s*:/.test(f.code)).map((f) => f.rel);
+    const found = FILES.filter((f) => /\bamortizationSchedule\s*:/.test(f.code) && !SCHEDULE_COPIES.has(f.rel)).map((f) => f.rel);
     // shared/ holds the column type; server/ code is the population.
     expect(new Set(found)).toEqual(SCHEDULE_WRITERS);
   });

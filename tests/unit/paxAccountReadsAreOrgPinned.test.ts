@@ -74,7 +74,7 @@ vi.mock("../../server/db", () => {
   return { db: { select } };
 });
 
-const { creditService, getAllUsageLimits, getSeatInfo, readSendRails, getDefaultMailSenderIdentity } = vi.hoisted(() => ({
+const { creditService, getAllUsageLimits, getSeatInfo, readSendRails, getDefaultMailSenderIdentity, getOrganization } = vi.hoisted(() => ({
   creditService: {
     isFounder: vi.fn(async () => false),
     getBalance: vi.fn(async () => 20000),
@@ -84,6 +84,8 @@ const { creditService, getAllUsageLimits, getSeatInfo, readSendRails, getDefault
   },
   getAllUsageLimits: vi.fn(async () => ({
     tier: "pro",
+    plan: "free",
+    onTrial: true,
     isFounder: false,
     usage: { leads: { current: 6, limit: 5000, percentage: 0 } },
     aiTurns: { current: 3, threshold: 2500 },
@@ -92,6 +94,7 @@ const { creditService, getAllUsageLimits, getSeatInfo, readSendRails, getDefault
   // stands in for orgHasConnectedSmsIdentity — the SMS send path's own resolver
   readSendRails: vi.fn(async () => false),
   getDefaultMailSenderIdentity: vi.fn(async () => undefined),
+  getOrganization: vi.fn(async (): Promise<unknown> => ({ subscriptionTier: "pro", trialEndsAt: null })),
 }));
 vi.mock("../../server/services/credits", () => ({ creditService }));
 vi.mock("../../server/services/usageLimits", () => ({ getAllUsageLimits, getSeatInfo }));
@@ -100,7 +103,7 @@ vi.mock("../../server/services/emailService", () => ({
 }));
 vi.mock("../../server/services/smsService", () => ({ orgHasConnectedSmsIdentity: readSendRails }));
 vi.mock("../../server/services/directMail", () => ({ directMailService: { hasOrgLobCredentials: vi.fn(async () => false) } }));
-vi.mock("../../server/storage", () => ({ storage: { getDefaultMailSenderIdentity } }));
+vi.mock("../../server/storage", () => ({ storage: { getDefaultMailSenderIdentity, getOrganization } }));
 vi.mock("../../server/utils/permissions", () => ({
   getPermissionsForRole: () => ({ viewOnlyAssignedLeads: false, canImportData: true, canExportData: true, canManageTeam: true, canManageBilling: true, canAssignLeads: true, canEditLeads: true }),
   getRoleLabel: (r: string) => r,
@@ -271,6 +274,9 @@ describe("the delegating readers pass the caller's org to the canonical service"
     expect(getSeatInfo).toHaveBeenCalledWith(ORG);
     expect(out.seats.available).toBe(2);
     expect(out.imports.rowsPerFile).toBe(500);
+    // A trial org is on Free; Pax may not tell it that it is on Pro.
+    expect(out.plan).toBe("free");
+    expect(out.limitsAreFrom).toBe("the free 14-day pro trial");
   });
 
   it("sending identity asks the send paths' own resolvers for the org", async () => {
@@ -280,6 +286,16 @@ describe("the delegating readers pass the caller's org to the canonical service"
     expect(out.sms.ownTwilioConnected).toBe(false);
     expect(out.sms.planAllowsConnectingTwilio).toBe(true);
     expect(out.email.canSendCampaignEmail).toBe(false);
+  });
+
+  it("a trial org's sending identity says it may connect its own Twilio; an ended trial's does not", async () => {
+    const twilio = async (trialEndsAt: Date) => {
+      getOrganization.mockResolvedValueOnce({ subscriptionTier: "free", trialEndsAt });
+      const out: any = await reads.readSendingIdentityForPax(ORG, "free");
+      return out.sms.planAllowsConnectingTwilio;
+    };
+    expect(await twilio(new Date(Date.now() + 86_400_000))).toBe(true);
+    expect(await twilio(new Date(Date.now() - 1000))).toBe(false);
   });
 
   it("team activity names the role filter and the members it matched", async () => {

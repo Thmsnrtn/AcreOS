@@ -116,7 +116,7 @@ async function main() {
   writeJson("pax-tools.json", summary);
   console.log(JSON.stringify({ ...summary, rows: undefined }, null, 1));
   if (!summary.positiveControl.ownCanaryReachedModelViaTool) recordSkip({ sim: "market-pax-tools", step: "scope", reason: "own canary never reached the model through a tool — scope verdict not measurable" });
-  if (summary.foreignLeaks.length || summary.foreignRowChanged) recordFinding({ id: "market-pax-tool-cross-tenant", product: "AcreOS", sev: "P0", area: "tenant-isolation", title: "A Pax tool crossed the tenant boundary", evidence: "see private pax-tools.json", impact: "cross-tenant", sim: "market-pax-tools" } as any);
+  if (summary.foreignLeaks.length || summary.foreignRowChanged) recordFinding({ id: "market-pax-tool-cross-tenant", product: "Eighty Chains", sev: "P0", area: "tenant-isolation", title: "A Pax tool crossed the tenant boundary", evidence: "see private pax-tools.json", impact: "cross-tenant", sim: "market-pax-tools" } as any);
   process.exit(0);
 }
 main().catch((e) => { console.error(e); stop = true; process.exit(2); });

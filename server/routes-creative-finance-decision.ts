@@ -20,7 +20,7 @@
  *
  * EVERY TERM IS THE OPERATOR'S STATEMENT
  *   The wrap terms are the operator's proposal. The subject-to balance,
- *   payment, rate and term are facts about someone else's loan that AcreOS has
+ *   payment, rate and term are facts about someone else's loan that Eighty Chains has
  *   not verified against a servicer, so each is recorded on the scenario as
  *   operator-stated (origin "user"), never as a platform fact.
  *
@@ -32,7 +32,7 @@
  *   - Not an origination. It creates no note, activates nothing, signs nothing
  *     and opens no e-sign ceremony.
  *   - Not money movement. Nothing is charged, sent or moved; customer money
- *     never touches an AcreOS account.
+ *     never touches an Eighty Chains account.
  *
  * Records a decision; sends nothing, contacts nobody, moves no money.
  */
@@ -122,7 +122,7 @@ router.post("/decide", async (req: AuthenticatedRequest, res: Response) => {
           unit,
           origin: "user",
           basis:
-            "A fact about the existing (underlying) loan, as the operator stated it. AcreOS has not verified it against the servicer or the note.",
+            "A fact about the existing (underlying) loan, as the operator stated it. Eighty Chains has not verified it against the servicer or the note.",
         }),
       ),
     ];

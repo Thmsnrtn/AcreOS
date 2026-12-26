@@ -476,8 +476,7 @@ export function registerAutopilotRoutes(app: Express): void {
     async (_req: AuthenticatedRequest, res: Response) => {
       try {
         const { buildIgnitionDrafts } = await import("./services/autopilot/ignitionKit");
-        const { publicBaseUrl } = await import("./services/autopilot/searchEngineSubmit");
-        const base = publicBaseUrl() ?? "https://acreos.com";
+        const { publicSiteUrl } = await import("./services/autopilot/searchEngineSubmit");
         let exampleCounty: { countyLabel: string; state: string } | null = null;
         try {
           const { selectNextGrowthTarget } = await import("./services/autopilot/growthTargets");
@@ -486,7 +485,7 @@ export function registerAutopilotRoutes(app: Express): void {
         } catch {
           /* no seeded county yet — the draft uses a generic example */
         }
-        return res.json(buildIgnitionDrafts({ baseUrl: base, exampleCounty }));
+        return res.json(buildIgnitionDrafts({ baseUrl: publicSiteUrl(), exampleCounty }));
       } catch (err) {
         return Errors.internal(res, err);
       }

@@ -34,6 +34,7 @@
  */
 
 import type { Express, Response, Request } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { z } from "zod";
 import { db } from "./db";
 import { communityLetters, users } from "@shared/schema";
@@ -245,7 +246,7 @@ export function registerFounderLetterRoutes(app: Express): void {
   // indexing of autopilot-published + founder-authored notes.
   app.get("/sitemap-notes.xml", async (_req: Request, res: Response) => {
     try {
-      const base = process.env.PUBLIC_BASE_URL || "https://acreos.io";
+      const base = process.env.PUBLIC_BASE_URL || APP_ORIGIN;
       const rows = await db
         .select({ slug: communityLetters.slug, publishedAt: communityLetters.publishedAt })
         .from(communityLetters)

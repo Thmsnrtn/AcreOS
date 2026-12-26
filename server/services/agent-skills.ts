@@ -11,6 +11,7 @@ import { getPaxPauseState, paxPauseRefusalMessage } from "./paxPause";
 
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { clock } from "../utils/clock";
+import { summarizeEnvironmentalRisk } from "./environmentalRiskSummary";
 import { meteredChatCompletion } from "./aiSpendGuard";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 import { thrownText, thrownMessageOr } from "../utils/thrownText";
@@ -167,8 +168,6 @@ const lookupEnvironmentalSkill: Skill = {
       const lookupCategories: LookupCategory[] = categories || ["flood_zone", "wetlands", "soil", "environmental"];
       
       const results: Record<string, any> = {};
-      const riskFactors: string[] = [];
-      let riskScore = 0;
 
       for (const category of lookupCategories) {
         try {
@@ -179,42 +178,23 @@ const lookupEnvironmentalSkill: Skill = {
             county,
           });
           results[category] = result;
-
-          if (result.success && result.data) {
-            if (category === "flood_zone" && result.data.riskLevel === "high") {
-              riskFactors.push("High flood risk zone");
-              riskScore += 3;
-            } else if (category === "flood_zone" && result.data.riskLevel === "medium") {
-              riskFactors.push("Moderate flood risk");
-              riskScore += 1;
-            }
-            if (category === "wetlands" && result.data.hasWetlands) {
-              riskFactors.push("Wetlands present on property");
-              riskScore += 2;
-            }
-            if (category === "environmental" && result.data.riskLevel === "high") {
-              riskFactors.push("EPA sites nearby");
-              riskScore += 2;
-            }
-          }
         } catch (error: unknown) {
           results[category] = { success: false, error: thrownText(error) };
         }
       }
 
-      const riskLevel = riskScore >= 4 ? "high" : riskScore >= 2 ? "medium" : "low";
+      const risk = summarizeEnvironmentalRisk(results, lookupCategories);
 
       return {
         success: true,
         data: {
           lookupResults: results,
-          riskAssessment: {
-            level: riskLevel,
-            score: riskScore,
-            factors: riskFactors.length > 0 ? riskFactors : ["No significant risk factors identified"],
-          },
+          riskAssessment: { level: risk.level, score: risk.score, factors: risk.factors },
         },
-        message: `Environmental analysis complete: ${riskLevel} risk`,
+        message:
+          risk.notChecked.length > 0
+            ? `Environmental lookups ran, but these gave no answer: ${risk.notChecked.join(", ")}`
+            : `Environmental analysis complete: ${risk.level} risk`,
       };
     } catch (error: unknown) {
       return {
@@ -269,7 +249,7 @@ PURCHASE OFFER
 Date: ${clock.now().toLocaleDateString()}
 
 To: ${sellerName}
-From: ${org?.name || "AcreOS"}
+From: ${org?.name || "Eighty Chains"}
 
 Dear ${lead?.firstName || "Property Owner"},
 
@@ -293,7 +273,7 @@ This offer is valid for 30 days from the date above.
 We look forward to your response and would be happy to discuss any questions you may have.
 
 Sincerely,
-${org?.name || "AcreOS"}
+${org?.name || "Eighty Chains"}
       `.trim();
 
       return {
@@ -627,7 +607,7 @@ type ListFilters = {
  * filter must be SUPPORTED by the lead's or its property's record; an
  * unknown field fails the filter (DEFECT-0172). Filters no record carries
  * (owner type, years owned) therefore exclude — a list using them cannot be
- * resolved from AcreOS's records, and saying so beats mailing everyone.
+ * resolved from Eighty Chains' records, and saying so beats mailing everyone.
  */
 function leadMatchesListFilters(
   lead: { state: string | null; county: string | null; taxDelinquent: boolean | null },
@@ -1743,17 +1723,23 @@ const generateSwotReportSkill: Skill = {
       const weaknesses: string[] = [];
       const opportunities: string[] = [];
       const threats: string[] = [];
+      // A field nobody filled in is unknown. It used to be listed as a
+      // weakness ("Limited or no road access" for a parcel nobody checked).
+      const unknown: string[] = [];
 
       const acreage = property.sizeAcres ? parseFloat(property.sizeAcres) : 0;
-      if (acreage >= 5) strengths.push("Good lot size for development or recreational use");
-      if (acreage < 1) weaknesses.push("Small lot size may limit use cases");
+      if (!(acreage > 0)) unknown.push("lot size");
+      else if (acreage >= 5) strengths.push("Good lot size for development or recreational use");
+      else if (acreage < 1) weaknesses.push("Small lot size may limit use cases");
       
       if (property.roadAccess === "paved") strengths.push("Paved road access");
       else if (property.roadAccess === "gravel") strengths.push("Gravel road access");
-      else if (property.roadAccess === "none" || !property.roadAccess) weaknesses.push("Limited or no road access");
+      else if (property.roadAccess === "none") weaknesses.push("Limited or no road access");
+      else if (!property.roadAccess) unknown.push("road access");
 
       if (property.utilities?.electric) strengths.push("Electric utilities available");
-      else weaknesses.push("No electric utilities on site");
+      else if (property.utilities?.electric === false) weaknesses.push("No electric utilities on site");
+      else unknown.push("electric service");
       
       if (property.utilities?.water) strengths.push("Water utilities available");
       if (property.utilities?.sewer) strengths.push("Sewer connection available");
@@ -1791,6 +1777,7 @@ const generateSwotReportSkill: Skill = {
       }
 
       let environmentalData = null;
+      const answered = new Set<LookupCategory>();
       if (includeEnvironmental && property.latitude && property.longitude) {
         try {
           const lat = parseFloat(property.latitude);
@@ -1806,6 +1793,7 @@ const generateSwotReportSkill: Skill = {
                 county: property.county || undefined,
               });
               if (result.success && result.data) {
+                answered.add(category);
                 if (category === "flood_zone" && result.data.riskLevel === "high") {
                   threats.push("Located in high-risk flood zone");
                 } else if (category === "flood_zone" && result.data.riskLevel === "low") {
@@ -1819,20 +1807,22 @@ const generateSwotReportSkill: Skill = {
               // Continue with other lookups
             }
           }
-          environmentalData = { analyzed: true };
+          if (answered.size > 0) environmentalData = { analyzed: true };
         } catch {
           // Continue without environmental data
         }
       }
+      if (!answered.has("flood_zone")) unknown.push("flood zone");
+      if (!answered.has("wetlands")) unknown.push("wetlands");
 
-      let recommendation = "Hold for appreciation";
-      if (strengths.length > weaknesses.length + 1) {
-        recommendation = "Strong buy - property has significant advantages";
-      } else if (weaknesses.length > strengths.length + 1) {
-        recommendation = "Proceed with caution - address weaknesses before acquisition";
-      } else {
-        recommendation = "Neutral - standard investment with balanced risk/reward";
-      }
+      // This report never compares the parcel's price with sales, so it cannot
+      // say "buy". It used to print "Strong buy" from a count of strengths.
+      const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+      const recommendation = [
+        `Found ${count(strengths.length, "strength")}${strengths.length ? ` (${strengths.join(", ")})` : ""} and ${weaknesses.length === 1 ? "1 weakness" : `${weaknesses.length} weaknesses`}${weaknesses.length ? ` (${weaknesses.join(", ")})` : ""}.`,
+        ...(unknown.length ? [`Unknown: ${unknown.join(", ")}.`] : []),
+        "The price was not compared with sales, so this is not advice to buy.",
+      ].join(" ");
 
       const report = await storage.createSwotReport({
         organizationId: context.organizationId,
@@ -1856,6 +1846,7 @@ const generateSwotReportSkill: Skill = {
           opportunities,
           threats,
           recommendation,
+          unknown,
           marketData,
           environmentalData,
           generatedAt: report.createdAt,
@@ -1991,7 +1982,7 @@ const gisEnvironmentalLookupInputSchema = z.object({
 const gisEnvironmentalLookupSkill: Skill = {
   id: "gis_environmental_lookup",
   name: "GIS Environmental Lookup",
-  description: "Check EPA environmental data including Superfund sites, air quality, brownfields, and other environmental hazards near a location",
+  description: "Check EPA's Toxics Release Inventory for facilities near a location. It does not check Superfund sites, brownfields or air quality",
   agentTypes: ["research"],
   inputSchema: gisEnvironmentalLookupInputSchema,
   costEstimate: "free",
@@ -2018,23 +2009,26 @@ const gisEnvironmentalLookupSkill: Skill = {
         };
       }
       
-      const superfundCount = result.data.superfundSites?.length || 0;
-      const riskLevel = result.data.riskLevel || "unknown";
+      // The source is EPA's Toxics Release Inventory. It was reported here as
+      // "N Superfund site(s) nearby", a list this lookup never reads.
+      const facilities = Array.isArray(result.data.superfundSites) ? result.data.superfundSites : null;
+      const riskLevel = facilities ? result.data.riskLevel || "unknown" : "unknown";
       
       return {
         success: true,
         data: {
           riskLevel,
-          superfundSites: result.data.superfundSites || [],
-          superfundCount,
-          airQuality: result.data.airQuality,
-          brownfields: result.data.brownfields || [],
+          toxicReleaseFacilities: facilities,
+          toxicReleaseFacilityCount: facilities?.length ?? null,
+          superfundSitesChecked: false,
           source: result.source.title,
           fromCache: result.fromCache,
           lookupTimeMs: result.lookupTimeMs,
           rawData: result.data,
         },
-        message: `Environmental risk: ${riskLevel}, ${superfundCount} Superfund site(s) nearby`,
+        message: facilities
+          ? `EPA Toxics Release Inventory: ${facilities.length} facilities within 3 miles. Superfund sites were not checked`
+          : "EPA gave no facility answer for this location",
       };
     } catch (error: unknown) {
       return {

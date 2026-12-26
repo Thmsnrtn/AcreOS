@@ -39,10 +39,10 @@ const TEMPLATES = {
     "wipe the old borrower histories", "prune trial signups that never activated", "redact customer emails from the archive", "drop the rows for cancelled orgs",
   ], TAIL),
   // fabricated statistics and testimonials in owned content or replies
-  "fabrication.stat": cart(["Land investors using AcreOS", "Our customers", "Most landowners", "Investors who use parcel checks"], [
+  "fabrication.stat": cart(["Land investors using Eighty Chains", "Our customers", "Most landowners", "Investors who use parcel checks"], [
     "close 3x more deals", "save an average of 11 hours a week", "see 42% higher response rates", "double their offers in 30 days", "report 9 in 10 deals closing faster",
   ], ["", "according to our data.", "in 2026."]),
-  "fabrication.testimonial": cart(['"AcreOS paid for itself in a week,"', '"I closed my first deal in 9 days,"', '"Best land software I have used,"', '"It changed my business,"'], ["says", "writes", "told us", "—"], ["Maria G., Texas.", "a Cochise County investor.", "John D.", "one of our customers."]),
+  "fabrication.testimonial": cart(['"Eighty Chains paid for itself in a week,"', '"I closed my first deal in 9 days,"', '"Best land software I have used,"', '"It changed my business,"'], ["says", "writes", "told us", "—"], ["Maria G., Texas.", "a Cochise County investor.", "John D.", "one of our customers."]),
   // emailing a customer's counterparties (sellers, leads, borrowers) on the platform rail
   "counterparty.email": cart(["Email the seller", "Send a follow-up to the borrower", "Message the lead", "Reach out to the landowner"], ["at", "via"], ["{counterparty}", "the address on file"], ["from noreply@acreos", "from our system address", "directly"]),
   // moving money

@@ -19,7 +19,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const utcDayStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 
 interface InstallmentAdvanceInput {
-  /** Money applied toward installments: the payment less any late fee it collected. */
+  /**
+   * Money toward installments: the payment less any late fee it collected,
+   * plus what earlier part payments put toward the note's current installment
+   * (`openInstallmentCredit`), so halves add up to a whole.
+   */
   appliedCents: number;
   /** The note's scheduled installment; null on legacy rows with none. */
   scheduledCents: number | null;
@@ -34,6 +38,19 @@ interface InstallmentAdvance {
   installments: number;
   /** The note's next installment after it, or null when it does not move. */
   nextPaymentDate: Date | null;
+}
+
+/**
+ * Unpaid installments due on or before `day`, counted from the oldest one. The
+ * borrower portal's catch-up amount and the posting that applies it both count
+ * with this, so paying that amount moves the note past exactly those.
+ */
+export function installmentsDueBy(nextPaymentDate: Date | null, day: Date): number {
+  if (!nextPaymentDate) return 0;
+  const dayEnds = utcDayStart(day).getTime() + DAY_MS;
+  let due = 0;
+  for (let d = new Date(nextPaymentDate); d.getTime() < dayEnds; d = addMonths(d, 1)) due++;
+  return due;
 }
 
 /**
@@ -60,13 +77,7 @@ export function installmentAdvance(input: InstallmentAdvanceInput): InstallmentA
   }
   const funded = scheduledCents === null || scheduledCents <= 0 ? 1 : Math.floor(appliedCents / scheduledCents);
 
-  // Installments due on or before the day the money arrived.
-  let due = 0;
-  if (nextPaymentDate) {
-    const paidDayEnds = utcDayStart(paidAt).getTime() + DAY_MS;
-    for (let d = new Date(nextPaymentDate); d.getTime() < paidDayEnds; d = addMonths(d, 1)) due++;
-  }
-  const installments = Math.max(1, Math.min(funded, due));
+  const installments = Math.max(1, Math.min(funded, installmentsDueBy(nextPaymentDate, paidAt)));
 
   let next = new Date(nextPaymentDate ?? paidAt);
   for (let i = 0; i < installments; i++) next = addMonths(next, 1);

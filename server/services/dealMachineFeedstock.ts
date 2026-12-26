@@ -34,6 +34,7 @@ import { leads, radarConfigs, targetCounties, taxSaleListings, territories } fro
 import { computeSellerMotivationScore, type SellerMotivationInput } from "./sellerMotivationEngine";
 import { clock } from "../utils/clock";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
+import { parcelStateOfLead } from "@shared/leads/parcelState";
 
 interface OrgBuyBox {
   /** "STATE|county" keys, lower-cased county, upper-cased state. */
@@ -206,11 +207,13 @@ export async function matchOrgTaxListings(organizationId: number): Promise<Feeds
   // Already a lead of THIS org: same state + county + APN.
   const apns = [...new Set(inBox.map((l) => l.apn))];
   const existing = await db
-    .select({ apn: leads.apn, county: leads.county, state: leads.state })
+    .select({ apn: leads.apn, county: leads.county, state: leads.state, propertyAddress: leads.propertyAddress, notes: leads.notes })
     .from(leads)
     .where(and(eq(leads.organizationId, organizationId), inArray(leads.apn, apns)));
   const known = new Set(
     existing
+      // The parcel's state: `state` is the owner's when a list gave both.
+      .map((e) => ({ ...e, state: parcelStateOfLead(e) ?? e.state }))
       .filter((e) => e.apn && e.county && e.state)
       .map((e) => `${countyKey(e.state as string, e.county as string)}|${(e.apn as string).trim()}`),
   );

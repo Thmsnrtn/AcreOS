@@ -61,7 +61,7 @@ const DISCLOSURE_NOT_COVERED =
   "It does not include any other account's deals, the disclosure document itself, a signature, or any determination of whether a disclosure was required, given or sufficient.";
 
 const RECORD_ONLY =
-  "Record only. AcreOS does not generate, send or e-sign dual-agency disclosures — legal signing is founder-restricted. The acknowledgement date is what the operator recorded, not a signature.";
+  "Record only. Eighty Chains does not generate, send or e-sign dual-agency disclosures — legal signing is founder-restricted. The acknowledgement date is what the operator recorded, not a signature.";
 
 function wholeNumber(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d{1,10}$/.test(v.trim()) ? Number(v.trim()) : NaN;

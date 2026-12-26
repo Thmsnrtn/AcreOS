@@ -9,7 +9,15 @@ import { NotificationStack } from "@/components/notification-stack";
 import { LegalHoldBanner } from "@/components/legal-hold-banner";
 
 /**
- * Read document.title and strip the " · AcreOS" suffix that useDocumentTitle
+ * The founder console has no plan limits (FOUNDER_TIER_LIMITS is unlimited), so
+ * the "you're at your plan's cap" banner can never show there. Vite replaces
+ * this at build time, which drops the banner and its price table from the
+ * founder bundle.
+ */
+const FOUNDER_BUILD = import.meta.env.VITE_ACREOS_BUILD === "founder";
+
+/**
+ * Read document.title and strip the " · Eighty Chains" suffix that useDocumentTitle
  * appends. Falls back to "Main content" when nothing useful is set yet.
  * Re-runs on each render — the consumer's useDocumentTitle effect runs in the
  * same commit, so the value is current by the second render in practice.
@@ -26,7 +34,7 @@ function deriveTitle(explicit: string | undefined): string {
   if (explicit) return explicit;
   if (typeof document === "undefined") return "Main content";
   const t = document.title || "";
-  const stripped = t.replace(/\s·\sAcreOS$/, "").trim();
+  const stripped = t.replace(/\s·\sEighty Chains$/, "").trim();
   return stripped || "Main content";
 }
 
@@ -163,7 +171,7 @@ export function PageShell({ children, isLoading, loadingFallback, maxWidth = "7x
         <NotificationStack>
           {/* legal hold outranks a usage warning */}
           <LegalHoldBanner />
-          <UsageLimitBanner />
+          {!FOUNDER_BUILD && <UsageLimitBanner />}
         </NotificationStack>
         <div className={`${MAX_WIDTH_CLASSES[maxWidth]} mx-auto space-y-6 md:space-y-8 page-enter`}>
           <ErrorBoundary>

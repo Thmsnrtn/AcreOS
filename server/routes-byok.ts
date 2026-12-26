@@ -38,6 +38,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getOrganization } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { effectiveTierFor } from "./services/effectiveTier";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
 import { BYOK_AI_CHANNELS, byokTierAllows } from "@shared/billing/byok-tiers";
@@ -60,19 +61,21 @@ const AI_CHANNELS: readonly string[] = BYOK_AI_CHANNELS;
  *
  * - AI channels (anthropic/openrouter/openai): any paid tier (Starter+).
  * - All other channels: Pro+ only.
- * - When no channel is in scope (e.g. listing): allow any paid tier — the
- *   GET response is metadata-only and the Starter UI needs it to render
- *   the AI-key rows.
+ *
+ * It gates CONNECTING a key. Listing and removing are open to the org on any
+ * plan (see the handlers): both only concern keys it already has.
  */
 function requireByokTier(
   req: AuthenticatedRequest,
   res: Response,
-  channel?: string,
+  channel: string,
 ): boolean {
   if (req.isFounder) return true;
   const org = getOrganization(req);
-  const tier = tierForSubscriptionTier(org.subscriptionTier);
-  const aiChannelScope = channel === undefined || AI_CHANNELS.includes(channel);
+  // Connecting an own key is a feature (the org pays its provider), so an open
+  // trial has Pro's lanes (founder ruling 16).
+  const tier = tierForSubscriptionTier(effectiveTierFor(org));
+  const aiChannelScope = AI_CHANNELS.includes(channel);
 
   // The rule itself is shared with Pax's product facts, so what Pax says a
   // plan can connect is what this gate lets it connect.
@@ -168,7 +171,9 @@ async function validateCredential(channel: ByokChannel, plaintext: string): Prom
 
 router.get("/", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!requireByokTier(req, res)) return;
+    // No plan check on the listing: it is the org's own key metadata (never a
+    // key). After a trial or a downgrade the org must still see the keys it
+    // left connected, so it can remove them. Connecting is what needs a plan.
     const organizationId = getOrganizationId(req);
     const credentials = await listByokCredentials(organizationId);
     // Derive a per-channel status snapshot so the UI can render one row
@@ -227,7 +232,9 @@ router.delete("/:channel", requirePermission("canAccessSettings"), async (req: A
   try {
     const organizationId = getOrganizationId(req);
     const channel = routeParam(req.params.channel);
-    if (!requireByokTier(req, res, channel)) return;
+    // No plan check: removing your own credential must always be possible. A
+    // key connected during a trial or on an earlier plan keeps working after
+    // it, so the org has to be able to take it back.
     if (!BYOK_CHANNELS.includes(channel as ByokChannel)) {
       return Errors.badRequest(res, `Unknown channel: ${channel}`);
     }

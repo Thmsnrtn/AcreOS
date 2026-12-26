@@ -29,6 +29,7 @@
  */
 
 import type { Express, Request, Response } from "express";
+import { BRAND_EMAIL } from "@shared/brand";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -154,7 +155,7 @@ export function registerTransparencyRoutes(app: Express): void {
             message:
               "No transparency report has been published yet. The first published period will appear here.",
             immutables: IMMUTABLES_STAMP,
-            contact: "alignment@acreos.io",
+            contact: BRAND_EMAIL.alignment,
           });
           return;
         }
@@ -163,7 +164,7 @@ export function registerTransparencyRoutes(app: Express): void {
           status: "published",
           report: toPublishedShape(row),
           immutables: IMMUTABLES_STAMP,
-          contact: "alignment@acreos.io",
+          contact: BRAND_EMAIL.alignment,
         });
       } catch (err) {
         Errors.internal(res, err);

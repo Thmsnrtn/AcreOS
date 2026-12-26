@@ -25,6 +25,8 @@ vi.mock("../../server/middleware/getOrCreateOrg", () => ({ getOrCreateOrg: (_req
 vi.mock("../../server/utils/permissions", () => ({
   attachPermissionContext: () => (_req: any, _res: any, next: any) => next(),
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
+  // The caller sees every lead; the assigned-only rule is assignedOnlyLeadRoutes.realdb.
+  getUserPermissionContext: async () => null,
 }));
 
 useRealDb("tcpaStatsReadWholeBook");
