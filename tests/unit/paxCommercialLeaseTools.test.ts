@@ -79,7 +79,7 @@ import { CAPABILITY_ROWS } from "../../shared/pax-capabilities";
 import { INTENT_META } from "../../server/services/appIntents/intentScopes";
 
 const READS = ["get_lease_abstract", "get_lease_rent_steps", "get_lease_cam_status"] as const;
-const STR_VIEWS = ["get_str_stays_view", "get_str_performance_view", "get_str_underwriting_decision_view"] as const; // composed after the lease views (STR-DEF-3)
+const STR_VIEWS = ["get_str_stays_view", "get_str_performance_view", "get_str_underwriting_decision_view", "get_str_stay_pnl_view"] as const; // composed after the lease views (STR-DEF-3)
 const VIEWS = ["get_lease_abstract_view", "get_lease_rent_steps_view", "get_lease_cam_status_view"] as const;
 const WRITE = "record_tenant_sales_report" as const; // `as const` keeps the literal type so [...READS, WRITE] indexes toolDefinitions (TS7053 otherwise) — the paxTaxCertificateTools precedent; D-783-1 cure
 const org = { id: 7, name: "Org", ownerId: "u" } as any;

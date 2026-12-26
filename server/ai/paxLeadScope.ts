@@ -181,6 +181,7 @@ export const PAX_LEAD_RULES: Readonly<Record<string, PaxLeadRule>> = {
   get_str_stays: none("short stays: guests, not leads"),
   get_str_performance: none(NO_LEAD_FIELD),
   get_str_underwriting_decision: none(NO_LEAD_FIELD),
+  get_str_stay_pnl: none(NO_LEAD_FIELD),
 
   // ── Account facts ────────────────────────────────────────────────────────
   get_credits: none(NO_LEAD_FIELD),

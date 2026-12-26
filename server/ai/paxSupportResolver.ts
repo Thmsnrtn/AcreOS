@@ -149,6 +149,7 @@ const RESOLVER_TOOL_NAMES = [
   "get_str_stays_view",
   "get_str_performance_view",
   "get_str_underwriting_decision_view",
+  "get_str_stay_pnl_view",
   "get_permit_gates_view",
   "get_subdivision_decision_view",
   "get_lot_pricing_view",

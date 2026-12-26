@@ -134,6 +134,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_str_stays: { door: "finance", scope: "financial_read" },
   get_str_performance: { door: "finance", scope: "financial_read" },
   get_str_underwriting_decision: { door: "finance", scope: "financial_read" },
+  get_str_stay_pnl: { door: "finance", scope: "financial_read" },
   get_property_performance: { door: "finance", scope: "financial_read" },
   record_rent_payment: { door: "finance", scope: "financial_write" },
   generate_scheduled_rent_charges: { door: "finance", scope: "financial_write" },
