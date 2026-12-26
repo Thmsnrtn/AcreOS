@@ -6,14 +6,18 @@
  * otherwise they are the stored tier's. Nothing is written when the window
  * closes: the next read simply answers "free" again.
  *
- * Use this for every feature or limit gate. Do NOT use it where AcreOS's own
- * money is spent or counted, because the ruling keeps consumption under the
- * standing caps ("capped allowance or pass-through, never silently
- * subsidized"):
- *   - the monthly credit pool, AI cost ceilings, AI allowance and Pax model
- *     choice, free-mail cap and spend rate limits stay on the STORED tier,
- *     with the existing trial caps on top ($2/day AI in expensiveEndpointGuard,
- *     $5 of usage in credits.trialAllowanceRemaining);
+ * Use this for every feature or limit gate. Ruling 20 (2026-12-22) added two
+ * that had been kept back: Pax runs on the model Pro gets, and the Free plan's
+ * five-letter count does not apply during a trial (what a letter costs is still
+ * the org's own provider account or purchased credits).
+ *
+ * Do NOT use it where AcreOS's own money is spent or counted ("capped
+ * allowance or pass-through, never silently subsidized"):
+ *   - the monthly credit pool, AI cost ceilings and spend rate limits stay on
+ *     the STORED tier. A trial has caps of its own instead of Pro's allowance:
+ *     $20 of AI for the whole trial (trialAiAllowance.ts), $2 of it a day
+ *     (expensiveEndpointGuard and the Free cost ceiling), and $5 of other
+ *     usage (credits.trialAllowanceRemaining);
  *   - MRR, unit economics, churn and founder reporting stay on the STORED
  *     tier, or a trial would be counted as a paying Pro customer.
  * tests/unit/effectiveTierReaders.test.ts holds the register of every reader

@@ -60,6 +60,8 @@ vi.mock("../../server/services/notes/servicedLateFees", async (orig) => ({
   ...(await orig<typeof import("../../server/services/notes/servicedLateFees")>()),
   outstandingServicedLateFeesCents: async () => 2_500,
 }));
+// (2026-12-22) The amount due is counted from the lender's day; its zone is a database read.
+vi.mock("../../server/services/notes/lenderCalendarDay", () => ({ lenderCalendarDay: async () => new Date("2026-12-22T00:00:00.000Z") }));
 vi.mock("../../server/services/form1098Issue", async (orig) => ({
   ...(await orig<typeof import("../../server/services/form1098Issue")>()),
   issued1098Years: async () => [2025],
@@ -126,7 +128,10 @@ const LOAN = [
   "note.property.county", "note.property.state", "note.property.apn", "note.property.sizeAcres",
   "payments[].id", "payments[].paymentDate", "payments[].amount", "payments[].principalAmount", "payments[].interestAmount",
   "payments[].paymentMethod", "payments[].status",
-  "borrower.firstName", "borrower.lastName", "lenderName", "servicing.phase", "lateFeesOwedCents", "signedInEmail", "form1098Years[]",
+  "borrower.firstName", "borrower.lastName", "lenderName", "servicing.phase", "lateFeesOwedCents",
+  // (2026-12-22) What the portal asks for, worked out by the server.
+  "amountDue.paymentCents", "amountDue.alreadyPaidCents", "amountDue.catchUp",
+  "signedInEmail", "form1098Years[]",
 ];
 const PAYMENT = ["id", "paymentDate", "amount", "principalAmount", "interestAmount", "paymentMethod", "status"];
 const MESSAGE = ["id", "noteId", "senderType", "content", "readAt", "createdAt"];

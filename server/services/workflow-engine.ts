@@ -22,6 +22,7 @@ import { recordPaxEffect } from "./paxReceipts";
 import type { PaxStance } from "@shared/pax-controls";
 import { isGapStepStatus } from "@shared/workflows/runGaps";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { omitAbsentReceiptFacts } from "./receiptText";
 
 // Re-export the live-trigger source of truth for server-side consumers and
@@ -324,7 +325,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Set up seller-financed note (if owner-financed)",
           description:
-            "If seller financing was agreed, create the note in AcreOS Finance and generate the amortization schedule. Confirm the down payment and financed amount against the signed closing terms.",
+            "If seller financing was agreed, create the note in Eighty Chains Finance and generate the amortization schedule. Confirm the down payment and financed amount against the signed closing terms.",
           priority: "high",
           dueInDays: 3,
         },
@@ -662,7 +663,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         type: "send_email",
         config: {
           to: "{{ownerEmail}}",
-          subject: "You've closed 10 deals with AcreOS!",
+          subject: "You've closed 10 deals with Eighty Chains!",
           body: "Congratulations on closing 10 deals! Know another real estate professional who could benefit? Refer them and earn credits...",
         },
       },
@@ -869,7 +870,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: "tpl_note_setup",
     name: "Seller Finance Note Setup",
     description:
-      "When a sale closes and its deal analysis has an interest rate (how AcreOS knows you are carrying the financing), create the tasks to set up the note and payment schedule",
+      "When a sale closes and its deal analysis has an interest rate (how Eighty Chains knows you are carrying the financing), create the tasks to set up the note and payment schedule",
     category: "notes",
     trigger: {
       event: "deal.stage_changed",
@@ -902,7 +903,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         id: "action_note_setup_schedule_task",
         type: "create_task",
         config: {
-          title: "Set up the payment schedule in AcreOS — enter the monthly P&I from the signed note terms",
+          title: "Set up the payment schedule in Eighty Chains — enter the monthly P&I from the signed note terms",
           priority: "high",
           dueInDays: 7,
         },
@@ -953,7 +954,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
   // ── Fix-and-flip workflow template ────────────────────────────────────
-  // Per Devon's investor critique: AcreOS has a fix-and-flipper persona
+  // Per Devon's investor critique: Eighty Chains has a fix-and-flipper persona
   // (paxPersona.ts / personaVocabulary.ts) but no rehab-flavored workflow
   // template. Without one the fix-and-flipper signup hits the leads page
   // and gets land-investor language for their next steps. This template
@@ -1193,7 +1194,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Renewal decision — {{propertyAddress}} / {{tenantName}} (lease ends {{leaseEndDate}})",
           description:
-            "Current rent ${{currentRent}} ({{state}}). Pull the current market rent for this unit on your own rent-comp surface before you decide — AcreOS does not provide residential comps and will not invent a figure. Then choose: (a) offer a renewal, (b) renew at current rent to retain the tenant, or (c) issue notice to vacate. Confirm your state's notice-period requirement before the vacate-notice window closes.",
+            "Current rent ${{currentRent}} ({{state}}). Pull the current market rent for this unit on your own rent-comp surface before you decide — Eighty Chains does not provide residential comps and will not invent a figure. Then choose: (a) offer a renewal, (b) renew at current rent to retain the tenant, or (c) issue notice to vacate. Confirm your state's notice-period requirement before the vacate-notice window closes.",
           priority: "high",
           dueInDays: 14,
         },
@@ -1219,7 +1220,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     trigger: { event: "maintenance.request_received" },
     // audit Wave 1 (buy_and_hold beta→core): the original task interpolated
     // {{urgencyRationale}}, {{suggestedVendor}}, {{estimatedCost}} and
-    // {{responseTimeSla}} — none of which a maintenance_tickets row holds. AcreOS
+    // {{responseTimeSla}} — none of which a maintenance_tickets row holds. Eighty Chains
     // does not model vendors-per-trade, does not estimate repair cost, and has no
     // SLA engine, so those were AI-shaped fabrications. They were dropped
     // (refuse-not-fabricate); {{urgencyLevel}} now binds the REAL
@@ -1232,7 +1233,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Maintenance — {{propertyAddress}} ({{requestCategory}}, {{urgencyLevel}})",
           description:
-            "Tenant {{tenantName}} reported: {{requestDescription}}. Category: {{requestCategory}}. Severity: {{urgencyLevel}}. Triage against your own vendor list and dispatch — AcreOS does not estimate the cost or pick the vendor for you.",
+            "Tenant {{tenantName}} reported: {{requestDescription}}. Category: {{requestCategory}}. Severity: {{urgencyLevel}}. Triage against your own vendor list and dispatch — Eighty Chains does not estimate the cost or pick the vendor for you.",
           priority: "high",
           dueInDays: 1,
         },
@@ -1796,7 +1797,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Renew or turn — {{propertyAddress}} / {{tenantName}} (lease ends {{leaseEndDate}})",
           description:
-            "Current rent ${{currentRent}}. Pull the current market rent for this unit on your own rent-comp surface before you decide — AcreOS does not provide residential comps. Then choose: (a) offer a renewal, (b) renew at current rent to avoid a turn, or (c) plan the unit turn. A turn typically costs a month-plus of rent in make-ready and vacancy — price the renewal against that.",
+            "Current rent ${{currentRent}}. Pull the current market rent for this unit on your own rent-comp surface before you decide — Eighty Chains does not provide residential comps. Then choose: (a) offer a renewal, (b) renew at current rent to avoid a turn, or (c) plan the unit turn. A turn typically costs a month-plus of rent in make-ready and vacancy — price the renewal against that.",
           priority: "high",
           dueInDays: 7,
         },
@@ -2675,7 +2676,7 @@ class WorkflowEngine {
    *
    * Every send goes through `emailService.sendEmail` with
    * `purpose: "counterparty"`. Workflow mail is, by definition, the customer
-   * talking to their own sellers / buyers / borrowers / tenants — never AcreOS
+   * talking to their own sellers / buyers / borrowers / tenants — never Eighty Chains
    * talking to its users. Per the standing founder decision (2026-07-17) that
    * lane REQUIRES the org's own connected identity (their SES credentials or
    * their verified sending domain); emailService refuses it otherwise and
@@ -2759,7 +2760,7 @@ class WorkflowEngine {
         emailSent: false,
         emailTo: to,
         reason:
-          "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); AcreOS never sends to your sellers and buyers from the platform address.",
+          "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); Eighty Chains never sends to your sellers and buyers from the platform address.",
       };
     }
 
@@ -2824,8 +2825,9 @@ class WorkflowEngine {
     const title = this.interpolateTemplate(config.title || "", context.variables);
     const description = this.interpolateTemplate(config.description || "", context.variables);
 
+    // A due date is a calendar day, counted from today where the customer is.
     const dueDate = config.dueInDays
-      ? new Date(clock.nowMs() + config.dueInDays * 24 * 60 * 60 * 1000)
+      ? new Date((await orgToday(context.organizationId)).getTime() + config.dueInDays * 24 * 60 * 60 * 1000)
       : undefined;
 
     const task = await storage.createTask({
@@ -2967,7 +2969,7 @@ class WorkflowEngine {
         skillExecuted: false,
         skillId: configuredId,
         resolvedSkillId: resolvedId,
-        reason: `No skill ran: skill ${named} is not registered in AcreOS, so there was nothing to execute. Edit this workflow step to pick a skill that exists.`,
+        reason: `No skill ran: skill ${named} is not registered in Eighty Chains, so there was nothing to execute. Edit this workflow step to pick a skill that exists.`,
       };
     }
 
@@ -3036,6 +3038,9 @@ class WorkflowEngine {
    * used to be addressed to a user called "system"; every reader of
    * `notifications` filters by the signed-in user, so the step reported success
    * and nobody ever saw it.
+   *
+   * A member who sees only their own assigned leads gets the ones about those
+   * leads (noticeLeadScope.ts), by the assignment at the moment this step runs.
    */
   private async executeSendNotification(
     action: WorkflowAction,
@@ -3045,7 +3050,7 @@ class WorkflowEngine {
     const message = this.interpolateTemplate(omitAbsentReceiptFacts(config.message || "", context.variables), context.variables);
 
     const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
-    const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", {
+    const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", { kind: "record", ...context.triggerData }, {
       type: config.notificationType || "info",
       title: "Workflow Notification",
       message,
@@ -3061,8 +3066,12 @@ class WorkflowEngine {
         notificationSent: false,
         reason:
           sent.members.length === 0
-            ? "No notification was posted: this account has no active team member to receive it."
-            : "No notification was posted: every team member has workflow notices turned off in Settings → Notifications.",
+            ? sent.withheld > 0
+              ? "No notification was posted: the only active team members see just their own assigned leads, and this could not be shown to be about one of them."
+              : "No notification was posted: this account has no active team member to receive it."
+            : sent.withheld > 0
+              ? "No notification was posted: some team members have workflow notices turned off in Settings → Notifications, and the others see just their own assigned leads."
+              : "No notification was posted: every team member has workflow notices turned off in Settings → Notifications.",
       };
     }
 

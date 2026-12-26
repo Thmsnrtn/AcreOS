@@ -167,7 +167,7 @@ if (declaredTables < DECLARED_TABLE_FLOOR)
 if (declaredColumns < DECLARED_COLUMN_FLOOR)
   fail(`only ${declaredColumns} declared columns read (floor ${DECLARED_COLUMN_FLOOR}) — same.`);
 if (dbColumns.size < DB_TABLE_FLOOR)
-  fail(`the database has only ${dbColumns.size} tables (floor ${DB_TABLE_FLOOR}) — this is not a built AcreOS database; build it before gating on it.`);
+  fail(`the database has only ${dbColumns.size} tables (floor ${DB_TABLE_FLOOR}) — this is not a built Eighty Chains database; build it before gating on it.`);
 
 if (missingTables.length > 0) {
   console.log(`\n[db-column-mirror] tables declared in shared/schema.ts and absent from the database (${missingTables.length}):`);

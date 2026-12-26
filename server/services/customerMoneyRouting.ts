@@ -4,15 +4,15 @@
  * ═══════════════════════════════════════════════════════════════════════════
  * THE RULING (founder, 2026-07-29)
  * ═══════════════════════════════════════════════════════════════════════════
- * AcreOS's payment architecture applies ONLY to direct subscription payments
- * TO the AcreOS platform (plans, seats, credits, vertical packs, top-ups).
+ * Eighty Chains' payment architecture applies ONLY to direct subscription payments
+ * TO the Eighty Chains platform (plans, seats, credits, vertical packs, top-ups).
  * Any money a CUSTOMER manages — a borrower's mortgage payment, a tenant's
  * rent — must move on the CUSTOMER'S OWN connected processor account. Never
- * on AcreOS's account. Never with AcreOS taking a cut. Never transiting
- * AcreOS's balance.
+ * on Eighty Chains' account. Never with Eighty Chains taking a cut. Never transiting
+ * Eighty Chains' balance.
  *
  * Asked to choose between "keep a disclosed 2.5% on the org's own account" and
- * "route out entirely", the founder picked ROUTE OUT ENTIRELY: AcreOS gets
+ * "route out entirely", the founder picked ROUTE OUT ENTIRELY: Eighty Chains gets
  * fully out of the customer-money path, accepting the loss of the fee and
  * accepting that a lender without a connected processor loses in-product card
  * acceptance until they connect one.
@@ -25,15 +25,15 @@
  *   V1  `server/routes-borrower.ts` created borrower mortgage Checkout
  *       sessions with NO request options at all — no `stripeAccount`, no
  *       destination, no transfer. Consumer mortgage payments therefore
- *       settled into AcreOS's own platform balance with no payout path, and
- *       AcreOS was merchant of record for money it could not release. There
+ *       settled into Eighty Chains' own platform balance with no payout path, and
+ *       Eighty Chains was merchant of record for money it could not release. There
  *       was no Connect check, so it "worked" for orgs that never connected
  *       Stripe at all.
  *
  *   V2  `server/services/stripeConnect.ts#createPaymentIntent` built
  *       `transfer_data.destination` + a 2.5% `application_fee_amount` with no
  *       `on_behalf_of`, so the platform was settlement merchant and the money
- *       passed THROUGH AcreOS's balance while AcreOS took a cut.
+ *       passed THROUGH Eighty Chains' balance while Eighty Chains took a cut.
  *
  * Both were omissions, not decisions — a missing second argument and a missing
  * `on_behalf_of`. Prose in a header comment does not catch a missing argument.
@@ -199,7 +199,7 @@ export async function resolveOrgCardProcessor(
   if (!accountId) {
     return refuse(
       "processor_not_connected",
-      `You haven't connected a payment processor yet, so there's no account for this money to land in. AcreOS never collects your customers' payments into its own account. Connect your Stripe account in Settings → Billing (${CONNECT_PROCESSOR_PATH}) and card acceptance turns on immediately.`,
+      `You haven't connected a payment processor yet, so there's no account for this money to land in. Eighty Chains never collects your customers' payments into its own account. Connect your Stripe account in Settings → Billing (${CONNECT_PROCESSOR_PATH}) and card acceptance turns on immediately.`,
       "Your lender hasn't finished setting up card payments yet, so this payment can't be taken online right now. No card was charged — contact your lender to arrange payment.",
     );
   }
@@ -244,13 +244,13 @@ export async function resolveOrgCardProcessor(
 // ───────────────────────────────────────────────────────────────────────────
 
 /**
- * Parameter keys that would put AcreOS back into the money path. Each one is
+ * Parameter keys that would put Eighty Chains back into the money path. Each one is
  * exactly how V1/V2 happened, or how they would happen again:
  *
- *   application_fee_amount / application_fee_percent — AcreOS taking a cut.
+ *   application_fee_amount / application_fee_percent — Eighty Chains taking a cut.
  *   transfer_data                                    — platform is settlement
  *                                                      merchant, funds transit
- *                                                      AcreOS's balance.
+ *                                                      Eighty Chains' balance.
  *   on_behalf_of                                     — legal for a direct
  *                                                      charge but meaningless
  *                                                      here (the charge is
@@ -276,10 +276,10 @@ export class PlatformTakeError extends Error {
     super(
       `Customer-money Stripe call "${callLabel}" carries "${keyPath}". ` +
         `Customer money moves on the org's OWN processor account with no ` +
-        `AcreOS cut and no transit through AcreOS's balance (founder ruling ` +
+        `Eighty Chains cut and no transit through Eighty Chains' balance (founder ruling ` +
         `2026-07-29, "be the rail, not the provider"). Remove ${offendingKey}, ` +
-        `or route the charge through AcreOS-as-vendor billing if it really is ` +
-        `AcreOS revenue.`,
+        `or route the charge through billing where Eighty Chains is the vendor if it really is ` +
+        `Eighty Chains revenue.`,
     );
     this.name = "PlatformTakeError";
   }
@@ -289,7 +289,7 @@ export class UnscopedCustomerMoneyCallError extends Error {
   constructor(readonly callLabel: string) {
     super(
       `Customer-money Stripe call "${callLabel}" was built without a ` +
-        `stripeAccount scope. It would settle into AcreOS's platform balance ` +
+        `stripeAccount scope. It would settle into Eighty Chains' platform balance ` +
         `— the exact defect found on 2026-07-29. Resolve the org's own ` +
         `processor with resolveOrgCardProcessor() first, and refuse if it ` +
         `isn't connected.`,
@@ -324,7 +324,7 @@ export function assertNoPlatformTake(callLabel: string, params: unknown, keyPath
 
 /**
  * Build the request options for a customer-money Stripe call, asserting the
- * two invariants that keep AcreOS out of the money path.
+ * two invariants that keep Eighty Chains out of the money path.
  *
  * Use it at EVERY customer-money call site:
  *
@@ -333,7 +333,7 @@ export function assertNoPlatformTake(callLabel: string, params: unknown, keyPath
  *   );
  *   await stripe.checkout.sessions.create(params, options);
  *
- * @throws PlatformTakeError            params carry an AcreOS cut / destination
+ * @throws PlatformTakeError            params carry an Eighty Chains cut / destination
  * @throws UnscopedCustomerMoneyCallError  no org account to scope to
  */
 export function prepareCustomerMoneyCall<P extends object>(
@@ -352,7 +352,7 @@ export function prepareCustomerMoneyCall<P extends object>(
 
 /**
  * Read-side twin of `prepareCustomerMoneyCall`. A retrieve on a direct charge
- * MUST be scoped too — an unscoped retrieve looks in AcreOS's account, finds
+ * MUST be scoped too — an unscoped retrieve looks in Eighty Chains' account, finds
  * nothing, and a caller that treats "not found" as "not paid" would tell a
  * borrower who really paid that they hadn't.
  */
@@ -386,11 +386,11 @@ export interface BorrowerCardCheckoutInput {
  *
  * Two things here are load-bearing beyond the mechanics:
  *
- *   1. The line item names the LENDER, not AcreOS. Hosted Checkout on a
+ *   1. The line item names the LENDER, not Eighty Chains. Hosted Checkout on a
  *      connected account already shows the connected account's business name
  *      as the merchant, and the statement descriptor comes from that account —
  *      but the borrower reads the line item first, and the portal is
- *      AcreOS-branded, so it has to say who is collecting.
+ *      Eighty Chains-branded, so it has to say who is collecting.
  *   2. There is no fee field of any kind. `assertNoPlatformTake` enforces that
  *      mechanically; this builder makes it true by construction.
  */
@@ -406,7 +406,7 @@ export function buildBorrowerCardCheckoutParams(
           currency: "usd",
           product_data: {
             name: `Loan payment to ${input.lenderName} — Note #${input.noteId}`,
-            description: `Payment from ${input.borrowerName}. Collected by ${input.lenderName}; AcreOS is the software your lender uses and does not take a cut of this payment.`,
+            description: `Payment from ${input.borrowerName}. Collected by ${input.lenderName}; Eighty Chains is the software your lender uses and does not take a cut of this payment.`,
           },
           unit_amount: input.amountCents,
         },
@@ -450,10 +450,10 @@ export interface RentCardCheckoutInput {
  *
  * The same two load-bearing facts as the borrower builder above:
  *
- *   1. The line item names the LANDLORD, not AcreOS. The charge is a DIRECT
+ *   1. The line item names the LANDLORD, not Eighty Chains. The charge is a DIRECT
  *      charge on the landlord's own connected account (the caller scopes it
  *      via `prepareCustomerMoneyCall`), so the landlord is merchant of record
- *      and the funds never touch AcreOS.
+ *      and the funds never touch Eighty Chains.
  *   2. There is no fee field of any kind. `assertNoPlatformTake` enforces
  *      that mechanically; this builder makes it true by construction.
  *
@@ -474,7 +474,7 @@ export function buildRentCardCheckoutParams(
           currency: "usd",
           product_data: {
             name: `Rent payment to ${input.landlordName}`,
-            description: `Rent payment from ${input.tenantName}. Collected by ${input.landlordName}; AcreOS is the software your landlord uses and does not take a cut of this payment.`,
+            description: `Rent payment from ${input.tenantName}. Collected by ${input.landlordName}; Eighty Chains is the software your landlord uses and does not take a cut of this payment.`,
           },
           unit_amount: input.amountCents,
         },

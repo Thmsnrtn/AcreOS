@@ -59,11 +59,11 @@ describe("voice-lint", () => {
       bad,
       [
         "export const Copy = {",
-        '  a: "I built AcreOS for real estate professionals like you.",',
+        '  a: "I built Eighty Chains for real estate professionals like you.",',
         '  b: "Only 3 spots left — act now before they go!",',
         '  c: "You\'re a serious operator.",',
         '  d: "We believe land deals should be simple.",',
-        '  e: "Unlike Land Geek and GeekPay, AcreOS ships servicing.",',
+        '  e: "Unlike Land Geek and GeekPay, Eighty Chains ships servicing.",',
         '  f: "Ask Solene if you get stuck.",',
         "};",
       ].join("\n"),

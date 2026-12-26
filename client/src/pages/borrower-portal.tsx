@@ -30,7 +30,6 @@ import { calendarDaysUntil, formatCalendarDate, formatCalendarDateLong } from "@
 // /api/borrower/statements/generate?format=pdf and downloads the result.
 // jsPDF no longer ships to the browser at all.
 import { BORROWER_LINK_HEADER, type BorrowerPortalLoan, type BorrowerPortalMessage } from "@shared/notes/borrowerPortalView";
-import { installmentDueCents } from "@shared/notes/installmentDue";
 import { LegalDocReadAloud } from "@/components/LegalDocReadAloud";
 import { StatementsPanel } from "@/components/borrower/StatementsPanel";
 // The S-1 borrower letter (P2-6 S2) loads only when its tab is opened: a
@@ -386,7 +385,7 @@ function PortalLoadingSkeleton() {
         <div className="max-w-5xl mx-auto px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3">
             <Building className="w-5 h-5 sm:w-6 sm:h-6 text-primary" aria-hidden="true" />
-            <span className="font-bold text-base sm:text-lg">AcreOS portal</span>
+            <span className="font-bold text-base sm:text-lg">Eighty Chains portal</span>
           </div>
           <Skeleton className="h-6 w-20 rounded-full" announce announceText="Loading your loan" />
         </div>
@@ -477,8 +476,8 @@ function LenderServicingNotice({
         </AlertTitle>
         <AlertDescription className="text-acr-warn/80 dark:text-acr-warn/80">
           {ended
-            ? `${lenderName} no longer services this loan through AcreOS, so payments can't be made here. Contact ${lenderName} to arrange how to pay them. Your loan terms, balance and payment history are unchanged.`
-            : `${lenderName} is moving servicing of this loan away from AcreOS. You can keep paying here, and autopay keeps running, until ${until}. After that, contact ${lenderName} to arrange how to pay them directly.`}
+            ? `${lenderName} no longer services this loan through Eighty Chains, so payments can't be made here. Contact ${lenderName} to arrange how to pay them. Your loan terms, balance and payment history are unchanged.`
+            : `${lenderName} is moving servicing of this loan away from Eighty Chains. You can keep paying here, and autopay keeps running, until ${until}. After that, contact ${lenderName} to arrange how to pay them directly.`}
         </AlertDescription>
       </Alert>
     </div>
@@ -486,16 +485,16 @@ function LenderServicingNotice({
 }
 
 function BorrowerLandingPage() {
-  useDocumentTitle("Borrower portal — AcreOS");
+  useDocumentTitle("Borrower portal — Eighty Chains");
   return (
     <div className="min-h-[100dvh] bg-gradient-to-br from-acr-portal-from to-acr-portal-to flex items-center justify-center p-4">
-      <h1 className="sr-only">AcreOS borrower portal</h1>
+      <h1 className="sr-only">Eighty Chains borrower portal</h1>
       <Card className="w-full max-w-lg floating-window text-center">
         <CardHeader>
           <div className="mx-auto mb-4 p-4 rounded-full bg-primary/10">
             <Building className="w-10 h-10 text-primary" aria-hidden="true" />
           </div>
-          <CardTitle className="text-2xl">AcreOS borrower portal</CardTitle>
+          <CardTitle className="text-2xl">Eighty Chains borrower portal</CardTitle>
           <CardDescription className="text-base">
             Access your loan information and make payments securely.
           </CardDescription>
@@ -512,7 +511,7 @@ function BorrowerLandingPage() {
               </div>
             </li>
             <li className="flex items-start gap-3">
-              <div className="p-2 rounded-card bg-acr-accent dark:bg-acr-accent/30 shrink-0">
+              <div className="p-2 rounded-card bg-acr-accent/10 dark:bg-acr-accent/30 shrink-0">
                 <CreditCard className="w-4 h-4 text-acr-accent" aria-hidden="true" />
               </div>
               <div>
@@ -559,10 +558,10 @@ function BorrowerDashboard({
   // up front instead of failing on click (ruling #3).
   const paymentsClosed = data.servicing?.phase === "ended";
   const lateFeesOwedCents = data.lateFeesOwedCents;
-  // The installment is capped at what is left on the loan: the same rule the
-  // autopay debit uses, so the borrower is never asked for more than they owe.
-  // In cents, then back: 0.1 + 0.2 must not become a 30.000000000000004 charge.
-  const amountDueDollars = (installmentDueCents(note) + lateFeesOwedCents) / 100;
+  // Both amounts are the server's: they need the ledger (what part payments
+  // already covered) and the lender's calendar day.
+  const { alreadyPaidCents, catchUp } = data.amountDue;
+  const amountDueDollars = data.amountDue.paymentCents / 100;
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [paymentStatusState, setPaymentStatusMessage] = useState<{ type: 'success' | 'error' | null; message: string }>({ type: null, message: '' });
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
@@ -589,7 +588,10 @@ function BorrowerDashboard({
 
   // Controlled tabs — quick actions and the mobile bar switch tabs through
   // state instead of synthetic DOM clicks on the tab triggers.
-  const [activeTab, setActiveTab] = useState("history");
+  // The statement email links here with `?statement=`: open on Statements.
+  const [activeTab, setActiveTab] = useState(() =>
+    new URLSearchParams(window.location.search).has("statement") ? "statements" : "history",
+  );
   
   const [showStatementDialog, setShowStatementDialog] = useState(false);
   const [statementType, setStatementType] = useState<'statement' | '1098'>('statement');
@@ -713,17 +715,17 @@ function BorrowerDashboard({
     }
   };
   
-  const handleMakePayment = async () => {
+  const handleMakePayment = async (dollars: number) => {
     // Nothing owed is nothing to charge. The server reads an amount of 0 as
     // "not given" and would charge the full monthly payment.
-    if (amountDueDollars <= 0) return;
+    if (dollars <= 0) return;
     setIsProcessingPayment(true);
     try {
       const res = await fetch(`/api/borrower/payment`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
-        body: JSON.stringify({ amount: amountDueDollars }),
+        body: JSON.stringify({ amount: dollars }),
       });
       
       if (res.ok) {
@@ -1074,7 +1076,7 @@ function BorrowerDashboard({
           <div className="flex items-center gap-2 sm:gap-3">
             <Building className="w-5 h-5 sm:w-6 sm:h-6 text-primary" aria-hidden="true" />
             <div>
-              <span className="font-bold text-base sm:text-lg">AcreOS portal</span>
+              <span className="font-bold text-base sm:text-lg">Eighty Chains portal</span>
               <p className="text-xs sm:text-sm text-muted-foreground hidden sm:block">
                 Welcome, <span className="font-medium text-foreground">{borrowerName}</span>
               </p>
@@ -1112,7 +1114,7 @@ function BorrowerDashboard({
       <LenderServicingNotice servicing={data.servicing} lenderName={collectorName} />
 
       {/* Standing legend, addressed to the borrower (N-G7): the lender keeps
-          this account, AcreOS is the software it uses and holds no payment,
+          this account, Eighty Chains is the software it uses and holds no payment,
           and a figure that looks wrong is a question for the lender. The
           operator-side "worksheet" legend told a borrower the figures came
           from "data you provided". */}
@@ -1166,7 +1168,7 @@ function BorrowerDashboard({
           <CardContent className="p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="text-center sm:text-left">
-                <p className="text-sm text-muted-foreground font-medium uppercase tracking-wide">Amount due</p>
+                <p className="text-sm text-muted-foreground font-medium uppercase tracking-wide">{catchUp ? "One payment" : "Amount due"}</p>
                 <p className="text-4xl sm:text-5xl font-bold tabular-nums text-primary" data-testid="text-payment-amount">
                   ${amountDueDollars.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
@@ -1175,9 +1177,19 @@ function BorrowerDashboard({
                     Includes ${(lateFeesOwedCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in late fees owed
                   </p>
                 )}
+                {alreadyPaidCents > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1 tabular-nums" data-testid="text-already-paid">
+                    ${(alreadyPaidCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} already paid toward it
+                  </p>
+                )}
                 {note.nextPaymentDate && (
                   <p className={`text-sm mt-1 tabular-nums ${paymentStatusBadge.status === 'late' ? 'text-acr-neg dark:text-acr-neg font-semibold' : 'text-muted-foreground'}`}>
                     Due {formatCalendarDateLong(note.nextPaymentDate)}
+                  </p>
+                )}
+                {catchUp && (
+                  <p className="text-sm mt-1 tabular-nums" data-testid="text-catch-up">
+                    {catchUp.installments} payments are due: ${(catchUp.amountCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} brings this loan up to date.
                   </p>
                 )}
                 {/* Only claim automatic collection when a debit could really
@@ -1200,7 +1212,7 @@ function BorrowerDashboard({
                 <Button
                   size="lg"
                   className="w-full sm:w-auto text-lg px-8 py-6"
-                  onClick={handleMakePayment}
+                  onClick={() => handleMakePayment(amountDueDollars)}
                   disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
                   data-testid="button-make-payment"
                   variant={autopayEnabled && autopayArmed ? "outline" : "default"}
@@ -1212,6 +1224,18 @@ function BorrowerDashboard({
                   )}
                   {autopayEnabled && autopayArmed ? "Pay early" : "Pay now"}
                 </Button>
+                {catchUp && (
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="w-full sm:w-auto tabular-nums"
+                    onClick={() => handleMakePayment(catchUp.amountCents / 100)}
+                    disabled={isProcessingPayment || paymentsClosed}
+                    data-testid="button-pay-catch-up"
+                  >
+                    Pay all {catchUp.installments}: ${(catchUp.amountCents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </Button>
+                )}
                 {/* Only invite the borrower to enable autopay when enabling it
                     would actually collect. */}
                 {!autopayEnabled && autopayStatus?.achAvailable === true && (
@@ -1219,12 +1243,12 @@ function BorrowerDashboard({
                     Authorize bank autopay below to have each payment collected automatically.
                   </p>
                 )}
-                {/* WHO IS COLLECTING. The portal carries AcreOS branding, but
+                {/* WHO IS COLLECTING. The portal carries Eighty Chains branding, but
                     the charge is a direct charge on the lender's own payment
-                    account — AcreOS never holds this money and takes no cut of
+                    account — Eighty Chains never holds this money and takes no cut of
                     it. Saying so at the pay button, not buried in a footer. */}
                 <p className="text-xs text-center text-muted-foreground max-w-xs">
-                  Payments are collected by {collectorName}. AcreOS is the software your lender uses
+                  Payments are collected by {collectorName}. Eighty Chains is the software your lender uses
                   &mdash; it doesn&rsquo;t hold your payment or take a share of it.
                 </p>
               </div>
@@ -1527,7 +1551,7 @@ function BorrowerDashboard({
                       subtitle="Once your first payment goes through, it shows up here with exactly how it was applied — principal, interest, and your new balance."
                       cta={{
                         label: "Make my first payment",
-                        onClick: handleMakePayment,
+                        onClick: () => handleMakePayment(amountDueDollars),
                         "data-testid": "empty-payments-pay",
                       }}
                       actionIcon={null}
@@ -2063,7 +2087,7 @@ function BorrowerDashboard({
           <Button
             variant="ghost"
             className="flex flex-col items-center gap-1 h-auto py-2 min-h-14"
-            onClick={handleMakePayment}
+            onClick={() => handleMakePayment(amountDueDollars)}
             disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
             data-testid="mobile-button-pay"
           >

@@ -17,6 +17,7 @@ import { paxObserver } from "./paxObserver";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { customerAlertOnly, toCustomerAlert } from "./customerAlerts";
+import { alertsVisibleTo, type LeadViewer } from "./noticeLeadScope";
 
 export type AlertType = 'api_error' | 'sync_failure' | 'quota_warning' | 'data_issue' | 'service_degraded' | 'activity_drop' | 'error_pattern' | 'anomaly_detected';
 export type AlertSeverity = 'info' | 'warning' | 'critical';
@@ -271,7 +272,7 @@ class ProactiveMonitorService {
    * Get active (unresolved) alerts for an organization, as its CUSTOMER may see
    * them: the callers are the customer's support page and their support chat.
    */
-  async getActiveAlerts(orgId?: number): Promise<SystemAlert[]> {
+  async getActiveAlerts(orgId?: number, viewer?: LeadViewer): Promise<SystemAlert[]> {
     try {
       if (orgId) {
         const rows = await db
@@ -284,7 +285,7 @@ class ProactiveMonitorService {
             ne(systemAlerts.status, 'dismissed')
           ))
           .orderBy(desc(systemAlerts.createdAt));
-        return rows.map(toCustomerAlert);
+        return (viewer ? await alertsVisibleTo(orgId, viewer, rows) : rows).map(toCustomerAlert);
       } else {
         return await db
           .select()
@@ -305,7 +306,7 @@ class ProactiveMonitorService {
    * Get all alerts for an organization (including resolved), as its CUSTOMER
    * may see them (GET /api/monitor/alerts)
    */
-  async getAllAlerts(orgId: number, limit = 50): Promise<SystemAlert[]> {
+  async getAllAlerts(orgId: number, limit = 50, viewer?: LeadViewer): Promise<SystemAlert[]> {
     try {
       const rows = await db
         .select()
@@ -313,7 +314,7 @@ class ProactiveMonitorService {
         .where(and(eq(systemAlerts.organizationId, orgId), customerAlertOnly()))
         .orderBy(desc(systemAlerts.createdAt))
         .limit(limit);
-      return rows.map(toCustomerAlert);
+      return (viewer ? await alertsVisibleTo(orgId, viewer, rows) : rows).map(toCustomerAlert);
     } catch (error) {
       logger.error('[proactiveMonitor] Error getting all alerts', error);
       return [];

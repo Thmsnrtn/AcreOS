@@ -192,7 +192,7 @@ export async function readCampaignsForPax(
     mailPiecesSentByMonth: Array.from(byMonth.entries())
       .sort(([a], [b]) => (a < b ? 1 : -1))
       .map(([month, v]) => ({ month, ...v, total: v.campaignMail + v.outreachMail })),
-    mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from AcreOS)`,
+    mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from Eighty Chains)`,
     // No `delivered` (or opens / clicks) per campaign: nothing writes those
     // counters, so a 0 there was never measured. Say so instead.
     notTracked: campaignEngagementNotTrackedSentence(),
@@ -424,7 +424,11 @@ export async function readPlanLimitsForPax(organizationId: number) {
     usage: Object.fromEntries(
       Object.entries(limits.usage).map(([k, v]) => [k, { used: v.current, limit: v.limit, percentUsed: v.percentage }]),
     ),
-    aiTurnsThisMonth: { used: limits.aiTurns.current, byokThreshold: limits.aiTurns.threshold },
+    // A trial's included AI is for the whole trial, so "this month" would be
+    // wrong; Pax gets the share used, which is what it may say.
+    ...(limits.aiTurns.trial
+      ? { includedAiInTrial: { percentUsed: limits.aiTurns.percentage, countedOver: "the whole trial" } }
+      : { aiTurnsThisMonth: { used: limits.aiTurns.current, byokThreshold: limits.aiTurns.threshold } }),
     seats: {
       used: seats.usedSeats,
       total: seats.totalSeats,

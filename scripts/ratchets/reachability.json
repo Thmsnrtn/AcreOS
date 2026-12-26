@@ -453,11 +453,6 @@
     },
     {
       "kind": "export",
-      "id": "server/services/aiConcurrency.ts::aiConcurrencyInFlight",
-      "reason": "TEST-INTROSPECTION SEAM (G10, 2026-10-30). The per-org in-flight count withAiConcurrencySlot enforces in the same module; exported so aiConcurrencyCap.test.ts can assert the cap trips at 5 and that every slot is freed on success and on throw. REVOCATION: if a production module imports it, remove this entry."
-    },
-    {
-      "kind": "export",
       "id": "server/services/aiConcurrency.ts::__resetAiConcurrencyForTests",
       "reason": "TEST SEAM (G10, 2026-10-30). Clears the in-memory per-org counter between tests, like __resetPlatformCeilingMrrCacheForTests in aiCostCeiling. REVOCATION: remove if no test needs it."
     },
@@ -555,6 +550,16 @@
       "kind": "export",
       "id": "server/services/migrationJobs.ts::FULL_EXPORT_ENTITY_TYPES",
       "reason": "TEST-INTROSPECTION SEAM (W1a, 2026-10-09). The full-export entity set the export-everything route builds from; fullDataExportIsComplete.test.ts asserts it contains every entity the export promises (payments and the files manifest among them). REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/migrationJobs.ts::runImportJob",
+      "reason": "TEST SEAM (2026-12-21). The worker's body for one claimed import, called by runMigrationJobsTick; importedDocumentsOpen.realdb.test.ts and importPlanLimit.realdb.test.ts run their own job through it, because the queue is shared by every test file on one database. REVOCATION: if a production module imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/services/migrationJobs.ts::runExportJob",
+      "reason": "TEST SEAM (2026-12-21). The worker's body for one claimed export, called by runMigrationJobsTick; fullExportHoldsEveryRecordTable.realdb.test.ts builds its own archive through it, for the same reason as runImportJob. REVOCATION: if a production module imports it, remove this entry."
     },
     {
       "kind": "export",

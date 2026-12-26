@@ -179,7 +179,7 @@ export function NotFoundPage() {
           is out of date. No harm done — pick where to head next.
         </>
       }
-      primaryAction={{ href: "/today", label: "Back to AcreOS", icon: Home }}
+      primaryAction={{ href: "/today", label: "Back to Eighty Chains", icon: Home }}
       secondaryAction={{ href: "/help", label: "Get help", icon: LifeBuoy }}
       pageTitle="Page not found"
       testId="page-not-found"
@@ -196,7 +196,7 @@ export function ServerErrorPage({
     <CoveragePage
       icon={ServerCrash}
       eyebrow="500 · we hit a wall"
-      title="AcreOS hit a snag on our end."
+      title="Eighty Chains hit a snag on our end."
       description={
         <>
           Not your fault. Our servers got tripped up loading this. Most retries
@@ -207,11 +207,11 @@ export function ServerErrorPage({
       primaryAction={
         onRetry
           ? { label: "Try again", icon: RefreshCw, onClick: onRetry }
-          : { href: "/today", label: "Back to AcreOS", icon: Home }
+          : { href: "/today", label: "Back to Eighty Chains", icon: Home }
       }
       secondaryAction={
         onRetry
-          ? { href: "/today", label: "Back to AcreOS", icon: Home }
+          ? { href: "/today", label: "Back to Eighty Chains", icon: Home }
           : { href: "/help", label: "Get help", icon: LifeBuoy }
       }
       pageTitle="Server error"
@@ -233,7 +233,7 @@ export function ForbiddenPage() {
           where you came from.
         </>
       }
-      primaryAction={{ href: "/today", label: "Back to AcreOS", icon: Home }}
+      primaryAction={{ href: "/today", label: "Back to Eighty Chains", icon: Home }}
       secondaryAction={{ href: "/help", label: "Get help", icon: LifeBuoy }}
       pageTitle="Access denied"
       testId="page-forbidden"
@@ -246,7 +246,7 @@ export function MaintenancePage() {
     <CoveragePage
       icon={Wrench}
       eyebrow="brief pause"
-      title="AcreOS is doing a quick tune-up."
+      title="Eighty Chains is doing a quick tune-up."
       description={
         <>
           We're shipping an upgrade. Should be back in a few minutes. Your

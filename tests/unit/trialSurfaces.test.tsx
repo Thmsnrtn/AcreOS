@@ -17,11 +17,17 @@ import { Pricing } from "../../client/src/pages/landing/Pricing";
 import PricingPage from "../../client/src/pages/pricing";
 import ByokSettingsPage from "../../client/src/pages/settings/byok";
 import { LANDING_COPY } from "../../client/src/pages/landing/copy";
+import PaxPage from "../../client/src/pages/pax";
+import { GettingStartedChecklist } from "../../client/src/components/getting-started-checklist";
 
 vi.mock("@/components/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/components/theme-toggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/components/billing/VerticalSelectSection", () => ({ VerticalSelectSection: () => null }));
 vi.mock("@/components/settings/mailbox-connect", () => ({ MailboxConnect: () => null }));
+// Around the Pax page's usage line, not under test.
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null }) }));
+vi.mock("@/pages/command-center", () => ({ default: () => null }));
+vi.mock("@/components/pax/pax-overflow-menu", () => ({ PaxOverflowMenu: () => null }));
 vi.mock("@/components/settings/mail-lane-card", () => ({ MailLaneCard: () => null }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -109,6 +115,45 @@ describe("seats and keys around the end of a trial", () => {
     const trial = await render(<ByokSettingsPage />, { "/api/organization": { ...free, effectiveTier: "pro" }, "/api/byok": channels("platform") });
     expect(trial).not.toContain("Provider keys are on paid plans");
     expect(trial).toContain("Connect");
+  });
+});
+
+// Founder ruling 20 (2026-12-22).
+describe("what a trial includes, where the customer reads it", () => {
+  const usage = (over: Record<string, unknown>) => ({
+    "/api/system/health": { services: [], ai: { available: true } },
+    "/api/ai/conversations": [],
+    "/api/usage": {
+      tier: "pro",
+      usage: { ai_requests: { current: 1, limit: 5000, percentage: 0 } },
+      aiTurns: { current: 1700, threshold: 2000, percentage: 85, trial: true, warning: true, blocked: false, byokActive: false, byokAvailable: true, byokSettingsUrl: "/settings/byok", ...over },
+    },
+  });
+
+  it("the Pax page gives a trial its share used: no month, no dollar figure", async () => {
+    const text = await render(<PaxPage />, usage({}));
+    expect(text).toContain("85% of your trial's included AI used");
+    expect(text).not.toMatch(/\$|this month/);
+    await act(async () => { root?.unmount(); });
+    document.body.innerHTML = "";
+    expect(await render(<PaxPage />, usage({ trial: false }))).toContain("$17.00 of $20.00 included AI this month");
+  });
+
+  it("the first-letters step names the five-letter limit on Free only", async () => {
+    const data = JSON.parse(readFileSync(path.resolve(__dirname, "../../client/public/onboarding-checklist.json"), "utf8"));
+    const status = { hasProperty: false, hasLead: false, hasDeal: false, hasNote: false, hasCampaign: false, hasTeam: false, hasByok: false };
+    const show = (effectiveTier: string) =>
+      render(<GettingStartedChecklist />, {
+        "/api/organization": { id: 1, subscriptionTier: "free", effectiveTier, settings: {} },
+        "/api/onboarding/checklist-status": status,
+        "/onboarding-checklist.json": data,
+      });
+    const trial = await show("pro");
+    expect(trial).toContain("Getting Started");
+    expect(trial).not.toContain("The free plan includes 5 letters");
+    await act(async () => { root?.unmount(); });
+    document.body.innerHTML = "";
+    expect(await show("free")).toContain("The free plan includes 5 letters");
   });
 });
 

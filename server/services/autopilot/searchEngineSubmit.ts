@@ -14,6 +14,7 @@
  *
  * The payload builder is pure + tested; the submit is thin best-effort IO.
  */
+import { APP_ORIGIN, OWN_DOMAINS } from "@shared/brand";
 import { logger } from "../../utils/logger";
 
 const INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow";
@@ -64,6 +65,30 @@ export function publicBaseUrl(): string | null {
   const raw = (process.env.PUBLIC_APP_URL || process.env.APP_URL || "").trim();
   if (!raw) return null;
   return raw.replace(/\/+$/, "");
+}
+
+/** The public base URL to print in a link: the configured one, else the main address. */
+export function publicSiteUrl(): string {
+  return publicBaseUrl() ?? APP_ORIGIN;
+}
+
+/**
+ * The hosts that are this site: the domain of `publicSiteUrl()` with its `www`
+ * and `app` names (the marketing pages and the app are served on either). When
+ * that domain is one of ours, our other domains are this site too, after it: an
+ * article written before a move keeps its links. A configured address that does
+ * not parse gives the main address's hosts, never an open list.
+ */
+export function publicSiteHosts(): string[] {
+  let host: string;
+  try {
+    host = new URL(publicSiteUrl()).hostname.toLowerCase();
+  } catch {
+    host = new URL(APP_ORIGIN).hostname;
+  }
+  const domain = host.replace(/^(?:www|app)\./, "");
+  const domains = OWN_DOMAINS.includes(domain) ? [domain, ...OWN_DOMAINS.filter((d) => d !== domain)] : [domain];
+  return domains.flatMap((d) => [d, `www.${d}`, `app.${d}`]);
 }
 
 export interface IndexNowPayload {

@@ -67,6 +67,16 @@ export type BorrowerPortalServicing =
   | { phase: "full" }
   | { phase: "wind_down" | "ended"; paymentsThroughPortalUntil: string };
 
+/** What the portal asks for. Each amount includes the late fees owed. */
+export interface BorrowerPortalAmountDue {
+  /** The oldest unpaid installment, less what part payments already covered. */
+  paymentCents: number;
+  /** What those part payments covered. */
+  alreadyPaidCents: number;
+  /** Everything due through today, when that is more than one installment. */
+  catchUp: { installments: number; amountCents: number } | null;
+}
+
 /** The one loan payload. Sign-in and the session read both send exactly this. */
 export interface BorrowerPortalLoan {
   note: BorrowerPortalNote;
@@ -78,6 +88,7 @@ export interface BorrowerPortalLoan {
   servicing: BorrowerPortalServicing;
   /** Late fees assessed and unpaid; the portal payment covers them (ruling #6). */
   lateFeesOwedCents: number;
+  amountDue: BorrowerPortalAmountDue;
   /** The address this session signed in with. */
   signedInEmail: string;
   /** Tax years whose Form 1098 the lender has issued. Nothing else is offered. */

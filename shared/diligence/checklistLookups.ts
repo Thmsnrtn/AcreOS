@@ -310,6 +310,38 @@ export function applyLookups(items: readonly DiligenceItem[], runs: readonly Loo
   });
 }
 
+/** The lookups asked about a point on the map. (Tax is asked by parcel, not by point.) */
+const POINT_LOOKUPS: readonly DiligenceLookup[] = ["flood", "wetlands", "soil", "environmental"];
+
+/**
+ * The property's coordinates changed: what the point lookups found was about
+ * somewhere else.
+ *
+ * A status a lookup set goes back to "pending". A status a person set stays
+ * theirs, but no longer carries the old point's reading beside it. Returns the
+ * same array when nothing had to change.
+ */
+export function reopenPointLookups(items: readonly DiligenceItem[]): readonly DiligenceItem[] {
+  let changed = false;
+  const next = items.map((item) => {
+    const type = LOOKUP_OF[item.id];
+    if (!type || !POINT_LOOKUPS.includes(type)) return item;
+    const oldNote = isOldLookupNote(item);
+    if (item.researchData === undefined && !item.lookupNote && !oldNote && item.autoVerified !== true) return item;
+    changed = true;
+    const { researchData: _r, ...rest } = item;
+    const cleared: DiligenceItem = {
+      ...rest,
+      notes: oldNote ? "" : (item.notes ?? ""),
+      lookupNote: "The property's location changed since this was looked up. Check it again.",
+    };
+    if (item.autoVerified === false) return cleared;
+    const { autoVerified: _a, verifiedAt: _v, verifiedBy: _b, ...open } = cleared;
+    return { ...open, status: "pending" };
+  });
+  return changed ? next : items;
+}
+
 /** A person decided this item. */
 export function setItemStatus(items: readonly DiligenceItem[], itemId: string, status: DiligenceStatus, now: string): DiligenceItem[] {
   return items.map((item) =>

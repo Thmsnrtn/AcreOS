@@ -111,7 +111,7 @@
    and Features). */
 .lp-hero-wedge {
   font: 600 19px/1.45 var(--font-sans);
-  color: var(--acr-ink, #241607);
+  color: var(--acr-ink, #192C28);
   margin: 0 0 32px;
   max-width: 640px;
   letter-spacing: -0.005em;
@@ -252,8 +252,9 @@
   font: 600 14px/1 var(--font-sans);
 }
 .lp-hv-atlas-av { background: var(--acr-brand); }
-.lp-hv-pax-av { background: var(--acr-accent); }
-.lp-hv-sophie-av { background: #8B5A2B; }
+/* The accent's text ink, not the accent: a letter sits on it, and white on
+   lime (dark mode) or on moss (light) does not read. */
+.lp-hv-pax-av { background: var(--acr-accent-text); }
 
 .lp-hv-meta { flex: 1; min-width: 0; }
 .lp-hv-name {
@@ -380,7 +381,7 @@
   /* Touch (iOS Safari) applies :hover on the first tap and cancels that
      tap's click — forcing a double tap. Gate to hover-capable pointers. */
   .lp-btn-primary:hover {
-    background: #A6431A;
+    background: color-mix(in srgb, var(--acr-brand) 86%, var(--acr-ink));
   }
 }
 .lp-btn-secondary {
@@ -705,7 +706,7 @@
   padding: 32px;
 }
 .lp-day-before {
-  background: #F5EDDD;
+  background: var(--acr-bg-sunken);
 }
 .lp-day-after {
   background: var(--acr-bg-raised);
@@ -1178,8 +1179,9 @@
 .lp-cta-card {
   max-width: 720px;
   margin: 0 auto;
-  background: var(--acr-ink);
-  color: var(--acr-bg-raised);
+  /* The rail's ground and inks: dark in both modes, in every colorway. */
+  background: var(--acr-sidebar-bg);
+  color: var(--acr-sidebar-ink);
   border-radius: 24px;
   padding: 64px 56px;
   text-align: center;
@@ -1198,8 +1200,19 @@
   pointer-events: none;
 }
 .lp-cta-card .lp-eyebrow {
-  color: var(--acr-brand);
+  color: var(--acr-sidebar-ink-2);
   position: relative;
+}
+/* The one bright item in this section: the highlight button on a dark ground,
+   with its dark label (never white on lime). */
+.lp-cta-card .lp-btn-primary {
+  background: var(--acr-sidebar-brand);
+  color: hsl(var(--sidebar-primary-foreground));
+}
+@media (hover: hover) {
+  .lp-cta-card .lp-btn-primary:hover {
+    background: color-mix(in srgb, var(--acr-sidebar-brand) 88%, var(--acr-sidebar-ink));
+  }
 }
 .lp-cta-title {
   font-family: var(--font-serif);
@@ -1208,12 +1221,12 @@
   line-height: 1.1;
   letter-spacing: -0.025em;
   margin: 0 0 16px;
-  color: var(--acr-bg-raised);
+  color: var(--acr-sidebar-ink);
   position: relative;
 }
 .lp-cta-sub {
   font: 400 17px/1.55 var(--font-sans);
-  color: rgba(255, 251, 241, 0.7);
+  color: rgba(242, 243, 235, 0.7);
   margin: 0 auto 36px;
   max-width: 540px;
   position: relative;
@@ -1233,31 +1246,31 @@
   flex: 1;
   padding: 14px 18px;
   font: 400 15px/1 var(--font-sans);
-  background: rgba(255, 251, 241, 0.08);
-  color: var(--acr-bg-raised);
-  border: 0.5px solid rgba(255, 251, 241, 0.2);
+  background: rgba(242, 243, 235, 0.08);
+  color: var(--acr-sidebar-ink);
+  border: 0.5px solid rgba(242, 243, 235, 0.2);
   border-radius: 10px;
   outline: none;
   transition: all 0.2s;
 }
 .lp-cta-input:focus {
-  background: rgba(255, 251, 241, 0.12);
+  background: rgba(242, 243, 235, 0.12);
   border-color: var(--acr-brand);
 }
 .lp-cta-input::placeholder {
-  color: rgba(255, 251, 241, 0.5);
+  color: rgba(242, 243, 235, 0.5);
 }
 .lp-cta-or {
   font: 500 12px/1 var(--font-sans);
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: rgba(255, 251, 241, 0.4);
+  color: rgba(242, 243, 235, 0.4);
   margin: 16px 0 8px;
   position: relative;
 }
 .lp-btn-ghost {
   background: transparent;
-  color: rgba(255, 251, 241, 0.85);
+  color: rgba(242, 243, 235, 0.85);
   border: 0;
   font: 600 14px/1 var(--font-sans);
   padding: 8px 12px;
@@ -1275,9 +1288,9 @@
   flex-wrap: wrap;
   margin-top: 36px;
   padding-top: 24px;
-  border-top: 0.5px solid rgba(255, 251, 241, 0.1);
+  border-top: 0.5px solid rgba(242, 243, 235, 0.1);
   font: 500 12px/1.4 var(--font-sans);
-  color: rgba(255, 251, 241, 0.5);
+  color: rgba(242, 243, 235, 0.5);
   position: relative;
 }
 .lp-cta-sep {
@@ -1306,19 +1319,10 @@
 .lp-footer-logo {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-family: var(--font-serif);
-  font-size: 22px;
-  font-weight: 600;
+  /* The shared logo (components/eighty-chains-logo.tsx) takes this ink. */
   color: var(--acr-ink);
   text-decoration: none;
   margin-bottom: 12px;
-}
-/* The shared AcreOS mark (components/acreos-logo.tsx): boundary in the
-   current ink, chevron in the colorway accent. No tile, no letter. */
-.lp-footer-logo-mark {
-  flex-shrink: 0;
-  color: var(--acr-ink);
 }
 .lp-footer-tag {
   font: 400 14px/1.5 var(--font-sans);
@@ -1419,18 +1423,11 @@
 .lp-logo {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font: 600 17px/1 var(--font-display, var(--font-sans));
-  letter-spacing: -0.02em;
+  /* The shared logo (components/eighty-chains-logo.tsx) takes this ink. */
   color: var(--acr-ink);
   text-decoration: none;
   min-height: 44px;
   padding: 0 4px;
-}
-/* The shared AcreOS mark — the same geometry as the app and the icons. */
-.lp-logo-mark {
-  flex-shrink: 0;
-  color: var(--acr-ink);
 }
 .lp-nav-links {
   display: flex;
@@ -1506,7 +1503,7 @@
   .lp-nav-btn:hover {
     background: #000;
     transform: translateY(-1px);
-    box-shadow: 0 6px 18px -4px rgba(36, 22, 7, 0.3);
+    box-shadow: 0 6px 18px -4px rgba(25, 44, 40, 0.3);
   }
 }
 .lp-nav-btn:focus-visible {
@@ -1602,7 +1599,7 @@
     backdrop-filter: blur(20px) saturate(140%);
     -webkit-backdrop-filter: blur(20px) saturate(140%);
     border-bottom: 0.5px solid var(--acr-line-soft);
-    box-shadow: 0 12px 24px -16px rgba(36, 22, 7, 0.4);
+    box-shadow: 0 12px 24px -16px rgba(25, 44, 40, 0.4);
     animation: lp-nav-mobile-in 160ms ease-out;
   }
   .lp-nav-mobile[hidden] {
@@ -1689,7 +1686,7 @@
   font-family: var(--font-serif, "Fraunces", serif);
   font-size: clamp(22px, 3.4vw, 30px);
   font-weight: 600;
-  color: var(--acr-ink, #241607);
+  color: var(--acr-ink, #192C28);
   letter-spacing: -0.01em;
 }
 .lp-positioning-roadmap {
@@ -1700,14 +1697,14 @@
      --acr-surface-1 cream band even though it cleared AA on paper. Bumped
      to --acr-ink direct (full strength brown) at 90% so the paragraph
      reads at arm's length on mobile in bright light. */
-  color: color-mix(in srgb, var(--acr-ink, #241607) 90%, transparent);
+  color: color-mix(in srgb, var(--acr-ink, #192C28) 90%, transparent);
   max-width: 720px;
   line-height: 1.55;
 }
 .lp-positioning-roadmap-chip {
   /* Was --acr-ink-3 (rgba 0.55) on near-white — too faded to scan. Bump
      to --acr-ink-2 at full strength so the chip labels carry. */
-  color: var(--acr-ink-2, #4a3520) !important;
+  color: var(--acr-ink-2, #33463F) !important;
 }
 .lp-positioning-roadmap-list {
   list-style: none;
@@ -1723,11 +1720,11 @@
   font-family: var(--font-sans, system-ui);
   font-size: 13px;
   font-weight: 500;
-  color: var(--acr-ink-3, rgba(36, 22, 7, 0.55));
+  color: var(--acr-ink-3, rgba(25, 44, 40, 0.55));
   padding: 6px 12px;
-  border: 0.5px solid var(--acr-line-soft, rgba(80, 40, 15, 0.12));
+  border: 0.5px solid var(--acr-line-soft, rgba(25, 44, 40, 0.12));
   border-radius: 999px;
-  background: var(--acr-surface, #FFFCF6);
+  background: var(--acr-surface, #FFFFFF);
   /* Intentionally non-interactive — these are roadmap markers, not
      CTAs. No hover, no cursor:pointer. */
 }
@@ -1735,7 +1732,7 @@
   /* Secondary roadmap line — smaller, less emphasis than the in-product
      paragraph above it. Visually separates "already shipping" from "next." */
   font-size: 13px;
-  color: color-mix(in srgb, var(--acr-ink, #241607) 55%, transparent);
+  color: color-mix(in srgb, var(--acr-ink, #192C28) 55%, transparent);
   margin-top: 12px;
 }
 .lp-positioning-roadmap-list-muted {
@@ -1745,8 +1742,8 @@
   /* Roadmap-only items: lighter than in-product chips. Still readable,
      but visually lower priority so the eye lands on the in-product group
      first. No hover, no pointer — these are markers, not CTAs. */
-  color: var(--acr-ink-3, rgba(36, 22, 7, 0.45)) !important;
-  border-color: var(--acr-line-soft, rgba(80, 40, 15, 0.08));
+  color: var(--acr-ink-3, rgba(25, 44, 40, 0.45)) !important;
+  border-color: var(--acr-line-soft, rgba(25, 44, 40, 0.08));
   background: transparent;
 }
 
@@ -1759,9 +1756,9 @@
 /* Core — full-weight chip; same ink-2 color as the standard chip but with
    a slightly stronger border to signal production readiness. */
 .lp-positioning-chip-core {
-  color: var(--acr-ink-2, #4a3520) !important;
+  color: var(--acr-ink-2, #33463F) !important;
   border-color: color-mix(in srgb, var(--acr-brand) 35%, transparent);
-  background: var(--acr-surface, #FFFCF6);
+  background: var(--acr-surface, #FFFFFF);
   font-weight: 600;
 }
 
@@ -1771,9 +1768,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: color-mix(in srgb, var(--acr-ink, #241607) 65%, transparent) !important;
-  border-color: var(--acr-line-soft, rgba(80, 40, 15, 0.12));
-  background: var(--acr-surface, #FFFCF6);
+  color: color-mix(in srgb, var(--acr-ink, #192C28) 65%, transparent) !important;
+  border-color: var(--acr-line-soft, rgba(25, 44, 40, 0.12));
+  background: var(--acr-surface, #FFFFFF);
 }
 
 /* The "Beta" label inside a beta chip — small, brand-adjacent, uppercase.
@@ -2061,7 +2058,7 @@
   border-radius: 14px;
   background: var(--acr-surface);
   overflow: hidden;
-  box-shadow: 0 12px 32px -18px rgba(36, 22, 7, 0.25);
+  box-shadow: 0 12px 32px -18px rgba(25, 44, 40, 0.25);
 }
 .lp-shot-wide { grid-column: 1 / -1; }
 .lp-shot-chrome {
@@ -2070,7 +2067,7 @@
   gap: 6px;
   padding: 9px 12px;
   border-bottom: 0.5px solid var(--acr-line-soft);
-  background: var(--acr-bg, #ede2cf);
+  background: var(--acr-bg, #F8F8F3);
 }
 .lp-shot-dot {
   width: 8px;
@@ -2122,7 +2119,7 @@
 .lp-shot-map-bg { fill: color-mix(in srgb, var(--acr-brand) 5%, transparent); }
 .lp-shot-map-parcels path {
   fill: none;
-  stroke: rgba(80, 40, 15, 0.28);
+  stroke: rgba(25, 44, 40, 0.28);
   stroke-width: 1;
 }
 .lp-shot-map-active {

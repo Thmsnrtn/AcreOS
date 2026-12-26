@@ -2,7 +2,7 @@
  * A system named on the landing page must exist in this repository.
  *
  * ── THE DEFECT ──────────────────────────────────────────────────────────────
- * FAQ.tsx told prospects "AcreOS imports and services notes from Beanstalk,
+ * FAQ.tsx told prospects "Eighty Chains imports and services notes from Beanstalk,
  * Note Servicing Center, or a CSV." A case-insensitive search for either
  * vendor across client/, server/ and shared/ returned exactly one hit: that
  * sentence. There is no importer, no column preset and no integration for
@@ -32,7 +32,7 @@
  * internal-capital names (PropStream, SendGrid, DataTree, DealMachine) pulled
  * out of the landing files' STRING LITERALS by the TypeScript parser, so
  * component names, identifiers and CSS classes are never candidates and the
- * rule needs no stop-list at all. AcreOS, ArrowRight and OpenGraph all pass on
+ * rule needs no stop-list at all. Eighty Chains, ArrowRight and OpenGraph all pass on
  * their own merits because they genuinely appear elsewhere; nothing is
  * exempted.
  *
@@ -146,7 +146,9 @@ describe("landing copy names only systems that exist here", () => {
     expect(names.size).toBeGreaterThan(3);
     expect(corpus.length).toBeGreaterThan(1000);
     // And the extractor really is reaching rendered copy, not just imports.
-    expect([...names.keys()]).toContain("AcreOS");
+    // 2026-12-22: this used our own name, which is two plain words now and no
+    // longer has the joined-capitals shape this gate looks for.
+    expect([...names.keys()]).toContain("SendGrid");
   });
 
   it("every product-shaped name in rendered copy exists elsewhere in the codebase", () => {

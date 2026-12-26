@@ -156,7 +156,7 @@ describe("scripts/uptime-probe.sh — page on a change of state, and only then",
     expect(r.healthChecks).toBe(2);
     expect(r.ingests).toBe(0);
     expect(r.pages).toHaveLength(1);
-    expect(r.pages[0]).toContain("AcreOS is DOWN");
+    expect(r.pages[0]).toContain("Eighty Chains is DOWN");
     expect(r.pages[0]).toContain("503");
     expect(r.calls).toContain("HEADER Priority: urgent");
   });
@@ -242,7 +242,7 @@ describe("scripts/uptime-probe.sh — page on a change of state, and only then",
     expect(r.pages).toHaveLength(1);
     const body = r.pages[0].split(" :: ")[1];
     const parsed = JSON.parse(body);
-    expect(parsed.text).toContain("AcreOS is DOWN");
+    expect(parsed.text).toContain("Eighty Chains is DOWN");
     expect(parsed.content).toBe(parsed.text);
   });
 });

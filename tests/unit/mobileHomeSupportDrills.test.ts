@@ -11,7 +11,7 @@
  * pinned to 2026-12-19:
  *
  *   Drill 1 (money moment): "the water billback says Lot 1 owes $63 — did
- *   AcreOS charge my tenant?". The real POST utility-billback/generate
+ *   Eighty Chains charge my tenant?". The real POST utility-billback/generate
  *   handler bills Lot 1 exactly (42 units × $1.50), refuses Lot 2 by name for
  *   a missing read, leaves the vacant pad unbilled, writes ONLY utility_bills
  *   rows, never a rent charge, and answers posted: false with the
@@ -27,7 +27,7 @@
  *   park's pads as pads (kind "pad"), counts a never-leased pad as vacant,
  *   and computes occupancy over the pads, so a grounded reply can correct a
  *   chat answer about occupancy. The persona voice defect this drill found
- *   (MH-DEF-3: the voice says AcreOS has no in-product billback while the
+ *   (MH-DEF-3: the voice says Eighty Chains has no in-product billback while the
  *   Units tab now offers one) is filed in the record, not pinned here.
  *
  *   Drill 4 (data-wrong): a meter that reads LOWER than its prior read (a
@@ -204,7 +204,7 @@ describe("MH drill 1 — money moment: a submeter billback is a statement, never
     seedPark();
     const out = await call(GENERATE, JUNE_WATER);
     const text: string = out.body.statementMarkdown;
-    expect(text).toContain("AcreOS has not charged anyone and moved no money");
+    expect(text).toContain("Eighty Chains has not charged anyone and moved no money");
     expect(text).toMatch(/could not be billed/);
   });
 

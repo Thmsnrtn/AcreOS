@@ -21,23 +21,27 @@ import { creditsForPackPrice, CREDIT_PRICE_CENTS } from "@shared/billing/credit-
 import { clock } from "../utils/clock";
 import { isInTrialWindow } from "./trialWindow";
 
-/** FRAUD-011: the most free usage a trial may consume. */
+/**
+ * FRAUD-011: the most free usage a trial may consume, at credit prices, on
+ * everything that is not AI (PDFs, comps, sends). AI has its own $20 of real
+ * cost (trialAiAllowance.ts, founder ruling 20) and never draws on this.
+ */
 const TRIAL_SPENDING_CAP_CENTS = 500;
+/** What the trial's AI allowance pays for, so this one must not. */
+const AI_USAGE_ACTIONS: readonly UsageActionType[] = ["ai_chat", "ai_image"];
 /** usage_records.metadata.fundedBy for usage the trial allowance paid for. */
 const TRIAL_ALLOWANCE_FUNDING = "trial_allowance";
 
-// The one trial-window test (./trialWindow): the trial credit lane uses it
-// here (trialAllowanceRemaining) and paxTurnFunding uses it to leave trial Pax
-// on that lane (founder decision 2026-10-12: trial behaviour unchanged).
+// The one trial-window test (./trialWindow), re-exported for existing callers.
 export { isInTrialWindow };
 
 /**
  * The money a mail-credit recharge grants credits for: what the customer paid
  * NET OF TAX, never more than the pack they chose (risk-money audit M5,
  * #1099). Checkout runs with Stripe Tax, so `amount_total` includes the tax
- * AcreOS collects and remits — granting on it gave a $200 pack with 8% tax
+ * Eighty Chains collects and remits — granting on it gave a $200 pack with 8% tax
  * $216 of credits, and house mail's price only covers its cost per credit of
- * money AcreOS KEEPS. A discount can only lower the grant; nothing raises it
+ * money Eighty Chains KEEPS. A discount can only lower the grant; nothing raises it
  * above the pack price.
  */
 export function mailCreditGrantBasisCents(
@@ -254,12 +258,12 @@ export class CreditService {
     if (await this.isFounder(organizationId)) return { allowed: true, lane: "founder" };
 
     // The org's own credit (purchased packs, allowances, top-ups) pays first,
-    // and is never limited by the trial cap — that cap bounds what AcreOS
+    // and is never limited by the trial cap — that cap bounds what Eighty Chains
     // gives away free, not what a customer spends of their own.
     const balance = await this.getBalance(organizationId);
     if (balance >= requiredCents) return { allowed: true, lane: "balance" };
 
-    // Users in an active trial get free basic usage (AI chat etc.) when their
+    // Users in an active trial get free basic usage (PDFs, comps etc.) when their
     // balance does not cover it, capped at 500 cents ($5) of trial-funded
     // usage to prevent abuse (FRAUD-011).
     const trialRemaining = await this.trialAllowanceRemaining(organizationId);
@@ -303,6 +307,7 @@ export class CreditService {
       organizationId, amountCents, description, metadata as InsertCreditTransaction["metadata"],
     );
     if (debit) return "balance";
+    if (AI_USAGE_ACTIONS.includes(metadata.actionType)) return null;
     const remaining = await this.trialAllowanceRemaining(organizationId);
     if (remaining === null || amountCents > remaining) return null;
     await db.insert(usageRecords).values({
@@ -507,7 +512,9 @@ export class UsageMeteringService {
         // The org's own balance could not pay. In an active trial the free
         // allowance pays instead, while it lasts — and is RECORDED, so the
         // FRAUD-011 cap counts trial-funded usage and nothing else.
-        const trialRemaining = await this.creditService.trialAllowanceRemaining(organizationId);
+        const trialRemaining = AI_USAGE_ACTIONS.includes(actionType)
+          ? null
+          : await this.creditService.trialAllowanceRemaining(organizationId);
         if (trialRemaining === null || totalCost > trialRemaining) {
           return { record: null, deducted: false, insufficientCredits: true };
         }
@@ -742,7 +749,7 @@ export class UsageMeteringService {
           payment_method: paymentMethodId,
           off_session: true,
           confirm: true,
-          description: `AcreOS credit auto-top-up ($${(amountCents / 100).toFixed(2)})`,
+          description: `Eighty Chains credit auto-top-up ($${(amountCents / 100).toFixed(2)})`,
           metadata: { organizationId: String(organizationId), kind: "auto_top_up" },
         },
         { idempotencyKey: `auto-topup:${organizationId}:${hourBucket}` },
@@ -756,7 +763,7 @@ export class UsageMeteringService {
     // two debits committing together (a campaign, parallel sends) both pass
     // it, both call Stripe with the same hour key, Stripe hands both the SAME
     // PaymentIntent, and each used to credit it. The second credit was
-    // "purchased" credit that house mail spends on AcreOS's Lob account.
+    // "purchased" credit that house mail spends on Eighty Chains' Lob account.
     let credited: boolean;
     try {
       credited = await this.creditAutoTopUpOnce(organizationId, intent.id, amountCents);
@@ -785,7 +792,7 @@ export class UsageMeteringService {
         if (recipientEmail) {
           await emailService.sendEmail({
             to: recipientEmail,
-            subject: `Receipt: $${(amountCents / 100).toFixed(2)} AcreOS credit top-up`,
+            subject: `Receipt: $${(amountCents / 100).toFixed(2)} Eighty Chains credit top-up`,
             html: `<p>Hi ${org.name},</p><p>Your credit balance dropped below your auto-top-up threshold, so we charged your card on file <strong>$${(amountCents / 100).toFixed(2)}</strong> and added ${credits.toLocaleString("en-US")} credits to your balance. You can adjust or disable auto-top-up any time in Settings → Billing.</p>`,
             text: `Hi ${org.name},\n\nYour credit balance dropped below your auto-top-up threshold, so we charged your card on file $${(amountCents / 100).toFixed(2)} and added ${credits.toLocaleString("en-US")} credits to your balance.\n\nAdjust or disable auto-top-up any time in Settings → Billing.`,
           });
@@ -870,7 +877,7 @@ export class UsageMeteringService {
       if (recipientEmail) {
         await emailService.sendEmail({
           to: recipientEmail,
-          subject: "Action needed: your AcreOS auto-top-up didn't go through",
+          subject: "Action needed: your Eighty Chains auto-top-up didn't go through",
           html: `<p>Hi ${orgName},</p><p>We tried to top up your credit balance from your card on file, but the charge didn't go through. Your balance was not changed and you were not charged. Please update your card in Settings → Billing to keep auto-top-up working.</p>`,
           text: `Hi ${orgName},\n\nWe tried to top up your credit balance from your card on file, but the charge didn't go through. You were not charged. Update your card in Settings → Billing to keep auto-top-up working.`,
         });

@@ -5,6 +5,11 @@
  * It showed, and charged, a full monthly payment however little was left on
  * the loan. It is the shared rule the autopay debit uses now, plus late fees
  * owed. Rendered through the real page, sign-in included.
+ *
+ * (2026-12-22) The server works the amounts out now, because they need the
+ * payments already made and the lender's calendar day. The page is served the
+ * real function's answer here, and a borrower behind by several payments is
+ * offered one payment and all of them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
@@ -14,6 +19,7 @@ import { Router, Route } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
 import BorrowerPortal from "../../client/src/pages/borrower-portal";
+import { portalAmountDue } from "../../server/services/borrower/portalAmountDue";
 import { scheduledDebitAmountCents } from "../../server/services/achAutopay";
 
 let container: HTMLDivElement;
@@ -35,18 +41,25 @@ afterEach(() => {
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
 
-async function open(note: Record<string, unknown>, lateFeesOwedCents = 0) {
-  const loan = {
-    note: {
+const TODAY = new Date("2026-12-22T00:00:00.000Z");
+const partPayment = (amount: string, interestAmount: string, dueDate: string) => ({
+  id: 1, status: "completed", paymentMethod: "card", dueDate: new Date(dueDate), amount, interestAmount,
+});
+
+async function open(note: Record<string, unknown>, lateFeesOwedCents = 0, ledger: ReturnType<typeof partPayment>[] = [], phase = "full") {
+  const full = {
       id: 1, organizationId: 5, status: "active", originalPrincipal: "10000.00", currentBalance: "10000.00", interestRate: "12",
       termMonths: 24, monthlyPayment: "500.00", startDate: "2026-01-01T12:00:00.000Z", firstPaymentDate: "2026-02-01T12:00:00.000Z",
       nextPaymentDate: "2099-01-01T12:00:00.000Z", amortizationSchedule: [], autoPayEnabled: false, ...note,
-    },
+  };
+  const loan = {
+    note: full,
     payments: [],
     borrower: null,
     lenderName: null,
-    servicing: { phase: "full" },
+    servicing: { phase, paymentsThroughPortalUntil: "2026-12-01" },
     lateFeesOwedCents,
+    amountDue: portalAmountDue({ ...full, nextPaymentDate: new Date(full.nextPaymentDate) }, ledger, lateFeesOwedCents, TODAY),
     // (2026-12-21) The portal's answer is a fixed list of fields; these are on it.
     signedInEmail: "b@example.test",
     form1098Years: [],
@@ -108,5 +121,46 @@ describe("the portal never asks for more than is owed", () => {
     act(() => container.querySelector<HTMLButtonElement>('[data-testid="empty-payments-pay"]')!.click());
     await settle();
     expect(posted).toEqual([]);
+  });
+});
+
+const catchUpText = () => container.querySelector('[data-testid="text-catch-up"]')?.textContent ?? null;
+const catchUpButton = () => container.querySelector<HTMLButtonElement>('[data-testid="button-pay-catch-up"]');
+
+describe("a borrower behind by several payments sees one payment and all of them", () => {
+  // October, November and December are due; January is not.
+  const behind = { nextPaymentDate: "2026-10-15T00:00:00.000Z" };
+
+  it("both amounts, late fees in each, and each button charges its own", async () => {
+    await open(behind, 2_500);
+    expect(amount()).toBe("$525.00");
+    expect(container.textContent).toContain("One payment");
+    expect(catchUpText()).toBe("3 payments are due: $1,525.00 brings this loan up to date.");
+    expect(catchUpButton()!.textContent).toBe("Pay all 3: $1,525.00");
+    act(() => catchUpButton()!.click());
+    await settle();
+    act(() => payButton().click());
+    await settle();
+    expect(posted).toEqual([{ amount: 1525 }, { amount: 525 }]);
+  });
+
+  it("one payment due is one amount", async () => {
+    await open({ nextPaymentDate: "2026-12-15T00:00:00.000Z" });
+    expect(container.textContent).toContain("Amount due");
+    expect(catchUpText()).toBeNull();
+    expect(catchUpButton()).toBeNull();
+  });
+
+  it("money already paid toward the oldest payment comes off both amounts, and is named", async () => {
+    await open(behind, 0, [partPayment("200.00", "100.00", "2026-10-15T00:00:00.000Z")]);
+    expect(amount()).toBe("$300.00");
+    expect(container.querySelector('[data-testid="text-already-paid"]')!.textContent).toBe("$200.00 already paid toward it");
+    expect(catchUpText()).toContain("$1,300.00");
+  });
+
+  it("after the lender's payment period ended, neither button charges", async () => {
+    await open(behind, 0, [], "ended");
+    expect(payButton().disabled).toBe(true);
+    expect(catchUpButton()!.disabled).toBe(true);
   });
 });

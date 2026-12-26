@@ -60,12 +60,15 @@ import { ACCOUNT_ALERT_LINKS, accountItems, alertsForToday } from "./services/to
 import { leadHasOptedOut } from "./services/leadContactability";
 import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigures";
 import { inLeadScope, leadOfObservation, rowsInLeadScope, type AssignedLeadScope } from "./storage/leadScope";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import type { LeadViewer } from "./services/noticeLeadScope";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
+import { orgToday } from "./utils/orgToday";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
+import { linkToObservedRecord } from "./services/today/observedRecordLink";
 import { acquiredBookToday, type AcquiredBookToday } from "./services/finance/acquiredBook";
 import { orgHoldsNotesCertificatesOrLeases } from "./storage/todayPropertyReads";
 import { routeParam } from "./utils/routeParams";
@@ -399,14 +402,14 @@ export function startOfUserDay(now: Date, tzOffsetMin: number | undefined): Date
   return new Date(shifted.getTime() + offset * 60_000);
 }
 
-function isOverdue(due: Date, now: Date) {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return due < startOfToday;
+/** Due dates are calendar days: `today` is the customer's (`orgToday`), not the server's. */
+export function taskDueState(due: Date, today: Date): "overdue" | "today" | "later" {
+  if (due < today) return "overdue";
+  return due.getTime() < today.getTime() + DAY_MS ? "today" : "later";
 }
-function isTodayOrOverdue(due: Date, now: Date) {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfTomorrow = new Date(startOfToday.getTime() + DAY_MS);
-  return due < startOfTomorrow;
+/** A stored due date's own day, whatever zone the server runs in. */
+export function taskDueLabel(due: Date): string {
+  return due.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 // ── Pax priorities: mirrors /api/dashboard/today-priorities ────────────────
@@ -658,13 +661,12 @@ async function gatherPaxSuggests(orgId: number, now: Date, leadScope?: AssignedL
   for (const obs of recentObs) {
     if (suggestions.length >= 3) break;
     const confidence = (obs.confidenceScore ?? 0) / 100;
-    const entityId = (obs.metadata as any)?.relatedEntityId;
     let actionLabel = "Review";
     let actionUrl = "/today";
     if (obs.type === "activity_drop" || obs.type === "anomaly") {
-      actionLabel = "Create Task"; actionUrl = "/pipeline";
+      actionLabel = "Open pipeline"; actionUrl = "/pipeline";
     } else if (obs.type === "opportunity" || obs.type === "optimization") {
-      actionLabel = "View Lead"; actionUrl = entityId ? `/leads?highlight=${entityId}` : "/leads";
+      ({ actionLabel, actionUrl } = linkToObservedRecord(obs.metadata));
     } else if (obs.type === "quota_warning" || obs.type === "performance") {
       actionLabel = "View Analytics"; actionUrl = "/analytics";
     } else if (obs.type === "data_issue" || obs.type === "error_pattern") {
@@ -717,8 +719,8 @@ async function gatherPaxSuggests(orgId: number, now: Date, leadScope?: AssignedL
         id: `stale-${lead.id}`,
         suggestion: `Follow up with ${lead.firstName} ${lead.lastName}`,
         rationale: `Last contacted ${daysText}. Re-engaging stale leads improves conversion rates.`,
-        actionLabel: lead.email ? "Send Email" : "Create Task",
-        actionUrl: `/leads?highlight=${lead.id}`,
+        actionLabel: "Open lead",
+        actionUrl: `/leads/${lead.id}`,
         // No confidence: this is a deterministic staleness RULE (21 days
         // since last contact), not a model score. The former 0.82 was a
         // fabricated number the client rendered as a threshold (spec §3d).
@@ -1041,7 +1043,7 @@ async function composeBriefWithPax(
   const prefix = inputs.firstClosePrefix ?? "";
 
   const system =
-    `You are Pax, the AcreOS assistant. Write a single-sentence morning brief for ${personaLabel}. ` +
+    `You are Pax, the Eighty Chains assistant. Write a single-sentence morning brief for ${personaLabel}. ` +
     `Use only the numbers given — do not invent. Each number means exactly what its key says: never describe ` +
     `it as replies, overnight activity, saves, rent, or money already received. ` +
     `Calm, specific, no exclamation marks, no emoji, no greeting. ` +
@@ -1148,8 +1150,9 @@ export function buildAcquiredDelinquencyQueueItems(
     }));
 }
 
-/** `leadScope` is the viewer's: the queue names and counts only leads they may see. */
-async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLeadScope | undefined): Promise<BuiltQueue> {
+/** For the person reading: the queue names and counts only leads they may see. */
+async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): Promise<BuiltQueue> {
+  const leadScope = viewer.scope;
   const [
     paxPriorities,
     tasks,
@@ -1164,7 +1167,7 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
   ] = await Promise.all([
     gatherPaxPriorities(orgId, now, leadScope),
     storage.getTasks(orgId),
-    getActiveAlerts(orgId),
+    getActiveAlerts(orgId, viewer),
     gatherPaxNoticed(orgId, now, leadScope),
     gatherPaxSuggests(orgId, now, leadScope),
     // Lead figures are SQL over the whole lead book (DEFECT-0171): the capped
@@ -1183,21 +1186,22 @@ async function buildActiveQueue(orgId: number, now: Date, leadScope: AssignedLea
   const activeAlerts = alertsForToday(allAlerts);
 
   // Today's tasks → ai-queue rows (mirrors today.tsx todayActions block).
+  const today = await orgToday(orgId, now);
   const taskItems: DecisionItem[] = tasks
     .filter((t) => {
       if (t.status === "completed" || t.status === "done") return false;
       if (!t.dueDate) return false;
-      return isTodayOrOverdue(new Date(t.dueDate), now);
+      return taskDueState(new Date(t.dueDate), today) !== "later";
     })
     .map((t) => {
-      const overdue = t.dueDate ? isOverdue(new Date(t.dueDate), now) : false;
+      const overdue = t.dueDate ? taskDueState(new Date(t.dueDate), today) === "overdue" : false;
       return {
         id: `task-${t.id}`,
         source: "ai-queue" as const,
         priority: (t.priority as "high" | "medium" | "low") ?? "medium",
         title: t.title,
         description: t.dueDate
-          ? `${overdue ? "Overdue · " : ""}Due ${new Date(t.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+          ? `${overdue ? "Overdue · " : ""}Due ${taskDueLabel(new Date(t.dueDate))}`
           : (t.description ?? ""),
         actionLabel: "Open task",
         actionUrl: "/pipeline",
@@ -1344,7 +1348,8 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // Single source of truth: the shared builder gathers, merges, ranks, and
     // subtracts resolved/snoozed rows. We reuse its raw gather outputs for the
     // cash strip + brief below, so this costs no extra round-trips.
-    const { items: queue, gathered } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
+    const viewer = await leadViewerForRequest(req);
+    const { items: queue, gathered } = await buildActiveQueue(orgId, now, viewer);
     const {
       paxPriorities,
       leadFigures,
@@ -1647,6 +1652,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     // headline above stays the one line it always was.
     const briefCard = !bookKnown ? null : await buildBriefCard({
       orgId,
+      viewer,
       now,
       tzOffsetMin: parseTzOffset(req.query.tz),
       hasAnyData,
@@ -1719,6 +1725,7 @@ interface BriefCardPayload {
 
 async function buildBriefCard(params: {
   orgId: number;
+  viewer: LeadViewer;
   now: Date;
   /** parseTzOffset(req.query.tz): null when the client sent no real offset. */
   tzOffsetMin: number | null;
@@ -1754,7 +1761,7 @@ async function buildBriefCard(params: {
   if (!params.acquired) unreadable.push("needsYou");
   let pendingAsksByTool: Record<string, number> = {};
   try {
-    pendingAsksByTool = await countPendingActionsByTool(orgId);
+    pendingAsksByTool = await countPendingActionsByTool(orgId, params.viewer);
   } catch (e) {
     // An unreadable kernel is reported as unreadable — never as "nothing prepared".
     unreadable.push("prepared");
@@ -1896,7 +1903,7 @@ router.post("/queue/clear", async (req: AuthenticatedRequest, res: Response) => 
     const userId = getUserId(req);
     const now = clock.now();
 
-    const { items } = await buildActiveQueue(orgId, now, await assignedLeadScopeForRequest(req));
+    const { items } = await buildActiveQueue(orgId, now, await leadViewerForRequest(req));
     if (items.length === 0) {
       // Nothing surfaced — idempotent no-op.
       return res.json({ cleared: 0 });

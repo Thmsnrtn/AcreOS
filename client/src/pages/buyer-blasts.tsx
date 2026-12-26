@@ -4,7 +4,7 @@
 /**
  * /buyer-blasts — Push-to-buyer-list one-click outreach (W-4).
  *
- * Trey: "Hit a button, AcreOS pulls matched cash buyers from
+ * Trey: "Hit a button, Eighty Chains pulls matched cash buyers from
  * buyer_property_matches, sends an email + SMS with property card and
  * photos, tracks who opens, who replies, who books a walkthrough."
  *
@@ -119,7 +119,7 @@ export default function BuyerBlastsPage() {
 }
 
 function BlastIndex() {
-  useDocumentTitle("Buyer blasts — AcreOS");
+  useDocumentTitle("Buyer blasts — Eighty Chains");
   return (
     <PageShell label="Buyer blasts">
       <BuyerBlastsPanel />
@@ -233,7 +233,7 @@ export function BuyerBlastsPanel() {
 }
 
 function BlastDetail({ blastId }: { blastId: string }) {
-  useDocumentTitle("Buyer blast — AcreOS");
+  useDocumentTitle("Buyer blast — Eighty Chains");
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ blast: Blast; recipients: Recipient[] }>({
     queryKey: ["/api/buyer-blasts", blastId],

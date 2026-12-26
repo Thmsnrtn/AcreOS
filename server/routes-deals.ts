@@ -10,7 +10,8 @@ import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayloa
 import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawWireConfirmation } from "./services/closingEvidence";
 import { storage } from "./storage";
 import { z } from "zod";
-import { DEAL_STATUS_TRANSITIONS as SHARED_DEAL_TRANSITIONS, validateDealTransition } from "@shared/lifecycle/pipeline-status";
+import { ADMINISTRATIVE_DEAL_STATUSES, DEAL_STATUS_TRANSITIONS as SHARED_DEAL_TRANSITIONS, validateDealTransition } from "@shared/lifecycle/pipeline-status";
+import { stageDetailsSchema } from "@shared/lifecycle/dealStageDetails";
 import { insertDealSchema } from "@shared/schema";
 import type { DueDiligenceChecklistItem, InsertDeal } from "@shared/schema";
 import { isAuthenticated } from "./auth";
@@ -22,7 +23,7 @@ import { refusePlanLimit } from "./middleware/usageLimitGate";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { db, withTransaction } from "./db";
 import { dueDiligenceItems, deals, contractAssignments, CONTRACT_ASSIGNMENT_STATUSES } from "@shared/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import {
   STAGE_BENCHMARK_DAYS,
   DEFAULT_STAGE_BENCHMARK_DAYS,
@@ -56,11 +57,13 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 // transitions — see services/wholesaleEvents.ts. deal.contract_signed is
 // emitted by the deal repository's transition hook (dealContractEvidence.ts).
 import { emitAssignmentPending } from "./services/wholesaleEvents";
+import { withdrawAssignmentDocument } from "./services/wholesale/withdrawAssignmentDocument";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
+import { recordCommissionOnClose } from "./services/dealCloseCommission";
 
 /**
  * agent_investor item 3 — the assignment/book validation the generic deal
@@ -87,76 +90,6 @@ async function dealAssignmentRefusal(
   }
   return null;
 }
-
-/**
- * AI-DEF-1 — the ONE deal-close commission seam, shared by every close path.
- *
- * Before this helper, `recordDealCommission` was called only from the
- * PUT /api/deals/:id handler, so closing a deal the way operators actually
- * close it — dragging it to Closed on the Kanban board (PATCH
- * /api/deals/:id/stage) or swiping it forward (POST
- * /api/deals/:id/advance-stage) — recorded NO commission, silently (walked
- * live: deal 59 stage-closed → zero records; the identical deal 60
- * PUT-closed → gross 960000¢ / franchise 57600¢ / agent net 582180¢).
- *
- * Every gate of the original PUT seam is preserved:
- *   - only on a genuine transition INTO "closed" (previous status not
- *     already "closed") — together with recordDealCommission's
- *     replace-any-existing-record-for-the-deal behaviour, a deal can never
- *     be double-recorded even if two close paths fire;
- *   - the deal has an assigned agent (`assignedTo != null`);
- *   - the deal is not the agent's own book (`dealBook !== "own_investment"`
- *     — an own-book close is the agent's own P&L, never a brokerage
- *     commission; NULL book = client, what a deal always was);
- *   - the org has EXPLICITLY saved a commission tier config
- *     (`hasCommissionConfig`) — with no config we skip silently, because
- *     recording against a default would fabricate a commission the
- *     operator never set up;
- *   - a positive, finite accepted amount to price off.
- * Fire-and-forget with warn-on-failure, consistent with the other
- * close-seam side effects: a commission failure must NEVER fail the close.
- */
-function maybeRecordDealCommissionOnClose(
-  org: { id: number },
-  previousStatus: string | null | undefined,
-  deal: {
-    id: number;
-    status?: string | null;
-    assignedTo?: number | null;
-    dealBook?: string | null;
-    acceptedAmount?: unknown;
-  } | null | undefined,
-): void {
-  if (!deal) return;
-  if (deal.status !== "closed" || previousStatus === "closed") return;
-  if (deal.assignedTo == null) return;
-  const saleAmount = deal.acceptedAmount ? parseFloat(String(deal.acceptedAmount)) : 0;
-  if (!Number.isFinite(saleAmount) || saleAmount <= 0) return;
-  void (async () => {
-    try {
-      const { hasCommissionConfig, recordDealCommission } = await import("./services/commissionService");
-      // STAGE 1 (migration 0226) — client vs own book: an 'own_investment'
-      // deal is the agent's OWN P&L, never a brokerage commission. Skip it
-      // the same way we skip an unconfigured org — recording a commission
-      // on the operator's own buy/sell would fabricate a number with no
-      // client behind it.
-      if (deal.dealBook === "own_investment") return;
-      if (!(await hasCommissionConfig(org.id))) return; // no config → skip, never fabricate
-      await recordDealCommission(
-        org.id,
-        deal.assignedTo!,
-        deal.id,
-        Math.round(saleAmount * 100),
-      );
-    } catch (err) {
-      logger.warn("[deal-close] commission auto-record failed", {
-        dealId: deal.id,
-        err: err instanceof Error ? err.message : String(err),
-      });
-    }
-  })();
-}
-
 
 // F-D39: small helper used by the due-diligence-item routes below to resolve
 // `(itemId, orgId) → item` only when the item's parent property belongs to
@@ -313,10 +246,12 @@ export function registerDealRoutes(app: Express): void {
       // client. Deals with no updatedAt count as 0 days (healthy).
       const daysInStage = sql`floor(extract(epoch from (now() - coalesce(${deals.updatedAt}, now()))) / 86400)`;
 
-      const where =
-        type === "all"
-          ? eq(deals.organizationId, orgId)
-          : and(eq(deals.organizationId, orgId), eq(deals.type, type));
+      // A deleted deal keeps its row; the deals list leaves it out, so do these.
+      const where = and(
+        eq(deals.organizationId, orgId),
+        notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES]),
+        type === "all" ? undefined : eq(deals.type, type),
+      );
 
       const rows: DealAggregateRow[] = await db
         .select({
@@ -333,6 +268,7 @@ export function registerDealRoutes(app: Express): void {
           // ceil() because client day-counts are integers compared against a
           // fractional 1.25x threshold. Includes stalled; folded out later.
           warnAtLeastCount: sql<number>`(count(*) filter (where ${daysInStage} >= ceil(${benchmarkCase} * 1.25)))::int`,
+          noAcceptedAmountCount: sql<number>`(count(*) filter (where coalesce(${deals.acceptedAmount}, 0) = 0))::int`,
         })
         .from(deals)
         .where(where)
@@ -667,9 +603,40 @@ export function registerDealRoutes(app: Express): void {
       // the deal.assignment_pending transition below (audit Wave 1, wholesaler
       // beta→core). Org-scoped so a cross-tenant guess reads nothing.
       const [beforeAssignment] = await db
-        .select({ status: contractAssignments.status })
+        .select({ status: contractAssignments.status, dealId: contractAssignments.dealId })
         .from(contractAssignments)
         .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)));
+
+      const nextStatus = parsed.data.status;
+      if (beforeAssignment && nextStatus && nextStatus !== beforeAssignment.status) {
+        // A cancelled assignment is history: its document was withdrawn with it.
+        if (beforeAssignment.status === "cancelled") {
+          return Errors.conflict(res, "This assignment was cancelled. Record a new one for the buyer.");
+        }
+        // The deal closed on this assignment, or as a purchase; either way the
+        // close already settled the parcel and the fee.
+        if (nextStatus === "cancelled" || beforeAssignment.status === "signed") {
+          const deal = await storage.getDeal(org.id, beforeAssignment.dealId);
+          if (deal?.status === "closed") {
+            return Errors.conflict(res, "This deal is closed, so its assignment can't be cancelled or changed.");
+          }
+        }
+        if (nextStatus === "cancelled") {
+          // The record and its document move together: a cancelled assignment
+          // must not leave signing links that still work.
+          const cancelled = await withTransaction(async (tx) => {
+            const [row] = await tx
+              .update(contractAssignments)
+              .set({ ...parsed.data, updatedAt: clock.now() })
+              .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)))
+              .returning();
+            if (!row) return null;
+            return { ...row, documentOutcome: await withdrawAssignmentDocument(tx, org.id, row.generatedDocumentId) };
+          });
+          if (!cancelled) return Errors.notFound(res, "Assignment");
+          return res.json(cancelled);
+        }
+      }
 
       const [updated] = await db
         .update(contractAssignments)
@@ -850,6 +817,22 @@ export function registerDealRoutes(app: Express): void {
   // view because existing rows may carry legacy statuses.
   const DEAL_STATUS_TRANSITIONS: Record<string, readonly string[]> = SHARED_DEAL_TRANSITIONS;
 
+  /** Answers 400 when the rate is over the property's state limit. True = refused. */
+  async function refuseUsuriousRate(res: Response, orgId: number, propertyId: number | null | undefined, rate: unknown): Promise<boolean> {
+    if (!rate || !propertyId) return false;
+    const property = await storage.getProperty(orgId, propertyId);
+    if (!property?.state) return false;
+    const usury = checkUsury(property.state, Number(rate));
+    if (usury.warningLevel !== "violation") return false;
+    Errors.badRequest(res, `Interest rate ${rate}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`, {
+      code: "USURY_VIOLATION",
+      limit: usury.maxAllowedRate,
+      rate,
+      state: property.state,
+    });
+    return true;
+  }
+
   api.put("/api/deals/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
@@ -882,23 +865,10 @@ export function registerDealRoutes(app: Express): void {
       // Usury hard block: check updated analysisResults.interestRate against state law before saving
       const updatedInterestRate = validated.analysisResults?.interestRate ?? existingDeal.analysisResults?.interestRate;
       const updatedPropertyId = validated.propertyId ?? existingDeal.propertyId;
-      if (updatedInterestRate && updatedPropertyId) {
-        const property = await storage.getProperty(org.id, updatedPropertyId);
-        if (property?.state) {
-          const usury = checkUsury(property.state, Number(updatedInterestRate));
-          if (usury.warningLevel === 'violation') {
-            return Errors.badRequest(res, `Interest rate ${updatedInterestRate}% exceeds ${property.state} usury limit of ${usury.maxAllowedRate}%. This transaction cannot be saved.`, {
-              code: 'USURY_VIOLATION',
-              limit: usury.maxAllowedRate,
-              rate: updatedInterestRate,
-              state: property.state,
-            });
-          }
-        }
-      }
+      if (await refuseUsuriousRate(res, org.id, updatedPropertyId, updatedInterestRate)) return;
 
       // The operator may attest on this request that the purchase agreement is
-      // signed outside AcreOS (DEFECT-0232). The repository's transition hook
+      // signed outside Eighty Chains (DEFECT-0232). The repository's transition hook
       // weighs it with any signed document when the deal enters escrow, on
       // this path and every other (DEFECT-0276 (7), dealContractEvidence.ts).
       const contractSignedAttested = (req.body as { contractSignedAttested?: unknown })?.contractSignedAttested === true;
@@ -937,12 +907,12 @@ export function registerDealRoutes(app: Express): void {
       if (validated.status === "closed" && existingDeal.status !== "closed") {
         // Wave 2 pass C — auto-record the closing agent's commission
         // (agent_investor commission wedge). AI-DEF-1: this now goes through
-        // the ONE shared close helper (maybeRecordDealCommissionOnClose,
-        // above) so the stage and advance-stage close paths record exactly
+        // the ONE shared close helper (recordCommissionOnClose,
+        // services/dealCloseCommission.ts) so the stage and advance-stage close paths record exactly
         // what this form path records — same gates, same argument order
         // (orgId, teamMemberId = the deal's assigned agent, dealId,
         // salePriceCents), fire-and-forget so it can never fail the close.
-        maybeRecordDealCommissionOnClose(org, existingDeal.status, deal);
+        void recordCommissionOnClose(org.id, existingDeal.status, deal);
 
         // Everything else a close records — calibration, the lead-scoring
         // conversion, first_deal_closed, the deal_won telemetry row, the
@@ -955,7 +925,7 @@ export function registerDealRoutes(app: Express): void {
 
       // Magnus §1 — offer-acceptance training snapshots. Decision is "offer
       // sent"; outcome is "accepted | countered | cancelled". The offer is
-      // identified by the deal id since AcreOS doesn't have a separate
+      // identified by the deal id since Eighty Chains doesn't have a separate
       // offers table — `offer_sent` status on the deal is the canonical
       // offer-sent event.
       if (validated.status === "offer_sent" && existingDeal.status !== "offer_sent") {
@@ -1420,7 +1390,7 @@ Property Information:
         ? conversationHistory.map((m: { role: string; content: string }) => `${m.role}: ${m.content}`).join('\n')
         : '';
 
-      const systemPrompt = `You are an AI property analyst for AcreOS, a platform for LAND investors (vacant rural/raw land — not houses, not commercial). Your job is to analyze raw-land parcels, assess risks, compute valuations, and help the user make a go/no-go investment decision using the math and vocabulary that land investors actually use.
+      const systemPrompt = `You are an AI property analyst for Eighty Chains, a platform for LAND investors (vacant rural/raw land — not houses, not commercial). Your job is to analyze raw-land parcels, assess risks, compute valuations, and help the user make a go/no-go investment decision using the math and vocabulary that land investors actually use.
 
 ${propertyContext}
 
@@ -2151,7 +2121,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         doc.setFontSize(8);
         doc.setFont("helvetica", "normal");
         doc.text(
-          `AcreOS Due Diligence Report - Page ${i} of ${pageCount}`,
+          `Eighty Chains Due Diligence Report - Page ${i} of ${pageCount}`,
           pageWidth / 2,
           doc.internal.pageSize.getHeight() - 10,
           { align: "center" }
@@ -2378,6 +2348,9 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   api.patch("/api/deals/:id/stage", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const { stage, force } = req.body;
+      // The agreed price and closing date the deal page asked for.
+      const details = stageDetailsSchema.safeParse(req.body.details ?? {});
+      if (!details.success) return Errors.badRequest(res, details.error.issues[0].message, details.error.issues);
       const dealId = Number(routeParam(req.params.id));
       const org = req.organization;
 
@@ -2391,14 +2364,23 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       const stageRefusal = validateDealTransition(existingDeal.status, stage);
       if (stageRefusal) return Errors.badRequest(res, stageRefusal);
 
-      if (!force) {
+      // A close is held by the repository's closing gate, like every other
+      // close; this asks about the earlier stages, which only this route gates.
+      if (!force && stage !== "closed") {
         const stageGate = await storage.checkStageGate(org.id, dealId, stage);
         if (!stageGate.canAdvance) {
           return Errors.badRequest(res, "Cannot advance stage: incomplete required checklist items", { incompleteItems: stageGate.incompleteItems });
         }
       }
 
-      const deal = await storage.updateDeal(dealId, { status: stage }, undefined, org.id, { actorUserId: req.user?.id ?? null });
+      // The deal page closes here when items are open, instead of through PUT,
+      // so PUT's usury block has to hold here too.
+      if (stage === "closed" && await refuseUsuriousRate(res, org.id, existingDeal.propertyId, existingDeal.analysisResults?.interestRate)) return;
+
+      // `force` on a close is the deal page's "Close with these open". Viewers
+      // are refused by getOrCreateOrg's read-only gate, as on every write. The
+      // repository records who closed it and what was open.
+      const deal = await storage.updateDeal(dealId, { ...details.data, status: stage }, undefined, org.id, { actorUserId: req.user?.id ?? null, closeWithOpenItems: force === true });
       if (!deal) return Errors.notFound(res, "Deal");
 
       // Wave B — this is the Kanban drag / keyboard-move path (client
@@ -2412,7 +2394,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // never recorded. The helper gates on the transition INTO closed
       // (plus assignment / book / saved-config / amount), so non-close
       // stage moves and unconfigured orgs record nothing.
-      maybeRecordDealCommissionOnClose(org, existingDeal.status, deal);
+      void recordCommissionOnClose(org.id, existingDeal.status, deal);
 
       res.json(deal);
     } catch (err: any) {
@@ -2725,7 +2707,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // non-cancelled successor), and that close must record the same
       // commission the other close paths record. The helper no-ops for
       // every non-close advance.
-      maybeRecordDealCommissionOnClose({ id: orgId }, existingDeal.status, deal);
+      void recordCommissionOnClose(orgId, existingDeal.status, deal);
 
       const user = req.user;
       const userId = user?.id;
@@ -2759,7 +2741,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   // produced. Every response echoes recordOnly:true to make this explicit.
   // =========================================================================
   const RECORD_ONLY_NOTICE =
-    "Record only. AcreOS does not generate, send, or e-sign dual-agency disclosures — " +
+    "Record only. Eighty Chains does not generate, send, or e-sign dual-agency disclosures — " +
     "legal signing is founder-restricted. This tracks a disclosure you produced and handled elsewhere.";
 
   // GET /api/deals/:id/dual-agency — read the recorded tracker for a deal.
@@ -2850,7 +2832,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   // sets the two fields the existing deal-close seam reads — at close, a
   // commission is recorded only when the deal has an assigned agent, its
   // book is not 'own_investment', AND the org has saved its own commission
-  // rates (hasCommissionConfig). AcreOS stays a records tool.
+  // rates (hasCommissionConfig). Eighty Chains stays a records tool.
   // =========================================================================
   const ASSIGNMENT_NOTICE =
     "Records only. Assigning a deal and tagging its book records no commission and moves no money — " +

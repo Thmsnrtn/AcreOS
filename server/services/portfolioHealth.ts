@@ -27,6 +27,7 @@ import { alertRecords } from "@shared/portfolio-health/alertRecords";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
 import { customerAlertOnly, toCustomerAlert } from "./customerAlerts";
+import { alertsVisibleTo, type LeadViewer } from "./noticeLeadScope";
 const STALE_LEAD_DAYS = 90;
 const STUCK_DEAL_DAYS = 45;
 const STALE_AVM_DAYS = 90;
@@ -213,7 +214,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
 }
 
 /** The org's open alerts, as the CUSTOMER may see them (see customerAlerts.ts). */
-export async function getActiveAlerts(orgId: number) {
+export async function getActiveAlerts(orgId: number, viewer?: LeadViewer) {
   const rows = await db
     .select()
     .from(systemAlerts)
@@ -226,7 +227,7 @@ export async function getActiveAlerts(orgId: number) {
       )
     )
     .orderBy(systemAlerts.createdAt);
-  return rows.map(toCustomerAlert);
+  return (viewer ? await alertsVisibleTo(orgId, viewer, rows) : rows).map(toCustomerAlert);
 }
 
 /** False when the org has no such alert that a customer can see. */
@@ -243,4 +244,14 @@ export async function dismissAlert(orgId: number, alertId: number): Promise<bool
     )
     .returning({ id: systemAlerts.id });
   return dismissed.length > 0;
+}
+
+/** True when this person may not see the alert, so may not dismiss or resolve it either. */
+export async function alertIsHidden(orgId: number, viewer: LeadViewer, alertId: number): Promise<boolean> {
+  if (!viewer.scope) return false;
+  const rows = await db
+    .select()
+    .from(systemAlerts)
+    .where(and(eq(systemAlerts.organizationId, orgId), eq(systemAlerts.id, alertId), customerAlertOnly()));
+  return (await alertsVisibleTo(orgId, viewer, rows)).length === 0;
 }

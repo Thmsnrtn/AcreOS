@@ -1,8 +1,9 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest, STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { getErrorMessage, getErrorTitle, refusalMessage } from "@/lib/error-utils";
+import { getErrorMessage, getErrorTitle, refusalMessage, serverSentence } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
+import { stageDetailsBody, type StageDetails } from "@/components/deals/StageDetailsDialog";
 import type { Deal, InsertDeal } from "@shared/schema";
 
 export interface PaginatedDealsResponse {
@@ -48,6 +49,8 @@ export interface DealAggregatesResponse {
     dispositions: number;
     totalPipelineValue: number;
     closedValue: number;
+    /** Closed deals with no agreed price: not in closedValue, so the tile says so. */
+    closedWithoutPriceCount: number;
     stalledCount: number;
     warningCount: number;
   };
@@ -152,6 +155,9 @@ export function useUpdateDeal() {
     detailKey: ({ id }) => ["/api/deals", id],
     getId: ({ id }) => id,
     successToast: { title: "Success", description: "Deal updated successfully." },
+    // Said here, not by the caller: a swiped card has already left its column
+    // (and unmounted) when the refusal arrives.
+    describeError: refusalMessage,
   });
 }
 
@@ -234,15 +240,18 @@ export function useBulkStageUpdate() {
   const { toast } = useToast();
   
   return useMutation({
-    mutationFn: async ({ ids, newStage, confirmed = false }: { 
+    mutationFn: async ({ ids, newStage, confirmed = false, details = [] }: { 
       ids: number[]; 
       newStage: string; 
-      confirmed?: boolean 
+      confirmed?: boolean;
+      /** Each deal's agreed price and closing date, when the stage asks for them. */
+      details?: StageDetails[];
     }): Promise<BulkStageUpdatePreview | BulkStageUpdateResult> => {
       const res = await apiRequest("POST", "/api/deals/bulk-stage-update", { 
         ids, 
         newStage, 
-        confirmed 
+        confirmed,
+        details: details.map(stageDetailsBody),
       });
       if (!res.ok) {
         const err = await res.json();
@@ -294,9 +303,13 @@ export function useAdvanceDealStage() {
       });
     },
     onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
-      toast({ title, description, variant: "destructive" });
+      // Nothing moved: the swiped card springs back on its own. A refusal says
+      // why in the server's words (open closing items are named there).
+      toast({
+        title: serverSentence(error) ? "Stage not changed" : getErrorTitle(error),
+        description: refusalMessage(error),
+        variant: "destructive",
+      });
     },
   });
 }

@@ -44,7 +44,7 @@ const loan = (over: Partial<BorrowerPortalLoan> = {}, note: Partial<BorrowerPort
     autoPayEnabled: false, property: null, ...note,
   },
   payments: [], borrower: { firstName: "Ana", lastName: "Ruiz" }, lenderName: "Mesa Land", servicing: { phase: "full" },
-  lateFeesOwedCents: 0, signedInEmail: "ana@example.test", form1098Years: [], ...over,
+  lateFeesOwedCents: 0, amountDue: { paymentCents: 50_000, alreadyPaidCents: 0, catchUp: null }, signedInEmail: "ana@example.test", form1098Years: [], ...over,
 });
 
 beforeEach(() => {
@@ -103,12 +103,23 @@ async function open(search = "") {
 
 describe("a borrower who is still signed in is not asked again", () => {
   it("opens on the loan, with late fees in the amount due, and asks for the session by this link", async () => {
-    session = loan({ lateFeesOwedCents: 2_500 });
+    session = loan({ lateFeesOwedCents: 2_500, amountDue: { paymentCents: 52_500, alreadyPaidCents: 0, catchUp: null } });
     await open();
     expect(at("input-borrower-email")).toBeNull();
     expect(at("text-payment-amount")!.textContent).toBe("$525.00");
     expect(at("text-late-fees-owed")!.textContent).toContain("25.00");
     expect(calls.find((c) => c.url === "/api/borrower/session")!.headers["x-borrower-link"]).toBe(LINK);
+  });
+
+  // 2026-12-23: the statement email's link carried a parameter nothing read.
+  it("the statement email's link opens on Statements, a plain visit on the payments", async () => {
+    session = loan();
+    await open("?statement=stmt-1");
+    expect(at("tab-statements")!.getAttribute("data-state")).toBe("active");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await open();
+    expect(at("tab-history")!.getAttribute("data-state")).toBe("active");
   });
 
   it("with no session, the sign-in form", async () => {

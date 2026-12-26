@@ -16,6 +16,7 @@
  */
 
 import crypto from "node:crypto";
+import { appOrigin } from "../utils/appOrigin";
 import { db } from "../db";
 import { unsubscribeTokens } from "@shared/schema";
 import { eq, and, isNull } from "drizzle-orm";
@@ -120,6 +121,6 @@ export async function markTokenUsed(token: string): Promise<void> {
  * env vars.
  */
 export function buildUnsubscribeUrl(token: string): string {
-  const base = (process.env.APP_URL || "https://app.acreos.io").replace(/\/+$/, "");
+  const base = appOrigin();
   return `${base}/u/${token}`;
 }

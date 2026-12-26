@@ -50,6 +50,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { APP_ORIGIN } from "./lib/brand.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -57,7 +58,7 @@ const REPO_ROOT = resolve(__dirname, "..");
 const CONTENT_LEARN = join(REPO_ROOT, "content", "learn");
 const SITEMAP_PATH = join(REPO_ROOT, "client", "public", "sitemap.xml");
 
-const ORIGIN = "https://acreos.io";
+const ORIGIN = APP_ORIGIN;
 
 // Older /learn/note-investing/* pages predate the dated-dataSnapshot
 // convention and carry no `asOf`. Pin their lastmod to a stable constant so the

@@ -173,7 +173,7 @@ function AttributionRowsSkeleton() {
 }
 
 export default function FounderGrowthCampaignsPage() {
-  useDocumentTitle("Growth campaigns — AcreOS");
+  useDocumentTitle("Growth campaigns — Eighty Chains");
   const { toast } = useToast();
 
   // Ad account form
@@ -553,7 +553,7 @@ export default function FounderGrowthCampaignsPage() {
                     <Label htmlFor="campaign-name" className="text-sm font-medium mb-1.5 block">Campaign name</Label>
                     <Input
                       id="campaign-name"
-                      placeholder="e.g. AcreOS – Real Estate Pros – March 2026"
+                      placeholder="e.g. Eighty Chains – Real Estate Pros – March 2026"
                       value={wizardName}
                       onChange={(e) => setWizardName(e.target.value)}
                       autoCapitalize="words"

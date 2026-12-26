@@ -167,7 +167,7 @@ describe("POST /api/tax-certificates — the single create answers as it always 
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({
       error: "BAD_REQUEST",
-      message: "AcreOS has no encoded redemption rule for OH, so it cannot compute the deadline and will not guess one. Enter the deadline from the county's records, with its source.",
+      message: "Eighty Chains has no encoded redemption rule for OH, so it cannot compute the deadline and will not guess one. Enter the deadline from the county's records, with its source.",
       details: { needs: ["redemptionDeadline", "redemptionDeadlineSource"] },
       statusCode: 400,
     });
@@ -180,7 +180,7 @@ describe("POST /api/tax-certificates — the single create answers as it always 
     expect(res.status).toBe(201);
     expect(res.body.certificate).toMatchObject({
       state: "OH", redemptionDeadline: "2025-06-01", deadlineSource: "operator_entered", status: "active",
-      notes: "bought at the spring sale\nRedemption deadline entered by the operator (AcreOS has no rule to compute it). Source: Franklin County certificate 2024-55",
+      notes: "bought at the spring sale\nRedemption deadline entered by the operator (Eighty Chains has no rule to compute it). Source: Franklin County certificate 2024-55",
     });
     expect(h.deadlineRuleFor).toHaveBeenCalledWith(41, expect.objectContaining({ state: "OH", deadline: "2025-06-01" }), "operator_entered", "Franklin County certificate 2024-55");
     expect(h.ops).toEqual(["insert:tax_certificates@db", "expiry@db", "emit:cert-1"]);
@@ -230,7 +230,7 @@ describe("POST /api/tax-certificates/import/preview — judges every row, writes
     expect(res.body.counts).toEqual({ total: 6, ok: 3, failed: 3 });
     expect(res.body.rows[0]).toEqual({ index: 0, ok: true, redemptionDeadline: "2026-06-01", deadlineSource: "computed_preliminary", status: "active" });
     expect(res.body.rows[1]).toMatchObject({ index: 1, ok: true, redemptionDeadline: "2024-06-01", status: "deed_obtained" });
-    expect(res.body.rows[2]).toEqual({ index: 2, ok: false, errors: [expect.stringContaining("AcreOS has no encoded redemption rule for OH")] });
+    expect(res.body.rows[2]).toEqual({ index: 2, ok: false, errors: [expect.stringContaining("Eighty Chains has no encoded redemption rule for OH")] });
     expect(res.body.rows[3]).toMatchObject({ index: 3, ok: true, redemptionDeadline: "2025-09-01", deadlineSource: "operator_entered" });
     expect(res.body.rows[4]).toEqual({ index: 4, ok: false, errors: ["Purchase amount is missing."] });
     expect(res.body.rows[5].errors[0]).toMatch(/not a calendar date written YYYY-MM-DD/);
@@ -305,7 +305,7 @@ describe("POST /api/tax-certificates/import — all or nothing", () => {
     expect(res.status).toBe(400);
     expect(res.body.message).toBe("Fix every row with an error before importing — nothing is imported partially.");
     expect(res.body.details.counts).toEqual({ total: 3, ok: 2, failed: 1 });
-    expect(res.body.details.rows[1]).toEqual({ index: 1, ok: false, errors: [expect.stringContaining("AcreOS has no encoded redemption rule for OH")] });
+    expect(res.body.details.rows[1]).toEqual({ index: 1, ok: false, errors: [expect.stringContaining("Eighty Chains has no encoded redemption rule for OH")] });
     expect(writesAttempted()).toEqual([]);
     expect(h.emitCertAcquired).not.toHaveBeenCalled();
   });

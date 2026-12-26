@@ -35,13 +35,16 @@ const DONE_HERE: Record<string, readonly string[]> = {
   notePayment: ["/finance"], // Finance → Record payment
 };
 
+// 2026-12-22: the three pages open their form through one hook, which reads
+// `?action=new` (tests/unit/paletteVerbsArrive.test.tsx opens it for real).
+const CREATE_DIALOG = /\[isCreateOpen, setIsCreateOpen\] = useCreateDialog\(/;
 /** The page that must handle each ?query destination, and the code that proves it does. */
 const PAGE_HANDLES: Array<{ href: string; file: string; pattern: RegExp }> = [
-  { href: "/leads?action=new", file: "client/src/pages/leads.tsx", pattern: /actionFromUrl === "new"/ },
+  { href: "/leads?action=new", file: "client/src/pages/leads.tsx", pattern: CREATE_DIALOG },
   { href: "/leads?import=1", file: "client/src/pages/leads.tsx", pattern: /get\("import"\) === "1"/ },
   { href: "/notes?action=new", file: "client/src/pages/notes.tsx", pattern: /actionFromUrl === "new"/ },
-  { href: "/deals?action=new", file: "client/src/pages/deals.tsx", pattern: /actionFromUrl === "new"/ },
-  { href: "/properties?action=new", file: "client/src/pages/properties.tsx", pattern: /actionFromUrl === "new"/ },
+  { href: "/deals?action=new", file: "client/src/pages/deals.tsx", pattern: CREATE_DIALOG },
+  { href: "/properties?action=new", file: "client/src/pages/properties.tsx", pattern: CREATE_DIALOG },
 ];
 
 describe("B — checklist items land where the step is done (five core types)", () => {

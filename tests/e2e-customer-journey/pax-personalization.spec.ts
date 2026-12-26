@@ -50,6 +50,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
+import { waitForPaxAnswer } from "./pax-answer";
 import { evaluatePaxPersonalization } from "./pax-personalization-match";
 
 interface ProjectMeta {
@@ -171,6 +172,11 @@ test.describe("CJ2: Pax personalization contract", () => {
       "Pax composer affordance missing — cannot test personalization",
     ).toBe(true);
 
+    let chatStatus: number | null = null;
+    page.on("response", (r) => {
+      if (new URL(r.url()).pathname === "/api/ai/chat/stream") chatStatus = r.status();
+    });
+
     const probe = "Tell me what you know about my situation.";
     await composer.click();
     await composer.fill(probe);
@@ -267,14 +273,18 @@ test.describe("CJ2: Pax personalization contract", () => {
     // Wait for the response to be PRESENT: the bubble after the probe
     // bubble carrying real content. Unlike the old body-length poll,
     // this cannot pass on chrome — it reads only that bubble.
-    await expect
-      .poll(async () => (await readPaxResponse()).text.trim().length, {
-        message:
-          "Pax response bubble never populated for the personalization probe in 60s",
-        timeout: 60_000,
-        intervals: [1000, 2000, 3000],
-      })
-      .toBeGreaterThan(20);
+    // When Pax refuses the message instead, stop there and report the
+    // page's own reason (pax-answer.ts).
+    const failureNotice = page.locator('[data-testid="pax-turn-failure"]');
+    await waitForPaxAnswer({
+      readAnswer: async () => (await readPaxResponse()).text,
+      readRefusal: async () =>
+        (await failureNotice.isVisible()) ? failureNotice.innerText() : "",
+      chatStatus: () => chatStatus,
+      timeoutMs: 60_000,
+      pause: (ms) => page.waitForTimeout(ms),
+      now: Date.now,
+    });
 
     // Wait for the response to SETTLE before sampling: the streaming
     // bubble is gone AND the response text is byte-stable across two

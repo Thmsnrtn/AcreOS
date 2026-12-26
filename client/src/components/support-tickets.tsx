@@ -11,6 +11,7 @@
  * tickets, and the thread carries no internal notes (supportTicketView.ts).
  */
 import { useState, type ReactNode } from "react";
+import { BRAND_EMAIL } from "@shared/brand";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Bot, ChevronDown, ChevronRight, Headphones, Loader2, Send, Ticket, User } from "lucide-react";
@@ -108,7 +109,7 @@ function TicketConversation({ ticketId }: { ticketId: number }) {
       if (result.inSupportQueue) {
         toast({
           title: "Message added to your ticket",
-          description: "It is in the AcreOS support queue, so there is no instant answer. The reply will appear here.",
+          description: "It is in the Eighty Chains support queue, so there is no instant answer. The reply will appear here.",
         });
       }
     },
@@ -161,7 +162,7 @@ function TicketConversation({ ticketId }: { ticketId: number }) {
           </Message>
         )}
         {messages.map((m) => (
-          <Message key={m.id} who={m.role === "user" ? "You" : (m.agentName ?? "AcreOS support")} fromCustomer={m.role === "user"} at={m.createdAt}>
+          <Message key={m.id} who={m.role === "user" ? "You" : (m.agentName ?? "Eighty Chains support")} fromCustomer={m.role === "user"} at={m.createdAt}>
             <div data-testid={`ticket-message-${m.id}`}>
               {m.role === "user" ? <p className="text-sm whitespace-pre-wrap break-words">{m.content}</p> : <PaxMessageText content={m.content} />}
               {m.actionsPerformed.length > 0 && (
@@ -230,7 +231,7 @@ export function SupportTickets() {
             isRetrying={isRefetching}
             compact
             title="Couldn't load your tickets"
-            description="Your tickets are safe. This is just a display issue. If it persists, email support@acreos.com."
+            description={`Your tickets are safe. This is just a display issue. If it persists, email ${BRAND_EMAIL.support}.`}
             testId="error-support-tickets"
           />
         ) : (

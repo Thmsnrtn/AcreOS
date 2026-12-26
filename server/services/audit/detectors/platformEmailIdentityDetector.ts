@@ -29,6 +29,7 @@
 // ============================================================================
 
 import type { DomainDetector, FindingInput } from "../domainAudit";
+import { MAIN_DOMAIN } from "@shared/brand";
 
 export interface SesIdentitySnapshot {
   found: boolean;
@@ -182,7 +183,7 @@ function platformDomain(): string {
   const from = process.env.AWS_SES_FROM_EMAIL || "";
   const at = from.lastIndexOf("@");
   if (at > 0 && at < from.length - 1) return from.slice(at + 1).toLowerCase();
-  return "acreos.io";
+  return MAIN_DOMAIN;
 }
 
 async function getIdentityViaSes(domain: string): Promise<SesIdentitySnapshot> {

@@ -142,7 +142,7 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
       from: "Pax",
       post: async (id) => {
         const { postAgentSupportReply } = await import("../../server/services/customerComms/supportReply");
-        return postAgentSupportReply({ ticketId: id, organizationId: orgId, content: "Card reply.", agentName: "Pax (AcreOS Support)", resolveTicket: true });
+        return postAgentSupportReply({ ticketId: id, organizationId: orgId, content: "Card reply.", agentName: "Pax (Eighty Chains Support)", resolveTicket: true });
       },
     },
     {
@@ -160,7 +160,7 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
     {
       path: "the founder's reply",
       says: "Founder reply.",
-      from: "AcreOS team",
+      from: "Eighty Chains team",
       post: async (id) => {
         const r = await request(app).post(`/api/founder/support/${id}/reply`).set("x-test-user", stranger).send({ message: "Founder reply." });
         expect(r.body).toMatchObject({ ok: true, emailed: true });
@@ -189,7 +189,7 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
     expect(H.sendEmail).toHaveBeenCalledTimes(1);
     const sent = mailed()[0];
     expect(sent).toMatchObject({ to: mail(owner), purpose: "system", transactional: true });
-    // The org's own sender and warmup allowance are not spent on AcreOS's mail.
+    // The org's own sender and warmup allowance are not spent on Eighty Chains' mail.
     expect(sent.organizationId).toBeUndefined();
     expect(sent.html).toContain(says);
     expect(sent.html).toContain(`${from} replied to your support ticket`);
@@ -282,8 +282,10 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
     const id = await newTicket();
     const asMember = await request(app).get("/api/support/tickets").set("x-test-user", member);
     expect(asMember.body.map((t: { id: number }) => t.id)).not.toContain(id);
-    expect((await request(app).get(`/api/support/tickets/${id}`).set("x-test-user", stranger)).status).toBe(403);
-    expect((await request(app).post(`/api/support/tickets/${id}/messages`).set("x-test-user", stranger).send({ message: "hi" })).status).toBe(403);
+    // 2026-12-22 (founder ruling, #1043): was 403, which told a stranger the
+    // ticket exists. Someone else's ticket now answers as a missing one does.
+    expect((await request(app).get(`/api/support/tickets/${id}`).set("x-test-user", stranger)).status).toBe(404);
+    expect((await request(app).post(`/api/support/tickets/${id}/messages`).set("x-test-user", stranger).send({ message: "hi" })).status).toBe(404);
     expect(await thread(id)).toEqual([]);
   });
 

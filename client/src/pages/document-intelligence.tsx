@@ -13,6 +13,8 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
+import { apiRequest, ApiError, throwIfResNotOk } from "@/lib/queryClient";
+import { getErrorMessage } from "@/lib/error-utils";
 import { FileSearch, Upload, AlertTriangle, CheckCircle, Tag, Search, BookOpen } from "lucide-react";
 
 const SEVERITY_LABEL: Record<string, string> = {
@@ -35,6 +37,18 @@ function RiskBadge({ severity }: { severity: string }) {
       {label}
     </Badge>
   );
+}
+
+function isNotReadYet(error: unknown): boolean {
+  const details = error instanceof ApiError ? error.body?.details : null;
+  return typeof details === "object" && details !== null && (details as { code?: unknown }).code === "document_not_read";
+}
+
+/** The server's own sentence when the analysis itself failed; the shared copy otherwise. */
+function whyItFailed(error: unknown): string {
+  const body = error instanceof ApiError ? error.body : null;
+  const ours = body?.error === "BAD_GATEWAY" || body?.error === "UNPROCESSABLE";
+  return ours && body?.message ? body.message : getErrorMessage(error);
 }
 
 export default function DocumentIntelligencePage() {
@@ -83,10 +97,7 @@ export default function DocumentIntelligencePage() {
 
   const processMutation = useMutation({
     mutationFn: async (docId: number) => {
-      const res = await fetch(`/api/document-intelligence/documents/${docId}/process`, {
-        method: "POST", credentials: "include",
-      });
-      if (!res.ok) throw new Error((await res.json()).error);
+      const res = await apiRequest("POST", `/api/document-intelligence/documents/${docId}/process`);
       return res.json();
     },
     onSuccess: (data, docId) => {
@@ -101,43 +112,49 @@ export default function DocumentIntelligencePage() {
     onError: (e: any) =>
       toast({
         title: "Couldn't analyze document",
-        description: `${e.message}. The document is unchanged — try again. AI analysis may temporarily fail on very long PDFs.`,
+        description: whyItFailed(e),
         variant: "destructive",
       }),
   });
 
-  const { data: termsData, isLoading: termsLoading, error: termsError, refetch: refetchTerms } = useQuery({
+  const { data: termsData, isLoading: termsLoading, isFetching: termsFetching, error: termsError, refetch: refetchTerms } = useQuery({
     queryKey: ["/api/document-intelligence/key-terms", selectedDocId],
     enabled: !!selectedDocId,
+    retry: false, // each read is a paid AI call; the person decides when to try again
     queryFn: async () => {
       const res = await fetch(`/api/document-intelligence/documents/${selectedDocId}/key-terms`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load key terms");
+      await throwIfResNotOk(res, { read: true });
       return res.json();
     },
   });
 
-  const { data: risksData, isLoading: risksLoading, error: risksError, refetch: refetchRisks } = useQuery({
+  const { data: risksData, isLoading: risksLoading, isFetching: risksFetching, error: risksError, refetch: refetchRisks } = useQuery({
     queryKey: ["/api/document-intelligence/risks", selectedDocId],
     enabled: !!selectedDocId,
+    retry: false, // each read is a paid AI call; the person decides when to try again
     queryFn: async () => {
       const res = await fetch(`/api/document-intelligence/documents/${selectedDocId}/risks`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load risk flags");
+      await throwIfResNotOk(res, { read: true });
       return res.json();
     },
   });
 
-  const { data: summaryData, isLoading: summaryLoading, error: summaryError, refetch: refetchSummary } = useQuery({
+  const { data: summaryData, isLoading: summaryLoading, isFetching: summaryFetching, error: summaryError, refetch: refetchSummary } = useQuery({
     queryKey: ["/api/document-intelligence/summary", selectedDocId],
     enabled: !!selectedDocId,
+    retry: false, // each read is a paid AI call; the person decides when to try again
     queryFn: async () => {
       const res = await fetch(`/api/document-intelligence/documents/${selectedDocId}/summary`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load summary");
+      await throwIfResNotOk(res, { read: true });
       return res.json();
     },
   });
 
   const resultsLoading = termsLoading || risksLoading || summaryLoading;
+  const resultsFetching = termsFetching || risksFetching || summaryFetching;
   const resultsError = (termsError || risksError || summaryError) as Error | null;
+  // Nothing has read this document yet. That is not "no risks", and not a fault.
+  const notReadYet = [termsError, risksError, summaryError].some(isNotReadYet);
   const refetchResults = () => {
     refetchTerms();
     refetchRisks();
@@ -300,9 +317,26 @@ export default function DocumentIntelligencePage() {
             </div>
           )}
 
-          {resultsError && !resultsLoading && (
+          {notReadYet && !resultsLoading && selectedDocId && (
+            <EmptyState
+              icon={FileSearch}
+              headline="This document hasn't been analyzed yet"
+              subtitle="Run the analysis to see its risks, key terms and summary."
+              cta={{
+                label: processMutation.isPending ? "Analyzing…" : "Run AI analysis",
+                onClick: () => { if (!processMutation.isPending) processMutation.mutate(selectedDocId); },
+                "data-testid": "document-intelligence-run-analysis",
+              }}
+              testId="document-intelligence-not-read"
+            />
+          )}
+
+          {resultsError && !notReadYet && !resultsLoading && (
             <QueryErrorState
               error={resultsError}
+              title="Couldn't finish the analysis"
+              description={whyItFailed(resultsError)}
+              isRetrying={resultsFetching}
               onRetry={refetchResults}
               testId="document-intelligence-results-error"
             />
@@ -345,10 +379,9 @@ export default function DocumentIntelligencePage() {
                         role={isCritical ? "alert" : undefined}
                       >
                         <div className="flex items-center gap-2 mb-1 flex-wrap">
-                          <span className="font-medium text-sm">{risk.clause ?? risk.type ?? "Risk"}</span>
+                          <span className="font-medium text-sm">{risk.issue ?? "Risk"}</span>
                           <RiskBadge severity={risk.severity ?? "medium"} />
                         </div>
-                        <p className="text-xs text-muted-foreground">{risk.description ?? risk.explanation}</p>
                         {risk.recommendation && (
                           <p className="text-xs text-primary mt-1">→ {risk.recommendation}</p>
                         )}
@@ -370,7 +403,7 @@ export default function DocumentIntelligencePage() {
             </CardHeader>
             <CardContent className="p-4 pt-0">
               {keyTerms.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No key terms extracted yet. Run the analysis first.</p>
+                <p className="text-sm text-muted-foreground">No key terms found in this document.</p>
               ) : (
                 <ul className="space-y-2" aria-label="Extracted key terms">
                   {keyTerms.map((term: any, i: number) => (

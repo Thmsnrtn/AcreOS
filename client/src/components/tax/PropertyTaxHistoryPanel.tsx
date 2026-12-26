@@ -3,7 +3,7 @@
  * detail, for a parcel that came from a tax position; nothing for one that
  * did not.
  *
- *   - While any position is not yet marketable in AcreOS, a taught lock says
+ *   - While any position is not yet marketable in Eighty Chains, a taught lock says
  *     what cannot be done (improve, market, plat, feasibility spend) and what
  *     clears it — the same answer the spend and marketing routes refuse with.
  *   - What the positions have cost so far, with its basis: an input to the
@@ -57,7 +57,7 @@ export function PropertyTaxHistoryPanel({ propertyId }: { propertyId: number }) 
           <ul className="mt-1 list-disc pl-5 text-sm">
             {held.map((p) => <li key={p.certificateId}>APN {p.apn}: {p.clock.marketable.reason}</li>)}
           </ul>
-          <p className="mt-1 text-xs text-muted-foreground">What clears it: {[...new Set(held.flatMap((p) => p.clock.lock?.clears ?? ["the quiet-title petition is filed, or an attorney-reviewed exception is recorded"]))].join("; ")}. AcreOS refuses those steps until then.</p>
+          <p className="mt-1 text-xs text-muted-foreground">What clears it: {[...new Set(held.flatMap((p) => p.clock.lock?.clears ?? ["the quiet-title petition is filed, or an attorney-reviewed exception is recorded"]))].join("; ")}. Eighty Chains refuses those steps until then.</p>
         </div>
       )}
       <div data-testid="property-tax-money-in">

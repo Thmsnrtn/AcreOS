@@ -1,4 +1,4 @@
-# AcreOS White-Label Partnership Targets
+# Eighty Chains White-Label Partnership Targets
 
 ## 1. Land Academy (Mark Podolsky / "The Land Geek")
 
@@ -8,13 +8,13 @@
 
 **Pitch:**
 
-> Mark — I built a platform called AcreOS that does everything your students need in one place: deal finding, due diligence from 18 free government data sources, offer generation, campaign management, and seller-financed note tracking with Dodd-Frank compliance. I'd like to propose a white-label version for your students. They get the best tool available, you get $20-30 per seat per month in recurring revenue, and I handle all the engineering and support. The platform is already built — 400K lines of code, deploy-ready. Want to see a demo?
+> Mark — I built a platform called Eighty Chains that does everything your students need in one place: deal finding, due diligence from 18 free government data sources, offer generation, campaign management, and seller-financed note tracking with Dodd-Frank compliance. I'd like to propose a white-label version for your students. They get the best tool available, you get $20-30 per seat per month in recurring revenue, and I handle all the engineering and support. The platform is already built — 400K lines of code, deploy-ready. Want to see a demo?
 
 **Deal structure:**
 - White-labeled under "Land Academy Tools" (or whatever Mark prefers)
 - Revenue share: $20-30/seat/month to Mark's company
-- AcreOS handles: engineering, hosting, support infrastructure
-- Land Academy handles: distribution to students, first-line support (with scripts from AcreOS)
+- Eighty Chains handles: engineering, hosting, support infrastructure
+- Land Academy handles: distribution to students, first-line support (with scripts from Eighty Chains)
 - Custom onboarding flow referencing Land Academy methodology
 
 **How to reach:** mark@thelandgeek.com or through the Land Academy community forum
@@ -31,7 +31,7 @@
 
 **Pitch:**
 
-> Seth — I've been active in your community and I built a platform called AcreOS that I think your audience would get real value from. It integrates 18 free government data sources into automated due diligence, has a proprietary Land Credit Score (300-850 for land parcels), and handles the full workflow from deal finding to note servicing. Two options: (1) I'd love for you to review it on the blog — I'll give you full access. (2) If you're interested in going deeper, we could white-label it for your community. Your students get a branded tool, you get recurring revenue per seat.
+> Seth — I've been active in your community and I built a platform called Eighty Chains that I think your audience would get real value from. It integrates 18 free government data sources into automated due diligence, has a proprietary Land Credit Score (300-850 for land parcels), and handles the full workflow from deal finding to note servicing. Two options: (1) I'd love for you to review it on the blog — I'll give you full access. (2) If you're interested in going deeper, we could white-label it for your community. Your students get a branded tool, you get recurring revenue per seat.
 
 **Deal structure:**
 - Option A: Blog review + affiliate commission ($10/signup that converts)
@@ -50,7 +50,7 @@
 
 **Pitch:**
 
-> Your students need software from day one. Right now they're each figuring it out independently — Pebble, spreadsheets, Mailchimp. What if you could hand them a fully built platform on day one of your program? AcreOS under your brand, pre-configured for your methodology, with your checklists and templates built in. Your students get a competitive advantage. You get recurring tool revenue on top of coaching fees.
+> Your students need software from day one. Right now they're each figuring it out independently — Pebble, spreadsheets, Mailchimp. What if you could hand them a fully built platform on day one of your program? Eighty Chains under your brand, pre-configured for your methodology, with your checklists and templates built in. Your students get a competitive advantage. You get recurring tool revenue on top of coaching fees.
 
 **Deal structure:**
 - White-label branded for LIA
@@ -70,7 +70,7 @@
 
 **Pitch:**
 
-> I built AcreOS as the operating system for land investors — deal feed, DD reports from 18 free data sources, campaigns, note management, compliance checking. I'm proposing a community-branded version for Land Mavericks members. Members get a discounted rate ($15/mo instead of $49), you get a revenue share per member, and the community benefits from shared market intelligence (anonymized, of course). It's a win for everyone.
+> I built Eighty Chains as the operating system for land investors — deal feed, DD reports from 18 free data sources, campaigns, note management, compliance checking. I'm proposing a community-branded version for Land Mavericks members. Members get a discounted rate ($15/mo instead of $49), you get a revenue share per member, and the community benefits from shared market intelligence (anonymized, of course). It's a win for everyone.
 
 **Deal structure:**
 - Community-branded "Land Mavericks Tools"
@@ -90,7 +90,7 @@
 
 **Pitch:**
 
-> Adam — love the podcast. I built AcreOS and I think there's an opportunity to create a branded tool for your audience. Imagine "Casual Fridays Tools powered by AcreOS" — your listeners get a platform that handles everything (deal finding, DD, campaigns, notes), you get recurring revenue per user, and I handle the tech. I'm also happy to come on the podcast and talk about free government data sources for land investors — useful content for your audience regardless.
+> Adam — love the podcast. I built Eighty Chains and I think there's an opportunity to create a branded tool for your audience. Imagine "Casual Fridays Tools powered by Eighty Chains" — your listeners get a platform that handles everything (deal finding, DD, campaigns, notes), you get recurring revenue per user, and I handle the tech. I'm also happy to come on the podcast and talk about free government data sources for land investors — useful content for your audience regardless.
 
 **Deal structure:**
 - Branded under "Casual Fridays REI Tools"
@@ -111,6 +111,6 @@ For all partnerships, the white-label deployment involves:
 2. **Custom onboarding:** Partner-specific investor type, checklists, and sample data
 3. **SSO integration:** If the partner has an existing member portal, integrate SSO so members log in once
 4. **Revenue tracking:** Stripe Connect for automated revenue share payments
-5. **Shared infrastructure:** All white-labels run on the same AcreOS codebase with org-level branding configuration — no separate deployments
+5. **Shared infrastructure:** All white-labels run on the same Eighty Chains codebase with org-level branding configuration — no separate deployments
 
 **Engineering effort:** 1-2 weeks per new white-label partner (branding, onboarding customization, SSO if needed).

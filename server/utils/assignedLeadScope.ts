@@ -15,7 +15,8 @@
  */
 import type { Organization } from "@shared/schema";
 import type { AssignedLeadScope } from "../storage/leadScope";
-import { getOrganization, type AuthenticatedRequest } from "../types/request";
+import type { LeadViewer } from "../services/noticeLeadScope";
+import { getOrganization, getUserId, type AuthenticatedRequest } from "../types/request";
 import { getUserPermissionContext, type UserPermissionContext } from "./permissions";
 
 /** team_members ids start at 1, so this scope matches no lead at all. */
@@ -38,6 +39,12 @@ export async function assignedLeadScopeForRequest(req: AuthenticatedRequest): Pr
   const context = req.permissionContext ?? (await getUserPermissionContext(req.user, getOrganization(req))) ?? undefined;
   if (context) req.permissionContext = context;
   return assignedLeadScopeOf(context);
+}
+
+/** The person making this request, as the reads that filter by what a row is about need them. */
+export async function leadViewerForRequest(req: AuthenticatedRequest): Promise<LeadViewer> {
+  const scope = await assignedLeadScopeForRequest(req);
+  return scope ? { scope, userId: getUserId(req) } : {};
 }
 
 /**

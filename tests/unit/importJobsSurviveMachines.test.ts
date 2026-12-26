@@ -87,6 +87,11 @@ vi.mock("../../server/services/importExport", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   importLeads: h.importLeads,
 }));
+// 2026-12-21: the worker checks the plan's cap before the first row. This file's
+// database double has no organizations; importPlanLimit.realdb.test.ts owns the cap.
+vi.mock("../../server/services/usageLimits", () => ({
+  checkUsageLimit: async (_org: number, resourceType: string) => ({ allowed: true, current: 0, limit: null, resourceType, tier: "scale" }),
+}));
 vi.mock("../../server/services/solene/verifyQueue", () => ({ enqueueImportVerify: vi.fn(), buildImportVerifyCriteria: vi.fn() }));
 vi.mock("../../server/services/documentStore", () => ({
   documentStoreConfigured: () => h.docStoreConfigured,

@@ -99,7 +99,7 @@ jobs:
           echo "Staging: ${URL}"
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-playwright.sh chromium
 
       - name: Clerk sign-in smoke (real Clerk, staging)
         env:

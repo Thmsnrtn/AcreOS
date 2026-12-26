@@ -87,7 +87,7 @@ export function KnowledgeBaseBrowseInner({ showHeader = true }: { showHeader?: b
             Knowledge base
           </h1>
           <p className="text-muted-foreground mt-2">
-            Search articles, troubleshooting steps, and explainers from the support team.
+            Search articles, troubleshooting steps, and explainers.
           </p>
         </div>
       ) : null}
@@ -189,7 +189,7 @@ export function KnowledgeBaseBrowseInner({ showHeader = true }: { showHeader?: b
           subtitle={
             query
               ? "Try different keywords or clear the category filter."
-              : "Articles will appear here as the support team publishes them."
+              : "Articles will appear here as they are published."
           }
           // TODO(cta): KB is author-published content; for search misses, the action is "clear search"
           cta={{ label: "", _noOp: true }}

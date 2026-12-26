@@ -25,6 +25,7 @@
  * `daysValid: 30` and printed the literal string.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installmentDueCents } from "../../shared/notes/installmentDue";
 import { stripComments } from "../helpers/stripComments";
 import express from "express";
 import request from "supertest";
@@ -73,10 +74,10 @@ const NOTE_ROW = {
 // defends.
 const LENDER_TZ = vi.hoisted(() => "America/Chicago");
 const LEDGER = [
-  { id: 1, paymentDate: new Date("2026-07-03T14:00:00Z"), interestAmount: "397.06", status: "completed" },
-  { id: 2, paymentDate: new Date("2026-08-04T03:00:00Z"), interestAmount: "398.06", status: "completed" },
-  { id: 3, paymentDate: new Date("2026-08-20T09:30:00Z"), interestAmount: "500.00", status: "pending" },
-  { id: 4, paymentDate: new Date("2026-08-25T09:30:00Z"), interestAmount: "0", status: "completed" },
+  { id: 1, dueDate: new Date("2026-07-03T00:00:00Z"), amount: "1200.00", paymentMethod: "check", paymentDate: new Date("2026-07-03T14:00:00Z"), interestAmount: "397.06", status: "completed" },
+  { id: 2, dueDate: new Date("2026-08-03T00:00:00Z"), amount: "1200.00", paymentMethod: "check", paymentDate: new Date("2026-08-04T03:00:00Z"), interestAmount: "398.06", status: "completed" },
+  { id: 3, dueDate: new Date("2026-08-03T00:00:00Z"), amount: "1200.00", paymentMethod: "check", paymentDate: new Date("2026-08-20T09:30:00Z"), interestAmount: "500.00", status: "pending" },
+  { id: 4, dueDate: new Date("2026-08-03T00:00:00Z"), amount: "0", paymentMethod: "check", paymentDate: new Date("2026-08-25T09:30:00Z"), interestAmount: "0", status: "completed" },
 ];
 
 /** Every note_payoff_quotes row the route inserted, in order. */
@@ -387,10 +388,11 @@ describe("GET /api/borrower/payoff-quote — engine, session, recorded", () => {
     // fee could never be paid here — while the statement's amount due said
     // installment + fees.
     const portal = stripComments(readFileSync(resolve(__dirname, "../../client/src/pages/borrower-portal.tsx"), "utf8"));
-    // 2026-12-21: the installment part is the shared rule, capped at what is
-    // left on the loan (borrowerPortalAmountDue.test.tsx renders it).
-    expect(portal).toMatch(/const amountDueDollars = \(installmentDueCents\(note\) \+ lateFeesOwedCents\) \/ 100;/);
-    expect(portal).toContain("JSON.stringify({ amount: amountDueDollars })");
+    // 2026-12-22: the server works the amount out (portalAmountDue.ts), fees
+    // included; borrowerPortalAmountDue.test.tsx renders it and clicks Pay.
+    expect(res.body.amountDue.paymentCents).toBe(installmentDueCents(res.body.note) + 2500);
+    expect(portal).toContain("const amountDueDollars = data.amountDue.paymentCents / 100;");
+    expect(portal).toContain("JSON.stringify({ amount: dollars })");
     expect(portal).not.toContain("JSON.stringify({ amount: Number(note.monthlyPayment) })");
   });
 

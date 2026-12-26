@@ -27,6 +27,12 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 
 const tag = `tkb-${randomUUID().slice(0, 8)}`;
 const DAY = 86_400_000;
+/**
+ * A UTC calendar day. Every customer here is kept in UTC (`newOrg`), because
+ * Today counts days past due where the customer is: with the New York default,
+ * the 40-day-late note was 39 days late from midnight UTC until midnight there,
+ * and this file failed every night (2026-12-23).
+ */
 const day = (inDays: number) => new Date(Date.now() + inDays * DAY).toISOString().slice(0, 10);
 
 describe.runIf(realDbAvailable)("Today and a book of notes, certificates or leases", () => {
@@ -42,7 +48,7 @@ describe.runIf(realDbAvailable)("Today and a book of notes, certificates or leas
   /** A customer of their own for each case; requests go out as the newest one. */
   async function newOrg(): Promise<number> {
     const name = `${tag}-${orgs.length}`;
-    const [org] = await db.insert(s.organizations).values({ name, slug: name, ownerId: `${name}-o` } as never).returning();
+    const [org] = await db.insert(s.organizations).values({ name, slug: name, ownerId: `${name}-o`, timezone: "UTC" } as never).returning();
     orgs.push(org.id);
     current = org.id;
     return org.id;

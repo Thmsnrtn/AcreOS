@@ -1,5 +1,5 @@
 /**
- * Platform Connections — the native "connect an account from within AcreOS"
+ * Platform Connections — the native "connect an account from within Eighty Chains"
  * layer (founder ask, 2026-07-03).
  *
  * Three jobs:
@@ -138,7 +138,7 @@ export const CONNECTION_PROVIDERS: readonly ConnectionProviderSpec[] = [
       { name: "ad_account_id", label: "Ad account ID (numbers only)", secret: false, envVar: "META_AD_ACCOUNT_ID", placeholder: "e.g. 1234567890" },
       // oauth_access_token / oauth_account_id are written by the OAuth flow.
     ],
-    oauth: { kind: "oauth2", note: "After saving the app credentials, tap Connect to log in with your Meta account — AcreOS stores the resulting token encrypted." },
+    oauth: { kind: "oauth2", note: "After saving the app credentials, tap Connect to log in with your Meta account — Eighty Chains stores the resulting token encrypted." },
   },
   {
     key: "google_ads",
@@ -489,7 +489,7 @@ async function runVerify(provider: string): Promise<{ ok: boolean; detail: strin
       const topic = await need("topic");
       const res = await timedFetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
         method: "POST",
-        headers: { Title: "AcreOS: connection test", Priority: "2" },
+        headers: { Title: "Eighty Chains: connection test", Priority: "2" },
         body: "Paging channel verified from the Control Center. No action needed.",
       });
       return res.ok
@@ -545,10 +545,10 @@ async function runVerify(provider: string): Promise<{ ok: boolean; detail: strin
       return res.ok ? { ok: true, detail: "credentials accepted" } : { ok: false, detail: `HTTP ${res.status}` };
     }
     case "indexnow": {
-      const { resolveIndexNowKey, publicBaseUrl } = await import("../autopilot/searchEngineSubmit");
+      const { resolveIndexNowKey, publicSiteUrl } = await import("../autopilot/searchEngineSubmit");
       const key = await resolveIndexNowKey();
       if (!key) return { ok: false, detail: "no key resolvable (auto-mint failed?) — check logs" };
-      const base = publicBaseUrl() ?? "https://acreos.io";
+      const base = publicSiteUrl();
       const res = await timedFetch(`${base}/indexnow-key.txt`, {});
       if (!res.ok) return { ok: false, detail: `key file not served (HTTP ${res.status}) — pings would be rejected` };
       const served = (await res.text()).trim();

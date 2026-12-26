@@ -3,7 +3,7 @@
  *
  * JUDGMENT-CALL-RECOMMENDATIONS #1: Land Investors live in parcels.
  * Pre-port the same data was scattered across /properties (list view),
- * /property-enrichment (enrichment), /avm (valuation), /market-data
+ * /property-enrichment (enrichment), /avm (valuation), /market-intelligence
  * (comps), /property-tax (tax records). Daily friction was chasing the
  * same APN across four surfaces.
  *
@@ -77,6 +77,7 @@ import { ParcelBiography } from "@/components/parcels/parcel-biography";
 import { DocumentsPanel } from "@/components/documents-panel";
 import { DueDiligencePanel } from "@/components/due-diligence-panel";
 import { EditPropertyButton } from "@/components/properties/property-edit-dialog";
+import { WhenRouteOn } from "@/components/when-route-on";
 import { useDueDiligenceChecklist } from "@/hooks/use-due-diligence";
 import { formatCalendarDate } from "@/lib/calendar-date";
 import { checklistProgress, readChecklistItem, type DiligenceItem } from "@shared/diligence/checklistLookups";
@@ -441,23 +442,27 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
             {/* Cross-links to existing surfaces — Land Investors get one
                place that bridges the four surfaces this v1 composes. */}
             <ActionLink
-              href={`/property-enrichment?id=${property.id}`}
+              href={`/property-enrichment?propertyId=${property.id}`}
               icon={Building2}
               title="Enrich this parcel"
               description="Pull the latest county data, owner info, and characteristics."
             />
-            <ActionLink
-              href={`/avm?id=${property.id}`}
-              icon={DollarSign}
-              title="Run valuation"
-              description="Get an automated value estimate from the AVM."
-            />
-            <ActionLink
-              href={`/market-data?county=${encodeURIComponent(property.county)}&state=${encodeURIComponent(property.state)}`}
-              icon={Trees}
-              title="View comps"
-              description={`Recent sales in ${property.county} County, ${property.state}.`}
-            />
+            <WhenRouteOn route="/avm">
+              <ActionLink
+                href={`/avm?propertyId=${property.id}`}
+                icon={DollarSign}
+                title="Run valuation"
+                description="Get an automated value estimate from the AVM."
+              />
+            </WhenRouteOn>
+            <WhenRouteOn route="/market-intelligence">
+              <ActionLink
+                href={`/market-intelligence?county=${encodeURIComponent(property.county)}&state=${encodeURIComponent(property.state)}`}
+                icon={Trees}
+                title="Analyze this county's market"
+                description={`Opens market intelligence with ${property.county} County, ${property.state} filled in.`}
+              />
+            </WhenRouteOn>
             <ActionLink
               href={`/blind-offer-wizard?propertyId=${property.id}`}
               icon={Sparkles}

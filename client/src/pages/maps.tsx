@@ -31,7 +31,6 @@ import {
   Droplets,
   TreePine,
   Phone,
-  MessageSquare,
   FileText,
   DollarSign,
   BarChart3,
@@ -81,6 +80,7 @@ import { WifiOff } from "lucide-react";
 import { ParcelFactsPanel } from "@/components/maps/ParcelFactsPanel";
 import { AreaDataPanel } from "@/components/maps/AreaDataPanel";
 import { RadarChart } from "@/components/ui/chart";
+import { WhenRouteOn } from "@/components/when-route-on";
 
 // ── Slope Aspect Helper ────────────────────────────────────────────────────────
 function getSlopeAspectLabel(azimuth: number): { label: string; full: string; icon: string } {
@@ -1023,26 +1023,22 @@ function PropertyIntelligencePanel({
                 drafted offer + the witnessed-send handoff to Pax. */}
             <InlineBlindOfferComposer property={property} />
             <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-              <Link href={`/negotiation?propertyId=${property.id}`}>
-                <MessageSquare className="w-3 h-3 mr-1" />
-                Negotiate
-              </Link>
-            </Button>
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-              <Link href={`/properties?id=${property.id}`}>
+              <Link href={`/parcels/${property.id}`}>
                 <FileText className="w-3 h-3 mr-1" />
                 Full Profile
               </Link>
             </Button>
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-              <Link href={`/properties?id=${property.id}&tab=analysis`}>
-                <BarChart3 className="w-3 h-3 mr-1" />
-                Run AVM
-              </Link>
-            </Button>
+            <WhenRouteOn route="/avm">
+              <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+                <Link href={`/avm?propertyId=${property.id}`}>
+                  <BarChart3 className="w-3 h-3 mr-1" />
+                  Run AVM
+                </Link>
+              </Button>
+            </WhenRouteOn>
           </div>
           <Button asChild size="sm" variant="default" className="w-full h-8 text-xs">
-            <Link href={`/properties?id=${property.id}`}>
+            <Link href={`/parcels/${property.id}`}>
               <ExternalLink className="w-3 h-3 mr-2" />
               Open Full Property View
             </Link>
@@ -1158,7 +1154,7 @@ export default function MapsPage() {
   // Whole-book deal figures for the header pills — the same server
   // aggregation the Deals door uses.
   const { data: dealAggregates } = useQuery<{
-    totals: { closedValue: number };
+    totals: { closedValue: number; closedWithoutPriceCount: number };
     stages: { status: string; count: number }[];
   }>({
     queryKey: ["/api/deals/aggregates"],
@@ -1249,7 +1245,7 @@ export default function MapsPage() {
     const active = dealAggregates.stages
       .filter((st) => !["closed", "dead", "cancelled"].includes(st.status))
       .reduce((n, st) => n + st.count, 0);
-    return { active, totalVolume: dealAggregates.totals.closedValue };
+    return { active, totalVolume: dealAggregates.totals.closedValue, withoutPrice: dealAggregates.totals.closedWithoutPriceCount };
   }, [dealAggregates]);
 
   // Portfolio summary stats
@@ -1308,7 +1304,7 @@ export default function MapsPage() {
                 />
                 <PortfolioStatPill
                   label="Closed"
-                  value={`$${(dealStats.totalVolume / 1000).toFixed(0)}K`}
+                  value={`$${(dealStats.totalVolume / 1000).toFixed(0)}K${dealStats.withoutPrice ? ` · ${dealStats.withoutPrice} with no price` : ""}`}
                   color="border-acr-pos-soft text-acr-pos dark:border-acr-pos-soft dark:text-acr-pos"
                 />
               </>

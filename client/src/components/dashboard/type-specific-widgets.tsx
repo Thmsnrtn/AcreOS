@@ -596,6 +596,7 @@ interface SubdividerDashboard {
   parentCount?: number;
   totalChildLots?: number;
   soldChildLots?: number;
+  soldLotsWithoutPrice?: number;
   totalParentBasisCents?: number;
   totalSoldProceedsCents?: number;
   recoveredPct?: number;
@@ -659,6 +660,11 @@ function SubdividerWidgets() {
             <p className="text-xs text-muted-foreground mt-1">
               {fmtUsdCentsCompact(live.totalSoldProceedsCents)} of {fmtUsdCentsCompact(live.totalParentBasisCents)}
             </p>
+            {(live.soldLotsWithoutPrice ?? 0) > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">
+                Sold price not recorded on {live.soldLotsWithoutPrice} {live.soldLotsWithoutPrice === 1 ? "lot" : "lots"}, so the real figure may be higher
+              </p>
+            )}
           </CardContent>
         </Card>
       </motion.div>
@@ -917,7 +923,7 @@ function LandSourcingWidgets() {
         headline="Start sourcing parcels"
         subtitle="Find raw land by county, pull the owner of record, and comp it. Add your first parcels or owner targets to light up this panel."
         cta={{ label: "Find parcels", href: "/properties", "data-testid": "land-widget-find" }}
-        secondaryCta={{ label: "Owner targets", href: "/leads?type=seller", "data-testid": "land-widget-owners" }}
+        secondaryCta={{ label: "Open leads", href: "/leads", "data-testid": "land-widget-owners" }}
         actionIcon={Search}
       />
     );
@@ -988,7 +994,7 @@ function NoteInvestorWidgets() {
         <EmptyState
           icon={TrendingUp}
           headline="Import your note portfolio"
-          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and AcreOS tracks the book and its yield."
+          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and Eighty Chains tracks the book and its yield."
           cta={{ label: "Import notes", href: "/notes?action=new", "data-testid": "note-invest-import" }}
           secondaryCta={{ label: "Open the book", href: "/finance", "data-testid": "note-invest-book" }}
           actionIcon={TrendingUp}
@@ -1059,9 +1065,9 @@ function NoteOriginatorWidgets() {
         <EmptyState
           icon={FileSignature}
           headline="Originate your first note"
-          subtitle="Your job is creating paper, not buying it. Set your default rate and term, then turn a deal into a seller-financed note. The pipeline lives on Deals."
+          subtitle="Your job is creating paper, not buying it. Turn a deal into a seller-financed note, with the rate and term you set on it. The pipeline lives on Deals."
           cta={{ label: "Start an origination", href: "/deals?action=new", "data-testid": "note-orig-start" }}
-          secondaryCta={{ label: "Set terms", href: "/settings?tab=tax-compliance", "data-testid": "note-orig-terms" }}
+          secondaryCta={{ label: "Create a note", href: "/finance?action=new", "data-testid": "note-orig-create-note" }}
           actionIcon={FileSignature}
         />
         <NoteSampleCaption book={book} />
@@ -1135,9 +1141,9 @@ function NoteServicerWidgets() {
         <EmptyState
           icon={ClipboardCheck}
           headline="Import the book you service"
-          subtitle="You service notes for others. Import the serviced book, then set your servicing fee and escrow handling. Delinquency and escrow health surface here."
+          subtitle="You service notes for others. Import the serviced book: the file carries each note's servicing fee, and each note's own page holds its escrow. Delinquency and escrow health surface here."
           cta={{ label: "Import serviced book", href: "/notes?action=new", "data-testid": "note-serv-import" }}
-          secondaryCta={{ label: "Fee & escrow setup", href: "/settings?tab=tax-compliance", "data-testid": "note-serv-config" }}
+          secondaryCta={{ label: "Fees & escrow, by note", href: "/notes", "data-testid": "note-serv-config" }}
           actionIcon={ClipboardCheck}
         />
         <NoteSampleCaption book={book} />

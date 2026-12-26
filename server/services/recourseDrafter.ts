@@ -14,7 +14,7 @@
  *   2. generateDraftReply() — seed a personal draft per signal from the
  *      verbatim + context using a CHEAP model, routed through the existing
  *      OpenRouter wrapper (aiRouter.routeAITask). Never a template; always the
- *      customer's situation, in the AcreOS voice (plainspoken, owns the
+ *      customer's situation, in the Eighty Chains voice (plainspoken, owns the
  *      failure, a concrete "here's the fix" line).
  *
  * Model: the cheap drafter is Claude Haiku 4.5 (MODEL_MODERATE in aiRouter).
@@ -326,15 +326,15 @@ export async function aggregateRecourseSignals(
 // 2. Draft a personal reply for one signal.
 // ---------------------------------------------------------------------------
 
-const DRAFT_SYSTEM_PROMPT = `You are drafting a SHORT, personal email reply on behalf of the founder of AcreOS — software built for Land Investors — to a customer who just gave us a NEGATIVE signal (a low score, a bad support experience, or a cancellation).
+const DRAFT_SYSTEM_PROMPT = `You are drafting a SHORT, personal email reply on behalf of the founder of Eighty Chains — software built for Land Investors — to a customer who just gave us a NEGATIVE signal (a low score, a bad support experience, or a cancellation).
 
-Write in the AcreOS voice: plainspoken, warm, direct, and honest. You OWN the failure — no corporate hedging, no "we apologize for any inconvenience." Name the customer's actual situation in their own words. Include exactly one concrete "here's what I'm doing about it" line — a specific next step, not a vague promise. Never sound like a template.
+Write in the Eighty Chains voice: plainspoken, warm, direct, and honest. You OWN the failure — no corporate hedging, no "we apologize for any inconvenience." Name the customer's actual situation in their own words. Include exactly one concrete "here's what I'm doing about it" line — a specific next step, not a vague promise. Never sound like a template.
 
 Rules:
 - 60–110 words. One short paragraph, maybe two.
 - Open by acknowledging what THEY specifically said or did.
 - No emojis. No marketing. No upsell. No links unless one is genuinely the fix.
-- Sign off as the founder, first-person ("I"), e.g. "— Tom, AcreOS".
+- Sign off as the founder, first-person ("I"), e.g. "— Tom, Eighty Chains".
 - If they cancelled, make it clear leaving was easy and the door stays open — never guilt them.
 - Output ONLY the email body. No subject line, no preamble, no notes.`;
 

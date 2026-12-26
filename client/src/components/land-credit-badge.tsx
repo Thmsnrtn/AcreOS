@@ -24,11 +24,13 @@ function gradeFromScore(score: number): Grade {
 }
 
 function gradeColor(grade: string): string {
+  // The accent's text ink with the page color on it: white does not read on
+  // the lime the dark accent is.
   switch (grade) {
     case "A+": return "bg-acr-pos";
     case "A": return "bg-acr-pos";
-    case "B+": return "bg-acr-accent";
-    case "B": return "bg-acr-accent";
+    case "B+": return "bg-[var(--acr-accent-text)] !text-acr-bg";
+    case "B": return "bg-[var(--acr-accent-text)] !text-acr-bg";
     case "C+": return "bg-acr-warn";
     case "C": return "bg-acr-warn";
     case "D": return "bg-acr-warn";

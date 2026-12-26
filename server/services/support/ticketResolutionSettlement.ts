@@ -35,10 +35,19 @@ import { db } from "../../db";
 import { clock } from "../../utils/clock";
 import { emailSupportReplyToCustomer } from "../customerComms/supportReply";
 
+/**
+ * What happens to a ticket Pax could not settle. No support staff sit on a
+ * queue, so this names no waiting person and no response time: the ticket is
+ * flagged to the Eighty Chains team, stays open, and a reply is posted on it.
+ */
+export const TICKET_WAITS_FOR_TEAM =
+  "I've passed this ticket to the Eighty Chains team. I can't tell you when they will answer. " +
+  "The ticket stays open, and a reply will appear here.";
+
 /** What the customer reads when an earlier Pax answer is withdrawn. */
 const WITHDRAWAL_MESSAGE =
   "I'm withdrawing the answer I posted above. On a second check I could not confirm it, " +
-  "so please don't rely on it. A specialist is reviewing this ticket and will follow up here.";
+  `so please don't rely on it. ${TICKET_WAITS_FOR_TEAM}`;
 
 export type ResolutionPassOutcome =
   | {
