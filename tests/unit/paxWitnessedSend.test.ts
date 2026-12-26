@@ -215,6 +215,12 @@ const SEND_ARGS: Record<string, Record<string, unknown>> = {
     note_id: "7f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f",
     servicing_arrangement: "self_serviced",
   },
+  // Not a send either: a parcel's new child lots (2026-12-22) — they add
+  // properties to the book, so the ask must freeze and touch no rail.
+  create_subdivision_lots: {
+    parent_parcel_id: "42",
+    lots: [{ lot_number: "1", size_acres: 2.5 }, { lot_number: "2", size_acres: 3 }],
+  },
   // Nor is this: a change to a recorded creative-finance decision, stated
   // with all nine terms anew (2026-12-11) — the ask must freeze and touch
   // no rail, exactly as a send's.

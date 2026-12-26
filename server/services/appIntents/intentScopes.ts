@@ -177,6 +177,8 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   // one parent parcel. Permits and the decision desk are deal reads; the lot
   // pricing grid is asking-price data, so a financial read.
   get_permit_gates: { door: "map", scope: "deal_read" },
+  // Creating a parcel's child lots adds properties, like create_property: a deal write.
+  create_subdivision_lots: { door: "map", scope: "deal_write" },
   get_subdivision_decision: { door: "deals", scope: "deal_read" },
   get_lot_pricing: { door: "finance", scope: "financial_read" },
   record_tenant_sales_report: { door: "finance", scope: "financial_write" },
