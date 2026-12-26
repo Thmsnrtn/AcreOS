@@ -38,6 +38,8 @@ export { PLAN_LIMIT_REACHED } from "./plan-limit-code";
 export interface PlanLimitDetails {
   resourceType: ResourceType;
   currentTier: SubscriptionTier;
+  /** True when `currentTier` is a trial's, so the copy says "your Pro trial". */
+  onTrial?: boolean;
   currentCount: number;
   currentLimit: number | null;
   /** Rows a bulk import asked to add, when the refusal is for an import. */
@@ -94,13 +96,25 @@ export function planLimitDetails(input: {
   current: number;
   limit: number | null;
   requested?: number;
+  onTrial?: boolean;
 }): PlanLimitDetails {
-  const target = nextPaidTier(input.tier);
+  // The next plan that would actually let the org add one more. After a trial
+  // or a downgrade an org can hold more than the very next plan allows, and
+  // sending it there would sell a plan that still refuses.
+  let target = nextPaidTier(input.tier);
+  while (target) {
+    const cap = TIER_LIMITS[target][input.resourceType];
+    if (cap === null || input.current < cap) break;
+    const further = nextPaidTier(target);
+    if (!further) break;
+    target = further;
+  }
   const nextLimits = target ? TIER_LIMITS[target] : null;
   const nextPricing = target && isPaidTier(target) ? TIER_PRICES_CENTS[target] : null;
   return {
     resourceType: input.resourceType,
     currentTier: input.tier,
+    ...(input.onTrial ? { onTrial: true } : {}),
     currentCount: input.current,
     currentLimit: input.limit,
     ...(input.requested !== undefined ? { requested: input.requested } : {}),
@@ -108,9 +122,14 @@ export function planLimitDetails(input: {
     nextTierLimit: nextLimits ? (nextLimits[input.resourceType] ?? null) : null,
     nextTierMonthlyPriceCents: nextPricing?.priceMonthlyCents ?? null,
     upgradeUrl: target ? `/settings#billing?tier=${target}` : "/settings#billing",
-    title: planLimitTitle({ resourceType: input.resourceType, currentTier: input.tier }),
+    title: planLimitTitle({ resourceType: input.resourceType, currentTier: input.tier, onTrial: input.onTrial }),
     nextTierName: target ? tierDisplayName(target) : null,
   };
+}
+
+/** The plan as the refusal names it: "Free", or "your Pro trial" during one. */
+function planPhrase(d: Pick<PlanLimitDetails, "currentTier" | "onTrial">): string {
+  return d.onTrial ? `your ${tierDisplayName(d.currentTier)} trial` : tierDisplayName(d.currentTier);
 }
 
 /** What a plan allows of a resource, as a clause: "allows 250 leads". */
@@ -127,7 +146,7 @@ function allowanceClause(limit: number | null, noun: ResourceNoun): string {
  */
 export function planLimitMessage(d: PlanLimitDetails): string {
   const noun = RESOURCE_NOUNS[d.resourceType];
-  const plan = tierDisplayName(d.currentTier);
+  const plan = planPhrase(d);
   const limit = d.currentLimit ?? 0;
 
   let head: string;
@@ -139,18 +158,24 @@ export function planLimitMessage(d: PlanLimitDetails): string {
       `the ${fmt(limit)} ${noun.plural} ${plan} allows (you have ${fmt(d.currentCount)}).`;
   } else if (noun.monthly) {
     head = `You've used all ${fmt(limit)} ${noun.plural} included this month on ${plan}.`;
+  } else if (d.currentCount > limit) {
+    // Over the cap already: a trial ended or the plan was lowered. Nothing is
+    // removed, so say that before saying what is blocked.
+    head =
+      `You have ${fmt(d.currentCount)} ${noun.plural} and ${plan} allows ${fmt(limit)}. ` +
+      `They all stay; adding more needs a bigger plan.`;
   } else {
     head = `You've reached ${fmt(limit)} ${noun.plural} on ${plan}.`;
   }
 
   const tail = d.nextTier
     ? ` ${tierDisplayName(d.nextTier)} ${allowanceClause(d.nextTierLimit, noun)}.`
-    : ` ${plan} is the highest self-serve plan.`;
+    : ` ${capitalize(plan)} is the highest self-serve plan.`;
   return head + tail;
 }
 
 /** Short heading for the refusal: "Lead limit reached on Free". */
-function planLimitTitle(d: Pick<PlanLimitDetails, "resourceType" | "currentTier">): string {
+function planLimitTitle(d: Pick<PlanLimitDetails, "resourceType" | "currentTier" | "onTrial">): string {
   const noun = RESOURCE_NOUNS[d.resourceType] ?? { singular: "usage", plural: "usage", monthly: false };
-  return `${capitalize(noun.singular)} limit reached on ${tierDisplayName(d.currentTier)}`;
+  return `${capitalize(noun.singular)} limit reached on ${planPhrase(d)}`;
 }

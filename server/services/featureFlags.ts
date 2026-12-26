@@ -16,6 +16,8 @@ import {
 } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { effectiveTierFor } from "./effectiveTier";
+import { currentStoredText } from "../utils/storedProductName";
 
 export interface FlagContext {
   userId?: string;
@@ -104,7 +106,7 @@ function rowToFlag(row: typeof platformFeatureFlags.$inferSelect): FeatureFlag {
   return {
     key: row.key,
     label: row.label,
-    description: row.description,
+    description: currentStoredText(row.description),
     state,
     audience: (row.audience ?? {}) as { betaUserIds?: string[] },
     changedBy: row.changedBy,
@@ -231,10 +233,10 @@ export function buildFlagContext(req: {
   organization?: any;
   isFounder?: boolean;
 }): FlagContext {
-  const tier = req.organization?.subscriptionTier;
   return {
     userId: req.user?.id ? String(req.user.id) : req.user?.id,
-    tier: typeof tier === "string" ? tier : undefined,
+    // The tier whose features apply now: Pro during an open trial.
+    tier: req.organization ? effectiveTierFor(req.organization) : undefined,
     isFounder: !!req.isFounder || !!req.organization?.isFounder,
     email: req.user?.email || req.user?.email,
   };

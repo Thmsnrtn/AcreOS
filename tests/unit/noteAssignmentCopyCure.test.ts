@@ -2,9 +2,9 @@
  * Note bar-(f) cure — NT-F3 assignment-card copy pins.
  *
  * The note paper pass (paper-pass-note-2026-11.md, NT-F3, HIGH) found the
- * assignment card asserting, as fact, that AcreOS's generated assignment
+ * assignment card asserting, as fact, that Eighty Chains' generated assignment
  * template "carries the legally-correct shape" — a live legal conclusion
- * about the sufficiency of a document AcreOS generated, spoken on the
+ * about the sufficiency of a document Eighty Chains generated, spoken on the
  * surface where the operator downloads it, and contradicting the
  * document-template disclaimer it ships next to (DISCLAIMER_DOCUMENT_TEMPLATE:
  * no correctness claimed; recordability and enforceability vary). The pass
@@ -33,7 +33,7 @@ const cardFlat = flat(card);
 describe("NT-F3 — assignment card carries the drafted replacement (verbatim)", () => {
   it("the card note is the pass's replacement sentence, whole", () => {
     expect(cardFlat).toContain(
-      "Generic template, in the usual allonge-and-assignment form. AcreOS does " +
+      "Generic template, in the usual allonge-and-assignment form. Eighty Chains does " +
         "not determine that this document is legally sufficient, recordable, or " +
         "enforceable in any state or county — have it reviewed by your own " +
         "attorney and verify local recording requirements before submitting it " +

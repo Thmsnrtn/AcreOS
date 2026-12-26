@@ -29,6 +29,7 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { stripComments } from "../helpers/stripComments";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 // This gate walks the source tree; its cost scales with the repo, and under the
@@ -129,5 +130,40 @@ describe("support-reply chokepoint — every writer of supportTicketMessages is 
 
   it("the canonical writer exists and is exactly one site", () => {
     expect(found.get("server/services/customerComms/supportReply.ts")).toBe(1);
+  });
+
+  // 2026-12-21. A reply on the thread is not a reply the customer knows about:
+  // only the autopilot hand emailed. Every insert of an AGENT message must be
+  // followed by the one shared email step, in the file named here. A writer
+  // that is not listed, or a file that stops calling the step, is red. The
+  // behaviour itself is driven in supportReplyIsEmailed.realdb.test.ts.
+  const EMAILED_FROM: Record<string, { agentInserts: number; file: string }> = {
+    // processSupportChat posts; its one caller, the route, emails.
+    "server/ai/supportAgent.ts": { agentInserts: 1, file: "server/routes-support-tickets.ts" },
+    "server/routes-admin.ts": { agentInserts: 1, file: "server/routes-admin.ts" },
+    "server/services/customerComms/supportReply.ts": { agentInserts: 1, file: "server/services/customerComms/supportReply.ts" },
+    "server/services/support/ticketResolutionSettlement.ts": { agentInserts: 2, file: "server/services/support/ticketResolutionSettlement.ts" },
+  };
+  const code = (rel: string) => stripComments(readFileSync(join(ROOT, rel), "utf8"));
+
+  it("every writer of an agent reply emails it through the one shared step", () => {
+    const agentInserts: Record<string, number> = {};
+    for (const rel of found.keys()) {
+      const n = (code(rel).match(/insert\(supportTicketMessages\)\.values\(\{[^}]*?role:\s*"agent"/g) ?? []).length;
+      if (n > 0) agentInserts[rel] = n;
+    }
+    expect(agentInserts).toEqual(Object.fromEntries(Object.entries(EMAILED_FROM).map(([f, v]) => [f, v.agentInserts])));
+    for (const { file } of Object.values(EMAILED_FROM)) {
+      expect(code(file).replace(/export async function emailSupportReplyToCustomer/, ""), `${file} posts or relays an agent reply and never emails it`).toMatch(
+        /await emailSupportReplyToCustomer\(/,
+      );
+    }
+  });
+
+  it("the support chat has no other caller, so no chat reply skips the email", () => {
+    const callers = [...walk(join(ROOT, "server"))]
+      .map((abs) => abs.slice(ROOT.length + 1))
+      .filter((rel) => rel !== "server/ai/supportAgent.ts" && /processSupportChat\(/.test(code(rel)));
+    expect(callers).toEqual(["server/routes-support-tickets.ts"]);
   });
 });

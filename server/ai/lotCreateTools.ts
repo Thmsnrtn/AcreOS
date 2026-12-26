@@ -195,7 +195,7 @@ export async function paxCreateSubdivisionLots(orgId: number, args: Record<strin
     data: {
       message:
         `Created ${created.length} lot${created.length === 1 ? "" : "s"} under the parcel, as approved. ` +
-        "These are records in this account only — AcreOS recorded no plat, filed nothing with the county or assessor, listed nothing for sale and contacted no one.",
+        "These are records in this account only — Eighty Chains recorded no plat, filed nothing with the county or assessor, listed nothing for sale and contacted no one.",
       parentParcelId: parentId,
       subdivisionPlanId: planId,
       lots: created.map((c) => ({

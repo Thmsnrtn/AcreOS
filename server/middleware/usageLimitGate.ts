@@ -50,6 +50,7 @@ export function refusePlanLimit(
     planLimitDetails({
       resourceType: result.resourceType,
       tier: result.tier,
+      onTrial: result.onTrial,
       current: result.current,
       limit: result.limit,
       requested: opts.requested,
@@ -160,7 +161,7 @@ export function aiByokThresholdGate(opts: { creditsFundTurn?: boolean } = {}) {
           byokAvailable: gate.byokAvailable,
           byokSettingsUrl: "/settings/byok",
           ...(creditsFund ? { addCreditsUrl: "/settings#account" } : {}),
-          message: allowanceExhaustedMessage(gate.byokAvailable, creditsFund),
+          message: allowanceExhaustedMessage(gate.byokAvailable, creditsFund, gate.onTrial === true),
           upgradeUrl: "/settings#billing",
         });
       }

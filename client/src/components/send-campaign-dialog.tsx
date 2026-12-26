@@ -21,14 +21,14 @@ function CostLine({ channel, count }: { channel: MessageChannel; count: number }
   const price = useEmailPriceCents();
   let text: string;
   if (channel === "sms") {
-    text = "Texts go out on your own connected number. AcreOS charges nothing for them; your carrier bills you.";
+    text = "Texts go out on your own connected number. Eighty Chains charges nothing for them; your carrier bills you.";
   } else if (price.isLoading) {
     text = "Reading the price…";
   } else if (price.cents === undefined) {
     text = "The price could not be read. The result will say what was charged.";
   } else {
     text =
-      `At most ${usd((count * price.cents) / 100)} of your AcreOS credits (${usd(price.cents / 100)} each). ` +
+      `At most ${usd((count * price.cents) / 100)} of your Eighty Chains credits (${usd(price.cents / 100)} each). ` +
       "Nothing if it goes out on your own connected email account. Skipped and failed emails are not charged.";
   }
   const failed = channel === "email" && price.cents === undefined && !!price.error;
@@ -68,7 +68,7 @@ function Result({ channel, outcome }: { channel: MessageChannel; outcome: Campai
         {plural(outcome.sent, noun)} sent.
       </p>
       <p data-testid="text-send-charged">
-        {outcome.chargedCents > 0 ? `${usd(outcome.chargedCents / 100)} of credits charged.` : "No AcreOS credits charged."}
+        {outcome.chargedCents > 0 ? `${usd(outcome.chargedCents / 100)} of credits charged.` : "No Eighty Chains credits charged."}
       </p>
       {outcome.skipped.length > 0 && (
         <div data-testid="list-send-skipped">

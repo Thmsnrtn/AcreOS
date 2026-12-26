@@ -121,7 +121,7 @@ const STATE_USURY_BPS: Record<string, { bps: number | null; note: string }> = {
 };
 
 const DISCLAIMER =
-  "Not legal advice. AcreOS surfaces compliance posture as a starting point — every operator must confirm specific requirements with their attorney before originating, buying, or servicing a note. State laws change; AcreOS does not warrant currentness.";
+  "Not legal advice. Eighty Chains surfaces compliance posture as a starting point — every operator must confirm specific requirements with their attorney before originating, buying, or servicing a note. State laws change; Eighty Chains does not warrant currentness.";
 
 // HOEPA triggers — 12 CFR 1026.32(a)(1). CFPB updates the loan-amount /
 // dollar-fee thresholds annually; the BPS-over-APOR figures are statutory

@@ -74,7 +74,7 @@ function ageDays(iso: string): number {
 }
 
 export default function MaintenancePage() {
-  useDocumentTitle("Maintenance — AcreOS");
+  useDocumentTitle("Maintenance — Eighty Chains");
   const { toast } = useToast();
   const [showCreate, setShowCreate] = useState(false);
   const [propertyId, setPropertyId] = useState("");

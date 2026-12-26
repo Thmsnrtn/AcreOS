@@ -160,7 +160,7 @@ const actionRegistry: Record<string, ActionExecutor> = {
     // transition evidence (an agent moving a deal to offer_sent is an offer
     // made; audit of 224a5c0), and as a stage change workflows can see.
     const { storage } = await import("../storage");
-    const { DealTransitionRefusedError, DealVersionConflictError } = await import("../storage/dealRepo");
+    const { DealClosingItemsOpenError, DealTransitionRefusedError, DealVersionConflictError } = await import("../storage/dealRepo");
     let advanced: Awaited<ReturnType<typeof storage.updateDeal>>;
     try {
       advanced = await storage.updateDeal(Number(dealId), { status: String(newStage) }, undefined, ctx.orgId);
@@ -170,6 +170,8 @@ const actionRegistry: Record<string, ActionExecutor> = {
       if (err instanceof DealVersionConflictError || err instanceof DealTransitionRefusedError) {
         return fail(`Deal ${dealId} changed stage while this action ran; it was not advanced.`);
       }
+      // Required closing items are open: the refusal names them.
+      if (err instanceof DealClosingItemsOpenError) return fail(err.message);
       throw err;
     }
     if (!advanced) return fail(`Deal ${dealId} not found`);

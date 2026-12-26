@@ -29,6 +29,7 @@
  */
 
 import type { Express, Response } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { z } from "zod";
 import { createClerkClient } from "@clerk/express";
 import { eq, desc, ilike, or, inArray } from "drizzle-orm";
@@ -724,13 +725,13 @@ export function registerAdminRecoveryRoutes(app: Express): void {
           const { emailService } = await import("./services/emailService");
           if (oldOwner?.email) {
             const oldHtml =
-              `<p>Your AcreOS organization "<strong>${org.name}</strong>" ` +
-              `has been transferred to a new owner by AcreOS support. ` +
+              `<p>Your Eighty Chains organization "<strong>${org.name}</strong>" ` +
+              `has been transferred to a new owner by Eighty Chains support. ` +
               `If you did not expect this, please reply immediately.</p>` +
               `<p><em>Reason on file:</em> ${justification}</p>`;
             const r = await emailService.sendEmail({
               to: oldOwner.email,
-              subject: "AcreOS account ownership transferred",
+              subject: "Eighty Chains account ownership transferred",
               html: oldHtml,
               transactional: true, // security/account notice — not commercial
             });
@@ -740,11 +741,11 @@ export function registerAdminRecoveryRoutes(app: Express): void {
           }
           if (newOwner.email) {
             const newHtml =
-              `<p>You have been granted ownership of AcreOS organization ` +
+              `<p>You have been granted ownership of Eighty Chains organization ` +
               `"<strong>${org.name}</strong>". Sign in to begin managing it.</p>`;
             const r = await emailService.sendEmail({
               to: newOwner.email,
-              subject: "You are now the owner of an AcreOS organization",
+              subject: "You are now the owner of an Eighty Chains organization",
               html: newHtml,
               transactional: true, // security/account notice — not commercial
             });
@@ -834,8 +835,8 @@ export function registerAdminRecoveryRoutes(app: Express): void {
               const base =
                 process.env.CLERK_FRONTEND_API ??
                 process.env.PUBLIC_BASE_URL ??
-                "https://acreos.io";
-              url = `${base}/sign-in?__clerk_ticket=${token.token}`;
+                APP_ORIGIN;
+              url = `${base}/auth?__clerk_ticket=${token.token}`;
             }
           } else {
             clerkGap = true;

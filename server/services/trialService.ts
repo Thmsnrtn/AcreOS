@@ -1,9 +1,10 @@
 import { db } from "../storage";
 import { organizations } from "@shared/schema";
-import { eq, and, lt, isNotNull, isNull } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { eq, and, lt, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { isOnTrial } from "./effectiveTier";
+import { isInTrialWindow } from "./trialWindow";
 import { TrialAlreadyUsedError } from "./billing/billingRefusals";
 
 const TRIAL_DURATION_DAYS = 14;
@@ -37,7 +38,11 @@ export async function getTrialStatus(organizationId: number): Promise<TrialStatu
   }
 
   const now = clock.now();
-  const isTrialing = !!(org.trialEndsAt && org.trialEndsAt > now && org.subscriptionStatus === "trialing");
+  // The in-app trial is stored as status 'active' on the free tier with the
+  // window open (getOrCreateOrg), so status alone never finds it. An org that
+  // bought a plan inside its window is a customer, not a trial.
+  const isTrialing =
+    isOnTrial(org) || (org.subscriptionStatus === "trialing" && isInTrialWindow(org.trialEndsAt));
   const daysRemaining = org.trialEndsAt
     ? Math.max(0, Math.ceil((org.trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
     : 0;
@@ -48,17 +53,24 @@ export async function getTrialStatus(organizationId: number): Promise<TrialStatu
     trialEndsAt: org.trialEndsAt,
     daysRemaining: isTrialing ? daysRemaining : 0,
     trialUsed: org.trialUsed || false,
-    eligible: !org.trialUsed && org.subscriptionTier === "free",
+    // Either grant marker means the one trial was given (startTrial and
+    // checkout refuse on both), so do not offer it again.
+    eligible: !org.trialUsed && !org.trialStartedAt && org.subscriptionTier === "free",
   };
 }
 
 /**
- * Starts a 14-day trial for an organization. Sets subscription to "trialing" with the
- * chosen tier (starter or pro) so usageLimits gives them elevated access.
+ * Starts the org's one 14-day trial. Every trial is Pro (founder ruling 16),
+ * and it is granted exactly as the org-creation grant is: the window opens and
+ * the stored tier stays what it was, so effectiveTierFor answers Pro while the
+ * credit pool, AI allowance and cost ceilings stay on the stored tier. It used
+ * to store the paid tier itself, which would have handed a free org the plan's
+ * whole AI allowance and credit pool. `_requestedTier` is accepted for the
+ * route's existing body and does not change the grant.
  */
 export async function startTrial(
   organizationId: number,
-  tier: "starter" | "pro" = "starter"
+  _requestedTier?: "starter" | "pro",
 ): Promise<TrialStatus> {
   const status = await getTrialStatus(organizationId);
   // A15-09: refuse on ANY prior grant, not just the flag. Orgs created
@@ -78,8 +90,6 @@ export async function startTrial(
       trialStartedAt: now,
       trialEndsAt: endsAt,
       trialUsed: true,
-      subscriptionTier: tier,
-      subscriptionStatus: "trialing",
     })
     .where(eq(organizations.id, organizationId));
 
@@ -94,8 +104,13 @@ export async function startTrial(
 }
 
 /**
- * Expires all organizations whose trial has ended. Resets them to free tier.
- * Should be called periodically (e.g. by the operations agent or a cron).
+ * Resets orgs that an older startTrial stored as 'trialing' on a paid tier
+ * once their window has closed. An in-app trial granted today stores nothing
+ * to undo: its window closing is enough (services/effectiveTier.ts).
+ *
+ * A Stripe-trialing subscriber is also status 'trialing', and can carry a
+ * trial_ends_at from the org-creation grant that has passed. Stripe owns that
+ * row (webhookHandlers), so an org with a subscription is never touched here.
  */
 export async function expireTrials(): Promise<number> {
   const now = clock.now();
@@ -109,6 +124,7 @@ export async function expireTrials(): Promise<number> {
     .where(
       and(
         eq(organizations.subscriptionStatus, "trialing"),
+        isNull(organizations.stripeSubscriptionId),
         lt(organizations.trialEndsAt, now)
       )
     );

@@ -599,7 +599,7 @@ for (const v of VISITS) {
     await page.goto(v.route, { waitUntil: "domcontentloaded" }).catch((e) => navErrors.push(String(e.message ?? e)));
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
     await page
-      .locator('[data-testid="app-loading"], [aria-label="Loading AcreOS"]')
+      .locator('[data-testid="app-loading"], [aria-label="Loading Eighty Chains"]')
       .first()
       .waitFor({ state: "detached", timeout: 12_000 })
       .catch(() => undefined);
@@ -682,7 +682,7 @@ for (const v of VISITS) {
       findings.push({ sev, title });
       recordFinding({
         id: `${idBase}-${kind}`,
-        product: "AcreOS",
+        product: "Eighty Chains",
         sev,
         area,
         title,

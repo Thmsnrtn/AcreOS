@@ -72,7 +72,7 @@ function chunkGraphPlugin(graphFile: string): Plugin {
 }
 
 // jsPDF lazy-loads html2canvas (for doc.html()) and canvg, which carries its
-// own core-js (for doc.addSvgAsImage()). AcreOS draws its one PDF (the
+// own core-js (for doc.addSvgAsImage()). Eighty Chains draws its one PDF (the
 // borrower statement) with text and lines only, so those two chunks — about
 // 360 KB of the total-JS budget — could never load. When jsPDF imports them,
 // they resolve to a stub that throws, so a future doc.html() fails loudly
@@ -101,7 +101,7 @@ function jspdfUnusedOptionalDepsPlugin(): Plugin {
     load(id) {
       if (id !== STUB) return null;
       return [
-        `const unavailable = () => { throw new Error("jsPDF html()/addSvgAsImage()/PNG addImage()/PDF compression are not bundled in AcreOS (vite.config.ts jspdfUnusedOptionalDepsPlugin)"); };`,
+        `const unavailable = () => { throw new Error("jsPDF html()/addSvgAsImage()/PNG addImage()/PDF compression are not bundled in Eighty Chains (vite.config.ts jspdfUnusedOptionalDepsPlugin)"); };`,
         `export default unavailable;`,
         `export const Canvg = { from: unavailable, fromString: unavailable };`,
 `export const decode = unavailable;`,
@@ -166,7 +166,7 @@ function zodJsonSchemaUnusedPlugin(): Plugin {
     load(id) {
       if (id !== STUB) return null;
       return [
-        `const unavailable = () => { throw new Error("zod JSON Schema generation (toJSONSchema) is not bundled in AcreOS (vite.config.ts zodJsonSchemaUnusedPlugin)"); };`,
+        `const unavailable = () => { throw new Error("zod JSON Schema generation (toJSONSchema) is not bundled in Eighty Chains (vite.config.ts zodJsonSchemaUnusedPlugin)"); };`,
         // The two factories are invoked when .toJSONSchema() is called and
         // when a schema's "~standard" property is READ, so they must return
         // the throwing function rather than throw themselves — reading
@@ -353,7 +353,7 @@ function zodJsonSchemaProcessorsPlugin(): Plugin {
     load(id) {
       if (id !== STUB) return null;
       return [
-        `const unavailable = () => { throw new Error("zod JSON Schema generation (the per-type processors / toJSONSchema) is not bundled in AcreOS (vite.config.ts zodJsonSchemaProcessorsPlugin)"); };`,
+        `const unavailable = () => { throw new Error("zod JSON Schema generation (the per-type processors / toJSONSchema) is not bundled in Eighty Chains (vite.config.ts zodJsonSchemaProcessorsPlugin)"); };`,
         ...ZOD_PROCESSORS_VERBATIM,
         ...ZOD_AGGREGATE_CHECKS_VERBATIM,
         ...ZOD_GENERATION_PROCESSORS.map((n) => `export const ${n} = unavailable;`),
@@ -760,7 +760,7 @@ export function buildConfig(output: BuildOutput): UserConfig {
     "import.meta.env.VITE_ACREOS_BUILD": JSON.stringify(output),
     // Sentry's documented tree-shaking flag (P2-6 S1 bundle offset). The
     // SDK gates its own debug logging on `__SENTRY_DEBUG__`; that logging
-    // prints only when Sentry.init gets `debug: true`, which AcreOS never
+    // prints only when Sentry.init gets `debug: true`, which Eighty Chains never
     // passes (client/src/lib/sentry.ts). Defining it false strips that dead
     // logging from both outputs; events, sampling, replay and tracing are
     // untouched. To get SDK debug logs, remove this line first —

@@ -30,7 +30,7 @@ await page.goto(URL, { waitUntil: "domcontentloaded" });
 
 console.log("");
 console.log("[capture] ─────────────────────────────────────────────────────");
-console.log("[capture]  Sign in to AcreOS in the browser window that opened.");
+console.log("[capture]  Sign in to Eighty Chains in the browser window that opened.");
 console.log("[capture]  When you see your authenticated dashboard, come back");
 console.log("[capture]  to THIS terminal and press <Enter>.");
 console.log("[capture] ─────────────────────────────────────────────────────");

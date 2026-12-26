@@ -102,7 +102,7 @@ describe("the anonymous-by-design registrations stay ahead of it", () => {
     {
       what: "public e-sign endpoints",
       pattern: /registerPublicSignRoutes\(app\)/,
-      why: "External signers have no AcreOS account; they authenticate via an HMAC token in the URL.",
+      why: "External signers have no Eighty Chains account; they authenticate via an HMAC token in the URL.",
     },
     {
       what: "public transparency report",

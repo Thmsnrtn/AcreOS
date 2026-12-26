@@ -127,7 +127,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
       path: "/leases?tab=bookings",
       cta: "Open your bookings →",
       blurb:
-        "The Bookings tab records your nightly stays and shows occupancy, ADR, RevPAR and per-stay P&L from your own recorded amounts — there is no live channel sync, and AcreOS never suggests a market rate.",
+        "The Bookings tab records your nightly stays and shows occupancy, ADR, RevPAR and per-stay P&L from your own recorded amounts — there is no live channel sync, and Eighty Chains never suggests a market rate.",
     },
   },
   multifamily: {
@@ -258,9 +258,10 @@ export const NOTE_ROLE_DATA_OVERRIDES: Partial<Record<NoteRole, NoteRoleDataOver
   originate: {
     dataTitle: ["Set up", "origination."],
     dataSub:
-      "Your job is creating paper. Set your default rate and term, then turn deals into seller-financed notes — or load sample data first to see the pipeline.",
-    jobLabel: "Set origination terms",
-    jobHref: "/settings?tab=tax-compliance",
+      "Your job is creating paper. Write a seller-financed note with its own rate and term — or load sample data first to see the pipeline.",
+    // The new-note form. There is no default rate or term to set anywhere.
+    jobLabel: "Create your first note",
+    jobHref: "/finance?action=new",
   },
 };
 

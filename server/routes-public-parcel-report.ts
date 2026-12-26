@@ -25,6 +25,7 @@
  * filters out paid providers (regrid/batchdata/attom). Zero credit deduction.
  */
 import { Router, type Express, type Request, type Response, type NextFunction } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { createHash } from "crypto";
 import fs from "fs";
 import sharp from "sharp";
@@ -50,7 +51,7 @@ import { DISCLAIMER_INFORMATIONAL_SCORE } from "./services/legalDisclaimers";
 import type { PublicParcelReport } from "@shared/schema";
 import { routeParam } from "./utils/routeParams";
 
-const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || "https://acreos.io";
+const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || APP_ORIGIN;
 
 // ── Rate limiting ────────────────────────────────────────────────────────────
 // Primary key: the client's anonymous session id (same acreos_anon_id the
@@ -129,7 +130,7 @@ router.get(
 
     try {
       const result = await getOrCreateReport(key);
-      // AcreOS's own gated land facts, when it keeps this parcel. Read-only
+      // Eighty Chains' own gated land facts, when it keeps this parcel. Read-only
       // and independent of the generation ceiling: they need no upstream call.
       const land = await getPublicLandFacts(key);
 
@@ -138,7 +139,7 @@ router.get(
           return Errors.limitExceeded(res, {
             reason: "daily_capacity",
             message:
-              "New public reports are at today's capacity. Reports that already exist still load — try this parcel again tomorrow, or sign up to run lookups inside AcreOS.",
+              "New public reports are at today's capacity. Reports that already exist still load — try this parcel again tomorrow, or sign up to run lookups inside Eighty Chains.",
             land,
           });
         }
@@ -148,7 +149,7 @@ router.get(
           found: false,
           reason: "no_free_source",
           message:
-            "No free government data source covers this parcel yet. County coverage grows as more county GIS endpoints come online. Inside AcreOS, paid data providers can usually fill the gap.",
+            "No free government data source covers this parcel yet. County coverage grows as more county GIS endpoints come online. Inside Eighty Chains, paid data providers can usually fill the gap.",
           land,
         });
       }
@@ -196,7 +197,7 @@ function escapeXml(s: string): string {
     .replace(/'/g, "&apos;");
 }
 
-/** The canonical permalink: the kept parcel's stored id when AcreOS keeps it. */
+/** The canonical permalink: the kept parcel's stored id when Eighty Chains keeps it. */
 function canonicalPath(report: PublicParcelReport | null, land: PublicLandFacts | null): string {
   if (land) return reportPath({ state: land.state, countySlug: land.countySlug, apn: land.apn });
   return reportPath({ state: report!.state, countySlug: report!.countySlug, apn: report!.apn });
@@ -211,7 +212,7 @@ function buildReportHead(report: PublicParcelReport | null, land: PublicLandFact
   let jsonLd: Record<string, unknown>;
   if (land) {
     const shown = land.rows.filter((r) => r.status === "shown");
-    title = `Parcel ${land.apn}, ${land.countyLabel} County, ${land.state} — road access, buildable acres, public land | AcreOS`;
+    title = `Parcel ${land.apn}, ${land.countyLabel} County, ${land.state} — road access, buildable acres, public land | Eighty Chains`;
     description = shown.length
       ? `Land report for parcel ${land.apn} in ${land.countyLabel} County, ${land.state}: ${shown
           .slice(0, 3)
@@ -223,9 +224,9 @@ function buildReportHead(report: PublicParcelReport | null, land: PublicLandFact
     const lcs = report!.lcs;
     title =
       lcs.partialScore != null && lcs.partialGrade
-        ? `${report!.countyLabel} County, ${report!.state} — parcel ${report!.apn} — partial Land Credit Score ${lcs.partialScore} (${lcs.partialGrade}) | AcreOS`
-        : `${report!.countyLabel} County, ${report!.state} — parcel ${report!.apn} — public parcel report | AcreOS`;
-    description = `Public parcel report for APN ${report!.apn} in ${report!.countyLabel} County, ${report!.state}: county records, FEMA flood zone, USDA soil, and wetlands data. Partial Land Credit Score from government-data dimensions only — the full score runs inside AcreOS.`;
+        ? `${report!.countyLabel} County, ${report!.state} — parcel ${report!.apn} — partial Land Credit Score ${lcs.partialScore} (${lcs.partialGrade}) | Eighty Chains`
+        : `${report!.countyLabel} County, ${report!.state} — parcel ${report!.apn} — public parcel report | Eighty Chains`;
+    description = `Public parcel report for APN ${report!.apn} in ${report!.countyLabel} County, ${report!.state}: county records, FEMA flood zone, USDA soil, and wetlands data. Partial Land Credit Score from government-data dimensions only — the full score runs inside Eighty Chains.`;
     jsonLd = {
       "@context": "https://schema.org",
       "@type": "WebPage",
@@ -354,7 +355,7 @@ export function registerPublicParcelReportPages(app: Express): void {
         // READ-ONLY: never generates. The SPA's API call does the generating;
         // a crawler fuzzing /p/... URLs gets noindex shells and zero DB rows.
         const report = key ? await getExistingReport(key) : null;
-        // A parcel AcreOS keeps renders from its own row — read-only, one DB
+        // A parcel Eighty Chains keeps renders from its own row — read-only, one DB
         // read, no upstream call and no row created.
         const land = key ? await getPublicLandFacts(key) : null;
 

@@ -182,6 +182,8 @@ describe("the D4 cure stays wired, and the refusal stays as its guard", () => {
 
   it("the statement job still runs unconditionally for every active organization", () => {
     // If this stops being true the exposure changes, and so should the fix.
-    expect(code("server/jobs/runScheduledJobs.ts")).toContain("periodic_statements_monthly");
+    // 2026-12-21: the job moved to its own file; the scheduler still starts it.
+    expect(code("server/jobs/periodicStatementsJob.ts")).toContain("periodic_statements_monthly");
+    expect(code("server/jobs/runScheduledJobs.ts")).toContain("startPeriodicStatementsMonthlyJob();");
   });
 });

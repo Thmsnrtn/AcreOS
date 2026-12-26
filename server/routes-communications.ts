@@ -1,18 +1,19 @@
 import type { Express, Response } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, isNull } from "drizzle-orm";
 import {
   insertMailSenderIdentitySchema, insertMailingOrderSchema,
   insertWorkflowSchema, WORKFLOW_TRIGGER_EVENTS, WORKFLOW_ACTION_TYPES,
-  workflows, workflowRuns,
+  workflows, workflowRuns, leads,
 } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
 import { answerWriteFailure } from "./utils/writeFailure";
 // Bulk export is an exfiltration boundary, not a convenience.
-import { getUserPermissionContext, requirePermission } from "./utils/permissions";
+import { attachPermissionContext, getUserPermissionContext, requirePermission } from "./utils/permissions";
+import { assertAssignedLeadWritable } from "./utils/assignedLeadGate";
 import { workflowCanSend } from "@shared/workflows/workflowCanSend";
 import { tallyRunStatuses } from "@shared/workflows/runGaps";
 import { latestRunsByWorkflow } from "./storage/workflowLatestRuns";
@@ -22,8 +23,10 @@ import { usageMeteringService, creditService } from "./services/credits";
 import { workflowEngine, LAND_INVESTING_WORKFLOW_TEMPLATES } from "./services/workflow-engine";
 import { processMentions } from "./services/mentionService";
 import { clock } from "./utils/clock";
+import { withoutOthersTickets } from "./services/support/ticketAccess";
 import { routeParam } from "./utils/routeParams";
-import type { AuthenticatedRequest } from "./types/request";
+import { getUserId, type AuthenticatedRequest } from "./types/request";
+import { taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
 
 /**
  * The inbox list page: `limit` 1–100 (default 50), `offset` ≥ 0 (default 0).
@@ -80,7 +83,7 @@ export function registerCommunicationRoutes(app: Express): void {
         teamMemberId: teamMember?.id,
         type,
         fromEmail: finalFromEmail,
-        fromName: fromName || memberName || 'AcreOS',
+        fromName: fromName || memberName || 'Eighty Chains',
         replyToEmail,
         replyRoutingMode: replyRoutingMode || 'in_app',
         status: type === 'platform_alias' ? 'verified' : 'pending',
@@ -423,7 +426,7 @@ export function registerCommunicationRoutes(app: Express): void {
         state: identity.state,
         zip: identity.zipCode,
         // The org's own return address: the one-off check stays free on
-        // AcreOS's account (founder decision 2026-10-18).
+        // Eighty Chains' account (founder decision 2026-10-18).
       }, org.id, { purpose: "sender_identity" });
       
       let updated;
@@ -725,6 +728,24 @@ export function registerCommunicationRoutes(app: Express): void {
     }
   });
 
+  // POST /api/inbox/:id/unarchive - Bring an archived message back to the inbox
+  api.post("/api/inbox/:id/unarchive", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const id = parseInt(routeParam(req.params.id));
+      if (Number.isNaN(id)) return Errors.notFound(res, "Message");
+      const existing = await storage.getInboxMessage(org.id, id);
+      if (!existing || existing.organizationId !== org.id) {
+        return Errors.notFound(res, "Message");
+      }
+      const message = await storage.archiveInboxMessage(id, org.id, false);
+      res.json(message);
+    } catch (error) {
+      logger.error("Restore archived message error", error instanceof Error ? error : undefined);
+      Errors.internal(res, error);
+    }
+  });
+
   // POST /api/inbox/:id/archive - Archive message
   api.post("/api/inbox/:id/archive", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
@@ -743,13 +764,28 @@ export function registerCommunicationRoutes(app: Express): void {
   });
 
   // POST /api/send-email - Send email reply
-  api.post("/api/send-email", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/send-email", isAuthenticated, getOrCreateOrg, attachPermissionContext(), async (req: AuthenticatedRequest, res) => {
     try {
       const org = req.organization;
-      const { to, subject, html, text, replyTo, inReplyToMessageId } = req.body;
+      const { to, subject, html, text, leadId } = req.body;
 
       if (!to || !subject || (!html && !text)) {
         return Errors.badRequest(res, "Missing required fields: to, subject, and html or text");
+      }
+
+      // A reply to a lead carries that lead's reply-to address, so the lead's
+      // next answer comes back to the lead and not to a mailbox Eighty Chains never sees.
+      let replyTo: string | undefined = req.body.replyTo;
+      const isLeadReply = leadId !== undefined && leadId !== null;
+      if (isLeadReply) {
+        if (!Number.isInteger(leadId) || leadId <= 0) return Errors.badRequest(res, "leadId must be a lead's number");
+        // Only who it is assigned to: nothing about the person is read here.
+        const [lead] = await db.select({ assignedTo: leads.assignedTo }).from(leads)
+          .where(and(eq(leads.id, leadId), eq(leads.organizationId, org.id), isNull(leads.deletedAt))).limit(1);
+        if (!lead) return Errors.notFound(res, "Lead");
+        if (assertAssignedLeadWritable(req, res, lead)) return;
+        const { leadReplyToAddress } = await import("./services/leadReplyTo");
+        replyTo = await leadReplyToAddress(leadId, org.id);
       }
 
       const { emailService } = await import("./services/emailService");
@@ -766,6 +802,24 @@ export function registerCommunicationRoutes(app: Express): void {
       });
 
       if (result.success) {
+        if (isLeadReply && replyTo) {
+          try {
+            const { storeOutboundEmail } = await import("./services/inboundEmailService");
+            await storeOutboundEmail({
+              organizationId: org.id,
+              leadId,
+              fromEmail: replyTo,
+              toEmail: to,
+              subject,
+              bodyText: text,
+              bodyHtml: html,
+              messageId: result.messageId,
+            });
+          } catch (err) {
+            // The email has gone out. Answering "not sent" would send it twice.
+            logger.error("[send-email] sent, but not stored on the lead's thread", err instanceof Error ? err : undefined, { metadata: { organizationId: org.id, leadId } });
+          }
+        }
         try {
           const user = req.user;
           await storage.createAuditLogEntry({
@@ -783,7 +837,8 @@ export function registerCommunicationRoutes(app: Express): void {
 
         res.json({ success: true, messageId: result.messageId });
       } else {
-        Errors.internal(res, new Error(result.error || "Email send failed"));
+        // The reason is the sender's to act on (usually: connect your email).
+        Errors.unprocessable(res, result.error || "The email could not be sent.");
       }
     } catch (error: any) {
       logger.error("Send email error", error instanceof Error ? error : undefined);
@@ -804,7 +859,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
 
       const activities = await storage.getActivityFeed(org.id, { entityType, limit, offset });
-      res.json(activities);
+      res.json(await withoutOthersTickets(req, activities));
     } catch (error: any) {
       logger.error("Get activity feed error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error(error.message || "Failed to fetch activity feed"));
@@ -1043,7 +1098,7 @@ export function registerCommunicationRoutes(app: Express): void {
   // A workflow with a step that can send or spend (workflowCanSend) is the
   // same act as a campaign send, so only a role that may create a campaign
   // may create, edit, turn on, test-run, install or delete one. Workflows
-  // that act only inside AcreOS (tasks, record updates, team notifications)
+  // that act only inside Eighty Chains (tasks, record updates, team notifications)
   // stay open to every role, and every role may turn a workflow OFF:
   // stopping a send is always allowed. The gate depends on the workflow's
   // steps, so it runs inside each handler rather than as route middleware.
@@ -1367,7 +1422,8 @@ export function registerCommunicationRoutes(app: Express): void {
       const rawLimit = parseInt(String(req.query.limit ?? "20"));
       const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 20;
       const runs = await storage.getScheduledTaskRuns(id, org.id, limit);
-      res.json(runs);
+      // A scheduled Pax prompt's answer is private to the person who set it up.
+      res.json(taskRunsAsSeenBy(task, runs, getUserId(req)));
     } catch (error) {
       logger.error("Get scheduled task runs error", error instanceof Error ? error : undefined);
       Errors.internal(res, error instanceof Error ? error : new Error("Failed to fetch scheduled task runs"));

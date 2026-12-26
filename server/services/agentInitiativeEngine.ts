@@ -22,6 +22,7 @@ import { logger } from "../utils/logger";
 
 import { ACTIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { raiseIfAllowed, canonicalJson } from "./decisionsInboxThrottle";
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -158,13 +159,13 @@ const scanners: Record<string, Scanner> = {
   overdue_task_scanner: async (orgId) => {
     const proposals: Proposal[] = [];
     try {
-      const now = clock.now();
+      const today = await orgToday(orgId);
       const overdueTasks = await db.select({ id: tasks.id, title: tasks.title })
         .from(tasks)
         .where(and(
           eq(tasks.organizationId, orgId),
           eq(tasks.status, "pending"),
-          lt(tasks.dueDate, now),
+          lt(tasks.dueDate, today),
         ))
         .limit(5);
 

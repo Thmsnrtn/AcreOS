@@ -37,7 +37,7 @@
  * org-wide PROPOSED FEE column, and the per-charge LEGAL POSTURE.
  *
  * MONEY POSTURE (founder ruling #15 — be the rail, not the provider): this is
- * a LEDGER. AcreOS does not collect rent, does not hold deposits, and touches
+ * a LEDGER. Eighty Chains does not collect rent, does not hold deposits, and touches
  * no payment processor here. Every action reads "record what you received" and
  * every refund or fee is moved by the landlord on their own rails. Do not add
  * a tenant payment button to this page.
@@ -199,7 +199,9 @@ interface ScheduledPreviewResponse {
   leases: Array<{
     leaseId: string;
     unitLabel: string | null;
-    create: Array<{ chargedForMonth: string }>;
+    create: Array<{ chargedForMonth: string; amountCents: number }>;
+    /** Months before the first one on the ledger: offered, never posted unasked. */
+    earlier?: Array<{ chargedForMonth: string; amountCents: number }>;
     skipped: Array<{ chargedForMonth: string; code: string }>;
     totalToPostCents: number;
   }>;
@@ -300,7 +302,7 @@ export const RENT_ROLL_EMPTY_COPY = {
 } as const;
 
 export default function RentRollPage() {
-  useDocumentTitle("Rent roll — AcreOS");
+  useDocumentTitle("Rent roll — Eighty Chains");
   const [selectedLeaseId, setSelectedLeaseId] = useState<string | null>(null);
   const [feeChargeId, setFeeChargeId] = useState<string | null>(null);
 
@@ -391,7 +393,7 @@ export default function RentRollPage() {
           only when you confirm.
         </p>
         <p className="text-xs text-muted-foreground mt-2 max-w-3xl">
-          AcreOS does not collect rent or hold a tenant deposit — you receive money on your
+          Eighty Chains does not collect rent or hold a tenant deposit — you receive money on your
           own rails and record it here. Nothing here moves funds.
         </p>
       </div>
@@ -689,7 +691,7 @@ export default function RentRollPage() {
           <CardContent>
             <p className="text-sm text-muted-foreground max-w-3xl" data-testid="commercial-late-fee-note">
               Commercial late fees are set by the lease, not by state statute — residential
-              statutory rules do not apply to a commercial tenancy, so AcreOS will not propose one
+              statutory rules do not apply to a commercial tenancy, so Eighty Chains will not propose one
               from a statute here. Recording a lease late fee here is not available yet; charge
               your lease's figure on your own books.
             </p>
@@ -702,7 +704,7 @@ export default function RentRollPage() {
             <FileText className="w-4 h-4" aria-hidden="true" /> State late-fee rules
           </CardTitle>
           <CardDescription>
-            The rules AcreOS proposes fees from. Preliminary — not attorney-reviewed. Confirm the cap
+            The rules Eighty Chains proposes fees from. Preliminary — not attorney-reviewed. Confirm the cap
             and grace period with counsel for the jurisdiction before charging a tenant.
           </CardDescription>
         </CardHeader>
@@ -717,7 +719,7 @@ export default function RentRollPage() {
                 isRetrying={rules.isRefetching}
                 compact
                 title="Couldn't load the late-fee rules"
-                description="Without the rule table AcreOS proposes no fee — it will not guess a cap."
+                description="Without the rule table Eighty Chains proposes no fee — it will not guess a cap."
                 testId="late-fee-rules-query-error"
               />
             </div>
@@ -803,12 +805,13 @@ function RentDueSection() {
     },
   });
   const post = useMutation({
-    mutationFn: (leaseId: string) =>
+    mutationFn: ({ leaseId, fromMonth }: { leaseId: string; fromMonth?: string }) =>
       apiPost<{ inserted: number; insertedTotalCents: number }>(
         "/api/rent-charges/generate-scheduled",
-        { leaseId, throughDate: preview.data?.throughDate },
+        { leaseId, throughDate: preview.data?.throughDate, fromMonth },
       ),
-    onSuccess: (r) => {
+    onSuccess: (r, { leaseId }) => {
+      setFromByLease((prev) => ({ ...prev, [leaseId]: "" }));
       for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
       toast({
         title: `Posted ${r.inserted} rent charge${r.inserted === 1 ? "" : "s"} (${centsExact(r.insertedTotalCents)}) to the ledger`,
@@ -823,6 +826,8 @@ function RentDueSection() {
       });
     },
   });
+  // The first month to post, when the operator picks one. Blank: the plan's own.
+  const [fromByLease, setFromByLease] = useState<Record<string, string>>({});
   const rows = preview.data?.leases ?? [];
 
   return (
@@ -834,7 +839,7 @@ function RentDueSection() {
         <CardDescription>
           Months each active lease's own schedule says are due
           {preview.data ? ` through ${preview.data.throughDate}` : ""} that are not on its ledger
-          yet. Posting records what the tenant owes — AcreOS does not bill, charge or collect it.
+          yet. Posting records what the tenant owes — Eighty Chains does not bill, charge or collect it.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -863,7 +868,11 @@ function RentDueSection() {
           <div className="space-y-3">
             <ul className="space-y-2" data-testid="list-rent-due">
               {rows.map((l) => {
-                const n = l.create.length;
+                const earlier = l.earlier ?? [];
+                const months = [...earlier, ...l.create];
+                const from = fromByLease[l.leaseId] || undefined;
+                const chosen = from ? months.filter((m) => m.chargedForMonth >= from) : l.create;
+                const n = chosen.length;
                 return (
                   <li
                     key={l.leaseId}
@@ -877,15 +886,44 @@ function RentDueSection() {
                       </div>
                       {n > 0 && (
                         <div className="text-muted-foreground">
-                          {n} month{n === 1 ? "" : "s"} · {l.create[0].chargedForMonth.slice(0, 7)}
-                          {n > 1 ? ` → ${l.create[n - 1].chargedForMonth.slice(0, 7)}` : ""} ·{" "}
-                          <span className="font-mono">{centsExact(l.totalToPostCents)}</span>
+                          {n} month{n === 1 ? "" : "s"} · {chosen[0].chargedForMonth.slice(0, 7)}
+                          {n > 1 ? ` → ${chosen[n - 1].chargedForMonth.slice(0, 7)}` : ""} ·{" "}
+                          <span className="font-mono">
+                            {centsExact(from ? chosen.reduce((s, m) => s + m.amountCents, 0) : l.totalToPostCents)}
+                          </span>
+                        </div>
+                      )}
+                      {earlier.length > 0 && (
+                        <div className="text-muted-foreground" data-testid={`rent-due-earlier-${l.leaseId}`}>
+                          {earlier.length} earlier month{earlier.length === 1 ? "" : "s"} ({earlier[0].chargedForMonth.slice(0, 7)}
+                          {earlier.length > 1 ? ` → ${earlier[earlier.length - 1].chargedForMonth.slice(0, 7)}` : ""}), from before
+                          this lease's ledger begins, {earlier.length === 1 ? "is" : "are"} not posted. Post from a month below only
+                          if the tenant still owes it.
+                        </div>
+                      )}
+                      {months.length > 1 && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <Label htmlFor={`rent-due-from-${l.leaseId}`} className="text-xs">Post from</Label>
+                          <select
+                            id={`rent-due-from-${l.leaseId}`}
+                            value={from ?? l.create[0]?.chargedForMonth ?? ""}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setFromByLease((prev) => ({ ...prev, [l.leaseId]: value }));
+                            }}
+                            className="h-8 rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {l.create.length === 0 && <option value="">Choose a month</option>}
+                            {months.map((m) => (
+                              <option key={m.chargedForMonth} value={m.chargedForMonth}>{m.chargedForMonth.slice(0, 7)}</option>
+                            ))}
+                          </select>
                         </div>
                       )}
                       {l.skipped.map((s) => (
                         <div key={s.chargedForMonth} className="text-acr-warning">
                           {s.chargedForMonth.slice(0, 7)} is a partial month and is not posted:
-                          AcreOS does not hold your lease's proration term and will not guess one.
+                          Eighty Chains does not hold your lease's proration term and will not guess one.
                         </div>
                       ))}
                     </div>
@@ -893,7 +931,7 @@ function RentDueSection() {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => post.mutate(l.leaseId)}
+                        onClick={() => post.mutate({ leaseId: l.leaseId, fromMonth: from })}
                         disabled={post.isPending}
                         data-testid={`button-post-rent-${l.leaseId}`}
                       >
@@ -906,7 +944,8 @@ function RentDueSection() {
             </ul>
             <p className="text-xs text-muted-foreground">
               Months start at the lease's start date, or the first month already on its ledger —
-              for an imported rent roll, the month you imported it. A month already paid for
+              for an imported rent roll, the month you imported it. Each day Eighty Chains posts rent that
+              has come due, but no month from before you added the lease. A month already paid for
               shows as owed until you record the payment.
             </p>
           </div>
@@ -1099,7 +1138,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Legal posture records what you did: AcreOS serves no notice, files nothing. Under a
+        Legal posture records what you did: Eighty Chains serves no notice, files nothing. Under a
         notice to vacate, confirm before recording a partial payment.
       </p>
 
@@ -1261,8 +1300,8 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
  *
  * Creates a hosted Checkout for the lease's full outstanding balance
  * (POST /api/leases/:id/rent-checkout) and shows its URL for the operator to
- * share with the tenant on their own identity — AcreOS does not send it.
- * The charge lands on the landlord's connected account, never AcreOS's; an
+ * share with the tenant on their own identity — Eighty Chains does not send it.
+ * The charge lands on the landlord's connected account, never Eighty Chains'; an
  * org that hasn't connected Stripe gets the server's refusal verbatim.
  * When the tenant pays, the payment posts to this ledger by the same
  * allocation rule as a recorded payment (webhook or verify — one rule).
@@ -1293,7 +1332,7 @@ function CollectRentSection({ leaseId, hasOpenBalance }: { leaseId: string; hasO
     <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          Rent by card via your Stripe. AcreOS never holds rent.
+          Rent by card via your Stripe. Eighty Chains never holds rent.
         </p>
         <Button
           size="sm"
@@ -1537,7 +1576,7 @@ function RecordPaymentForm({
 
       {amount.trim() !== "" && amountCents === null && (
         <p className="text-xs text-acr-neg" role="alert">
-          Enter the amount as dollars and cents, e.g. 1400 or 1400.50. AcreOS will not round a
+          Enter the amount as dollars and cents, e.g. 1400 or 1400.50. Eighty Chains will not round a
           payment.
         </p>
       )}
@@ -1668,7 +1707,7 @@ function RecordPaymentForm({
  *   - A jurisdiction with no encoded deadline renders the registry's
  *     unknown-reason sentence verbatim. There is no 30-day fallback.
  *   - Where a statute runs a different window depending on whether anything is
- *     withheld (FL, MT, IL), AcreOS does not know yet whether this operator is
+ *     withheld (FL, MT, IL), Eighty Chains does not know yet whether this operator is
  *     withholding, so the EARLIER of the two branches is shown as binding.
  *     Being early is never the violation.
  */
@@ -1696,7 +1735,7 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
         </CardTitle>
         <CardDescription>
           Ended leases and the statutory window to deliver the itemized statement. Preliminary — not
-          attorney-reviewed. AcreOS never holds a deposit; you refund it on your own rails.
+          attorney-reviewed. Eighty Chains never holds a deposit; you refund it on your own rails.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -1821,7 +1860,7 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
             <p>
               {lease.state} runs a different window depending on whether you withhold anything (
               {withDeductions.deadlineDays}d with deductions ·{" "}
-              {withoutDeductions.deadlineDays}d without). AcreOS does not know which applies, so
+              {withoutDeductions.deadlineDays}d without). Eighty Chains does not know which applies, so
               the <strong>earlier</strong> date is shown — being early is never the violation.
             </p>
           )}
@@ -1838,7 +1877,7 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
           {binding.note && <p className="italic">{binding.note}</p>}
           <p>
             Disposition letter: prepare and send it yourself — generating one here
-            isn't available yet, and AcreOS will not imply one was sent. Itemize each
+            isn't available yet, and Eighty Chains will not imply one was sent. Itemize each
             deduction with a description and amount; a line with no description is what the
             itemization requirement exists to prevent.
           </p>

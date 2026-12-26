@@ -46,7 +46,7 @@
       "body": "A Florida tax-deed acquisition is technically merchantable but most title insurers will not insure it for 3-4 years post-deed without a quiet-title action under F.S. §65.011. Operators flipping tax-deed acquisitions should budget for a quiet-title suit (~$1,500-$3,500 in attorney fees + court costs) if they want to deliver a title-insurable parcel to the next buyer quickly."
     }
   ],
-  "valueProp": "Florida parcel coverage in AcreOS is seeded county by county from county property-appraiser endpoints — the statewide layer stays gated until its licence terms clear — with a Land Credit Score that a daily job rescores on active parcels once it is more than 30 days old. The closing-cost worksheet computes doc stamps on deeds, with the Miami-Dade override applied to the stamp rate, recording fees from state defaults, and prorated taxes, labeled as estimates. Workflow templates fire on real events — lead stored, payment missed, deal closed — and a seller-finance note against a property, whether entered directly or carried from a closed deal, is usury-checked against that property's state table and a violating rate is refused at creation, before the note-servicing stack (Reg-Z statements, deterministic dunning, borrower portal) takes over.",
+  "valueProp": "Florida parcel coverage in Eighty Chains is seeded county by county from county property-appraiser endpoints — the statewide layer stays gated until its licence terms clear — with a Land Credit Score that a daily job rescores on active parcels once it is more than 30 days old. The closing-cost worksheet computes doc stamps on deeds, with the Miami-Dade override applied to the stamp rate, recording fees from state defaults, and prorated taxes, labeled as estimates. Workflow templates fire on real events — lead stored, payment missed, deal closed — and a seller-finance note against a property, whether entered directly or carried from a closed deal, is usury-checked against that property's state table and a violating rate is refused at creation, before the note-servicing stack (Reg-Z statements, deterministic dunning, borrower portal) takes over.",
   "faq": [
     {
       "q": "Do I need a license to flip land in Florida?",
@@ -70,7 +70,7 @@
     },
     {
       "q": "Are there county-by-county recording fee differences in Florida?",
-      "a": "Yes — F.S. §28.24 sets the floor at $10 for the first page, $8.50 each additional page, but counties layer service charges. Miami-Dade and Broward routinely run higher. AcreOS's closing worksheet computes from statewide fee defaults with a Miami-Dade county override; other county surcharges are yours to verify with the clerk."
+      "a": "Yes — F.S. §28.24 sets the floor at $10 for the first page, $8.50 each additional page, but counties layer service charges. Miami-Dade and Broward routinely run higher. Eighty Chains' closing worksheet computes from statewide fee defaults with a Miami-Dade county override; other county surcharges are yours to verify with the clerk."
     },
     {
       "q": "Do I owe Florida sales tax on a vacant-land flip?",
@@ -146,7 +146,7 @@
     }
   ],
   "dataSnapshot": {
-    "scope": "Statewide reference, sampled from the same free federal datasets AcreOS runs on every parcel",
+    "scope": "Statewide reference, sampled from the same free federal datasets Eighty Chains runs on every parcel",
     "figures": [
       {
         "label": "Elevation band",
@@ -159,7 +159,7 @@
       {
         "label": "Dominant soil orders (SSURGO)",
         "value": "Spodosols & Entisols",
-        "note": "Florida's flatwood Spodosols and sandy Entisols mean high water tables and drainage constraints — the buyer's septic and fill cost is real, and AcreOS surfaces the SSURGO map unit per parcel.",
+        "note": "Florida's flatwood Spodosols and sandy Entisols mean high water tables and drainage constraints — the buyer's septic and fill cost is real, and Eighty Chains surfaces the SSURGO map unit per parcel.",
         "source": "USDA NRCS / UF-IFAS — Agricultural Soils of Florida",
         "asOf": "2026-06-06",
         "sourceUrl": "https://ask.ifas.ufl.edu/publication/SS655"
@@ -167,7 +167,7 @@
       {
         "label": "Flood-risk read",
         "value": "Broad coastal & inland zones",
-        "note": "Low statewide elevation puts large areas in FEMA-mapped flood zones; AcreOS pulls the NFHL zone for any parcel so the flood flag and insurance implication surface before, not after, the buy.",
+        "note": "Low statewide elevation puts large areas in FEMA-mapped flood zones; Eighty Chains pulls the NFHL zone for any parcel so the flood flag and insurance implication surface before, not after, the buy.",
         "source": "FEMA — National Flood Hazard Layer (NFHL)",
         "asOf": "2026-06-06",
         "sourceUrl": "https://www.fema.gov/flood-maps"

@@ -1,10 +1,10 @@
 /**
  * Click-to-call — a human operator calls a lead through the ORG'S OWN Twilio.
  *
- * The bridge: AcreOS asks the org's own Twilio account to ring the operator's
+ * The bridge: Eighty Chains asks the org's own Twilio account to ring the operator's
  * own verified phone first; when they answer, Twilio dials the lead with the
  * org's own number as caller ID. A human speaks on both legs. Nothing is
- * recorded or transcribed, and AcreOS charges nothing (Twilio bills the org).
+ * recorded or transcribed, and Eighty Chains charges nothing (Twilio bills the org).
  *
  * INERT BY CONSTRUCTION. A call is placed only when ALL of these hold, and the
  * first that fails is the honest reason shown before dialling and logged when
@@ -143,7 +143,7 @@ async function runFreeGates(organizationId: number, leadId: number, userId: stri
     return {
       verdict: refuse(
         "no_identity",
-        "Connect your own Twilio account in Settings to call from your number. AcreOS never places calls on its own account.",
+        "Connect your own Twilio account in Settings to call from your number. Eighty Chains never places calls on its own account.",
       ),
     };
   }
@@ -151,7 +151,7 @@ async function runFreeGates(organizationId: number, leadId: number, userId: stri
     return {
       verdict: refuse(
         "dnc_not_configured",
-        "DNC scrubbing is not configured, so AcreOS cannot check this number against the Do-Not-Call lists. Calls stay off until it is.",
+        "DNC scrubbing is not configured, so Eighty Chains cannot check this number against the Do-Not-Call lists. Calls stay off until it is.",
       ),
     };
   }
@@ -169,7 +169,7 @@ async function runFreeGates(organizationId: number, leadId: number, userId: stri
   const dialTo = usE164(lead.phone);
   if (!dialTo) return { verdict: refuse("no_lead_phone", "This lead has no dialable US phone number."), lead };
 
-  // Everyone AcreOS holds at this number must allow the call — two leads
+  // Everyone Eighty Chains holds at this number must allow the call — two leads
   // sharing a number must not resolve by row order.
   const atNumber = await storage.findLeadsByPhoneLast10(organizationId, dialTo);
   const people = atNumber.some((l) => l.id === lead.id) ? atNumber : [lead, ...atNumber];
@@ -192,7 +192,7 @@ async function runFreeGates(organizationId: number, leadId: number, userId: stri
     verdict: {
       allowed: true,
       code: "ok",
-      reason: `Your phone (${mask(ringFirst)}) rings first. When you answer, AcreOS dials the lead from your number ${callerId}. The number is checked against the Do-Not-Call lists when you call.`,
+      reason: `Your phone (${mask(ringFirst)}) rings first. When you answer, Eighty Chains dials the lead from your number ${callerId}. The number is checked against the Do-Not-Call lists when you call.`,
       callerId,
       operatorPhoneMasked: mask(ringFirst),
     },
@@ -284,7 +284,7 @@ export async function placeLeadCall(input: { organizationId: number; leadId: num
     outcome = { status: "error", provider: "unknown" };
   }
   if (outcome === null) {
-    return done({ placed: false, code: "dnc_not_configured", reason: "DNC scrubbing is not configured, so AcreOS cannot check this number against the Do-Not-Call lists." }, lead);
+    return done({ placed: false, code: "dnc_not_configured", reason: "DNC scrubbing is not configured, so Eighty Chains cannot check this number against the Do-Not-Call lists." }, lead);
   }
   const dnc = evaluateDncGate(outcome, { leadMatched: true, hasConsent: false, scrubErrorPosture: "fail_closed" });
   if (!dnc.allowed) {
@@ -343,7 +343,7 @@ const UNCONFIRMED_TEXT =
 /**
  * The operator leg's keypress (a VERIFIED Twilio Gather callback —
  * verifyOrgTwilioCallCallback ran first). The lead is dialled ONLY here and
- * only when ALL hold: the call is one AcreOS started for this org's lead, it
+ * only when ALL hold: the call is one Eighty Chains started for this org's lead, it
  * has not been answered before, the digit is exactly "1", and — re-checked
  * at this moment, since the operator's phone was ringing — nobody at the
  * number has opted out. Anything else hangs up; a missing digit is logged
@@ -361,7 +361,7 @@ export async function confirmOperatorLeg(input: {
   const events: ActivityEvent[] = await storage.getActivityEvents(organizationId, "lead", leadId, ["call_made", "call_not_placed"]);
   const meta = (e: ActivityEvent) => (e.metadata ?? {}) as Record<string, unknown>;
   const started = events.find((e) => meta(e).callSid === callSid && meta(e).status === "initiated");
-  if (!started) return hangup; // not a call AcreOS started for this lead: write nothing
+  if (!started) return hangup; // not a call Eighty Chains started for this lead: write nothing
   if (events.some((e) => meta(e).callSid === callSid && meta(e).leg === "operator")) return hangup; // answered once already
   const log = (eventType: "call_made" | "call_not_placed", description: string, metadata: Record<string, unknown>) =>
     logTimeline(organizationId, leadId, eventType, description, { leg: "operator", callSid, ...metadata }, started.userId ?? undefined);
@@ -408,7 +408,7 @@ const OPERATOR_LEG_TEXT: Record<string, string> = {
 
 /**
  * Record a VERIFIED Twilio status callback (verifyOrgTwilioCallCallback ran
- * first). Writes only to this org's lead, and only for a call AcreOS started
+ * first). Writes only to this org's lead, and only for a call Eighty Chains started
  * for that lead — a callback naming any other call writes nothing.
  */
 export async function recordCallStatus(input: {

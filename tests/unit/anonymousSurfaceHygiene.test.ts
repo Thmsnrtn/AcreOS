@@ -126,7 +126,8 @@ describe("logout purges every tenant-bearing device store", () => {
   });
 
   it("the purge sits inside logout, after the server logout call", () => {
-    const logoutIdx = authSrc.indexOf("const logout = async ()");
+    // 2026-12-21: logout takes an optional invite token; the pin is the order, not the parameters.
+    const logoutIdx = authSrc.indexOf("const logout = async (");
     const serverLogoutIdx = authSrc.indexOf('"/api/auth/logout"', logoutIdx);
     const purgeIdx = authSrc.indexOf('endsWith("-api")', logoutIdx);
     expect(logoutIdx).toBeGreaterThan(-1);

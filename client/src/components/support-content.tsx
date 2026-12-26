@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { BRAND_EMAIL } from "@shared/brand";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -19,6 +20,7 @@ import { MessageSquare, Plus, Send, CheckCircle, User, Bot, Star, Loader2, Arrow
 import type { SupportCase, SupportMessage, FeatureRequest } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
 import { PaxMessageText } from "@/components/pax/PaxMessageText";
+import { SupportTickets } from "@/components/support-tickets";
 
 type CaseWithMessages = {
   case: SupportCase;
@@ -410,6 +412,8 @@ export function SupportContent() {
         </Dialog>
       </div>
 
+      <SupportTickets />
+
       <div className="grid lg:grid-cols-[350px_1fr] gap-6">
         <Card className="lg:h-[calc(100dvh-350px)]">
           <CardHeader className="pb-3">
@@ -441,14 +445,14 @@ export function SupportContent() {
                     isRetrying={casesRefetching}
                     compact
                     title="Couldn't load your cases"
-                    description="Your cases are safe — this is just a display issue. If it persists, email support@acreos.com."
+                    description={`Your cases are safe — this is just a display issue. If it persists, email ${BRAND_EMAIL.support}.`}
                     testId="error-support-cases"
                   />
                 </div>
               ) : cases?.length === 0 ? (
                 <EmptyState
                   icon={MessageSquare}
-                  headline="No open tickets"
+                  headline="No support cases yet"
                   subtitle="When something isn't working — or you just have a question — open a case and Pax picks it up right away."
                   cta={{
                     label: "New support case",
@@ -831,7 +835,7 @@ export function SupportContent() {
             <EmptyState
               icon={Lightbulb}
               headline="No feature requests yet"
-              subtitle="Spotted something AcreOS should do better? Tell us — requests go straight to the roadmap review."
+              subtitle="Spotted something Eighty Chains should do better? Tell us — requests go straight to the roadmap review."
               cta={{
                 label: "Submit a request",
                 onClick: () => setIsFeatureRequestOpen(true),

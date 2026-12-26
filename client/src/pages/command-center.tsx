@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -38,9 +39,7 @@ import {
   Brain,
   Sparkles,
   X,
-  Gift,
   Paperclip,
-  Image as ImageIcon,
   Square
 } from "lucide-react";
 import { Link, useSearch } from "wouter";
@@ -58,8 +57,8 @@ import { formatDate } from "@/lib/format";
 import { DisclaimerBanner } from "@/components/disclaimer-banner";
 import { ReadAloudButton } from "@/components/ReadAloudButton";
 import { useAuth } from "@/hooks/use-auth";
-import { refusalFromBody } from "@/lib/refusal";
-import { ToastAction } from "@/components/ui/toast";
+import { PAX_CONNECTION_FAILURE, checkPaxFiles, paxHttpFailure, readAsDataURL, readPaxTurn, type PaxFailure } from "@/lib/pax-turn";
+import { PAX_ATTACHMENT_MAX_FILES, PAX_CHAT_ACCEPT, paxAttachmentOnlyMessage, paxAttachmentType } from "@shared/pax/attachments";
 import { PaxMessageText } from "@/components/pax/PaxMessageText";
 // The founder-only AI console (VA roster, background services, AI ops) is NOT
 // imported here. It left this file 2026-09-04 for components/founder/ai-console
@@ -103,7 +102,6 @@ interface Suggestion {
 
 interface SuggestionsResponse {
   suggestions: Suggestion[];
-  trialTokens: number;
   tier: string;
 }
 
@@ -118,12 +116,6 @@ interface Attachment {
   preview?: string;
   type: "image" | "file";
 }
-
-const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
-const ACCEPTED_FILE_TYPES = ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/csv"];
-const ACCEPTED_EXTENSIONS = ".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.txt,.csv";
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const MAX_ATTACHMENTS = 5;
 
 // ─── Ask hosts on /ai (the Pax controls spec §4.5) ────────────────────────────────
 // Host 1 (the stream): an ask the server froze while this conversation
@@ -307,8 +299,8 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
   const [pendingToolCalls, setPendingToolCalls] = useState<Array<{ name: string; result?: any }>>([]);
   const [activeSkill, setActiveSkill] = useState<ActiveSkill | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [isImageMode, setIsImageMode] = useState(false);
-  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  // Why the last message got no answer. Stays until the next send.
+  const [turnFailure, setTurnFailure] = useState<PaxFailure | null>(null);
   const [deleteConvoId, setDeleteConvoId] = useState<number | null>(null);
   // Asks the server froze during THIS session's turns, per conversation. The
   // card reads the server summary by id; this only remembers where it landed.
@@ -337,7 +329,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
   });
   
   const suggestions = suggestionsData?.suggestions || [];
-  const trialTokens = suggestionsData?.trialTokens || 0;
 
   const { data: conversations = [], isLoading: conversationsLoading } = useQuery<Conversation[]>({
     queryKey: ["/api/ai/conversations"],
@@ -390,11 +381,8 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
       const res = await apiRequest("POST", "/api/assistant/classify-intent", { message });
       return res.json();
     },
-    onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
-      toast({ title, description, variant: "destructive" });
-    },
+    // It only labels the "working on" chip; the message goes out without it.
+    onError: (error) => clientLogger.warn("[pax] could not classify the message", error),
   });
 
   const scrollToBottom = () => {
@@ -405,37 +393,26 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
     scrollToBottom();
   }, [currentConversation?.messages, streamingContent]);
 
-  const isValidFileType = (file: File): boolean => {
-    return ACCEPTED_IMAGE_TYPES.includes(file.type) || ACCEPTED_FILE_TYPES.includes(file.type);
-  };
-
-  const fileToBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
+  const processFiles = (files: FileList) => {
+    const { accepted, refused } = checkPaxFiles(Array.from(files), {
+      already: attachments.map((a) => a.file),
+      maxFiles: PAX_ATTACHMENT_MAX_FILES,
+      pictures: true,
     });
-  };
-
-  const processFiles = async (files: FileList | File[]) => {
-    const fileArray = Array.from(files);
-    const remainingSlots = MAX_ATTACHMENTS - attachments.length;
-    if (remainingSlots <= 0) return;
-
-    const newAttachments: Attachment[] = [];
-    for (const file of fileArray.slice(0, remainingSlots)) {
-      if (!isValidFileType(file)) continue;
-      if (file.size > MAX_FILE_SIZE) continue;
-      const isImage = ACCEPTED_IMAGE_TYPES.includes(file.type);
-      newAttachments.push({
+    const added = accepted.map((file): Attachment => {
+      const type = paxAttachmentType({ name: file.name, mimeType: file.type }, { pictures: true });
+      const isImage = type.ok && type.kind === "picture";
+      return {
         id: crypto.randomUUID(),
         file,
         type: isImage ? "image" : "file",
         preview: isImage ? URL.createObjectURL(file) : undefined,
-      });
+      };
+    });
+    if (added.length > 0) setAttachments((prev) => [...prev, ...added]);
+    if (refused.length > 0) {
+      toast({ title: "Not attached", description: refused.join(" "), variant: "destructive" });
     }
-    setAttachments((prev) => [...prev, ...newAttachments]);
   };
 
   const removeAttachment = (id: string) => {
@@ -462,7 +439,7 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
   };
 
   const sendMessage = async () => {
-    if ((!input.trim() && attachments.length === 0) || isStreaming || isGeneratingImage) return;
+    if ((!input.trim() && attachments.length === 0) || isStreaming) return;
 
     const message = input.trim();
     const currentAttachments = [...attachments];
@@ -472,13 +449,26 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
     setPendingToolCalls([]);
     setIsStreaming(true);
     setActiveSkill(null);
+    setTurnFailure(null);
+    // No answer: say why, and put everything back so it can be sent again.
+    const showFailure = (failure: PaxFailure) => {
+      setTurnFailure(failure);
+      setInput((prev) => prev || message);
+      setAttachments((prev) => (prev.length > 0 ? prev : currentAttachments));
+      // The question may already be saved in the conversation, and the turn may
+      // have counted against the month even though it failed.
+      queryClient.invalidateQueries({ queryKey: ["/api/ai/conversations"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
+    };
     // Fresh AbortController per send. The previous one (if any) has either
     // completed or the user explicitly aborted it.
     abortControllerRef.current = new AbortController();
     const signal = abortControllerRef.current.signal;
 
     try {
-      const intentResult = await classifyIntentMutation.mutateAsync(message);
+      const intentResult = message
+        ? await classifyIntentMutation.mutateAsync(message).catch(() => null)
+        : null;
       if (intentResult?.skillLabel) {
         setActiveSkill({ type: intentResult.agentType, label: intentResult.skillLabel });
       }
@@ -502,137 +492,94 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
         }
       }
 
-      // Process attachments to base64 - separate images and files
-      const imageContents: string[] = [];
-      const fileAttachments: { name: string; content: string; size: number }[] = [];
-      
-      for (const att of currentAttachments) {
-        const base64 = await fileToBase64(att.file);
-        if (att.type === "image") {
-          imageContents.push(base64);
-        } else {
-          fileAttachments.push({
-            name: att.file.name,
-            content: base64,
-            size: att.file.size,
-          });
-        }
+      let files: { name: string; content: string; mimeType: string }[];
+      try {
+        files = await Promise.all(
+          currentAttachments.map(async ({ file }) => ({
+            name: file.name,
+            content: await readAsDataURL(file),
+            mimeType: file.type,
+          })),
+        );
+      } catch {
+        showFailure({ message: "One of those files couldn't be opened, so nothing was sent. Remove it or attach it again." });
+        return;
       }
 
       const response = await fetch("/api/ai/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message,
+          message: message || paxAttachmentOnlyMessage(currentAttachments.length),
           conversationId,
           // "executive" is the canonical Pax profile key. The old value
           // "assistant" isn't in agentProfiles, so every send 422'd before
           // reaching the model (WS1 interactive pass, 2026-07-07).
           agentRole: "executive",
-          images: imageContents.length > 0 ? imageContents : undefined,
-          files: fileAttachments.length > 0 ? fileAttachments : undefined,
+          files: files.length > 0 ? files : undefined,
         }),
         credentials: "include",
         signal,
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        // A plan cap or a credit refusal names what unlocks it — show that
-        // step, and keep the draft so nothing typed is lost.
-        const refusal = refusalFromBody(errorData);
-        if (refusal || response.status === 402) {
-          toast({
-            title: refusal?.title ?? "Insufficient AI credits",
-            description:
-              refusal?.description ??
-              "Please add credits to continue using the AI assistant. Visit Settings to purchase more.",
-            variant: "destructive",
-            ...(refusal
-              ? {
-                  action: (
-                    <ToastAction
-                      altText={refusal.action.label}
-                      onClick={() => {
-                        window.location.href = refusal.action.href;
-                      }}
-                    >
-                      {refusal.action.label}
-                    </ToastAction>
-                  ),
-                }
-              : {}),
-          });
-          setInput(message);
-          setIsStreaming(false);
-          setActiveSkill(null);
-          return;
-        }
-        // Tier 1I — BYOK-required refusal: surface the structured message
-        // (it explains the recovery path) instead of a generic failure.
-        if (response.status === 429 && errorData?.details?.reason === "byok_required") {
-          throw new Error(
-            errorData.details.message
-              ?? "You've used this month's included AI. Add your own AI key in Settings → Your provider keys to keep going without limits.",
-          );
-        }
-        throw new Error(errorData.error || `Request failed with status ${response.status}`);
+        // Whatever stopped it — a plan cap, credits, today's AI budget — the
+        // server's own sentence is shown, with its next step if it names one.
+        showFailure(paxHttpFailure(response.status, await response.json().catch(() => null)));
+        return;
       }
 
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
       let accumulatedContent = "";
+      // An ask is an answer even with no words around it.
+      let shownSomething = false;
 
-      while (reader) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value);
-        const lines = chunk.split("\n");
-
-        for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            try {
-              const data = JSON.parse(line.slice(6));
-
-              if (data.type === "content" && data.content) {
-                accumulatedContent += data.content;
-                setStreamingContent(accumulatedContent);
-              } else if (data.type === "tool_start") {
-                setPendingToolCalls((prev) => [...prev, { name: data.toolCall?.name }]);
-              } else if (data.type === "tool_result") {
-                setPendingToolCalls((prev) =>
-                  prev.map((tc) =>
-                    tc.name === data.toolCall?.name ? { ...tc, result: data.toolCall?.result } : tc
-                  )
-                );
-              } else if (data.type === "pending_action" && typeof data.pendingAction?.pendingActionId === "number") {
-                // The server froze the tool call as a pending_actions row and
-                // nothing was sent. Remember the id under this conversation so
-                // the PaxAskCard renders beneath the reply, and refresh the
-                // queue read so the card lands with it.
-                const pendingActionId: number = data.pendingAction.pendingActionId;
-                const convId = conversationId;
-                if (typeof convId === "number") {
-                  setConversationAsks((prev) => ({
-                    ...prev,
-                    [convId]: [...(prev[convId] ?? []).filter((id) => id !== pendingActionId), pendingActionId],
-                  }));
-                }
-                queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_KEY] });
-                queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_COUNT_KEY] });
-              } else if (data.type === "done") {
-                queryClient.invalidateQueries({ queryKey: ["/api/ai/conversations"] });
-                if (currentConversationId) {
-                  queryClient.invalidateQueries({
-                    queryKey: ["/api/ai/conversations", currentConversationId],
-                  });
-                }
-              }
-            } catch (e) {
-            }
+      const failure = await readPaxTurn(response, (data) => {
+        if (data.type === "content" && data.content) {
+          accumulatedContent += data.content;
+          setStreamingContent(accumulatedContent);
+        } else if (data.type === "correction" && data.content) {
+          // The server withheld what streamed so far and sent this instead.
+          accumulatedContent = data.content;
+          setStreamingContent(accumulatedContent);
+        } else if (data.type === "tool_start" && data.toolCall) {
+          const { name } = data.toolCall;
+          setPendingToolCalls((prev) => [...prev, { name }]);
+        } else if (data.type === "tool_result") {
+          setPendingToolCalls((prev) =>
+            prev.map((tc) =>
+              tc.name === data.toolCall?.name ? { ...tc, result: data.toolCall?.result } : tc
+            )
+          );
+        } else if (data.type === "pending_action" && typeof data.pendingAction?.pendingActionId === "number") {
+          // The server froze the tool call as a pending_actions row and
+          // nothing was sent. Remember the id under this conversation so
+          // the PaxAskCard renders beneath the reply, and refresh the
+          // queue read so the card lands with it.
+          shownSomething = true;
+          const pendingActionId: number = data.pendingAction.pendingActionId;
+          const convId = conversationId;
+          if (typeof convId === "number") {
+            setConversationAsks((prev) => ({
+              ...prev,
+              [convId]: [...(prev[convId] ?? []).filter((id) => id !== pendingActionId), pendingActionId],
+            }));
           }
+          queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_KEY] });
+          queryClient.invalidateQueries({ queryKey: [...NEEDS_YOU_COUNT_KEY] });
+        } else if (data.type === "done") {
+          queryClient.invalidateQueries({ queryKey: ["/api/ai/conversations"] });
+          if (currentConversationId) {
+            queryClient.invalidateQueries({
+              queryKey: ["/api/ai/conversations", currentConversationId],
+            });
+          }
+          queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
         }
+      });
+      if (failure) {
+        showFailure(failure);
+      } else if (!accumulatedContent && !shownSomething) {
+        showFailure({ message: "Pax finished without an answer. Nothing you typed was lost, so you can send it again." });
       }
     } catch (error) {
       // User-initiated abort is the success path for the Stop button; don't
@@ -644,9 +591,7 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
         clientLogger.info("Pax stream aborted by user");
       } else {
         clientLogger.error("Streaming error:", error);
-        // Make the promise true: put the draft back in the composer.
-        setInput(message);
-        toast({ title: "Couldn't send message", description: "Your draft is preserved. Try again or check the system status.", variant: "destructive" });
+        showFailure(PAX_CONNECTION_FAILURE);
       }
     } finally {
       abortControllerRef.current = null;
@@ -665,21 +610,19 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
   };
 
   const handleNewConversation = () => {
+    setTurnFailure(null);
     createConversationMutation.mutate();
   };
 
   const handleSelectConversation = (id: number) => {
+    setTurnFailure(null);
     setCurrentConversationId(id);
   };
 
   const handleSuggestionClick = (suggestion: Suggestion) => {
     if (!suggestion.available && suggestion.category === "action") {
-      if (suggestion.canUseTrialToken && trialTokens > 0) {
-        toast({
-          title: "Trial token available",
-          description: `You have ${trialTokens} trial tokens. This action will use 1 token. Type your request to try it!`,
-          variant: "default",
-        });
+      // No token talk here: a chat message never spends a trial token.
+      if (suggestion.canUseTrialToken) {
         setInput(suggestion.label);
         textareaRef.current?.focus();
       } else {
@@ -844,17 +787,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                         <p className="text-sm text-acr-ink-2 max-w-md mb-4">
                           Ask about your pipeline, a specific deal, or anything across your portfolio.
                         </p>
-                        {trialTokens > 0 && (
-                          <div
-                            className="flex items-center gap-2 mb-8 px-3 py-2 rounded-md bg-acr-pos-soft border border-acr-pos/30"
-                            data-testid="trial-tokens-indicator"
-                          >
-                            <Gift className="w-4 h-4 text-acr-pos shrink-0" aria-hidden="true" />
-                            <span className="text-sm text-acr-pos">
-                              {trialTokens} trial token{trialTokens !== 1 ? 's' : ''} available
-                            </span>
-                          </div>
-                        )}
                         
                         {suggestions.length > 0 && (
                           <div className="w-full max-w-2xl">
@@ -878,14 +810,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                                       {suggestion.category === "insight" && (
                                         <Badge variant="secondary" className="text-xs ml-auto">
                                           Free
-                                        </Badge>
-                                      )}
-                                      {suggestion.category === "action" && !suggestion.available && suggestion.canUseTrialToken && (
-                                        <Badge
-                                          variant="outline"
-                                          className="text-xs ml-auto bg-acr-pos-soft text-acr-pos-soft-ink border-acr-pos/30"
-                                        >
-                                          Try Free
                                         </Badge>
                                       )}
                                       {suggestion.category === "action" && !suggestion.available && !suggestion.canUseTrialToken && (
@@ -1059,12 +983,29 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                       type="file"
                       ref={fileInputRef}
                       onChange={handleFileInputChange}
-                      accept={ACCEPTED_EXTENSIONS}
+                      accept={PAX_CHAT_ACCEPT}
+                      aria-label="Attach files"
                       multiple
                       className="hidden"
                       data-testid="input-file-upload"
                     />
                     
+                    {turnFailure && (
+                      <Alert variant="destructive" data-testid="pax-turn-failure">
+                        <AlertDescription>
+                          {turnFailure.message}
+                          {turnFailure.action && (
+                            <>
+                              {" "}
+                              <Link href={turnFailure.action.href} className="font-medium underline underline-offset-2">
+                                {turnFailure.action.label}
+                              </Link>
+                            </>
+                          )}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
                     {attachments.length > 0 && (
                       <div className="flex flex-wrap gap-2 p-2 bg-muted/30 rounded-card">
                         {attachments.map((att) => (
@@ -1094,8 +1035,8 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                       </div>
                     )}
                     
-                    {/* Compact button sizes on mobile: 5 controls (attach,
-                        image-mode, textarea, send) on a 390px viewport with
+                    {/* Compact button sizes on mobile: attach,
+                        textarea and send on a 390px viewport with
                         h-10/w-10 each + a Send button leaves the textarea
                         with ~200px and clips the placeholder. Shrink the
                         side buttons to h-9/w-9 below sm so the input gets
@@ -1107,24 +1048,12 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                           variant="ghost"
                           size="icon"
                           onClick={handleAttachClick}
-                          disabled={isStreaming || attachments.length >= MAX_ATTACHMENTS}
+                          disabled={isStreaming || attachments.length >= PAX_ATTACHMENT_MAX_FILES}
                           className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
                           aria-label="Attach file"
                           data-testid="button-attach-file"
                         >
                           <Paperclip className="w-4 h-4" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant={isImageMode ? "default" : "ghost"}
-                          size="icon"
-                          onClick={() => setIsImageMode(!isImageMode)}
-                          disabled={isStreaming}
-                          className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
-                          aria-label={isImageMode ? "Disable image mode" : "Enable image mode"}
-                          data-testid="button-image-mode"
-                        >
-                          <ImageIcon className="w-4 h-4" aria-hidden="true" />
                         </Button>
                       </div>
                       <Textarea
@@ -1133,7 +1062,7 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder={isImageMode ? "Describe the image…" : PAX_COMPOSER_PLACEHOLDER}
+                        placeholder={PAX_COMPOSER_PLACEHOLDER}
                         className="flex-1 min-w-0 min-h-[44px] sm:min-h-[48px] max-h-32 resize-none"
                         disabled={isStreaming}
                         data-testid="input-message"
@@ -1162,8 +1091,7 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                         </Button>
                       )}
                     </div>
-                    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                      <span>{isImageMode ? "Image generation mode" : ""}</span>
+                    <div className="flex items-center justify-end gap-3 text-xs text-muted-foreground">
                       {/* Three text links, nothing else (the Pax controls spec §3b).
                           No per-message price here: the cap badge on the Pax
                           door is the only customer-facing usage number. */}

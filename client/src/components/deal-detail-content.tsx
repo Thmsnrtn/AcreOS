@@ -34,6 +34,8 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DealNextAction } from "@/components/deals/DealNextAction";
+import { DealTermsCard } from "@/components/deals/DealTermsCard";
+import { StageDetailsDialog, stageAsksForDetails, type StageDetails } from "@/components/deals/StageDetailsDialog";
 import { AssignmentPanel } from "@/components/deals/AssignmentPanel";
 import { DealPurchaseAgreementSection } from "@/components/deals/DealPurchaseAgreementSection";
 import { SellerFollowUpsPanel } from "@/components/deals/SellerFollowUpsPanel";
@@ -45,14 +47,15 @@ import { DealJourney } from "@/components/ui/deal-journey";
 import { FraudCheckPanel } from "@/components/deals/FraudCheckPanel";
 import { DealCalculator, type AnalysisResults } from "@/components/deal-calculator";
 import { useUpdateDeal, useSaveDealAnalysis } from "@/hooks/use-deals";
-import { useDealChecklist, useChecklistTemplates, useApplyChecklistTemplate, useUpdateChecklistItem, useStageGate } from "@/hooks/use-checklists";
+import { useDealChecklist, useChecklistTemplates, useApplyChecklistTemplate, useUpdateChecklistItem, useStageGate, useUpdateDealStage } from "@/hooks/use-checklists";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { format } from "date-fns";
-import { plural, usd } from "@/lib/format";
-import { GlossaryTerm } from "@/components/Glossary";
+import { usd } from "@/lib/format";
+import { formatCalendarDate } from "@/lib/calendar-date";
+import { refusalMessage } from "@/lib/error-utils";
 import {
   Plus, MapPin, Calendar, FileText, Trash2, Loader2, Calculator, ClipboardCheck,
   Upload, AlertTriangle, CheckSquare, Square, Clock, Package, Play, Eye, FolderPlus,
@@ -63,6 +66,8 @@ import { DataProvenanceChip } from "@/components/data-provenance-chip";
 import type { Deal, Property, DealChecklistItem, DocumentPackage, Note } from "@shared/schema";
 
 type DealWithProperty = Deal & { property?: Property };
+
+const itemWord = (n: number) => (n === 1 ? "item" : "items");
 
 const dealStages = [
   { value: 'negotiating', label: 'Negotiating', color: 'bg-muted' },
@@ -103,6 +108,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   const { mutate: applyTemplate, isPending: isApplyingTemplate } = useApplyChecklistTemplate(deal.id);
   const { mutate: updateChecklistItem, isPending: isUpdatingItem } = useUpdateChecklistItem(deal.id);
   const { data: stageGate } = useStageGate(deal.id);
+  const { mutate: forceStage, isPending: isClosingWithOpenItems } = useUpdateDealStage(deal.id);
   const { toast } = useToast();
   
   const [pricingRecommendation, setPricingRecommendation] = useState<PricingRecommendation | null>(null);
@@ -113,10 +119,19 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   const [pendingWireItemId, setPendingWireItemId] = useState<string | null>(null);
   // Entering escrow records "contract signed" only with evidence: a signed
   // document on the deal, or the operator's attestation that the agreement
-  // was signed outside AcreOS (DEFECT-0232 — the server accepted the
+  // was signed outside Eighty Chains (DEFECT-0232 — the server accepted the
   // attestation, and no screen could send it).
   const [escrowPending, setEscrowPending] = useState(false);
   const [escrowAttested, setEscrowAttested] = useState(false);
+  // Accepted and Closed ask for the agreed price (and closing date) first.
+  const [detailsStage, setDetailsStage] = useState<"accepted" | "closed" | null>(null);
+  // A close refused because closing items are open: the open items, critical
+  // ones first, shown so the operator can close with them open instead of
+  // ticking steps nobody did.
+  const [openAtClose, setOpenAtClose] = useState<DealChecklistItem[]>([]);
+  const [closePending, setClosePending] = useState(false);
+  // Set by "Close with these open": the price is still asked for, then the close is forced.
+  const [closeWithOpen, setCloseWithOpen] = useState(false);
 
   // allow-no-invalidation: generated script lands in component-local state (setNegotiationScript)
   const negotiationMutation = useMutation({
@@ -263,8 +278,13 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
     try {
       const res = await fetch(`/api/deals/${deal.id}/stage-gate?to=${encodeURIComponent(newStatus)}`, { credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const gate = (await res.json()) as { canAdvance: boolean; incompleteItems: unknown[] };
+      const gate = (await res.json()) as { canAdvance: boolean; incompleteItems: DealChecklistItem[] };
       if (!gate.canAdvance && gate.incompleteItems.length > 0) {
+        if (newStatus === "closed") {
+          setOpenAtClose([...gate.incompleteItems].sort((a, b) => Number(b.critical ?? false) - Number(a.critical ?? false)));
+          setClosePending(true);
+          return;
+        }
         toast({
           title: "Couldn't advance stage",
           description: `Complete ${gate.incompleteItems.length} required checklist item(s) first.`,
@@ -285,7 +305,40 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
       setEscrowPending(true);
       return;
     }
+    if (stageAsksForDetails(newStatus)) {
+      setCloseWithOpen(false);
+      setDetailsStage(newStatus);
+      return;
+    }
     updateDeal({ id: deal.id, status: newStatus });
+  };
+
+  const confirmStageDetails = ([details]: StageDetails[]) => {
+    if (!detailsStage) return;
+    if (!closeWithOpen) {
+      updateDeal({ ...details, id: deal.id, status: detailsStage }, { onSuccess: () => setDetailsStage(null) });
+      return;
+    }
+    const n = openAtClose.length;
+    forceStage(
+      { stage: detailsStage, force: true, details },
+      {
+        onSuccess: () => {
+          setDetailsStage(null);
+          toast({
+            title: "Deal closed",
+            description: `${n} closing ${itemWord(n)} stayed open. The deal's timeline says so.`,
+          });
+        },
+        onError: (err) => toast({ title: "Deal not closed", description: refusalMessage(err), variant: "destructive" }),
+      },
+    );
+  };
+
+  const confirmCloseWithOpenItems = () => {
+    setClosePending(false);
+    setCloseWithOpen(true);
+    setDetailsStage("closed");
   };
 
   const confirmEscrow = () => {
@@ -599,7 +652,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                 </Card>
                 <Card className="shadow-acr-1">
                   <CardContent className="p-4">
-                    <p className="text-sm text-muted-foreground">Accepted amount</p>
+                    <p className="text-sm text-muted-foreground">Agreed price</p>
                     <p className="acr-metric-value tabular-nums text-acr-pos mt-1">
                       {deal.acceptedAmount != null && deal.acceptedAmount !== ''
                         ? usd(deal.acceptedAmount, { noCents: true })
@@ -650,13 +703,13 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                     {deal.offerDate && (
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Offer date</span>
-                        <span>{format(new Date(deal.offerDate), 'MMM d, yyyy')}</span>
+                        <span>{formatCalendarDate(deal.offerDate)}</span>
                       </div>
                     )}
                     {deal.closingDate && (
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Closing date</span>
-                        <span>{format(new Date(deal.closingDate), 'MMM d, yyyy')}</span>
+                        <span>{formatCalendarDate(deal.closingDate)}</span>
                       </div>
                     )}
                     <div className="flex justify-between">
@@ -667,35 +720,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                 </CardContent>
               </Card>
 
-              {deal.titleCompany && (
-                <Card className="shadow-acr-1">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base">
-                      Closing details · <GlossaryTerm slug="title_commitment">title commitment</GlossaryTerm> · <GlossaryTerm slug="earnest_money">earnest money</GlossaryTerm>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Title company</span>
-                        <span>{deal.titleCompany}</span>
-                      </div>
-                      {deal.escrowNumber && (
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">Escrow #</span>
-                          <span className="font-mono">{deal.escrowNumber}</span>
-                        </div>
-                      )}
-                      {deal.closingCosts && (
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">Closing costs</span>
-                          <span className="tabular-nums">{usd(deal.closingCosts, { noCents: true })}</span>
-                        </div>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
+              <DealTermsCard deal={deal} />
 
               {deal.notes && (
                 <Card className="shadow-acr-1">
@@ -732,13 +757,13 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               {/* W6.1 — the wholesaler's assignment-of-contract flow. Renders
                   only for wholesaler orgs (or when assignment records already
                   exist on this deal) — the panel self-gates. */}
-              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} />
+              <AssignmentPanel dealId={deal.id} propertyId={deal.propertyId} dealStatus={deal.status} propertyStatus={deal.property?.status} />
 
               {/* Slice 5 (docs/docstore-design-2026-11.md §9) — the customer's
                   OWN PDFs on this deal (PSA, title commitment, deed). Sits
                   above the generated packages because `uploaded_documents` is
                   the mirror of `generated_documents`: what the customer
-                  brought, versus what AcreOS produced. */}
+                  brought, versus what Eighty Chains produced. */}
               <DocumentsPanel objectType="deal" objectId={deal.id} />
 
               {/* Wholesale §6.2 — seller follow-up drafts built from the org's
@@ -748,8 +773,8 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               <SellerFollowUpsPanel dealId={deal.id} />
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-medium text-sm md:text-base">Document packages</h3>
-                <Button aria-label="Copy link" asChild size="sm" className="min-h-[44px]" data-testid="button-create-package-from-deal">
-                  <Link href={`/documents?action=create-package&dealId=${deal.id}`}>
+                <Button asChild size="sm" className="min-h-[44px]" data-testid="button-create-package-from-deal">
+                  <Link href={`/documents?action=create-package&dealId=${deal.id}`} aria-label="Create package">
                     <FolderPlus className="w-4 h-4 mr-2" aria-hidden="true" />
                     <span className="sr-only sm:not-sr-only sm:inline">Create package</span>
                     <span className="sm:hidden">New</span>
@@ -868,10 +893,12 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                     <AlertTriangle className="w-5 h-5 text-acr-warn" aria-hidden="true" />
                     <div>
                       <p className="font-medium text-acr-warn dark:text-acr-warn" data-testid="text-stage-gate-warning">
-                        Stage advancement blocked
+                        {deal.status === "closed" ? "Closed with items open" : "Stage advancement blocked"}
                       </p>
                       <p className="text-sm text-muted-foreground">
-                        Complete {stageGate.incompleteItems.length} required {plural(stageGate.incompleteItems.length, 'item')} before advancing to the next stage.
+                        {deal.status === "closed"
+                          ? `${stageGate.incompleteItems.length} required ${itemWord(stageGate.incompleteItems.length)} still open on this deal.`
+                          : `Complete ${stageGate.incompleteItems.length} required ${itemWord(stageGate.incompleteItems.length)} before advancing to the next stage.`}
                       </p>
                     </div>
                   </CardContent>
@@ -1087,12 +1114,46 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
             inactive tab's content is unmounted — inside Checklist this
             dialog never opened where the move was made (audit of the H6
             change). */}
+          {detailsStage && (
+            <StageDetailsDialog
+              deals={[{ ...deal, label: `Deal #${deal.id}` }]}
+              stage={detailsStage}
+              stageLabel={dealStages.find((s) => s.value === detailsStage)?.label ?? detailsStage}
+              isPending={isPending || isClosingWithOpenItems}
+              onConfirm={confirmStageDetails}
+              onClose={() => setDetailsStage(null)}
+            />
+          )}
+          <ConfirmDialog
+            open={closePending}
+            onOpenChange={setClosePending}
+            title={`${openAtClose.length} required closing ${itemWord(openAtClose.length)} still open`}
+            description="You can close the deal anyway. These items will stay open on it, and its timeline will say you closed it with them open."
+            confirmLabel="Close with these open"
+            cancelLabel="Go back"
+            variant="default"
+            onConfirm={confirmCloseWithOpenItems}
+          >
+            <ul
+              className="max-h-[40vh] space-y-2 overflow-y-auto rounded-card border p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Open closing items"
+              tabIndex={0}
+              data-testid="list-open-closing-items"
+            >
+              {openAtClose.map((item) => (
+                <li key={item.id} className="flex items-start justify-between gap-2">
+                  <span>{item.title}</span>
+                  {item.critical && <Badge variant="destructive">Critical</Badge>}
+                </li>
+              ))}
+            </ul>
+          </ConfirmDialog>
           <Dialog open={escrowPending} onOpenChange={setEscrowPending}>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Move to escrow</DialogTitle>
                 <DialogDescription>
-                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside AcreOS, you can say so here — it is recorded as your attestation, not as a signature.
+                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside Eighty Chains, you can say so here — it is recorded as your attestation, not as a signature.
                 </DialogDescription>
               </DialogHeader>
               <div className="flex items-start gap-2 py-2">
@@ -1103,7 +1164,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                   data-testid="checkbox-contract-attested"
                 />
                 <Label htmlFor="escrow-attest" className="text-sm leading-snug">
-                  The purchase agreement is signed (outside AcreOS).
+                  The purchase agreement is signed (outside Eighty Chains).
                 </Label>
               </div>
               <DialogFooter>

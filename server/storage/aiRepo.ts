@@ -4,7 +4,7 @@
 // DatabaseStorage.prototype at construction time; `this` refers to the full
 // DatabaseStorage instance.
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
@@ -88,15 +88,33 @@ export const aiRepo = {
   },
 
   // AI Conversations (Command Center)
-  async getAiConversations(this: DatabaseStorage, orgId: number) {
-    return await db.select().from(aiConversations)
-      .where(eq(aiConversations.organizationId, orgId))
+  //
+  // A Pax conversation is private to the person who had it, owners included
+  // (2026-12-21, following the founder ruling that Pax's memory is each
+  // person's own). A reply is stored with the full tool RESULTS, so an
+  // org-wide read handed one person's finance and tenant answers to everyone
+  // on the team. Every method here therefore takes the organization AND the
+  // person, and applies both before a row leaves it; another member's conversation
+  // id finds nothing, exactly like an id that does not exist.
+  //
+  // `user_id` is NOT NULL, but some rows carry a name that is no person:
+  // "pax_subagent" (a helper Pax started) and "unknown". No signed-in user has
+  // those ids, so no customer read returns them.
+  async getAiConversations(this: DatabaseStorage, orgId: number, userId: string, titleQuery?: string) {
+    const rows = db.select().from(aiConversations)
+      .where(and(
+        eq(aiConversations.organizationId, orgId),
+        eq(aiConversations.userId, userId),
+        titleQuery ? ilike(aiConversations.title, `%${titleQuery}%`) : undefined,
+      ))
       .orderBy(desc(aiConversations.updatedAt));
+    return titleQuery ? await rows.limit(30) : await rows;
   },
 
-  // Tier 1F: org-scoped by construction — fetch-by-bare-id no longer typechecks.
-  async getAiConversation(this: DatabaseStorage, organizationId: number, id: number) {
-    return await forOrg(organizationId).findById(aiConversations, id);
+  async getAiConversation(this: DatabaseStorage, organizationId: number, userId: string, id: number) {
+    // Tier 1F: org-scoped by construction; then the person, before the row leaves.
+    const conversation = await forOrg(organizationId).findById(aiConversations, id);
+    return conversation?.userId === userId ? conversation : undefined;
   },
 
   async createAiConversation(this: DatabaseStorage, conv: { organizationId: number; userId: string; title: string; agentRole: string }) {
@@ -104,40 +122,55 @@ export const aiRepo = {
     return newConv;
   },
 
-  async updateAiConversation(this: DatabaseStorage, id: number, updates: { title?: string }, organizationId?: number) {
-    const conditions = [eq(aiConversations.id, id)];
-    if (organizationId) conditions.push(eq(aiConversations.organizationId, organizationId));
+  async updateAiConversation(this: DatabaseStorage, organizationId: number, userId: string, id: number, updates: { title?: string }) {
     const [updated] = await db.update(aiConversations)
       .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(...conditions))
+      .where(and(
+        eq(aiConversations.id, id),
+        eq(aiConversations.organizationId, organizationId),
+        eq(aiConversations.userId, userId),
+      ))
       .returning();
     return updated;
   },
 
-  async deleteAiConversation(this: DatabaseStorage, id: number, organizationId?: number) {
-    // First verify conversation belongs to org before deleting messages
-    if (organizationId) {
-      const [conv] = await db.select().from(aiConversations)
-        .where(and(eq(aiConversations.id, id), eq(aiConversations.organizationId, organizationId)));
-      if (!conv) return;
-    }
-    await db.delete(aiMessages).where(eq(aiMessages.conversationId, id));
-    const conditions = [eq(aiConversations.id, id)];
-    if (organizationId) conditions.push(eq(aiConversations.organizationId, organizationId));
-    await db.delete(aiConversations).where(and(...conditions));
+  /** Returns whether a conversation of this person was there to delete. */
+  async deleteAiConversation(this: DatabaseStorage, organizationId: number, userId: string, id: number): Promise<boolean> {
+    // The messages go with it: ai_messages.conversation_id is ON DELETE CASCADE.
+    // They are also deleted by name first, through the same ownership test.
+    const mine = db.select({ id: aiConversations.id })
+      .from(aiConversations)
+      .where(and(
+        eq(aiConversations.id, id),
+        eq(aiConversations.organizationId, organizationId),
+        eq(aiConversations.userId, userId),
+      ));
+    await db.delete(aiMessages).where(inArray(aiMessages.conversationId, mine));
+    const deleted = await db.delete(aiConversations)
+      .where(and(
+        eq(aiConversations.id, id),
+        eq(aiConversations.organizationId, organizationId),
+        eq(aiConversations.userId, userId),
+      ))
+      .returning({ id: aiConversations.id });
+    return deleted.length > 0;
   },
 
-  // ai_messages carries no organization column; the conversation is the
-  // owner, so the read is constrained to a conversation of this organization
-  // in the same statement.
-  async getAiMessages(this: DatabaseStorage, organizationId: number, conversationId: number) {
-    const orgConversation = db.select({ id: aiConversations.id })
+  // ai_messages carries no organization or user column; the conversation is
+  // the owner, so the read is constrained to this person's conversation in
+  // the same statement.
+  async getAiMessages(this: DatabaseStorage, organizationId: number, userId: string, conversationId: number) {
+    const mine = db.select({ id: aiConversations.id })
       .from(aiConversations)
-      .where(and(eq(aiConversations.id, conversationId), eq(aiConversations.organizationId, organizationId)));
+      .where(and(
+        eq(aiConversations.id, conversationId),
+        eq(aiConversations.organizationId, organizationId),
+        eq(aiConversations.userId, userId),
+      ));
     return await db.select().from(aiMessages)
       .where(and(
         eq(aiMessages.conversationId, conversationId),
-        inArray(aiMessages.conversationId, orgConversation),
+        inArray(aiMessages.conversationId, mine),
       ))
       .orderBy(aiMessages.createdAt);
   },

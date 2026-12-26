@@ -14,8 +14,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isLeadPaintRefusal, LEAD_PAINT_UNCHECKED, LeadPaintConfirmation } from "@/components/rentals/lead-paint";
 import { parseDollarsInput } from "@/lib/dollars-input";
-import { postJson, refusalText } from "@/lib/lease-form";
+import { type LeaseRefusal, postJson, refusalText } from "@/lib/lease-form";
 import { queryClient } from "@/lib/queryClient";
 import { Verbs } from "@/lib/labels";
 import { formatCents } from "@shared/finance/cents";
@@ -60,6 +61,8 @@ interface RenewResult {
   voucherSplitCleared: boolean;
   rentStepsNotCarried: number;
   unpostedChangeoverMonth: string | null;
+  earlierStartNotice?: string | null;
+  leadPaintUnchecked?: boolean;
 }
 
 function todayIso(): string {
@@ -73,7 +76,7 @@ function refreshLeaseFollowers() {
   }
 }
 
-export function LeaseRowActions({ lease, name }: { lease: RunningLease; name: string }) {
+export function LeaseRowActions({ lease, name, isCommercial = false }: { lease: RunningLease; name: string; isCommercial?: boolean }) {
   const [open, setOpen] = useState<"end" | "renew" | null>(null);
   const endable = (ENDABLE_LEASE_STATUSES as readonly string[]).includes(lease.status);
   const close = () => setOpen(null);
@@ -95,7 +98,7 @@ export function LeaseRowActions({ lease, name }: { lease: RunningLease; name: st
         <span className="text-xs text-muted-foreground">—</span>
       )}
       {open === "end" && <EndLeaseDialog lease={lease} name={name} onClose={close} />}
-      {open === "renew" && <RenewLeaseDialog lease={lease} name={name} onClose={close} />}
+      {open === "renew" && <RenewLeaseDialog lease={lease} name={name} isCommercial={isCommercial} onClose={close} />}
     </>
   );
 }
@@ -164,7 +167,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               <p>
                 Return it or send the itemized statement by <strong>{deposit.deadlineDate}</strong>
                 {deposit.citation ? ` (${deposit.citation})` : ""}, counted from {deposit.moveOutDate}. Preliminary, not
-                attorney-reviewed. AcreOS has not sent anything to the tenant.
+                attorney-reviewed. Eighty Chains has not sent anything to the tenant.
               </p>
             ) : (
               <p>{deposit.unknownReason}</p>
@@ -183,7 +186,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
                 <>
                   <p>
                     These charges are for months after the lease ended. They stay on the ledger and still count as owed,
-                    because AcreOS has no way to void a rent charge yet. Leave them out if the tenant does not owe them.
+                    because Eighty Chains has no way to void a rent charge yet. Leave them out if the tenant does not owe them.
                   </p>
                   <ul className="list-disc pl-5">
                     {chargesAfterEnd.map((c) => <li key={c.id}>{chargeLine(c)}</li>)}
@@ -193,7 +196,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               {partial && (
                 <p>
                   A full month was posted for {partial.chargedForMonth.slice(0, 7)}, the month the tenant left
-                  ({formatCents(partial.amountCents)}). AcreOS does not prorate it: what is owed for those days depends on your lease.
+                  ({formatCents(partial.amountCents)}). Eighty Chains does not prorate it: what is owed for those days depends on your lease.
                 </p>
               )}
             </section>
@@ -238,17 +241,24 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
   );
 }
 
-function RenewLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: string; onClose: () => void }) {
+function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
+  lease: RunningLease; name: string; isCommercial: boolean; onClose: () => void;
+}) {
   const [startDate, setStartDate] = useState(() => defaultRenewalStart(lease.endDate, todayIso()));
   const [endDate, setEndDate] = useState("");
   const [rent, setRent] = useState("");
+  // Kept once shown: a later refusal for another reason must not hide the tick.
+  const [leadPaintRefusal, setLeadPaintRefusal] = useState<LeaseRefusal | null>(null);
+  const [leadPaintConfirmed, setLeadPaintConfirmed] = useState(false);
   const parsedRent = parseDollarsInput(rent);
   const renew = useMutation({
     mutationFn: () => postJson<RenewResult>(`/api/leases/${lease.id}/renew`, {
       newStartDate: startDate,
       newEndDate: endDate,
       newMonthlyRentCents: parsedRent.kind === "amount" ? parsedRent.cents : undefined,
+      leadPaintDisclosureConfirmed: leadPaintConfirmed || undefined,
     }),
+    onError: (error) => { if (isLeadPaintRefusal(error)) setLeadPaintRefusal(error); },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
       refreshLeaseFollowers();
@@ -265,6 +275,8 @@ function RenewLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name:
         footer={<Button onClick={onClose}>Done</Button>}
       >
         <div data-testid="renew-lease-result" className="space-y-2">
+          {r.earlierStartNotice && <p>{r.earlierStartNotice}</p>}
+          {r.leadPaintUnchecked && !isCommercial && <p>{LEAD_PAINT_UNCHECKED}</p>}
           {r.unpostedChangeoverMonth && (
             <p>
               The new term starts part-way through {r.unpostedChangeoverMonth.slice(0, 7)}, so neither lease will post rent for
@@ -280,7 +292,7 @@ function RenewLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name:
           {r.heldCreditCents > 0 && (
             <p>
               {formatCents(r.heldCreditCents)} the tenant paid ahead is held on the old lease. It covers rent still to come there;
-              AcreOS does not move what is left to the new lease.
+              Eighty Chains does not move what is left to the new lease.
             </p>
           )}
         </div>
@@ -291,13 +303,13 @@ function RenewLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name:
   return (
     <Shell
       title="Renew this lease"
-      description={`${name}. Records a renewal you have already agreed with your tenant. AcreOS sends and signs nothing. Tenants, deposit, late-fee and other terms carry over.`}
+      description={`${name}. Records a renewal you have already agreed with your tenant. Eighty Chains sends and signs nothing. Tenants, deposit, late-fee and other terms carry over.`}
       onClose={onClose}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>{Verbs.CANCEL}</Button>
           <Button
-            disabled={!startDate || !endDate || parsedRent.kind === "invalid" || renew.isPending}
+            disabled={!startDate || !endDate || parsedRent.kind === "invalid" || (leadPaintRefusal !== null && !leadPaintConfirmed) || renew.isPending}
             onClick={() => renew.mutate()}
             data-testid="button-renew-lease-submit"
           >
@@ -330,7 +342,10 @@ function RenewLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name:
           {parsedRent.kind === "invalid" ? "Enter an amount like 1,450.00." : "Leave blank to keep the rent they pay now."}
         </p>
       </div>
-      <Refusal error={renew.error} />
+      {leadPaintRefusal && (
+        <LeadPaintConfirmation id="renew-lead-paint" refusal={leadPaintRefusal} checked={leadPaintConfirmed} onChange={setLeadPaintConfirmed} />
+      )}
+      {isLeadPaintRefusal(renew.error) ? null : <Refusal error={renew.error} />}
     </Shell>
   );
 }

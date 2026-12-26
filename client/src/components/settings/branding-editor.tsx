@@ -199,7 +199,7 @@ export function BrandingEditor() {
                 id="branding-logo"
                 value={form.brandLogoUrl}
                 onChange={(e) => update({ brandLogoUrl: e.target.value })}
-                placeholder="https://example.com/logo.png (empty = AcreOS mark)"
+                placeholder="https://example.com/logo.png (empty = Eighty Chains mark)"
                 disabled={!isAdmin}
                 data-testid="input-brand-logo-url"
                 aria-invalid={!!urlError}

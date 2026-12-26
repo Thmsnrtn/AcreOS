@@ -57,8 +57,8 @@ function computeCrossReferences(
 
 // metaTitle/description must mirror META_BY_PATH["/glossary"] in
 // script/prerender.ts — crawlers get the prerendered head, then
-// hydration re-asserts the same values (the shell appends " · AcreOS",
-// yielding "Land investor glossary · AcreOS").
+// hydration re-asserts the same values (the shell appends " · Eighty Chains",
+// yielding "Land investor glossary · Eighty Chains").
 const META_TITLE = "Land investor glossary";
 const META_DESCRIPTION =
   "Plain-English definitions of the vocabulary every Land Investor needs — yellow letter, skip trace, AVM, BPO, executory contract, balloon, escrow shortfall, and more.";
@@ -119,7 +119,7 @@ export default function GlossaryPage() {
         <p className="text-lg text-muted-foreground max-w-2xl leading-relaxed">
           Land investing has dense vocabulary. Plain-English
           definitions for the {entries.length || ""} terms you'll see
-          across AcreOS — and a handful you'll see on a closing
+          across Eighty Chains — and a handful you'll see on a closing
           statement, in a title commitment, or in your county appraisal
           portal.
         </p>
@@ -218,7 +218,7 @@ export default function GlossaryPage() {
             Want to see these in context?
           </h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            AcreOS surfaces a definition tooltip for every prominent term
+            Eighty Chains surfaces a definition tooltip for every prominent term
             inside the product — hover any underlined word in a deal record,
             buy-box editor, or compliance checklist.
           </p>
