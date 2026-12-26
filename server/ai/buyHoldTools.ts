@@ -338,21 +338,25 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
  * The rent-book underwriting packs a decision can be recorded under, each with
  * the engine whose frozen scenario carries its predicted metrics. buy_and_hold
  * is written by routes-buy-and-hold-underwriting.ts, multifamily by
- * routes-multifamily-underwriting.ts. Both are NOI-based; neither makes a DSCR
- * or lender claim.
+ * routes-multifamily-underwriting.ts, mobile_home by
+ * routes-mobile-home-underwriting.ts. All are NOI-based; none makes a lender
+ * claim, and the mobile-home park underwrite uses no comps and makes no
+ * chattel / title / lien assertion about any home.
  */
 const UNDERWRITING_PACKS = {
   buy_and_hold: { engineId: "rental_acquisition", label: "buy-and-hold" },
   multifamily: { engineId: "multifamily_noi", label: "multifamily" },
+  mobile_home: { engineId: "mobile_home_acquisition", label: "mobile-home park" },
 } as const;
+const ALL_UNDERWRITING_PACKS = Object.keys(UNDERWRITING_PACKS) as Array<keyof typeof UNDERWRITING_PACKS>;
 type UnderwritingPack = keyof typeof UNDERWRITING_PACKS;
 const isUnderwritingPack = (v: unknown): v is UnderwritingPack =>
   typeof v === "string" && Object.prototype.hasOwnProperty.call(UNDERWRITING_PACKS, v);
 
 /**
  * The latest underwriting decision recorded for a property in this account —
- * buy-and-hold or multifamily. With no `strategy_pack`, the most recent of the
- * two; with one, only that pack's.
+ * buy-and-hold, multifamily or mobile-home park. With no `strategy_pack`, the
+ * most recent of any of them; with one, only that pack's.
  */
 export async function paxGetRentalUnderwritingDecision(
   orgId: number,
@@ -375,13 +379,14 @@ export async function paxGetRentalUnderwritingDecision(
       ok: false,
       refusal: {
         what: "That is not an underwriting strategy I can read",
-        why: "Recorded rental underwriting decisions are under buy_and_hold or multifamily",
-        unlock: "Leave the strategy out to get the latest of either, or name one of those two",
+        why: "Recorded rental underwriting decisions are under buy_and_hold, multifamily or mobile_home",
+        unlock: "Leave the strategy out to get the latest of any of them, or name one of those three",
       },
     };
   }
-  const packs: UnderwritingPack[] = isUnderwritingPack(wanted) ? [wanted] : ["buy_and_hold", "multifamily"];
-  const packWords = packs.map((p) => UNDERWRITING_PACKS[p].label).join(" or ");
+  const packs: UnderwritingPack[] = isUnderwritingPack(wanted) ? [wanted] : [...ALL_UNDERWRITING_PACKS];
+  const labels = packs.map((p) => UNDERWRITING_PACKS[p].label);
+  const packWords = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}` : labels[0];
   const { db } = await import("../db");
   const rows = await db
     .select()
@@ -422,7 +427,9 @@ export async function paxGetRentalUnderwritingDecision(
         `this answer reads THIS account's recorded ${UNDERWRITING_PACKS[pack].label} underwriting decisions only — the decision as frozen when it was made, on the inputs the operator gave. ` +
           (pack === "multifamily"
             ? "It is not a lender determination. Report each metric exactly as frozen: a DSCR appears only if the operator entered debt service, and a null metric means it was not computable — never fill one in."
-            : "It is not a lender determination and carries no DSCR or screening claim."),
+            : pack === "mobile_home"
+              ? "It is not a lender determination. Every rent in it is the operator's own recorded rent — no market lot rent, occupancy or cap rate was used — and it makes no chattel, title or lien claim about any home. Report each metric exactly as frozen; a null metric (for example NOI with expenses unmeasured) means it was not computable — never fill one in."
+              : "It is not a lender determination and carries no DSCR or screening claim."),
       ),
       propertyId,
       decision: {

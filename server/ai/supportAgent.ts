@@ -758,12 +758,12 @@ export const supportToolDefinitions = {
 
   get_rental_underwriting_view: {
     name: "get_rental_underwriting_view",
-    description: "Read the latest buy-and-hold or multifamily underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
+    description: "Read the latest buy-and-hold, multifamily or mobile-home park underwriting decision recorded for one property in this account, exactly as frozen when it was made. If none is recorded, the result says so — never reconstruct one from the property's numbers. It is not a lender determination. Read-only.",
     parameters: {
       type: "object",
       properties: {
         property_id: { type: "number", description: "The property's number in this account" },
-        strategy_pack: { type: "string", enum: ["buy_and_hold", "multifamily"], description: "Optional: read only this strategy's decisions" }
+        strategy_pack: { type: "string", enum: ["buy_and_hold", "multifamily", "mobile_home"], description: "Optional: read only this strategy's decisions" }
       },
       required: ["property_id"]
     }
