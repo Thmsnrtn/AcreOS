@@ -38,6 +38,11 @@ and database, and opens the signer's own link after every step.
 `withdrawSigningButton.test.tsx` covers the button. Eight breaks
 (each expiry dropped, each caller removed, each refusal removed) each turned it red.
 
+`documentStatusOnEdit.test.ts` pins the older rules of the same routes against a
+stand-in database, which the new step could not read. It now records each
+withdrawal: a refused edit makes none, a status change on a document out for
+signing makes one. Three breaks each turned it red.
+
 `npm run check`: rc 0
 
 **Left open**
