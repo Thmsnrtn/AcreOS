@@ -1,6 +1,6 @@
 import { db } from '../db';
-import { systemAlerts, organizations, leads, type Lead, type IrSeverity, coerceIrSeverity } from '@shared/schema';
-import { eq, and, gte, like, sql, ne, isNotNull } from 'drizzle-orm';
+import { systemAlerts, organizations, leads, type Lead, type IrSeverity, IR_SEVERITY_RANK, coerceIrSeverity } from '@shared/schema';
+import { eq, and, desc, inArray, like, sql, ne } from 'drizzle-orm';
 import {
   agingLeadCandidates,
   leadStageFigures,
@@ -161,6 +161,9 @@ export class AlertingService {
         const result = await rule.check(organizationId);
         if (result) {
           await this.createAlert(organizationId, rule.severity, result);
+        } else {
+          // Every rule's id is the alert type it raises.
+          await this.closeAlerts(organizationId, rule.id);
         }
       } catch (error) {
         logger.error(`[Alerting] Error checking rule ${rule.id}`, error);
@@ -168,40 +171,71 @@ export class AlertingService {
     }
   }
 
-  async createAlert(
-    organizationId: number | null,
+  /**
+   * One lasting condition is ONE open alert. The old lookup asked for a row
+   * created TODAY, so a condition that lasted a month left thirty open rows,
+   * each routed to the founder as if it were news, and nothing ever closed one.
+   *
+   * Same rule as portfolioHealth.ts: an open alert is brought up to date, a
+   * dismissed one stays dismissed while the condition lasts, and a new one is
+   * raised only when none is live. An alert that got more severe is news again.
+   *
+   * Returns true when a new alert was raised.
+   */
+  private async createAlert(
+    organizationId: number,
     severity: IrSeverity,
     alert: AlertResult
-  ): Promise<void> {
-    const today = clock.now();
-    today.setHours(0, 0, 0, 0);
-    
-    const existing = await db
-      .select()
-      .from(systemAlerts)
-      .where(
-        and(
-          organizationId ? eq(systemAlerts.organizationId, organizationId) : sql`1=1`,
-          eq(systemAlerts.alertType, alert.alertType),
-          ne(systemAlerts.status, 'resolved'),
-          gte(systemAlerts.createdAt, today)
-        )
+  ): Promise<boolean> {
+    const created = await db.transaction(async (tx) => {
+      // Two passes over one org at once must not both find nothing live.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`alerting:${organizationId}:${alert.alertType}`}))`,
       );
+      const isLive = and(eq(systemAlerts.alertType, alert.alertType), ne(systemAlerts.status, 'resolved'));
+      const [live] = await tx
+        .select({ id: systemAlerts.id, severity: systemAlerts.severity, status: systemAlerts.status })
+        .from(systemAlerts)
+        .where(and(eq(systemAlerts.organizationId, organizationId), isLive))
+        .orderBy(desc(systemAlerts.id))
+        .limit(1);
 
-    if (existing.length > 0) {
-      return;
-    }
+      if (live) {
+        // The copies the old daily rule left behind: the newest is kept.
+        await tx
+          .update(systemAlerts)
+          .set({ status: 'resolved', resolvedAt: clock.now() })
+          .where(and(eq(systemAlerts.organizationId, organizationId), isLive, ne(systemAlerts.id, live.id)));
 
-    const [created] = await db.insert(systemAlerts).values({
-      type: alert.alertType,
-      alertType: alert.alertType,
-      severity,
-      organizationId,
-      title: alert.title,
-      message: alert.message,
-      metadata: alert.metadata,
-      status: 'new',
-    }).returning();
+        if (IR_SEVERITY_RANK[severity] >= IR_SEVERITY_RANK[coerceIrSeverity(live.severity)]) {
+          if (live.status !== 'dismissed') {
+            await tx
+              .update(systemAlerts)
+              .set({ severity, title: alert.title, message: alert.message, metadata: alert.metadata })
+              .where(and(eq(systemAlerts.organizationId, organizationId), isLive, eq(systemAlerts.id, live.id)));
+          }
+          return null;
+        }
+        await tx
+          .update(systemAlerts)
+          .set({ status: 'resolved', resolvedAt: clock.now() })
+          .where(and(eq(systemAlerts.organizationId, organizationId), isLive, eq(systemAlerts.id, live.id)));
+      }
+
+      const [row] = await tx.insert(systemAlerts).values({
+        type: alert.alertType,
+        alertType: alert.alertType,
+        severity,
+        organizationId,
+        title: alert.title,
+        message: alert.message,
+        metadata: alert.metadata,
+        status: 'new',
+      }).returning();
+      return row;
+    });
+
+    if (!created) return false;
 
     logger.info(`[Alerting] Created ${severity} alert: ${alert.title}`);
 
@@ -229,6 +263,21 @@ export class AlertingService {
         });
       } catch {}
     }
+    return true;
+  }
+
+  /** The condition no longer holds: close every live alert about it. */
+  private async closeAlerts(organizationId: number, alertType: string): Promise<void> {
+    await db
+      .update(systemAlerts)
+      .set({ status: 'resolved', resolvedAt: clock.now() })
+      .where(
+        and(
+          eq(systemAlerts.organizationId, organizationId),
+          eq(systemAlerts.alertType, alertType),
+          ne(systemAlerts.status, 'resolved'),
+        )
+      );
   }
 
   async getAlerts(filters?: {
@@ -330,66 +379,96 @@ export class AlertingService {
   async checkLeadAging(organizationId: number): Promise<{ agingLeads: AgingLead[]; alertsCreated: number }> {
     const agingLeads = await this.gradeAgingLeads(organizationId);
     let alertsCreated = 0;
-    // One read for the day's open aging alerts, not one per lead: over the
+    // One read for the org's live aging alerts, not one per lead: over the
     // whole book the per-lead lookup was a query for every aging lead.
-    const openToday = await this.openLeadAgingAlertTypesToday(organizationId);
+    const live = await this.reconcileAgingAlerts(organizationId, new Set(agingLeads.map((l) => `lead_aging_${l.id}`)));
+
+    const severityMap: Record<'urgent' | 'warning' | 'info', IrSeverity> = {
+      urgent: 'critical',
+      warning: 'warning',
+      info: 'info',
+    };
+    const titleMap = {
+      urgent: 'Hot Lead Going Cold',
+      warning: 'Warm Lead Needs Attention',
+      info: 'Lead Going Stale',
+    };
 
     for (const aging of agingLeads) {
       const { urgency, nurturingStage: stage, daysSinceContact } = aging;
       const alertType = `lead_aging_${aging.id}`;
-      const existingAlert = openToday.has(alertType);
+      const severity = severityMap[urgency];
+      const message = `${aging.firstName} ${aging.lastName} (${stage} lead) hasn't been contacted in ${daysSinceContact} days. Score: ${aging.score ?? 'N/A'}.`;
 
-      if (!existingAlert) {
-        const severityMap: Record<'urgent' | 'warning' | 'info', IrSeverity> = {
-          urgent: 'critical',
-          warning: 'warning',
-          info: 'info',
-        };
-        const titleMap = {
-          urgent: 'Hot Lead Going Cold',
-          warning: 'Warm Lead Needs Attention',
-          info: 'Lead Going Stale',
-        };
-
-        await this.createAlert(organizationId, severityMap[urgency], {
-          alertType,
-          title: titleMap[urgency],
-          message: `${aging.firstName} ${aging.lastName} (${stage} lead) hasn't been contacted in ${daysSinceContact} days. Score: ${aging.score ?? 'N/A'}.`,
-          metadata: {
-            leadId: aging.id,
-            leadName: `${aging.firstName} ${aging.lastName}`,
-            nurturingStage: stage,
-            score: aging.score,
-            daysSinceContact,
-            lastContactedAt: aging.lastContactedAt,
-            urgency,
-          },
-        });
-        alertsCreated++;
+      const already = live.get(alertType);
+      if (
+        already &&
+        IR_SEVERITY_RANK[severity] >= IR_SEVERITY_RANK[coerceIrSeverity(already.severity)] &&
+        (already.status === 'dismissed' || already.message === message)
+      ) {
+        continue;
       }
+
+      const raised = await this.createAlert(organizationId, severity, {
+        alertType,
+        title: titleMap[urgency],
+        message,
+        metadata: {
+          leadId: aging.id,
+          leadName: `${aging.firstName} ${aging.lastName}`,
+          nurturingStage: stage,
+          score: aging.score,
+          daysSinceContact,
+          lastContactedAt: aging.lastContactedAt,
+          urgency,
+        },
+      });
+      if (raised) alertsCreated++;
     }
 
     return { agingLeads, alertsCreated };
   }
 
-  /** The alert types of this org's lead-aging alerts raised today and not resolved. */
-  private async openLeadAgingAlertTypesToday(organizationId: number): Promise<Set<string>> {
-    const today = clock.now();
-    today.setHours(0, 0, 0, 0);
-
-    const existing = await db
-      .select({ alertType: systemAlerts.alertType })
+  /**
+   * The org's live aging alerts by type, one per lead that is still aging.
+   * Closes the rest: the alert of a lead since contacted, closed or deleted,
+   * and the older copies the daily rule left for a lead still aging.
+   */
+  private async reconcileAgingAlerts(
+    organizationId: number,
+    stillAging: ReadonlySet<string>,
+  ): Promise<Map<string, { severity: string; status: string; message: string }>> {
+    const rows = await db
+      .select({
+        id: systemAlerts.id,
+        alertType: systemAlerts.alertType,
+        severity: systemAlerts.severity,
+        status: systemAlerts.status,
+        message: systemAlerts.message,
+      })
       .from(systemAlerts)
       .where(
         and(
           eq(systemAlerts.organizationId, organizationId),
-          like(systemAlerts.alertType, 'lead_aging_%'),
+          like(systemAlerts.alertType, 'lead\\_aging\\_%'),
           ne(systemAlerts.status, 'resolved'),
-          gte(systemAlerts.createdAt, today)
         )
-      );
+      )
+      .orderBy(desc(systemAlerts.id));
 
-    return new Set(existing.map((r) => r.alertType ?? '').filter(Boolean));
+    const live = new Map<string, { severity: string; status: string; message: string }>();
+    const toClose: number[] = [];
+    for (const { id, alertType, ...row } of rows) {
+      if (alertType === null || !stillAging.has(alertType) || live.has(alertType)) toClose.push(id);
+      else live.set(alertType, row);
+    }
+    for (let i = 0; i < toClose.length; i += 1000) {
+      await db
+        .update(systemAlerts)
+        .set({ status: 'resolved', resolvedAt: clock.now() })
+        .where(and(eq(systemAlerts.organizationId, organizationId), inArray(systemAlerts.id, toClose.slice(i, i + 1000))));
+    }
+    return live;
   }
 
   async getAgingLeads(organizationId: number, scope?: AssignedLeadScope): Promise<AgingLead[]> {
