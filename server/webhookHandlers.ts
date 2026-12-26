@@ -17,6 +17,7 @@ import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
 import { recordSense } from './services/autopilot/perception';
 import { subscriptionEndedPatch, subscriptionHasEnded } from './services/borrower/servicingPhase';
+import { storedSubscriptionStatus, tierForStripePrice } from "./services/stripeSubscriptionState";
 import { clock } from "./utils/clock";
 import { ORG_ERASURE_CANCELLATION_COMMENT } from "./services/orgErasureBilling";
 
@@ -1167,18 +1168,6 @@ export class WebhookHandlers {
         });
       }
 
-      // Map Stripe status to our status
-      const statusMap: Record<string, string> = {
-        active: 'active',
-        past_due: 'past_due',
-        unpaid: 'unpaid',
-        trialing: 'trialing',
-        canceled: 'cancelled',
-        incomplete: 'incomplete',
-        incomplete_expired: 'expired',
-        paused: 'paused',
-      };
-
       // Determine tier from product metadata, with a price-ID fallback
       // (roadmap W1.2): metadata-only resolution stranded paying customers on
       // free entitlements whenever `product.metadata.tier` was unset — and
@@ -1190,27 +1179,21 @@ export class WebhookHandlers {
 
       if (priceId) {
         const stripe = await getUncachableStripeClient();
-        const price = await stripe.prices.retrieve(priceId, { expand: ['product'] });
-        const product = price.product as Stripe.Product;
-        newTier = product.metadata?.tier;
-        if (!newTier) {
-          const { tierForStripePriceId } = await import('@shared/billing/tier-pricing');
-          const mapped = tierForStripePriceId(priceId);
-          if (mapped) {
-            newTier = mapped;
-            logger.warn(
-              `[webhook] product.metadata.tier missing for price ${priceId} — resolved tier "${mapped}" from the price-ID mapping. Fix the Stripe product metadata.`,
-            );
-          } else {
-            logger.error(
-              `[webhook] cannot resolve tier for price ${priceId}: no product metadata AND no STRIPE_PRICE_* mapping — org ${org.id} tier NOT updated`,
-            );
-          }
+        const { tier, source } = await tierForStripePrice(stripe, priceId);
+        newTier = tier ?? undefined;
+        if (source === 'price_id') {
+          logger.warn(
+            `[webhook] product.metadata.tier missing for price ${priceId} — resolved tier "${tier}" from the price-ID mapping. Fix the Stripe product metadata.`,
+          );
+        } else if (source === 'none') {
+          logger.error(
+            `[webhook] cannot resolve tier for price ${priceId}: no product metadata AND no STRIPE_PRICE_* mapping — org ${org.id} tier NOT updated`,
+          );
         }
       }
 
       const updates: Record<string, any> = {
-        subscriptionStatus: statusMap[subscription.status] || subscription.status,
+        subscriptionStatus: storedSubscriptionStatus(subscription.status),
         stripeSubscriptionId: subscription.id,
       };
       // A subscription that ENDS through an update (status → canceled)
