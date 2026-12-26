@@ -45,6 +45,7 @@ const SURFACES = [
   "client/src/components/help/HelpPanel.tsx",
   "client/src/components/property-analysis-chat.tsx",
   "client/src/components/support-content.tsx",
+  "client/src/components/support-tickets.tsx",
   "client/src/components/pax-copilot-rail.tsx",
   "client/src/pages/agent-detail.tsx",
 ] as const;
@@ -167,7 +168,7 @@ describe("customer model text — sweep over client/src", () => {
 
 /**
  * "0/5 messages this month" kept reading 0/5 after a turn. Measured, not
- * guessed: the SERVER counts correctly (`trackUsage(org.id, "ai_request")` on
+ * guessed: the SERVER counts correctly (`countPaxMessage` on
  * POST /api/ai/chat/stream, read back by getMonthlyAiRequestCount), so the
  * count was never wrong — the Pax page badge's query ["/api/usage"] was only
  * ever invalidated by pull-to-refresh, and the rail's `done` handler

@@ -12,6 +12,7 @@ import { GisFilters, type GisFilterState } from "@/components/gis-filters";
 import { usePersona, useTerm } from "@/hooks/use-persona";
 import { plural, usd } from "@/lib/format";
 import { propertyListNoun, propertyListTools } from "@/lib/propertyListFit";
+import { readScores } from "@shared/property/hazardRisk";
 
 export function PropertyListHeading({ count, HeadingTag }: { count: number | null; HeadingTag: "h1" | "h2" }) {
   const eyebrow = useTerm("properties.eyebrow");
@@ -110,8 +111,8 @@ export interface PropertyCardFactsProps {
 }
 
 function distressScore(property: PropertyCardFactsProps["property"]): number | null {
-  const e = property.enrichmentData as { scores?: { overallScore?: number; investmentScore?: number } } | null | undefined;
-  return e?.scores?.overallScore ?? e?.scores?.investmentScore ?? null;
+  const scores = readScores(property.enrichmentData as Parameters<typeof readScores>[0]);
+  return scores.overallScore ?? scores.investmentScore ?? null;
 }
 
 export function PropertyCardFacts({ property, monthlyRentCents, rentUnreadable = false, daysInPortfolio }: PropertyCardFactsProps) {

@@ -1304,7 +1304,7 @@ export class DataSourceBroker {
     const capClass = extended.capabilityClass;
     const suitability = capClass
       ? (["I","II","III"].includes(capClass) ? "prime" : ["IV","V"].includes(capClass) ? "suitable" : "limited")
-      : "good";
+      : null; // no capability class, no rating (this said "good" until 2026-12-21)
 
     return {
       soilType: basicRow?.muname || "Unknown",

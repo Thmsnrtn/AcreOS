@@ -198,6 +198,7 @@ describe("sendPushToOrg — recipient gate (respect mute)", () => {
 describe("pushOrgEvent — best effort", () => {
   const event = {
     family: "ladder_ready" as const,
+    about: { kind: "no_record" } as const,
     title: "t",
     body: "b",
     url: "/finance",
@@ -256,7 +257,8 @@ describe("pushOrgEvent — best effort", () => {
 
 describe("pushOrgEvent — stored preferences gate the fan-out (founder decision 2026-11-10: respect mute)", () => {
   const event = {
-    family: "ladder_ready" as const, // maps to finance.payment_missed
+    family: "ladder_ready" as const,
+    about: { kind: "no_record" } as const, // maps to finance.payment_missed
     title: "t",
     body: "b",
     url: "/finance",

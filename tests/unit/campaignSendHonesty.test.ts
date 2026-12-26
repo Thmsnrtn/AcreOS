@@ -273,7 +273,7 @@ describe("send-email: no counterparty email identity", () => {
     expect(S.refunds).toEqual([]);
   });
 
-  it("the org's OWN SES account carries the send — no AcreOS charge", async () => {
+  it("the org's OWN SES account carries the send — no Eighty Chains charge", async () => {
     S.identity = { canSend: true, ownSesCredentials: true, verifiedDomain: false };
     S.leads.set(1, lead(1));
     const r = res();
@@ -284,7 +284,7 @@ describe("send-email: no counterparty email identity", () => {
 });
 
 describe("send-sms: BYO sends are not billed twice", () => {
-  it("a text on the org's own Twilio number costs no AcreOS credits", async () => {
+  it("a text on the org's own Twilio number costs no Eighty Chains credits", async () => {
     S.campaignType = "sms";
     S.byoSms = true;
     S.leads.set(1, lead(1));

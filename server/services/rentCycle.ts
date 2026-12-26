@@ -8,7 +8,8 @@
  *      existed as an operator-triggered action: a landlord who never pressed
  *      "generate scheduled" had an EMPTY rent_charges table, so every arrears
  *      number computed over rent that was owed and never recorded. This cycle
- *      runs it for every org with a generatable lease, through today.
+ *      runs it for every org with a generatable lease, through today, and for
+ *      no month before AcreOS was tracking the lease (`trackedFromMonths`).
  *      Generation is idempotent twice over (the planner subtracts periods
  *      already on the ledger; the insert is ON CONFLICT DO NOTHING), so a
  *      rerun — or the operator ALSO pressing the button — posts nothing twice.
@@ -177,8 +178,12 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
     for (const { organizationId } of orgRows) {
       try {
         // A demonstration lease ("Try with sample data") is not rent anyone
-        // owes: the cycle posts nothing against it (realLeasesOnly).
-        const gen = await generateScheduledCharges({ organizationId, throughDate: todayIso, realLeasesOnly: true });
+        // owes: the cycle posts nothing against it (realLeasesOnly). Nor does it
+        // post months from before AcreOS was tracking a lease (fromTrackedMonth):
+        // nobody has looked at them, and they stay on the operator's Rent due list.
+        const gen = await generateScheduledCharges({
+          organizationId, throughDate: todayIso, realLeasesOnly: true, fromTrackedMonth: true,
+        });
         result.orgsGenerated += 1;
         result.chargesInserted += gen.inserted;
       } catch (err) {

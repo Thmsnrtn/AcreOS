@@ -374,7 +374,7 @@ export function FirstTimeVisitBanner() {
                 <Lightbulb className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <p className="font-medium">Welcome to AcreOS!</p>
+                <p className="font-medium">Welcome to Eighty Chains!</p>
                 <p className="text-sm text-muted-foreground">
                   Look for the yellow hints to learn about key features.
                 </p>

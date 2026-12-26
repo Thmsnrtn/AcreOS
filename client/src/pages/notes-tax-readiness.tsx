@@ -1,5 +1,6 @@
 /**
- * /notes/tax-readiness — 1099-INT pre-flight panel for note investors.
+ * /notes/tax-readiness — Form 1098 list and issue (Form1098Panel), then the
+ * 1099-INT pre-flight panel for note investors.
  *
  * Linnea: "I have to send a 1099-INT to every borrower who paid me $600+
  * in interest in the calendar year." — that premise is the defect. Interest
@@ -34,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Form1098Panel } from "@/components/notes/Form1098Panel";
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
@@ -92,7 +94,7 @@ const CURRENT_YEAR = new Date().getFullYear();
 const DEFAULT_YEAR = CURRENT_YEAR - 1; // Most users want the previous tax year
 
 export default function NotesTaxReadinessPage() {
-  useDocumentTitle("Tax readiness — AcreOS");
+  useDocumentTitle("Tax readiness — Eighty Chains");
   const { toast } = useToast();
   const [taxYear, setTaxYear] = useState(DEFAULT_YEAR);
   const [batchResult, setBatchResult] = useState<BatchResponse | null>(null);
@@ -178,7 +180,13 @@ export default function NotesTaxReadinessPage() {
   return (
     <PageShell label="Tax readiness">
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">1099-INT readiness</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Tax readiness</h1>
+      </div>
+
+      <Form1098Panel />
+
+      <div className="mb-6">
+        <h2 className="text-lg font-semibold tracking-tight">1099-INT readiness</h2>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
           Pre-flight check for year-end interest reporting. This counts notes on which you
           RECEIVED ≥ $600 of interest during the tax year and shows W-9 / TIN blockers.

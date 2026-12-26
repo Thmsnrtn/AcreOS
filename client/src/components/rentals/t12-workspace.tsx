@@ -59,6 +59,8 @@ import {
 interface T12MonthRow {
   month: string; // YYYY-MM
   incomeCents: number;
+  rentIncomeCents: number;
+  stayIncomeCents: number;
   operatingExpenseCents: number;
   byCategoryCents: Partial<Record<PropertyExpenseCategory, number>>;
   noiCents: number;
@@ -66,6 +68,8 @@ interface T12MonthRow {
 
 interface T12Totals {
   incomeCents: number;
+  rentIncomeCents: number;
+  stayIncomeCents: number;
   operatingExpenseCents: number;
   byCategoryCents: Partial<Record<PropertyExpenseCategory, number>>;
   noiCents: number;
@@ -77,6 +81,7 @@ interface T12Response {
   basis: "cash";
   months: T12MonthRow[];
   totals: T12Totals;
+  stays: { checkedOut: number; withoutPayout: number; notMarkedCheckedOut: number };
 }
 
 interface PropertySummary {
@@ -135,6 +140,8 @@ export function T12Workspace() {
   });
 
   const data = t12Query.data;
+  // A property with no stays keeps the one income line it always had.
+  const hasStays = !!data && (data.stays.checkedOut > 0 || data.stays.notMarkedCheckedOut > 0);
 
   // Operating categories that actually appear across the window, in Schedule-E
   // order. Only operating categories reach the grid (the server excludes the two
@@ -156,8 +163,8 @@ export function T12Workspace() {
           </CardTitle>
           <CardDescription>
             What this building actually collected and spent, month by month, for the last twelve
-            months — the cash-basis check on a seller's pro-forma. Income is rent received; net
-            operating income is income minus operating expenses (mortgage interest and depreciation
+            months — the cash-basis check on a seller's pro-forma. Income is rent received
+            and, for short-term stays, the payouts you recorded; net operating income is income minus operating expenses (mortgage interest and depreciation
             are kept out of it). A month with nothing recorded shows $0, never a guessed or averaged
             number.
           </CardDescription>
@@ -237,10 +244,26 @@ export function T12Workspace() {
                     </tr>
                   </thead>
                   <tbody>
-                    {/* Income — rent received, cash basis. */}
+                    {/* Short-term stays are their own line, and so is the rent beside them. */}
+                    {hasStays && ([
+                      ["rent", "Long-term rent received", "rentIncomeCents"],
+                      ["stays", "Stays (payouts, by check-out)", "stayIncomeCents"],
+                    ] as const).map(([key, label, field]) => (
+                      <tr key={key} className="border-b border-border/30" data-testid={`t12-row-income-${key}`}>
+                        <th scope="row" className="px-3 py-2 text-left font-normal text-muted-foreground sticky left-0 bg-background z-docked">
+                          {label}
+                        </th>
+                        {data.months.map((m) => (
+                          <td key={m.month} className="px-3 py-2 text-right tabular-nums text-muted-foreground">{fmtUsd0(m[field])}</td>
+                        ))}
+                        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{fmtUsd0(data.totals[field])}</td>
+                      </tr>
+                    ))}
+
+                    {/* Income — cash basis. */}
                     <tr className="border-b border-border/40" data-testid="t12-row-income">
                       <th scope="row" className="px-3 py-2 text-left font-medium sticky left-0 bg-background z-docked">
-                        Income (rent received)
+                        {hasStays ? "Total income" : "Income (rent received)"}
                       </th>
                       {data.months.map((m) => (
                         <td key={m.month} className="px-3 py-2 text-right tabular-nums">{fmtUsd0(m.incomeCents)}</td>
@@ -290,9 +313,22 @@ export function T12Workspace() {
                 </table>
               </div>
 
+              {data.stays.withoutPayout > 0 && (
+                <p className="text-sm" data-testid="t12-stays-without-payout">
+                  {data.stays.withoutPayout} checked-out {data.stays.withoutPayout === 1 ? "stay has" : "stays have"} no payout
+                  recorded, so income leaves {data.stays.withoutPayout === 1 ? "it" : "them"} out.
+                </p>
+              )}
+              {data.stays.notMarkedCheckedOut > 0 && (
+                <p className="text-sm" data-testid="t12-stays-not-checked-out">
+                  {data.stays.notMarkedCheckedOut} {data.stays.notMarkedCheckedOut === 1 ? "stay is" : "stays are"} past the
+                  check-out date but not marked checked out, so income leaves {data.stays.notMarkedCheckedOut === 1 ? "it" : "them"} out.
+                  Mark {data.stays.notMarkedCheckedOut === 1 ? "it" : "them"} checked out on the Bookings tab.
+                </p>
+              )}
               <p className="text-micro text-muted-foreground">
                 Cash basis: income is rent received in the month, not rent charged, so a late payment
-                counts when it arrives. A $0 in any month means nothing was recorded that month — it
+                counts when it arrives.{hasStays ? " A stay counts in the month it checked out, at the payout you recorded." : ""} A $0 in any month means nothing was recorded that month — it
                 is a real zero, never an estimate. Record operating costs on the Expenses tab to fill
                 the expense rows; mortgage interest and depreciation are stored there but kept out of
                 NOI.

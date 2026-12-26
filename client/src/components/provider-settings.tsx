@@ -2,7 +2,7 @@
  * Service status — which channels are ready and what each send costs.
  *
  * C1 legibility (2026-07-09): rewritten in consequence language. This
- * card answers two customer questions — "can AcreOS do X for me right
+ * card answers two customer questions — "can Eighty Chains do X for me right
  * now?" and "what does one X cost?" — using only what the server
  * actually reports (/api/organization/providers). The old version
  * leaked internal routing trivia (model names, $/M-token prices) as
@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOrganization } from "@/hooks/use-organization";
-import { planMayListByok } from "@/lib/byok-plan";
+import { planMayListByok, tierInEffect } from "@/lib/byok-plan";
 import { CheckCircle2, XCircle, Cpu, MessageSquare, Mail } from "lucide-react";
 import { PAX_RULES_COPY } from "@shared/pax-glossary-core";
 
@@ -37,7 +37,7 @@ function AiKeyChip() {
   // A free org gets 403 from /api/byok: ask only once the plan is known to
   // allow it. Free orgs run on the platform's AI, which is what the chip says.
   const { data: organization, isError: organizationFailed } = useOrganization();
-  const mayList = planMayListByok(organization?.subscriptionTier);
+  const mayList = planMayListByok(tierInEffect(organization));
   const { data, isLoading } = useQuery<ByokStatusResponse>({ queryKey: ["/api/byok"], enabled: mayList });
   // The plan could not be read, so which key Pax runs on is unknown: say
   // nothing rather than wait on a skeleton that will never resolve.
@@ -142,7 +142,7 @@ export function ProviderSettings() {
             AI
           </CardTitle>
           <CardDescription>
-            Pax, deal analysis, and drafting. AcreOS picks the cheapest AI that can handle each job, so
+            Pax, deal analysis, and drafting. Eighty Chains picks the cheapest AI that can handle each job, so
             routine work never runs up your bill.
           </CardDescription>
         </CardHeader>

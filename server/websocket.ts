@@ -348,7 +348,7 @@ class AcreOSWebSocketServer {
   /**
    * Broadcast an event to all clients subscribed to a channel.
    */
-  broadcast(channel: string, type: string, payload: Record<string, any>): void {
+  broadcast(channel: string, type: string, payload: Record<string, any>, to?: (userId: string) => boolean): void {
     const event: WSEvent = {
       type,
       channel,
@@ -357,7 +357,7 @@ class AcreOSWebSocketServer {
     };
 
     for (const client of this.clients.values()) {
-      if (client.subscribedChannels.has(channel)) {
+      if (client.subscribedChannels.has(channel) && (!to || to(client.userId))) {
         this.sendToClient(client, event);
       }
     }
@@ -366,8 +366,8 @@ class AcreOSWebSocketServer {
   /**
    * Send an event to all clients of a specific organization.
    */
-  broadcastToOrg(organizationId: number, type: string, payload: Record<string, any>): void {
-    this.broadcast(`org:${organizationId}`, type, payload);
+  broadcastToOrg(organizationId: number, type: string, payload: Record<string, any>, to?: (userId: string) => boolean): void {
+    this.broadcast(`org:${organizationId}`, type, payload, to);
   }
 
   /**

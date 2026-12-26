@@ -84,7 +84,7 @@ export class SupportBrainService {
   ): Promise<ClassificationResult> {
     const playbooks = await storage.getSupportPlaybooks();
 
-    const systemPrompt = `You are a support case classifier for AcreOS, a land investment management platform.
+    const systemPrompt = `You are a support case classifier for Eighty Chains, a land investment management platform.
 
 Analyze the user's message and classify it:
 1. Category: One of: billing, technical, account, feature, bug, data, integration, other
@@ -383,7 +383,7 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
           return {
             success: false,
             message:
-              "No credit added. Support credits only return what a failed action cost, and charges for failures the platform detects are refunded automatically. A person will check any charge you think was not.",
+              "No credit added. Support credits only return what a failed action cost, and charges for failures the platform detects are refunded automatically. This case is passed to the Eighty Chains team; if you think a charge was missed, say which one here.",
             data: { amount: 0, refused: "no_failed_charge_to_refund" },
           };
         }
@@ -440,7 +440,7 @@ Account Info:
 - Actions Completed: ${actionsTaken.join(", ")}
 `;
 
-    const systemPrompt = `You are a helpful support agent for AcreOS, a land investment management platform.
+    const systemPrompt = `You are a helpful support agent for Eighty Chains, a land investment management platform.
 Generate a friendly, professional response based on the actions taken and account context.
 Keep the response concise but helpful. Do not use emojis.
 
@@ -494,7 +494,7 @@ Adapt this template with the specific details from the context. Be conversationa
     const org = await storage.getOrganization(organizationId);
     const balance = await creditService.getBalance(organizationId);
 
-    const systemPrompt = `You are a helpful support agent for AcreOS, a land investment management platform.
+    const systemPrompt = `You are a helpful support agent for Eighty Chains, a land investment management platform.
 Help the user with their question based on the conversation history and account context.
 
 Account Context:
@@ -502,7 +502,7 @@ Account Context:
 - Credit Balance: $${(balance / 100).toFixed(2)}
 - Case Category: ${supportCase.category}
 
-AcreOS Features:
+Eighty Chains Features:
 - CRM for managing land leads (buyers and sellers)
 - Property inventory tracking
 - Note/loan management for seller financing
@@ -511,7 +511,7 @@ AcreOS Features:
 - Deal pipeline tracking
 
 Keep responses concise, professional, and helpful. Do not use emojis.
-If you cannot resolve the issue, say you will escalate to a human.
+If you cannot resolve the issue, say so plainly and tell the user the case stays open here. Never say that a person, a specialist or a support agent is reviewing it or will reply by a certain time.
 
 ${USER_DATA_SYSTEM_CLAUSE}`;
 
@@ -544,7 +544,7 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
 
       const validated = validatePaxResponse(
         content ||
-          "I apologize, but I am having trouble understanding your request. Let me connect you with a human support agent.",
+          "I couldn't work out an answer to that. Your case stays open. Tell me what you were trying to do and what happened instead, and I will try again.",
         { source: "supportBrain.contextualResponse", organizationId },
       );
       const aiResponse = validated.response;
@@ -578,9 +578,12 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
       escalationReason: reason,
     });
 
-    const response = `I've reviewed your case and believe it's best handled by our team directly, so I've escalated it to a human. A human will be on this shortly — typically within minutes during business hours, and within a few hours otherwise.
+    // True of the system as it is: the case is flagged to the Eighty Chains team
+    // (notifyFounderOfTicket below) and stays open. No support staff sit on a
+    // queue, so no response time is stated.
+    const response = `I couldn't settle this one myself, so I've passed your case to the Eighty Chains team. I can't tell you when they will answer. Your case stays open, and a reply will appear here in this conversation.
 
-In the meantime, is there anything else I can help you with?`;
+If there is anything else that would help them, add it here.`;
 
     await storage.createSupportMessage({
       caseId: supportCase.id,

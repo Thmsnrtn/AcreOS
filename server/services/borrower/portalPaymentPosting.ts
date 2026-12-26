@@ -866,7 +866,7 @@ async function reportUnappliedOverpayment(p: {
  *
  * WHO COLLECTED IT. The charge is a direct charge on the lender's own
  * connected processor (founder ruling 2026-07-29, "be the rail, not the
- * provider") — AcreOS never held this money and took no cut of it. The
+ * provider") — Eighty Chains never held this money and took no cut of it. The
  * receipt says so, and names the lender when the org has a name on file; it
  * degrades to "your lender" rather than inventing one.
  *
@@ -913,7 +913,7 @@ async function sendBorrowerPaymentReceipt(
       posted.unappliedCents > 0
         ? `Your payment was $${(posted.unappliedCents / 100).toFixed(2)} more than the remaining payoff. That amount was not applied to your loan — ${collector} will return it or contact you about it.`
         : null;
-    const custodyLine = `This payment was collected by ${collector}. AcreOS is the software your lender uses — it doesn't hold your payment or take a share of it.`;
+    const custodyLine = `This payment was collected by ${collector}. Eighty Chains is the software your lender uses — it doesn't hold your payment or take a share of it.`;
 
     const result = await emailService.sendEmail({
       organizationId: note.organizationId,

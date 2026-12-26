@@ -78,7 +78,7 @@ const ORIGINATED_NOTE_FIELDS = [
   { value: "__skip__", label: "— Skip this column —" },
 ];
 
-// Auto-detect AcreOS field from a raw CSV column header
+// Auto-detect Eighty Chains field from a raw CSV column header
 function autoDetectField(csvCol: string, intent: ImportIntent): string {
   const lower = csvCol.toLowerCase().replace(/[_\s-]+/g, "");
   if (lower.includes("borrowerfirst") || lower === "firstname") return "borrowerFirstName";
@@ -365,7 +365,7 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
               <div className="grid grid-cols-3 bg-muted/50 px-4 py-2.5 text-xs font-semibold text-muted-foreground">
                 <div>CSV column</div>
                 <div>Sample value</div>
-                <div>Map to AcreOS field</div>
+                <div>Map to Eighty Chains field</div>
               </div>
               <div className="divide-y divide-border/50 max-h-64 overflow-y-auto">
                 {csvColumns.map((col) => (
@@ -378,7 +378,7 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
                       value={fieldMap[col] || "__skip__"}
                       onValueChange={(val) => setFieldMap((prev) => ({ ...prev, [col]: val }))}
                     >
-                      <SelectTrigger className="h-8 text-xs" aria-label={`AcreOS field for ${col}`}>
+                      <SelectTrigger className="h-8 text-xs" aria-label={`Eighty Chains field for ${col}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>

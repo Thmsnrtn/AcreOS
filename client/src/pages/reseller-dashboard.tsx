@@ -534,7 +534,7 @@ function WhiteLabelPanel() {
     accentColor: "#16a34a",
     fontFamily: "Inter, sans-serif",
     supportEmail: "",
-    footerText: "Powered by AcreOS",
+    footerText: "Powered by Eighty Chains",
   });
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [preview, setPreview] = useState(false);

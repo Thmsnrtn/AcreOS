@@ -12,14 +12,14 @@
  * `craftStandardPrompt()` into its system prompt so generation is shaped by it
  * from the start — and a future taste-judge can gate against the same bar.
  *
- * Aligned with AcreOS's existing voice (mechanics-first, no hype — see the
+ * Aligned with Eighty Chains' existing voice (mechanics-first, no hype — see the
  * landing-voice + voice-linter doctrine) and the elite, multi-dimensional bar.
  */
 
 export type CraftSurface = "marketing" | "outreach" | "social" | "support" | "content" | "generic";
 
 /** The universal bar — applies to every outward action. */
-const CORE_STANDARD = `You are acting on behalf of AcreOS, in public, to real people. Hold every
+const CORE_STANDARD = `You are acting on behalf of Eighty Chains, in public, to real people. Hold every
 outward artifact to a craft bar: tasteful, genuinely human, best-in-class, and
 tactful — the perspective of a discerning, respectful operator, never a bot and
 never a growth-hacker.

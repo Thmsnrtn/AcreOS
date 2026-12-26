@@ -27,7 +27,7 @@ describe("golden max-bid cases", () => {
   for (const c of golden.cases) {
     it(c.name, () => {
       const out = deriveMaxBid(c.input);
-      expect(out.label).toMatch(/^A screen: .*Arithmetic on your inputs, not an appraisal; AcreOS does not decide which liens survive a sale\.$/);
+      expect(out.label).toMatch(/^A screen: .*Arithmetic on your inputs, not an appraisal; Eighty Chains does not decide which liens survive a sale\.$/);
       if (c.expected.status === "refused") {
         expect(out.status).toBe("refused");
         if (out.status === "refused") expect(out.missing.map((m) => m.key)).toEqual(c.expected.missingKeys);

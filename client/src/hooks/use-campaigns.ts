@@ -211,11 +211,11 @@ export function useCampaignOptimizations(campaignId: number) {
 
 export interface OptimizeResult {
   success: boolean;
-  /** "rules": the AI was unavailable — built-in rule-based suggestions. "none": every benchmark met, no AI call. */
-  source: "ai" | "rules" | "none";
+  /** "rules": the AI was unavailable — built-in rule-based suggestions. "none": every benchmark met, no AI call. "no_replies": no reply is logged, so there was nothing to analyze. */
+  source: "ai" | "rules" | "none" | "no_replies";
   campaignId: number;
-  metrics: Record<string, number>;
-  score: number;
+  metrics: Record<string, number | null>;
+  score: number | null;
   suggestionsGenerated: number;
   suggestions: CampaignOptimization[];
 }
@@ -272,7 +272,8 @@ export interface MailAttributionData {
   totalSent: number;
   totalCostCents: number;
   attributedResponses: number;
-  responseRate: number;
+  /** Null when no reply is logged: that is not a measured 0%. */
+  responseRate: number | null;
   costPerResponse: number | null;
   estimatedDeliveryDate: string | null;
   /**
@@ -498,7 +499,7 @@ export function useSendCampaign() {
               outcomeUnknown(err)
                 ? {
                     message:
-                      "AcreOS did not get an answer for the last group, so some of them may have been reached. " +
+                      "Eighty Chains did not get an answer for the last group, so some of them may have been reached. " +
                       "Wait a minute before trying again. Anyone already recorded as sent is skipped.",
                     unknown: batch.length,
                   }

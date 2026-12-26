@@ -26,6 +26,7 @@
 
 import type { Organization, TeamMember } from "./schema";
 import type { User } from "./models/auth";
+import type { SubscriptionTier } from "./billing/tier-limits";
 
 /** The five team roles (mirrors `ROLES` in server/utils/permissions.ts). */
 export type ViewerRole = "owner" | "admin" | "member" | "va" | "viewer";
@@ -73,7 +74,7 @@ export function toAuthUserView(user: User, isFounder: boolean): AuthUserView {
  *
  *   id                  layout-sidebar + usePaxNeedsYou (realtime channel), use-sovereign-dashboard
  *   name                settings, onboarding-v2, AssignmentPanel
- *   subscriptionTier    settings, getting-started-checklist
+ *   subscriptionTier    settings, getting-started-checklist (the plan the org is ON and billed for)
  *   subscriptionStatus  settings (plan card)
  *   trialUsed           settings (plan card)
  *   isFounder           settings, low-balance-alert
@@ -96,7 +97,12 @@ const ORGANIZATION_VIEW_FIELDS = [
 ] as const satisfies readonly (keyof Organization)[];
 
 export type OrganizationViewField = (typeof ORGANIZATION_VIEW_FIELDS)[number];
-export type OrganizationView = Pick<Organization, OrganizationViewField>;
+/**
+ * `effectiveTier` is computed, not a column: the tier whose features apply now,
+ * "pro" during an open trial (server/services/effectiveTier.ts). Feature gates
+ * in the client read it; "current plan" displays read subscriptionTier.
+ */
+export type OrganizationView = Pick<Organization, OrganizationViewField> & { effectiveTier: SubscriptionTier };
 
 /**
  * Per-role allowlist. Identical today (see above); keyed by role so a field
@@ -110,8 +116,12 @@ const ORGANIZATION_VIEW_FIELDS_BY_ROLE: Record<ViewerRole, readonly Organization
   viewer: ORGANIZATION_VIEW_FIELDS,
 };
 
-export function toOrganizationView(org: Organization, role: ViewerRole): OrganizationView {
-  return pick(org, ORGANIZATION_VIEW_FIELDS_BY_ROLE[role]) as OrganizationView;
+export function toOrganizationView(
+  org: Organization,
+  role: ViewerRole,
+  effectiveTier: SubscriptionTier,
+): OrganizationView {
+  return { ...pick(org, ORGANIZATION_VIEW_FIELDS_BY_ROLE[role]), effectiveTier } as OrganizationView;
 }
 
 // ─── GET /api/team ──────────────────────────────────────────────────────────

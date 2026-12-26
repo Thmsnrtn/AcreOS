@@ -192,7 +192,7 @@ async function assertOwnsNoLiveBilling(owned: Awaited<ReturnType<typeof ownedOrg
   if (live.length > 0) {
     throw new DsarErasureRefusedError(
       "OWNS_ORG_WITH_LIVE_BILLING",
-      `This person owns ${live.map((o) => `organization #${o.organizationId}`).join(", ")} with a live AcreOS subscription, which would keep charging with nobody able to cancel it. Nothing was changed. First erase the organization (that cancels its subscription), transfer it to another owner, or cancel the subscription in Stripe, effective immediately. Then run this erasure again.`,
+      `This person owns ${live.map((o) => `organization #${o.organizationId}`).join(", ")} with a live Eighty Chains subscription, which would keep charging with nobody able to cancel it. Nothing was changed. First erase the organization (that cancels its subscription), transfer it to another owner, or cancel the subscription in Stripe, effective immediately. Then run this erasure again.`,
       { organizations: live },
     );
   }
@@ -342,6 +342,8 @@ const LEAD_ERASURE_FIELDS = [
   "city",
   "zip",
   "doNotContact",
+  "taxId",
+  "taxIdType",
 ] as const;
 
 /**
@@ -355,8 +357,10 @@ const LEAD_ERASURE_FIELDS = [
  * address / city / zip are nulled — all three are nullable. `state`,
  * `propertyAddress` and the parcel fields describe the parcel, not the
  * person, and are left as the org's record. firstName/lastName are NOT NULL,
- * hence placeholders. `taxId` is never written (borrowers are refused before
- * this runs). `deletedAt` is never set — soft-deleting would hide the lead
+ * hence placeholders. `taxId` / `taxIdType` are cleared: a borrower of record is
+ * refused before this runs, but a person who was once a loan's borrower and is
+ * no longer on one can still have a tax id here (recorded from Tax readiness),
+ * and nothing requires keeping it. `deletedAt` is never set — soft-deleting would hide the lead
  * from the org's own records and is a separate decision.
  *
  * Carries its own org scope: the update is filtered by `organizationId` as
@@ -373,6 +377,8 @@ async function anonymizeLeadContactFields(organizationId: number, leadId: number
     city: null,
     zip: null,
     doNotContact: true,
+    taxId: null,
+    taxIdType: null,
   }).where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId))).returning({ id: leads.id });
   return updated.length;
 }
@@ -638,7 +644,7 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
       // S-3: the Clerk identity is an external system; this action makes no
       // external call. The founder deletes it out-of-band.
       operatorFollowUps: [
-        `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the AcreOS users row only; the Clerk user was not deleted (S-3).`,
+        `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the Eighty Chains users row only; the Clerk user was not deleted (S-3).`,
         ...keptCustomers.map(
           (o) => `Organization #${o.orgId}, which this person owned, still has Stripe customer ${o.stripeCustomerId}; it holds a billing name, email and payment method. Remove them in Stripe if they are this person's.`,
         ),

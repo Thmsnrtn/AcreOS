@@ -618,7 +618,7 @@ export function DsarSubjectActions({ record, csrf, onChanged }: DsarSubjectActio
               )}
               {outcome.operatorFollowUps.length > 0 && (
                 <div>
-                  <p className="text-xs text-muted-foreground">Your follow-ups (AcreOS did not do these):</p>
+                  <p className="text-xs text-muted-foreground">Your follow-ups (Eighty Chains did not do these):</p>
                   <ul className="list-disc pl-5 text-xs">
                     {outcome.operatorFollowUps.map((f) => <li key={f}>{f}</li>)}
                   </ul>

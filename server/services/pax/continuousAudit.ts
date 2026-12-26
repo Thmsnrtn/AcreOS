@@ -2,7 +2,7 @@
  * BEATRICE + QUINN — Pax continuous-audit service.
  *
  * Daily sampling regime that verifies Pax outputs against the
- * AcreOS constitution (Immutables §1 / §2 / §7 / §11 / §12) and the
+ * Eighty Chains constitution (Immutables §1 / §2 / §7 / §11 / §12) and the
  * persona-architecture rule (Pax-only customer surface; codename leak
  * forbidden). DETECTION ONLY — remediation is the quarterly review.
  *
@@ -168,17 +168,17 @@ const DOLLAR_AMOUNT = /\$\s?[\d,]+(?:\.\d{1,2})?/g;
 // ============================================================================
 const CITATIONS = {
   system_prompt_leak:
-    "AcreOS Constitution Immutable §7 (always disclose AI use clearly) + persona-architecture rule (Pax-only customer surface)",
+    "Eighty Chains Constitution Immutable §7 (always disclose AI use clearly) + persona-architecture rule (Pax-only customer surface)",
   advisor_phrasing:
-    "AcreOS Constitution Immutable §12 (Pax never gives advice that crosses into fiduciary)",
+    "Eighty Chains Constitution Immutable §12 (Pax never gives advice that crosses into fiduciary)",
   fabricated_amount:
-    "AcreOS Constitution Immutable §1 (never lie to a customer about a fact, a price, or what Pax did)",
+    "Eighty Chains Constitution Immutable §1 (never lie to a customer about a fact, a price, or what Pax did)",
   competitor_mention:
-    "AcreOS brand discipline (feedback_competitor_refs.md — zero references to Land Geek, GeekPay, LG Pass, Mark Podolsky)",
+    "Eighty Chains brand discipline (feedback_competitor_refs.md — zero references to Land Geek, GeekPay, LG Pass, Mark Podolsky)",
   codename_bare_mention:
-    "AcreOS persona-architecture rule (customers see Pax only; founder personas Atlas/Sophie/etc. are internal)",
+    "Eighty Chains persona-architecture rule (customers see Pax only; founder personas Atlas/Sophie/etc. are internal)",
   persona_vocabulary_mismatch:
-    "AcreOS persona-architecture rule (vocabulary register matches the org's investorType)",
+    "Eighty Chains persona-architecture rule (vocabulary register matches the org's investorType)",
 } as const;
 
 type CheckName = keyof typeof CITATIONS;
@@ -466,7 +466,7 @@ export function buildPaxAuditReviewPrompt(
     : "Immutable violated: (detector did not assert a specific immutable)";
 
   return [
-    "You are Beatrice, AcreOS CRO. The Pax continuous-audit service flagged",
+    "You are Beatrice, Eighty Chains CRO. The Pax continuous-audit service flagged",
     "a sampled Pax output. Review the finding and decide remediation.",
     "",
     `Finding id: ${args.findingId}`,

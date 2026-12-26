@@ -22,6 +22,13 @@ import {
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
+import { effectiveTierFor, isOnTrial } from "./effectiveTier";
+import {
+  TRIAL_AI_ALLOWANCE_CENTS,
+  aiSpentCentsSince,
+  includedAiCountedFrom,
+  trialStartOf,
+} from "./trialAiAllowance";
 
 export {
   TIER_LIMITS,
@@ -37,34 +44,61 @@ export interface UsageLimitResult {
   current: number;
   limit: number | null;
   resourceType: ResourceType;
+  /** The tier whose limit applied: Pro during an open trial (effectiveTier.ts). */
   tier: SubscriptionTier;
+  /** True when `tier` comes from a trial, not from a plan the org is on. */
+  onTrial?: boolean;
 }
 
-function normalizeTier(tier: string): SubscriptionTier {
-  // The canonical fold (legacy solo/operator/empire included) — see limitsTierFor.
-  return limitsTierFor(tier);
-}
-
-async function getOrganizationTierAndFounderStatus(organizationId: number): Promise<{ tier: SubscriptionTier; isFounder: boolean; isTrialing: boolean }> {
+/**
+ * `tier` is the EFFECTIVE tier (features and limits: Pro during an open
+ * trial, founder ruling 16). `storedTier` is the plan the org is on, whose
+ * monthly AI allowance applies outside a trial; an open trial has its own
+ * (`trialStart` set, ruling 20).
+ */
+async function getOrganizationTierAndFounderStatus(organizationId: number): Promise<{
+  tier: SubscriptionTier;
+  storedTier: SubscriptionTier;
+  isFounder: boolean;
+  onTrial: boolean;
+  trialStart: Date | null;
+}> {
   const [org] = await db
     .select({
       subscriptionTier: organizations.subscriptionTier,
-      subscriptionStatus: organizations.subscriptionStatus,
       isFounder: organizations.isFounder,
+      trialStartedAt: organizations.trialStartedAt,
       trialEndsAt: organizations.trialEndsAt,
     })
     .from(organizations)
     .where(eq(organizations.id, organizationId));
 
-  if (!org) return { tier: "free", isFounder: false, isTrialing: false };
-
-  const isTrialing = org.subscriptionStatus === "trialing" &&
-    !!org.trialEndsAt && org.trialEndsAt > clock.now();
+  if (!org) return { tier: "free", storedTier: "free", isFounder: false, onTrial: false, trialStart: null };
 
   return {
-    tier: normalizeTier(org.subscriptionTier),
+    tier: effectiveTierFor(org),
+    storedTier: limitsTierFor(org.subscriptionTier),
     isFounder: org.isFounder || false,
-    isTrialing,
+    onTrial: isOnTrial(org),
+    trialStart: isOnTrial(org) ? trialStartOf(org) : null,
+  };
+}
+
+/**
+ * The included AI an org has right now, in cents of real AI cost: the trial's
+ * $20 over the whole trial (founder ruling 20), else the plan's monthly
+ * allowance. Free has none (null).
+ */
+async function includedAi(
+  organizationId: number,
+  org: { storedTier: SubscriptionTier; trialStart: Date | null },
+): Promise<{ threshold: number | null; current: number }> {
+  if (org.trialStart) {
+    return { threshold: TRIAL_AI_ALLOWANCE_CENTS, current: await aiSpentCentsSince(organizationId, org.trialStart) };
+  }
+  return {
+    threshold: TIER_LIMITS[org.storedTier].aiAllowanceCents,
+    current: await getMonthlyCustomerAiSpendCents(organizationId),
   };
 }
 
@@ -122,19 +156,25 @@ async function getCampaignCount(organizationId: number): Promise<number> {
  * model of "messages per billing cycle". Rolling 30 days would be more
  * forgiving but billing cycles are anchored to calendar months on Stripe
  * subscriptions, so the calendar-month window keeps the two in sync.
+ * In the month an org buys, the count starts at the purchase: the trial's
+ * messages are not the plan's (founder ruling 20).
  */
-async function getMonthlyAiRequestCount(organizationId: number): Promise<number> {
+export async function getMonthlyAiRequestCount(
+  organizationId: number,
+  executor: Pick<typeof db, "select"> = db,
+): Promise<number> {
   const now = clock.now();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const countedFrom = await includedAiCountedFrom(organizationId, monthStart, executor);
 
-  const [result] = await db
+  const [result] = await executor
     .select({ total: sum(usageEvents.quantity) })
     .from(usageEvents)
     .where(
       and(
         eq(usageEvents.organizationId, organizationId),
         eq(usageEvents.eventType, "ai_request"),
-        gte(usageEvents.createdAt, monthStart)
+        gte(usageEvents.createdAt, countedFrom)
       )
     );
 
@@ -146,11 +186,12 @@ async function getMonthlyAiRequestCount(organizationId: number): Promise<number>
  * cents — what the shared monthly AI allowance is measured against (founder
  * decision 2026-10-08). Counts ai_telemetry_events rows with origin
  * 'customer' only: background work the org did not trigger, platform AI, and
- * BYOK calls ($0) never draw it down. Same month window as the turn count.
+ * BYOK calls ($0) never draw it down. Same window as the turn count.
  */
 async function getMonthlyCustomerAiSpendCents(organizationId: number): Promise<number> {
   const now = clock.now();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const countedFrom = await includedAiCountedFrom(organizationId, monthStart);
   const [result] = await db
     .select({ cents: sql<string>`COALESCE(SUM(${aiTelemetryEvents.estimatedCostCents}), 0)` })
     .from(aiTelemetryEvents)
@@ -160,7 +201,7 @@ async function getMonthlyCustomerAiSpendCents(organizationId: number): Promise<n
         // Customer-triggered spend, plus background work the org pays for in
         // credits past its allowance (founder decision 2026-10-17).
         inArray(aiTelemetryEvents.origin, [...ALLOWANCE_COUNTED_ORIGINS]),
-        gte(aiTelemetryEvents.createdAt, monthStart),
+        gte(aiTelemetryEvents.createdAt, countedFrom),
       ),
     );
   const cents = Number(result?.cents ?? 0);
@@ -176,7 +217,7 @@ export async function checkUsageLimit(
   resourceType: ResourceType,
   options: UsageLimitOptions = {}
 ): Promise<UsageLimitResult> {
-  const { tier, isFounder: orgIsFounder } = await getOrganizationTierAndFounderStatus(organizationId);
+  const { tier, isFounder: orgIsFounder, onTrial } = await getOrganizationTierAndFounderStatus(organizationId);
   const isFounder = options.isFounder ?? orgIsFounder;
   
   // Founders have unlimited access
@@ -233,6 +274,7 @@ export async function checkUsageLimit(
     limit,
     resourceType,
     tier: isFounder ? "enterprise" : tier, // Show enterprise tier for founders
+    ...(onTrial && !isFounder ? { onTrial: true } : {}),
   };
 }
 
@@ -240,7 +282,12 @@ export async function getAllUsageLimits(
   organizationId: number,
   options: UsageLimitOptions = {}
 ): Promise<{
+  /** The tier whose limits apply now: Pro during an open trial. */
   tier: SubscriptionTier;
+  /** The plan the org is on (and billed for): "free" during a trial. */
+  plan: SubscriptionTier;
+  /** True while a free org's trial window is open. */
+  onTrial: boolean;
   usage: Record<ResourceType, { current: number; limit: number | null; percentage: number | null }>;
   isFounder?: boolean;
   /**
@@ -248,10 +295,12 @@ export async function getAllUsageLimits(
    * (Pax banner at ≥80%, blocked state with a CTA to /settings/byok).
    */
   aiTurns: {
-    /** Cents of customer-triggered AI used this month (shared allowance). */
+    /** Cents of included AI used: this month, or this trial when `trial`. */
     current: number;
-    /** The plan's monthly AI allowance in cents (null = no wall). */
+    /** The included AI in cents (null = no wall). */
     threshold: number | null;
+    /** True when the two figures are the trial's, for the whole trial. */
+    trial: boolean;
     unit: "cents";
     percentage: number | null;
     /** True at ≥ AI_TURNS_BYOK_WARN_RATIO of the threshold (not blocked yet). */
@@ -263,7 +312,7 @@ export async function getAllUsageLimits(
     byokSettingsUrl: string;
   };
 }> {
-  const { tier, isFounder: orgIsFounder } = await getOrganizationTierAndFounderStatus(organizationId);
+  const { tier, storedTier, isFounder: orgIsFounder, onTrial, trialStart } = await getOrganizationTierAndFounderStatus(organizationId);
   const isFounder = options.isFounder ?? orgIsFounder;
   const limits = isFounder ? FOUNDER_TIER_LIMITS : TIER_LIMITS[tier];
 
@@ -275,9 +324,11 @@ export async function getAllUsageLimits(
     getCampaignCount(organizationId),
   ]);
 
-  // The shared monthly AI allowance snapshot (founder decision 2026-10-08):
-  // measured in cents of customer-triggered AI spend, not turns.
-  const aiSpendCents = isFounder ? 0 : await getMonthlyCustomerAiSpendCents(organizationId);
+  // The included-AI snapshot (founder decision 2026-10-08): cents of AI spend,
+  // not turns.
+  const { current: aiSpendCents, threshold: aiThreshold } = isFounder
+    ? { current: 0, threshold: FOUNDER_TIER_LIMITS.aiAllowanceCents }
+    : await includedAi(organizationId, { storedTier, trialStart });
   let aiByokActive = false;
   if (!isFounder) {
     try {
@@ -287,7 +338,6 @@ export async function getAllUsageLimits(
       aiByokActive = false;
     }
   }
-  const aiThreshold = limits.aiAllowanceCents;
   const aiBlocked = !isFounder && !aiByokActive && aiThreshold !== null && aiSpendCents >= aiThreshold;
   const aiWarning = !isFounder && !aiByokActive && !aiBlocked && aiThreshold !== null
     && aiSpendCents >= aiThreshold * AI_TURNS_BYOK_WARN_RATIO;
@@ -299,9 +349,10 @@ export async function getAllUsageLimits(
 
   return {
     aiTurns: {
-      // Cents of included AI used / included this month (unit: "cents").
+      // Cents of included AI used / included (unit: "cents").
       current: Math.round(aiSpendCents * 100) / 100,
       threshold: aiThreshold,
+      trial: trialStart !== null && !isFounder,
       unit: "cents" as const,
       percentage: calculatePercentage(aiSpendCents, aiThreshold),
       warning: aiWarning,
@@ -311,6 +362,8 @@ export async function getAllUsageLimits(
       byokSettingsUrl: "/settings/byok",
     },
     tier: isFounder ? "enterprise" : tier,
+    plan: isFounder ? "enterprise" : storedTier,
+    onTrial: onTrial && !isFounder,
     isFounder,
     usage: {
       leads: {
@@ -361,13 +414,15 @@ export interface AiTurnGateResult {
   /** How this org's AI calls are billed/routed right now. */
   mode: "founder" | "byok" | "platform";
   /**
-   * Customer-triggered platform AI spend this calendar month, in CENTS — the
-   * shared monthly AI allowance (founder decision 2026-10-08) is measured in
-   * cost, not turns.
+   * Included AI used, in CENTS of real cost, not turns (founder decision
+   * 2026-10-08): the month's customer-triggered spend, or everything the trial
+   * has spent when `onTrial`.
    */
   current: number;
-  /** The tier's monthly AI allowance in cents (null = no allowance wall). */
+  /** The included AI in cents: the plan's per month, or the trial's (null = no allowance wall). */
   threshold: number | null;
+  /** True when the two figures are the trial's $20, for the whole trial (ruling 20). */
+  onTrial?: boolean;
   /** The unit of current/threshold. */
   unit: "cents";
   /** True at ≥ AI_TURNS_BYOK_WARN_RATIO of the threshold (and not blocked). */
@@ -389,8 +444,9 @@ async function recordAiByokThresholdCrossing(args: {
   tier: SubscriptionTier;
   current: number;
   threshold: number;
+  onTrial: boolean;
 }): Promise<void> {
-  const { organizationId, tier, current, threshold } = args;
+  const { organizationId, tier, current, threshold, onTrial } = args;
   logger.warn("[ai-turns] org crossed monthly BYOK threshold", {
     organizationId,
     metadata: { tier, current, threshold, signal: "ai_byok_threshold_crossed" },
@@ -416,9 +472,11 @@ async function recordAiByokThresholdCrossing(args: {
       type: "ai_byok_threshold_crossed",
       alertType: "revenue_at_risk",
       severity: "warning",
-      title: "Org used its monthly AI allowance",
-      message:
-        `Org ${organizationId} (${tier}) used $${(current / 100).toFixed(2)} of included AI this month — ` +
+      title: onTrial ? "Trial used its included AI" : "Org used its monthly AI allowance",
+      message: onTrial
+        ? `Org ${organizationId} used $${(current / 100).toFixed(2)} of the $${(threshold / 100).toFixed(2)} of AI its trial includes. ` +
+          `Its AI now needs a plan, credits or its own key.`
+        : `Org ${organizationId} (${tier}) used $${(current / 100).toFixed(2)} of included AI this month — ` +
         `past the plan's $${(threshold / 100).toFixed(2)} shared monthly AI allowance. Without BYOK their ` +
         `AI calls are paused; this is a prime BYOK-onboarding / expansion conversation.`,
       organizationId,
@@ -455,11 +513,10 @@ export async function checkAiTurnGate(
   organizationId: number,
   options: UsageLimitOptions = {},
 ): Promise<AiTurnGateResult> {
-  const { tier, isFounder: orgIsFounder } = await getOrganizationTierAndFounderStatus(organizationId);
+  const { tier, storedTier, isFounder: orgIsFounder, trialStart } = await getOrganizationTierAndFounderStatus(organizationId);
   const isFounder = options.isFounder ?? orgIsFounder;
   const limits = isFounder ? FOUNDER_TIER_LIMITS : TIER_LIMITS[tier];
   const byokAvailable = limits.byokSupport || tier === "starter"; // AI channels open to all paid tiers
-  const threshold = limits.aiAllowanceCents;
 
   if (isFounder) {
     return {
@@ -483,7 +540,10 @@ export async function checkAiTurnGate(
     byokActive = false; // lookup hiccup → platform path (threshold applies)
   }
 
-  const current = await getMonthlyCustomerAiSpendCents(organizationId);
+  // The trial's own $20, else the STORED plan's monthly allowance. Connecting
+  // an own AI key is a feature, so that follows the effective tier.
+  const { threshold, current } = await includedAi(organizationId, { storedTier, trialStart });
+  const onTrial = trialStart !== null;
 
   if (byokActive) {
     return {
@@ -496,6 +556,7 @@ export async function checkAiTurnGate(
       byokActive: true,
       tier,
       unit: "cents",
+      ...(onTrial ? { onTrial: true } : {}),
     };
   }
 
@@ -510,6 +571,7 @@ export async function checkAiTurnGate(
       byokActive: false,
       tier,
       unit: "cents",
+      ...(onTrial ? { onTrial: true } : {}),
     };
   }
 
@@ -518,7 +580,7 @@ export async function checkAiTurnGate(
 
   if (blocked) {
     // Fire-and-forget — never let telemetry slow or fail the gate.
-    void recordAiByokThresholdCrossing({ organizationId, tier, current, threshold });
+    void recordAiByokThresholdCrossing({ organizationId, tier, current, threshold, onTrial });
   }
 
   return {
@@ -532,6 +594,7 @@ export async function checkAiTurnGate(
     byokActive: false,
     tier,
     unit: "cents",
+    ...(onTrial ? { onTrial: true } : {}),
   };
 }
 
@@ -587,6 +650,7 @@ async function getOrganizationSeatData(organizationId: number): Promise<{
       subscriptionTier: organizations.subscriptionTier,
       seatCount: organizations.seatCount,
       additionalSeats: organizations.additionalSeats,
+      trialEndsAt: organizations.trialEndsAt,
       isFounder: organizations.isFounder 
     })
     .from(organizations)
@@ -594,7 +658,7 @@ async function getOrganizationSeatData(organizationId: number): Promise<{
   
   if (!org) return { tier: "free", seatCount: null, additionalSeats: 0, isFounder: false };
   return {
-    tier: normalizeTier(org.subscriptionTier),
+    tier: effectiveTierFor(org),
     seatCount: org.seatCount,
     additionalSeats: org.additionalSeats || 0,
     isFounder: org.isFounder || false,

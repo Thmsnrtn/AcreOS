@@ -25,7 +25,7 @@
 - Settings: Settings, Tools, Data Export, Help
 
 ## Key UI Patterns
-- Property detail dialog with Quick Verdict card (traffic-light investment score + Pursue/Pass)
+- Property detail dialog with a "Facts on file" card (a count, no verdict) and the user's own Pursue/Pass buttons, plus Edit property
 - Tabbed property views: Overview, Intelligence, Due Diligence, Comparables, AI Offer
 - Data provenance tags on financial values (source + date + confidence)
 - Structured AI analysis via "Run Quick Analysis" button (5-section card output)

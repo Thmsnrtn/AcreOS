@@ -139,7 +139,7 @@ const ENV_CHECKS: readonly EnvCheck[] = [
     launch: {
       key: "stripe_webhook_secret",
       label: "Stripe webhook secret",
-      description: "Without it subscription events cannot be verified, so plan changes and failed payments never reach AcreOS",
+      description: "Without it subscription events cannot be verified, so plan changes and failed payments never reach Eighty Chains",
       priority: "critical",
       helpText: "Set STRIPE_WEBHOOK_SECRET to the signing secret of the endpoint in Stripe",
     },

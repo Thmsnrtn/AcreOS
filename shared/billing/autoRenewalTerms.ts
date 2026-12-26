@@ -43,6 +43,8 @@
  * the § 17602(a)(8) contents.
  */
 
+import { BRAND_EMAIL } from "../brand";
+
 export const AUTO_RENEWAL_TERMS_VERSION = "ca-arl-2026-10-09";
 export const ANNUAL_NOTICE_MIN_DAYS = 15;
 export const ANNUAL_NOTICE_MAX_DAYS = 45;
@@ -53,7 +55,7 @@ export const MA_ANNUAL_NOTICE_MIN_DAYS = 5;
 /** 940 CMR 38.05(4): written notice no more than 30 days before the cancel-by date. */
 export const MA_ANNUAL_NOTICE_MAX_DAYS = 30;
 const CANCEL_PATH = "/settings?tab=billing";
-const SUPPORT_CONTACT = "support@acreos.io";
+const SUPPORT_CONTACT = BRAND_EMAIL.support;
 
 export type RenewalInterval = "month" | "year";
 

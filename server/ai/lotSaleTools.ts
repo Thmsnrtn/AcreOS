@@ -135,7 +135,7 @@ export async function paxRecordLotSale(orgId: number, args: Record<string, unkno
     data: {
       message:
         "Recorded the lot's sale, as approved. The lot is marked sold and its listings are off the market. " +
-        "This records a closing the operator reported — AcreOS moved no money, filed nothing and contacted no one.",
+        "This records a closing the operator reported — Eighty Chains moved no money, filed nothing and contacted no one.",
       lotId: lot.id,
       subdividedFromParcelId: alloc.parentParcelId,
       sale: { salePriceCents, closingDate, cogsCents, gainCents },
