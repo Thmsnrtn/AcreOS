@@ -1,5 +1,6 @@
 /**
- * What happens to an assignment's document when the assignment is cancelled.
+ * Takes a document back from signing: a cancelled assignment's contract, a lease
+ * replaced by a corrected one, or any document its sender withdraws.
  *
  * A signing link has no expiry of its own; the document's `expiresAt` is what
  * ends it (server/services/signingTokens.ts), and all of the public signing
@@ -16,14 +17,14 @@ import { generatedDocuments } from "@shared/schema";
 import type { PrimaryDb } from "../../db";
 import { clock } from "../../utils/clock";
 
-/** `withdrawn`: its links no longer work. `signed`: fully signed, left as it is. `not_out`: no AcreOS document was out. */
-export type AssignmentDocumentOutcome = "withdrawn" | "signed" | "not_out";
+/** `withdrawn`: its links no longer work. `signed`: fully signed, left as it is. `not_out`: it was not out for signature. */
+export type WithdrawOutcome = "withdrawn" | "signed" | "not_out";
 
-export async function withdrawAssignmentDocument(
+export async function withdrawFromSigning(
   tx: PrimaryDb,
   organizationId: number,
   documentId: number | null,
-): Promise<AssignmentDocumentOutcome> {
+): Promise<WithdrawOutcome> {
   if (!documentId) return "not_out";
   const now = clock.now();
   // Each write names the status it read, so a signature landing in between is

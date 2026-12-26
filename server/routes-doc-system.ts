@@ -8,8 +8,8 @@ import { z } from "zod";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { usageMeteringService, creditService } from "./services/credits";
-import { deals, properties, leads, notes, organizations } from "@shared/schema";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { contractAssignments, deals, properties, leads, notes, organizations } from "@shared/schema";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { format as formatDate } from "date-fns";
 import { logger } from "./utils/logger";
 import { Errors, sendErrorWithFields } from "./utils/errors";
@@ -22,6 +22,7 @@ import {
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
 import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
+import { withdrawFromSigning } from "./services/esign/withdrawFromSigning";
 import {
   allHashesMatchNow,
   assessDocumentIntegrity,
@@ -1130,6 +1131,9 @@ export function registerDocSystemRoutes(app: Express): void {
       if (!statusChange.ok) {
         return Errors.unprocessable(res, statusChange.message);
       }
+      // Filing a document that is out for signature as anything else also ends
+      // its links: a link reads only the expiry, so it would still be signable.
+      if (status !== undefined && status !== existingStatus) await withdrawFromSigning(db, org.id, id);
 
       const updated = await storage.updateGeneratedDocument(
         id,
@@ -1465,6 +1469,49 @@ export function registerDocSystemRoutes(app: Express): void {
       res.json({ signingLinks: progress.outstanding.map((s) => signingLink(base, id, s, makeSigningToken(id, s.id))) });
     } catch (error) {
       logger.error("Show signing links error", error instanceof Error ? error : undefined);
+      Errors.internal(res, error);
+    }
+  });
+
+  // POST /api/generated-documents/:id/withdraw - stop the links of a document
+  // out for signature. A POST, so the read-only gate refuses a viewer, as it
+  // does for request-signature. Nobody is contacted.
+  api.post("/api/generated-documents/:id/withdraw", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const id = parseInt(routeParam(req.params.id));
+      if (isNaN(id)) {
+        return Errors.badRequest(res, "Invalid document ID");
+      }
+      const document = await documentFor(req, id);
+      if (!document) {
+        return Errors.notFound(res, "Document");
+      }
+      // An assignment and its document move together: only cancelling the
+      // assignment takes its fee off the books as well.
+      const [assignment] = await db
+        .select({ id: contractAssignments.id })
+        .from(contractAssignments)
+        .where(and(
+          eq(contractAssignments.organizationId, org.id),
+          eq(contractAssignments.generatedDocumentId, id),
+          inArray(contractAssignments.status, ["draft", "doc_generated", "sent_for_signature"]),
+        ))
+        .limit(1);
+      if (assignment) {
+        return Errors.conflict(res, "This contract belongs to an assignment. Cancel the assignment on its deal, and the signing links stop too.");
+      }
+      const outcome = await withdrawFromSigning(db, org.id, id);
+      if (outcome === "signed") {
+        return Errors.conflict(res, "Everyone has already signed this document, so it can't be withdrawn.");
+      }
+      if (outcome === "not_out") {
+        return Errors.conflict(res, "This document is not out for signature.");
+      }
+      logger.info("Document withdrawn from signing", { documentId: id, organizationId: org.id, userId: req.user?.id });
+      res.json({ document: await documentFor(req, id) });
+    } catch (error) {
+      logger.error("Withdraw document error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
     }
   });
