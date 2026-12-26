@@ -20,7 +20,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Verbs } from "@/lib/labels";
 import { ServicingArrangementChoice } from "@/components/notes/ServicingArrangementChoice";
 import { NoteScopeChoice, type NoteScopeDraft } from "@/components/notes/NoteScopeChoice";
@@ -161,6 +161,11 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
         collateralIsDwelling: scope.collateralIsDwelling,
       });
       setCommitted(await readJson<Committed>(res));
+      // The import is written: the note lists behind this dialog are stale. The
+      // bought-notes list on /notes is keyed under "/api/notes", the money panel
+      // under "/api/money/notes" (the originated import refreshes the same two).
+      void queryClient.invalidateQueries({ queryKey: ["/api/notes"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/money/notes"] });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The import was refused.");
     } finally {
