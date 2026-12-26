@@ -355,7 +355,8 @@ export function registerAIOperationsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { dealId } = req.body;
-      
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
+
       const { dealPatternCloningService } = await import("./services/dealPatternCloning");
       const pattern = await dealPatternCloningService.extractPattern(org.id, dealId);
       

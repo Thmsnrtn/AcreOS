@@ -97,7 +97,6 @@ export const REVIEWED: Record<string, { kind: "no_lead" | "open"; why: string }>
   "server/routes-leads.ts route:POST /api/leads": { kind: "no_lead", why: "makes a lead from what the person typed and returns that one" },
   "server/routes-organization.ts route:POST /api/organization/invitations/accept": { kind: "no_lead", why: "accepts a team invitation; the assigned-only column it writes is the default" },
   "server/routes.ts route:POST /api/import/auto-delinquent": { kind: "no_lead", why: OWNER_OF_LAND },
-  "server/routes-ai-operations.ts route:POST /patterns/analyze": { kind: "no_lead", why: "price and days figures from one closed deal" },
   "server/routes-deal-patterns.ts route:POST /extract/:dealId": { kind: "no_lead", why: "price and days figures from one closed deal" },
   "server/routes-customer-letter.ts route:POST /generate": { kind: "no_lead", why: FIGURES },
   "server/routes-epic-services.ts route:POST /seller-motivation/rescore-org": { kind: "no_lead", why: "answers that rescoring is not available" },

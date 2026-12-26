@@ -16,6 +16,7 @@ import {
   TaxIdentityError,
 } from "./services/bookkeeping";
 import { Errors, sendErrorWithFields } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { requireQualified1099Output } from "./services/form1099Refusal";
 import { clock } from "./utils/clock";
 import { annualInterestReportContract, projectAnnualInterestReport } from "@shared/contracts";
@@ -90,7 +91,7 @@ router.get("/annual-report", async (req: Request, res: Response) => {
     const taxYear = parseInt((req.query.year as string) ?? String(clock.now().getFullYear() - 1));
     if (isNaN(taxYear)) return Errors.badRequest(res, "Invalid tax year");
 
-    const report = await generateAnnualInterestReport(org.id, taxYear);
+    const report = await generateAnnualInterestReport(org.id, taxYear, await leadViewerForRequest(req));
     // The shared contract states the unit (dollars) of every money field the
     // bookkeeping page reads; dev/test throws on drift, prod warns and sends.
     // Projected first: the report holds borrower PII (address, email, tax-ID

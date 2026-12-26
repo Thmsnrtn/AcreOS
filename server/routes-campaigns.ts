@@ -47,6 +47,7 @@ import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { aboutLeadInScope, rowsInLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 
 // Delivery-event statuses that record a send which did NOT happen. They are on
@@ -178,7 +179,7 @@ export function registerCampaignRoutes(app: Express): void {
         })
         .from(campaignDeliveryEvents)
         .leftJoin(leads, eq(campaignDeliveryEvents.leadId, leads.id))
-        .where(eq(campaignDeliveryEvents.campaignId, campaignId))
+        .where(and(eq(campaignDeliveryEvents.campaignId, campaignId), aboutLeadInScope(org.id, await assignedLeadScopeForRequest(req), campaignDeliveryEvents.leadId)))
         .orderBy(desc(campaignDeliveryEvents.sentAt))
         .limit(100);
       res.json({
@@ -204,9 +205,10 @@ export function registerCampaignRoutes(app: Express): void {
     if (!campaign) return Errors.notFound(res, "Campaign");
 
     // The count, the list and the campaign row are one read, so they agree.
+    // A person limited to their leads gets the campaign's figures and only their own leads' replies.
     const replies = await listLoggedReplies(org.id, campaignId);
     const responsesCount = replies.length;
-    const responses = replies.map((r) => ({
+    const responses = (await rowsInLeadScope(org.id, await assignedLeadScopeForRequest(req), replies, (r) => r.leadId)).map((r) => ({
       id: r.leadId,
       channel: r.channel,
       responseDate: r.at,
@@ -638,7 +640,7 @@ export function registerCampaignRoutes(app: Express): void {
   api.get("/api/enrollments/active", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const enrollments = await storage.getActiveEnrollments(org.id);
-    res.json(enrollments);
+    res.json(await rowsInLeadScope(org.id, await assignedLeadScopeForRequest(req), enrollments, (e) => e.leadId));
   });
 
   // Enroll a lead in a sequence

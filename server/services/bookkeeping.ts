@@ -19,6 +19,8 @@ import { centsFromDecimal, sumCents } from "@shared/finance/cents";
 import { clock } from "../utils/clock";
 import { openNotes } from "@shared/notes/noteBookReports";
 import { liveNote } from "../storage/liveNotes";
+import type { LeadViewer } from "./noticeLeadScope";
+import { linkedVisibleTo } from "./recordsForViewer";
 
 // ============================================
 // DEAL P&L CALCULATION
@@ -181,13 +183,15 @@ const REQUIRES_1099_NOTE =
 
 export async function generateAnnualInterestReport(
   orgId: number,
-  taxYear: number
+  taxYear: number,
+  /** Whose report. A page passes the person asking; tax forms are the organization's and pass nobody. */
+  viewer: LeadViewer = {},
 ): Promise<AnnualInterestReport> {
   const yearStart = startOfYear(new Date(taxYear, 0, 1));
   const yearEnd = endOfYear(new Date(taxYear, 0, 1));
 
   // Get all payments for the year
-  const yearPayments = await db
+  const allPayments = await db
     .select({
       payment: payments,
       note: notes,
@@ -209,6 +213,7 @@ export async function generateAnnualInterestReport(
         eq(payments.status, "completed")
       )
     );
+  const yearPayments = await linkedVisibleTo(orgId, viewer, allPayments.map((r) => ({ ...r, noteId: r.note.id })));
 
   // Group by note
   const noteMap = new Map<number, NoteInterestSummary>();

@@ -26,7 +26,7 @@ const ROOT = path.resolve(__dirname, "../..");
 export const TABLES = [
   "tasks", "contractAssignments", "buyerReservations", "buyerPrequalifications", "mailShipmentPieces", "mailingOrderPieces",
   "offers", "offerLetters", "offerApprovals", "documentPackages", "inboxMessages", "leadEmails", "documentAnalysis",
-  "generatedDocuments", "sellerCommunications", "conversations",
+  "generatedDocuments", "sellerCommunications", "conversations", "paymentReminders", "leads",
 ] as const;
 /** Written by almost every action, so only a read counts. */
 export const LOGS = ["activityEvents", "auditLog"] as const;
@@ -159,6 +159,7 @@ export function classOfLinked(r: LinkedRoute, fileText = ""): "path" | "narrowed
 
 const FIGURES = "figures over the organization; names no person and no record";
 const BODY = "the leads come in the body, in a field assignedLeadScopeGate reads";
+const COUNTS = "answers with how many it did; names no person and no record";
 
 /** Read by a person. There is no kind for a known gap: fix the route instead. */
 export const LINKED_REVIEWED: Record<string, { kind: "no_person" | "gate" | "own"; why: string }> = {
@@ -182,4 +183,32 @@ export const LINKED_REVIEWED: Record<string, { kind: "no_person" | "gate" | "own
   "server/routes-wholesale-disposition.ts POST /decisions/:decisionId/outcome": { kind: "no_person", why: "records a figure against a decision" },
   "server/routes-wholesaler-dashboard.ts GET /api/wholesaler/dashboard": { kind: "no_person", why: FIGURES },
   "server/routes.ts POST /api/deals/bulk-stage-undo": { kind: "no_person", why: "puts deals back a stage and answers with their ids; the log entry itself is not returned" },
+  "server/routes-accounting.ts PUT /1098-batch/borrower-tax-id": { kind: "own", why: "owners and admins only (requireOrgOwnerOrAdmin, in the handler); returns the number just typed, masked" },
+  "server/routes-admin.ts POST /api/seed-demo-data": { kind: "no_person", why: COUNTS },
+  "server/routes-admin.ts POST /api/monitor/run": { kind: "no_person", why: "how much was logged and how many records have a gap; names no person" },
+  "server/routes-ai-operations.ts POST /intent/predict": { kind: "gate", why: BODY },
+  "server/routes-ai-operations.ts POST /buyer-matching/profile": { kind: "gate", why: BODY },
+  "server/routes-analytics.ts GET /api/analytics/executive": { kind: "no_person", why: FIGURES },
+  "server/routes-analytics.ts GET /api/analytics/leads": { kind: "no_person", why: FIGURES },
+  "server/routes-analytics.ts GET /api/analytics/cohort-dashboard": { kind: "no_person", why: FIGURES },
+  "server/routes-campaigns.ts POST /api/responses": { kind: "gate", why: BODY },
+  "server/routes-campaigns.ts POST /api/direct-mail/bulk-verify-addresses": { kind: "gate", why: BODY },
+  "server/routes-cohort-analysis.ts GET /": { kind: "no_person", why: FIGURES },
+  "server/routes-core-ai.ts POST /api/communications/send": { kind: "gate", why: BODY },
+  "server/routes-dashboard.ts GET /api/dashboard/today-priorities": { kind: "no_person", why: FIGURES },
+  "server/routes-drive-mode.ts POST /api/field-scout/quick-add": { kind: "own", why: "returns the lead this request adds" },
+  "server/routes-elite-features.ts POST /api/bookkeeping/quickbooks/sync": { kind: "no_person", why: COUNTS },
+  "server/routes-enhancements.ts POST /api/enhancements/seed-sample-leads": { kind: "no_person", why: COUNTS },
+  "server/routes-enhancements.ts GET /api/enhancements/lead-funnel": { kind: "no_person", why: FIGURES },
+  "server/routes-epic-services.ts POST /seller-motivation/rescore-org": { kind: "no_person", why: "always answers that rescoring is not available" },
+  "server/routes-finance.ts GET /api/finance/health": { kind: "no_person", why: FIGURES },
+  "server/routes-finance.ts POST /api/finance/process": { kind: "no_person", why: COUNTS },
+  "server/routes-founder-bridge.ts GET /": { kind: "no_person", why: "founder only (req.isFounder, in the handler); counts and sums" },
+  "server/routes-leads.ts POST /api/leads": { kind: "own", why: "returns the lead this request adds" },
+  "server/routes-onboarding.ts POST /complete": { kind: "no_person", why: "writes the organization's own settings; names no lead" },
+  "server/routes-onboarding.ts GET /checklist-status": { kind: "no_person", why: "whether each setup step has been done" },
+  "server/routes-organization.ts POST /api/organization/invitations/accept": { kind: "own", why: "the invitation whose token the request carries" },
+  "server/routes-pax-insights.ts GET /greeting": { kind: "no_person", why: "names a state the organization works in; names no person" },
+  "server/routes-platform-features.ts GET /api/pipeline/throughput": { kind: "no_person", why: FIGURES },
+  "server/routes-tax-researcher.ts GET /county-summary": { kind: "no_person", why: FIGURES },
 };
