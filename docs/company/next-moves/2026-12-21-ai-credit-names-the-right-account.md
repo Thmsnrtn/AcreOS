@@ -21,7 +21,6 @@ audit left three gaps, and all three would have cost customers time.
   that voice input is stopping, not Pax.
 - `server/services/aiProviderCredit.ts`: `accountOf(client)` names the account the
   client bills, and Anthropic's sentence counts. Any other 400 still doesn't.
-- An unused import is gone from `server/routes-ai.ts`.
 
 **Proof.** `tests/unit/aiCreditRunsOut.realdb.test.ts` drives each path with a
 stubbed provider answer. Seven breaks (report removed, voice wording, error code
@@ -37,3 +36,6 @@ reads provider addresses, so a call made without an SDK is in it.
   provider is the real cure, and it is the founder's to switch on.
 - The founder's own chat and ad pictures don't raise the alert: the founder
   reads the refusal on the spot.
+- `server/routes-ai.ts` imports `getOrCreateConversation` and does not use it.
+  Dropping it leaves the function used only by its own file and a privacy test,
+  which the reachability gate counts, so it stays for now.
