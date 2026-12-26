@@ -165,6 +165,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_flip_analysis: { door: "finance", scope: "financial_read" },
   append_holding_cost_entry: { door: "finance", scope: "financial_write" },
   record_exit_facts: { door: "finance", scope: "financial_write" },
+  record_lot_sale: { door: "finance", scope: "financial_write" },
   // Lease / commercial family on the shared lease base: abstract, steps and
   // CAM reads are financial_read (no tenant PII is shaped by any of them, so
   // none takes the tenant-records scope); the one record change — a tenant

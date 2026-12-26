@@ -247,6 +247,8 @@ describe("population: writers that bypass the repository cannot store an arbitra
     "server/routes-subdivisions.ts": "folds-to-real-status",
     "server/jobs/featureEngineeringJob.ts": "names-no-land-status",
     "server/routes-lot-basis.ts": "names-no-land-status",
+    // Pax's lot sale (record_lot_sale): sold status, price and date only, like the realize-cogs route.
+    "server/ai/lotSaleTools.ts": "names-no-land-status",
     "server/services/dueDiligence.ts": "names-no-land-status",
     "server/routes-lot-pricing.ts": "names-no-land-status",
     "server/routes-bulk.ts": "names-no-land-status",
