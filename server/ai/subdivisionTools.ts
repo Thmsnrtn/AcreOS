@@ -22,6 +22,9 @@
  * reported as having nothing recorded; no figure is ever estimated here. The
  * organization always comes from the session (`orgId`), never from a
  * model-supplied argument.
+ *
+ * The one subdivision-family RECORD, record_permit_gate_status, lives in
+ * server/ai/subdivisionRecordTools.ts so this file stays read-only.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { lotPricingRules, permitChecklists, permitGates } from "@shared/schema";
@@ -35,7 +38,7 @@ const NOT_COVERED =
   "It covers only what is recorded in THIS account for this parcel — it does not include anything " +
   "filed with or held by the county, or another account's records.";
 
-const noParcel = (): SubdivisionToolOutcome => ({
+export const noParcel = (): SubdivisionToolOutcome => ({
   ok: false,
   refusal: {
     what: "No parcel with that id is in this account",
@@ -44,7 +47,7 @@ const noParcel = (): SubdivisionToolOutcome => ({
   },
 });
 
-const badParcelId = (): SubdivisionToolOutcome => ({
+export const badParcelId = (): SubdivisionToolOutcome => ({
   ok: false,
   refusal: {
     what: "That is not a parcel id",
@@ -58,9 +61,9 @@ function parseParcelId(raw: unknown): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
-const dateOnly = (v: unknown): string | null => (v ? String(v).slice(0, 10) : null);
+export const dateOnly = (v: unknown): string | null => (v ? String(v).slice(0, 10) : null);
 
-async function loadParcel(orgId: number, raw: unknown) {
+export async function loadParcel(orgId: number, raw: unknown) {
   const id = parseParcelId(raw);
   if (id === null) return "bad_id" as const;
   const { loadOrgProperty } = await import("../services/underwriting/verticalDecision");

@@ -163,6 +163,20 @@ vi.mock("../../server/services/rentalEvents", () => ({
   emitRentReceived: vi.fn(),
 }));
 vi.mock("../../server/websocket", () => ({ wsServer: { broadcastToOrg: vi.fn() } }));
+// The subdivision gate record is stubbed at its module seam, like the ledger
+// writers above: this population proves the Pax receipt, and
+// paxRecordPermitGateStatus.realdb.test.ts proves the writer on a real database.
+vi.mock("../../server/ai/subdivisionRecordTools", () => ({
+  paxRecordPermitGateStatus: vi.fn(async () => ({
+    ok: true,
+    data: { parcelId: 3, message: "Recorded the Preliminary plat gate on parcel 3 as submitted (was not_started)." },
+    receipt: {
+      before: { parcelId: 3, gateKey: "preliminary_plat", status: "not_started" },
+      after: { parcelId: 3, gateKey: "preliminary_plat", status: "submitted" },
+      description: "Recorded the Preliminary plat gate on parcel 3 as submitted (was not_started)",
+    },
+  })),
+}));
 // spawn_subagent (PF-11 Class-D cure, 2026-11-28) dispatches the executive's
 // processChat; stubbed at that seam — this population proves the receipt the
 // dispatch leaves, not the sub-agent loop itself.
@@ -269,6 +283,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   mark_land_listing_listed: { listing_id: 9 },
   move_note_acquisition_stage: { acquisition_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e", stage: "diligence" },
   record_tenant_sales_report: { lease_id: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0f", period_start: "2026-01-01", period_end: "2026-01-31", gross_sales_cents: 12500000 },
+  record_permit_gate_status: { parcel_id: 3, gate_key: "preliminary_plat", status: "submitted", submitted_on: "2026-01-15" },
   schedule_followup: { title: "Follow up", entity_type: "lead", entity_id: 42, due_date: "2026-09-10" },
   // PF-11 Class-D cure (2026-11-28): remember_fact (a paxMemory insert) and
   // spawn_subagent (a nested agent dispatch) joined this population when

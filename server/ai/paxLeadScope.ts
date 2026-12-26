@@ -109,6 +109,7 @@ export const PAX_LEAD_RULES: Readonly<Record<string, PaxLeadRule>> = {
   retrieve_land_knowledge: none(PARCEL_RESEARCH),
   get_parcel_passport: none(PROPERTY_ROW),
   get_permit_gates: none(NO_LEAD_FIELD),
+  record_permit_gate_status: none(NO_LEAD_FIELD),
   get_land_listings: none(NO_LEAD_FIELD),
   get_land_listing: none(NO_LEAD_FIELD),
   get_listing_paste_text: none(NO_LEAD_FIELD),

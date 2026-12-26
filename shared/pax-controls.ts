@@ -628,6 +628,7 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
   ...recordTools("deals", ["append_holding_cost_entry"], "executeTool"),
   // A tenant sales report is a record on a lease the customer holds — the deals rail.
   ...recordTools("deals", ["record_tenant_sales_report"], "executeTool"),
+  ...recordTools("deals", ["record_permit_gate_status"], "executeTool"),
   ...recordTools("tasks", ["create_task", "update_task", "complete_task"], "executeTool"),
   ...recordTools("follow_ups", ["schedule_followup", "schedule_follow_up"], "executeTool"),
   // APPROVAL_REQUIRED_TOOLS (server/services/approvalKernel.ts) — may only grow.
