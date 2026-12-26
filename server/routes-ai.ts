@@ -12,7 +12,7 @@ import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { countPaxMessage, type PaxMessage } from "./services/paxMessageCount";
-import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, outOfCreditMessage, PaxAiPausedError } from "./ai/executive";
+import { processChat, processChatStream, agentProfiles, ProviderCreditError, outOfCreditMessage, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
 import { preparePaxAttachments } from "./ai/paxAttachments";
 import { resolvePaxMentions } from "./ai/paxMentions";
