@@ -69,7 +69,7 @@ function seatLine(tier: PricingTierId): string {
 
 /** Sales-assisted Scale path — single mailto shared by both surfaces. */
 export const SCALE_SALES_MAILTO =
-  `mailto:${BRAND_EMAIL.sales}?subject=AcreOS%20Scale%20tier%20inquiry`;
+  `mailto:${BRAND_EMAIL.sales}?subject=Eighty%20Chains%20Scale%20tier%20inquiry`;
 
 /**
  * Tier 2C — carry which tier + cadence the user clicked into the signup

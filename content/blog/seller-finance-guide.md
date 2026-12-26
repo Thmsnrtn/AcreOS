@@ -14,7 +14,7 @@ Three reasons:
 
 **2. Recurring revenue.** Instead of a $12,000 lump sum, you get $298/month for 48 months. That's $14,304 total — $2,304 more than the cash price — and it comes in every month whether you're working or not.
 
-**3. Portfolio compounding.** Five notes at $298/month is $1,490/month in passive income. Ten notes is $2,980. Twenty notes starts replacing a salary. Each deal you seller-finance adds another stream. The Freedom Meter in AcreOS tracks exactly this progression.
+**3. Portfolio compounding.** Five notes at $298/month is $1,490/month in passive income. Ten notes is $2,980. Twenty notes starts replacing a salary. Each deal you seller-finance adds another stream. The Freedom Meter in Eighty Chains tracks exactly this progression.
 
 ## How to Structure a Note
 
@@ -127,6 +127,6 @@ The goal isn't one note — it's a portfolio. Here's how to think about it:
 
 ---
 
-I built all of this into AcreOS — Dodd-Frank compliance checking, amortization schedules, borrower portal, automatic payment tracking, dunning sequences, annual statements, and portfolio analytics. The Freedom Meter shows you exactly how your note income stacks up against your monthly expenses.
+I built all of this into Eighty Chains — Dodd-Frank compliance checking, amortization schedules, borrower portal, automatic payment tracking, dunning sequences, annual statements, and portfolio analytics. The Freedom Meter shows you exactly how your note income stacks up against your monthly expenses.
 
 If you're seller-financing land and managing it in a spreadsheet, DM me. There's a better way.

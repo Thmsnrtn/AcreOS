@@ -92,7 +92,7 @@ export async function voidRentPayment(
   if (original.stripePaymentIntentId) {
     throw new RentPaymentVoidRefused(
       "COLLECTED_ONLINE",
-      "This payment came in through your Stripe rent checkout, so the money really moved. Refund it in your Stripe account; AcreOS will not edit the ledger to say it didn't.",
+      "This payment came in through your Stripe rent checkout, so the money really moved. Refund it in your Stripe account; Eighty Chains will not edit the ledger to say it didn't.",
     );
   }
   const [already] = await tx

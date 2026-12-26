@@ -41,7 +41,7 @@ describe("autopilot publish gate — screenForPublish", () => {
     expect(r.sanitizedHtml).not.toMatch(/javascript:/i);
   });
 
-  it("BLOCKS outbound links to non-AcreOS hosts; allows relative + AcreOS + mailto", () => {
+  it("BLOCKS outbound links to non-Eighty Chains hosts; allows relative + Eighty Chains + mailto", () => {
     vi.stubEnv("PUBLIC_APP_URL", APP_ORIGIN);
     const bad = screenForPublish({ subject: "x", htmlBody: `<p><a href="https://evil.example.com">click</a></p>${DISCLOSURE}` });
     expect(bad.ok).toBe(false);

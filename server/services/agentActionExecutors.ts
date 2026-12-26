@@ -140,19 +140,19 @@ registerExecutor("sophie_csm", "send_retention_email", async (ctx) => {
   // witnessed action; the OD-9 support-domain grant (migration 0240)
   // releases it within ~5 min via the autoWitness sweep, or the founder
   // taps it on the Decisions door. The organizationId-as-sender-identity
-  // arg is dropped in the move: mail from AcreOS to an org's own operator
+  // arg is dropped in the move: mail from Eighty Chains to an org's own operator
   // is SYSTEM mail on platform identity (purpose-lanes ruling 2026-07-17).
   const { proposeGovernedEmail } = await import("./autopilot/outboundSeam");
   const proposal = await proposeGovernedEmail({
     organizationId: orgId,
     to: contactEmail,
-    subject: `We miss you at AcreOS — let's make sure you're getting the most out of your account`,
+    subject: `We miss you at Eighty Chains — let's make sure you're getting the most out of your account`,
     html: `
       <p>Hi ${org.name} team,</p>
-      <p>I'm Pax, your AcreOS assistant. I noticed it's been a while since you've been active on the platform, and I wanted to check in.</p>
+      <p>I'm Pax, your Eighty Chains assistant. I noticed it's been a while since you've been active on the platform, and I wanted to check in.</p>
       <p>We've made some great improvements lately and I'd love to make sure you're taking full advantage of everything available to you.</p>
       <p>Is there anything I can help with? A quick call or even a reply to this email works great.</p>
-      <p>Best,<br/>Pax<br/>AcreOS Customer Success</p>
+      <p>Best,<br/>Pax<br/>Eighty Chains Customer Success</p>
     `,
     source: "agentActionExecutors:send_retention_email",
     domain: "support",
@@ -190,7 +190,7 @@ registerExecutor("sophie_csm", "resolve_stale_ticket", async (ctx) => {
     organizationId: ticket.organizationId,
     content:
       "Hi! I'm following up on this ticket. We haven't heard back in a while — if this issue is resolved, I'll go ahead and close it. If you still need help, just reply and I'll jump right in.",
-    agentName: "Pax (AcreOS Support)",
+    agentName: "Pax (Eighty Chains Support)",
   });
   if (!result.posted) return { success: false, detail: result.detail };
 
@@ -231,7 +231,7 @@ registerExecutor("sophie_csm", "post_drafted_reply", async (ctx) => {
     ticketId,
     organizationId: orgId,
     content: reply,
-    agentName: "Pax (AcreOS Support)",
+    agentName: "Pax (Eighty Chains Support)",
     resolveTicket: true,
   });
   if (!result.posted) return { success: false, detail: result.detail };
@@ -264,13 +264,13 @@ registerExecutor("forge_revenue", "send_churn_rescue", async (ctx) => {
   const proposal = await proposeGovernedEmail({
     organizationId: orgId,
     to: contactEmail,
-    subject: `Your AcreOS account — we'd love to hear from you`,
+    subject: `Your Eighty Chains account — we'd love to hear from you`,
     html: `
       <p>Hi ${org.name} team,</p>
-      <p>I'm reaching out from AcreOS because I want to make sure our platform is delivering real value for your real estate business.</p>
+      <p>I'm reaching out from Eighty Chains because I want to make sure our platform is delivering real value for your real estate business.</p>
       <p>If there's anything that's not working for you, or features you wish we had, I'd genuinely love to hear about it. Your success is our priority.</p>
       <p>Would you be open to a quick 10-minute call this week?</p>
-      <p>Best,<br/>The AcreOS Team</p>
+      <p>Best,<br/>The Eighty Chains Team</p>
     `,
     source: "agentActionExecutors:send_churn_rescue",
     domain: "support",
@@ -568,8 +568,8 @@ registerExecutor("forge_revenue", "send_upgrade_nudge", async (ctx) => {
   const proposal = await proposeGovernedEmail({
     organizationId: orgId,
     to: contactEmail,
-    subject: "Unlock more from AcreOS — your account is ready for the next level",
-    html: `<p>Hi ${org.name} team,</p><p>Based on your usage patterns, you're getting close to the limits of your current plan. Upgrading would unlock additional features and capacity that match how you're already using the platform.</p><p>${reason ? `<strong>Why now:</strong> ${reason}` : ""}</p><p>Check out the upgrade options in your Settings → Billing page.</p><p>Best,<br/>The AcreOS Team</p>`,
+    subject: "Unlock more from Eighty Chains — your account is ready for the next level",
+    html: `<p>Hi ${org.name} team,</p><p>Based on your usage patterns, you're getting close to the limits of your current plan. Upgrading would unlock additional features and capacity that match how you're already using the platform.</p><p>${reason ? `<strong>Why now:</strong> ${reason}` : ""}</p><p>Check out the upgrade options in your Settings → Billing page.</p><p>Best,<br/>The Eighty Chains Team</p>`,
     source: "agentActionExecutors:send_upgrade_nudge",
     domain: "support",
   });
@@ -592,8 +592,8 @@ registerExecutor("sophie_csm", "schedule_call", async (ctx) => {
   const proposal = await proposeGovernedEmail({
     organizationId: orgId,
     to: contactEmail,
-    subject: "Let's schedule a quick call — Pax from AcreOS",
-    html: `<p>Hi ${org.name} team,</p><p>I'd love to jump on a quick 15-minute call to make sure everything is going well.${reason ? ` Specifically, I wanted to discuss: ${reason}` : ""}</p><p>Would any of these times work this week? Just reply with your preference and I'll send a calendar invite.</p><p>Best,<br/>Pax<br/>AcreOS Customer Success</p>`,
+    subject: "Let's schedule a quick call — Pax from Eighty Chains",
+    html: `<p>Hi ${org.name} team,</p><p>I'd love to jump on a quick 15-minute call to make sure everything is going well.${reason ? ` Specifically, I wanted to discuss: ${reason}` : ""}</p><p>Would any of these times work this week? Just reply with your preference and I'll send a calendar invite.</p><p>Best,<br/>Pax<br/>Eighty Chains Customer Success</p>`,
     source: "agentActionExecutors:schedule_call",
     domain: "support",
   });
@@ -647,8 +647,8 @@ registerExecutor("sophie_csm", "send_guided_walkthrough", async (ctx) => {
   const proposal = await proposeGovernedEmail({
     organizationId: orgId,
     to: contactEmail,
-    subject: `Quick guide: Getting the most from ${stuckFeature || "AcreOS"}`,
-    html: `<p>Hi ${org.name} team,</p><p>I noticed you might be looking for help with ${stuckFeature || "getting started"}. Here's a quick walkthrough:</p><p><strong>${guide}</strong></p><p>Need more help? Just reply to this email — I'm here for you.</p><p>Best,<br/>Pax<br/>AcreOS Customer Success</p>`,
+    subject: `Quick guide: Getting the most from ${stuckFeature || "Eighty Chains"}`,
+    html: `<p>Hi ${org.name} team,</p><p>I noticed you might be looking for help with ${stuckFeature || "getting started"}. Here's a quick walkthrough:</p><p><strong>${guide}</strong></p><p>Need more help? Just reply to this email — I'm here for you.</p><p>Best,<br/>Pax<br/>Eighty Chains Customer Success</p>`,
     source: "agentActionExecutors:send_guided_walkthrough",
     domain: "support",
   });

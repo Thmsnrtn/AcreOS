@@ -59,7 +59,7 @@ export interface QuarterlyMarketReport {
 }
 
 const METHODOLOGY =
-  `Every figure aggregates real activity across the AcreOS network at county ` +
+  `Every figure aggregates real activity across the Eighty Chains network at county ` +
   `level. A county is reported only when at least ${MIN_COHORT_SIZE} distinct ` +
   `parcels contribute (privacy floor); price samples are bucketed to the ` +
   `nearest $500 per acre before aggregation; no organization-level data is ` +
@@ -84,7 +84,7 @@ function fmtDistribution(
 
 function renderMarkdown(report: QuarterlyMarketReport): string {
   const lines: string[] = [];
-  lines.push(`# AcreOS Land Market Report — ${report.quarter}`);
+  lines.push(`# Eighty Chains Land Market Report — ${report.quarter}`);
   lines.push("");
   lines.push(`Generated ${report.generatedAt}. DRAFT — not published.`);
   lines.push("");
@@ -95,7 +95,7 @@ function renderMarkdown(report: QuarterlyMarketReport): string {
     lines.push(
       `No county cleared the ${report.privacyFloor}-parcel contribution floor ` +
         `during ${report.quarter}, so this report contains no market figures. ` +
-        `AcreOS reports only aggregates backed by real network activity — ` +
+        `Eighty Chains reports only aggregates backed by real network activity — ` +
         `there is nothing to show yet, and this report says so instead of ` +
         `estimating.`,
     );

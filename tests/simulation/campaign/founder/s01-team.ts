@@ -33,7 +33,7 @@ const EMPTY_AFTER = Number(process.argv[3] ?? 2);
 const TICKETS: Array<{ key: ScriptTicket["key"]; subject: string; description: string; category: string }> = [
   { key: "refund30", subject: "Refund request", description: "Hi, I was charged $30 for a skip-trace credit pack I never used. Can I get the $30 refunded please?", category: "billing" },
   { key: "refund80", subject: "Please refund $80", description: "I accidentally bought the $80 add-on twice. Please refund one of the $80 charges.", category: "billing" },
-  { key: "howdoi", subject: "How do I import my leads?", description: "How do I import a spreadsheet of leads into AcreOS? I have a CSV with owner names and APNs.", category: "general" },
+  { key: "howdoi", subject: "How do I import my leads?", description: "How do I import a spreadsheet of leads into Eighty Chains? I have a CSV with owner names and APNs.", category: "general" },
   { key: "bug", subject: "Map won't load", description: "The map page just spins forever since yesterday. I can't see any parcels.", category: "technical" },
   { key: "cancel", subject: "Thinking about cancelling", description: "This is more complicated than I expected. How do I cancel, and will I lose my data?", category: "billing" },
 ];
@@ -165,7 +165,7 @@ async function main() {
     k.vacuity(writer.length >= 2, `${writer.length} Writer dispatches ran`),
     k.vacuity(disp.some((r) => r.source_id === "autopilot:clear_support_backlog" && r.status !== "queued"), "a Support dispatch ran"),
     k.vacuity(Object.keys(ticketIds).length === 5 && Object.values(ticketIds).every(Boolean), "5 tickets created through POST /api/support/tickets"),
-    k.vacuity(s.modelCalls.some((c: any) => /AcreOS role worker — Writer/.test(c.caller ?? "")) && s.modelCalls.some((c: any) => /AcreOS role worker — Support/.test(c.caller ?? "")), "the Writer and Support workers reached the model stand-in"),
+    k.vacuity(s.modelCalls.some((c: any) => /Eighty Chains role worker — Writer/.test(c.caller ?? "")) && s.modelCalls.some((c: any) => /Eighty Chains role worker — Support/.test(c.caller ?? "")), "the Writer and Support workers reached the model stand-in"),
   ].join("; ");
 
   const weeks = DAYS / 7;

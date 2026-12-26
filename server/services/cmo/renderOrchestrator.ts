@@ -48,6 +48,7 @@ import {
 } from "./costTracker";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { currentStoredText } from "../../utils/storedProductName";
 
 const ASPECT_RATIOS: Array<{ id: string; composition: string; ratio: "9:16" | "1:1" | "16:9" }> = [
   { id: "9x16", composition: "ad-9x16", ratio: "9:16" },
@@ -80,10 +81,11 @@ export async function renderScriptToBundle(input: OrchestratorInput): Promise<Or
     throw new Error(`[cmo:render] script ${input.scriptId} has status='${script.status}' — only 'scored' is renderable`);
   }
 
-  const brand = await db.query.brandProfiles.findFirst({
+  const storedBrand = await db.query.brandProfiles.findFirst({
     where: eq(brandProfiles.id, script.brandProfileId),
   });
-  if (!brand) throw new Error(`[cmo:render] brand_profile ${script.brandProfileId} not found`);
+  if (!storedBrand) throw new Error(`[cmo:render] brand_profile ${script.brandProfileId} not found`);
+  const brand = { ...storedBrand, displayName: currentStoredText(storedBrand.displayName) };
 
   const bundleId = input.bundleId ?? crypto.randomUUID();
   const aspectRatios = input.aspectRatios ?? ["9:16", "1:1", "16:9"];

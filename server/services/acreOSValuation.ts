@@ -249,7 +249,7 @@ interface ValuationResult {
    * comps_model (comps + adjustments), trained_model (GBM), ai_estimate
    * (LLM guess — must render as an AI estimate, never as a modeled value),
    * attom_avm (ATTOM's residential AVM via the residentialComps seam —
-   * wave V3; must render as ATTOM's estimate, never as the AcreOS land model).
+   * wave V3; must render as ATTOM's estimate, never as the Eighty Chains land model).
    */
   classification: "comps_model" | "trained_model" | "ai_estimate" | "attom_avm" | "insufficient_data";
   estimatedValue: number;
@@ -552,7 +552,7 @@ class AcreOSValuationModel {
           high: Math.round(confidenceInterval.high),
         },
         confidence,
-        methodology: 'AcreOS Valuation Model v1.1 (comparable sales + market adjustments)',
+        methodology: 'Eighty Chains Valuation Model v1.1 (comparable sales + market adjustments)',
         comparables,
         marketAdjustments: adjustments,
       };
@@ -630,7 +630,7 @@ class AcreOSValuationModel {
     );
 
     // Persist with an honest model version so history/labels can never
-    // masquerade as the AcreOS land model (see routes-avm METHODOLOGY_LABELS).
+    // masquerade as the Eighty Chains land model (see routes-avm METHODOLOGY_LABELS).
     try {
       await db.insert(valuationPredictions).values({
         propertyId: Number(request.propertyId),
@@ -653,7 +653,7 @@ class AcreOSValuationModel {
       pricePerAcre: request.acres > 0 ? Math.round(estimatedValue / request.acres) : 0,
       confidenceInterval,
       confidence,
-      methodology: 'ATTOM AVM (residential) — automated valuation by ATTOM Data, not the AcreOS land model',
+      methodology: 'ATTOM AVM (residential) — automated valuation by ATTOM Data, not the Eighty Chains land model',
       comparables: [],
       marketAdjustments: [],
     };
@@ -800,8 +800,8 @@ class AcreOSValuationModel {
       // identically to a customer otherwise, and only one of them is worth
       // what this endpoint charges for it.
       methodology: gbmAssumedFeatures.length > 0
-          ? `AcreOS trained model estimate (no local comparables). ${gbmAssumedFeatures.length} of ${LAND_FEATURE_NAMES.length} model inputs were not measured for this parcel and used defaults: ${gbmAssumedFeatures.join(', ')}.`
-          : 'AcreOS trained model estimate (no local comparables)',
+          ? `Eighty Chains trained model estimate (no local comparables). ${gbmAssumedFeatures.length} of ${LAND_FEATURE_NAMES.length} model inputs were not measured for this parcel and used defaults: ${gbmAssumedFeatures.join(', ')}.`
+          : 'Eighty Chains trained model estimate (no local comparables)',
       comparables: [],
       marketAdjustments: [],
     };

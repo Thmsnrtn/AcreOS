@@ -221,15 +221,15 @@
       "landlord": "Buy-and-Hold Landlord"
     },
     "brand.subtitle": {
-      "land_investor": "Land Investor OS",
-      "note_investor": "Note Investor OS",
-      "note_originator": "Note Originator OS",
-      "note_servicer": "Note Servicer OS",
-      "tax_delinquent": "Tax-Lien Investor OS",
-      "wholesaler": "Wholesaler OS",
-      "subdivider": "Subdivider OS",
-      "fix_flipper": "Fix-and-Flip OS",
-      "landlord": "Landlord OS"
+      "land_investor": "For land investors",
+      "note_investor": "For note investors",
+      "note_originator": "For note originators",
+      "note_servicer": "For note servicers",
+      "tax_delinquent": "For tax-lien investors",
+      "wholesaler": "For wholesalers",
+      "subdivider": "For subdividers",
+      "fix_flipper": "For fix-and-flippers",
+      "landlord": "For landlords"
     },
     "nav.inventory": {
       "land_investor": "Inventory",
@@ -276,15 +276,15 @@
       "landlord": "No notes serviced yet"
     },
     "notes.empty.subtitle": {
-      "land_investor": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "note_investor": "Import a note or a tape — AcreOS keeps each note's amortization schedule and the delinquency ladder, so you can see what is current and what is past due.",
-      "note_originator": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "note_servicer": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "tax_delinquent": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "wholesaler": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals.",
-      "subdivider": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "fix_flipper": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
-      "landlord": "Originate or import a note — AcreOS keeps the amortization schedule and each borrower's year-end interest totals."
+      "land_investor": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "note_investor": "Import a note or a tape — Eighty Chains keeps each note's amortization schedule and the delinquency ladder, so you can see what is current and what is past due.",
+      "note_originator": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "note_servicer": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "tax_delinquent": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "wholesaler": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals.",
+      "subdivider": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "fix_flipper": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals, and Pax prepares each borrower payment reminder for your tap.",
+      "landlord": "Originate or import a note — Eighty Chains keeps the amortization schedule and each borrower's year-end interest totals."
     },
     "firstdeal.import.title": {
       "land_investor": "Bring in your first list",

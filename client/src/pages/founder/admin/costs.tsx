@@ -618,7 +618,7 @@ function OutreachStopLossCard() {
 }
 
 export default function FounderAdminCostsPage() {
-  useDocumentTitle("Costs & economics — AcreOS");
+  useDocumentTitle("Costs & economics — Eighty Chains");
   const search = useSearch();
   const requested = new URLSearchParams(search).get("tab");
   const initial = TABS.some((t) => t.value === requested) ? requested! : "overview";

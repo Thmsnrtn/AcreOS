@@ -81,12 +81,14 @@ describe("each surface speaks the persona's own words (registry projection)", ()
   const NON_LAND = CORE.filter(([, p]) => p !== "land_investor").map(([, p]) => p as any);
 
   it("sidebar brand subtitle: the land line is land's alone", () => {
-    expect(getTerm("brand.subtitle", "land_investor")).toBe("Land Investor OS");
-    for (const p of NON_LAND) expect(getTerm("brand.subtitle", p), p).not.toBe("Land Investor OS");
-    expect(getTerm("brand.subtitle", "note_investor")).toBe("Note Investor OS");
-    expect(getTerm("brand.subtitle", "wholesaler")).toBe("Wholesaler OS");
-    expect(getTerm("brand.subtitle", "landlord")).toBe("Landlord OS");
-    expect(getTerm("brand.subtitle", "tax_delinquent")).toBe("Tax-Lien Investor OS");
+    // 2026-12-22: these read "Land Investor OS" and so on until the product was
+    // renamed; the "OS" ending belonged to the earlier name.
+    expect(getTerm("brand.subtitle", "land_investor")).toBe("For land investors");
+    for (const p of NON_LAND) expect(getTerm("brand.subtitle", p), p).not.toBe("For land investors");
+    expect(getTerm("brand.subtitle", "note_investor")).toBe("For note investors");
+    expect(getTerm("brand.subtitle", "wholesaler")).toBe("For wholesalers");
+    expect(getTerm("brand.subtitle", "landlord")).toBe("For landlords");
+    expect(getTerm("brand.subtitle", "tax_delinquent")).toBe("For tax-lien investors");
   });
 
   it("Map's /properties child is not 'Inventory' for a persona whose registry word differs", () => {
@@ -241,7 +243,7 @@ describe("Today's first-deal card, rendered", () => {
 describe("the consumer files no longer carry the land literals (defence in depth)", () => {
   it("sidebar: brand line and Inventory child read the registry", () => {
     const s = src("client/src/components/layout-sidebar.tsx");
-    expect(s).not.toContain("Land Investor OS");
+    expect(s).not.toMatch(/Land Investor OS|For land investors/);
     expect(s).toMatch(/termKey:\s*"nav\.inventory"/);
   });
   it("pax door, money door, finance page, notes page, maps page, onboarding read the registry", () => {

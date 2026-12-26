@@ -377,13 +377,13 @@ function valuationProvenance(v: { modelVersion?: string } | null | undefined): {
 } {
   switch (v?.modelVersion) {
     case 'hybrid_comps_ml':
-      return { source: 'AcreOS AVM (comps)', classification: 'estimate' };
+      return { source: 'Eighty Chains AVM (comps)', classification: 'estimate' };
     case 'attom_avm':
       // Founder ruling (wave V3): ATTOM's number must render as ATTOM's
-      // estimate, never as the AcreOS land model.
+      // estimate, never as the Eighty Chains land model.
       return { source: 'ATTOM AVM', classification: 'estimate' };
     case 'gbm_model':
-      return { source: 'AcreOS trained model', classification: 'modeled' };
+      return { source: 'Eighty Chains trained model', classification: 'modeled' };
     case 'ai_market_estimate':
       return { source: 'AI estimate', classification: 'modeled' };
     default:

@@ -94,7 +94,7 @@ export function DisagreementPanel<F extends string>({
         <AlertTriangle className="h-4 w-4 text-destructive" aria-hidden="true" />
         Sources disagree on {fields.length === 1 ? `1 ${noun}` : `${fields.length} ${noun}s`}
       </h2>
-      <p className="mb-3 text-xs text-muted-foreground">Every value is kept with where it came from. AcreOS has not picked one: the book keeps the value first recorded until you correct it.</p>
+      <p className="mb-3 text-xs text-muted-foreground">Every value is kept with where it came from. Eighty Chains has not picked one: the book keeps the value first recorded until you correct it.</p>
       <ul className="divide-y">
         {fields.map((r) => (
           <li key={r.field} className="py-2" data-testid={`${testIdPrefix}-disagreement-${r.field}`}>

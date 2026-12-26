@@ -204,7 +204,7 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     expect(during.pool).toBe(TIER_LIMITS.free.creditPool);
     expect(during.ceilings).toMatchObject({ dailyCents: 200, monthlyCents: 2000 });
     expect(during.mrr).toBe(0);
-    // Its own AI key is a feature it may use: that spend is not AcreOS's.
+    // Its own AI key is a feature it may use: that spend is not Eighty Chains'.
     expect((await usageLimits.checkAiTurnGate(orgId)).byokAvailable).toBe(true);
     await closeWindow();
     expect(await read()).toEqual(during);
@@ -294,8 +294,8 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     await runTrialExpiryCycle();
     const mine = () => h.mails.filter((m) => String(m.to).includes(tag)).map((m) => [m.to, m.subject, m.purpose]);
     expect(mine().sort()).toEqual([
-      [`ended.${tag}@trial-pro.test`, "Your AcreOS trial has ended", "system"],
-      [`ending.${tag}@trial-pro.test`, "Your AcreOS trial ends within a day", "system"],
+      [`ended.${tag}@trial-pro.test`, "Your Eighty Chains trial has ended", "system"],
+      [`ending.${tag}@trial-pro.test`, "Your Eighty Chains trial ends within a day", "system"],
     ]);
     const endedMail = h.mails.find((m) => String(m.to).startsWith("ended."))!;
     expect(endedMail.html).toContain("Free allows 50 leads, 3 properties and 2 notes");

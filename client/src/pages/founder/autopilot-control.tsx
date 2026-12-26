@@ -1129,7 +1129,7 @@ function TestPageButton() {
 }
 
 // ── Safety net outside the app (founder decision 2026-07-28 #8) ─────────────
-// The GitHub-Actions automations — genuinely outside AcreOS, so they
+// The GitHub-Actions automations — genuinely outside Eighty Chains, so they
 // still work when the app is dark. HONESTY RULE: this app CANNOT read GitHub
 // repo secrets, so nothing here is ever shown as armed ("no green check") —
 // each entry says exactly what is knowable from here and how the founder can
@@ -1187,7 +1187,7 @@ function ExternalSafetyNetSection() {
             {/* Counted from the list, never typed. "Three watchdogs" was correct
                 until the day three quality audits joined it, and a hardcoded
                 number in prose is the cheapest way to make a page lie. */}
-            {watchdogs ? `${watchdogs.length} automations run` : "Automations run"} on GitHub's computers, independent of AcreOS — they keep working
+            {watchdogs ? `${watchdogs.length} automations run` : "Automations run"} on GitHub's computers, independent of Eighty Chains — they keep working
             when the app is dark. This app cannot read GitHub's secrets, so it never claims one is armed: each line below
             says what's honestly knowable and how to arm or verify it yourself.
           </p>
@@ -1256,7 +1256,7 @@ function ExternalSafetyNetSection() {
         </ul>
       )}
       <p className="text-micro text-muted-foreground">
-        The full "if AcreOS is dark" one-pager (who hosts what, first steps, vendor support) is the break-glass card —
+        The full "if Eighty Chains is dark" one-pager (who hosts what, first steps, vendor support) is the break-glass card —
         it must also live outside the app. Email yourself a copy above, then print it or file it.
       </p>
     </div>
@@ -1612,7 +1612,7 @@ function WitnessGrantsSection() {
   );
 }
 
-// ── Connections — connect the platform's accounts from inside AcreOS ────────
+// ── Connections — connect the platform's accounts from inside Eighty Chains ────────
 // Values save encrypted (DB-first, env fallback — a pasted key works with no
 // redeploy). Secrets render as …last4 only. OAuth providers (ad accounts) get
 // a Connect button once their app credentials are saved.

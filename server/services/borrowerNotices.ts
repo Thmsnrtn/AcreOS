@@ -2,9 +2,9 @@
  * Borrower notice + letter templates (Wave C, agent C2).
  *
  * ⚠️ NAMING: this file is about BORROWER dunning — a borrower who is late on a
- * seller-financed note the AcreOS customer holds. It has nothing to do with
+ * seller-financed note the Eighty Chains customer holds. It has nothing to do with
  * `server/services/dunning.ts` (founder-only SUBSCRIPTION dunning, i.e. an
- * AcreOS customer's own card failed). Do not merge the two.
+ * Eighty Chains customer's own card failed). Do not merge the two.
  *
  * What this module owns:
  *   1. The DETERMINISTIC content for every rung of the borrower reminder
@@ -52,12 +52,12 @@ export const MINI_MIRANDA_TEXT =
 /**
  * Physical-mail truth for borrower notices, in one place so no UI or route can
  * drift from it. `wired: false` means: generate the document, let the operator
- * download/print/mail it, and never claim AcreOS mailed anything.
+ * download/print/mail it, and never claim Eighty Chains mailed anything.
  */
 export const PHYSICAL_MAIL_STATUS = {
   wired: false,
   reason:
-    "Physical mail delivery for borrower notices is not connected. AcreOS generated the notice document — download and mail it yourself, or record the mailing once you have.",
+    "Physical mail delivery for borrower notices is not connected. Eighty Chains generated the notice document — download and mail it yourself, or record the mailing once you have.",
 } as const;
 
 export interface BorrowerNoticeInput {

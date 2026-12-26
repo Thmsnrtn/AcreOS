@@ -5,7 +5,7 @@
  *
  *   - own Lob key  → the org's key prints the piece; NO credit charge; the
  *                    platform key is never even resolved.
- *   - house mail   → AcreOS's Lob account, PRE-PAID for exactly ONE piece
+ *   - house mail   → Eighty Chains' Lob account, PRE-PAID for exactly ONE piece
  *                    from PURCHASED credits (chargeHouseMail — never the
  *                    credit pool) at the canonical house price, and only
  *                    under the org's own VERIFIED sender identity, which is
@@ -330,7 +330,7 @@ beforeEach(() => {
 
 const charged = () => state.charges.map((c) => c.credits);
 
-describe("house lane — AcreOS's Lob account, purchased credits, verified identity", () => {
+describe("house lane — Eighty Chains' Lob account, purchased credits, verified identity", () => {
   it("a 4x6 postcard is pre-paid ONE piece from purchased credits (75) and prints on the platform key", async () => {
     const result = await postcard();
 
@@ -504,7 +504,7 @@ describe("own-key lane — the org's own Lob account, no credits, platform key u
     expect(state.charges).toEqual([]);
   });
 
-  it("address verification runs on the org's own key, not AcreOS's", async () => {
+  it("address verification runs on the org's own key, not Eighty Chains'", async () => {
     state.ownLobKey = "live_org_key";
     const r = await dms.verifyAddress(TO, ORG, { purpose: "lead_address", lane: { lane: "own_account" } });
     expect(r.isValid).toBe(true);
@@ -512,7 +512,7 @@ describe("own-key lane — the org's own Lob account, no credits, platform key u
     expect(state.platformResolves).toBe(0);
   });
 
-  it("an org with no own key checks its RETURN address free on AcreOS's account (vacuity for the case above)", async () => {
+  it("an org with no own key checks its RETURN address free on Eighty Chains' account (vacuity for the case above)", async () => {
     await dms.verifyAddress(TO, ORG, { purpose: "sender_identity" });
     expect(state.lobCalls[0].apiKey).toBe("live_platform_key");
   });
@@ -567,7 +567,7 @@ describe("the other send chokepoints follow the same lane", () => {
     expect(state.charges).toEqual([]);
   });
 
-  it("campaign class: an org-less send is refused instead of using AcreOS's account", async () => {
+  it("campaign class: an org-less send is refused instead of using Eighty Chains' account", async () => {
     const { directMailService } = await import("../../server/services/directMail");
     const a = { name: "A", addressLine1: "1 A St", city: "X", state: "TX", zip: "1" };
     await expect(directMailService.sendPostcard({ size: "4x6", front: "a", back: "b", to: a, from: a }, "test")).rejects.toThrow(/requires an organization/);
@@ -759,7 +759,7 @@ describe("letters: render to PDF, then count, then charge, then print THAT PDF (
     expect(await lobFilePages(state.lobCalls[0])).toBe(1);
   });
 
-  it("an HTML letter is rendered by AcreOS BEFORE the charge, and the rendered PDF is what Lob prints", async () => {
+  it("an HTML letter is rendered by Eighty Chains BEFORE the charge, and the rendered PDF is what Lob prints", async () => {
     await letter({ htmlContent: htmlOfPages(1) });
     expect(state.renders).toBe(1);
     expect(charged()).toEqual([120]);
@@ -846,7 +846,7 @@ describe("letters: render to PDF, then count, then charge, then print THAT PDF (
 });
 
 describe("address checks (founder decision 2026-10-18)", () => {
-  it("the org's own RETURN address is checked free on AcreOS's account", async () => {
+  it("the org's own RETURN address is checked free on Eighty Chains' account", async () => {
     const r = await dms.verifyAddress(TO, ORG, { purpose: "sender_identity" });
     expect(r.isValid).toBe(true);
     expect(state.lobCalls.map((c) => [c.kind, c.apiKey])).toEqual([["verify", "live_platform_key"]]);

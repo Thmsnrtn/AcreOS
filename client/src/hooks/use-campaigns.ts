@@ -499,7 +499,7 @@ export function useSendCampaign() {
               outcomeUnknown(err)
                 ? {
                     message:
-                      "AcreOS did not get an answer for the last group, so some of them may have been reached. " +
+                      "Eighty Chains did not get an answer for the last group, so some of them may have been reached. " +
                       "Wait a minute before trying again. Anyone already recorded as sent is skipped.",
                     unknown: batch.length,
                   }

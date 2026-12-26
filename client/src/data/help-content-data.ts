@@ -39,7 +39,7 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     description: "Manage your seller and buyer leads with a full-featured CRM system.",
     details: [
       "Import leads from various sources or add them manually",
-      "Move each lead through AcreOS's lead stages, from new to closed",
+      "Move each lead through Eighty Chains' lead stages, from new to closed",
       "Store contact information, notes, and communication history",
       "Add dated follow-up tasks, and switch on sequences that send from your own connected email or number",
       "Search leads by name, contact or address, and filter by stage or owner"
@@ -76,7 +76,7 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     details: [
       "Create email campaigns with templates and personalization",
       "Text leads from your own connected Twilio or Telnyx number, with consent and opt-out handling",
-      "Send letters and postcards through your own Lob or PostGrid key, or through AcreOS house mail paid for with purchased credits",
+      "Send letters and postcards through your own Lob or PostGrid key, or through Eighty Chains house mail paid for with purchased credits",
       "Set a planned send date as a reminder, then send when you're ready (campaigns are not sent automatically)",
       "Track responses and the deals they lead to (opens and clicks are not tracked)"
     ]
@@ -88,7 +88,7 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     details: [
       "Create and track seller finance notes",
       "Set up payment schedules and amortization",
-      "Monitor payment status; AcreOS prepares borrower reminders for you to approve before they go out",
+      "Monitor payment status; Eighty Chains prepares borrower reminders for you to approve before they go out",
       "Give borrowers a portal; online payments run on your own connected Stripe account",
       "Track portfolio performance and cash flow"
     ]
@@ -108,35 +108,35 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
   {
     icon: "Phone",
     title: "Texts & calls on your own Twilio account",
-    description: "AcreOS sends your texts and places your calls through your own Twilio account. The account, its identity checks and its phone number are yours, and Twilio bills you directly. These are the steps in the order a new Twilio account meets them.",
+    description: "Eighty Chains sends your texts and places your calls through your own Twilio account. The account, its identity checks and its phone number are yours, and Twilio bills you directly. These are the steps in the order a new Twilio account meets them.",
     details: [
       "Create a Twilio account at twilio.com and secure its sign-in — Twilio asks for a second step, such as a code by text",
       "Complete Twilio's Trust Hub customer profile. Twilio checks your identity first, then asks for your business details, including your business registration number",
       "Wait for Twilio to approve the profile. Twilio will not sell you a phone number until it does, and approval is not instant",
       "Buy a US local phone number in the Twilio console. Twilio charges a monthly fee for the number, billed to you",
       "To text owners, register your brand and campaign for A2P 10DLC with Twilio. Settings → Pax & connections shows the fields Twilio asks for and your registration status; texts to owners stay blocked until the registration is confirmed",
-      "Connect the account under Settings → Your provider keys: enter your Account SID, Auth Token and the number as accountSid:authToken:phoneNumber. AcreOS asks Twilio whether the credentials work when you save them",
-      "AcreOS never texts or calls from its own account for you, and never verifies or registers with Twilio on your behalf — Twilio's terms, identity checks and messaging rules apply to your account"
+      "Connect the account under Settings → Your provider keys: enter your Account SID, Auth Token and the number as accountSid:authToken:phoneNumber. Eighty Chains asks Twilio whether the credentials work when you save them",
+      "Eighty Chains never texts or calls from its own account for you, and never verifies or registers with Twilio on your behalf — Twilio's terms, identity checks and messaging rules apply to your account"
     ]
   }
 ];
 
 export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   {
-    question: "How do I get started with AcreOS?",
+    question: "How do I get started with Eighty Chains?",
     answer: "After signing up, complete the onboarding wizard to configure your organization. Start by importing or adding your first leads, then explore the different modules like Properties, Deals, and Campaigns. Today shows what needs your attention first."
   },
   {
     question: "What's the difference between Platform and Custom credentials?",
-    answer: "Email, texts and calls to a seller, buyer or borrower always go out from your own identity: an email domain or AWS SES account you connect, and your own Twilio or Telnyx number, under Settings → Your provider keys. AcreOS never sends them from a shared address or a shared number. Letters and postcards can go through your own Lob or PostGrid key, or through AcreOS house mail, which is paid for with purchased credits and still goes out under your verified sender name. AcreOS's own address is used only for mail to you, like receipts and trial notices."
+    answer: "Email, texts and calls to a seller, buyer or borrower always go out from your own identity: an email domain or AWS SES account you connect, and your own Twilio or Telnyx number, under Settings → Your provider keys. Eighty Chains never sends them from a shared address or a shared number. Letters and postcards can go through your own Lob or PostGrid key, or through Eighty Chains house mail, which is paid for with purchased credits and still goes out under your verified sender name. Eighty Chains' own address is used only for mail to you, like receipts and trial notices."
   },
   {
     question: "How does the credit system work?",
-    answer: "Some actions use credits: skip traces, email sent through AcreOS's sending service, and AcreOS house mail. Texts, and anything sent on your own provider keys, use no credits. House mail can only be paid for with purchased credits, never with your plan's monthly credits. You can see your balance and buy credits in Settings."
+    answer: "Some actions use credits: skip traces, email sent through Eighty Chains' sending service, and Eighty Chains house mail. Texts, and anything sent on your own provider keys, use no credits. House mail can only be paid for with purchased credits, never with your plan's monthly credits. You can see your balance and buy credits in Settings."
   },
   {
     question: "Can I import existing leads?",
-    answer: "Yes! AcreOS supports bulk lead import via CSV files. Navigate to the Leads page and use the Import feature. You can map your CSV columns to AcreOS fields and even deduplicate leads during import."
+    answer: "Yes! Eighty Chains supports bulk lead import via CSV files. Navigate to the Leads page and use the Import feature. You can map your CSV columns to Eighty Chains fields and even deduplicate leads during import."
   },
   {
     question: "How does Pax work?",
@@ -155,14 +155,14 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   },
   {
     question: "Is my data secure?",
-    answer: "Connections to AcreOS are HTTPS-only, specific sensitive fields are encrypted one by one, and your data is kept separate by organization. The Security page lists exactly what is encrypted. You can also connect your own provider keys, so messages go out on your accounts."
+    answer: "Connections to Eighty Chains are HTTPS-only, specific sensitive fields are encrypted one by one, and your data is kept separate by organization. The Security page lists exactly what is encrypted. You can also connect your own provider keys, so messages go out on your accounts."
   },
   {
     question: "How do I track deal profitability?",
     answer: "Use the Deals Pipeline to track acquisition costs, selling price, and associated expenses. The deal calculator helps you analyze potential profit margins before making offers. Finance module tracks ongoing returns from seller-financed notes."
   },
   {
-    question: "Can multiple team members use AcreOS?",
-    answer: "Yes, AcreOS supports team collaboration. Organization members can access shared leads, properties, and deals. Your plan includes a set number of seats, and an admin can invite team members under Settings → Organization."
+    question: "Can multiple team members use Eighty Chains?",
+    answer: "Yes, Eighty Chains supports team collaboration. Organization members can access shared leads, properties, and deals. Your plan includes a set number of seats, and an admin can invite team members under Settings → Organization."
   }
 ];

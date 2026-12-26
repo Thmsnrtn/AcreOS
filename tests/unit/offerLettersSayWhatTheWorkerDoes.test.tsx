@@ -153,8 +153,8 @@ describe("a letter the worker returned", () => {
 describe("the confirm says the letter is mailed and who pays, before the click", () => {
   it.each([
     ["own Lob account", OWN, "Each letter prints on your own Lob account, which bills you for it."],
-    ["AcreOS mail", HOUSE, "paid from your purchased credits: 126 credits for a one-page letter"],
-    ["an unknown lane", null, "on your own Lob account if one is connected (Lob bills you), otherwise as AcreOS mail from your purchased credits"],
+    ["Eighty Chains mail", HOUSE, "paid from your purchased credits: 126 credits for a one-page letter"],
+    ["an unknown lane", null, "on your own Lob account if one is connected (Lob bills you), otherwise as Eighty Chains mail from your purchased credits"],
   ])("%s", async (_name, summary, payment) => {
     lane = summary;
     letters = [letter(7, { letterContent: "Dear {firstName}, I offer {offerPrice}." })];
@@ -203,7 +203,7 @@ describe("the Templates tab", () => {
     await mount();
     await tab("templates");
     const text = container.textContent!;
-    expect(text).toContain("AcreOS does not merge a template into it");
+    expect(text).toContain("Eighty Chains does not merge a template into it");
     expect(text).not.toMatch(/Pax merges|on every send/);
   });
 });

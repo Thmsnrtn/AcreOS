@@ -107,7 +107,7 @@ export function SampleParcelPreview({
           </SheetTitle>
           <SheetDescription>
             A real lookup on a data-rich parcel — the same free public-records data
-            (FEMA NFHL · USDA SSURGO · USFWS NWI · USGS 3DEP) AcreOS pulls for your
+            (FEMA NFHL · USDA SSURGO · USFWS NWI · USGS 3DEP) Eighty Chains pulls for your
             own properties, once your parcels are on the map.
           </SheetDescription>
         </SheetHeader>

@@ -141,9 +141,9 @@ interface VerifyAddressResult {
 /**
  * Why an address is being checked (founder decision 2026-10-18):
  *   sender_identity — the org's own return address, checked once before house
- *                     mail can use it: free on AcreOS's account.
+ *                     mail can use it: free on Eighty Chains' account.
  *   lead_address    — a lead's address: on the org's own Lob key, or on
- *                     AcreOS's account only under a house AddressCheckLane the
+ *                     Eighty Chains' account only under a house AddressCheckLane the
  *                     caller has already pre-paid (mailLane.resolveAddressCheckLane).
  */
 export type AddressCheckUse =
@@ -164,7 +164,7 @@ interface LobClientResult {
  * The ORG's own Lob key: the BYOK vault ONLY (P9-2b removed the legacy
  * organization_integrations leg — legacy lob keys reach the vault through
  * the Stage-2 backfill, scripts/backfill-lob-credentials.ts). Null when the
- * org has none — this function never falls back to AcreOS's key.
+ * org has none — this function never falls back to Eighty Chains' key.
  * tests/unit/lobCredentialAuthority.test.ts pins the vault-only authority
  * and the absence of a second resolver.
  */
@@ -182,7 +182,7 @@ export async function getOwnLobClient(orgId: number): Promise<LobClientResult | 
     }
   } catch (error) {
     // The org may well have its own key: an unreadable vault is not "no key".
-    // Refuse rather than fall through to AcreOS house mail (and its charge).
+    // Refuse rather than fall through to Eighty Chains house mail (and its charge).
     logger.error(`[DirectMailService] BYOK lookup failed for org ${orgId} — refusing rather than guessing the lane`, error instanceof Error ? error : undefined);
     const { ProviderNotContactedError } = await import('./actions/outwardAction');
     throw new ProviderNotContactedError(
@@ -205,7 +205,7 @@ export async function getOwnLobClient(orgId: number): Promise<LobClientResult | 
  *
  *   own_account → the org's own key (getOwnLobClient). The platform key is
  *                 never read on this lane.
- *   house       → AcreOS's own Lob account under the live-send interlock —
+ *   house       → Eighty Chains' own Lob account under the live-send interlock —
  *                 reachable ONLY with a house lane, which resolveMailLane
  *                 grants only with a verified sender identity, and whose
  *                 per-piece credit charge the send site takes.
@@ -225,7 +225,7 @@ export async function getLobClientForLane(orgId: number, lane: SendableMailLane)
   // House lane: platform key under the live-send interlock — test env unless armed.
   const { apiKey, isTestKey } = resolvePlatformLobKey();
   logger.info(
-    `[DirectMailService] AcreOS house mail for org ${orgId} (lobEnv: ${isTestKey ? "test" : "live"})`,
+    `[DirectMailService] Eighty Chains house mail for org ${orgId} (lobEnv: ${isTestKey ? "test" : "live"})`,
   );
   return {
     client: new Lob({ apiKey }),
@@ -301,21 +301,21 @@ async function prepareLobSend(args: {
       organizationId: args.organizationId,
       lane,
       externalEventId: `mail:house:${args.organizationId}:${lane.price.key}:${args.idempotencyKey ?? 'adhoc'}:${randomUUID()}`,
-      notes: `AcreOS mail: ${lane.price.label} to ${args.recipientName}`,
+      notes: `Eighty Chains mail: ${lane.price.label} to ${args.recipientName}`,
     });
   }
   if (lane.lane === 'own_account') {
-    logger.info(`[DirectMailService] Own Lob account for org ${args.organizationId} — no AcreOS credits`);
+    logger.info(`[DirectMailService] Own Lob account for org ${args.organizationId} — no Eighty Chains credits`);
   }
   return { lane, client, source, isTestKey, charge };
 }
 
-// Pillar 1.6 — what a Lob piece cost AcreOS, for the opex ledger: the house
+// Pillar 1.6 — what a Lob piece cost Eighty Chains, for the opex ledger: the house
 // lane's price, which came from the ONE cost table (shared/billing/
 // house-mail-pricing.ts via mailLane.houseMailProviderCostCents: founder
 // setting → legacy env knob → compiled; plus confirmed extra pages) — the same
 // figure the house charge was checked against. A piece on the org's own key
-// cost AcreOS nothing and posts nothing.
+// cost Eighty Chains nothing and posts nothing.
 function lobPieceCostCents(lane: SendableMailLane): number {
   return lane.lane === 'house' ? lane.price.providerCostCents : 0;
 }
@@ -551,7 +551,7 @@ async function performLetterSend(options: SendLetterOptions): Promise<SendResult
     const result = await client.letters.create({
       to: formatRecipientAddress(recipientName, recipientAddress),
       from: formatSenderAddress(senderIdentity),
-      // House: the PDF AcreOS rendered/fetched, counted and charged for —
+      // House: the PDF Eighty Chains rendered/fetched, counted and charged for —
       // Lob prints that, never a re-render of the HTML (decision 2026-10-18).
       // The SDK's type says string; its runtime takes a multipart `{ value, options }` upload.
       file: (lane.lane === 'house' ? houseLetterFile(lane) : htmlContent) as unknown as string,
@@ -607,8 +607,8 @@ export function isAddressMinimallyValid(address: { line1?: string; city?: string
 
 /**
  * Lob address verification, on the ORG's own Lob account when it has one —
- * a BYO org's verifications are its own Lob traffic, never AcreOS's. Without
- * one, AcreOS's account runs the free one-off sender-identity check, and a
+ * a BYO org's verifications are its own Lob traffic, never Eighty Chains'. Without
+ * one, Eighty Chains' account runs the free one-off sender-identity check, and a
  * lead-address check only under a pre-paid house AddressCheckLane; otherwise
  * the check is refused before Lob is contacted.
  */
@@ -685,7 +685,7 @@ export async function verifyAddress(address: RecipientAddress, organizationId: n
 
 // ─── Org-less SYSTEM mail (K7-2a — the mailProvider retirement) ──────────────
 //
-// Exactly ONE org-less send exists in the product: AcreOS's own system mail,
+// Exactly ONE org-less send exists in the product: Eighty Chains' own system mail,
 // sent by the Founder Autopilot `send_letter` hand when the founder's tap
 // approves a letter with no organization attached. That hand is the ONLY
 // caller of sendSystemLetter — it is founder-tap-gated (requiresApproval),
@@ -704,13 +704,13 @@ export async function verifyAddress(address: RecipientAddress, organizationId: n
 //     exception, exactly as in mailProvider.
 //
 // This is NOT a platform fallback for org mail: getOwnLobClient above is
-// untouched and still never falls back to AcreOS's key, and org sends still
+// untouched and still never falls back to Eighty Chains' key, and org sends still
 // go through sendLetter/sendPostcard's lane resolution or not at all.
 
 export interface SystemLetterOptions {
   recipientName: string;
   recipientAddress: RecipientAddress;
-  /** AcreOS's own return address, printed exactly as given. */
+  /** Eighty Chains' own return address, printed exactly as given. */
   senderName: string;
   senderAddress: RecipientAddress;
   /** HTML or a PDF URL, as the retired mailProvider send accepted. */
@@ -757,7 +757,7 @@ function resolveSystemLobCredentials(): { apiKey: string; isTestKey: boolean } |
 }
 
 /**
- * Send ONE org-less system letter on AcreOS's own Lob account. Throws on
+ * Send ONE org-less system letter on Eighty Chains' own Lob account. Throws on
  * failure (the canonical contract): the error carries the billing verdict
  * (`providerNotBilled`, via withBillingVerdict) exactly as sendLetter's
  * failures do — a timeout is "unknown" (Lob may have printed it), a

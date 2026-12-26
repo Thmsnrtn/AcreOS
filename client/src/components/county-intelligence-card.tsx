@@ -79,7 +79,7 @@ export function CountyIntelligenceCard({ state, county, compact = false }: Count
             <motion.div variants={staggerItem} className="space-y-2">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <BarChart3 className="w-3 h-3" />
-                <span>Based on {data.networkData.dealCount} AcreOS transactions</span>
+                <span>Based on {data.networkData.dealCount} Eighty Chains transactions</span>
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>

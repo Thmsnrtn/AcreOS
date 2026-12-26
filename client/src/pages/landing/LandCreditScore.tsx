@@ -1,6 +1,6 @@
 /**
  * LandCreditScore — public, ungated marketing surface for the Land Credit
- * Score, AcreOS's category-defining noun.
+ * Score, Eighty Chains' category-defining noun.
  *
  * The LCS has deep product surface (client/src/pages/land-credit.tsx,
  * shared/schema/marketplace.ts landCreditScores) but its in-app page is
@@ -49,7 +49,7 @@ import "./landing.css";
  * `standalone` raises the heading level to h1 when it owns the page.
  * `embed` renders the band for a 3rd-party iframe: the in-app wouter CTAs
  * (which would navigate *inside* the iframe) are swapped for an external
- * "check your parcel" backlink that opens AcreOS in a new tab with
+ * "check your parcel" backlink that opens Eighty Chains in a new tab with
  * `?utm_source=embed`. The honest "scores land not people / not a FICO score"
  * disclaimer block ALWAYS renders, in every mode — it is part of the band, so
  * a host site can never strip it from the score it embeds (Beatrice guardrail).
@@ -120,7 +120,7 @@ export function LandCreditScoreBand({
       {embed ? (
         // Embed mode: the band lives inside a 3rd-party iframe. A wouter <Link>
         // would route within the iframe's own SPA, so we use a real external
-        // anchor that opens AcreOS in a new tab. This is the "Powered by AcreOS
+        // anchor that opens Eighty Chains in a new tab. This is the "Powered by Eighty Chains
         // · check your parcel" backlink the embed flywheel runs on.
         <div className="lp-data-promise">
           <p className="lp-data-promise-text">
@@ -132,7 +132,7 @@ export function LandCreditScoreBand({
             rel="noopener noreferrer"
             className="lp-btn lp-btn-primary lp-btn-lg"
           >
-            Powered by AcreOS · check your parcel
+            Powered by Eighty Chains · check your parcel
           </a>
         </div>
       ) : (
@@ -174,7 +174,7 @@ export function LandCreditScoreBand({
 
 /** The iframe snippet shown on the public LCS page so any site can embed it. */
 const LCS_EMBED_SNIPPET =
-  `<iframe src="${APP_ORIGIN}/land-credit-score/embed" width="100%" height="900" frameborder="0" title="The Land Credit Score — AcreOS"></iframe>`;
+  `<iframe src="${APP_ORIGIN}/land-credit-score/embed" width="100%" height="900" frameborder="0" title="The Land Credit Score — Eighty Chains"></iframe>`;
 
 /**
  * One-click "Embed this" box. Reuses the landing.css lp-* tokens so it matches
@@ -204,7 +204,7 @@ function EmbedThisBox() {
       <p className="lp-lcs-subsub">
         Drop this snippet into any page. Free to use — the score carries its own
         honesty disclaimer, so it stays accurate wherever it lands. A backlink to
-        AcreOS travels inside the embed.
+        Eighty Chains travels inside the embed.
       </p>
       <pre className="lp-lcs-embed-code">
         <code data-testid="lcs-embed-snippet">{LCS_EMBED_SNIPPET}</code>
@@ -237,7 +237,7 @@ export default function LandCreditScorePage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/land-credit-score`}
-        title="The Land Credit Score — AcreOS"
+        title="The Land Credit Score — Eighty Chains"
         description={c?.sub ?? ""}
         type="website"
       />
@@ -268,7 +268,7 @@ export default function LandCreditScorePage() {
  *
  * No nav, no footer, no in-app CTAs — just the score band (which carries the
  * honesty disclaimer INSIDE it, so a host can't strip it) plus a "Powered by
- * AcreOS · check your parcel" backlink. Renders on an explicit background with
+ * Eighty Chains · check your parcel" backlink. Renders on an explicit background with
  * a fixed max-width frame so it survives arbitrary 3rd-party page backgrounds
  * (Beatrice/Krieger guardrail: dark-host-safe, fixed frame).
  *
@@ -284,7 +284,7 @@ export function LandCreditScoreEmbedPage() {
     <main className="min-h-screen bg-background text-foreground">
       <OpenGraph
         url={`${SITE.url}/land-credit-score/embed`}
-        title="The Land Credit Score — AcreOS"
+        title="The Land Credit Score — Eighty Chains"
         description={c?.sub ?? ""}
         type="website"
       />

@@ -43,7 +43,7 @@ function months(days: number | null): string {
 }
 
 export default function CountyTimelinesPage() {
-  useDocumentTitle("County subdivision timelines — AcreOS");
+  useDocumentTitle("County subdivision timelines — Eighty Chains");
   const [filter, setFilter] = useState("");
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ timelines: Timeline[] }>({

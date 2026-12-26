@@ -37,7 +37,7 @@ const VERSION = "1";
 
 export default function TrustPage() {
   const { data, error } = useStaticData<TrustSection[]>(TRUST_CONTENT_URL);
-  usePageMeta("Trust", "What AcreOS promises about your money, your data and your records — in plain words.");
+  usePageMeta("Trust", "What Eighty Chains promises about your money, your data and your records — in plain words.");
   // Dark route: never indexed until the founder publishes it.
   useEffect(() => {
     const tag = document.createElement("meta");
@@ -55,7 +55,7 @@ export default function TrustPage() {
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to AcreOS home"
+            aria-label="Back to Eighty Chains home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <EightyChainsLogo variant="auto" size={26} />
@@ -75,10 +75,10 @@ export default function TrustPage() {
         <header className="space-y-3">
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-8 w-8 text-primary" aria-hidden="true" />
-            <h1 className="text-4xl font-bold">Trust at AcreOS</h1>
+            <h1 className="text-4xl font-bold">Trust at Eighty Chains</h1>
           </div>
           <p className="text-muted-foreground max-w-2xl leading-relaxed">
-            What AcreOS promises note investors and land investors, in plain words — and only what the product already does.
+            What Eighty Chains promises note investors and land investors, in plain words — and only what the product already does.
           </p>
           <p className="text-sm text-muted-foreground" data-testid="trust-updated">
             Last updated {formatDate(UPDATED)} · Version {VERSION}
