@@ -619,7 +619,7 @@ const TOOL_REGISTRY: Readonly<Record<string, ToolEntry>> = Object.fromEntries([
   // A note-acquisition stage move is a record on a position the customer is acquiring — the deals rail.
   ...recordTools("deals", ["move_note_acquisition_stage"], "executeTool"),
   // A rent-ledger record is a record on a position the customer holds — the deals rail.
-  ...recordTools("deals", ["record_rent_payment", "generate_scheduled_rent_charges"], "executeTool"),
+  ...recordTools("deals", ["record_rent_payment", "generate_scheduled_rent_charges", "record_property_expense"], "executeTool"),
   // A buyer's reply on a blast recipient is a record on a deal the customer is disposing of — the deals rail.
   ...recordTools("deals", ["record_buyer_blast_response"], "executeTool"),
   // Marking a listing listed is a change to a property's disposition record — the properties rail.
