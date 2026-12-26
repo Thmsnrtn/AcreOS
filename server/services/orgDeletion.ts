@@ -64,14 +64,25 @@
  * would otherwise delete first. The refusal throws LegalHoldViolationError
  * (423 at the route), is logged at error level and written to audit_events.
  * It is never a silent skip.
+ *
+ * BILLING FIRST (founder ruling 17, 2026-12-21): after every pure refusal and
+ * before anything is deleted, the org's AcreOS billing is ended on Stripe
+ * (orgErasureBilling.ts). If Stripe cannot be read, or refuses, the erasure
+ * throws OrgErasureBillingError with every row and document still in place. An
+ * org is never erased and still billed. An org with no Stripe customer and no
+ * subscription needs no Stripe call.
  */
 
 import { db } from "../db";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { organizations } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { auditLog } from "../utils/auditLog";
 import { getActiveHoldSummary, LegalHoldViolationError } from "./legalHold";
 import { deleteAllOrgObjects, documentStoreConfigured } from "./documentStore";
+import { endOrgBilling, mergeEndedBilling, OrgErasureBillingError, type EndedBilling } from "./orgErasureBilling";
+import { subscriptionEndedPatch, subscriptionHasEnded } from "./borrower/servicingPhase";
+import { clock } from "../utils/clock";
 import {
   ERASURE_EDGE_DECISIONS,
   blockingEdgePopulation,
@@ -114,6 +125,10 @@ export interface OrgDeletionResult {
    * is dormant (no bytes can have been written through it while dormant).
    */
   documentBytes: { status: "deleted"; objectsDeleted: number } | { status: "store_not_configured" };
+  /** What was ended on Stripe before the first deletion; null when the org had no Stripe billing. */
+  billing: EndedBilling | null;
+  /** What this erasure leaves for the founder to decide or do by hand. */
+  operatorFollowUps: string[];
 }
 
 /**
@@ -252,6 +267,81 @@ const isForeignKeyViolation = (err: unknown): boolean => {
   return (e?.code ?? e?.cause?.code) === "23503";
 };
 
+type OrgBillingRow = {
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  subscription_status: string | null;
+};
+
+/**
+ * End the org's Stripe billing (founder ruling 17), record it, and put the org
+ * row in the state the cancellation leaves it in. Throws, having deleted
+ * nothing, when the billing could not be shown to have ended.
+ */
+async function endBillingBeforeErasure(
+  orgId: number,
+  row: OrgBillingRow,
+  actorUserId: string | null,
+): Promise<EndedBilling | null> {
+  let ended: EndedBilling | null;
+  try {
+    ended = await endOrgBilling({ orgId, stripeCustomerId: row.stripe_customer_id ?? null, stripeSubscriptionId: row.stripe_subscription_id ?? null });
+  } catch (err) {
+    if (err instanceof OrgErasureBillingError) {
+      logger.error(`[org-deletion] erasure for org ${orgId} REFUSED — its Stripe billing could not be ended`, err, {
+        metadata: { orgId, reason: err.reason, step: err.step, stripeObjectId: err.stripeObjectId, endedSoFar: err.endedSoFar },
+      });
+      await auditLog({
+        actor: { userId: actorUserId },
+        action: "org_erasure.refused_billing_not_ended",
+        target: { type: "organization", id: orgId },
+        metadata: { reason: err.reason, step: err.step, stripeObjectId: err.stripeObjectId, stripeMessage: err.stripeMessage, endedSoFar: err.endedSoFar },
+      });
+    }
+    throw err;
+  }
+  if (!ended) return null;
+  await auditLog({
+    actor: { userId: actorUserId },
+    action: "org_erasure.billing_ended",
+    target: { type: "organization", id: orgId },
+    metadata: { ...ended },
+  });
+  // The cancellation's own webhook is ignored for an org being erased, so the
+  // row is brought to the cancelled state here: if a later step stops the
+  // erasure, the surviving org must not still show a paid plan. The customer id
+  // stays, so a re-run checks Stripe again.
+  if (ended.subscriptionsCancelled.length > 0 || row.stripe_subscription_id) {
+    await db
+      .update(organizations)
+      .set({
+        subscriptionTier: "free",
+        subscriptionStatus: "cancelled",
+        dunningStage: "cancelled",
+        stripeSubscriptionId: null,
+        ...(subscriptionHasEnded(row.subscription_status) ? {} : subscriptionEndedPatch()),
+        updatedAt: clock.now(),
+      })
+      .where(eq(organizations.id, orgId));
+  }
+  return ended;
+}
+
+/** The parts of an erasure that are the founder's call, never taken here. */
+function billingFollowUps(ended: EndedBilling | null): string[] {
+  if (!ended?.customerId) return [];
+  const out = [
+    `Stripe customer ${ended.customerId} was kept; it still holds the billing name, email and payment method. Delete it in Stripe if it should go too.`,
+  ];
+  if (ended.subscriptionsCancelled.length > 0) {
+    out.push(`No refund or proration was issued for ${ended.subscriptionsCancelled.join(", ")}. Decide in Stripe whether any is owed.`);
+  }
+  if (ended.invoiceCollectionStopped.length > 0) {
+    out.push(`Unpaid invoice(s) ${ended.invoiceCollectionStopped.map((i) => i.id).join(", ")} will not be collected automatically but were not voided. Void them in Stripe to write the amount off.`);
+  }
+  return out;
+}
+
 /**
  * Hard-delete every org-scoped row and the org itself. Destructive and
  * irreversible — callers own the confirmation ceremony.
@@ -266,10 +356,11 @@ export async function deleteOrganization(
 
   // Refuse to delete a founder org — this is the one account whose loss is
   // unrecoverable operationally, and no erasure request can originate from it.
-  const orgRes = await db.execute<{ is_founder: boolean; name: string }>(sql`
-    SELECT is_founder, name FROM organizations WHERE id = ${orgId}
+  type OrgRow = { is_founder: boolean; name: string } & OrgBillingRow;
+  const orgRes = await db.execute<OrgRow>(sql`
+    SELECT is_founder, name, stripe_customer_id, stripe_subscription_id, subscription_status FROM organizations WHERE id = ${orgId}
   `);
-  const orgRow = ((orgRes as { rows?: Array<{ is_founder: boolean; name: string }> }).rows ?? [])[0];
+  const orgRow = ((orgRes as { rows?: OrgRow[] }).rows ?? [])[0];
   if (!orgRow) throw new Error(`deleteOrganization: org ${orgId} not found`);
   if (orgRow.is_founder) throw new Error(`deleteOrganization: refusing to delete a founder org`);
 
@@ -293,6 +384,10 @@ export async function deleteOrganization(
   // cannot match, and that refusal must come before anything irreversible —
   // including the byte deletion below.
   const tables = await tenantScopedTables(orgId);
+
+  // Billing next: irreversible, so after every refusal above; and before the
+  // first deletion, so an org that cannot be cancelled is left whole.
+  let billing = await endBillingBeforeErasure(orgId, orgRow, opts.actorUserId ?? null);
 
   // Stored bytes next (Leg 6.4), before any row. Tenancy is in the S3 key, so
   // the org prefix is all of this org's bytes regardless of which rows still
@@ -449,6 +544,22 @@ export async function deleteOrganization(
       : `${n} row(s) held through ${key}, an edge with no erasure decision — add one to orgErasureEdges.ts`;
   }
 
+  // The org's own people could still sign in while the sweep ran. If a
+  // checkout finished in that time it re-attached a subscription to the row:
+  // end that one too, or stop with the org row kept.
+  const againRes = await db.execute<OrgBillingRow>(sql`
+    SELECT stripe_customer_id, stripe_subscription_id, subscription_status FROM organizations WHERE id = ${orgId}
+  `);
+  const again = ((againRes as { rows?: OrgBillingRow[] }).rows ?? [])[0];
+  if (again && (again.stripe_subscription_id || (again.stripe_customer_id ?? null) !== (orgRow.stripe_customer_id ?? null))) {
+    try {
+      billing = mergeEndedBilling(billing, await endBillingBeforeErasure(orgId, again, opts.actorUserId ?? null));
+    } catch (err) {
+      if (err instanceof OrgErasureBillingError) err.dataAlreadyDeleted = true;
+      throw err;
+    }
+  }
+
   let orgRowDeleted = false;
   let orgRowBlockedBy: string | null = null;
   try {
@@ -471,6 +582,8 @@ export async function deleteOrganization(
     detachedRowsByEdge,
     passes,
     documentBytes,
+    billing,
+    operatorFollowUps: billingFollowUps(billing),
   };
 
   logger.info(`[org-deletion] org ${orgId} deletion completed`, {

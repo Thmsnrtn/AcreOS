@@ -244,7 +244,7 @@ export function CancellationDialog({ open, onOpenChange, currentTier, onDowngrad
                   className="rounded-card border bg-muted/50 p-3 text-sm text-muted-foreground"
                   data-testid="cancellation-network-neutral"
                 >
-                  You haven't contributed to AcreOS Market Intelligence yet, so cancelling won't change your standing in the network.
+                  You haven't contributed to Eighty Chains Market Intelligence yet, so cancelling won't change your standing in the network.
                 </p>
               )
             )}

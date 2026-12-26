@@ -183,7 +183,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
         state: null,
         clearance: null,
         indeterminateReason:
-          "No state on file for this note's property, so AcreOS cannot say which usury " +
+          "No state on file for this note's property, so Eighty Chains cannot say which usury " +
           "cap applies. Link the note to a property with a state, or check the rate " +
           "against the governing state's limit directly.",
       };
@@ -191,7 +191,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
 
     // Founder ruling 2026-08-24: where authoritative jurisdiction-specific
     // evidence is unresolved, classification must fail to INDETERMINATE rather
-    // than guess. AcreOS ships three tables describing the same cap and they
+    // than guess. Eighty Chains ships three tables describing the same cap and they
     // disagree for 28 of 51 jurisdictions — Texas among them. Reporting one of
     // three conflicting numbers as this note's legal ceiling is a guess wearing
     // a verdict, so the audit declines to classify instead.
@@ -215,7 +215,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
         rate,
         state,
         clearance: null,
-        indeterminateReason: `AcreOS has no usury limit on file for ${state}.`,
+        indeterminateReason: `Eighty Chains has no usury limit on file for ${state}.`,
       };
     }
 

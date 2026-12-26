@@ -354,7 +354,7 @@ export async function checkForHotLeads(organizationId: number): Promise<number[]
         const [lead] = await db
           .select()
           .from(leads)
-          .where(eq(leads.id, leadId))
+          .where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId)))
           .limit(1);
         
         if (lead) {

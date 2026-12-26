@@ -1,4 +1,4 @@
-# AcreOS Competitive Teardown
+# Eighty Chains Competitive Teardown
 
 ## 1. Pebble (formerly PebbleREI)
 
@@ -11,7 +11,7 @@
 
 **Key Weakness:** No due diligence automation. No data enrichment beyond what the user manually enters. No seller-financed note management. No AI features. Users must manually research every parcel using external tools, then enter the data. Campaign analytics are basic — open/click rates but no response attribution.
 
-**AcreOS Advantage:**
+**Eighty Chains Advantage:**
 - Automated DD from 18 sources vs. manual research
 - Land Credit Score (no equivalent in Pebble)
 - Full note lifecycle management (Pebble has none)
@@ -34,7 +34,7 @@
 
 **Key Weakness:** Very limited acquisition tools. No campaign functionality. No offer generation. Focused on managing what you already own rather than finding and closing new deals. Effectively a post-acquisition tool only.
 
-**AcreOS Advantage:**
+**Eighty Chains Advantage:**
 - Full acquisition pipeline (Deal Feed → offers → closing) vs. portfolio-only
 - Campaign system for lead outreach
 - Negotiation copilot for active deal-making
@@ -56,7 +56,7 @@
 
 **Key Weakness:** Not built for land investing specifically. Missing land-specific data (soil, flood zones, elevation). No seller-finance note management. Expensive — the Pro tier ($299/mo) is required for most useful features. No AI scoring or property intelligence.
 
-**AcreOS Advantage:**
+**Eighty Chains Advantage:**
 - Land-specific intelligence (LCS, soil, flood zones, environmental)
 - 80% lower price point ($49 vs $299 for comparable features)
 - Seller-financed note management (REsimpli has zero)
@@ -78,7 +78,7 @@
 
 **Key Weakness:** House-focused, not land-focused. No property data enrichment. No due diligence tools. No note management. Very expensive for what it does. Lead scoring is based on engagement (opens, clicks, replies) rather than property quality or seller motivation.
 
-**AcreOS Advantage:**
+**Eighty Chains Advantage:**
 - Land-specific intelligence vs. generic lead management
 - 90% lower price point ($49 vs $497 for comparable features)
 - Property-level scoring (LCS) vs. engagement-only scoring
@@ -99,7 +99,7 @@
 
 **Key Weakness:** It's a data tool, not an operating system. No CRM, no campaign sending, no deal tracking, no note management. Users export data from PropStream and import it into their CRM (usually Pebble or REsimpli). No AI features. The data is good but it's a research tool, not a workflow tool.
 
-**AcreOS Advantage:**
+**Eighty Chains Advantage:**
 - Full workflow (CRM + campaigns + deals + notes + analytics) vs. data-only
 - 18 free data sources provide comparable coverage for land DD
 - Deal Feed surfaces opportunities proactively vs. manual search
@@ -121,7 +121,7 @@
 
 **Key Weakness:** Very narrow use case. Only useful for driving-for-dollars acquisition strategy. No due diligence, no deal management, no note servicing, no portfolio tracking. Once you've identified a lead, you need other tools for everything else. Not designed for land investing (house-focused).
 
-**AcreOS Advantage:**
+**Eighty Chains Advantage:**
 - Full platform vs. single-strategy tool
 - Land-specific intelligence vs. house-focused
 - Multiple acquisition channels (Deal Feed, campaigns, direct mail, manual) vs. driving only
@@ -132,16 +132,16 @@
 
 ---
 
-## AcreOS Positioning
+## Eighty Chains Positioning
 
-AcreOS sits in a space no competitor currently occupies: **the full-lifecycle intelligent operating system for land investors.**
+Eighty Chains sits in a space no competitor currently occupies: **the full-lifecycle intelligent operating system for land investors.**
 
-**Horizontal breadth:** AcreOS covers the entire workflow from deal discovery to note payoff. Competitors either handle acquisition (Pebble, DealMachine) OR portfolio management (PropTrac) OR data (PropStream) — never all three.
+**Horizontal breadth:** Eighty Chains covers the entire workflow from deal discovery to note payoff. Competitors either handle acquisition (Pebble, DealMachine) OR portfolio management (PropTrac) OR data (PropStream) — never all three.
 
-**Vertical depth:** Within each workflow stage, AcreOS goes deeper than competitors. Due diligence pulls from 18 sources (vs. 0). Scoring uses a proprietary 6-dimension model (vs. basic engagement metrics). Note management includes compliance checking (vs. spreadsheets).
+**Vertical depth:** Within each workflow stage, Eighty Chains goes deeper than competitors. Due diligence pulls from 18 sources (vs. 0). Scoring uses a proprietary 6-dimension model (vs. basic engagement metrics). Note management includes compliance checking (vs. spreadsheets).
 
-**AI intelligence:** No competitor has AI that learns the user's communication style, generates context-aware content, or autonomously handles operational tasks. AcreOS's AI isn't a chatbot — it's integrated into every workflow decision.
+**AI intelligence:** No competitor has AI that learns the user's communication style, generates context-aware content, or autonomously handles operational tasks. Eighty Chains' AI isn't a chatbot — it's integrated into every workflow decision.
 
-**Price advantage:** At $99/mo for full Pro access, AcreOS costs less than the cheapest plan of most competitors while delivering more functionality. This isn't a race to the bottom — it's possible because the 18 free data sources eliminate the per-lookup costs that force competitors to charge more.
+**Price advantage:** At $99/mo for full Pro access, Eighty Chains costs less than the cheapest plan of most competitors while delivering more functionality. This isn't a race to the bottom — it's possible because the 18 free data sources eliminate the per-lookup costs that force competitors to charge more.
 
 **The network effect moat:** Every transaction processed improves the Land Credit Score model and market intelligence for all users. This is a compounding advantage that grows with adoption and cannot be replicated by a competitor starting from zero.

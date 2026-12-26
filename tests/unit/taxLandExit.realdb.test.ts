@@ -120,7 +120,7 @@ describe.runIf(realDbAvailable)("tax → Land exit and the redeemable-deed gate 
     let r = await request(app).post(`/api/parcels/${ids.heldByRedeemable}/plans`).send({ name: "SYNTHETIC plat" });
     expect(r.status).toBe(422);
     expect(r.body.details).toMatchObject({ redeemableDeedGate: true, held: [{ certificateId: ids.redeemable, phase: "redeemable" }] });
-    expect(r.body.message).toMatch(/A subdivision plan waits until this parcel is marketable in AcreOS.*still redeemable until 2099-06-01/);
+    expect(r.body.message).toMatch(/A subdivision plan waits until this parcel is marketable in Eighty Chains.*still redeemable until 2099-06-01/);
     r = await request(app).post(`/api/parcels/${ids.created}/plans`).send({ name: "SYNTHETIC plat" });
     expect(r.status).toBe(422);
     expect(r.body.message).toMatch(/quiet-title petition is not yet filed/);

@@ -61,6 +61,7 @@ const WRITERS: Record<string, number> = {
   "server/services/refunds/executeRefund.ts": 1, // refund-and-cancel (extracted from routes-billing by PR #550)
   "server/services/dunning.ts": 1, // dunning reaches "cancelled"
   "server/ai/supportAgent.ts": 1, // Stripe resync writes the raw Stripe status
+  "server/services/orgDeletion.ts": 1, // ruling 17 (2026-12-21): an erasure ends the subscription before deleting anything
 };
 
 // server/ AND scripts/ — a maintenance script can end a subscription too.

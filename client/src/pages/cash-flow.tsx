@@ -660,7 +660,7 @@ export default function CashFlowPage() {
                         <div className="flex items-start gap-3">
                           <div
                             aria-hidden="true"
-                            className={`p-1.5 rounded ${insight.urgency === 'critical' || insight.urgency === 'high' ? 'bg-acr-neg-soft' : 'bg-acr-accent'}`}
+                            className={`p-1.5 rounded ${insight.urgency === 'critical' || insight.urgency === 'high' ? 'bg-acr-neg-soft' : 'bg-acr-accent/10'}`}
                           >
                             <Zap className={`w-4 h-4 ${insight.urgency === 'critical' || insight.urgency === 'high' ? 'text-acr-neg' : 'text-acr-accent'}`} />
                           </div>

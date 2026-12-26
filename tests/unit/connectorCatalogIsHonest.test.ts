@@ -23,9 +23,9 @@
  *
  *   2. `POST /api/ai/connectors/:id/connect` accepted, ENCRYPTED and STORED
  *      credentials for any id in the registry and answered
- *      `status: "connected"`. So a customer could hand AcreOS their DocuSign,
+ *      `status: "connected"`. So a customer could hand Eighty Chains their DocuSign,
  *      QuickBooks or Dropbox secrets and be told the integration was live.
- *      AcreOS took custody of a third-party credential it had no code to use.
+ *      Eighty Chains took custody of a third-party credential it had no code to use.
  *      Of everything here, that is the part that costs the customer if it goes
  *      wrong, and it is the plainest possible case of assuming a
  *      responsibility with no corresponding capability.
@@ -247,7 +247,7 @@ describe("availability agrees with whether the tools exist", () => {
   });
 });
 
-describe("AcreOS does not take credentials it cannot use", () => {
+describe("Eighty Chains does not take credentials it cannot use", () => {
   it("the connect route refuses a planned connector before storing anything", () => {
     // Behavioural ordering matters more than the presence of the check: a
     // refusal that runs AFTER encryptCredentials would still have handled the

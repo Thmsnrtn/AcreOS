@@ -372,6 +372,7 @@ async function notifyLenderOfOnboardingStall(notice: OnboardingStallNotice): Pro
     const { pushOrgEvent } = await import("./orgPushFanout");
     result.pushed = await pushOrgEvent(notice.orgId, {
       family: "onboarding_stall",
+      about: { kind: "no_record" },
       title: STALL_NOTICE_TITLE,
       body,
       url: STALL_NOTICE_URL,

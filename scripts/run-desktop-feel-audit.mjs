@@ -75,6 +75,7 @@ if (!targetUrl && !flags["skip-run"]) {
   );
 }
 
+let playwrightFailed = false;
 if (!flags["skip-run"]) {
   mkdirSync(RESULTS_DIR, { recursive: true });
 
@@ -99,6 +100,7 @@ if (!flags["skip-run"]) {
     stdio: ["ignore", "inherit", "inherit"],
   });
   log("playwright exited with code", res.status);
+  playwrightFailed = res.status !== 0;
 }
 
 if (!existsSync(REPORT_PATH)) {
@@ -118,6 +120,11 @@ try {
 // ────────────────────────────────────────────────────────────────────────────
 // Classify each project × test result into green / amber / red.
 // ────────────────────────────────────────────────────────────────────────────
+
+/** "interrupted" is a test the run's own time limit stopped part-way. */
+function isRed(status) {
+  return status === "failed" || status === "timedOut" || status === "interrupted";
+}
 
 function classify(report) {
   const perProject = {};
@@ -150,7 +157,7 @@ function classify(report) {
       amber = 0,
       green = 0;
     for (const sp of data.specs) {
-      if (sp.status === "failed" || sp.status === "timedOut") red++;
+      if (isRed(sp.status)) red++;
       else if (sp.status === "skipped" || sp.retries > 0) amber++;
       else green++;
     }
@@ -237,7 +244,7 @@ if (!flags["no-write"]) {
       mdLines.push(`### \`${proj}\``);
       mdLines.push("");
       for (const sp of c.specs) {
-        if (sp.status === "failed" || sp.status === "timedOut") {
+        if (isRed(sp.status)) {
           mdLines.push(
             `- **${sp.status}** — \`${sp.title}\` (${sp.durationMs}ms, ${sp.retries} retries)`,
           );
@@ -253,6 +260,10 @@ if (!flags["no-write"]) {
 
 if (totalReds > 0) {
   log(`exiting 2 — ${totalReds} project(s) RED`);
+  process.exit(2);
+}
+if (playwrightFailed) {
+  log("exiting 2 — playwright failed with no red test: the run did not finish, or could not start");
   process.exit(2);
 }
 log("exiting 0 — no red projects");

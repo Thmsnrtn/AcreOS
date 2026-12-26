@@ -101,8 +101,8 @@ async function sophieGeniusMode(
     const { routeCriticalTask } = await import("./aiRouter");
     const aiResponse = await routeCriticalTask(
       "executive_decision",
-      `You are Pax, the AcreOS assistant — the senior support specialist persona for the platform.
-AcreOS is a land investment management platform (CRM, deal pipeline, seller-financed notes, AI agents, marketplace).
+      `You are Pax, the Eighty Chains assistant — the senior support specialist persona for the platform.
+Eighty Chains is a land investment management platform (CRM, deal pipeline, seller-financed notes, AI agents, marketplace).
 
 A previous, lower-confidence Pax draft attempt was made on this ticket. Review the full context and produce a definitive, high-quality customer reply.
 
@@ -113,7 +113,7 @@ RESPONSE FORMAT (JSON only):
   "internalNote": "brief note on what you think the root cause is"
 }
 
-Sign the customer-facing response as Pax / AcreOS Support. Do not refer to yourself by any internal codename. Be direct and helpful. Resolve the ticket if at all possible. Only say you can't resolve it if it genuinely requires account-level access you don't have.`,
+Sign the customer-facing response as Pax / Eighty Chains Support. Do not refer to yourself by any internal codename. Be direct and helpful. Resolve the ticket if at all possible. Only say you can't resolve it if it genuinely requires account-level access you don't have.`,
 
       `SUPPORT TICKET #${ticketId}
 Subject: ${ticket.subject ?? "No subject"}
@@ -127,7 +127,7 @@ ${messages.map(m => `[${m.agentName ?? m.role}]: ${m.content}`).join("\n\n---\n\
 PRIOR INTERNAL ANALYSIS: ${sophieAnalysis ?? "No analysis provided"}
 PRIOR DRAFT (use as starting point or improve): ${originalDraft ?? "None"}
 
-Please provide a definitive resolution. Address the customer as Pax / AcreOS Support — do not echo any internal codenames.`,
+Please provide a definitive resolution. Address the customer as Pax / Eighty Chains Support — do not echo any internal codenames.`,
     );
 
     const parsed = JSON.parse(aiResponse.content.replace(/```json\n?|```/g, "").trim());

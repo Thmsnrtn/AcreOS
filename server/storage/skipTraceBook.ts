@@ -20,6 +20,7 @@
  */
 import { and, count, desc, eq, exists, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { db } from "../db";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 import { leads, skipTraces, type Lead } from "@shared/schema";
 
 /** Trace statuses that mark a lead as "traced" (attempt finished). */
@@ -32,23 +33,23 @@ const traceFor = (orgId: number, statuses: string[]) =>
     .where(and(eq(skipTraces.organizationId, orgId), eq(skipTraces.leadId, leads.id), inArray(skipTraces.status, statuses)));
 
 /** The next `cap` untraced leads, newest first, and how many are untraced in all. */
-export async function untracedLeadsForSkipTrace(orgId: number, cap: number): Promise<{ batch: Lead[]; untracedTotal: number }> {
+export async function untracedLeadsForSkipTrace(orgId: number, cap: number, leadScope?: AssignedLeadScope): Promise<{ batch: Lead[]; untracedTotal: number }> {
   const finished = [...FINISHED_TRACE_STATUSES];
   const batch = await db
     .select()
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), notExists(traceFor(orgId, finished))))
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope), notExists(traceFor(orgId, finished))))
     .orderBy(desc(leads.createdAt), desc(leads.id))
     .limit(cap);
   const [row] = await db
     .select({ n: count() })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), notExists(traceFor(orgId, finished))));
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope), notExists(traceFor(orgId, finished))));
   return { batch, untracedTotal: Number(row?.n ?? 0) };
 }
 
 /** Every lead, how many have a finished trace, and how many were found. */
-export async function skipTraceLeadCounts(orgId: number): Promise<{ totalLeads: number; tracedCount: number; foundCount: number }> {
+export async function skipTraceLeadCounts(orgId: number, leadScope?: AssignedLeadScope): Promise<{ totalLeads: number; tracedCount: number; foundCount: number }> {
   const [row] = await db
     .select({
       totalLeads: count(),
@@ -56,7 +57,7 @@ export async function skipTraceLeadCounts(orgId: number): Promise<{ totalLeads: 
       foundCount: sql<number>`count(*) filter (where ${exists(traceFor(orgId, ["completed"]))})`,
     })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)));
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope)));
   return {
     totalLeads: Number(row?.totalLeads ?? 0),
     tracedCount: Number(row?.tracedCount ?? 0),

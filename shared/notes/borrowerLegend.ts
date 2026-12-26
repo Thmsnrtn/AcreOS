@@ -24,6 +24,8 @@
  * statement and the payoff quote.
  */
 
+import { PRODUCT_NAME } from "../brand";
+
 /** The lender's name as a borrower reads it; a blank name falls back to "your lender". */
 function lenderLabel(lenderName: string | null | undefined): string {
   const name = typeof lenderName === "string" ? lenderName.trim() : "";
@@ -36,7 +38,7 @@ function capitalizeFirst(text: string): string {
 
 export function borrowerLegend(
   lenderName: string | null | undefined,
-  brand: string = "AcreOS",
+  brand: string = PRODUCT_NAME,
 ): string {
   const lender = lenderLabel(lenderName);
   return (

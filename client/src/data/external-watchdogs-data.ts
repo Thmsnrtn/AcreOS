@@ -22,6 +22,8 @@
  * which must ALSO exist outside the app.
  */
 
+import { APP_ORIGIN } from "@shared/brand";
+
 export interface ExternalWatchdogInfo {
   key: string;
   title: string;
@@ -56,7 +58,7 @@ export const EXTERNAL_WATCHDOGS: ExternalWatchdogInfo[] = [
       "Can't verify from here — dormant until you set UPTIME_PROBE_URL and UPTIME_PROBE_TOKEN; here's how.",
     secrets: ["UPTIME_PROBE_URL", "UPTIME_PROBE_TOKEN"],
     how: [
-      'Terminal: gh secret set UPTIME_PROBE_URL --body "https://acreos.io"',
+      `Terminal: gh secret set UPTIME_PROBE_URL --body "${APP_ORIGIN}"`,
       'Terminal: gh secret set UPTIME_PROBE_TOKEN --body "<long-random-string>"',
       'Server half: fly secrets set UPTIME_PROBE_TOKEN="<the same string>" — the site refuses the probe without it.',
       "Web: github.com/Thmsnrtn/AcreOS → Settings → Secrets and variables → Actions → New repository secret (exact names above).",

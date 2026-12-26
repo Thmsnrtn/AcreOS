@@ -35,7 +35,7 @@
  * Environment:
  *   AUTH_TOKEN_CLAIM_CHECKS   "on" / "true" / "1" enables the checks.
  *   CLERK_AUTHORIZED_PARTIES  comma-separated origins (scheme + host, no
- *                             path), e.g. "https://app.acreos.io". Every
+ *                             path), e.g. "https://acreos.io". Every
  *                             origin a user signs in from must be listed —
  *                             including any white-label custom domain — or
  *                             those sessions are rejected once the flag is on.

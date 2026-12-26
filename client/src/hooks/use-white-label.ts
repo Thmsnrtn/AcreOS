@@ -9,6 +9,7 @@
  */
 
 import { useEffect } from "react";
+import { PRODUCT_NAME } from "@shared/brand";
 import { useQuery } from "@tanstack/react-query";
 import { hasAnyClerkSession } from "@/lib/clerk-session-detect";
 import { nullOn404 } from "@/lib/fetch-honesty";
@@ -143,11 +144,21 @@ export function useWhiteLabel() {
 
 /**
  * Returns the brand name for the current tenant, falling back to
- * "AcreOS" when no white-label config is set. Call this wherever you'd
- * otherwise hardcode the string "AcreOS" in user-visible copy so
+ * PRODUCT_NAME when no white-label config is set. Call this wherever you'd
+ * otherwise hardcode the product's name in user-visible copy so
  * reseller (Kim) white-label tenants don't leak the platform brand.
  */
 export function useBrandName(): string {
   const { brandName } = useWhiteLabel();
-  return brandName || "AcreOS";
+  return brandName || PRODUCT_NAME;
+}
+
+/**
+ * The tenant's own brand name, or undefined on an ordinary workspace. For the
+ * places that draw our logo: a tenant's people see the tenant's name there. A
+ * workspace that saved our own name as its brand still sees our logo.
+ */
+export function useWhiteLabelName(): string | undefined {
+  const { brandName } = useWhiteLabel();
+  return brandName && brandName !== PRODUCT_NAME ? brandName : undefined;
 }

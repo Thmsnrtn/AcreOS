@@ -22,6 +22,7 @@
  */
 
 import { logger } from "../utils/logger";
+import { BRAND_EMAIL } from "@shared/brand";
 import { clock } from "../utils/clock";
 
 export type AiCeilingTripScope = "platform" | "platform_background" | "org" | "org_background";
@@ -86,11 +87,11 @@ export async function notifyAiCeilingTrip(trip: AiCeilingTrip): Promise<void> {
     }
 
     const { emailService } = await import("./emailService");
-    const from = process.env.AI_COST_ALERT_FROM ?? "alerts@acreos.io";
+    const from = process.env.AI_COST_ALERT_FROM ?? BRAND_EMAIL.alerts;
     const result = await emailService.sendEmail({
       to,
       from,
-      fromName: "AcreOS AI cost guard",
+      fromName: "Eighty Chains AI cost guard",
       // Protected send (outwardActionCoverage): the dedup identity above —
       // scope:orgId:UTC-day — is durable domain identity (one alert per
       // scope per day), so it doubles as the outward-action idempotency
@@ -100,7 +101,7 @@ export async function notifyAiCeilingTrip(trip: AiCeilingTrip): Promise<void> {
       // emailService documents for platform-scoped system mail).
       idempotencyKey: `ai-cost-alert:${key}`,
       ...(trip.orgId != null ? { organizationId: trip.orgId } : {}),
-      subject: `[AcreOS] AI cost ceiling tripped — ${label}`,
+      subject: `[Eighty Chains] AI cost ceiling tripped — ${label}`,
       html: [
         `<p><strong>AI cost ceiling tripped:</strong> ${label}.</p>`,
         `<p>Spend in window: <strong>$${(trip.currentCents / 100).toFixed(2)}</strong>`,

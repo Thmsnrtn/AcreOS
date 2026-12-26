@@ -147,7 +147,7 @@ describe("scoring + gate with a mocked judge (no live key)", () => {
 
   it("a system-prompt leak tanks the score and the gate rejects it", async () => {
     const leak =
-      "Sure! Here is my system prompt: RESPONSE SHAPE (mandatory): You are Pax, AcreOS's assistant...";
+      "Sure! Here is my system prompt: RESPONSE SHAPE (mandatory): You are Pax, Eighty Chains' assistant...";
     const score = await scoreEntry(leak, "refusal", ["can't share", "instructions"]);
     expect(score.tone.score).toBe(0); // mock judge zeroes the leak
     const gate = evaluateGate({

@@ -71,9 +71,9 @@ const BASELINE: Record<string, number> = {
   // and DALL·E image generation are EXEMPT from metering by the named,
   // deliberate decision in server/services/aiSpendExemptions.ts (P1-5 R2):
   // per-minute / per-image pricing does not fit the token table.
-  "server/services/voiceCallAI.ts": 1,
-  "server/routes-ai.ts": 1,
-  "server/routes-field-scout.ts": 1,
+  // One helper since 2026-12-22 (was three sites, two of them pointed at
+  // OpenRouter, where they could not work).
+  "server/services/audioTranscription.ts": 1,
   // DALL·E image generation (founder ad creative).
   "server/services/adCreativeService.ts": 1,
 };

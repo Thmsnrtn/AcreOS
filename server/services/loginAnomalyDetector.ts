@@ -2,7 +2,7 @@
  * RS-5 (post-may1-resweep): email-on-new-location detector.
  *
  * Asher-takeover §3 root cause: the attacker signed in from Bulgaria on
- * an account that lives in Arizona, and AcreOS never told the customer.
+ * an account that lives in Arizona, and Eighty Chains never told the customer.
  * Six hours, nine destructive actions, zero friction. This detector
  * closes that hole.
  *
@@ -19,6 +19,7 @@
  */
 
 import { db } from "../db";
+import { APP_ORIGIN, BRAND_EMAIL } from "@shared/brand";
 import { users, userSignInLocations } from "@shared/schema";
 import { chainAndInsertAuditEvent } from "../utils/auditEventsChain";
 import { eq } from "drizzle-orm";
@@ -215,9 +216,9 @@ async function sendNewLocationEmail(opts: {
     const [user] = await db.select().from(users).where(eq(users.id, opts.userId)).limit(1);
     if (!user?.email) return;
     const when = clock.now().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-    const reviewUrl = `${process.env.PUBLIC_APP_URL ?? "https://app.acreos.io"}/account/security`;
+    const reviewUrl = `${process.env.PUBLIC_APP_URL ?? APP_ORIGIN}/account/security`;
     const lines = [
-      `A new sign-in to your AcreOS account just happened.`,
+      `A new sign-in to your Eighty Chains account just happened.`,
       ``,
       `When: ${when}`,
       `Where: ${opts.country ?? "Unknown"} (network ${opts.ipPrefix}${opts.ip && opts.ip !== "unknown" ? `, IP ${opts.ip}` : ""})`,
@@ -227,13 +228,13 @@ async function sendNewLocationEmail(opts: {
       ``,
       `If it wasn't, sign out everywhere and change your password right now: ${reviewUrl}`,
       ``,
-      `If you can't get into your account, email security@acreos.io with the timestamp above.`,
+      `If you can't get into your account, email ${BRAND_EMAIL.security} with the timestamp above.`,
     ];
     await emailService.sendTransactionalEmail("alert", {
       to: user.email,
-      subject: "New sign-in to your AcreOS account",
+      subject: "New sign-in to your Eighty Chains account",
       templateData: {
-        alertTitle: "New sign-in to your AcreOS account",
+        alertTitle: "New sign-in to your Eighty Chains account",
         alertMessage: lines.join("\n"),
         actionUrl: reviewUrl,
         actionText: "Review your sessions",

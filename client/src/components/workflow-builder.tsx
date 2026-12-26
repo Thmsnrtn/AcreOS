@@ -635,7 +635,7 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
                           </Select>
                           <Input
                             aria-label={`Condition ${index + 1} value`}
-                            placeholder="value"
+                            placeholder={condition.operator === "in" || condition.operator === "not_in" ? "value, value" : "value"}
                             value={condition.value}
                             onChange={(e) => updateCondition(index, { value: e.target.value })}
                             className="flex-1 min-w-[100px]"

@@ -37,16 +37,19 @@ import {
   periodicStatementSkips,
   type InsertPeriodicStatement,
 } from "@shared/schema/reg-z";
-import { lateFeeAssessments, paymentApplications } from "@shared/schema/reg-z";
+import { lateFeeAssessments, paymentApplications, type PaymentApplication } from "@shared/schema/reg-z";
 import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
+import { openInstallmentCredit } from "../notes/servicedPaymentAllocation";
 import { acquiredNotes, notePayments, type AcquiredNote } from "@shared/schema/notes-vertical";
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
+import { installmentDueCents, installmentsDueCents } from "@shared/notes/installmentDue";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
+import { readNotePayments } from "../../storage/wholeBookReads";
 
 // HUD-approved housing counsellor hotline — §1026.41(d)(8) mandates
 // disclosure when the borrower is 45+ days delinquent. The hotline
@@ -96,7 +99,7 @@ export interface StatementSkip {
  * date is not.
  */
 export const DUE_DATE_REFUSAL_CITATION =
-  "12 C.F.R. §1026.41(d)(1) — the payment due date is a required disclosure; AcreOS refuses to state a due date it cannot derive from the note's own schedule.";
+  "12 C.F.R. §1026.41(d)(1) — the payment due date is a required disclosure; Eighty Chains refuses to state a due date it cannot derive from the note's own schedule.";
 
 function noDerivableDueDateReason(
   noteTable: "notes" | "acquired_notes",
@@ -129,6 +132,12 @@ export interface GenerateStatementsOptions {
    * from a botched generation without manually nuking rows.
    */
   regenerate?: boolean;
+  /**
+   * Only loans on the books by this instant. The monthly job passes its
+   * scheduled time, so a run that catches up days later writes to the
+   * borrowers the on-time run would have, not to a loan added since.
+   */
+  loansAsOf?: Date;
 }
 
 /**
@@ -158,7 +167,7 @@ export async function generateStatementsForCycle(
   // The stored cycle_end stays a date (toISOString().slice(0, 10)).
   //
   // Rationale: §1026.41 doesn't dictate cycle boundaries — they're set
-  // by the loan's terms. AcreOS's `notes` table assumes monthly cycles
+  // by the loan's terms. Eighty Chains' `notes` table assumes monthly cycles
   // (matches the `monthlyPayment` field name + the amortization
   // schedule generator). When we add bi-weekly or quarterly cycles,
   // the cycleStart/cycleEnd computation moves to a per-loan helper.
@@ -173,7 +182,7 @@ export async function generateStatementsForCycle(
   // This block used to read: "Next month's due date = first of next month
   // (we'll override per-loan when the note has a non-default
   // payment_due_day, below)." That override was never written. The result
-  // was that every §1026.41 periodic statement AcreOS produced told the
+  // was that every §1026.41 periodic statement Eighty Chains produced told the
   // borrower their payment was due on the 1st of next month — a wrong date
   // on a legally-required consumer disclosure, for every borrower whose
   // note says anything else — and `deliveryDeadline` (the §1026.41(b)(2)
@@ -190,7 +199,7 @@ export async function generateStatementsForCycle(
 
   // Pull the org's OPEN loans. §1026.41 covers closed-end
   // consumer-purpose dwelling loans. We filter on the open-note
-  // population (stored "active" OR "delinquent") as the AcreOS-side
+  // population (stored "active" OR "delinquent") as the Eighty Chains-side
   // proxy. Notes with the seller-financed-land configuration are the
   // customer-facing analog. Beatrice's audit (2026-05-31) confirmed the
   // ATR gate covers entry into this set.
@@ -208,6 +217,8 @@ export async function generateStatementsForCycle(
         eq(notes.organizationId, organizationId),
         openNote(),
         liveNote(),
+        // created_at is nullable here; a row without one predates the column's default.
+        options.loansAsOf ? or(isNull(notes.createdAt), lte(notes.createdAt, options.loansAsOf)) : undefined,
       ),
     );
 
@@ -224,6 +235,7 @@ export async function generateStatementsForCycle(
       and(
         eq(acquiredNotes.organizationId, organizationId),
         sql`${acquiredNotes.status} NOT IN ('paid_off', 'sold')`,
+        options.loansAsOf ? lte(acquiredNotes.createdAt, options.loansAsOf) : undefined,
       ),
     );
 
@@ -256,7 +268,7 @@ export async function generateStatementsForCycle(
 
   for (const loan of activeLoans) {
     try {
-      // Originated notes: predicate always returns qualifies=true (AcreOS
+      // Originated notes: predicate always returns qualifies=true (Eighty Chains
       // is the servicer by construction for this vertical). The skip
       // ledger therefore only writes for acquired notes in this commit.
       const predicate = await qualifiesForRegZStatement(
@@ -324,6 +336,7 @@ export async function generateStatementsForCycle(
         organizationId,
         cycleStart,
         cycleEnd,
+        asOfDate,
         nextDueDate: resolved.dueDate,
         deliveryDeadline: deliveryDeadlineFor(resolved.dueDate),
         regenerate: options.regenerate ?? false,
@@ -604,24 +617,35 @@ function scheduledPeriodsElapsed(
   return monthsApart + (thisMonthHasComeDue ? 1 : 0);
 }
 
+/**
+ * Scheduled payments PAST due on `asOf`, for both books: those that came due
+ * on an earlier day. One due that same day is not past due until the next.
+ * At least one, because only a delinquency block (45+ days) asks.
+ */
+function periodsPastDue(oldestUnpaidDue: Date, asOf: Date, dueDay: number): number {
+  return Math.max(1, scheduledPeriodsElapsed(oldestUnpaidDue, new Date(asOf.getTime() - DAY_MS), dueDay));
+}
+
 interface GenerateOneInput {
   loan: typeof notes.$inferSelect;
   organizationId: number;
   cycleStart: Date;
   cycleEnd: Date;
+  /** Evaluation instant — the delinquency block measures against it. */
+  asOfDate: Date;
   nextDueDate: Date;
   deliveryDeadline: Date;
   regenerate: boolean;
 }
 
 async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
-  const { loan, organizationId, cycleStart, cycleEnd, nextDueDate, deliveryDeadline, regenerate } =
+  const { loan, organizationId, cycleStart, cycleEnd, asOfDate, nextDueDate, deliveryDeadline, regenerate } =
     input;
   const loanId = String(loan.id);
 
   // Idempotency: check whether a statement for (loan, cycleStart) already exists.
   const existing = await db
-    .select({ id: periodicStatements.id })
+    .select({ id: periodicStatements.id, deliveryStatus: periodicStatements.deliveryStatus })
     .from(periodicStatements)
     .where(
       and(
@@ -632,7 +656,10 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     .limit(1);
 
   if (existing.length > 0 && !regenerate) {
-    return false; // no-op: §1026.41 requires exactly one statement per cycle
+    // no-op: §1026.41 requires exactly one statement per cycle. The email is
+    // finished if a restart cut the run off between the two.
+    if (existing[0].deliveryStatus === "pending") await notifyBorrower(existing[0].id, organizationId, loanId, "note");
+    return false;
   }
 
   // Compute every required §1026.41(d) field.
@@ -641,6 +668,7 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     organizationId,
     cycleStart,
     cycleEnd,
+    asOfDate,
     nextDueDate,
   });
 
@@ -656,7 +684,7 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     principalBalanceCents: fields.principalBalanceCents,
     interestRateBps: fields.interestRateBps,
     payoffCents: fields.payoffCents,
-    prepaymentPenaltyDisclosed: false, // AcreOS notes carry no prepayment penalty
+    prepaymentPenaltyDisclosed: false, // Eighty Chains notes carry no prepayment penalty
     pastPaymentBreakdown: fields.pastPaymentBreakdown,
     ytdPrincipalCents: fields.ytd.principalCents,
     ytdInterestCents: fields.ytd.interestCents,
@@ -674,23 +702,40 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     persistedId = existing[0].id;
     await db
       .update(periodicStatements)
-      .set(row)
+      .set({ ...row, generatedAt: sql`now()` })
       .where(eq(periodicStatements.id, persistedId));
   } else {
     const [inserted] = await db
       .insert(periodicStatements)
       .values(row)
+      .onConflictDoNothing({ target: [periodicStatements.loanId, periodicStatements.cycleStart] })
       .returning({ id: periodicStatements.id });
+    if (!inserted) return false; // another worker issued this cycle's statement; it sends the email
     persistedId = inserted.id;
   }
 
-  // Fire the borrower notification email. The notifier is idempotent —
-  // re-running for an already-delivered statement is a no-op (it reads
-  // delivery_status before sending). A send failure here MUST NOT abort
-  // the cron batch; we catch + log so the remaining loans keep generating.
+  await notifyBorrower(persistedId, organizationId, loanId, "note");
+
+  return true;
+}
+
+/**
+ * Send the borrower the "your statement is ready" email, for either book (the
+ * delivery module reads loanType off the persisted row). The notifier is
+ * idempotent: it reads delivery_status before sending. A send failure here
+ * MUST NOT abort the cron batch; we catch + log so the remaining loans keep
+ * generating.
+ */
+async function notifyBorrower(
+  statementId: string,
+  organizationId: number,
+  loanId: string,
+  loanType: "note" | "acquired_note",
+): Promise<void> {
+  const which = `${loanType} statement ${statementId} (loan ${loanId}, org ${organizationId})`;
   try {
     const { notifyStatementGenerated } = await import("./delivery");
-    const notifyResult = await notifyStatementGenerated(persistedId);
+    const notifyResult = await notifyStatementGenerated(statementId);
     // A BYO-identity block is not an error and not a success — the row is
     // generated and portal-readable, but the statutory email will never
     // go out until the org connects email. It is TERMINAL (never retried),
@@ -699,18 +744,16 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     // inside the notifier; this is the operator-facing breadcrumb.
     if (notifyResult.blockedNoOrgIdentity) {
       logger.warn(
-        `[periodicStatements] statement ${persistedId} (loan ${loanId}, org ${organizationId}) generated but email BLOCKED — org has no connected email identity; not retried`,
-        { metadata: { statementId: persistedId, organizationId, loanId } },
+        `[periodicStatements] ${which} generated but email BLOCKED — org has no connected email identity; not retried`,
+        { metadata: { statementId, organizationId, loanId } },
       );
     }
   } catch (notifyErr) {
     logger.warn(
-      `[periodicStatements] notify failed for statement ${persistedId} (loan ${loanId}) — generation succeeded, email did not`,
+      `[periodicStatements] notify failed for ${which} — generation succeeded, email did not`,
       { metadata: { detail: { error: notifyErr instanceof Error ? notifyErr.message : String(notifyErr) } } },
     );
   }
-
-  return true;
 }
 
 // ============================================================================
@@ -722,6 +765,7 @@ interface ComputeFieldsInput {
   organizationId: number;
   cycleStart: Date;
   cycleEnd: Date;
+  asOfDate: Date;
   nextDueDate: Date;
 }
 
@@ -893,6 +937,63 @@ async function breakdownWouldBeFabricated(
   return hasPostedPaymentInCycle(noteTable, loanId, organizationId, cycleStart, cycleEnd);
 }
 
+/**
+ * The payments a statement shows: those dated in its cycle, and those dated
+ * earlier that no statement has shown because they were recorded after the last
+ * one was issued. §1026.41(d)(3)(i) asks for the payments received since the
+ * last statement; a December payment entered on January 5 fell in a cycle
+ * already issued, and issued statements are never rewritten.
+ *
+ * A loan with no earlier statement carries nothing back: what was paid before
+ * its first one is history, not news.
+ */
+async function paymentsForStatement(
+  organizationId: number,
+  loanId: string,
+  cycleStart: Date,
+  cycleEnd: Date,
+): Promise<PaymentApplication[]> {
+  const [last] = await db
+    .select({ id: periodicStatements.id, cycleEnd: periodicStatements.cycleEnd })
+    .from(periodicStatements)
+    .where(
+      and(
+        eq(periodicStatements.organizationId, organizationId),
+        eq(periodicStatements.loanId, loanId),
+        lt(periodicStatements.cycleStart, cycleStart.toISOString().slice(0, 10)),
+      ),
+    )
+    .orderBy(desc(periodicStatements.cycleStart))
+    .limit(1);
+
+  const inCycle = and(gte(paymentApplications.appliedAt, cycleStart), lte(paymentApplications.appliedAt, cycleEnd));
+  const notShownYet = last && and(
+    lt(paymentApplications.appliedAt, cycleStart),
+    or(
+      // Compared in the database: a JS Date would drop the microseconds.
+      gt(paymentApplications.createdAt, sql`(SELECT s.generated_at FROM periodic_statements s WHERE s.id = ${last.id})`),
+      // A month between the two got no statement at all.
+      gte(paymentApplications.appliedAt, new Date(Date.parse(`${last.cycleEnd}T00:00:00.000Z`) + DAY_MS)),
+    ),
+  );
+  return db
+    .select()
+    .from(paymentApplications)
+    .where(
+      and(
+        eq(paymentApplications.organizationId, organizationId),
+        eq(paymentApplications.loanId, loanId),
+        notShownYet ? or(inCycle, notShownYet) : inCycle,
+      ),
+    )
+    .orderBy(asc(paymentApplications.appliedAt));
+}
+
+function paymentLabel(p: PaymentApplication, cycleStart: Date): string {
+  const label = p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
+  return p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label;
+}
+
 async function computeStatementFields(
   input: ComputeFieldsInput,
 ): Promise<ComputedFields> {
@@ -903,7 +1004,7 @@ async function computeStatementFields(
   // by a loanId FK with no tenant term. `payment_applications.organization_id`
   // is NOT NULL; both predicates now carry it, so a loanId that collides
   // across tenants sums nothing rather than another org's money.
-  const { loan, organizationId, cycleStart, cycleEnd } = input;
+  const { loan, organizationId, cycleStart, cycleEnd, asOfDate, nextDueDate } = input;
 
   // Numeric columns on the legacy notes table are decimal strings;
   // convert to integer cents for our snapshot.
@@ -921,7 +1022,9 @@ async function computeStatementFields(
   // Pay button charges installment + owed. Autopay debits only the authorized
   // installment, so an autopay borrower's fees stay owed until paid here.
   const lateFeesOwedCents = await outstandingServicedLateFeesCents(organizationId, loan.id);
-  const installmentCents = dollarsToCents(loan.monthlyPayment);
+  // The same rule the portal's Pay button and the autopay debit use: the last
+  // installment is what is left, not a full payment.
+  const installmentCents = installmentDueCents(loan);
   const amountDueCents = installmentCents + lateFeesOwedCents;
   const principalBalanceCents = dollarsToCents(loan.currentBalance);
   const interestRateBps = Math.round(parseFloat(loan.interestRate ?? "0") * 100);
@@ -935,17 +1038,7 @@ async function computeStatementFields(
 
   // Pull the cycle's payment_applications for the past-payment breakdown
   // + transactions array.
-  const cyclePayments = await db
-    .select()
-    .from(paymentApplications)
-    .where(
-      and(
-        eq(paymentApplications.organizationId, organizationId),
-        eq(paymentApplications.loanId, String(loan.id)),
-        gte(paymentApplications.appliedAt, cycleStart),
-        lte(paymentApplications.appliedAt, cycleEnd),
-      ),
-    );
+  const cyclePayments = await paymentsForStatement(organizationId, String(loan.id), cycleStart, cycleEnd);
 
   const pastPaymentBreakdown = {
     principalCents: 0,
@@ -972,7 +1065,7 @@ async function computeStatementFields(
 
     transactions.push({
       date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received",
+      label: paymentLabel(p, cycleStart),
       amountCents:
         p.appliedToPrincipalCents +
         p.appliedToInterestCents +
@@ -1054,13 +1147,19 @@ async function computeStatementFields(
   const daysDelinquent = loan.daysDelinquent ?? 0;
   let delinquencyInfo: ComputedFields["delinquencyInfo"];
   if (daysDelinquent >= DELINQUENCY_DISCLOSURE_THRESHOLD_DAYS) {
-    const delinquentSinceDate = new Date(
-      clock.nowMs() - daysDelinquent * 24 * 60 * 60 * 1000,
+    // The same count a purchased note's statement uses, not one installment:
+    // paying the printed amount has to bring the loan current.
+    const periodsUnpaid = periodsPastDue(nextDueDate, asOfDate, loan.firstPaymentDate.getUTCDate());
+    const partPaid = openInstallmentCredit(
+      await readNotePayments(organizationId, loan.id),
+      loan.nextPaymentDate,
+      dollarsToCents(loan.monthlyPayment),
     );
     delinquencyInfo = {
       daysDelinquent,
-      delinquentSinceDate: delinquentSinceDate.toISOString().slice(0, 10),
-      totalAmountDelinquentCents: amountDueCents,
+      delinquentSinceDate: nextDueDate.toISOString().slice(0, 10),
+      totalAmountDelinquentCents:
+        installmentsDueCents(loan, periodsUnpaid, partPaid) + lateFeesOwedCents,
       housingCounselorPhone: HUD_HOUSING_COUNSELOR_PHONE,
       housingCounselorUrl: HUD_HOUSING_COUNSELOR_URL,
       riskOfForeclosureNotice: daysDelinquent >= 90,
@@ -1192,10 +1291,7 @@ export function buildAcquiredDelinquencyInfo(input: {
   // Amount to bring the loan current: every scheduled payment that has come
   // due since (and including) the oldest unpaid one. At least one, since we
   // only reach here at 45+ days past due.
-  const periodsUnpaid = Math.max(
-    1,
-    scheduledPeriodsElapsed(oldestUnpaidDueDate, asOfDate, note.paymentDueDay),
-  );
+  const periodsUnpaid = periodsPastDue(oldestUnpaidDueDate, asOfDate, note.paymentDueDay);
 
   return {
     daysDelinquent,
@@ -1221,7 +1317,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
   const loanId = note.id;
 
   const existing = await db
-    .select({ id: periodicStatements.id })
+    .select({ id: periodicStatements.id, deliveryStatus: periodicStatements.deliveryStatus })
     .from(periodicStatements)
     .where(
       and(
@@ -1232,22 +1328,14 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     .limit(1);
 
   if (existing.length > 0 && !regenerate) {
+    if (existing[0].deliveryStatus === "pending") await notifyBorrower(existing[0].id, organizationId, loanId, "acquired_note");
     return false;
   }
 
   // Pull the cycle's payment_applications for past-payment + transactions.
   // The unified payment_applications table holds rows for both note types,
   // distinguished by loan_type. Acquired-note rows write loanType='acquired_note'.
-  const cyclePayments = await db
-    .select()
-    .from(paymentApplications)
-    .where(
-      and(
-        eq(paymentApplications.loanId, loanId),
-        gte(paymentApplications.appliedAt, cycleStart),
-        lte(paymentApplications.appliedAt, cycleEnd),
-      ),
-    );
+  const cyclePayments = await paymentsForStatement(organizationId, loanId, cycleStart, cycleEnd);
 
   const pastPaymentBreakdown = {
     principalCents: 0,
@@ -1279,7 +1367,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
 
     transactions.push({
       date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received",
+      label: paymentLabel(p, cycleStart),
       amountCents:
         p.appliedToPrincipalCents +
         p.appliedToInterestCents +
@@ -1301,6 +1389,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     .from(paymentApplications)
     .where(
       and(
+        eq(paymentApplications.organizationId, organizationId),
         eq(paymentApplications.loanId, loanId),
         gte(paymentApplications.appliedAt, ytdStart),
         lte(paymentApplications.appliedAt, cycleEnd),
@@ -1370,38 +1459,21 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
   let persistedId: string;
   if (existing.length > 0 && regenerate) {
     persistedId = existing[0].id;
-    await db.update(periodicStatements).set(row).where(eq(periodicStatements.id, persistedId));
+    await db
+      .update(periodicStatements)
+      .set({ ...row, generatedAt: sql`now()` })
+      .where(eq(periodicStatements.id, persistedId));
   } else {
     const [inserted] = await db
       .insert(periodicStatements)
       .values(row)
+      .onConflictDoNothing({ target: [periodicStatements.loanId, periodicStatements.cycleStart] })
       .returning({ id: periodicStatements.id });
+    if (!inserted) return false; // another worker issued this cycle's statement; it sends the email
     persistedId = inserted.id;
   }
 
-  // Borrower notification: same delivery hook as originated notes. The
-  // delivery module reads loanType from the persisted row and renders
-  // accordingly.
-  try {
-    const { notifyStatementGenerated } = await import("./delivery");
-    const notifyResult = await notifyStatementGenerated(persistedId);
-    // Same breadcrumb as the originated path — see the comment there.
-    if (notifyResult.blockedNoOrgIdentity) {
-      logger.warn(
-        `[periodicStatements] acquired-note statement ${persistedId} (note ${loanId}, org ${organizationId}) generated but email BLOCKED — org has no connected email identity; not retried`,
-        { metadata: { statementId: persistedId, organizationId, loanId } },
-      );
-    }
-  } catch (notifyErr) {
-    logger.warn(
-      `[periodicStatements] notify failed for acquired-note statement ${persistedId} (note ${loanId}) — generation succeeded, email did not`,
-      {
-        metadata: {
-          detail: { error: notifyErr instanceof Error ? notifyErr.message : String(notifyErr) },
-        },
-      },
-    );
-  }
+  await notifyBorrower(persistedId, organizationId, loanId, "acquired_note");
 
   return true;
 }

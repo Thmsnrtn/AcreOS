@@ -25,16 +25,18 @@ import { usageMeteringService, creditService } from "./services/credits";
 import { financeAgentService } from "./services/financeAgent";
 import { originateBodySchema } from "./services/notes/originateBody";
 import { deriveServicedDelinquency } from "./services/notes/servicedDelinquency";
+import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
 import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
-import { calculateAmortizationSchedule } from "./storage/noteRepo";
+import { ATR_CURE_REFUSAL_MESSAGE, AtrDeterminationRequired, calculateAmortizationSchedule } from "./storage/noteRepo";
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
-import { splitPaymentCents, decimalDollarsToCents, percentStringToBps } from "./services/notePaymentMath";
+import { markInstallmentsPaid } from "./services/notes/installmentAdvance";
+import { decimalDollarsToCents } from "./services/notePaymentMath";
 import { receivedAtFor } from "./services/notes/paymentReceivedDate";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { isCalendarDate, parseCalendarDate } from "@shared/dates/calendar";
 import {
   persistAtrDetermination,
   attestorUserIdToInt,
@@ -56,7 +58,7 @@ import { liveNote } from "./storage/liveNotes";
  *    error = its code (ATR_DETERMINATION_REQUIRED when an ATR basis is
  *    missing, else ACTIVATION_REFUSED), details.refusals = every failed check
  *    with its element, message and curing fact.
- *  - The pre-Leg-3 coded error (a cure / reactivation without an ATR basis,
+ *  - AtrDeterminationRequired (a cure / reactivation without an ATR basis,
  *    still thrown by noteRepo.updateNote) → ATR_DETERMINATION_REQUIRED with
  *    an empty refusal list.
  * Returns false (and sends nothing) for any other error.
@@ -80,9 +82,8 @@ function sendActivationRefusal(res: Response, e: unknown, extra?: Record<string,
     });
     return true;
   }
-  const coded = e as { code?: unknown; message?: unknown } | null;
-  if (coded?.code === "ATR_DETERMINATION_REQUIRED") {
-    sendError(res, 422, "ATR_DETERMINATION_REQUIRED", String(coded.message ?? ""), { ...base, refusals: [] });
+  if (e instanceof AtrDeterminationRequired) {
+    sendError(res, 422, e.code, ATR_CURE_REFUSAL_MESSAGE, { ...base, refusals: [] });
     return true;
   }
   return false;
@@ -276,7 +277,7 @@ export function registerFinanceRoutes(app: Express): void {
         countSampleBook(org.id),
       ]);
       const body: FinanceBookFiguresResponse = {
-        ...financeBookFigures(book, clock.now()),
+        ...financeBookFigures(book, await lenderCalendarDay(org.id)),
         sampleNotesExcluded: sample.notes,
       };
       res.json(body);
@@ -309,7 +310,7 @@ export function registerFinanceRoutes(app: Express): void {
         readAllNotes(org.id, { realOnly: true }),
         countSampleBook(org.id),
       ]);
-      const asOf = clock.now();
+      const asOf = await lenderCalendarDay(org.id);
       const body: DashboardNoteFiguresResponse = {
         ...dashboardNoteFigures(book, asOf),
         sampleNotesExcluded: sample.notes,
@@ -331,7 +332,7 @@ export function registerFinanceRoutes(app: Express): void {
     // delinquency rule; the ladder keeps reading it.
     try {
       const org = req.organization;
-      const late = lateNotes(await readAllNotes(org.id), clock.now());
+      const late = lateNotes(await readAllNotes(org.id), await lenderCalendarDay(org.id));
       res.json(await withSampleFlag(org.id, late));
     } catch (error) {
       Errors.internal(res, error);
@@ -812,13 +813,20 @@ export function registerFinanceRoutes(app: Express): void {
       // The same builder createNote uses, so a regenerated schedule keeps the
       // note's first payment date as its anchor (LWALK-OBS-1).
       const firstPaymentDate = note.firstPaymentDate ? new Date(note.firstPaymentDate) : null;
-      const schedule = calculateAmortizationSchedule(
-        principal,
-        annualRate,
-        termMonths,
-        monthlyPayment,
-        startDate,
-        firstPaymentDate,
+      // The rows are rebuilt; the installments already paid stay paid. Every
+      // row used to come back "pending", so one press erased the payment count
+      // for the lender and the borrower, and nothing restored it.
+      const alreadyPaid = (note.amortizationSchedule ?? []).filter((s) => s.status === "paid").length;
+      const schedule = markInstallmentsPaid(
+        calculateAmortizationSchedule(
+          principal,
+          annualRate,
+          termMonths,
+          monthlyPayment,
+          startDate,
+          firstPaymentDate,
+        ),
+        alreadyPaid,
       );
       // Maturity follows the regenerated schedule: the last payment's due
       // date, on the same anchor (LWALK-OBS-1). A note created before the
@@ -834,7 +842,7 @@ export function registerFinanceRoutes(app: Express): void {
         schedule,
         summary: {
           totalPayments: schedule.length,
-          paidPayments: 0,
+          paidPayments: schedule.filter((s) => s.status === "paid").length,
           totalInterest: Number(totalInterest.toFixed(2)),
           payoffDate: schedule.length > 0 ? schedule[schedule.length - 1].dueDate : null,
           originalPrincipal: principal,
@@ -864,7 +872,7 @@ export function registerFinanceRoutes(app: Express): void {
       // installment the payment path left due), never echoed from the stored
       // days_delinquent / delinquency_status columns, which are only as fresh
       // as the last sweep or posting.
-      const derived = deriveServicedDelinquency(note, clock.now());
+      const derived = deriveServicedDelinquency(note, await lenderCalendarDay(org.id));
       const daysDelinquent = derived.daysDelinquent;
 
       let dunningStage = "current";
@@ -1061,6 +1069,8 @@ export function registerFinanceRoutes(app: Express): void {
       const allNotes = await readAllNotes(org.id, { realOnly: true });
       const allPayments = await readAllPayments(org.id, { realOnly: true });
       const now = clock.now();
+      // Late is counted by calendar day, the same day the Finance tiles use.
+      const asOf = await lenderCalendarDay(org.id);
 
       // Founder ruling 2026-12-20, item 5: the population is the OPEN notes
       // `classifyNote` names (stored "active" or "delinquent"), the same book
@@ -1124,7 +1134,7 @@ export function registerFinanceRoutes(app: Express): void {
       // Note-investor / servicer: delinquency snapshot. Late is what
       // `classifyNote` says (stored "delinquent" OR a day or more past due),
       // over the open notes — exactly the Finance tiles' late count.
-      const { delinquentCount, delinquencyRate } = portfolioDelinquency(allNotes, now);
+      const { delinquentCount, delinquencyRate } = portfolioDelinquency(allNotes, asOf);
 
       // Net inflow MTD — sum of completed payments this calendar month.
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1260,7 +1270,7 @@ export function registerFinanceRoutes(app: Express): void {
       // above (the books differ in money representation and id type).
       const acquiredRows = await db.select().from(acquiredNotesTable).where(eq(acquiredNotesTable.organizationId, org.id));
       const acquiredPayments = await db.select().from(acquiredNotePaymentsTable).where(eq(acquiredNotePaymentsTable.organizationId, org.id));
-      const acquiredBook = summarizeAcquiredBook(acquiredRows, acquiredPayments, now);
+      const acquiredBook = summarizeAcquiredBook(acquiredRows, acquiredPayments, now, asOf);
 
       res.json({
         totalNotes: allNotes.length,
@@ -1310,13 +1320,13 @@ export function registerFinanceRoutes(app: Express): void {
       // Real book only — a sample note is not a delinquent borrower.
       const allNotes = await readAllNotes(org.id, { realOnly: true });
 
-      const now = clock.now();
+      const asOf = await lenderCalendarDay(org.id);
 
       // Founder ruling 2026-12-20, item 5: the aging is `classifyNote`'s.
       // Population = open notes (stored "active" or "delinquent"); every late
       // note sits in a late bucket by its calendar-day `daysPastDue`; a note
       // with no due date is "unknown", not "current".
-      const aging = agingReport(allNotes, now);
+      const aging = agingReport(allNotes, asOf);
       const agingBuckets = aging.buckets;
       const delinquentNotes = aging.late;
       const delinquencyRate = aging.delinquencyRate;
@@ -1363,7 +1373,7 @@ export function registerFinanceRoutes(app: Express): void {
       // figures above.
       const acquiredRowsD = await db.select().from(acquiredNotesTable).where(eq(acquiredNotesTable.organizationId, org.id));
       const acquiredPaymentsD = await db.select().from(acquiredNotePaymentsTable).where(eq(acquiredNotePaymentsTable.organizationId, org.id));
-      const acquiredBookDelinquency = acquiredDelinquency(acquiredRowsD, acquiredPaymentsD, now);
+      const acquiredBookDelinquency = acquiredDelinquency(acquiredRowsD, acquiredPaymentsD, asOf);
 
       res.json({
         delinquencyRate,
@@ -1618,37 +1628,13 @@ export function registerFinanceRoutes(app: Express): void {
           achStatus: inFlight.status,
         });
       }
-      // More than the payoff is refused here rather than posted with an
-      // unapplied excess: the lender is recording money by hand and can
-      // record the right amount (the portal cannot un-send a card charge).
-      // The payoff includes late fees owed: the posting rule takes the fee
-      // from money above the installment first, so the guard measures what
-      // is left for principal and interest — otherwise the quoted payoff was
-      // refused as "more than the payoff", and the suggested lower amount
-      // left the note open by the fee (audit of 7cc7345). Assessing first is
-      // what the posting does anyway (idempotent; the daily job would too).
-      const { assessServicedNoteLateFee, outstandingServicedLateFeesCents, feeFromExcessCents } = await import(
-        "./services/notes/servicedLateFees"
-      );
-      await assessServicedNoteLateFee(note, receivedAt);
-      const feeCents = feeFromExcessCents({
-        amountCents,
-        scheduledCents: note.monthlyPayment != null ? decimalDollarsToCents(note.monthlyPayment) : null,
-        outstandingFeeCents: await outstandingServicedLateFeesCents(org.id, note.id),
-      });
-      const guard = splitPaymentCents({
-        paymentAmountCents: amountCents - feeCents,
-        currentBalanceCents: Math.max(0, decimalDollarsToCents(note.currentBalance)),
-        annualRateBps: percentStringToBps(note.interestRate),
-      });
-      if (guard.residueCents > 0) {
-        return Errors.badRequest(res, "This amount is more than the note's payoff. Record the payoff amount, and return or apply the excess outside this form.", {
-          payoffCents: amountCents - guard.residueCents,
-          lateFeesIncludedCents: feeCents,
-        });
-      }
-
-      const { postServicedNotePayment, AchDebitInFlightError } = await import("./services/borrower/portalPaymentPosting");
+      // More than the payoff is refused rather than posted with an unapplied
+      // excess: the lender is recording money by hand and can record the right
+      // amount (the portal cannot un-send a card charge). The posting rule
+      // measures it, under the note's row lock and with the allocation it is
+      // about to post, so the guard and the posting are one number: the payoff
+      // the quote gives for the day the money was received, late fees included.
+      const { postServicedNotePayment, AchDebitInFlightError, MoreThanPayoffError } = await import("./services/borrower/portalPaymentPosting");
       let result: Awaited<ReturnType<typeof postServicedNotePayment>>;
       try {
         result = await postServicedNotePayment({
@@ -1663,8 +1649,15 @@ export function registerFinanceRoutes(app: Express): void {
           // runs under the note's row lock, so a debit claimed after the
           // check above is still seen (DEFECT-0265).
           refuseIfAchDebitInFlight: true,
+          refuseMoreThanPayoff: true,
         });
       } catch (postErr) {
+        if (postErr instanceof MoreThanPayoffError) {
+          return Errors.badRequest(res, "This amount is more than the note's payoff. Record the payoff amount, and return or apply the excess outside this form.", {
+            payoffCents: postErr.payoffCents,
+            lateFeesIncludedCents: postErr.lateFeesIncludedCents,
+          });
+        }
         if (postErr instanceof AchDebitInFlightError) {
           return sendError(res, 409, "ACH_DEBIT_IN_FLIGHT", "An autopay debit for this note is still processing. Record a payment once it settles (or fails), so the installment is not paid twice.", {
             achAttemptId: postErr.achAttemptId,
@@ -1703,6 +1696,7 @@ export function registerFinanceRoutes(app: Express): void {
         nextPaymentDate: result.nextPaymentDate,
         remainingBalanceCents: result.remainingBalanceCents,
         lateFeeCents: result.lateFeeCents,
+        unappliedCents: result.unappliedCents,
       });
     } catch (err) {
       Errors.internal(res, err);
@@ -1756,7 +1750,7 @@ export function registerFinanceRoutes(app: Express): void {
       doc.moveDown();
 
       // Schedule table
-      const schedule = (note.amortizationSchedule as any[]) || [];
+      const schedule = note.amortizationSchedule || [];
       if (schedule.length === 0) {
         doc.text("No amortization schedule available.");
       } else {
@@ -1780,7 +1774,9 @@ export function registerFinanceRoutes(app: Express): void {
           if (y > 700) { doc.addPage(); y = 50; }
           const values = [
             String(row.paymentNumber || ""),
-            row.date ? new Date(row.date).toLocaleDateString() : "",
+            // Rows store `dueDate`. It is a calendar date at UTC midnight, so
+            // it is printed in UTC: local time shows the day before in the US.
+            parseCalendarDate(row.dueDate)?.toLocaleDateString("en-US", { timeZone: "UTC" }) ?? "—",
             `$${Number(row.payment || 0).toFixed(2)}`,
             `$${Number(row.principal || 0).toFixed(2)}`,
             `$${Number(row.interest || 0).toFixed(2)}`,

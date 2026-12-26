@@ -17,7 +17,7 @@
  *
  *   1. trackRankings()
  *      For each /learn page in LEARN_SEO_TARGETS, fetch the SERP for
- *      each declared target_keyword, parse the rank of the AcreOS URL
+ *      each declared target_keyword, parse the rank of the Eighty Chains URL
  *      among the first 100 results, persist a soren_seo_rankings row.
  *      Detects rank-change of ≥10 positions vs the prior reading and
  *      fires logger.warn with structured tags.
@@ -370,7 +370,7 @@ export function buildSeoIterationPrompt(
     input.previousRank === null ? "not-in-top-100" : `#${input.previousRank}`;
   const current =
     input.currentRank === null ? "not-in-top-100" : `#${input.currentRank}`;
-  return `You are Soren, AcreOS CGO. A SERP-rank drop on a /learn page
+  return `You are Soren, Eighty Chains CGO. A SERP-rank drop on a /learn page
 fired the auto-iteration detector. Your job: a minimum-viable content
 change to recover, NOT a full rewrite.
 

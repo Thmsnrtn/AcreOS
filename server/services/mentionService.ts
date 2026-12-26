@@ -154,15 +154,15 @@ async function sendMentionEmailDigest(
     if (!m.email) continue;
     await sendEmail({
       to: m.email,
-      subject: `You were mentioned in AcreOS`,
+      subject: `You were mentioned in Eighty Chains`,
       html: `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;">
-          <h2 style="color:#1e3a5f;">You were @mentioned</h2>
+          <h2 style="color:#174B40;">You were @mentioned</h2>
           <p>Someone mentioned you on <strong>${context.entityType} #${context.entityId}</strong>:</p>
-          <blockquote style="border-left:3px solid #1e3a5f;padding:8px 16px;background:#f8fafc;color:#374151;">
+          <blockquote style="border-left:3px solid #174B40;padding:8px 16px;background:#f8fafc;color:#374151;">
             "${preview}"
           </blockquote>
-          <p>Log in to AcreOS to view the full note and reply.</p>
+          <p>Log in to Eighty Chains to view the full note and reply.</p>
         </div>
       `,
       text: `You were mentioned on ${context.entityType} #${context.entityId}: "${preview}"`,

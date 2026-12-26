@@ -13,6 +13,8 @@ import { logger } from "../utils/logger";
 import { assertAiSpendAllowed, meteredChatCompletion } from "../services/aiSpendGuard";
 import { OPENAI_DIRECT_MODELS, openAiModelIdFor } from "../services/models";
 import { clock } from "../utils/clock";
+import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
+import { leadIdsInScope } from "../storage/leadScope";
 
 // Lazy client: constructing OpenAI at module scope threw at import time when
 // the key was unset, so the first hit on any VA route surfaced as a generic
@@ -633,7 +635,9 @@ export class VaAgentService {
   async processAgentTask(
     orgId: number,
     agentType: VaAgentType,
-    taskDescription: string
+    taskDescription: string,
+    /** The signed-in person who asked: the tools below act with their role and their leads. */
+    askedByUserId: string
   ): Promise<{
     response: string;
     proposedActions: VaAction[];
@@ -721,7 +725,7 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
           const args = JSON.parse(toolCall.function.arguments);
           // A refused name is not a tool this agent used.
           if (offeredTools.has(toolCall.function.name)) toolsUsed.push(toolCall.function.name);
-          const result = refuseUnofferedTool(offeredTools, toolCall.function.name, org.id) ?? await executeTool(toolCall.function.name, args, org, { origin: "chat", turnId: vaTurnId });
+          const result = refuseUnofferedTool(offeredTools, toolCall.function.name, org.id) ?? await executeTool(toolCall.function.name, args, org, { origin: "chat", turnId: vaTurnId, userId: askedByUserId });
 
           toolResults.push({
             role: "tool",
@@ -949,6 +953,19 @@ Keep it concise and actionable.`;
 
   getAllProfiles(): Record<VaAgentType, VaAgentProfile> {
     return VA_AGENT_PROFILES;
+  }
+
+  /**
+   * The actions this person may see and act on: an action about a lead outside
+   * their assigned leads is left out, for the list and for each by-id route.
+   */
+  async actionsInLeadScope(org: Organization, userId: string, actions: VaAction[]): Promise<VaAction[]> {
+    const scope = await assignedLeadScopeForUser(org, userId);
+    if (!scope) return actions;
+    const leadsOf = (a: VaAction) =>
+      [(a.input as { leadId?: unknown } | null)?.leadId, a.relatedLeadId].filter((v) => v !== undefined && v !== null).map(Number);
+    const allowed = await leadIdsInScope(org.id, scope, actions.flatMap(leadsOf).filter((id) => Number.isSafeInteger(id)));
+    return actions.filter((a) => leadsOf(a).every((id) => allowed.has(id)));
   }
 
   async executeAgentAction(action: VaAction): Promise<{ success: boolean; result?: any; error?: string }> {

@@ -5,7 +5,7 @@
  * minimum opening bid, my walk-away max, and the assessed value. I do this
  * in Excel because nothing exists for it. […] I write it on a clipboard.
  * I would pay $20/mo just for that screen, on its own, if it synced back
- * to AcreOS."
+ * to Eighty Chains."
  *
  * Single page, two phases:
  *   - Pre-auction (no ?auctionId): edit max-bid + walk-away + partner-split
@@ -37,7 +37,7 @@
  *      not-attorney-reviewed caveat.
  *
  * MONEY POSTURE (founder ruling #15 — be the rail, not the provider): the
- * session budget and deposit figures are a notebook. AcreOS never holds,
+ * session budget and deposit figures are a notebook. Eighty Chains never holds,
  * routes or moves auction deposits or purchase money; those move between the
  * operator and the county on the operator's own rails.
  */
@@ -95,7 +95,7 @@ import { EmptyState } from "@/components/empty-state";
 import { QueryErrorFor } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
+import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CourthouseMode } from "@/components/mobile/CourthouseMode";
 import { CountyWatchesPanel } from "@/components/tax/CountyWatchesPanel";
@@ -125,6 +125,15 @@ interface Listing {
   // V-Tax-1 T3a: the max bid's rights-stack basis and any pre-bid discard.
   maxBidBasis?: MaxBidRecord | null;
   discard?: DiscardRecord | null;
+  /** What was paid, once won. */
+  winningBid?: string | null;
+  /** On a won lot: whether its certificate exists yet. */
+  hasCertificate?: boolean;
+}
+
+/** A won lot whose certificate was never created. */
+function needsCertificate(l: Listing): boolean {
+  return l.status === "won" && l.hasCertificate === false;
 }
 
 // Marcus / Lens 17 ordering: highest-margin first. The filter chips render
@@ -250,7 +259,7 @@ interface SessionBudget {
   remainingCents: number | null;
   overBudget: boolean;
   remainingIsUpperBound: boolean;
-  /** Verbatim from the API — AcreOS custodies nothing. */
+  /** Verbatim from the API — Eighty Chains custodies nothing. */
   moneyCustody: string;
 }
 
@@ -334,7 +343,7 @@ type CertHandoff =
     };
 
 export default function AuctionWorksheetPage() {
-  useDocumentTitle("Auction worksheet — AcreOS");
+  useDocumentTitle("Auction worksheet — Eighty Chains");
   const [, navigate] = useLocation();
   // wouter v3's useLocation() returns the PATHNAME only — the query string
   // lives behind useSearch(). Reading `?auctionId=` off useLocation() (as this
@@ -434,7 +443,9 @@ export default function AuctionWorksheetPage() {
         <Card><div className="p-5 space-y-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16" />)}
         </div></Card>
-      ) : isError ? (
+      ) : isError && !(courthouseMode && data) ? (
+        // Mid-auction a failed refresh keeps the lots already loaded: replacing
+        // the card with an error on every dead spot lost the bidder's place.
         <QueryErrorFor q={{ error, refetch, isRefetching }} what="the worksheet" />
       ) : listings.length === 0 ? (
         <EmptyState
@@ -453,20 +464,17 @@ export default function AuctionWorksheetPage() {
           }}
         />
       ) : courthouseMode ? (
-        <CourthouseMode
-          listings={listings.map((l) => ({
-            id: l.id,
-            apn: l.apn,
-            address: l.address,
-            county: l.county,
-            state: l.state,
-            minimumBid: l.minimumBid,
-            assessedValue: l.assessedValue,
-            maxBidCents: l.maxBidCents,
-            walkAwayAboveCents: l.walkAwayAboveCents,
-            status: l.status,
-          }))}
-        />
+        <>
+          {isError && (
+            <p className="text-xs text-acr-warning mb-3" role="status" data-testid="courthouse-stale">
+              Couldn't refresh the worksheet — these are the lots loaded earlier.
+            </p>
+          )}
+          {/* The whole listing: naming fields here dropped the discard and the
+              max bid's basis, so a phone offered discarded lots. */}
+          <CourthouseMode key={auctionId} listings={listings} />
+          <UnfinishedCertificates listings={listings} auctionId={auctionId ? Number(auctionId) : null} />
+        </>
       ) : (
         <div className="space-y-3">
           {listings.map((l) => (
@@ -496,7 +504,7 @@ function ListingRow({
   const [editing, setEditing] = useState(false);
   // The Won dialog lives on the ROW, not on the action buttons: recording a win
   // flips the listing to `won`, which hides the action buttons. Mounting the
-  // dialog under them meant the certificate confirmation — and the "AcreOS
+  // dialog under them meant the certificate confirmation — and the "Eighty Chains
   // won't invent the deadline, give me the date" prompt — vanished the instant
   // the win was recorded, which is precisely when the operator needs it.
   const [wonOpen, setWonOpen] = useState(false);
@@ -505,7 +513,7 @@ function ListingRow({
   const isTerminal = listing.status === "won" || listing.status === "lost" || discarded;
 
   return (
-    <Card className={`p-4 ${isTerminal ? "opacity-60" : ""}`}>
+    <Card className={`p-4 ${isTerminal && !needsCertificate(listing) ? "opacity-60" : ""}`}>
       <div className="flex items-start gap-3">
         <button
           onClick={() => setExpanded((v) => !v)}
@@ -551,6 +559,7 @@ function ListingRow({
             {dayOfMode && !isTerminal && (
               <BidActionsRow listing={listing} onWon={() => setWonOpen(true)} />
             )}
+            {needsCertificate(listing) && <FinishCertificateButton listing={listing} onClick={() => setWonOpen(true)} />}
             {!dayOfMode && listing.status !== "won" && listing.status !== "lost" && <DiscardControl listing={listing} />}
           </div>
 
@@ -619,6 +628,54 @@ function ListingRow({
         onOpenChange={setWonOpen}
       />
     </Card>
+  );
+}
+
+function FinishCertificateButton({ listing, onClick }: { listing: Listing; onClick: () => void }) {
+  return (
+    <Button variant="outline" size="sm" className="shrink-0" onClick={onClick} data-testid={`button-finish-certificate-${listing.id}`}>
+      <ScrollText className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+      Finish the certificate
+    </Button>
+  );
+}
+
+/**
+ * Courthouse Mode shows one open lot at a time, so a win whose certificate
+ * still needs a detail had nowhere on the phone to be finished.
+ */
+function UnfinishedCertificates({ listings, auctionId }: { listings: Listing[]; auctionId: number | null }) {
+  // Held here, not read from the list: creating the certificate takes the lot
+  // off the list, and the dialog must stay to show the deadline it was given.
+  const [finishing, setFinishing] = useState<Listing | null>(null);
+  const [open, setOpen] = useState(false);
+  const unfinished = listings.filter(needsCertificate);
+  if (unfinished.length === 0 && !finishing) return null;
+  return (
+    <>
+      {unfinished.length > 0 && (
+        <Card className="p-4 mt-6 space-y-3" data-testid="unfinished-certificates">
+          <h2 className="text-sm font-semibold">
+            {unfinished.length === 1 ? "1 win has no certificate yet" : `${unfinished.length} wins have no certificate yet`}
+          </h2>
+          {unfinished.map((l) => (
+            <div key={l.id} className="flex items-center justify-between gap-3">
+              <span className="font-mono text-sm truncate">{l.apn}</span>
+              <FinishCertificateButton
+                listing={l}
+                onClick={() => {
+                  setFinishing(l);
+                  setOpen(true);
+                }}
+              />
+            </div>
+          ))}
+        </Card>
+      )}
+      {finishing && (
+        <WonBidDialog key={finishing.id} listing={finishing} auctionId={auctionId} open={open} onOpenChange={setOpen} />
+      )}
+    </>
   );
 }
 
@@ -803,6 +860,21 @@ function BidActionsRow({ listing, onWon }: { listing: Listing; onWon: () => void
   );
 }
 
+function OwnerOccupiedCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2 text-xs cursor-pointer">
+      <Checkbox
+        checked={checked}
+        onCheckedChange={(v) => onChange(v === true)}
+        aria-label="Parcel was owner-occupied at the sale"
+      />
+      <span className="text-muted-foreground">
+        Owner-occupied at the sale (several states run a different redemption period).
+      </span>
+    </label>
+  );
+}
+
 /**
  * Won → certificate. One tap records the win AND creates the certificate from
  * the lot's own fields; the operator types one number (what they paid).
@@ -843,7 +915,14 @@ function WonBidDialog({
     },
   });
 
-  const amountCents = dollarsToCents(amount);
+  // A win already on record keeps the amount it was recorded with.
+  const recordedCents = listing.status === "won" ? dollarsToCents(listing.winningBid ?? "") : null;
+  const amountCents = recordedCents ?? dollarsToCents(amount);
+  // Ticked is a statement; an untouched box is not one, so it is not sent.
+  const ownerOccupiedField = ownerOccupied ? { ownerOccupiedAtSale: true } : {};
+  // The win is recorded and no date has been asked for: create the certificate.
+  const finishing =
+    listing.status === "won" && (handoff === null || (handoff.status === "blocked" && !handoff.needsRedemptionDeadline));
   const remaining = budget.data?.remainingCents ?? null;
   const overBudget = amountCents !== null && remaining !== null && amountCents > remaining;
 
@@ -854,7 +933,7 @@ function WonBidDialog({
       }
       return apiPost<{ entry: BidLogEntry; certificate: CertHandoff | null }>(
         `/api/tax-researcher/listings/${listing.id}/bid-log`,
-        { action: "won", amountCents, ...(overMaxReason.trim() ? { overMaxReason: overMaxReason.trim() } : {}) },
+        { action: "won", amountCents, ...(overMaxReason.trim() ? { overMaxReason: overMaxReason.trim() } : {}), ...ownerOccupiedField },
       );
     },
     onSuccess: (data) => {
@@ -872,12 +951,51 @@ function WonBidDialog({
       } else {
         toast({
           title: "Win recorded",
-          description: "The certificate needs one more detail before AcreOS can create it.",
+          description: "The certificate needs one more detail before Eighty Chains can create it.",
         });
       }
     },
     onError: (err: any) =>
       toast({ title: "Couldn't record the win", description: err.message, variant: "destructive" }),
+  });
+
+  const finish = useMutation({
+    mutationFn: async (): Promise<CertHandoff> => {
+      if (amountCents === null || amountCents <= 0) throw new Error("Enter what you actually paid.");
+      try {
+        const res = await apiRequest("POST", `/api/tax-researcher/listings/${listing.id}/won-certificate`, {
+          wonAmountCents: amountCents,
+          ...ownerOccupiedField,
+        });
+        return ((await res.json()) as { certificate: CertHandoff }).certificate;
+      } catch (err) {
+        // "Give me the deadline" is the next step, not a failure.
+        const d = err instanceof ApiError
+          ? (err.body?.details as { needsRedemptionDeadline?: boolean; code?: string; ruleCoverage?: string } | undefined)
+          : undefined;
+        if (!(err instanceof ApiError) || !d?.needsRedemptionDeadline) throw err;
+        return {
+          status: "blocked",
+          code: d.code ?? "",
+          message: err.body?.message ?? err.message,
+          state: listing.state,
+          ruleCoverage: d.ruleCoverage ?? "",
+          needsRedemptionDeadline: true,
+        };
+      }
+    },
+    onSuccess: (cert) => {
+      setHandoff(cert);
+      if (cert.status === "blocked") return;
+      queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tax-certificates"] });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Couldn't create the certificate",
+        description: err instanceof ApiError ? (err.body?.message ?? err.message) : err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      }),
   });
 
   const supplyDeadline = useMutation({
@@ -893,7 +1011,7 @@ function WonBidDialog({
         {
           wonAmountCents: amountCents,
           redemptionDeadline: deadline,
-          ownerOccupiedAtSale: ownerOccupied,
+          ...ownerOccupiedField,
         },
       );
       return res.certificate;
@@ -921,7 +1039,36 @@ function WonBidDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {handoff === null ? (
+        {finishing ? (
+          <div className="space-y-3" data-testid={`finish-certificate-${listing.id}`}>
+            {handoff?.status === "blocked" && <p className="text-xs text-acr-warning">{handoff.message}</p>}
+            {recordedCents !== null ? (
+              <p className="text-sm">
+                The win is recorded at <span className="tabular-nums">{centsExact(recordedCents)}</span>. Its certificate
+                has not been created yet.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor={`finish-amount-${listing.id}`}>What you paid ($)</Label>
+                <Input id={`finish-amount-${listing.id}`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <p className="text-xs text-muted-foreground">The win was recorded without an amount.</p>
+              </div>
+            )}
+            <OwnerOccupiedCheckbox checked={ownerOccupied} onChange={setOwnerOccupied} />
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>
+                {Verbs.CANCEL}
+              </Button>
+              <Button
+                onClick={() => finish.mutate()}
+                disabled={finish.isPending || amountCents === null || amountCents <= 0}
+                data-testid={`button-create-certificate-${listing.id}`}
+              >
+                {finish.isPending ? "Creating…" : "Create certificate"}
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : handoff === null ? (
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor={`won-amount-${listing.id}`}>Winning bid — what you paid ($)</Label>
@@ -948,7 +1095,7 @@ function WonBidDialog({
                 {budget.data?.remainingIsUpperBound
                   ? " (and that figure is an upper bound — some wins have no amount recorded)"
                   : ""}
-                . AcreOS will still record what actually happened.
+                . Eighty Chains will still record what actually happened.
               </p>
             )}
             {remaining !== null && !overBudget && (
@@ -957,16 +1104,7 @@ function WonBidDialog({
               </p>
             )}
 
-            <label className="flex items-start gap-2 text-xs cursor-pointer">
-              <Checkbox
-                checked={ownerOccupied}
-                onCheckedChange={(v) => setOwnerOccupied(v === true)}
-                aria-label="Parcel was owner-occupied at the sale"
-              />
-              <span className="text-muted-foreground">
-                Owner-occupied at the sale (several states run a different redemption period).
-              </span>
-            </label>
+            <OwnerOccupiedCheckbox checked={ownerOccupied} onChange={setOwnerOccupied} />
 
             <DialogFooter>
               <Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -988,7 +1126,7 @@ function WonBidDialog({
               <ShieldAlert className="w-4 h-4 text-acr-warning shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-xs space-y-1">
                 <p className="font-semibold">
-                  The win is recorded. AcreOS will not invent the redemption deadline.
+                  The win is recorded. Eighty Chains will not invent the redemption deadline.
                 </p>
                 <p className="text-muted-foreground">{handoff.message}</p>
               </div>
@@ -1007,7 +1145,7 @@ function WonBidDialog({
                     data-testid={`input-redemption-deadline-${listing.id}`}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Recorded as operator-supplied. AcreOS did not derive this date.
+                    Recorded as operator-supplied. Eighty Chains did not derive this date.
                   </p>
                 </div>
                 <DialogFooter>
@@ -1040,7 +1178,7 @@ function WonBidDialog({
                       ·{" "}
                       {handoff.deadlineSource === "operator_supplied"
                         ? "you supplied this date"
-                        : "derived by AcreOS — preliminary"}
+                        : "derived by Eighty Chains — preliminary"}
                     </>
                   )}
                 </p>
@@ -1320,7 +1458,7 @@ function SaleBar({
           <p className="text-xs text-muted-foreground mt-3">
             {budget.data?.moneyCustody
               ? `Money custody: ${budget.data.moneyCustody}.`
-              : "AcreOS tracks this figure only — deposits and certificate purchases move between you and the county on your own rails."}
+              : "Eighty Chains tracks this figure only — deposits and certificate purchases move between you and the county on your own rails."}
           </p>
           {!selected.attorneyReviewed && (
             <p className="text-xs text-acr-warning mt-1">
@@ -1550,7 +1688,7 @@ function LotListImportCard({ defaultAuctionId }: { defaultAuctionId: number | nu
               Import a county lot list (CSV)
             </h2>
             <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
-              Your own county list — the published PDF or XLS saved as CSV. AcreOS maps the columns
+              Your own county list — the published PDF or XLS saved as CSV. Eighty Chains maps the columns
               you confirm, shows you every row it would import, and reports every row it will not.
               Nothing is scraped, nothing is guessed, and no row is silently dropped.
             </p>
@@ -1911,7 +2049,7 @@ function RejectedRows({
         </p>
       )}
       <p className="text-xs text-muted-foreground mt-2">
-        Fix these rows in the file and re-import — AcreOS will reject the parcels it already has
+        Fix these rows in the file and re-import — Eighty Chains will reject the parcels it already has
         rather than double-count them.
       </p>
     </div>

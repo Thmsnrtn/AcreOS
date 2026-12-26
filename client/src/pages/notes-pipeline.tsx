@@ -93,7 +93,7 @@ function fmtUsd(cents: number | null | undefined): string {
 }
 
 export default function NotesPipelinePage() {
-  useDocumentTitle("Note acquisition pipeline — AcreOS");
+  useDocumentTitle("Note acquisition pipeline — Eighty Chains");
   const [, navigate] = useLocation();
   const [newDialogOpen, setNewDialogOpen] = useState(false);
 

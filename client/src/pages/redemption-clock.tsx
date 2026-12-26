@@ -126,7 +126,7 @@ function fmtReturn(bps: number, modelUsed: string): string {
   return `${fmtPct(bps)}/yr`;
 }
 
-/** An amount AcreOS did not compute (no encoded rule) reads as such, with the reason. */
+/** An amount Eighty Chains did not compute (no encoded rule) reads as such, with the reason. */
 function Uncomputed({ reason }: { reason: string | null }) {
   return (
     <span className="text-muted-foreground" title={reason ?? undefined} data-testid="redemption-amount-uncomputed">
@@ -151,12 +151,13 @@ const STATUS_LABELS: Record<Certificate["status"], string> = {
 };
 
 export default function RedemptionClockPage() {
-  useDocumentTitle("Redemption clock — AcreOS");
+  useDocumentTitle("Redemption clock — Eighty Chains");
   const [statusFilter, setStatusFilter] = useState<string>("active");
-  const [stateFilter, setStateFilter] = useState<string>("");
   // `?action=new` (the quiet-title picker links here when the org has no
   // certificates) opens the Add-certificate dialog straight away.
   const clockSearch = useSearch();
+  // `?state=` (a county's "Active certificates" tile) opens filtered to that state.
+  const [stateFilter, setStateFilter] = useState<string>(() => new URLSearchParams(clockSearch).get("state") ?? "");
   const [createOpen, setCreateOpen] = useState(new URLSearchParams(clockSearch).get("action") === "new");
   const [clockFor, setClockFor] = useState<{ id: string; label: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -490,7 +491,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [bidDownRate, setBidDownRate] = useState("");
   const [ownerOccupied, setOwnerOccupied] = useState(false);
   const [ownerName, setOwnerName] = useState("");
-  // Only when AcreOS has no rule to compute the deadline: the county's own
+  // Only when Eighty Chains has no rule to compute the deadline: the county's own
   // deadline, and where it came from. The server refuses one without the other.
   const [countyDeadline, setCountyDeadline] = useState("");
   const [countyDeadlineSource, setCountyDeadlineSource] = useState("");
@@ -622,7 +623,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
           <fieldset className="space-y-2 rounded-md border border-border/60 p-3">
             <legend className="px-1 text-xs font-medium">County redemption deadline</legend>
             <p className="text-caption text-muted-foreground">
-              Only needed when AcreOS has no rule to compute the deadline for this state. AcreOS will not guess one — enter it from the county's certificate or notice.
+              Only needed when Eighty Chains has no rule to compute the deadline for this state. Eighty Chains will not guess one — enter it from the county's certificate or notice.
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">

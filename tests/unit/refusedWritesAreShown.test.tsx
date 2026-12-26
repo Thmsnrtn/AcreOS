@@ -65,6 +65,7 @@ interface Member {
 }
 const MEMBERS: Member[] = [
   { resource: "leads", file: "hooks/use-leads.ts", unit: "export function useCreateLead(" },
+  { resource: "leads (a cash buyer)", file: "components/wholesale/BuyerDialog.tsx", unit: "const save = useMutation(" },
   { resource: "properties", file: "hooks/use-properties.ts", unit: "export function useCreateProperty(" },
   { resource: "deals", file: "hooks/use-deals.ts", unit: "export function useCreateDeal(" },
   {

@@ -133,7 +133,7 @@ describe("Eleonora MIME builder — List-Unsubscribe headers", () => {
   it("emits both mailto and https in List-Unsubscribe", async () => {
     const { buildRawMimeMessage } = await import("../../server/services/emailService");
     const raw = buildRawMimeMessage({
-      from: "AcreOS <noreply@acreos.io>",
+      from: "Eighty Chains <noreply@acreos.io>",
       to: ["recipient@example.com"],
       subject: "Test",
       html: "<p>hi</p>",

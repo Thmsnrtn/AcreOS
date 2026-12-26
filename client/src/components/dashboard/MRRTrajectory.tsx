@@ -233,7 +233,7 @@ export function MRRTrajectory({ goalCents }: MRRTrajectoryProps) {
             </div>
             <ul aria-label="Chart legend" className="flex items-center gap-4 justify-end mt-1 list-none p-0 m-0">
               <li className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="h-2 w-4 rounded-sm bg-acr-accent" />
+                <span aria-hidden="true" className="h-2 w-4 rounded-sm" style={{ background: chartColor(1) }} />
                 <span className="text-micro text-muted-foreground">Month-end snapshot (gaps = not measured)</span>
               </li>
               {goalCents && goalCents > 0 && (

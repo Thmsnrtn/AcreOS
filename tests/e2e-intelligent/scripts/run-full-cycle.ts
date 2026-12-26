@@ -209,7 +209,7 @@ async function main(): Promise<void> {
   const cycleStart = Date.now();
 
   console.log('\n' + '='.repeat(60));
-  console.log('  AcreOS Full Cycle E2E Run');
+  console.log('  Eighty Chains Full Cycle E2E Run');
   console.log('='.repeat(60));
   console.log(`  Started:  ${new Date(cycleStart).toISOString()}`);
   console.log(`  Headless: ${headless}`);

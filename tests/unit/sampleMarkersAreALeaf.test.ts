@@ -28,6 +28,10 @@ import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { listServerSources, parseSource, rel, REPO_ROOT } from "../helpers/serverPopulation";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+// Walks the server tree through a shared helper; the coverage run does not fit it in 30s.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const MARKERS = ["SAMPLE_APN_PREFIX", "SAMPLE_APN_LIKE", "SAMPLE_LEAD_SOURCE", "SAMPLE_SEEDER_RECORDED_BY"] as const;
 const LEAF = path.join(REPO_ROOT, "server/services/onboarding/sampleMarkers.ts");

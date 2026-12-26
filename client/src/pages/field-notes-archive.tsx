@@ -29,8 +29,8 @@ interface FieldNoteRow {
 
 export default function FieldNotesArchivePage() {
   usePageMeta(
-    "AcreOS field notes",
-    "AcreOS publishes weekly field notes — what the platform shipped, what the data showed, and what land investors are running into in the field.",
+    "Eighty Chains field notes",
+    "Eighty Chains publishes weekly field notes — what the platform shipped, what the data showed, and what land investors are running into in the field.",
   );
 
   const notes = useQuery<{ letters: FieldNoteRow[] }>({
@@ -47,7 +47,7 @@ export default function FieldNotesArchivePage() {
       <div className="max-w-3xl mx-auto p-4 md:p-8 pb-24">
         <header className="mb-8 flex items-center justify-between">
           <Link href="/" className="font-semibold text-lg tracking-tight inline-flex items-center gap-2">
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> AcreOS
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Eighty Chains
           </Link>
           <Button asChild size="sm" variant="outline">
             <a href="/auth?utm_source=field-notes&utm_campaign=archive">Sign up free</a>
@@ -59,7 +59,7 @@ export default function FieldNotesArchivePage() {
           <div>
             <h1 className="text-3xl font-semibold tracking-tight">Field notes</h1>
             <p className="text-sm text-muted-foreground mt-1 max-w-xl">
-              AcreOS publishes weekly field notes on what the platform shipped,
+              Eighty Chains publishes weekly field notes on what the platform shipped,
               what the data showed, and what land investors are running into in
               the field. Subscribe at the bottom — or just read what's here.
             </p>

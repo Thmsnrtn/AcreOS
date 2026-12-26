@@ -20,7 +20,7 @@
  * confirmed or reasonably suspected. Examples:
  *   - DB credential leak with row-level access
  *   - Production backup with PII shared externally
- *   - Compromised vendor (sub-processor) that holds AcreOS PII
+ *   - Compromised vendor (sub-processor) that holds Eighty Chains PII
  *   - Unauthorized employee access to non-scoped tenants
  *   - Lost laptop holding unencrypted PII
  *
@@ -59,6 +59,7 @@
  */
 
 import { db } from "../db";
+import { BRAND_EMAIL } from "@shared/brand";
 import { systemAlerts } from "@shared/schema";
 import { auditLog, AuditActions } from "../utils/auditLog";
 import { logger } from "../utils/logger";
@@ -221,7 +222,7 @@ export interface BreachInput {
   summary: string;
   /** Free-text incident-response narrative (events, scope, containment). */
   description: string;
-  /** UTC ISO timestamp of when AcreOS became aware. Defaults to now. */
+  /** UTC ISO timestamp of when Eighty Chains became aware. Defaults to now. */
   discoveredAt?: Date;
   /** Number of distinct data subjects affected. Use the high-confidence upper bound. */
   affectedDataSubjects: number;
@@ -389,7 +390,7 @@ export async function assessBreachNotification(input: BreachInput): Promise<Brea
   // succeeded, the audit log is where the regulator will look first.
   try {
     await auditLog({
-      actor: { userId: null, email: "system@acreos.io", ip: null, userAgent: null },
+      actor: { userId: null, email: BRAND_EMAIL.system, ip: null, userAgent: null },
       action: "security.breach_notification_assessed",
       target: { type: "settings", id: String(alertId) },
       justification: input.summary,

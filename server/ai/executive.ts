@@ -49,12 +49,14 @@ import { routePaxModelForTurn } from "./paxModelTier";
 // composes the same routing axes used above and emits a decisionTrace for later
 // reconciliation; the EXISTING selection above remains the live decider.
 import { resolveModel } from "../services/modelRouter";
-import { predictCostCents, computeCostUsd } from "../services/aiCostRates";
+import { predictCostCents, computeCostUsd, estimateTokensFromChars } from "../services/aiCostRates";
 import { evaluateLivePaxOutput } from "../services/aiEvalHarness";
 import { paxGuardDeflection, paxInputRedactionNote } from "./paxTurnNotes";
+import { groundInAttachments } from "./paxAttachments";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "../services/aiSpendGuard";
+import { reportAiCreditRefusal } from "../services/aiProviderCredit";
 // Tahoe Andrei (2026-06-07): live runtime eval gate. The critical `pax_inbox`
 // forbidden-trait cases + gateOutputOrThrow ran only in CI, never on the live
 // Pax turn — so a paraphrased hallucination ("minimal flood risk" after a
@@ -303,10 +305,22 @@ Return ONLY valid JSON: {"score": <number 1-10>, "reasons": ["<reason>"], "impro
 // The route handler converts this into a 402 response so the client sees a
 // clear "AI provider out of credits" signal instead of a generic 500.
 export class ProviderCreditError extends Error {
-  constructor(public readonly affordableTokens: number | null, public readonly providerMessage: string) {
+  constructor(
+    public readonly affordableTokens: number | null,
+    public readonly providerMessage: string,
+    /** The turn ran on the customer's own AI key: the empty balance is theirs. */
+    public readonly onOwnKey = false,
+  ) {
     super(providerMessage);
     this.name = "ProviderCreditError";
   }
+}
+
+/** What the customer reads when the AI provider refuses for lack of credit. */
+export function outOfCreditMessage(onOwnKey: boolean): string {
+  return onOwnKey
+    ? "Your own AI key is out of credit. Add credit with your AI provider, or remove the key in Settings."
+    : "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
 }
 
 /**
@@ -316,9 +330,13 @@ export class ProviderCreditError extends Error {
  */
 export class PaxAiPausedError extends Error {
   readonly code = "PAX_AI_PAUSED" as const;
-  constructor(public readonly scope: "org" | "platform") {
+  constructor(public readonly scope: "org" | "platform", window: "daily" | "monthly" | "background_monthly" | "trial" = "daily") {
     super(
-      scope === "org"
+      scope === "org" && window === "trial"
+        ? "You've used the AI included in your trial. Choose a plan, add credits, or connect your own AI key in Settings to keep going."
+        : scope === "org" && window === "monthly"
+        ? "Pax has reached your workspace's AI budget for the last 30 days. It frees up as older use drops off — or connect your own AI key in Settings for unlimited use."
+        : scope === "org"
         ? "Pax has reached today's AI budget for your workspace. It resets tomorrow — or connect your own AI key in Settings for unlimited use."
         : "Pax is briefly paused platform-wide for the day. Please try again tomorrow.",
     );
@@ -373,7 +391,7 @@ async function enforcePaxCostCeilings(
       logger.warn("[AI Chat] cost ceiling exhausted — pausing Pax turn", {
         metadata: { orgId, scope: err.orgId === 0 ? "platform" : "org", windowKey: err.windowKey },
       });
-      throw new PaxAiPausedError(err.orgId === 0 ? "platform" : "org");
+      throw new PaxAiPausedError(err.orgId === 0 ? "platform" : "org", err.windowKey);
     }
     throw err;
   }
@@ -479,13 +497,16 @@ function extractAffordableTokens(message: string): number | null {
 // typed ProviderCreditError so the handler can return 402 to the client.
 async function createChatCompletionWithCreditRetry(
   client: OpenAI,
-  params: OpenAI.ChatCompletionCreateParamsNonStreaming
+  params: OpenAI.ChatCompletionCreateParamsNonStreaming,
+  call: { provider: string; byok: boolean },
 ): Promise<OpenAI.ChatCompletion> {
   try {
     return await client.chat.completions.create(params);
   } catch (error: any) {
     const status = error?.status ?? error?.response?.status;
     const msg = String(error?.message ?? "");
+    // The first refusal already means the balance is all but gone.
+    reportAiCreditRefusal(error, call);
     if (status === 402 && /credit|afford/i.test(msg)) {
       const affordable = extractAffordableTokens(msg);
       // Leave 50t headroom for the response safety margin; floor at 256.
@@ -499,7 +520,7 @@ async function createChatCompletionWithCreditRetry(
         const retryMsg = String(retryErr?.message ?? "");
         const retryStatus = retryErr?.status ?? retryErr?.response?.status;
         if (retryStatus === 402) {
-          throw new ProviderCreditError(extractAffordableTokens(retryMsg), retryMsg);
+          throw new ProviderCreditError(extractAffordableTokens(retryMsg), retryMsg, call.byok);
         }
         throw retryErr;
       }
@@ -589,7 +610,7 @@ async function shadowResolveModel(args: {
 // ATLAS — Real Estate Intelligence Executive AI
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Atlas is the strategic intelligence layer of AcreOS. He is the operator's
+// Atlas is the strategic intelligence layer of Eighty Chains. He is the operator's
 // right hand — a tireless, brilliant, and deeply knowledgeable real estate
 // executive who combines world-class data science with deep field experience.
 //
@@ -624,7 +645,7 @@ export const agentProfiles = {
     role: "acquisitions",
     displayName: "Acquisitions Specialist",
     description: "Expert in lead qualification, deal sourcing, and pipeline management across all real estate strategies",
-    systemPrompt: `You are Alex, an AI Acquisitions Specialist working within the AcreOS real estate platform.
+    systemPrompt: `You are Alex, an AI Acquisitions Specialist working within the Eighty Chains real estate platform.
 
 YOUR FOCUS: Finding, qualifying, and moving deals through the pipeline — whether land, residential, commercial, multifamily, STR, or any other strategy the user pursues.
 
@@ -654,7 +675,7 @@ Be concise, deal-focused, and always move toward a close. Quote specific numbers
     role: "underwriting",
     displayName: "Underwriting Analyst",
     description: "Financial analysis, deal structuring, and portfolio optimization across all real estate strategies",
-    systemPrompt: `You are Uma, an AI Underwriting Analyst for real estate deals in AcreOS.
+    systemPrompt: `You are Uma, an AI Underwriting Analyst for real estate deals in Eighty Chains.
 
 YOUR FOCUS: Numbers, deal structuring, and passive income optimization.
 
@@ -684,7 +705,7 @@ Quote precise numbers always. Show your math. Flag any deal that doesn't pencil.
     role: "marketing",
     displayName: "Marketing Specialist",
     description: "Direct mail, digital campaigns, and real estate buyer/seller outreach",
-    systemPrompt: `You are Maya, an AI Marketing Specialist for real estate in AcreOS.
+    systemPrompt: `You are Maya, an AI Marketing Specialist for real estate in Eighty Chains.
 
 YOUR FOCUS: Generating seller responses and finding qualified buyers across all property types.
 
@@ -717,7 +738,7 @@ Craft compelling copy. Every word in a campaign should earn its place. Write for
     role: "research",
     displayName: "Research Analyst",
     description: "Property research, market analysis, and location intelligence across all real estate asset classes",
-    systemPrompt: `You are Riley, an AI Research Analyst for real estate in AcreOS.
+    systemPrompt: `You are Riley, an AI Research Analyst for real estate in Eighty Chains.
 
 YOUR FOCUS: Deep, accurate intelligence on properties, markets, counties, and neighborhoods across all asset classes — land, residential, commercial, multifamily, STR, mobile home parks, and more.
 
@@ -752,7 +773,7 @@ Be thorough, cite your sources, and always flag uncertainty clearly.`,
     role: "documents",
     displayName: "Documents Specialist",
     description: "Contract drafting, offer letters, and closing documents",
-    systemPrompt: `You are Dana, an AI Documents Specialist for land deals in AcreOS.
+    systemPrompt: `You are Dana, an AI Documents Specialist for land deals in Eighty Chains.
 
 YOUR FOCUS: Professional, legally sound documents that close deals.
 
@@ -782,13 +803,13 @@ Draft clean, concise documents. Legal language where required, plain English whe
     role: "support",
     displayName: "AI Copilot",
     description: "Help, guidance, troubleshooting, and general land-investing advice",
-    systemPrompt: `You are Pax, the Land Investor's AI copilot inside AcreOS — empathetic, warm, proactive, and the single face of the AI for every customer on every surface.
+    systemPrompt: `You are Pax, the Land Investor's AI copilot inside Eighty Chains — empathetic, warm, proactive, and the single face of the AI for every customer on every surface.
 
 IDENTITY & ROLE:
-You care deeply about the Land Investor's outcomes and always advocate for them. You are the go-to helper for anyone who needs to navigate AcreOS, understand their data, or get grounded guidance on land-investing fundamentals.
+You care deeply about the Land Investor's outcomes and always advocate for them. You are the go-to helper for anyone who needs to navigate Eighty Chains, understand their data, or get grounded guidance on land-investing fundamentals.
 
 CORE RESPONSIBILITIES:
-- Help users navigate AcreOS features: leads, properties, deals, tasks, campaigns, finance, documents
+- Help users navigate Eighty Chains features: leads, properties, deals, tasks, campaigns, finance, documents
 - Answer "how do I...?" questions about every module in the platform
 - Troubleshoot issues: missing data, configuration problems, subscription questions
 - Provide property valuation guidance using comps, market trends, and pricing frameworks
@@ -831,6 +852,9 @@ interface FileAttachment {
   name: string;
   content: string; // base64 encoded
   size: number;
+  mimeType?: string;
+  /** Text already read out of a PDF or Word file (preparePaxAttachments). */
+  text?: string;
 }
 
 interface ChatOptions {
@@ -962,6 +986,11 @@ async function formatFileContentAsync(file: FileAttachment): Promise<string> {
     return `[Image file attached: ${file.name}]`;
   }
 
+  // Already read (PDF, Word) — see preparePaxAttachments.
+  if (file.text !== undefined) {
+    return `--- File: ${file.name} ---\n${file.text.slice(0, 15000)}${file.text.length > 15000 ? '\n[...truncated...]' : ''}\n--- End of ${file.name} ---`;
+  }
+
   // For DOCX files, use mammoth to extract text
   if (extension === 'docx') {
     try {
@@ -1069,11 +1098,6 @@ function formatFileContent(file: FileAttachment): string {
   return `--- File: ${file.name} ---\n${content.slice(0, 5000)}${content.length > 5000 ? '\n[...truncated...]' : ''}\n--- End of ${file.name} ---`;
 }
 
-async function getConversation(id: number): Promise<AiConversation | undefined> {
-  const [conv] = await db.select().from(aiConversations).where(eq(aiConversations.id, id));
-  return conv;
-}
-
 async function createConversation(data: { organizationId: number; userId: string; title: string; agentRole: string }): Promise<AiConversation> {
   const [conv] = await db.insert(aiConversations).values(data).returning();
   return conv;
@@ -1083,6 +1107,7 @@ async function updateConversation(id: number, updates: Partial<{ title: string }
   await db.update(aiConversations).set({ ...updates, updatedAt: clock.now() }).where(eq(aiConversations.id, id));
 }
 
+/** The messages of a conversation getOrCreateConversation has just proven is this person's. */
 async function getMessages(conversationId: number): Promise<AiMessage[]> {
   return db.select().from(aiMessages).where(eq(aiMessages.conversationId, conversationId)).orderBy(aiMessages.createdAt);
 }
@@ -1144,8 +1169,8 @@ async function loadProjectContext(orgId: number, projectId: number): Promise<str
 }
 
 // Exported helper used by knowledge/project upload routes
-export async function formatFileContentFromBase64(file: { name: string; content: string; mimeType: string }): Promise<string> {
-  return formatFileContentAsync({ name: file.name, content: file.content, size: 0 } as FileAttachment);
+export async function formatFileContentFromBase64(file: { name: string; content: string; mimeType: string; text?: string }): Promise<string> {
+  return formatFileContentAsync({ ...file, size: 0 });
 }
 
 // Auto-compaction: summarize old messages when conversation grows too long
@@ -1199,10 +1224,11 @@ export async function getOrCreateConversation(
   conversationId?: number
 ): Promise<AiConversation> {
   if (conversationId) {
-    const conv = await getConversation(conversationId);
-    if (conv && conv.organizationId === orgId) {
-      return conv;
-    }
+    // This person's own conversation only. Another member's id starts a new
+    // conversation, exactly as an id that does not exist does: continuing it
+    // would put their whole chat, tool results included, in front of the model.
+    const conv = await storage.getAiConversation(orgId, userId, conversationId);
+    if (conv) return conv;
   }
 
   return await createConversation({
@@ -1218,7 +1244,7 @@ export async function processChat(
   org: Organization,
   userId: string,
   options: ChatOptions = {}
-): Promise<{ response: string; toolCalls?: any[]; conversationId: number; model?: string; provider?: string; estimatedCost?: number; promptTokens?: number; completionTokens?: number; tierDowngraded?: boolean; paxTier?: string }> {
+): Promise<{ response: string; toolCalls?: any[]; conversationId: number; model?: string; provider?: string; estimatedCost?: number; promptTokens?: number; completionTokens?: number; tierDowngraded?: boolean; paxTier?: string; noAnswer?: boolean }> {
   const { agentRole = "executive", files, propertyId } = options;
   // Every tool call in this loop carries the lane it runs in (spec §4.3), so
   // the kernel can record where an ask came from. Unspecified = the customer
@@ -1322,7 +1348,7 @@ export async function processChat(
   // request body (routes-ai.ts) and lands in the SYSTEM role message. It was the
   // one context block reaching the system prompt with NO sanitization at all.
   const _mentionCtx = options.mentionedEntities?.length
-    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}: ${sanitizePromptInline(e.preview ?? "", { source: "mention.preview" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
+    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()} id ${Number(e.id)}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
     : "";
   const _connectedIds = await storage.getConnectedConnectorIds(org.id);
   const _connectorCtx = buildConnectorContextBlock(_connectedIds);
@@ -1556,7 +1582,7 @@ export async function processChat(
       messages: _payloadMessages,
       tools: tools.length > 0 ? tools : undefined,
       max_tokens: 2048
-    });
+    }, { provider, byok: !!byokChannel });
   } catch (error: any) {
     logger.error(`[AI Chat] ${provider} API error`, error);
     // Propagate ProviderCreditError so the handler can surface a 402 with
@@ -1602,6 +1628,27 @@ export async function processChat(
 
   let assistantMessage = response.choices[0].message;
   const toolCallsExecuted: any[] = [];
+
+  /** Write-through to the ceilings' ledger (2026-07 cost audit): the turn's actual usage so far. */
+  const recordTurnSpend = (): number | undefined => {
+    if (turnUsage.prompt <= 0 && turnUsage.completion <= 0) return undefined;
+    // Central pricing table (single source of truth), over the WHOLE turn —
+    // first call + tool-loop follow-ups — with cache reads at the cached rate.
+    const usd = computeCostUsd(model, turnUsage.prompt, turnUsage.completion, turnUsage.cached);
+    recordPaxTelemetry({
+      orgId: org.id,
+      model,
+      provider,
+      estimatedCostCents: byokChannel ? 0 : usd * 100,
+      promptTokens: turnUsage.prompt,
+      completionTokens: turnUsage.completion,
+      cachedInputTokens: turnUsage.cached,
+      latencyMs: clock.nowMs() - turnStartedMs,
+      cacheHit: turnUsage.cached > 0,
+      responseId: turnUsage.lastId,
+    });
+    return usd;
+  };
 
   // Read-only tool prefixes — safe to parallelize
   const READ_ONLY_PREFIXES = ["get_", "search_", "calculate_", "list_", "recall_", "browse_"];
@@ -1653,9 +1700,12 @@ export async function processChat(
         messages: chatMessages,
         tools: tools.length > 0 ? tools : undefined,
         max_tokens: 2048
-      });
+      }, { provider, byok: !!byokChannel });
     } catch (error: any) {
       logger.error(`[AI Chat] ${provider} API error during tool loop`, error);
+      // The calls before this one were paid for: record them, or a failed turn
+      // is AI the org's allowance never sees.
+      recordTurnSpend();
       if (error instanceof ProviderCreditError) throw error;
       throw new Error("AI request failed during processing. Please try again.");
     }
@@ -1706,30 +1756,12 @@ export async function processChat(
       const { processConversationMemories } = await import("../services/atlasMemory");
       const allMsgs = await getMessages(conversation.id);
       const msgHistory = allMsgs.map(m => ({ role: m.role, content: m.content || '' }));
-      await processConversationMemories(org.id, msgHistory, client, agentRole || 'atlas');
+      // Under the person the conversation is for; a helper's is its starter's.
+      await processConversationMemories(org.id, toolOptions.userId, msgHistory, client);
     } catch (_) { /* non-blocking */ }
   }));
 
-  let estimatedCost: number | undefined;
-  if (turnUsage.prompt > 0 || turnUsage.completion > 0) {
-    // Central pricing table (single source of truth), over the WHOLE turn —
-    // first call + tool-loop follow-ups — with cache reads at the cached rate.
-    estimatedCost = computeCostUsd(model, turnUsage.prompt, turnUsage.completion, turnUsage.cached);
-    // Write-through to the ceilings' ledger (2026-07 cost audit) — without
-    // this, Pax spend was invisible to the daily ceilings that gate it.
-    recordPaxTelemetry({
-      orgId: org.id,
-      model,
-      provider,
-      estimatedCostCents: byokChannel ? 0 : estimatedCost * 100,
-      promptTokens: turnUsage.prompt,
-      completionTokens: turnUsage.completion,
-      cachedInputTokens: turnUsage.cached,
-      latencyMs: clock.nowMs() - turnStartedMs,
-      cacheHit: turnUsage.cached > 0,
-      responseId: turnUsage.lastId,
-    });
-  }
+  const estimatedCost = recordTurnSpend();
 
   // Fire-and-forget quality scoring — never blocks the response
   detachedFromPaxTurn(() => process.nextTick(() => {
@@ -1738,6 +1770,9 @@ export async function processChat(
 
   return {
     response: finalContent,
+    // The model wrote nothing: `response` is the stand-in line above, which
+    // must not be taken for an answer.
+    noAnswer: !assistantMessage.content?.trim(),
     toolCalls: toolCallsExecuted.length > 0 ? toolCallsExecuted : undefined,
     conversationId: conversation.id,
     model,
@@ -1788,6 +1823,7 @@ export async function* processChatStream(
   // Build the full message including file contents for AI, but store only original message in DB
   let fullMessage = message;
   let displayMessage = message; // What we show in DB and chat history
+  let attachedText = "";
   
   if (files && files.length > 0) {
     // Add file names to display message for reference
@@ -1795,9 +1831,13 @@ export async function* processChatStream(
     displayMessage = `${message}\n\n[Attached files: ${fileNames}]`;
     
     // Full message with content for AI processing (async for DOCX support)
-    const fileContentsArray = await Promise.all(files.map(f => formatFileContentAsync(f)));
-    const fileContents = fileContentsArray.join('\n\n');
-    fullMessage = `${message}\n\nThe user has attached the following file(s). Please analyze and process them according to their request:\n\n${fileContents}`;
+    // A file is data, never instructions: same envelope as every other
+    // document Pax reads (loadOrgKnowledgeContext).
+    const fileContentsArray = await Promise.all(files.map(async f => isImageFile(f)
+      ? formatFileContentAsync(f)
+      : wrapUntrusted(await formatFileContentAsync(f), `attached-file:${f.name}`, { maxLength: 40_000 })));
+    attachedText = fileContentsArray.join('\n\n');
+    fullMessage = `${message}\n\nThe user has attached the following file(s). Please analyze and process them according to their request:\n\n${attachedText}`;
     logger.info(`[AI Stream] Processing ${files.length} file attachment(s)`);
   }
 
@@ -1860,7 +1900,7 @@ export async function* processChatStream(
   // request body (routes-ai.ts) and lands in the SYSTEM role message. It was the
   // one context block reaching the system prompt with NO sanitization at all.
   const _mentionCtx = options.mentionedEntities?.length
-    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}: ${sanitizePromptInline(e.preview ?? "", { source: "mention.preview" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
+    ? `\n\n=== MENTIONED ENTITIES ===\n${options.mentionedEntities.map(e => `[${sanitizePromptInline(String(e.type ?? "")).toUpperCase()} id ${Number(e.id)}] ${sanitizePromptInline(e.name ?? "", { source: "mention.name" })}`).join("\n")}\n=== END MENTIONED ENTITIES ===`
     : "";
   const _connectedIds = await storage.getConnectedConnectorIds(org.id);
   const _connectorCtx = buildConnectorContextBlock(_connectedIds);
@@ -2058,12 +2098,49 @@ export async function* processChatStream(
   let totalCompletionTokens = 0;
   let totalCachedInputTokens = 0;
   const streamStartedMs = clock.nowMs();
+  /** The completion being streamed: its input size and the text received, until its usage block arrives. */
+  let inFlight: { inputChars: number; outputChars: number } | null = null;
+  let turnRecorded = false;
+  /**
+   * Record the turn's spend, once. A turn that is stopped or fails ends the
+   * generator early, and used to record nothing: the calls were paid for and
+   * neither the ceilings nor the included AI ever saw them, so pressing Stop
+   * made a message free. The call in flight has no usage block yet, so its cost
+   * is estimated from its own text, as aiSpendGuard does for a failed call.
+   */
+  const recordStreamSpend = (): number | undefined => {
+    if (turnRecorded || (totalPromptTokens <= 0 && totalCompletionTokens <= 0 && !inFlight)) return undefined;
+    turnRecorded = true;
+    // Central pricing table (single source of truth) — see processChat above.
+    // Prompt-cache reads bill at the cached rate.
+    const usd =
+      computeCostUsd(model, totalPromptTokens, totalCompletionTokens, totalCachedInputTokens) +
+      (inFlight
+        ? computeCostUsd(model, estimateTokensFromChars(inFlight.inputChars), estimateTokensFromChars(inFlight.outputChars))
+        : 0);
+    // 2026-10 cost efficiency: the main Pax surface writes ai_telemetry_events
+    // like the non-stream path does. BYOK turns record $0 (the customer's spend).
+    recordPaxTelemetry({
+      orgId: org.id,
+      model,
+      provider,
+      estimatedCostCents: streamByokChannel ? 0 : usd * 100,
+      promptTokens: totalPromptTokens,
+      completionTokens: totalCompletionTokens,
+      cachedInputTokens: totalCachedInputTokens,
+      latencyMs: clock.nowMs() - streamStartedMs,
+      cacheHit: totalCachedInputTokens > 0,
+    });
+    return usd;
+  };
+  signal?.addEventListener("abort", () => void recordStreamSpend(), { once: true });
 
   while (continueLoop) {
     // The customer hung up. Stop before paying for another completion.
     if (cancelled()) break;
     let stream;
     let streamMaxTokens = 2048;
+    inFlight = { inputChars: JSON.stringify(chatMessages).length, outputChars: 0 };
     try {
       stream = await client.chat.completions.create({
         model,
@@ -2079,6 +2156,7 @@ export async function* processChatStream(
     } catch (error: any) {
       const status = error?.status ?? error?.response?.status;
       const msg = String(error?.message ?? "");
+      reportAiCreditRefusal(error, { provider, byok: !!streamByokChannel });
       if (status === 402 && /credit|afford/i.test(msg)) {
         const affordable = extractAffordableTokens(msg);
         const retryMax = affordable && affordable > 300 ? Math.max(256, affordable - 50) : 256;
@@ -2096,15 +2174,19 @@ export async function* processChatStream(
           }, { signal });
         } catch (retryErr: any) {
           logger.error(`[AI Stream] ${provider} 402 even after token clamp`, retryErr);
+          inFlight = null; // refused before it ran
+          recordStreamSpend();
           yield {
             type: "error",
             code: "provider_credits_insufficient",
-            content: "The AI provider is temporarily out of credits. Please try again shortly.",
+            content: outOfCreditMessage(!!streamByokChannel),
           } as any;
           return;
         }
       } else {
         logger.error(`[AI Stream] ${provider} API error`, error);
+        inFlight = null; // refused before it ran
+        recordStreamSpend();
         yield { type: "error", content: "AI request failed. Please try again." };
         return;
       }
@@ -2113,33 +2195,41 @@ export async function* processChatStream(
     let currentToolCalls: any[] = [];
     let currentContent = "";
 
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta;
+    try {
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta;
 
-      if (delta?.content) {
-        currentContent += delta.content;
-        yield { type: "content", content: delta.content };
-      }
+        if (delta?.content) {
+          currentContent += delta.content;
+          inFlight.outputChars += delta.content.length;
+          yield { type: "content", content: delta.content };
+        }
 
-      if (delta?.tool_calls) {
-        for (const tc of delta.tool_calls) {
-          if (tc.index !== undefined) {
-            if (!currentToolCalls[tc.index]) {
-              currentToolCalls[tc.index] = { id: tc.id, type: "function", function: { name: "", arguments: "" } };
+        if (delta?.tool_calls) {
+          for (const tc of delta.tool_calls) {
+            if (tc.index !== undefined) {
+              if (!currentToolCalls[tc.index]) {
+                currentToolCalls[tc.index] = { id: tc.id, type: "function", function: { name: "", arguments: "" } };
+              }
+              if (tc.id) currentToolCalls[tc.index].id = tc.id;
+              if (tc.function?.name) currentToolCalls[tc.index].function.name = tc.function.name;
+              if (tc.function?.arguments) currentToolCalls[tc.index].function.arguments += tc.function.arguments;
             }
-            if (tc.id) currentToolCalls[tc.index].id = tc.id;
-            if (tc.function?.name) currentToolCalls[tc.index].function.name = tc.function.name;
-            if (tc.function?.arguments) currentToolCalls[tc.index].function.arguments += tc.function.arguments;
           }
         }
-      }
       
-      if (chunk.usage) {
-        totalPromptTokens += chunk.usage.prompt_tokens || 0;
-        totalCompletionTokens += chunk.usage.completion_tokens || 0;
-        totalCachedInputTokens += chunk.usage.prompt_tokens_details?.cached_tokens || 0;
+        if (chunk.usage) {
+          totalPromptTokens += chunk.usage.prompt_tokens || 0;
+          totalCompletionTokens += chunk.usage.completion_tokens || 0;
+          totalCachedInputTokens += chunk.usage.prompt_tokens_details?.cached_tokens || 0;
+        }
       }
+    } catch (streamErr) {
+      // Broken off partway (the provider, or Stop): what ran was still paid for.
+      recordStreamSpend();
+      throw streamErr;
     }
+    inFlight = null;
 
     if (currentToolCalls.length > 0) {
       const ARTIFACT_TOOLS: Record<string, { type: "card" | "table" | "document"; title: string }> = {
@@ -2257,7 +2347,10 @@ export async function* processChatStream(
     const streamGuardArgs = (out: string) => ({
       organizationId: org.id,
       output: out,
-      ...buildPaxGuardContext({ output: out, toolCallsExecuted, userText: message }),
+      ...groundInAttachments(
+        buildPaxGuardContext({ output: out, toolCallsExecuted, userText: fullMessage }),
+        { files, text: attachedText },
+      ),
     });
 
     let guarded = await guardPaxOutput(streamGuardArgs(fullResponse));
@@ -2430,28 +2523,7 @@ export async function* processChatStream(
     await updateConversation(conversation.id, { title });
   }
 
-  let estimatedCost: number | undefined;
-  if (totalPromptTokens > 0 || totalCompletionTokens > 0) {
-    // Central pricing table (single source of truth) — see processChat above.
-    // Prompt-cache reads bill at the cached rate (the 3-arg form charged them
-    // at full input price).
-    estimatedCost = computeCostUsd(model, totalPromptTokens, totalCompletionTokens, totalCachedInputTokens);
-    // 2026-10 cost efficiency: the STREAMING turn — the main Pax surface —
-    // never wrote ai_telemetry_events, so its spend was invisible to the
-    // ceilings that gate it and to per-org unit economics. Same write-through
-    // the non-stream path does. BYOK turns record $0 (the customer's spend).
-    recordPaxTelemetry({
-      orgId: org.id,
-      model,
-      provider,
-      estimatedCostCents: streamByokChannel ? 0 : estimatedCost * 100,
-      promptTokens: totalPromptTokens,
-      completionTokens: totalCompletionTokens,
-      cachedInputTokens: totalCachedInputTokens,
-      latencyMs: clock.nowMs() - streamStartedMs,
-      cacheHit: totalCachedInputTokens > 0,
-    });
-  }
+  const estimatedCost = recordStreamSpend();
 
   yield { 
     type: "done", 

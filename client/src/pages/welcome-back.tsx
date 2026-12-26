@@ -138,11 +138,7 @@ export default function WelcomeBackPage() {
     // resolved server-side at checkout (a client-passed priceCents must never
     // drive billing; grandfathered pricing is applied by the server from the
     // subscription history).
-    const params = new URLSearchParams({
-      interval: data.lastPlan.billingInterval,
-      from: "welcome_back",
-    });
-    navigate(`/pricing?${params.toString()}#${data.lastPlan.tier}`);
+    navigate(`/pricing?interval=${encodeURIComponent(data.lastPlan.billingInterval)}#${data.lastPlan.tier}`);
   };
 
   if (isLoading) {
@@ -173,7 +169,7 @@ export default function WelcomeBackPage() {
       <div className="min-h-screen bg-background flex items-center justify-center px-6">
         <Card className="max-w-md w-full">
           <CardContent className="p-8 text-center space-y-4">
-            <h1 className="text-2xl font-semibold">Welcome back to AcreOS</h1>
+            <h1 className="text-2xl font-semibold">Welcome back to Eighty Chains</h1>
             <p className="text-muted-foreground">
               We couldn't load your reactivation context right now. Try again
               in a moment, or jump straight to your dashboard.
@@ -199,10 +195,10 @@ export default function WelcomeBackPage() {
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to AcreOS home"
+            aria-label="Back to Eighty Chains home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span className="font-semibold">AcreOS</span>
+            <span className="font-semibold">Eighty Chains</span>
           </Link>
         </div>
       </nav>

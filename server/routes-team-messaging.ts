@@ -1,4 +1,3 @@
-import { limitsTierFor } from "@shared/billing/tier-limits";
 import type { Express, Response, NextFunction } from "express";
 import { withdrawnTargets, OCCUPIED_TARGET_STATUSES, MANUAL_POSTING } from "./services/listingWithdrawal";
 import { offerabilityRefusal } from "./services/listability";
@@ -26,8 +25,10 @@ import * as listingSyndication from "./services/listingSyndication";
 import { inArray } from "drizzle-orm";
 import { wsServer } from "./websocket";
 import { clock } from "./utils/clock";
+import { effectiveTierFor } from "./services/effectiveTier";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
+import { offerLetterQueueRefusal } from "@shared/outreach/offerLetterQueue";
 
 export function registerTeamMessagingRoutes(app: Express): void {
   const api = app;
@@ -46,7 +47,17 @@ export function registerTeamMessagingRoutes(app: Express): void {
     const hasAccess = await checkTeamMessagingAccess(org.id);
 
     if (!hasAccess) {
-      return Errors.forbidden(res, "Team messaging requires a plan with 2 or more seats. Upgrade to Starter or higher to access this feature.", { docsSlug: "feature-requires-team-plan" });
+      // After a trial or a downgrade the conversations an org already has stay
+      // readable; only writing needs the seats.
+      if (req.method === "GET") {
+        const [existing] = await db
+          .select({ id: teamConversations.id })
+          .from(teamConversations)
+          .where(eq(teamConversations.organizationId, org.id))
+          .limit(1);
+        if (existing) return next();
+      }
+      return Errors.forbidden(res, "Team messaging requires a plan with 2 or more seats. Upgrade to Pro or higher to access this feature.", { docsSlug: "feature-requires-team-plan" });
     }
     next();
   };
@@ -279,11 +290,10 @@ export function registerTeamMessagingRoutes(app: Express): void {
         })
         .where(and(eq(teamConversations.id, conversationId), eq(teamConversations.organizationId, org.id)));
 
-      // Broadcast via WebSocket so recipients get the message in real-time
-      wsServer.broadcastToOrg(org.id, "message.new", {
-        conversationId,
-        message,
-      });
+      // Broadcast via WebSocket so recipients get the message in real-time.
+      // Only the conversation's participants may read it, so only they are sent it.
+      const participants = new Set(conversation.participantIds);
+      wsServer.broadcastToOrg(org.id, "message.new", { conversationId, message }, (id) => participants.has(id));
 
       // Parse @mentions and create notifications
       const mentionPattern = /@(\w+)/g;
@@ -541,7 +551,12 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid offer letter data", parsed.error.issues);
       }
-      
+
+      if (parsed.data.status === "queued") {
+        const refusal = offerLetterQueueRefusal(parsed.data);
+        if (refusal) return Errors.badRequest(res, refusal);
+      }
+
       const letter = await storage.createOfferLetter({
         ...parsed.data,
         organizationId: org.id,
@@ -780,6 +795,20 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
       
+      // Once a letter is queued its text is what is mailed (or was): changing it
+      // then would leave a record that disagrees with the paper.
+      if (
+        parsed.data.letterContent !== undefined &&
+        parsed.data.letterContent !== existing.letterContent &&
+        existing.status !== "draft"
+      ) {
+        return Errors.badRequest(res, "Only a draft's letter text can be changed. This letter is already queued or sent.");
+      }
+      if (parsed.data.status === "queued") {
+        const refusal = offerLetterQueueRefusal({ ...existing, ...parsed.data });
+        if (refusal) return Errors.badRequest(res, refusal);
+      }
+
       const updated = await storage.updateOfferLetter(id, parsed.data, org.id);
       res.json(updated);
     } catch (error) {
@@ -830,7 +859,12 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, "Only draft offers can be queued for sending");
       }
       
-      // Queue for sending (in real implementation, this would integrate with Lob)
+      const refusal = offerLetterQueueRefusal(letter);
+      if (refusal) return Errors.badRequest(res, refusal);
+
+      // Queued means mailed: the offer-mail worker
+      // (services/settlementRail/offerMailTransport.ts) prints and charges for it
+      // within minutes, or returns it to draft with the reason on responseNotes.
       const updated = await storage.updateOfferLetter(id, {
         status: "queued",
       }, org.id);
@@ -1006,7 +1040,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       // Only land the org holds can be offered (DEFECT-0174).
       const notOfferable = offerabilityRefusal(property.status);
       if (notOfferable) return Errors.badRequest(res, notOfferable);
-      // V-Tax-1 T4b: nor land still held by a tax position (not yet marketable in AcreOS).
+      // V-Tax-1 T4b: nor land still held by a tax position (not yet marketable in Eighty Chains).
       if (!(await refuseRedeemableDeedSpend(res, org.id, parsed.data.propertyId, "Listing this property"))) return;
       // Assignment compliance (Leg 3, coordinator ruling 2026-11-05): creating
       // a listing for a property held under an assignable contract is gated
@@ -1135,7 +1169,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
 
         // ── Plan-tier gate: marketplace_syndication is Scale+ only.
         // Lower tiers can still preview (dryRun) but real fan-out is blocked.
-        const tier = limitsTierFor(org.subscriptionTier);
+        const tier = effectiveTierFor(org);
         const tierFeatures: readonly string[] =
           SUBSCRIPTION_TIERS[tier]?.features ?? [];
         const hasSyndicationFeature = tierFeatures.includes(
@@ -1276,20 +1310,20 @@ export function registerTeamMessagingRoutes(app: Express): void {
               platform: p,
               status: "missing_credentials",
               error: "Marketplace syndication requires a Scale plan or higher",
-              manualInstructions: `Channel publishing is on the Scale plan and up. Even there, ${listingSyndication.PLATFORMS[p].name} posts only on your own ${listingSyndication.PLATFORMS[p].name} account, which AcreOS can't connect yet — post this listing there yourself.`,
+              manualInstructions: `Channel publishing is on the Scale plan and up. Even there, ${listingSyndication.PLATFORMS[p].name} posts only on your own ${listingSyndication.PLATFORMS[p].name} account, which Eighty Chains can't connect yet — post this listing there yourself.`,
             });
             continue;
           }
 
           // 3. Account gate: an API channel posts on the org's OWN account
-          // (founder decision 2026-10-20 #3), never on AcreOS env keys.
+          // (founder decision 2026-10-20 #3), never on Eighty Chains env keys.
           const cfg = listingSyndication.PLATFORMS[p];
           if (!(await listingSyndication.customerAccountConnected(org.id, p))) {
             earlyResults.push({
               platform: p,
               status: "missing_credentials",
               error: `${cfg.name} is not connected to your own account`,
-              manualInstructions: `Automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and AcreOS can't connect one yet. Post this listing on ${cfg.name} yourself.`,
+              manualInstructions: `Automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and Eighty Chains can't connect one yet. Post this listing on ${cfg.name} yourself.`,
             });
             continue;
           }
@@ -1519,9 +1553,9 @@ export function registerTeamMessagingRoutes(app: Express): void {
   // operator's word, not a channel's — the same attestation pattern as
   // confirm-removed. The write touches ONLY status + publishedAt (the
   // on-market date the forecasting code reads for days-on-market):
-  // syndicationTargets keep saying exactly what AcreOS itself did
+  // syndicationTargets keep saying exactly what Eighty Chains itself did
   // (manual_posting, needs_credentials, …), and `active` keeps its strict
-  // meaning — a provider accepted a posting through AcreOS. No publish run
+  // meaning — a provider accepted a posting through Eighty Chains. No publish run
   // is required first. Sold/withdrawn listings refuse (off the market);
   // an already-`active` listing refuses too — downgrading it to `listed`
   // would understate a provider-proven fact. Re-marking a `listed` listing
@@ -1537,7 +1571,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, `This listing is ${listing.status}; a listing that is off the market cannot be marked as listed.`);
       }
       if (listing.status === "active") {
-        return Errors.badRequest(res, "This listing is already active — a channel accepted its posting through AcreOS.");
+        return Errors.badRequest(res, "This listing is already active — a channel accepted its posting through Eighty Chains.");
       }
       if (listing.status === "listed") return res.json(listing);
       const updated = await storage.updatePropertyListing(

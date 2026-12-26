@@ -143,7 +143,7 @@ function FeedbackDialogInner({
         <DialogHeader>
           <DialogTitle>What's on your mind?</DialogTitle>
           <DialogDescription>
-            Your feedback shapes AcreOS. We read everything.
+            Your feedback shapes Eighty Chains. We read everything.
           </DialogDescription>
         </DialogHeader>
 

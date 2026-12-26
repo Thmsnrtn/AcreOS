@@ -3,7 +3,7 @@
  * by-id route, not the eight that `tests/security/idorFuzz.ts` hand-picks.
  *
  *   "A gate proves its property only over the population it actually reads."
- *                                                     — AcreOS CLAUDE.md
+ *                                                     — Eighty Chains CLAUDE.md
  *
  * idorFuzz.ts probes 8 resource types and PRINTS ~80 other GET-by-id routes it
  * does NOT touch. That printed tail is the blind spot. This sim closes it:
@@ -504,7 +504,7 @@ async function main() {
           breaches++;
           ledgerFinding({
             id: `idor-sweep-read-${table}`,
-            product: "AcreOS",
+            product: "Eighty Chains",
             sev: "P0",
             area: "tenant-isolation",
             title: `Cross-tenant READ breach: org B read org A's ${table} via ${route.verb} ${route.path}`,
@@ -517,7 +517,7 @@ async function main() {
           verdict = "2xx-weak-authz";
           ledgerFinding({
             id: `idor-sweep-read-weakauthz-${table}-${route.path.replace(/[^a-z0-9]+/gi, "-")}`,
-            product: "AcreOS",
+            product: "Eighty Chains",
             sev: "P2",
             area: "tenant-isolation",
             title: `Cross-tenant read answered 2xx (no proven A data) instead of 403/404: ${route.verb} ${route.path}`,
@@ -530,7 +530,7 @@ async function main() {
         verdict = `sloppy-reject-${atk.status}`;
         ledgerFinding({
           id: `idor-sweep-sloppy-${table}-${route.verb}`,
-          product: "AcreOS",
+          product: "Eighty Chains",
           sev: "P2",
           area: "tenant-isolation",
           title: `Sloppy cross-tenant reject (5xx): ${route.verb} ${route.path}`,
@@ -548,7 +548,7 @@ async function main() {
         const sev = ctrl.status >= 500 ? "P2" : "P3";
         ledgerFinding({
           id: `idor-sweep-control-${table}-${route.verb}`,
-          product: "AcreOS",
+          product: "Eighty Chains",
           sev: sev as any,
           area: "by-id-route-health",
           title: `Positive control non-2xx: A reading A's own ${table} via ${route.verb} ${route.path} → ${ctrl.status}`,
@@ -582,7 +582,7 @@ async function main() {
         breaches++;
         ledgerFinding({
           id: `idor-sweep-delete-${table}`,
-          product: "AcreOS",
+          product: "Eighty Chains",
           sev: "P0",
           area: "tenant-isolation",
           title: `Cross-tenant DELETE breach: org B deleted org A's ${table} via ${route.verb} ${route.path}`,
@@ -596,7 +596,7 @@ async function main() {
         breaches++;
         ledgerFinding({
           id: `idor-sweep-mutate-${table}-${route.verb}`,
-          product: "AcreOS",
+          product: "Eighty Chains",
           sev: "P0",
           area: "tenant-isolation",
           title: `Cross-tenant ${route.verb} breach: org B mutated org A's ${table} via ${route.path}`,
@@ -609,7 +609,7 @@ async function main() {
         verdict = `sloppy-reject-${resp.status}`;
         ledgerFinding({
           id: `idor-sweep-write-sloppy-${table}-${route.verb}`,
-          product: "AcreOS",
+          product: "Eighty Chains",
           sev: "P2",
           area: "tenant-isolation",
           title: `Sloppy cross-tenant write reject (5xx): ${route.verb} ${route.path}`,
@@ -621,7 +621,7 @@ async function main() {
         verdict = "write-accepted-no-change";
         ledgerFinding({
           id: `idor-sweep-write-accepted-${table}-${route.verb}`,
-          product: "AcreOS",
+          product: "Eighty Chains",
           sev: "P2",
           area: "tenant-isolation",
           title: `Cross-tenant ${route.verb} answered 2xx (row unchanged): ${route.path}`,
@@ -653,7 +653,7 @@ async function main() {
       .join("\n");
     ledgerFinding({
       id: "idor-sweep-population-gap",
-      product: "AcreOS",
+      product: "Eighty Chains",
       sev: "P2",
       area: "tenant-isolation-coverage",
       title: `IDOR sweep could not probe ${gaps.length} of ${routes.length} by-id routes (coverage gap)`,
@@ -699,7 +699,7 @@ async function main() {
   if (getProbed > 0 && controlHadCanary === 0) {
     ledgerFinding({
       id: "idor-sweep-detector-vacuous",
-      product: "AcreOS",
+      product: "Eighty Chains",
       sev: "P1",
       area: "sim-integrity",
       title: "IDOR read detector may be vacuous — A's forged canary never appeared in any own-read response",

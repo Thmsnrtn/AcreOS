@@ -15,6 +15,7 @@
  */
 
 import { wsServer } from "../websocket";
+import { broadcastToOrgAbout } from "./orgBroadcast";
 import { logger } from "../utils/logger";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import {
@@ -23,6 +24,7 @@ import {
   type ArbiterDecision,
 } from "./founderInterruptArbiter";
 import { clock } from "../utils/clock";
+import type { NoticeSubject } from "./noticeLeadScope";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -313,7 +315,8 @@ export class NotificationDispatcher {
   ): Promise<ChannelDeliveryStatus | undefined> {
     if (!event.orgId) return undefined;
     try {
-      wsServer.broadcastToOrg(event.orgId, "notification", {
+      const said = [event.payload, notification.title, notification.message];
+      const sent = await broadcastToOrgAbout(event.orgId, { kind: "payload", data: said }, "notification", {
         id: notification.id,
         title: notification.title,
         message: notification.message,
@@ -322,7 +325,7 @@ export class NotificationDispatcher {
         actionUrl: this.getActionUrl(event),
         createdAt: notification.createdAt,
       });
-      return "sent";
+      return sent ? "sent" : "failed";
     } catch (err) {
       logger.error(
         `[notification-dispatcher] org broadcast failed for ${event.eventType}`,
@@ -599,13 +602,15 @@ export const notificationDispatcher = new NotificationDispatcher();
  * Deliver a Pax ask event to the CUSTOMER org (AUTONOMY_SPEC.md §4.5).
  *
  * Three honest legs, none of them the founder tray:
- *   1. an org-wide WebSocket "notification" toast (the same event the inbox
- *      badge and the tray already listen to);
- *   2. a persisted `notifications` row per ACTIVE member whose own
+ *   1. a persisted `notifications` row per ACTIVE member whose own
  *      preferences allow the in-app leg for this event;
+ *   2. a WebSocket "notification" toast (the same event the inbox badge and
+ *      the tray already listen to);
  *   3. a system-lane email per member whose preferences allow email — the
  *      platform sender talking to its own user (BYO rule intact) — counted
  *      only when the provider accepted it.
+ * A member limited to their own assigned leads is left out of all three when
+ * the ask is about someone else's lead (noticeLeadScope.ts).
  * Push is never attempted: the schema row says push OFF until the
  * org-scoped push lane is proven.
  *
@@ -619,79 +624,65 @@ export const notificationDispatcher = new NotificationDispatcher();
 export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDelivery> {
   const delivery: PaxAskDelivery = { inApp: 0, email: 0, skipped: 0, failed: 0 };
   const preferenceId = PAX_EVENT_PREFERENCE[event.type];
-  const { title, message } = paxAskCopy(event);
+  // The count is the organization's. A member limited to their own leads sees
+  // fewer asks than that, so they are told one is waiting and not how many.
+  const copyFor = (member: { limited: boolean }) => paxAskCopy(member.limited ? { ...event, count: undefined } : event);
 
-  // Leg 1 — org broadcast (best-effort; a WS failure never fails the event).
+  // Leg 1 — persisted in-app row per active member, by their own preference.
+  // Lazy: the preferences service opens the db module; this dispatcher is
+  // imported at boot by modules that must stay off the db graph.
+  const about: NoticeSubject =
+    event.pendingActionId != null ? { kind: "pax_ask", pendingActionId: event.pendingActionId } : { kind: "no_record" };
+  const { notificationPrefsService } = await import("./notificationPreferences");
+  const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
+  const { members, withheld, membersRead, ...inAppLeg } = await notifyActiveMembersInApp(event.orgId, preferenceId, about, (member) => ({
+    type: preferenceId,
+    ...copyFor(member),
+    entityType: event.pendingActionId != null ? "pending_action" : null,
+    entityId: event.pendingActionId ?? null,
+    metadata: {
+      source: "pax_ask",
+      eventType: event.type,
+      actionUrl: PAX_ASK_ACTION_URL,
+      count: member.limited ? null : (event.count ?? null),
+      pendingActionId: event.pendingActionId ?? null,
+    },
+  }));
+  delivery.inApp += inAppLeg.inApp;
+  delivery.skipped += inAppLeg.skipped;
+  delivery.failed += inAppLeg.failed;
+
+  // Leg 2 — WebSocket toast (best-effort; a WS failure never fails the event).
+  // The whole org at once when everyone may be told, one member at a time when
+  // someone was left out. With no member list there is no telling who is
+  // limited, so an ask about a record goes to nobody by this leg.
   try {
-    wsServer.broadcastToOrg(event.orgId, "notification", {
+    const toast = (member: { limited: boolean }) => ({
       id: `pax_${event.type}_${event.pendingActionId ?? "count"}_${clock.nowMs()}`,
-      title,
-      message,
+      ...copyFor(member),
       priority: 3,
       eventType: event.type,
       actionUrl: PAX_ASK_ACTION_URL,
       createdAt: clock.now().toISOString(),
     });
+    if (membersRead ? withheld === 0 : about.kind === "no_record") {
+      const limited = new Set(members.filter((m) => m.limited).map((m) => m.userId));
+      if (limited.size === 0) wsServer.broadcastToOrg(event.orgId, "notification", toast({ limited: !membersRead }));
+      else {
+        wsServer.broadcastToOrg(event.orgId, "notification", toast({ limited: false }), (userId) => !limited.has(userId));
+        wsServer.broadcastToOrg(event.orgId, "notification", toast({ limited: true }), (userId) => limited.has(userId));
+      }
+    } else {
+      for (const member of members) wsServer.sendToUser(member.userId, "notification", toast(member));
+    }
   } catch (err) {
     logger.warn(
-      `[notification-dispatcher] org broadcast for ${event.type} failed (tray rows still written)`,
+      `[notification-dispatcher] live toast for ${event.type} failed (tray rows still written)`,
       err instanceof Error ? err : undefined,
     );
   }
 
-  let members: Array<{ userId: string; email: string | null; isActive: boolean }> = [];
-  // Lazy: the preferences service opens the db module; this dispatcher is
-  // imported at boot by modules that must stay off the db graph.
-  const { notificationPrefsService } = await import("./notificationPreferences");
-  try {
-    const { storage } = await import("../storage");
-    members = (await storage.getTeamMembers(event.orgId)).map((m) => ({
-      userId: m.userId,
-      email: m.email ?? null,
-      isActive: m.isActive,
-    }));
-  } catch (err) {
-    logger.error(
-      `[notification-dispatcher] could not list org ${event.orgId} members for ${event.type} — no tray rows written`,
-      err instanceof Error ? err : undefined,
-    );
-    delivery.failed++;
-    return delivery;
-  }
-
-  for (const member of members.filter((m) => m.isActive)) {
-    // Leg 2 — persisted in-app row, by the member's own preference.
-    try {
-      if (await notificationPrefsService.shouldNotify(member.userId, event.orgId, preferenceId, "inApp")) {
-        const { storage } = await import("../storage");
-        await storage.createNotification({
-          organizationId: event.orgId,
-          userId: member.userId,
-          type: preferenceId,
-          title,
-          message,
-          entityType: event.pendingActionId != null ? "pending_action" : null,
-          entityId: event.pendingActionId ?? null,
-          metadata: {
-            source: "pax_ask",
-            eventType: event.type,
-            actionUrl: PAX_ASK_ACTION_URL,
-            count: event.count ?? null,
-            pendingActionId: event.pendingActionId ?? null,
-          },
-        });
-        delivery.inApp++;
-      } else {
-        delivery.skipped++;
-      }
-    } catch (err) {
-      delivery.failed++;
-      logger.error(
-        `[notification-dispatcher] in-app row for ${event.type} failed for user ${member.userId}`,
-        err instanceof Error ? err : undefined,
-      );
-    }
-
+  for (const member of members) {
     // Leg 3 — system-lane email, by the member's own preference. Counted
     // ONLY when the provider accepted it; no address or no rail → skipped.
     try {
@@ -703,6 +694,7 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
         continue;
       }
       const { emailService } = await import("./emailService");
+      const { title, message } = copyFor(member);
       const result = await emailService.sendEmail({
         to: member.email,
         subject: title,

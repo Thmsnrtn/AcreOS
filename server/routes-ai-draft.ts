@@ -43,6 +43,8 @@ import { validateCompliance } from "./services/complianceValidator";
 import { recordAttemptIfDetected } from "./utils/injectionRateLimiter";
 import { poolDebit, refundPoolDebit, poolRefusalDetails } from "./services/creditPool";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { rowsInLeadScope } from "./storage/leadScope";
 
 const router = Router();
 
@@ -55,7 +57,7 @@ const draftSchema = z.object({
   tone: z.enum(["warm-professional", "concise", "empathetic"]).optional(),
 });
 
-const SYSTEM_PROMPT = `You are Pax, AcreOS's land-investing assistant. Draft a reply to this inbound email on the user's behalf.
+const SYSTEM_PROMPT = `You are Pax, Eighty Chains' land-investing assistant. Draft a reply to this inbound email on the user's behalf.
 
 Rules:
 - Match the inbound's tone but stay warm-professional. No "Hi there!" — use the sender's first name if available.
@@ -63,7 +65,7 @@ Rules:
 - Do NOT promise specifics (price, close date, contract terms) the user hasn't authorized. Use phrases like "happy to talk through" / "let me look at the parcel and get back to you with specifics."
 - No "AI-powered" / "as an AI" / "I'd be happy to assist." Just write like a person.
 - If the inbound asks a yes/no question with clear answer, give it. If ambiguous, ask one focused clarifying question.
-- Sign as the user — do NOT sign as "Pax" or "AcreOS." The user reviews + sends.
+- Sign as the user — do NOT sign as "Pax" or "Eighty Chains." The user reviews + sends.
 
 Return only the reply body. No subject line, no greeting boilerplate, no signature block.
 
@@ -101,7 +103,11 @@ router.post("/draft-reply", async (req: AuthenticatedRequest, res: Response) => 
       .from(inboxMessages)
       .where(and(eq(inboxMessages.id, messageId), eq(inboxMessages.organizationId, orgId)))
       .limit(1);
-    if (!message) return Errors.notFound(res, "Inbox message");
+    // A message from a lead outside the caller's assigned leads would put that
+    // lead's name and notes in the draft.
+    if (!message || (await rowsInLeadScope(orgId, await assignedLeadScopeForRequest(req), [message], (m) => m.leadId)).length === 0) {
+      return Errors.notFound(res, "Inbox message");
+    }
 
     // P0-14: every interpolated value below is user-controlled. We build the
     // raw block, then wrap it in <<USER_DATA>>...<<END_USER_DATA>> so the
