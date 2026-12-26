@@ -31,7 +31,9 @@
 //
 // CASH BASIS, DELIBERATELY
 // ────────────────────────
-// Income is rent RECEIVED (rent_payments.amountCents bucketed by receivedAt),
+// Income is rent RECEIVED (rent_payments.amountCents bucketed by receivedAt)
+// plus the recorded payout of each short-term stay that has checked out,
+// bucketed by check-out and kept as its own line. Rent is money received,
 // not rent CHARGED — the T-12 is what the building actually collected, the check
 // on a seller's pro-forma, so it must not count a billed-but-unpaid month as
 // income. Expenses are money actually spent (property_expenses). Both axes are
@@ -56,6 +58,17 @@ export interface T12IncomeRow {
 }
 
 /**
+ * One checked-out short-term stay: the net payout the operator recorded, dated
+ * by check-out (the record holds no payout date). Null when no payout was
+ * recorded: that stay adds nothing and is counted, never estimated from its
+ * gross booking.
+ */
+export interface T12StayRow {
+  checkOut: string;
+  payoutCents: number | null;
+}
+
+/**
  * One month column of the grid. Every field is a fact about THIS month alone:
  * nothing is spread, averaged, or annualised. `incomeCents` and
  * `operatingExpenseCents` are the month's cash in and operating cash out;
@@ -67,7 +80,12 @@ export interface T12IncomeRow {
 export interface T12MonthRow {
   /** YYYY-MM. */
   month: string;
+  /** rentIncomeCents + stayIncomeCents. */
   incomeCents: number;
+  /** Rent received on leases. */
+  rentIncomeCents: number;
+  /** Recorded payouts of stays that checked out this month. */
+  stayIncomeCents: number;
   operatingExpenseCents: number;
   byCategoryCents: Partial<Record<PropertyExpenseCategory, number>>;
   /** incomeCents − operatingExpenseCents (operating expenses only). */
@@ -115,6 +133,7 @@ export function buildT12Grid(
   incomeRows: T12IncomeRow[],
   expenseRows: MeasurableExpenseRow[],
   windowStartMonth: string,
+  stayRows: T12StayRow[] = [],
 ): T12MonthRow[] {
   const monthKeys = windowMonthKeys(windowStartMonth);
   const index = new Map<string, T12MonthRow>();
@@ -122,6 +141,8 @@ export function buildT12Grid(
     const row: T12MonthRow = {
       month,
       incomeCents: 0,
+      rentIncomeCents: 0,
+      stayIncomeCents: 0,
       operatingExpenseCents: 0,
       byCategoryCents: {},
       noiCents: 0,
@@ -135,7 +156,13 @@ export function buildT12Grid(
     if (bucket === null) continue;
     const row = index.get(bucket);
     if (!row) continue; // outside the twelve-month window — dropped, not misfiled
-    row.incomeCents += Math.round(Number(income.amountCents));
+    row.rentIncomeCents += Math.round(Number(income.amountCents));
+  }
+
+  for (const stay of stayRows) {
+    const row = index.get(monthBucket(stay.checkOut) ?? "");
+    if (!row || stay.payoutCents === null) continue;
+    row.stayIncomeCents += Math.round(Number(stay.payoutCents));
   }
 
   for (const expense of expenseRows) {
@@ -153,6 +180,7 @@ export function buildT12Grid(
   }
 
   for (const row of rows) {
+    row.incomeCents = row.rentIncomeCents + row.stayIncomeCents;
     row.noiCents = row.incomeCents - row.operatingExpenseCents;
   }
 
@@ -166,15 +194,19 @@ export function buildT12Grid(
  */
 export interface T12Totals {
   incomeCents: number;
+  rentIncomeCents: number;
+  stayIncomeCents: number;
   operatingExpenseCents: number;
   byCategoryCents: Partial<Record<PropertyExpenseCategory, number>>;
   noiCents: number;
 }
 
 export function summarizeT12(grid: T12MonthRow[]): T12Totals {
-  const totals: T12Totals = { incomeCents: 0, operatingExpenseCents: 0, byCategoryCents: {}, noiCents: 0 };
+  const totals: T12Totals = { incomeCents: 0, rentIncomeCents: 0, stayIncomeCents: 0, operatingExpenseCents: 0, byCategoryCents: {}, noiCents: 0 };
   for (const row of grid) {
     totals.incomeCents += row.incomeCents;
+    totals.rentIncomeCents += row.rentIncomeCents;
+    totals.stayIncomeCents += row.stayIncomeCents;
     totals.operatingExpenseCents += row.operatingExpenseCents;
     totals.noiCents += row.noiCents;
     for (const [category, cents] of Object.entries(row.byCategoryCents)) {

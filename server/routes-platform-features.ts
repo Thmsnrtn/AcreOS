@@ -184,7 +184,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
   // API integration; the honest path is the ledger export at
   // GET /api/accounting/qbo-export (IIF or QBO-shaped JSON).
   const QBO_REFUSAL =
-    "QuickBooks Online sync is not available: AcreOS has no QuickBooks token exchange, " +
+    "QuickBooks Online sync is not available: Eighty Chains has no QuickBooks token exchange, " +
     "so it cannot connect to or write to your QuickBooks company. Export your ledger " +
     "instead (Accounting → QuickBooks export, IIF or JSON) and import it in QuickBooks.";
   app.get("/api/integrations/quickbooks/connect", isAuthenticated, (_req, res) =>
@@ -314,7 +314,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
           credentials = EXCLUDED.credentials, is_enabled = true
       `);
 
-      res.redirect("/settings/integrations?connected=google");
+      res.redirect("/settings/integrations");
     } catch (error) {
       Errors.internal(res, error);
     }
@@ -551,7 +551,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
       const { generateFullExport } = await import("./services/dataPortability");
       const data = await generateFullExport(org.id);
       res.setHeader("Content-Type", "application/json");
-      res.setHeader("Content-Disposition", `attachment; filename="acreos-export-${org.id}-${clock.nowMs()}.json"`);
+      res.setHeader("Content-Disposition", `attachment; filename="eighty-chains-export-${org.id}-${clock.nowMs()}.json"`);
       res.json(data);
     } catch (error) { Errors.internal(res, error); }
   });
@@ -951,9 +951,11 @@ export function registerPlatformFeatureRoutes(app: Express): void {
   app.post("/api/calibration/radar", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const { acquisitionRadar } = await import("./services/acquisitionRadar");
-      await acquisitionRadar.calibrateRadarWeights(org.id);
-      res.json({ ok: true, message: "Radar weights calibrated." });
+      // Answer what happened (2026-12-21): this used to say "calibrated" when
+      // calibration returned early for lack of outcomes, or failed inside a
+      // swallowed catch.
+      const { acquisitionRadar, describeRadarCalibration } = await import("./services/acquisitionRadar");
+      res.json(describeRadarCalibration(await acquisitionRadar.calibrateRadarWeights(org.id)));
     } catch (error) {
       Errors.internal(res, error);
     }

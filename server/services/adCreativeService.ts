@@ -1,7 +1,7 @@
 /**
  * Ad Creative Service
  *
- * Generates top-tier ad creatives for AcreOS growth campaigns using AI:
+ * Generates top-tier ad creatives for Eighty Chains growth campaigns using AI:
  *   - 4 copy variants across distinct persuasion angles (GPT-4o)
  *   - 3 high-quality images (DALL-E 3 HD)
  *   - Meta image upload (fetches DALL-E URL → uploads as base64 → returns hash)
@@ -53,7 +53,7 @@ const TEMPLATE_CONTEXT: Record<string, {
 }> = {
   land_investors_signup: {
     audience: "Land Investors and rural property buyers aged 30–65 in the US",
-    product: "AcreOS — the property-investor operating system, deepest in land, with AI-powered lead scoring, automated follow-up sequences, visual deal pipelines, seller financing note tracking, and parcel data integration",
+    product: "Eighty Chains — the property-investor operating system, deepest in land, with AI-powered lead scoring, automated follow-up sequences, visual deal pipelines, seller financing note tracking, and parcel data integration",
     benefits: [
       "AI lead scoring that predicts which motivated sellers will close",
       "Automated follow-up sequences so no lead ever goes cold",
@@ -70,8 +70,8 @@ const TEMPLATE_CONTEXT: Record<string, {
     ],
   },
   retargeting_visitors: {
-    audience: "Land Investors who have already visited the AcreOS website but haven't signed up yet",
-    product: "AcreOS — the CRM built for Land Investors that automates your pipeline and closes more deals",
+    audience: "Land Investors who have already visited the Eighty Chains website but haven't signed up yet",
+    product: "Eighty Chains — the CRM built for Land Investors that automates your pipeline and closes more deals",
     benefits: [
       "AI predicts your most likely-to-close leads before you even call them",
       "Automated sequences mean zero leads fall through the cracks",
@@ -85,8 +85,8 @@ const TEMPLATE_CONTEXT: Record<string, {
     ],
   },
   lookalike_subscribers: {
-    audience: "people who look like current AcreOS subscribers — Land Investors and rural property buyers",
-    product: "AcreOS — the operating system serious Land Investors use to systematize and scale their acquisitions",
+    audience: "people who look like current Eighty Chains subscribers — Land Investors and rural property buyers",
+    product: "Eighty Chains — the operating system serious Land Investors use to systematize and scale their acquisitions",
     benefits: [
       "AI automation that works your pipeline overnight — comps, follow-ups, drafts",
       "AI-scored leads, automated follow-ups, deal tracking — all in one platform",
@@ -101,11 +101,11 @@ const TEMPLATE_CONTEXT: Record<string, {
 };
 
 const COPY_ANGLE_INSTRUCTIONS: Record<CopyAngle, string> = {
-  pain_point: `Lead with a visceral, specific pain that this Land Investor feels TODAY. Name the problem like you've lived it. Let it sting for one beat. Then present AcreOS as the direct relief. Do NOT lead with the product — lead with the pain. Be specific and concrete, not vague.`,
+  pain_point: `Lead with a visceral, specific pain that this Land Investor feels TODAY. Name the problem like you've lived it. Let it sting for one beat. Then present Eighty Chains as the direct relief. Do NOT lead with the product — lead with the pain. Be specific and concrete, not vague.`,
 
-  aspiration: `Paint a vivid, tangible picture of what this investor's business looks like when it runs on AcreOS. Tap into the dream of systematized, scalable deal flow. Use aspirational but grounded language — freedom, growth, focus on the deals that matter. Make them see the version of themselves they want to become.`,
+  aspiration: `Paint a vivid, tangible picture of what this investor's business looks like when it runs on Eighty Chains. Tap into the dream of systematized, scalable deal flow. Use aspirational but grounded language — freedom, growth, focus on the deals that matter. Make them see the version of themselves they want to become.`,
 
-  social_proof: `Open with credibility grounded ONLY in verifiable product facts (federal data sources wired live, data traces on every AI draft, pricing on the page). NEVER invent customer counts, testimonials, or results — AcreOS has a strict no-fabrication rule and unverifiable social proof is prohibited. Credibility through transparency, not implied crowds.`,
+  social_proof: `Open with credibility grounded ONLY in verifiable product facts (federal data sources wired live, data traces on every AI draft, pricing on the page). NEVER invent customer counts, testimonials, or results — Eighty Chains has a strict no-fabrication rule and unverifiable social proof is prohibited. Credibility through transparency, not implied crowds.`,
 
   curiosity: `Open with a bold provocative claim, surprising insight, or sharp question that creates an information gap. Make the reader NEED to know more. Don't reveal everything — just enough to make them click. Use counterintuitive or contrarian angles to stop the scroll.`,
 };
@@ -178,7 +178,7 @@ RULES:
 - No exclamation points unless truly warranted
 - callToAction must be exactly one of: SIGN_UP, LEARN_MORE, GET_OFFER`;
 
-    const prompt = `Generate exactly 4 Facebook ad copy variants for AcreOS, one per angle below.
+    const prompt = `Generate exactly 4 Facebook ad copy variants for Eighty Chains, one per angle below.
 
 Return ONLY a valid JSON object with this structure:
 {

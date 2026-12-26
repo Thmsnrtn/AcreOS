@@ -15,6 +15,9 @@ import { stripComments } from "../helpers/stripComments";
 import {
   borrowerCopy1098,
   BORROWER_1098_NOT_ISSUABLE,
+  borrower1098NotIssued,
+  deriveForm1098,
+  issuedFiguresOf,
   type Form1098Candidate,
   type LenderIdentity,
 } from "../../server/services/form1098Batch";
@@ -58,10 +61,25 @@ const candidate: Form1098Candidate = {
   ledger,
 };
 
+/** What the lender issued: the form these records give (2026-12-21, N-G6 default). */
+const issued = async () => {
+  const outcome = deriveForm1098(candidate, lender, 2025);
+  if (outcome.kind !== "form") throw new Error("the fixture must produce a form");
+  return issuedFiguresOf(outcome.form);
+};
+
 describe("borrower portal Form 1098 copy", () => {
+  it("nothing issued is nothing to download, however complete the records are", async () => {
+    const copy = await borrowerCopy1098(
+      { loadIssued: async () => null, loadCandidate: async () => candidate, loadLender: async () => lender },
+      2025,
+    );
+    expect(copy).toEqual({ kind: "unavailable", reason: borrower1098NotIssued(2025) });
+  });
+
   it("Box 2 is the Jan 1 principal, not today's balance", async () => {
     const copy = await borrowerCopy1098(
-      { loadCandidate: async () => candidate, loadLender: async () => lender },
+      { loadIssued: issued, loadCandidate: async () => candidate, loadLender: async () => lender },
       2025,
     );
     expect(copy.kind).toBe("form");
@@ -76,6 +94,7 @@ describe("borrower portal Form 1098 copy", () => {
   it("refuses when the lender's tax identity is missing", async () => {
     const copy = await borrowerCopy1098(
       {
+        loadIssued: issued,
         loadCandidate: async () => candidate,
         loadLender: async () => {
           throw new TaxIdentityError("PAYER_EIN_MISSING", "no EIN", { orgId: 1 });
@@ -89,6 +108,7 @@ describe("borrower portal Form 1098 copy", () => {
   it("refuses rather than reports when the ledger cannot prove the Jan 1 principal", async () => {
     const copy = await borrowerCopy1098(
       {
+        loadIssued: issued,
         loadCandidate: async () => ({ ...candidate, ledger: ledger.filter((e) => e.date >= "2025-01-01") }),
         loadLender: async () => lender,
       },

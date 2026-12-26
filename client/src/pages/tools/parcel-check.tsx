@@ -17,6 +17,7 @@
  * still named — we never fabricate a value to make the page look complete.
  */
 import { useState, useRef, useEffect, useMemo } from "react";
+import { APP_ORIGIN } from "@shared/brand";
 import { Link } from "wouter";
 import { AnimatePresence } from "framer-motion";
 import { motion } from "@/lib/motion-features";
@@ -47,11 +48,11 @@ const DESCRIPTION =
 const JSON_LD = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  name: "AcreOS Free Parcel Check",
+  name: "Eighty Chains Free Parcel Check",
   description: DESCRIPTION,
   applicationCategory: "BusinessApplication",
   operatingSystem: "Any (web)",
-  url: "https://acreos.io/tools/parcel-check",
+  url: `${APP_ORIGIN}/tools/parcel-check`,
   offers: {
     "@type": "Offer",
     price: "0",
@@ -59,8 +60,8 @@ const JSON_LD = {
   },
   publisher: {
     "@type": "Organization",
-    name: "AcreOS",
-    url: "https://acreos.io",
+    name: "Eighty Chains",
+    url: APP_ORIGIN,
   },
 } as const;
 
@@ -267,7 +268,7 @@ function ResultsSkeleton() {
  *   - default: the full /tools/parcel-check marketing page (nav, hero, CTAs).
  *   - `embed`: the iframe-friendly /tools/parcel-check/embed surface — no
  *     header/hero/signup CTAs, a fixed-width frame on an explicit background,
- *     and a "Powered by AcreOS · check your parcel" backlink. The honesty +
+ *     and a "Powered by Eighty Chains · check your parcel" backlink. The honesty +
  *     provenance footnote ALWAYS renders, so a host site can't strip the
  *     "screening tool, not a survey" disclaimer from the embedded check.
  */
@@ -337,8 +338,8 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
   return (
     <main className="min-h-screen bg-background pb-24 lg:pb-0">
       <OpenGraph
-        url="https://acreos.io/tools/parcel-check"
-        title={`${TITLE} — AcreOS`}
+        url={`${APP_ORIGIN}/tools/parcel-check`}
+        title={`${TITLE} — Eighty Chains`}
         description={DESCRIPTION}
       />
       <script
@@ -355,7 +356,7 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
               className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              AcreOS
+              Eighty Chains
             </Link>
             <Link
               href="/auth?mode=register&utm_source=parcel-check&utm_medium=internal&utm_campaign=parcel_check_header"
@@ -374,7 +375,7 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
           </p>
           <h1 className="mt-2 text-3xl sm:text-4xl font-bold leading-tight">Free Parcel Check</h1>
           <p className="mt-3 max-w-2xl text-base sm:text-lg text-muted-foreground">
-            Paste any U.S. address. AcreOS pulls flood zone, soil, elevation,
+            Paste any U.S. address. Eighty Chains pulls flood zone, soil, elevation,
             wetlands, and tract context from government data — the same checks it
             runs on every parcel in a customer&apos;s buy-box. No signup, no card.
           </p>
@@ -494,15 +495,15 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
                     Want this on every parcel in your buy-box?
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    AcreOS runs these checks automatically on every lead that matches
+                    Eighty Chains runs these checks automatically on every lead that matches
                     your criteria — flood, soil, elevation, wetlands, and more — from
                     free government data. Sign up and point it at your county.
                   </p>
                   {embed ? (
                     // Inside an iframe a wouter <Link> would navigate the host's
-                    // embed; use a real external anchor opening AcreOS in a new tab.
+                    // embed; use a real external anchor opening Eighty Chains in a new tab.
                     <a
-                      href="https://acreos.io/auth?mode=register&utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed_cta"
+                      href={`${APP_ORIGIN}/auth?mode=register&utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed_cta`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -558,7 +559,7 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
           elevation certificate, or wetlands delineation.
         </p>
 
-        {/* Embed mode: the "Powered by AcreOS · check your parcel" backlink the
+        {/* Embed mode: the "Powered by Eighty Chains · check your parcel" backlink the
             flywheel runs on (external, new tab — a wouter Link would route the
             iframe internally). Main route: internal calculator + learn
             cross-links for SEO juice. */}
@@ -566,12 +567,12 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
           <p className="mt-8 text-center text-xs text-muted-foreground">
             Powered by{" "}
             <a
-              href="https://acreos.io/tools/parcel-check?utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed"
+              href={`${APP_ORIGIN}/tools/parcel-check?utm_source=embed&utm_medium=iframe&utm_campaign=parcel_check_embed`}
               target="_blank"
               rel="noopener noreferrer"
               className="font-medium underline underline-offset-2 hover:text-foreground"
             >
-              AcreOS
+              Eighty Chains
             </a>{" "}
             · check your parcel
           </p>
@@ -602,7 +603,7 @@ export default function ParcelCheckPage() {
 
 /**
  * /tools/parcel-check/embed — iframe-friendly Parcel Check. No nav/footer, the
- * honesty + provenance disclaimer travels inside, "Powered by AcreOS · check
+ * honesty + provenance disclaimer travels inside, "Powered by Eighty Chains · check
  * your parcel" backlink. Iframe-ability is scoped to this exact path by
  * server/middleware/security.ts.
  */

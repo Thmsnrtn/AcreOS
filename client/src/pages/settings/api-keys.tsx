@@ -187,7 +187,7 @@ export default function ApiKeysSettingsPage() {
           <div>
             <h1 className="text-hero">API Keys</h1>
             <p className="text-sm text-muted-foreground">
-              Keys let other software read or change your AcreOS data. Each key
+              Keys let other software read or change your Eighty Chains data. Each key
               only gets the permissions you tick — give a tool the least it needs.
             </p>
           </div>
@@ -305,7 +305,7 @@ export default function ApiKeysSettingsPage() {
               <EmptyState
                 icon={KeyRound}
                 headline="No API keys yet"
-                subtitle="Create your first key to start integrating AcreOS with external tools."
+                subtitle="Create your first key to start integrating Eighty Chains with external tools."
                 cta={{
                   label: "Create a key",
                   onClick: () => setCreateOpen(true),

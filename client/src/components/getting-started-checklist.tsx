@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useOrganization, useUpdateOrganization } from "@/hooks/use-organization";
-import { planMayConnectProviders } from "@/lib/byok-plan";
+import { planMayConnectProviders, tierInEffect } from "@/lib/byok-plan";
 import { TIER_LIMITS, limitsTierFor } from "@shared/billing/tier-limits";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -134,14 +134,15 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
   // above can connect, so a free (or still-unknown) plan does not get it.
   const verticalItems = checklistData
     ? getChecklistItems(checklistData, businessType, {
-        includeConnectServices: planMayConnectProviders(organization?.subscriptionTier),
+        includeConnectServices: planMayConnectProviders(tierInEffect(organization)),
       })
     : [];
 
   // W2.1 (activation wedge, preserved): every tier can reach the mailer step.
   // Free-tier orgs see wedge-flavored copy for the campaign item — the server
-  // caps the pieces (FREE_TIER_LIFETIME_PIECES on the queue route).
-  const tier = limitsTierFor(organization?.subscriptionTier);
+  // caps the pieces (FREE_TIER_LIFETIME_PIECES on the queue route). The cap does
+  // not apply during a trial (founder ruling 20), so neither does this wording.
+  const tier = limitsTierFor(tierInEffect(organization));
   const campaignsAllowed = TIER_LIMITS[tier]?.campaigns !== 0;
   const items = campaignsAllowed
     ? verticalItems
@@ -207,7 +208,7 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
               <CardTitle className="text-lg">Getting Started</CardTitle>
             </div>
             <CardDescription>
-              Complete these steps to get the most out of AcreOS
+              Complete these steps to get the most out of Eighty Chains
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -284,7 +285,7 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
           ) : (
             <>
               <CardDescription>
-                Complete these steps to get the most out of AcreOS
+                Complete these steps to get the most out of Eighty Chains
               </CardDescription>
               {/* A role="progressbar" with no accessible name is announced as
                   "progress bar" and a percentage with no subject. axe:

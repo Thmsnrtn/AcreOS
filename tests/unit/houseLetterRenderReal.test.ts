@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import fs from "node:fs";
 
-// Every sub-resource is fetched by AcreOS through safeHttpsGet (the real one,
+// Every sub-resource is fetched by Eighty Chains through safeHttpsGet (the real one,
 // recorded) — Chromium never makes a network request of its own.
 const fetchedBySafeGet = vi.hoisted(() => [] as string[]);
 vi.mock("../../server/services/mail/safeFetch", async (importOriginal) => {
@@ -83,7 +83,7 @@ describe.runIf(Boolean(chrome))("letter HTML renders to a US-Letter PDF whose pa
     expect(ms).toBeLessThan(20_000);
   }, 30_000);
 
-  it("an https image is fetched by AcreOS's guarded fetch, never by Chromium directly", async () => {
+  it("an https image is fetched by Eighty Chains' guarded fetch, never by Chromium directly", async () => {
     const { renderLetterHtmlToPdf } = await import("../../server/services/mail/letterRender");
     fetchedBySafeGet.length = 0;
     const pdf = await renderLetterHtmlToPdf('<html><body><img src="https://letters.example.com/logo.png"><p>Hi</p></body></html>');

@@ -60,7 +60,7 @@ export async function paxGetCommissionSummary(orgId: number, args: { year?: unkn
 
   const coverage =
     `Coverage: this answer reads the commissions THIS account's close seam recorded for ${year}. ` +
-    "A commission is a RECORD of what is owed under the rates this account saved — AcreOS holds and moves no money, and a payment here is only what the account recorded as paid. " +
+    "A commission is a RECORD of what is owed under the rates this account saved — Eighty Chains holds and moves no money, and a payment here is only what the account recorded as paid. " +
     NOT_COVERED;
 
   const statement =

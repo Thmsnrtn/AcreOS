@@ -221,12 +221,16 @@ const PRIORITY_TO_URGENCY: Record<ActionQueuePriority, number> = {
   low: 25,
 };
 
+// /founder-dashboard is retired (it redirects to /founder, dropping the query),
+// and /founder/customers reads no org id: an org opens in the inspector.
+const orgRoute = (d: { organizationId?: number | null }) =>
+  d.organizationId ? `/founder/inspector/org/${d.organizationId}` : "/founder/customers";
 const TYPE_TO_ROUTE: Record<ActionQueueItem["type"], (data: any) => string> = {
-  support_escalation: (d) => `/founder-dashboard?tab=support&ticket=${d.ticketId ?? ""}`,
-  dunning_critical: (d) => `/founder/customers?orgId=${d.organizationId ?? ""}`,
-  expiring_trial: (d) => `/founder/customers?orgId=${d.organizationId ?? ""}`,
-  feature_request: (d) => `/founder-dashboard?tab=feedback&request=${d.featureRequestId ?? ""}`,
-  inactive_campaign: (d) => `/founder-dashboard?tab=growth&campaign=${d.campaignId ?? ""}`,
+  support_escalation: () => "/founder/decisions",
+  dunning_critical: orgRoute,
+  expiring_trial: orgRoute,
+  feature_request: () => "/founder/decisions",
+  inactive_campaign: () => "/founder/growth/campaigns",
 };
 
 export async function getActionQueueAsTodos(): Promise<ActionQueueAsTodoItem[]> {

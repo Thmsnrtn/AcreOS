@@ -156,7 +156,6 @@ export function registerRosyRiverRoutes(app: Express): void {
         }
         const { decision, notes } = parsed.data;
         const now = clock.now();
-        const founderId = req.user?.id ? parseInt(String(req.user.id), 10) : null;
 
         // 1. Update the agentTask. Approve clears the simulationMode flag in
         //    `input` and clears requiresReview so the gauntlet picks it up
@@ -189,7 +188,6 @@ export function registerRosyRiverRoutes(app: Express): void {
           .set({
             status: nextStatus,
             requiresReview: decision === "defer",
-            reviewedBy: founderId,
             reviewedAt: now,
             reviewNotes: notes ?? null,
             input: updatedInput,

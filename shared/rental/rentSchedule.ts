@@ -22,12 +22,16 @@
  *    into the lease (monthly/30ths, actual days, half-month). We do not hold
  *    that term, so we do NOT compute an amount: the partial period comes back
  *    as a `skipped` entry with a reason, for the operator to record at the
- *    agreed figure on their own books (AcreOS has no manual-charge route yet). Charging a full month for a half month of tenancy
+ *    agreed figure on their own books (Eighty Chains has no manual-charge route yet). Charging a full month for a half month of tenancy
  *    would be an overcharge we invented.
  * 3. NO BACK-FILL BEFORE THE LEDGER'S FIRST MONTH. An imported lease keeps the
  *    seller's start date; the months before the import were never owed to the
  *    buyer, so planning starts at the first month already on the ledger when
  *    there is one.
+ * 4. NOTHING POSTED UNATTENDED FROM BEFORE ACREOS TRACKED THE LEASE. A sitting
+ *    tenant is entered with their real start date, sometimes years back. The
+ *    daily job passes `notBeforeMonth` so it never turns that history into
+ *    rent owed; the operator can still post those months by hand (`fromMonth`).
  *
  * Pure module: no DB, no I/O. `throughDate` is passed in, never read from the
  * clock, so the planner is deterministic and testable.
@@ -141,6 +145,11 @@ function dueDateForPeriod(monthKey: string, rentDueDayOfMonth: number): string {
   return `${p.y}-${pad2(p.m)}-${pad2(clamped)}`;
 }
 
+/** The earliest month key on a ledger, or null for an empty one. */
+function firstMonthOnLedger(existingMonths: readonly string[]): string | null {
+  return existingMonths.map(monthKeyOf).filter((k): k is string => k !== null).sort()[0] ?? null;
+}
+
 /**
  * Plan the charges a lease owes through `throughDate`, minus the periods
  * already on the ledger, and never before the first month already on it.
@@ -155,6 +164,16 @@ export function planRentCharges(args: {
   existingMonths: readonly string[];
   /** YYYY-MM-DD — generate periods whose month starts on or before this. */
   throughDate: string;
+  /**
+   * YYYY-MM-01: a lease with nothing on its ledger is planned from here, not
+   * from an earlier start. Set by unattended callers (see `trackedFromMonths`).
+   */
+  notBeforeMonth?: string | null;
+  /**
+   * YYYY-MM-01: the operator chose the first month to post, so it replaces the
+   * ledger's first month and `notBeforeMonth`. Never before the lease's start.
+   */
+  fromMonth?: string | null;
 }): RentChargePlan {
   const { lease } = args;
   const startKey = monthKeyOf(lease.startDate);
@@ -179,15 +198,11 @@ export function planRentCharges(args: {
   // the SELLER's lease start and seeds the import month's charge, so planning
   // from the lease start put every month before the acquisition on the buyer's
   // ledger as rent owed to them — money nobody owed this operator. The first
-  // month already on a lease's ledger is where AcreOS's record of the tenancy
+  // month already on a lease's ledger is where Eighty Chains' record of the tenancy
   // begins; months before it are not planned. A lease with nothing on its
-  // ledger still plans from its own start, as before.
-  const firstOnLedger =
-    [...existing]
-      .map((m) => monthKeyOf(m))
-      .filter((k): k is string => k !== null)
-      .sort()[0] ?? null;
-  const firstKey = firstOnLedger && firstOnLedger > startKey ? firstOnLedger : startKey;
+  // ledger still plans from its own start, unless the caller says otherwise.
+  const floorKey = args.fromMonth ?? firstMonthOnLedger(args.existingMonths) ?? args.notBeforeMonth ?? null;
+  const firstKey = floorKey && floorKey > startKey ? floorKey : startKey;
   if (lastKey < firstKey) {
     return { create: [], skipped: [], periodsConsidered: 0 };
   }
@@ -209,7 +224,7 @@ export function planRentCharges(args: {
         code: "partial_first_period",
         reason:
           `Tenancy starts ${lease.startDate}, so ${key.slice(0, 7)} is a partial period. ` +
-          "Proration is a lease term AcreOS does not hold — AcreOS cannot post a manual charge yet, so record this first period at the agreed amount on your own books.",
+          "Proration is a lease term Eighty Chains does not hold — Eighty Chains cannot post a manual charge yet, so record this first period at the agreed amount on your own books.",
       });
       continue;
     }
@@ -221,7 +236,7 @@ export function planRentCharges(args: {
         code: "partial_final_period",
         reason:
           `Tenancy ends ${lease.endDate}, so ${key.slice(0, 7)} is a partial period. ` +
-          "Proration is a lease term AcreOS does not hold — AcreOS cannot post a manual charge yet, so record this final period at the agreed amount on your own books.",
+          "Proration is a lease term Eighty Chains does not hold — Eighty Chains cannot post a manual charge yet, so record this final period at the agreed amount on your own books.",
       });
       continue;
     }
@@ -242,4 +257,79 @@ export function planRentCharges(args: {
   }
 
   return { create, skipped, periodsConsidered: periods.length };
+}
+
+/**
+ * The note every rent-roll import writes on its leases. It is also how the
+ * months before an import are kept off the operator's Rent due list: they were
+ * the seller's, so nobody owes them here.
+ */
+export const IMPORTED_LEASE_NOTE = "Imported from seller's rent roll at acquisition.";
+
+/**
+ * Months the lease ran before the first one on its ledger. Nothing posts them
+ * by itself; Rent due offers them for the operator to post. Empty when the
+ * ledger is empty (the ordinary plan covers it) and for an imported lease.
+ */
+export function monthsBeforeLedger(args: {
+  lease: LeaseScheduleInput;
+  existingMonths: readonly string[];
+  notes: string | null;
+  throughDate: string;
+}): PlannedRentCharge[] {
+  const first = firstMonthOnLedger(args.existingMonths);
+  if (!first || args.notes?.startsWith(IMPORTED_LEASE_NOTE)) return [];
+  return planRentCharges({
+    lease: args.lease,
+    existingMonths: args.existingMonths,
+    throughDate: args.throughDate,
+    fromMonth: monthKeyOf(args.lease.startDate),
+  }).create.filter((c) => c.chargedForMonth < first);
+}
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/** "2026-12-01" → "December 2026". */
+function monthName(key: string): string {
+  const p = parseYmd(key);
+  return p ? `${MONTH_NAMES[p.m - 1]} ${p.y}` : key;
+}
+
+/**
+ * One plain sentence for a lease that started before Eighty Chains was tracking it:
+ * which months will be posted for the operator and which will not. Null when
+ * the lease has no such months. `trackedFromMonth` is the server's answer
+ * (`trackedFromMonths`), the same one the daily job posts from.
+ */
+export function earlierStartNotice(args: {
+  lease: LeaseScheduleInput;
+  existingMonths: readonly string[];
+  trackedFromMonth: string;
+  /** False while the lease is a draft: nothing posts until it is activated. */
+  running: boolean;
+}): string | null {
+  const { lease } = args;
+  const startKey = monthKeyOf(lease.startDate);
+  const from = firstMonthOnLedger(args.existingMonths) ?? args.trackedFromMonth;
+  if (!startKey || startKey >= from) return null;
+
+  // The whole months before `from`. A part-month is never posted by anyone.
+  const before = planRentCharges({ lease, existingMonths: [], throughDate: from })
+    .create.map((c) => c.chargedForMonth)
+    .filter((m) => m < from);
+  const last = before[before.length - 1];
+  const span = before.length === 1
+    ? `the month before that (${monthName(last)})`
+    : `the ${before.length} months before that (${monthName(before[0])} to ${monthName(last)})`;
+  const byHand = "post those yourself under Rent due on the Rent roll if the tenant still owes any";
+
+  if (lease.endDate && String(lease.endDate) < from) {
+    return "This lease's end date is before Eighty Chains started tracking it, so no rent is posted on it for you" +
+      (before.length > 0 ? `; ${byHand}.` : ".");
+  }
+  return `${args.running ? "Eighty Chains posts" : "Once you activate it, Eighty Chains posts"} rent on this lease from ${monthName(from)}` +
+    (before.length > 0 ? `, and does not post ${span}; ${byHand}.` : ", and does not post the part-month before that.");
 }

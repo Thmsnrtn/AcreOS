@@ -5,7 +5,7 @@
  * minimum opening bid, my walk-away max, and the assessed value. I do this
  * in Excel because nothing exists for it. […] I write it on a clipboard.
  * I would pay $20/mo just for that screen, on its own, if it synced back
- * to AcreOS."
+ * to Eighty Chains."
  *
  * Single page, two phases:
  *   - Pre-auction (no ?auctionId): edit max-bid + walk-away + partner-split
@@ -37,7 +37,7 @@
  *      not-attorney-reviewed caveat.
  *
  * MONEY POSTURE (founder ruling #15 — be the rail, not the provider): the
- * session budget and deposit figures are a notebook. AcreOS never holds,
+ * session budget and deposit figures are a notebook. Eighty Chains never holds,
  * routes or moves auction deposits or purchase money; those move between the
  * operator and the county on the operator's own rails.
  */
@@ -259,7 +259,7 @@ interface SessionBudget {
   remainingCents: number | null;
   overBudget: boolean;
   remainingIsUpperBound: boolean;
-  /** Verbatim from the API — AcreOS custodies nothing. */
+  /** Verbatim from the API — Eighty Chains custodies nothing. */
   moneyCustody: string;
 }
 
@@ -343,7 +343,7 @@ type CertHandoff =
     };
 
 export default function AuctionWorksheetPage() {
-  useDocumentTitle("Auction worksheet — AcreOS");
+  useDocumentTitle("Auction worksheet — Eighty Chains");
   const [, navigate] = useLocation();
   // wouter v3's useLocation() returns the PATHNAME only — the query string
   // lives behind useSearch(). Reading `?auctionId=` off useLocation() (as this
@@ -504,7 +504,7 @@ function ListingRow({
   const [editing, setEditing] = useState(false);
   // The Won dialog lives on the ROW, not on the action buttons: recording a win
   // flips the listing to `won`, which hides the action buttons. Mounting the
-  // dialog under them meant the certificate confirmation — and the "AcreOS
+  // dialog under them meant the certificate confirmation — and the "Eighty Chains
   // won't invent the deadline, give me the date" prompt — vanished the instant
   // the win was recorded, which is precisely when the operator needs it.
   const [wonOpen, setWonOpen] = useState(false);
@@ -951,7 +951,7 @@ function WonBidDialog({
       } else {
         toast({
           title: "Win recorded",
-          description: "The certificate needs one more detail before AcreOS can create it.",
+          description: "The certificate needs one more detail before Eighty Chains can create it.",
         });
       }
     },
@@ -1095,7 +1095,7 @@ function WonBidDialog({
                 {budget.data?.remainingIsUpperBound
                   ? " (and that figure is an upper bound — some wins have no amount recorded)"
                   : ""}
-                . AcreOS will still record what actually happened.
+                . Eighty Chains will still record what actually happened.
               </p>
             )}
             {remaining !== null && !overBudget && (
@@ -1126,7 +1126,7 @@ function WonBidDialog({
               <ShieldAlert className="w-4 h-4 text-acr-warning shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-xs space-y-1">
                 <p className="font-semibold">
-                  The win is recorded. AcreOS will not invent the redemption deadline.
+                  The win is recorded. Eighty Chains will not invent the redemption deadline.
                 </p>
                 <p className="text-muted-foreground">{handoff.message}</p>
               </div>
@@ -1145,7 +1145,7 @@ function WonBidDialog({
                     data-testid={`input-redemption-deadline-${listing.id}`}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Recorded as operator-supplied. AcreOS did not derive this date.
+                    Recorded as operator-supplied. Eighty Chains did not derive this date.
                   </p>
                 </div>
                 <DialogFooter>
@@ -1178,7 +1178,7 @@ function WonBidDialog({
                       ·{" "}
                       {handoff.deadlineSource === "operator_supplied"
                         ? "you supplied this date"
-                        : "derived by AcreOS — preliminary"}
+                        : "derived by Eighty Chains — preliminary"}
                     </>
                   )}
                 </p>
@@ -1458,7 +1458,7 @@ function SaleBar({
           <p className="text-xs text-muted-foreground mt-3">
             {budget.data?.moneyCustody
               ? `Money custody: ${budget.data.moneyCustody}.`
-              : "AcreOS tracks this figure only — deposits and certificate purchases move between you and the county on your own rails."}
+              : "Eighty Chains tracks this figure only — deposits and certificate purchases move between you and the county on your own rails."}
           </p>
           {!selected.attorneyReviewed && (
             <p className="text-xs text-acr-warning mt-1">
@@ -1688,7 +1688,7 @@ function LotListImportCard({ defaultAuctionId }: { defaultAuctionId: number | nu
               Import a county lot list (CSV)
             </h2>
             <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
-              Your own county list — the published PDF or XLS saved as CSV. AcreOS maps the columns
+              Your own county list — the published PDF or XLS saved as CSV. Eighty Chains maps the columns
               you confirm, shows you every row it would import, and reports every row it will not.
               Nothing is scraped, nothing is guessed, and no row is silently dropped.
             </p>
@@ -2049,7 +2049,7 @@ function RejectedRows({
         </p>
       )}
       <p className="text-xs text-muted-foreground mt-2">
-        Fix these rows in the file and re-import — AcreOS will reject the parcels it already has
+        Fix these rows in the file and re-import — Eighty Chains will reject the parcels it already has
         rather than double-count them.
       </p>
     </div>

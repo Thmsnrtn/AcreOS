@@ -20,7 +20,8 @@
  *                  (services/wholesale/feePerClose.ts)
  *   - speedToClose: avg (closingDate - offerDate) in days for closed
  *                   deals — Trey's days-on-contract KPI
- *   - buyerListHealth: total / active (last contact ≤ 90d) / stale
+ *   - buyerListHealth: total / active (last contact ≤ 90d) / stale (last
+ *                      contact older) / unknown (no contact recorded)
  *   - dealFunnel: counts by canonical stage (Leads / Under Contract /
  *                 Assigned / Closed)
  *
@@ -135,15 +136,19 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
           .from(buyerProfiles)
           .where(eq(buyerProfiles.organizationId, orgId));
         const ninetyDaysAgo = clock.nowMs() - 90 * 86_400_000;
+        // A buyer with no recorded contact is UNKNOWN, not stale: nobody
+        // measured a long silence. `lastContactDate` is stamped by a buyer
+        // blast that was really sent (routes-buyer-blasts.ts).
         let activeBuyers = 0;
+        let staleBuyers = 0;
         for (const b of allBuyers) {
-          const lcd = (b.engagement as any)?.lastContactDate;
-          if (typeof lcd === "string") {
-            const t = new Date(lcd).getTime();
-            if (isFinite(t) && t >= ninetyDaysAgo) activeBuyers++;
-          }
+          const lcd = b.engagement?.lastContactDate;
+          const t = typeof lcd === "string" ? new Date(lcd).getTime() : NaN;
+          if (!isFinite(t)) continue;
+          if (t >= ninetyDaysAgo) activeBuyers++;
+          else staleBuyers++;
         }
-        const staleBuyers = Math.max(0, Number(totalBuyers) - activeBuyers);
+        const unknownBuyers = Math.max(0, Number(totalBuyers) - activeBuyers - staleBuyers);
 
         // Deal funnel — Leads / Under Contract (accepted) / Assigned
         // (in_escrow) / Closed.
@@ -241,6 +246,7 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
             total: Number(totalBuyers),
             active: activeBuyers,
             stale: staleBuyers,
+            unknown: unknownBuyers,
           },
           dealFunnel: [
             { stage: "Leads",          count: Number(leadsCount) },

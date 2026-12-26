@@ -48,10 +48,10 @@ export interface AnalyticsStorageContract {
     avgDealValue: number;
   }>;
   getCampaignMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
-    campaigns: { id: number; name: string; sent: number; responses: number; responseRate: number; roi: number }[];
+    campaigns: { id: number; name: string; sent: number; responses: number; responseRate: number | null; roi: number }[];
     totalSent: number;
     totalResponses: number;
-    avgResponseRate: number;
+    avgResponseRate: number | null;
   }>;
   getDealVelocity(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
     avgDaysPerStage: { stage: string; avgDays: number }[];

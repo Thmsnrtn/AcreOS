@@ -160,7 +160,8 @@ describe("the customer commission page is ungated + stays honest", () => {
 });
 
 describe("deal-close auto-record — correct signature + honesty gate", () => {
-  const deals = read("server/routes-deals.ts");
+  // 2026-12-21: the seam moved out of routes-deals.ts so the bulk close shares it.
+  const deals = read("server/services/dealCloseCommission.ts");
   const service = read("server/services/commissionService.ts");
 
   it("the service signature is (orgId, teamMemberId, dealId, salePriceCents)", () => {
@@ -171,24 +172,24 @@ describe("deal-close auto-record — correct signature + honesty gate", () => {
   });
 
   it("the close seam calls recordDealCommission with args in the signature order (guards the swapped-arg bug)", () => {
-    // org.id → teamMemberId(deal.assignedTo) → dealId(deal.id) → salePriceCents(cents).
+    // organizationId → teamMemberId(deal.assignedTo) → dealId(deal.id) → salePriceCents(cents).
     // The prior bug passed (org.id, dealId, agentId, amount) — assignedTo MUST
     // come before deal.id here or the record is booked against the wrong ids.
     const call = deals.match(
-      /recordDealCommission\(\s*org\.id\s*,\s*deal\.assignedTo!?\s*,\s*deal\.id\s*,\s*Math\.round\([^)]*\*\s*100\)/,
+      /recordDealCommission\(\s*organizationId\s*,\s*deal\.assignedTo!?\s*,\s*deal\.id\s*,\s*Math\.round\([^)]*\*\s*100\)/,
     );
-    expect(call, "recordDealCommission must be called with (org.id, deal.assignedTo, deal.id, cents)").toBeTruthy();
+    expect(call, "recordDealCommission must be called with (organizationId, deal.assignedTo, deal.id, cents)").toBeTruthy();
   });
 
   it("records ONLY when an explicit config exists — skips silently otherwise (never fabricate)", () => {
     // The honesty gate: hasCommissionConfig must be checked and short-circuit
     // BEFORE recordDealCommission runs.
-    const gateIdx = deals.indexOf("hasCommissionConfig(org.id)");
-    const recordIdx = deals.indexOf("recordDealCommission(\n");
+    const gateIdx = deals.indexOf("hasCommissionConfig(organizationId)");
+    const recordIdx = deals.indexOf("recordDealCommission(organizationId");
     expect(gateIdx, "hasCommissionConfig gate must be present").toBeGreaterThan(-1);
     expect(recordIdx, "recordDealCommission call must be present").toBeGreaterThan(-1);
     expect(gateIdx).toBeLessThan(recordIdx);
-    expect(deals).toMatch(/hasCommissionConfig\(org\.id\)\)\)\s*return;/);
+    expect(deals).toMatch(/hasCommissionConfig\(organizationId\)\)\)\s*return;/);
     // hasCommissionConfig only returns true for a real saved config row.
     expect(service).toContain("export async function hasCommissionConfig");
     expect(service).toMatch(/provider,\s*"commission_config"/);

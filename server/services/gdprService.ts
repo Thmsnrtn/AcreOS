@@ -38,6 +38,7 @@ import { eq, and, inArray } from "drizzle-orm";
 import crypto from "crypto";
 import { getActiveHoldsForOrg, assertNotUnderLegalHold, LegalHoldViolationError } from "./legalHold";
 import { clock } from "../utils/clock";
+import { liveOrgBilling, OrgErasureBillingError } from "./orgErasureBilling";
 import { DSAR_DOMAINS, type DsarSubjectKind } from "@shared/privacy/dsarDomains";
 // Type-only: the gate is the only producer of a DsarSubject for the founder
 // routes, so erasure cannot be reached around it.
@@ -103,7 +104,9 @@ export class DsarErasureRefusedError extends Error {
     public readonly reason:
       | "SUBJECT_ALREADY_ERASED"
       | "RETENTION_REQUIRED_LOAN_RECORDS"
-      | "RETENTION_REQUIRED_SCREENING_RECORDS",
+      | "RETENTION_REQUIRED_SCREENING_RECORDS"
+      | "OWNS_ORG_WITH_LIVE_BILLING"
+      | "OWNED_ORG_BILLING_UNCONFIRMED",
     message: string,
     public readonly details: Record<string, unknown> = {},
   ) {
@@ -151,6 +154,50 @@ export async function exportUserData(userId: string): Promise<DsarSubjectExport>
   return buildSubjectExport(await resolveUserSubject(userId));
 }
 
+/** The organizations this user owns, with what identifies each one to Stripe. */
+async function ownedOrganizations(userId: string) {
+  return db
+    .select({
+      orgId: organizations.id,
+      stripeCustomerId: organizations.stripeCustomerId,
+      stripeSubscriptionId: organizations.stripeSubscriptionId,
+    })
+    .from(organizations)
+    .where(eq(organizations.ownerId, userId));
+}
+
+/**
+ * An owner erased while their organization's subscription is live would keep
+ * being charged with no account to sign in to and cancel from. Ruling 17
+ * settles that for erasing an ORGANIZATION; erasing its owner is a different
+ * request (the organization may have other members), so this does not cancel
+ * anything. It refuses, writing nothing, and says what to do first. Not being
+ * able to read Stripe refuses too.
+ */
+async function assertOwnsNoLiveBilling(owned: Awaited<ReturnType<typeof ownedOrganizations>>): Promise<void> {
+  const live: Array<{ organizationId: number; subscriptionIds: string[] }> = [];
+  for (const org of owned) {
+    try {
+      const subscriptionIds = await liveOrgBilling(org);
+      if (subscriptionIds.length > 0) live.push({ organizationId: org.orgId, subscriptionIds });
+    } catch (err) {
+      if (!(err instanceof OrgErasureBillingError)) throw err;
+      throw new DsarErasureRefusedError(
+        "OWNED_ORG_BILLING_UNCONFIRMED",
+        `This person owns organization #${org.orgId}, and Stripe could not confirm that its subscription has ended, so erasing them could leave it billing with nobody able to cancel. Nothing was changed. Try again when Stripe is reachable, or erase the organization first.`,
+        { organizationId: org.orgId, billingReason: err.reason },
+      );
+    }
+  }
+  if (live.length > 0) {
+    throw new DsarErasureRefusedError(
+      "OWNS_ORG_WITH_LIVE_BILLING",
+      `This person owns ${live.map((o) => `organization #${o.organizationId}`).join(", ")} with a live Eighty Chains subscription, which would keep charging with nobody able to cancel it. Nothing was changed. First erase the organization (that cancels its subscription), transfer it to another owner, or cancel the subscription in Stripe, effective immediately. Then run this erasure again.`,
+      { organizations: live },
+    );
+  }
+}
+
 /**
  * Anonymize a user's personal data (GDPR Article 17 — Right to Erasure).
  * Soft-deletion: replaces PII with hashed/placeholder values.
@@ -186,6 +233,8 @@ async function anonymizeUser(userId: string): Promise<DeletionReport> {
       });
     }
   }
+
+  await assertOwnsNoLiveBilling(await ownedOrganizations(userId));
 
   const hash = crypto.createHash("sha256").update(String(userId)).digest("hex").substring(0, 8);
   const anonEmail = `deleted-user-${hash}@gdpr-deleted.invalid`;
@@ -293,6 +342,8 @@ const LEAD_ERASURE_FIELDS = [
   "city",
   "zip",
   "doNotContact",
+  "taxId",
+  "taxIdType",
 ] as const;
 
 /**
@@ -306,8 +357,10 @@ const LEAD_ERASURE_FIELDS = [
  * address / city / zip are nulled — all three are nullable. `state`,
  * `propertyAddress` and the parcel fields describe the parcel, not the
  * person, and are left as the org's record. firstName/lastName are NOT NULL,
- * hence placeholders. `taxId` is never written (borrowers are refused before
- * this runs). `deletedAt` is never set — soft-deleting would hide the lead
+ * hence placeholders. `taxId` / `taxIdType` are cleared: a borrower of record is
+ * refused before this runs, but a person who was once a loan's borrower and is
+ * no longer on one can still have a tax id here (recorded from Tax readiness),
+ * and nothing requires keeping it. `deletedAt` is never set — soft-deleting would hide the lead
  * from the org's own records and is a separate decision.
  *
  * Carries its own org scope: the update is filtered by `organizationId` as
@@ -324,6 +377,8 @@ async function anonymizeLeadContactFields(organizationId: number, leadId: number
     city: null,
     zip: null,
     doNotContact: true,
+    taxId: null,
+    taxIdType: null,
   }).where(and(eq(leads.id, leadId), eq(leads.organizationId, organizationId))).returning({ id: leads.id });
   return updated.length;
 }
@@ -582,13 +637,17 @@ export async function eraseDsarSubject(subject: DsarSubject): Promise<{
       );
     }
     const report = await anonymizeUser(subject.userId);
+    const keptCustomers = (await ownedOrganizations(subject.userId)).filter((o) => o.stripeCustomerId);
     return {
       report,
       retained: retainedDomainsFor("user"),
       // S-3: the Clerk identity is an external system; this action makes no
       // external call. The founder deletes it out-of-band.
       operatorFollowUps: [
-        `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the AcreOS users row only; the Clerk user was not deleted (S-3).`,
+        `Delete the Clerk identity for user ${subject.userId} out-of-band — this erasure anonymized the Eighty Chains users row only; the Clerk user was not deleted (S-3).`,
+        ...keptCustomers.map(
+          (o) => `Organization #${o.orgId}, which this person owned, still has Stripe customer ${o.stripeCustomerId}; it holds a billing name, email and payment method. Remove them in Stripe if they are this person's.`,
+        ),
       ],
     };
   }

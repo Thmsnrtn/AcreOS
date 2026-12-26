@@ -1,4 +1,5 @@
 import { useClerk } from "@clerk/react";
+import { OWN_DOMAINS } from "@shared/brand";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthUserView } from "@shared/accountViews";
 import { hasAnyClerkSession } from "@/lib/clerk-session-detect";
@@ -119,7 +120,8 @@ export function useAuth() {
   // - No cookie and no cached user → not loading, not authed
   const isLoading = cookiePresent && (userLoading || !isFetched);
 
-  const logout = async () => {
+  /** `inviteToken` keeps an invitation across the sign-out, so another account can use it. */
+  const logout = async (opts?: { inviteToken?: string }) => {
     // F-D07: sign-out used to bounce back to /today because the steps below
     // raced — Clerk-JS resurrected the session from its device hint before
     // /api/auth/logout finished. We now (1) await the server logout so the
@@ -194,7 +196,7 @@ export function useAuth() {
       const name = raw.split("=")[0].trim();
       if (!name) continue;
       if (/^(__session|__client|__clerk)/.test(name)) {
-        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.acreos.io`;
+        for (const d of OWN_DOMAINS) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.${d}`;
         document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
       }
     }
@@ -205,7 +207,9 @@ export function useAuth() {
 
     // Hard reload to /auth so Clerk-JS reboots clean and AuthPage mounts
     // with the just-logged-out sentinel set.
-    window.location.replace("/auth?_loggedout=1");
+    window.location.replace(
+      "/auth?_loggedout=1" + (opts?.inviteToken ? `&invite=${encodeURIComponent(opts.inviteToken)}` : ""),
+    );
   };
 
   return {

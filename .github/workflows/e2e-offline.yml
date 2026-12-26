@@ -94,7 +94,7 @@ jobs:
       # Chromium is installed — e2e-mobile also installs webkit because
       # its device matrix includes WebKit devices; this suite has none.
       - name: Install Playwright browsers (chromium)
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/ci/install-playwright.sh chromium
 
       - name: Run offline E2E (saved field map in airplane mode)
         run: npm run test:e2e:offline

@@ -18,12 +18,16 @@
  * Parsed with the TypeScript compiler, so this file's own explanation (and the
  * tombstones) is never read as the defect.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import ts from "typescript";
 import { listServerSources, parseSource, rel } from "../helpers/serverPopulation";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 import * as campaignEnhancements from "../../server/services/campaignEnhancements";
 import * as contentEvolution from "../../server/services/contentEvolution";
+
+// Reads every server source through a helper, so it declares the sweep budget.
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const DELETED_PATH = "/api/evolution/pax-quality";
 const ROUTE_METHODS = new Set(["get", "post", "put", "patch", "delete", "all", "use"]);

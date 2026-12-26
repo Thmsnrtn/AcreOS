@@ -14,9 +14,12 @@ import { assertNotUnderLegalHold, filterOutHeldIds } from "../services/legalHold
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
+import { apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
 import { stampOwnerSuppression } from "../services/trust/ownerSuppression";
 import { DEFAULT_GRANT_SOURCE, stampConsentForInsert, stampConsentForUpdate, stripConsentForImport } from "../services/consentStamp";
-import { leadHasOptedOut } from "../services/leadContactability";
+import { encrypt, isAnyEncryptedEnvelope } from "../services/fieldEncryption";
+import { leadHasOptedOut, leadNotOptedOutSql } from "../services/leadContactability";
 import { LeadsAreDistinctParcelsError, MergeLeadNotFoundError } from "./leadMergeErrors";
 
 /**
@@ -56,8 +59,21 @@ function withoutOutreachLanguage<T extends object>(payload: T): T {
   return row as T;
 }
 
+/**
+ * A tax id is stored sealed whatever wrote it. The lead create and edit routes
+ * accept the field and pass it on as typed; the column is ciphertext by
+ * contract, and the boot-time backfill was the only thing making that true.
+ */
+function withSealedTaxId<T extends object>(payload: T): T {
+  const row: Record<string, unknown> = { ...(payload as Record<string, unknown>) };
+  if (typeof row.taxId === "string" && row.taxId.trim() !== "" && !isAnyEncryptedEnvelope(row.taxId)) {
+    row.taxId = encrypt(row.taxId.trim());
+  }
+  return row as T;
+}
+
 function leadInsertRow<T extends InsertLead & { organizationId: number }>(lead: T): T {
-  const row: Record<string, unknown> = withoutOutreachLanguage({ ...lead });
+  const row: Record<string, unknown> = withSealedTaxId(withoutOutreachLanguage({ ...lead }));
   for (const key of LEAD_INSERT_SERVER_OWNED) delete row[key];
   if ("createdAt" in row && !(row.createdAt instanceof Date)) delete row.createdAt;
   return row as T;
@@ -65,7 +81,7 @@ function leadInsertRow<T extends InsertLead & { organizationId: number }>(lead: 
 
 /** The update payload every repository update writes: identity, tenancy and the language columns stripped. */
 function leadUpdatePayload(updates: unknown): Partial<InsertLead> {
-  return withoutOutreachLanguage(omitProtectedFields<Partial<InsertLead>>(updates));
+  return withSealedTaxId(withoutOutreachLanguage(omitProtectedFields<Partial<InsertLead>>(updates)));
 }
 
 export const leadRepo = {
@@ -121,6 +137,8 @@ export const leadRepo = {
       if (phoneLike) {
         ors.push(ilike(leads.phoneNormalized, phoneLike));
       }
+      const apnKey = apnSearchKey(q);
+      if (apnKey) ors.push(apnMatches(leads.apn, apnKey));
       conditions.push(or(...ors)!);
     }
     const whereClause = and(...conditions);
@@ -228,6 +246,8 @@ export const leadRepo = {
         sql`(${leads.firstName} || ' ' || ${leads.lastName}) ILIKE ${like}`,
       ];
       if (phoneLike) ors.push(ilike(leads.phoneNormalized, phoneLike));
+      const apnKey = apnSearchKey(q);
+      if (apnKey) ors.push(apnMatches(leads.apn, apnKey));
       conditions.push(or(...ors)!);
     }
     const whereClause = and(...conditions);
@@ -431,11 +451,12 @@ export const leadRepo = {
   },
 
   // Lead Soft-Delete & Recovery methods
-  async getDeletedLeads(this: DatabaseStorage, orgId: number): Promise<Lead[]> {
+  async getDeletedLeads(this: DatabaseStorage, orgId: number, scope?: AssignedLeadScope): Promise<Lead[]> {
     return await db.select().from(leads)
       .where(and(
         eq(leads.organizationId, orgId),
-        sql`${leads.deletedAt} IS NOT NULL`
+        sql`${leads.deletedAt} IS NOT NULL`,
+        inLeadScope(scope)
       ))
       .orderBy(desc(leads.deletedAt))
       .limit(5000);
@@ -494,26 +515,34 @@ export const leadRepo = {
     email?: string;
     phone?: string;
     address?: string;
-  }): Promise<Lead[]> {
-    // Deleted leads are duplicates too, deliberately: this guards import and
+  }, limit = 20): Promise<Lead[]> {
+    // Deleted leads are read too, deliberately: this guards import and
     // lead creation, and a deleted row may carry a STOP's doNotContact — a
     // fresh row would be contactable again (DEFECT-0273's one exception).
+    // The import then lets a deleted lead that never opted out go
+    // (existingLeadBlocksImport), so those sort LAST: twenty of them must not
+    // use up the limit and hide a live or opted-out match. An email or phone
+    // match sorts before a name match for the same reason: a common name must
+    // not hide the person themselves.
     const conditions: SQL[] = [eq(leads.organizationId, orgId)];
 
     const orConditions: SQL[] = [];
 
     if (criteria.email) {
-      orConditions.push(ilike(leads.email, criteria.email.trim()));
+      orConditions.push(sql`lower(trim(${leads.email})) = ${criteria.email.trim().toLowerCase()}`);
     }
 
     if (criteria.phone) {
       const normalizedPhone = criteria.phone.replace(/\D/g, "");
       if (normalizedPhone.length >= 10) {
-        orConditions.push(sql`REPLACE(REPLACE(REPLACE(${leads.phone}, '-', ''), ' ', ''), '(', '') LIKE '%' || ${normalizedPhone.slice(-10)} || '%'`);
+        // phone_normalized is the stored number's digits, however it was typed.
+        orConditions.push(like(leads.phoneNormalized, `%${normalizedPhone.slice(-10)}%`));
       }
     }
+    const samePerson = or(...orConditions);
 
-    if (criteria.firstName && criteria.lastName) {
+    // A blank first name is a value: an owner's whole name is kept as the last name.
+    if (criteria.firstName !== undefined && criteria.lastName) {
       orConditions.push(
         and(
           ilike(leads.firstName, criteria.firstName.trim()),
@@ -535,7 +564,12 @@ export const leadRepo = {
 
     return await db.select().from(leads)
       .where(and(...conditions))
-      .limit(20);
+      .orderBy(
+        sql`(${leads.deletedAt} IS NOT NULL AND ${leadNotOptedOutSql()})`,
+        ...(samePerson ? [sql`(${samePerson}) IS NOT TRUE`] : []),
+        asc(leads.id),
+      )
+      .limit(limit);
   },
 
   async mergeLeads(this: DatabaseStorage, orgId: number, primaryId: number, duplicateId: number): Promise<Lead> {
@@ -693,8 +727,10 @@ export const leadRepo = {
       .set({
         score,
         scoreFactors,
+        // Not updatedAt: a score is not activity on the lead. The unattended
+        // pass rescores daily, and the stale-lead alert and nudge read
+        // updatedAt, so stamping it here would mean no lead ever goes stale.
         lastScoreAt: clock.now(),
-        updatedAt: clock.now(),
       })
       .where(and(...conditions))
       .returning();

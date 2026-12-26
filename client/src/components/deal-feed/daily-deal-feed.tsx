@@ -119,7 +119,7 @@ function lcsColor(grade: string | null): string {
   // have painted an unscored parcel as the worst one on the page.
   if (!grade) return "bg-muted";
   if (grade.startsWith("A")) return "bg-acr-pos";
-  if (grade.startsWith("B")) return "bg-acr-accent";
+  if (grade.startsWith("B")) return "bg-[var(--acr-accent-text)] !text-acr-bg";
   if (grade.startsWith("C")) return "bg-acr-warn";
   if (grade === "D") return "bg-acr-warn";
   return "bg-acr-neg";

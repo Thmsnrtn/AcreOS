@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Check, X, ArrowLeft } from "lucide-react";
-import { AcreosLogo } from "@/components/acreos-logo";
+import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { usd } from "@/lib/format";
 import { SkipToContent } from "@/components/skip-to-content";
@@ -88,7 +88,7 @@ const FEATURES: Feature[] = [
     name: "Campaigns",
     // W2.1: the free tier ships a 5-piece lifetime first send (the wedge) —
     // a bare ✗ here contradicted the in-app checklist on the very page meant
-    // to convert. It is a cap, not free postage: AcreOS mails nothing free
+    // to convert. It is a cap, not free postage: Eighty Chains mails nothing free
     // (founder decisions 2026-10-17 A + B), so the cell says what happens.
     free: "Up to 5 letters (own Lob/PostGrid or purchased credits)",
     starter: fmtCountOrCross(TIER_LIMITS.starter.campaigns),
@@ -159,7 +159,9 @@ export default function PricingPage() {
   // Default to annual so this surface matches the landing Pricing section
   // (landing/Pricing.tsx defaults annual=true). Prospects who saw $41 on the
   // landing must not see $49 the moment they hit Settings → Billing.
-  const [annual, setAnnual] = useState(true);
+  // `?interval=` (the welcome-back page) opens on the interval last paid for.
+  const interval = new URLSearchParams(useSearch()).get("interval");
+  const [annual, setAnnual] = useState(interval !== "monthly");
   usePageMeta(
     "Pricing",
     "Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
@@ -170,7 +172,7 @@ export default function PricingPage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/pricing`}
-        title="Pricing · AcreOS"
+        title="Pricing · Eighty Chains"
         description="Transparent plans for Land Investors — from the free tier to full-team tooling. CRM, direct mail, on-demand due diligence, and seller financing in one platform."
         type="product"
       />
@@ -180,7 +182,7 @@ export default function PricingPage() {
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <AcreosLogo size={30} />
+            <EightyChainsLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
@@ -198,8 +200,9 @@ export default function PricingPage() {
         <p className="text-muted-foreground mt-3 max-w-2xl mx-auto">
           The free tier runs flood, soil, elevation, and wetlands checks from
           government data on every parcel — no card. Reach for paid providers
-          only when your deal volume earns them. Every paid plan includes a{" "}
-          <span className="tabular-nums">14</span>-day free trial and a{" "}
+          only when your deal volume earns them. Every new account starts with{" "}
+          <span className="tabular-nums">14</span> days of Pro features and limits, free and with no
+          card. Every paid plan includes a{" "}
           <span className="tabular-nums">30</span>-day money-back guarantee.
         </p>
         {/* Founding-member pricing — 2026-07-08 founder decision: launch

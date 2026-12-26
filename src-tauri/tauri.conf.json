@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "AcreOS Desktop",
+  "productName": "Eighty Chains Desktop",
   "version": "1.0.0",
-  "identifier": "com.acreos.desktop",
+  "identifier": "com.eightychains.desktop",
   "build": {
     "beforeBuildCommand": "npm run build",
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "AcreOS Desktop",
+        "title": "Eighty Chains Desktop",
         "label": "main",
         "width": 1280,
         "height": 800,
@@ -32,10 +32,10 @@
     "trayIcon": {
       "id": "main-tray",
       "iconPath": "icons/32x32.png",
-      "iconAsTemplate": true,
+      "iconAsTemplate": false,
       "menuOnLeftClick": false,
-      "title": "AcreOS",
-      "tooltip": "AcreOS - Real Estate Platform"
+      "title": "Eighty Chains",
+      "tooltip": "Eighty Chains - Real Estate Platform"
     }
   },
   "plugins": {
@@ -47,7 +47,7 @@
     },
     "deep-link": {
       "desktop": {
-        "schemes": ["acreos"]
+        "schemes": ["eightychains"]
       }
     },
     "shell": {
@@ -85,15 +85,15 @@
     ],
     "resources": [],
     "externalBin": [],
-    "copyright": "© 2024 AcreOS Inc.",
+    "copyright": "© Eighty Chains",
     "category": "Finance",
     "shortDescription": "Real estate platform for real estate professionals",
-    "longDescription": "AcreOS Desktop is the native desktop application for the AcreOS real estate platform. Manage leads, deals, marketplace listings, and deal rooms from your desktop.",
+    "longDescription": "Eighty Chains Desktop is the native desktop application for the Eighty Chains real estate platform. Manage leads, deals, marketplace listings, and deal rooms from your desktop.",
     "fileAssociations": [
       {
-        "ext": ["acreos"],
-        "mimeType": "application/x-acreos",
-        "description": "AcreOS Project File"
+        "ext": ["eightychains"],
+        "mimeType": "application/x-eightychains",
+        "description": "Eighty Chains Project File"
       }
     ],
     "macOS": {

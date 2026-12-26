@@ -34,6 +34,7 @@
 // ---------------------------------------------------------------------------
 
 import { emitDealEvent, emitDurableDealEvent } from "./workflow-engine";
+import { dealIsSellerFinanced } from "./closingChecklistGenerator";
 import { logger } from "../utils/logger";
 
 /**
@@ -49,6 +50,7 @@ export interface DealEventRow {
   offerAmount?: string | number | null;
   acceptedAmount?: string | number | null;
   closingDate?: Date | string | null;
+  analysisResults?: unknown;
 }
 
 /** Build the workflow payload for a deal row. Real columns only. */
@@ -65,6 +67,10 @@ export function buildDealEventData(deal: DealEventRow): Record<string, any> {
     offerAmount: deal.offerAmount ?? null,
     acceptedAmount: deal.acceptedAmount ?? null,
     closingDate: deal.closingDate ?? null,
+    // The product's one answer to "is this deal seller-financed?" (the carried
+    // note's rate on the deal's analysis), so a workflow can wait for it.
+    // A deal with no analysis has not said either way: null, not false.
+    sellerFinanced: deal.analysisResults ? dealIsSellerFinanced(deal) : null,
   };
 }
 

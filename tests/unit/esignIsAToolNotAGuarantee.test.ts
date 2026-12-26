@@ -22,9 +22,9 @@
  *  3. the SIGNER's consent sentence in the signing ceremony carries no
  *     legal-effect guarantee either (desk cure brief 2026-12-17, the same
  *     FI-2 exposure as §17). It was first scoped out here as "the signer's
- *     attestation of intent"; but the sentence AcreOS wrote for the signer
+ *     attestation of intent"; but the sentence Eighty Chains wrote for the signer
  *     to tick said the signature "has the same legal effect as a handwritten
- *     signature" — AcreOS's words, shown on AcreOS's ceremony, recorded on
+ *     signature" — Eighty Chains' words, shown on Eighty Chains' ceremony, recorded on
  *     every signature. It is now ONE shared constant (SIGNER_CONSENT_TEXT)
  *     that the capture component renders and every signature writer records,
  *     so what a signer saw and what the record says cannot drift apart. The
@@ -171,7 +171,7 @@ describe("no legal-effect guarantee on any served legal document or public marke
 });
 
 describe("the signer's consent sentence carries no legal-effect guarantee", () => {
-  /** The ceremony's own shape: a signer "agreeing" the signature is binding is AcreOS's claim too. */
+  /** The ceremony's own shape: a signer "agreeing" the signature is binding is Eighty Chains' claim too. */
   const SIGNING_GUARANTEE = [...GUARANTEE, /legally\s+binding/i, /handwritten\s+signature/i];
   /**
    * The guarantee as it is phrased to a signer, in any rendered string — a
@@ -294,7 +294,7 @@ describe("the signer's consent sentence carries no legal-effect guarantee", () =
       "agree this electronic signature is legally binding and has the same effect as a handwritten one.",
     ]) expect(SIGNER_FACING_GUARANTEE.some((g) => g.test(shipped)), shipped).toBe(true);
     // ...and not on the two legitimate uses of the words.
-    for (const benign of ["This is a legally binding agreement. Please read it carefully before using AcreOS.", "legally binding act — legal signing is founder-only forever"])
+    for (const benign of ["This is a legally binding agreement. Please read it carefully before using Eighty Chains.", "legally binding act — legal signing is founder-only forever"])
       expect(SIGNER_FACING_GUARANTEE.some((g) => g.test(benign)), benign).toBe(false);
     // The removal record is still read: it must quote the sentence, or the exemption is stale.
     expect(tsxLiterals("client/src/pages/terms-history.tsx").some((l) => GUARANTEE[0].test(l))).toBe(true);

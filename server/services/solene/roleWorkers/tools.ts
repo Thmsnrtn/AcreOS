@@ -16,7 +16,7 @@
  *     unsubscribed, not emailed for the same reason in the last 7 days.
  *
  * Reads are platform-scope by design: the support desk and the retention desk
- * serve every AcreOS customer (AcreOS operating itself — Level-1 work).
+ * serve every Eighty Chains customer (Eighty Chains operating itself — Level-1 work).
  */
 import { plainRefusal, plainStageWords } from "@shared/refusal/plainRefusal";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
@@ -88,7 +88,7 @@ const SUPPORT_TOOLS: RoleToolSchema[] = [
   },
   {
     name: "reply_to_ticket",
-    description: "Draft the reply to a ticket. It is posted on the ticket and the customer who opened it is told by AcreOS system mail, once witnessed. resolve=true when it fully answers the request.",
+    description: "Draft the reply to a ticket. It is posted on the ticket and the customer who opened it is told by Eighty Chains system mail, once witnessed. resolve=true when it fully answers the request.",
     input_schema: {
       type: "object",
       properties: { ticket_id: { type: "number" }, message: { type: "string" }, resolve: { type: "boolean" } },
@@ -109,7 +109,7 @@ const SUPPORT_TOOLS: RoleToolSchema[] = [
 const RETENTION_TOOLS: RoleToolSchema[] = [
   {
     name: "email_customer",
-    description: "Draft one AcreOS system email to the OWNER of an org on today's at-risk list (kind: payment_recovery | win_back | trial_ending). The address is looked up for you. Refused for unsubscribed customers, for orgs not on the list, and when the same kind went to that org in the last 7 days. Goes out once witnessed.",
+    description: "Draft one Eighty Chains system email to the OWNER of an org on today's at-risk list (kind: payment_recovery | win_back | trial_ending). The address is looked up for you. Refused for unsubscribed customers, for orgs not on the list, and when the same kind went to that org in the last 7 days. Goes out once witnessed.",
     input_schema: {
       type: "object",
       properties: {
@@ -130,14 +130,14 @@ export function roleToolSchemas(role: RoleWorker): RoleToolSchema[] {
   return [];
 }
 
-const PLATFORM_SUPPORT = "Solene support role worker: the AcreOS support desk serves every customer's tickets (AcreOS operating itself)";
-const PLATFORM_RETENTION = "Solene retention role worker: AcreOS's own at-risk customers across every org (system mail to its own users)";
-const PLATFORM_WRITER = "Solene writer role worker: AcreOS's own published field notes (one shared public surface)";
+const PLATFORM_SUPPORT = "Solene support role worker: the Eighty Chains support desk serves every customer's tickets (Eighty Chains operating itself)";
+const PLATFORM_RETENTION = "Solene retention role worker: Eighty Chains' own at-risk customers across every org (system mail to its own users)";
+const PLATFORM_WRITER = "Solene writer role worker: Eighty Chains' own published field notes (one shared public surface)";
 
 // ── Support ─────────────────────────────────────────────────────────────────
 
 /**
- * The ONE ticket waiting on AcreOS that no worker or founder has picked up yet
+ * The ONE ticket waiting on Eighty Chains that no worker or founder has picked up yet
  * (oldest first). A Support run works exactly one ticket, so one model
  * context never holds two organizations' tickets (audit M2). Selecting which
  * ticket is next is the platform-scope read; everything after it is scoped to

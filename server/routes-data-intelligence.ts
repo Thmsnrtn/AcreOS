@@ -61,6 +61,7 @@ import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatu
 import { Errors, sendErrorWithFields } from "./utils/errors";
 import type { AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
 import { openNote } from "./storage/openNotes";
@@ -203,7 +204,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
 
     // Through the provider registry, on the org's own ATTOM key or paid from
     // its credit pool before the vendor is called (server/services/
-    // countyLandSales.ts). This used to call ATTOM directly on AcreOS's key
+    // countyLandSales.ts). This used to call ATTOM directly on Eighty Chains' key
     // for any signed-in org, uncharged.
     const { fetchCountyLandSalesForOrg } = await import("./services/countyLandSales");
     // Only an explicit tap may spend credits; the wizard's automatic first
@@ -320,7 +321,7 @@ router.post("/blind-offer", async (req: Request, res: Response) => {
 //
 // `POST /blind-offer` above computes and returns. Nothing was persisted, so the
 // operator calculated an offer and the reasoning evaporated: land was the only
-// strategy in AcreOS that could produce a number and not a DECISION. The
+// strategy in Eighty Chains that could produce a number and not a DECISION. The
 // fix-and-flip analyzer has had this since it became the first customer surface
 // to write into the canonical loop; this is the land equivalent, and it is what
 // lets a land operator's offers be graded by an Outcome later.
@@ -753,7 +754,7 @@ router.get("/lead-intelligence/batch", async (req: Request, res: Response) => {
     const { batchScoreLeadsForOrg } = await import("./services/leadIntelligenceEngine");
     const org = req.organization;
     const limit = Math.min(100, parseInt(String(req.query.limit || "100"), 10));
-    const result = await batchScoreLeadsForOrg(org?.id ?? "demo", limit);
+    const result = await batchScoreLeadsForOrg(org?.id ?? "demo", limit, await assignedLeadScopeForRequest(req as AuthenticatedRequest));
     res.json(result);
   } catch (err) {
     Errors.internal(res, err);
@@ -1070,7 +1071,7 @@ router.get("/source-health", async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
-// EPIC H: AcreOS Opportunity Scoring Engine
+// EPIC H: Eighty Chains Opportunity Scoring Engine
 // POST /api/data-intel/opportunity-score   — Score a parcel from signals
 // GET  /api/data-intel/signal-catalog      — Full signal catalog
 // GET  /api/data-intel/data-freshness/:id  — Property data freshness report
@@ -1100,7 +1101,7 @@ router.get("/signal-catalog", async (_req: Request, res: Response) => {
       layers: [...new Set(catalog.map((s: any) => s.layer))],
       freeSignals: catalog.filter((s: any) => s.tier === "free").length,
       paidSignals: catalog.filter((s: any) => s.tier === "paid").length,
-      summary: "AcreOS fuses data across 5 layers: Parcel Identity, Ownership Signals, Physical Reality, Market Context, and Environmental Overlays.",
+      summary: "Eighty Chains fuses data across 5 layers: Parcel Identity, Ownership Signals, Physical Reality, Market Context, and Environmental Overlays.",
     });
   } catch (err) {
     Errors.internal(res, err);

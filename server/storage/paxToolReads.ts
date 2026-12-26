@@ -22,6 +22,7 @@ import { db } from "../db";
 import { deals, leads, properties, type Lead, type Property, type Deal } from "@shared/schema";
 import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { LIST_READ_CAP } from "./listCap";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 /** A tool's `limit` arg: a positive number caps the list, anything else means the most a list returns. */
 function rowLimit(limit: unknown): number {
@@ -68,15 +69,21 @@ export async function listDealsForPax(
  * `count` is every stale lead in the book. `rows` are the LIST_READ_CAP
  * longest-waiting, returned newest-created first — the order the capped
  * list handed the tool — so the tool's own stable sort by whole days
- * waiting orders them exactly as it did before.
+ * waiting orders them exactly as it did before. `scope` narrows both to one
+ * team member's assigned leads.
  */
-export async function staleLeadsForPax(orgId: number, cutoff: Date): Promise<{ count: number; rows: Lead[] }> {
+export async function staleLeadsForPax(
+  orgId: number,
+  cutoff: Date,
+  scope?: AssignedLeadScope,
+): Promise<{ count: number; rows: Lead[] }> {
   const since = sql`coalesce(${leads.lastContactedAt}, ${leads.createdAt})`;
   const stale = and(
     eq(leads.organizationId, orgId),
     isNull(leads.deletedAt),
     notInArray(leads.status, ["closed", "dead"]),
     or(sql`${since} is null`, sql`${since} < ${cutoff}`),
+    inLeadScope(scope),
   );
   const [row] = await db.select({ n: count() }).from(leads).where(stale);
   const longestWaiting = await db

@@ -4,7 +4,7 @@
  * The four values and their meanings are the ones documented on
  * `acquired_notes.servicing_arrangement` in shared/schema/notes-vertical.ts;
  * the labels below only restate them in operator words. This is a record of
- * what the operator says, not a determination AcreOS makes: the periodic-
+ * what the operator says, not a determination Eighty Chains makes: the periodic-
  * statement predicate (server/services/periodicStatements/predicate.ts) reads
  * it and skips every note that is not 'self_serviced'.
  *
@@ -23,7 +23,7 @@ export const SERVICING_ARRANGEMENT_OPTIONS: ReadonlyArray<{ value: ServicingArra
 
 /** The one sentence that says what the choice turns on — shown beside every control. */
 export const SERVICING_ARRANGEMENT_EFFECT =
-  "AcreOS prepares periodic statements only for notes you mark as serviced by you. This is your declaration about who services the note — AcreOS does not determine it for you.";
+  "Eighty Chains prepares periodic statements only for notes you mark as serviced by you. This is your declaration about who services the note — Eighty Chains does not determine it for you.";
 
 export function isServicingArrangement(v: unknown): v is ServicingArrangement {
   return typeof v === "string" && (SERVICING_ARRANGEMENTS as readonly string[]).includes(v);

@@ -14,7 +14,7 @@
  */
 
 import { db } from "../db";
-import { agentMemory } from "@shared/schema";
+import { agentMemory, paxMemory } from "@shared/schema";
 import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -213,30 +213,59 @@ EXTRACTED MEMORIES (JSON array only, no other text):`;
   }
 }
 
+/** Marks a memory taken from a conversation, so an update never overwrites one the person asked Pax to keep. */
+const LEARNED_FROM = "conversation";
+
 /**
  * Process end-of-conversation memory extraction and storage.
- * Call this after every Atlas conversation completes.
+ *
+ * What is learned from a conversation belongs to the person who had it: it is
+ * written to `pax_memory` under them, and read back only for them
+ * (services/pax/memoryRecall.ts). It used to go to `agent_memory`, which has no
+ * person on it and is read for everyone in the organization, so a line out of
+ * one person's private chat reached every teammate's prompt. With no person
+ * behind the conversation there is no one to remember it for: nothing is
+ * extracted or stored.
  */
 export async function processConversationMemories(
   organizationId: number,
+  personUserId: string | null | undefined,
   messages: Array<{ role: string; content: string }>,
   openaiClient: any,
-  agentType: string = 'atlas'
 ): Promise<number> {
+  if (!personUserId) return 0;
   try {
     const extracted = await extractMemoriesFromConversation(messages, openaiClient, organizationId);
 
     for (const memory of extracted) {
-      await storeMemory(organizationId, {
-        agentType,
+      const now = clock.now();
+      const summary = String(memory.value.summary ?? memory.value.description ?? memory.key);
+      // `content` is what recall_facts reads; the preference block reads `summary`.
+      const value: { summary: string } & Record<string, unknown> = { ...memory.value, summary, content: summary, learnedFrom: LEARNED_FROM };
+      const learned = {
         memoryType: memory.type,
-        key: memory.key,
-        value: memory.value,
-        confidence: memory.confidence,
-      });
+        value,
+        importance: Math.min(10, Math.max(1, Math.round((Number(memory.confidence) || 0.5) * 10))),
+        updatedAt: now,
+      };
+      const sameMemory = and(
+        eq(paxMemory.organizationId, organizationId),
+        eq(paxMemory.userId, personUserId),
+        eq(paxMemory.key, memory.key),
+        sql`${paxMemory.value}->>'learnedFrom' = ${LEARNED_FROM}`,
+      );
+      const updated = await db.update(paxMemory).set(learned).where(sameMemory).returning({ id: paxMemory.id });
+      if (updated.length === 0) {
+        await db.insert(paxMemory).values({
+          organizationId,
+          userId: personUserId,
+          key: memory.key,
+          ...learned,
+        });
+      }
     }
 
-    logger.info(`[AtlasMemory] Stored ${extracted.length} memories for org ${organizationId}`);
+    logger.info(`[AtlasMemory] Stored ${extracted.length} memories for one person in org ${organizationId}`);
     return extracted.length;
   } catch (err: any) {
     logger.error('[AtlasMemory] processConversationMemories failed', err);

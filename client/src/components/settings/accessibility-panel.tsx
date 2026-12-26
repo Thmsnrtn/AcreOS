@@ -154,7 +154,7 @@ export function AccessibilityPanel() {
             <CardTitle>Motion</CardTitle>
           </div>
           <CardDescription>
-            AcreOS follows your device's reduce-motion setting automatically. Switch this on to
+            Eighty Chains follows your device's reduce-motion setting automatically. Switch this on to
             reduce motion here regardless of the device.
           </CardDescription>
         </CardHeader>

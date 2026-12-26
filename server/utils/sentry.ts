@@ -146,7 +146,7 @@ export const SENTRY_CHECK_TAG = "acreos_sentry_check";
 export async function sendSentryCheck(timeoutMs = 5000): Promise<SentryCheckResult> {
   if (!process.env.SENTRY_DSN) return { status: "not_configured" };
   if (!initialized) return { status: "not_initialized" };
-  const eventId = Sentry.captureMessage("AcreOS Sentry check (founder-initiated)", {
+  const eventId = Sentry.captureMessage("Eighty Chains Sentry check (founder-initiated)", {
     level: "info",
     tags: { [SENTRY_CHECK_TAG]: "1" },
   });

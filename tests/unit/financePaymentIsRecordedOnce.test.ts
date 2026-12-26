@@ -18,10 +18,9 @@ const S = vi.hoisted(() => ({
   posted: [] as Array<Record<string, unknown>>,
   byTxn: new Map<string, Record<string, unknown>>(),
   audit: 0,
-  owedFeeCents: 0,
   assessed: 0,
-  /** The instant each pre-assessment measured from (DEFECT-0265 (3)). */
-  assessedAt: [] as Date[],
+  /** What the note can take today; the posting rule refuses more when asked to. */
+  payoffCents: 1_005_000,
   lookupTxn: "",
   noteStatus: "active",
   balance: "10000.00",
@@ -34,11 +33,9 @@ const S = vi.hoisted(() => ({
 
 vi.mock("../../server/services/notes/servicedLateFees", async (orig) => ({
   ...(await orig<typeof import("../../server/services/notes/servicedLateFees")>()),
-  assessServicedNoteLateFee: async (_note: unknown, now: Date) => {
+  assessServicedNoteLateFee: async () => {
     S.assessed++;
-    S.assessedAt.push(now);
   },
-  outstandingServicedLateFeesCents: async () => S.owedFeeCents,
 }));
 
 vi.mock("../../server/middleware/roleGuard", () => ({
@@ -50,6 +47,7 @@ vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => {
   // The status predicate and the refusal's error type are the real ones.
   servicedNoteTakesPayment: real.servicedNoteTakesPayment,
   AchDebitInFlightError: real.AchDebitInFlightError,
+  MoreThanPayoffError: real.MoreThanPayoffError,
   postServicedNotePayment: async (input: Record<string, unknown>) => {
     // The real rule throws this from inside its locked transaction, which
     // rolls the posting back; only when asked to refuse.
@@ -59,6 +57,10 @@ vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => {
     const txn = input.transactionId as string;
     const prior = S.byTxn.get(txn);
     if (prior) return { outcome: "already_recorded", payment: prior };
+    // Likewise thrown from under the lock, by the allocation about to post.
+    if (input.refuseMoreThanPayoff === true && (input.amountCents as number) > S.payoffCents) {
+      throw new real.MoreThanPayoffError(S.payoffCents, 2_500);
+    }
     const payment = {
       id: S.posted.length + 1,
       noteId: (input.note as { id: number }).id,
@@ -144,9 +146,8 @@ beforeEach(() => {
   S.posted = [];
   S.byTxn = new Map();
   S.audit = 0;
-  S.owedFeeCents = 0;
   S.assessed = 0;
-  S.assessedAt = [];
+  S.payoffCents = 1_005_000;
   S.lookupTxn = "";
   S.noteStatus = "active";
   S.balance = "10000.00";
@@ -185,7 +186,7 @@ describe("a recorded payment is a real posting", () => {
     expect(S.posted[0].transactionId).toBe("op:5:op-key-0001");
     // `now` is the server's: the moment recorded, or the validated day the
     // money was received (DEFECT-0265 (3)) — never a browser timestamp.
-    expect(Object.keys(S.posted[0]).sort()).toEqual(["amountCents", "note", "now", "paymentMethod", "refuseIfAchDebitInFlight", "sendReceipt", "source", "transactionId"]);
+    expect(Object.keys(S.posted[0]).sort()).toEqual(["amountCents", "note", "now", "paymentMethod", "refuseIfAchDebitInFlight", "refuseMoreThanPayoff", "sendReceipt", "source", "transactionId"]);
     expect(S.posted[0].now).toBeInstanceOf(Date);
   });
 
@@ -196,9 +197,13 @@ describe("a recorded payment is a real posting", () => {
     expect(S.posted).toHaveLength(0);
   });
 
-  it("the payoff includes late fees owed — the quoted payoff is accepted, a cent more is refused (audit of 7cc7345)", async () => {
-    S.owedFeeCents = 2_500; // $25 assessed and unpaid
-    // $10,000.00 balance + $50.00 of interest + $25.00 of fees.
+  // 2026-12-21: this pinned the defect. "The quoted payoff" was built by hand
+  // here as balance + ONE MONTH's interest, a number the payoff quote never
+  // gives, and the route measured it with its own copy of the split. The
+  // posting rule measures now; servicedPayoffAndPartials.realdb.test.ts takes
+  // the real quote, posts it through this route and refuses a cent more.
+  it("the posting rule's payoff is the limit — that amount is accepted, a cent more is refused with the payoff", async () => {
+    S.payoffCents = 1_007_500;
     const exact = res();
     await (await handler())(req(body("10075.00"), "op-key-0100"), exact);
     expect(exact.statusCode).toBe(201);
@@ -206,7 +211,7 @@ describe("a recorded payment is a real posting", () => {
     await (await handler())(req(body("10075.01"), "op-key-0101"), over);
     expect(over.statusCode).toBe(400);
     expect(over.body).toMatchObject({ details: { payoffCents: 1_007_500, lateFeesIncludedCents: 2_500 } });
-    expect(S.assessed).toBeGreaterThan(0);
+    expect(S.posted).toHaveLength(1);
   });
 
   it("a retried payoff is replayed — not refused as 'more than the payoff' by the balance it just paid (audit of 9ed61f4)", async () => {
@@ -295,13 +300,14 @@ describe("a recorded payment is dated the day the money was received (DEFECT-026
   });
   afterEach(() => restore());
 
-  it("a named past day dates the posting AND the late-fee pre-assessment — noon UTC of that day", async () => {
+  // 2026-12-21: the route no longer assesses the fee itself; the posting rule
+  // does, from the same instant (backdatedPaymentLateFee.realdb.test.ts).
+  it("a named past day dates the posting — noon UTC of that day", async () => {
     const r = res();
     await (await handler())(req({ ...body("100.00"), receivedDate: "2026-10-03" }), r);
     expect(r.statusCode).toBe(201);
     const at = new Date("2026-10-03T12:00:00.000Z");
     expect(S.posted[0].now).toEqual(at);
-    expect(S.assessedAt).toEqual([at]);
   });
 
   it("no date is the moment it is recorded, as before", async () => {
@@ -309,7 +315,6 @@ describe("a recorded payment is dated the day the money was received (DEFECT-026
     await (await handler())(req(body("100.00")), r);
     expect(r.statusCode).toBe(201);
     expect(S.posted[0].now).toEqual(NOW);
-    expect(S.assessedAt).toEqual([NOW]);
   });
 
   it("today is the moment it is recorded, not noon", async () => {
