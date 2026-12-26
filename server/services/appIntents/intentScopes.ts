@@ -179,6 +179,7 @@ export const INTENT_META: Record<string, { door: CustomerDoor; scope: Scope | nu
   get_permit_gates: { door: "map", scope: "deal_read" },
   get_subdivision_decision: { door: "deals", scope: "deal_read" },
   get_lot_pricing: { door: "finance", scope: "financial_read" },
+  preview_lot_pricing: { door: "finance", scope: "financial_read" },
   record_tenant_sales_report: { door: "finance", scope: "financial_write" },
   calculate_amortization: { door: "finance", scope: "financial_read" },
   get_cashflow_summary: { door: "finance", scope: "financial_read" },

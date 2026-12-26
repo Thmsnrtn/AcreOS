@@ -209,6 +209,7 @@ describe("support variants — from day one, identical helpers, write pinned abs
       "get_permit_gates_view",
       "get_subdivision_decision_view",
       "get_lot_pricing_view",
+      "preview_lot_pricing_view",
       "get_notes_book",
       "get_note_delinquency_ladder_book",
       "get_note_acquisitions_view",
