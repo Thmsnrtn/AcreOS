@@ -1,6 +1,7 @@
 import { SESClient, SendEmailCommand, SendRawEmailCommand, GetSendQuotaCommand } from '@aws-sdk/client-ses';
 import { MAIN_DOMAIN, BRAND_EMAIL, PRODUCT_NAME, EMAIL_SENDER_NAME } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
+import { subjectForThisApp } from "../utils/deployEnvironment";
 import { storage } from '../storage';
 import { readIntegrationCredentials } from './integrationCredentials';
 import { emailCircuitBreaker } from '../utils/circuitBreaker';
@@ -1428,7 +1429,7 @@ export class EmailService {
         const rawMessage = buildRawMimeMessage({
           from: fromFormatted,
           to: toAddresses,
-          subject: options.subject,
+          subject: subjectForThisApp(options.subject),
           html: htmlBody,
           text: textBody,
           replyTo: options.replyTo,
