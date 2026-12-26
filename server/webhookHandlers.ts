@@ -658,62 +658,102 @@ export class WebhookHandlers {
         });
       } catch { /* non-fatal */ }
 
-      // Send subscription welcome email
-      try {
-        const { emailService } = await import('./services/emailService');
-        const org = await storage.getOrganization(organizationId);
-        if (org) {
-          const tierName = (org.subscriptionTier || 'starter').charAt(0).toUpperCase() + (org.subscriptionTier || 'starter').slice(1);
-          // Roadmap W1.3: this email previously hardcoded entitlements that
-          // disagreed with the real limits (and named a non-existent tier) —
-          // customers were told the wrong plan on day one. Render from
-          // TIER_LIMITS, the single source of truth, with unlimited (null)
-          // spelled out honestly.
-          // The canonical fold: a legacy solo/operator/empire org is told its
-          // real tier's limits, not the starter fallback.
-          const { TIER_LIMITS, limitsTierFor } = await import('@shared/billing/tier-limits');
-          const real = TIER_LIMITS[limitsTierFor(org.subscriptionTier || 'starter')];
-          const fmt = (n: number | null | undefined): string =>
-            n == null ? 'Unlimited' : n.toLocaleString('en-US');
-          const limits = {
-            leads: fmt(real.leads),
-            properties: fmt(real.properties),
-            // The shared monthly AI allowance, in dollars of included AI
-            // (founder decision 2026-10-08) — read from the canonical limit.
-            ai: real.aiAllowanceCents == null ? 'Unlimited' : `$${(real.aiAllowanceCents / 100).toFixed(2)} of included AI/month`,
-          };
-
-          // Find the user's email from session metadata or org owner
-          const userEmail = session.customer_email || session.metadata?.userEmail;
-          if (userEmail) {
-            await emailService.sendEmail({
-              to: userEmail,
-              subject: `Welcome to Eighty Chains ${tierName}!`,
-              html: `
-                <h2>Welcome to Eighty Chains ${tierName}!</h2>
-                <p>Your subscription is now active. Here's what's included in your plan:</p>
-                <ul>
-                  <li><strong>Leads:</strong> ${limits.leads}</li>
-                  <li><strong>Properties:</strong> ${limits.properties}</li>
-                  <li><strong>Included AI:</strong> ${limits.ai}</li>
-                </ul>
-                <p><a href="${appOrigin()}">Go to your dashboard</a></p>
-                <p>— The Eighty Chains Team</p>
-              `,
-              text: `Welcome to Eighty Chains ${tierName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${appOrigin()}`,
-            });
-            logger.info(`[webhook] Welcome email sent to ${userEmail} for ${tierName} plan`);
-          }
-        }
-      } catch (emailErr) {
-        logger.warn('[webhook] Could not send subscription welcome email (email service may not be configured)', emailErr instanceof Error ? emailErr : undefined);
-      }
+      await WebhookHandlers.sendPlanWelcome(session, organizationId);
     } catch (err) {
       // State-critical failure — propagate so processWebhook releases the
       // claim and Stripe redelivers (a swallowed error here = a customer
       // charged but never provisioned, silently).
       logger.error('[webhook] Error processing subscription checkout', err instanceof Error ? err : undefined);
       throw err;
+    }
+  }
+
+  /**
+   * "Welcome to your plan", sent when a plan checkout completes. Never throws:
+   * the customer has been charged and provisioned by the time this runs.
+   *
+   * Two things kept it from being right. It read the address from
+   * `customer_email` and `metadata.userEmail`; our checkout opens with an
+   * existing Stripe customer and sets neither, so nobody ever got it. Stripe
+   * puts the address on `customer_details.email`. And it named the plan from
+   * the org row, which still holds the OLD plan here: the plan arrives with
+   * `customer.subscription.updated`. So the plan is read from the subscription
+   * this checkout opened, the way that handler reads it.
+   */
+  static async sendPlanWelcome(session: Stripe.Checkout.Session, organizationId: number): Promise<void> {
+    try {
+      const org = await storage.getOrganization(organizationId);
+      if (!org) return;
+      const { ownerEmailOf } = await import('./services/autopilot/delegationRules');
+      const to = session.customer_details?.email || session.customer_email || (await ownerEmailOf(organizationId));
+      if (!to) {
+        logger.warn(`[webhook] plan welcome not sent: no email address for org ${organizationId}`);
+        return;
+      }
+
+      // Limits are rendered from TIER_LIMITS, the single source of truth, with
+      // unlimited (null) spelled out (roadmap W1.3). `limitsTierFor` folds the
+      // legacy solo/operator/empire names; an unknown name folds to free.
+      const { TIER_LIMITS, limitsTierFor } = await import('@shared/billing/tier-limits');
+      const bought = [await WebhookHandlers.planBoughtIn(session), session.metadata?.auto_renewal_plan, org.subscriptionTier]
+        .map(limitsTierFor)
+        .find((t) => t !== 'free');
+      if (!bought) {
+        // "Welcome to Free" would be wrong for someone who just paid.
+        logger.warn(`[webhook] plan welcome not sent: the plan org ${organizationId} bought is not known yet`);
+        return;
+      }
+      const planName = bought.charAt(0).toUpperCase() + bought.slice(1);
+      const real = TIER_LIMITS[bought];
+      const fmt = (n: number | null | undefined): string => (n == null ? 'Unlimited' : n.toLocaleString('en-US'));
+      const limits = {
+        leads: fmt(real.leads),
+        properties: fmt(real.properties),
+        // The shared monthly AI allowance, in dollars of included AI
+        // (founder decision 2026-10-08) — read from the canonical limit.
+        ai: real.aiAllowanceCents == null ? 'Unlimited' : `$${(real.aiAllowanceCents / 100).toFixed(2)} of included AI/month`,
+      };
+
+      const { emailService } = await import('./services/emailService');
+      await emailService.sendEmail({
+        to,
+        purpose: 'system',
+        organizationId,
+        // One welcome per checkout session: a redelivered webhook replays, it does not resend.
+        idempotencyKey: `plan-welcome:${session.id}`,
+        subject: `Welcome to Eighty Chains ${planName}!`,
+        html: `
+          <h2>Welcome to Eighty Chains ${planName}!</h2>
+          <p>Your subscription is now active. Here's what's included in your plan:</p>
+          <ul>
+            <li><strong>Leads:</strong> ${limits.leads}</li>
+            <li><strong>Properties:</strong> ${limits.properties}</li>
+            <li><strong>Included AI:</strong> ${limits.ai}</li>
+          </ul>
+          <p><a href="${appOrigin()}">Go to your dashboard</a></p>
+          <p>— The Eighty Chains Team</p>
+        `,
+        text: `Welcome to Eighty Chains ${planName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${appOrigin()}`,
+      });
+      logger.info(`[webhook] plan welcome sent for org ${organizationId} (${planName})`);
+    } catch (err) {
+      logger.warn('[webhook] plan welcome not sent', err instanceof Error ? err : undefined);
+    }
+  }
+
+  /** The plan on the subscription a checkout opened, or null when Stripe cannot say. */
+  private static async planBoughtIn(session: Stripe.Checkout.Session): Promise<string | null> {
+    const id = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+    if (!id) return null;
+    try {
+      const stripe = await getUncachableStripeClient();
+      const subscription = await stripe.subscriptions.retrieve(id, { expand: ['items.data.price.product'] });
+      const price = subscription.items.data[0]?.price;
+      const { tierForStripePriceId } = await import('@shared/billing/tier-pricing');
+      return (price?.product as Stripe.Product | undefined)?.metadata?.tier || tierForStripePriceId(price?.id);
+    } catch (err) {
+      logger.warn('[webhook] could not read the plan a checkout bought', err instanceof Error ? err : undefined);
+      return null;
     }
   }
 
