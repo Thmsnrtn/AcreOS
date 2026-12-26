@@ -65,7 +65,7 @@ function NotFoundForLearn() {
         </p>
         <div className="flex gap-2 justify-center">
           <Button asChild variant="default" data-testid="button-learn-back-home">
-            <Link href="/">Back to AcreOS</Link>
+            <Link href="/">Back to Eighty Chains</Link>
           </Button>
         </div>
       </div>
@@ -108,7 +108,7 @@ function LearnPrimerLoadError({ onRetry }: { onRetry: () => void }) {
             Try again
           </Button>
           <Button asChild variant="outline">
-            <Link href="/">Back to AcreOS</Link>
+            <Link href="/">Back to Eighty Chains</Link>
           </Button>
         </div>
       </div>
@@ -127,11 +127,11 @@ function buildSchema(content: LearnContent, canonicalUrl: string) {
     isAccessibleForFree: true,
     publisher: {
       "@type": "Organization",
-      name: "AcreOS",
+      name: "Eighty Chains",
       url: SITE_URL,
       logo: { "@type": "ImageObject", url: `${SITE_URL}/favicon.png` },
     },
-    author: { "@type": "Organization", name: "AcreOS", url: SITE_URL },
+    author: { "@type": "Organization", name: "Eighty Chains", url: SITE_URL },
     mainEntityOfPage: { "@type": "WebPage", "@id": canonicalUrl },
     about: [
       { "@type": "Thing", name: content.stateName },
@@ -159,7 +159,7 @@ function buildSchema(content: LearnContent, canonicalUrl: string) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "AcreOS", item: SITE_URL },
+      { "@type": "ListItem", position: 1, name: "Eighty Chains", item: SITE_URL },
       {
         "@type": "ListItem",
         position: 2,
@@ -290,7 +290,7 @@ export default function StateVerticalLandingPage() {
         <Button asChild variant="ghost" size="sm" data-testid="button-learn-back">
           <Link href="/">
             <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" />
-            Back to AcreOS
+            Back to Eighty Chains
           </Link>
         </Button>
       }
@@ -352,13 +352,13 @@ export default function StateVerticalLandingPage() {
         </section>
 
         <section className="mb-10" data-testid="section-learn-value">
-          <h2 className="text-2xl font-semibold mb-3">What AcreOS does for {content.stateName} operators</h2>
+          <h2 className="text-2xl font-semibold mb-3">What Eighty Chains does for {content.stateName} operators</h2>
           <p className="text-base leading-relaxed text-muted-foreground">
             {content.valueProp}
           </p>
           <div className="flex flex-col sm:flex-row gap-3 mt-5">
             <Button asChild size="lg" data-testid="button-learn-cta-primary">
-              <Link href="/auth?mode=register">Try AcreOS free</Link>
+              <Link href="/auth?mode=register">Try Eighty Chains free</Link>
             </Button>
             <Button asChild variant="outline" size="lg" data-testid="button-learn-cta-pricing">
               <Link href="/pricing">See pricing</Link>
@@ -471,7 +471,7 @@ export default function StateVerticalLandingPage() {
                 rel="noreferrer noopener"
                 className="underline"
               >
-                AcreOS Substack
+                Eighty Chains Substack
               </a>
               .
             </p>

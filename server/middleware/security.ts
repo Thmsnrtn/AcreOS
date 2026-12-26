@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { OWN_DOMAINS } from "@shared/brand";
 import type { Request, Response, NextFunction } from "express";
 import { e2eTestAuthEnabled } from "../auth/testAuth";
 import { sendError } from "../utils/errors";
@@ -147,8 +148,12 @@ if (process.env.NODE_ENV !== "production") {
 // Add production domain from APP_URL env var
 if (process.env.APP_URL) {
   try {
-    const appOrigin = new URL(process.env.APP_URL).origin;
-    ALLOWED_ORIGINS.push(appOrigin);
+    const appUrl = new URL(process.env.APP_URL);
+    ALLOWED_ORIGINS.push(appUrl.origin);
+    // Served on one of our own domains: accept the others too, so a page still
+    // open on the earlier address keeps working through a domain move. A
+    // staging or self-hosted APP_URL is none of them and gains nothing.
+    if (OWN_DOMAINS.includes(appUrl.hostname)) ALLOWED_ORIGINS.push(...OWN_DOMAINS.map((d) => `https://${d}`));
   } catch {
     // Invalid APP_URL, skip
   }

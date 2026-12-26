@@ -32,6 +32,7 @@ const LEAK = new RegExp(`${SENTINEL}|Failed query|update .* set`, "i");
 const h = vi.hoisted(() => ({
   updateConfig: vi.fn(),
   updateOpportunityStatus: vi.fn(),
+  getTopOpportunities: vi.fn(),
   getOrCreateConfig: vi.fn(),
   scoreParcel: vi.fn(),
   saveOpportunityScore: vi.fn(),
@@ -44,12 +45,14 @@ vi.mock("../../server/services/acquisitionRadar", () => ({
   acquisitionRadar: {
     updateConfig: h.updateConfig,
     updateOpportunityStatus: h.updateOpportunityStatus,
+    getTopOpportunities: h.getTopOpportunities,
     getOrCreateConfig: h.getOrCreateConfig,
     scoreParcel: h.scoreParcel,
     saveOpportunityScore: h.saveOpportunityScore,
   },
 }));
 
+import { RADAR_OPPORTUNITY_STATUSES } from "../../shared/schema";
 import radarRouter from "../../server/routes-acquisition-radar";
 
 function dbFault(): Error {
@@ -201,5 +204,45 @@ describe("PATCH /api/radar/opportunities/:id/status", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, opportunity: row });
     expect(h.updateOpportunityStatus).toHaveBeenCalledWith(9, 42, "contacted", "called owner");
+  });
+});
+
+// (2026-12-22) The status was any text. The alert job reads "new", so one saved
+// as "New" or "to call" left alerts and every filter without a word.
+describe("an opportunity's status comes from one list", () => {
+  const CHOICES = "The status must be one of: new, reviewed, contacted, in_progress, acquired, passed, expired.";
+
+  it.each(["New", "to call", "in progress", "toString", "pursued"])("saving %j is a 400 that names the choices", async (status) => {
+    const res = await request(app()).patch("/api/radar/opportunities/9/status").send({ status });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(CHOICES);
+    expect(h.updateOpportunityStatus).not.toHaveBeenCalled();
+  });
+
+  it("every status on the list can be saved and filtered on", async () => {
+    h.updateOpportunityStatus.mockResolvedValue({ id: 9 });
+    h.getTopOpportunities.mockResolvedValue([]);
+    expect(RADAR_OPPORTUNITY_STATUSES).toContain("new");
+    for (const status of RADAR_OPPORTUNITY_STATUSES) {
+      expect((await request(app()).patch("/api/radar/opportunities/9/status").send({ status })).status).toBe(200);
+      expect(h.updateOpportunityStatus.mock.calls.at(-1)![2]).toBe(status);
+      expect((await request(app()).get("/api/radar/opportunities").query({ status })).status).toBe(200);
+      expect(h.getTopOpportunities.mock.calls.at(-1)![1].status).toBe(status);
+    }
+  });
+
+  it.each(["status=New", "status=new&status=passed"])("filtering on ?%s is refused, not answered with an empty list", async (query) => {
+    const res = await request(app()).get(`/api/radar/opportunities?${query}`);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(CHOICES);
+    expect(h.getTopOpportunities).not.toHaveBeenCalled();
+  });
+
+  it("no status filter lists them all", async () => {
+    h.getTopOpportunities.mockResolvedValue([]);
+    for (const path of ["/api/radar/opportunities", "/api/radar/opportunities?status="]) {
+      expect((await request(app()).get(path)).status).toBe(200);
+      expect(h.getTopOpportunities.mock.calls.at(-1)![1].status).toBeUndefined();
+    }
   });
 });

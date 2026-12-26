@@ -309,7 +309,7 @@ describe.runIf(realDbAvailable)("Pax records a permit gate's status — real dat
     const r = await run(orgA, { parcel_id: parcelHeld, gate_key: "preliminary_plat", status: "submitted", fee_cents: 1_000 });
     expect(r.success).toBe(false);
     expect(JSON.stringify(r)).toContain(NOTHING);
-    expect(JSON.stringify(r)).toMatch(/waits until this parcel is marketable in AcreOS/);
+    expect(JSON.stringify(r)).toMatch(/waits until this parcel is marketable in Eighty Chains/);
     expect(await gateRow(checklistHeld, "preliminary_plat")).toEqual(before);
   });
 

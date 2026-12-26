@@ -93,7 +93,7 @@ const affirmative = (text: string, mention: RegExp) => clauses(text).filter((c) 
 
 /** Verbatim from main before W2-MHP — the overclaim this file exists to keep out. */
 const WAVE5_OVERCLAIM =
-  "AcreOS now models the home side too: the home-vs-lot rent split and POH/TOH mix are computed from the " +
+  "Eighty Chains now models the home side too: the home-vs-lot rent split and POH/TOH mix are computed from the " +
   "operator's OWN recorded rents (refused per lease when the split isn't recorded, never inferred); chattel " +
   "titles are RECORDED (title type, VIN, status) — a record they enter, never a DMV/registry verification or a " +
   "lien assertion; and utilities pass-through is billed by submeter (current minus prior read × rate) or RUBS " +
@@ -115,7 +115,7 @@ describe("mobile-home home-side claims", () => {
   it("reads its population (vacuity floor)", () => {
     expect(clientFiles.length).toBeGreaterThan(500);
     for (const [name, text] of SOURCES) expect(clauses(text).length, name).toBeGreaterThan(5);
-    expect(voice).toMatch(/AcreOS models pad inventory/);
+    expect(voice).toMatch(/Eighty Chains models pad inventory/);
     expect(SOURCES[1][1]).toMatch(/lot rent/);
     // The parse reached rendered copy, not just imports.
     expect(SOURCES[2][1]).toMatch(/Save home record/);
@@ -125,9 +125,9 @@ describe("mobile-home home-side claims", () => {
   it("the detector is falsified against the overclaim it guards (canaries)", () => {
     expect(affirmative(WAVE5_OVERCLAIM, CAPS.split.mention), "the Wave 5 split claim must read as a claim").not.toEqual([]);
     expect(affirmative(WAVE5_OVERCLAIM, CAPS.billback.mention), "the Wave 5 billback claim must read as a claim").not.toEqual([]);
-    expect(affirmative("AcreOS computes each park's POH/TOH split.", CAPS.split.mention)).not.toEqual([]);
+    expect(affirmative("Eighty Chains computes each park's POH/TOH split.", CAPS.split.mention)).not.toEqual([]);
     // …and reads a disclosure as a disclosure.
-    expect(affirmative("AcreOS does not compute the lot-vs-home rent split or a utility billback in the product.", CAPS.split.mention)).toEqual([]);
+    expect(affirmative("Eighty Chains does not compute the lot-vs-home rent split or a utility billback in the product.", CAPS.split.mention)).toEqual([]);
     expect(affirmative("Never imply an in-product split or billback.", CAPS.billback.mention)).toEqual([]);
   });
 
@@ -150,7 +150,7 @@ describe("mobile-home home-side claims", () => {
 
   // MH-DEF-3 (2026-12-19): the rule cut one way only. The billback gained its
   // first client caller (utility-billback-dialog.tsx, 2026-12-05) while the
-  // voice still said AcreOS has no in-product billback, and nothing failed: an
+  // voice still said Eighty Chains has no in-product billback, and nothing failed: an
   // underclaim is as wrong for a "Pax told me X" ticket as an overclaim. Now a
   // capability whose route a client file calls must be offered by the voice.
   it("a capability whose route a client file calls is offered by the voice, never only denied", () => {
@@ -162,12 +162,12 @@ describe("mobile-home home-side claims", () => {
 
   it("the detector reads the pre-MH-DEF-3 denial as offering nothing (canary)", () => {
     const denial =
-      "AcreOS does not compute the lot-vs-home rent split or a utility billback in the product. " +
+      "Eighty Chains does not compute the lot-vs-home rent split or a utility billback in the product. " +
       "Never imply title verification, an in-product split or billback, a submarket lot-rent comp, or an executed home sale.";
     expect(affirmative(denial, CAPS.billback.mention)).toEqual([]);
   });
 
-  it("while the split and the billback have no caller, the voice says AcreOS does not compute them", () => {
+  it("while the split and the billback have no caller, the voice says Eighty Chains does not compute them", () => {
     if (!called(CAPS.split.caller)) expect(voice).toMatch(/does not compute the lot-vs-home rent split/i);
     if (!called(CAPS.billback.caller)) expect(voice).toMatch(/or a utility billback in the product/i);
   });

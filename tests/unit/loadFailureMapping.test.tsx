@@ -40,13 +40,14 @@ describe("Retry-After is read from the response, never guessed", () => {
 describe("QueryErrorState: each failure says what is true", () => {
   it("429 + Retry-After: names the wait, does not say it cannot reach us", async () => {
     const r = await render(new ApiError(429, "Too many requests", null, 17));
-    expect(r.description).toContain("Too many refreshes — try again in 17 seconds");
+    // 2026-12-21: the wording scolded a person for opening pages ("Slow down", "Too many refreshes").
+    expect(r.description).toContain("This hasn't loaded yet. Try again in 17 seconds");
     expect(r.description).not.toMatch(/can't reach/i);
     expect(r.title).not.toBe("Offline");
   });
   it("429 with no header: says so without inventing a number", async () => {
     const r = await render(new ApiError(429, "Too many requests", null));
-    expect(r.description).toContain("try again in a moment");
+    expect(r.description).toContain("Try again in a moment");
     expect(r.description).not.toMatch(/\d+ seconds?/);
   });
   it("1 second is singular", async () => {
@@ -54,7 +55,7 @@ describe("QueryErrorState: each failure says what is true", () => {
   });
   it("a plan cap (429 with the plan-limit code) is not a rate limit", async () => {
     const r = await render(new ApiError(429, "You have reached your lead limit", { error: "PLAN_LIMIT_REACHED", message: "You have reached your lead limit" } as never));
-    expect(r.description).not.toContain("Too many refreshes");
+    expect(r.description).not.toContain("hasn't loaded yet");
     expect(r.title).toBe("Not available on your plan");
   });
   it("403: access, not connectivity", async () => {

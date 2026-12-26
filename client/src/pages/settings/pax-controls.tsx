@@ -51,7 +51,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOrganization } from "@/hooks/use-organization";
-import { planMayListByok } from "@/lib/byok-plan";
+import { planMayListByok, tierInEffect } from "@/lib/byok-plan";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -1705,7 +1705,7 @@ function Connections() {
   const { data: organization, isError: orgFailed, refetch: refetchOrg } = useOrganization();
   const byok = useQuery<ByokResponse>({
     queryKey: ["/api/byok"],
-    enabled: planMayListByok(organization?.subscriptionTier),
+    enabled: planMayListByok(tierInEffect(organization)),
     queryFn: () => getJson<ByokResponse>("/api/byok"),
   });
   const mailbox = useQuery<MailboxResponse>({

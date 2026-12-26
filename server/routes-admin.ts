@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction, RequestHandler } from "express";
+import { APP_ORIGIN } from "@shared/brand";
 import { limitsTierFor } from "@shared/billing/tier-limits";
 import { monthlyRevenueCentsFor, type BillingInterval } from "@shared/billing/tier-pricing";
 import { maskAdAccountSecret } from "./services/founderAdAccountSecrets";
@@ -21,7 +22,6 @@ import {
   systemActivity,
   computeSla,
   auditLog,
-  mailingOrderPieces,
   mailingOrders,
   agentTasks,
   evolutionHistory,
@@ -33,13 +33,17 @@ import {
 import { seedDemoDataForOrg } from "./services/onboarding/demoDataSeeder";
 import type { LookupCategory } from "./services/data-source-broker";
 import { benchmarkFor, BENCHMARK_KEYS } from "./services/benchmarks";
+import { campaignReplyRate } from "@shared/outreach/campaignReplies";
+import { withLoggedReplies } from "./storage/campaignReplies";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
 import { alertingService } from "./services/alerting";
 import { isFounderIdentity } from "./services/founder";
+import { caseForCaller, casesForCaller, notFromSomeoneElsesTicket } from "./services/support/ticketAccess";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getUserId, getOrganization, getClerkAuth, type AuthenticatedRequest } from "./types/request";
 
@@ -149,9 +153,8 @@ export function registerAdminRoutes(app: Express): void {
   // Get user's support cases
   api.get("/api/support/cases", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization;
       const { status } = req.query as { status?: string };
-      const cases = await storage.getSupportCases(org.id, status);
+      const cases = await casesForCaller(req, status);
       const casesWithSla = cases.map((c) => {
         const sla = computeSla(c.priority, c.createdAt!);
         return {
@@ -179,12 +182,11 @@ export function registerAdminRoutes(app: Express): void {
   api.get("/api/support/cases/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       const messages = await storage.getSupportMessages(org.id, caseId);
       const actions = await storage.getSupportActions(org.id, caseId);
@@ -200,15 +202,15 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/support/cases/:id/messages", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
       const parsed = supportCaseMessageSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { message } = parsed.data;
 
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       if (supportCase.status === "closed" || supportCase.status === "resolved") {
         return Errors.badRequest(res, "This case is already closed");
@@ -233,15 +235,15 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/support/cases/:id/rate", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
       const parsed = supportCaseRatingSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { rating } = parsed.data;
 
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       const { supportBrainService } = await import("./services/supportBrain");
       await supportBrainService.rateSatisfaction(org.id, caseId, rating);
@@ -257,12 +259,12 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/support/cases/:id/resolve", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const caseId = parseInt(routeParam(req.params.id));
 
-      const supportCase = await storage.getSupportCase(org.id, caseId);
-      if (!supportCase || supportCase.organizationId !== org.id) {
+      const supportCase = await caseForCaller(req, routeParam(req.params.id));
+      if (!supportCase) {
         return Errors.notFound(res, "Case");
       }
+      const caseId = supportCase.id;
 
       const { supportBrainService } = await import("./services/supportBrain");
       await supportBrainService.resolveCase(org.id, caseId, "Resolved by user", "user");
@@ -2732,15 +2734,13 @@ export function registerAdminRoutes(app: Express): void {
         queueNames.map(async (name) => {
           const q = new Queue(name, { connection });
           const counts = await q.getJobCounts(
-            "waiting", "active", "completed", "failed", "delayed", "paused"
+            "waiting", "active", "completed", "failed", "delayed"
           );
-          const emptyJobs: Awaited<ReturnType<typeof q.getJobs>> = [];
-          const [waiting, active, completed, failed, delayed] = await Promise.all([
+          const [waiting, active, failed, delayed] = await Promise.all([
             q.getJobs(["waiting"], 0, 9),
             q.getJobs(["active"], 0, 9),
             q.getJobs(["failed"], 0, 9),
             q.getJobs(["delayed"], 0, 9),
-            Promise.resolve(emptyJobs),
           ]);
           await q.close();
           return {
@@ -2840,7 +2840,7 @@ export function registerAdminRoutes(app: Express): void {
       const org = req.organization;
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
-      const alerts = await proactiveMonitor.getAllAlerts(org.id, limit);
+      const alerts = await proactiveMonitor.getAllAlerts(org.id, limit, await leadViewerForRequest(req));
       res.json({ alerts, count: alerts.length });
     } catch (err) {
       Errors.internal(res, err);
@@ -2963,7 +2963,7 @@ export function registerAdminRoutes(app: Express): void {
           priority: "critical",
           status: hasEnv("APP_URL") && !process.env.APP_URL?.includes("localhost") ? "complete" : "incomplete",
           section: "section-config",
-          helpText: "Set APP_URL environment variable to your production domain (e.g. https://app.acreos.io)",
+          helpText: `Set APP_URL environment variable to your production domain (e.g. ${APP_ORIGIN})`,
         },
         {
           key: "founder_email",
@@ -3051,7 +3051,7 @@ export function registerAdminRoutes(app: Express): void {
         {
           key: "growth_ads_connected",
           label: "Meta growth ad account connected",
-          description: "Required to launch paid acquisition campaigns for AcreOS",
+          description: "Required to launch paid acquisition campaigns for Eighty Chains",
           priority: "growth",
           status: Number(adAccounts) > 0 ? "complete" : "incomplete",
           section: "section-growth",
@@ -3211,7 +3211,7 @@ export function registerAdminRoutes(app: Express): void {
   });
 
   // ============================================
-  // GROWTH / AD MARKETING (AcreOS customer acquisition)
+  // GROWTH / AD MARKETING (Eighty Chains customer acquisition)
   // ============================================
 
   api.get("/api/founder/growth/attribution", isAuthenticated, isFounderAdmin, async (req, res) => {
@@ -3544,7 +3544,7 @@ export function registerAdminRoutes(app: Express): void {
         totalOrgs: paidOrgs.length,
       };
 
-      let summary = `AcreOS is running ${paidOrgs.length} paying organizations at $${totalMrr.toLocaleString()} MRR. ${newSignups24h > 0 ? `${newSignups24h} new signup${newSignups24h > 1 ? 's' : ''} in the last 24 hours.` : 'No new signups in the last 24 hours.'} ${atRiskOrgs > 0 ? `${atRiskOrgs} organization${atRiskOrgs > 1 ? 's' : ''} require attention — dunning stage elevated.` : 'No organizations in dunning risk.'} ${unresolvedAlerts > 0 ? `${unresolvedAlerts} unresolved system alert${unresolvedAlerts > 1 ? 's' : ''} pending review.` : 'All system alerts clear.'} Background jobs running autonomously — lead nurturing, campaign optimization, and finance agent are all active.`;
+      let summary = `Eighty Chains is running ${paidOrgs.length} paying organizations at $${totalMrr.toLocaleString()} MRR. ${newSignups24h > 0 ? `${newSignups24h} new signup${newSignups24h > 1 ? 's' : ''} in the last 24 hours.` : 'No new signups in the last 24 hours.'} ${atRiskOrgs > 0 ? `${atRiskOrgs} organization${atRiskOrgs > 1 ? 's' : ''} require attention — dunning stage elevated.` : 'No organizations in dunning risk.'} ${unresolvedAlerts > 0 ? `${unresolvedAlerts} unresolved system alert${unresolvedAlerts > 1 ? 's' : ''} pending review.` : 'All system alerts clear.'} Background jobs running autonomously — lead nurturing, campaign optimization, and finance agent are all active.`;
 
       // Optionally enrich with GPT-4o if configured
       try {
@@ -3555,7 +3555,7 @@ export function registerAdminRoutes(app: Express): void {
             model: "openai/gpt-4o",
             messages: [{
               role: "user",
-              content: `You are the AI co-pilot for AcreOS, a SaaS platform for real estate professionals. Write a crisp 2-3 sentence executive briefing for the founder based on these metrics:
+              content: `You are the AI co-pilot for Eighty Chains, a SaaS platform for real estate professionals. Write a crisp 2-3 sentence executive briefing for the founder based on these metrics:
 
 - Total MRR: $${totalMrr}
 - Paying organizations: ${paidOrgs.length}
@@ -3706,6 +3706,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const details = typeof rawDetails === "string" && rawDetails.trim().length > 0
         ? rawDetails.slice(0, 1000)
         : "Manually resolved";
+      const { alertIsHidden } = await import("./services/portfolioHealth");
+      if (await alertIsHidden(org.id, await leadViewerForRequest(req), alertId)) return Errors.notFound(res, "Alert");
       const { proactiveMonitor } = await import("./services/proactiveMonitor");
       const resolved = await proactiveMonitor.autoResolveAlert(alertId, details, "user", {
         organizationId: org.id,
@@ -3745,7 +3747,7 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         model: "openai/gpt-4o",
         messages: [{
           role: "system",
-          content: `You are the founder of AcreOS writing a personal support reply. AcreOS is a CRM and operating system for real estate professionals. Be helpful, warm, direct, and knowledgeable. The customer is a ${org?.subscriptionTier || 'free'} tier subscriber named from org "${sanitizePromptInline(org?.name || "Unknown", { source: "org.name" })}". Sign off as "– The AcreOS Team". Do not be overly formal. Aim for 2-4 sentences unless the issue requires more.`,
+          content: `You are the founder of Eighty Chains writing a personal support reply. Eighty Chains is a CRM and operating system for real estate professionals. Be helpful, warm, direct, and knowledgeable. The customer is a ${org?.subscriptionTier || 'free'} tier subscriber named from org "${sanitizePromptInline(org?.name || "Unknown", { source: "org.name" })}". Sign off as "– The Eighty Chains Team". Do not be overly formal. Aim for 2-4 sentences unless the issue requires more.`,
         }, {
           role: "user",
           content: `Support ticket: ${sanitizePromptInline(ticket.subject ?? "", { source: "ticket.subject" })}\n\nConversation:\n${wrapUntrusted(conversation, "support-ticket-conversation")}\n\nWrite a helpful, resolution-focused reply:`,
@@ -3781,7 +3783,11 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
           .where(eq(supportTickets.id, ticketId));
       }
 
-      res.json({ ok: true, resolved: !!resolve });
+      // The shared email step; it never throws, and the reply stands either way.
+      const { emailSupportReplyToCustomer } = await import("./services/customerComms/supportReply");
+      const email = await emailSupportReplyToCustomer({ ticketId, fromFounderDesk: true, content: message, agentName: "Founder" });
+
+      res.json({ ok: true, resolved: !!resolve, emailed: email.emailed, emailNote: email.note });
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -4059,53 +4065,22 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
 
       // Get mailing orders for this campaign
       const orders = await db
-        .select({ id: mailingOrders.id, totalPieces: mailingOrders.totalPieces,
+        .select({ id: mailingOrders.id, sentPieces: mailingOrders.sentPieces,
                   totalCost: mailingOrders.totalCost, completedAt: mailingOrders.completedAt,
                   createdAt: mailingOrders.createdAt })
         .from(mailingOrders)
         .where(and(eq(mailingOrders.organizationId, org.id), eq(mailingOrders.campaignId, campaignId)));
 
-      const totalSent = orders.reduce((s, o) => s + (o.totalPieces || 0), 0);
+      // Pieces that went out, the same count as the campaign's "Total sent".
+      const totalSent = orders.reduce((s, o) => s + (o.sentPieces || 0), 0);
       const totalCostCents = orders.reduce((s, o) => s + (o.totalCost || 0), 0);
 
-      // Get all pieces for these orders
-      const orderIds = orders.map(o => o.id);
-      let attributedLeads = 0;
-
-      if (orderIds.length > 0) {
-        const pieces = await db
-          .select({
-            id: mailingOrderPieces.id,
-            leadId: mailingOrderPieces.leadId,
-            recipientAddressLine1: mailingOrderPieces.recipientAddressLine1,
-            recipientZipCode: mailingOrderPieces.recipientZipCode,
-            createdAt: mailingOrderPieces.createdAt,
-          })
-          .from(mailingOrderPieces)
-          .where(inArray(mailingOrderPieces.mailingOrderId, orderIds));
-
-        // Count leads that were updated/created within 30 days of a mail piece
-        const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-        const leadIds = pieces.map(p => p.leadId).filter(Boolean) as number[];
-        if (leadIds.length > 0) {
-          const matchedLeads = await db
-            .select({ id: leads.id, updatedAt: leads.updatedAt, status: leads.status })
-            .from(leads)
-            .where(and(eq(leads.organizationId, org.id), inArray(leads.id, leadIds)));
-
-          for (const lead of matchedLeads) {
-            const piece = pieces.find(p => p.leadId === lead.id);
-            if (piece && lead.updatedAt) {
-              const diff = new Date(lead.updatedAt).getTime() - new Date(piece.createdAt!).getTime();
-              if (diff >= 0 && diff <= thirtyDaysMs && lead.status !== 'new') {
-                attributedLeads++;
-              }
-            }
-          }
-        }
-      }
-
-      const responseRate = totalSent > 0 ? (attributedLeads / totalSent) * 100 : 0;
+      // Logged replies only (server/storage/campaignReplies.ts). This counted
+      // any mailed lead whose row was edited within 30 days, so a bulk tag or
+      // the scoring job read as responses.
+      const [{ totalResponded }] = await withLoggedReplies(org.id, [{ id: campaignId, totalResponded: null }]);
+      const attributedLeads = totalResponded ?? 0;
+      const responseRate = campaignReplyRate(attributedLeads, totalSent);
       const costPerResponse = attributedLeads > 0 ? totalCostCents / attributedLeads / 100 : null;
 
       // Estimated delivery: first order's createdAt + 7 days (midpoint 3-10)
@@ -4118,7 +4093,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
         totalSent,
         totalCostCents,
         attributedResponses: attributedLeads,
-        responseRate: parseFloat(responseRate.toFixed(2)),
+        // Null when no reply is logged: that is not a measured 0%.
+        responseRate: responseRate === null ? null : parseFloat(responseRate.toFixed(2)),
         costPerResponse,
         estimatedDeliveryDate,
         // Was `industryBenchmarkMin: 1, industryBenchmarkMax: 3` — two uncited
@@ -4319,7 +4295,8 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const memories = await db
         .select()
         .from(paxMemory)
-        .where(eq(paxMemory.organizationId, org.id))
+        // What Pax noted from a support ticket is for the person who opened it.
+        .where(and(eq(paxMemory.organizationId, org.id), notFromSomeoneElsesTicket(paxMemory.sourceTicketId, getUserId(req))))
         .orderBy(desc(paxMemory.createdAt))
         .limit(100);
       // The panel (pax-memory-panel.tsx) renders memory.content; pax_memory has
@@ -4348,7 +4325,11 @@ Tone: confident, data-driven, executive. Lead with what's working. Flag concerns
       const memoryId = Number(routeParam(req.params.id));
       const { paxMemory } = await import("@shared/schema");
       await db.delete(paxMemory)
-        .where(and(eq(paxMemory.id, memoryId), eq(paxMemory.organizationId, org.id)));
+        .where(and(
+          eq(paxMemory.id, memoryId),
+          eq(paxMemory.organizationId, org.id),
+          notFromSomeoneElsesTicket(paxMemory.sourceTicketId, getUserId(req)),
+        ));
       res.json({ success: true });
     } catch (err) {
       Errors.internal(res, err);

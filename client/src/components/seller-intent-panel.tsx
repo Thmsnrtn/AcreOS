@@ -235,8 +235,8 @@ export function SellerIntentPanel({ leads }: Props) {
                       className="h-9 w-9 p-0 min-h-9 min-w-9"
                     >
                       <Link
-                        href={`/leads?highlight=${lead.id}`}
-                        aria-label={`Open ${leadName} in leads`}
+                        href={`/leads/${lead.id}`}
+                        aria-label={`Open ${leadName}`}
                       >
                         <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                       </Link>

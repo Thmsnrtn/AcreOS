@@ -199,7 +199,7 @@ export async function paxRecordPermitGateStatus(
   const { taxHoldRefusal } = await import("../services/tax/landExit");
   const hold = await taxHoldRefusal(orgId, parcel.id, "A permit step");
   if (hold) {
-    return gateRefusal(hold.message, "Record the gate once the parcel is marketable in AcreOS");
+    return gateRefusal(hold.message, "Record the gate once the parcel is marketable in Eighty Chains");
   }
 
   const { clock } = await import("../utils/clock");
@@ -270,7 +270,7 @@ export async function paxRecordPermitGateStatus(
       changed,
       message: `${description}.`,
       note:
-        "This is the operator's own record of the gate. AcreOS never files with a county; recording a status here does not submit anything or confirm anything with the county.",
+        "This is the operator's own record of the gate. Eighty Chains never files with a county; recording a status here does not submit anything or confirm anything with the county.",
     },
     receipt: {
       before: { parcelId: parcel.id, checklistId: before.checklistId, ...beforeSnap },

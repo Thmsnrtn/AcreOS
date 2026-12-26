@@ -10,7 +10,7 @@
 //     active subscriber 30 days past that first payment ($98 when the
 //     referee is on annual billing), plus milestone bonuses: +$100 at the
 //     referrer's 5th lifetime conversion, +$250 at the 10th.
-//   - All credits redeem only against AcreOS invoices (Stripe customer
+//   - All credits redeem only against Eighty Chains invoices (Stripe customer
 //     balance); no cash out. Self-referral blocked upstream.
 //
 // WHY THE TRIGGER MOVED (2026-09-01): the old trigger was the referred
@@ -130,7 +130,7 @@ export async function markReferralPaid(orgId: number): Promise<{ marked: boolean
     const rows = Array.isArray(claimed) ? claimed : (claimed as { rows?: Array<{ id: number }> }).rows ?? [];
     if (rows.length === 0) return { marked: false }; // raced
 
-    await creditOrg(orgId, REFERRAL_REWARD_CENTS, "AcreOS referral — your first month is on us");
+    await creditOrg(orgId, REFERRAL_REWARD_CENTS, "Eighty Chains referral — your first month is on us");
     logger.info("[referral-reward] referred org paid — referee credited, retention clock started", {
       metadata: { referralId: referral.id, refereeOrgId: orgId },
     });
@@ -214,7 +214,7 @@ export async function matureReferralRewards(): Promise<{ converted: number; void
       const referrerOrgId = referrerMember?.organizationId;
 
       if (referrerOrgId) {
-        await creditOrg(referrerOrgId, referrerCents, "AcreOS referral reward — your referral converted");
+        await creditOrg(referrerOrgId, referrerCents, "Eighty Chains referral reward — your referral converted");
 
         // Milestone bonuses, granted exactly at the crossing conversion.
         const countRows = await db.execute<{ n: string }>(sql`
@@ -226,7 +226,7 @@ export async function matureReferralRewards(): Promise<{ converted: number; void
           : (countRows as { rows?: Array<{ n: string }> }).rows ?? [])[0]?.n ?? 0);
         const bonus = REFERRAL_MILESTONES[n];
         if (bonus) {
-          await creditOrg(referrerOrgId, bonus, `AcreOS referral milestone — ${n} conversions`);
+          await creditOrg(referrerOrgId, bonus, `Eighty Chains referral milestone — ${n} conversions`);
           logger.info("[referral-reward] milestone bonus granted", {
             metadata: { referrerOrgId, conversions: n, bonusCents: bonus },
           });

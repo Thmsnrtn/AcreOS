@@ -60,7 +60,7 @@ function TierGatingPrompt() {
         className="text-muted-foreground mb-4 max-w-[280px]"
         data-testid="text-tier-upgrade-prompt"
       >
-        Team messaging is available on plans with 2 or more seats. Upgrade to Starter or higher to collaborate with your team in real-time.
+        Team messaging is available on plans with 2 or more seats. Upgrade to Pro or higher to collaborate with your team in real-time.
       </p>
       <Button asChild>
         <Link href="/settings">
@@ -79,6 +79,7 @@ function ConversationList({
   onNewConversation,
   currentUserId,
   teamMembers,
+  canWrite,
 }: {
   conversations: ConversationWithDetails[];
   isLoading: boolean;
@@ -86,6 +87,8 @@ function ConversationList({
   onNewConversation: () => void;
   currentUserId: string;
   teamMembers: { userId: string; displayName: string | null }[];
+  /** False when the plan no longer has the seats: old messages stay readable. */
+  canWrite: boolean;
 }) {
   const getConversationDisplayName = (conv: ConversationWithDetails) => {
     if (conv.name) return conv.name;
@@ -124,16 +127,18 @@ function ConversationList({
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between gap-2 p-3 border-b">
         <h3 className="font-semibold m-0">Messages</h3>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          onClick={onNewConversation}
-          aria-label="New conversation"
-          data-testid="button-new-conversation"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-        </Button>
+        {canWrite && (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={onNewConversation}
+            aria-label="New conversation"
+            data-testid="button-new-conversation"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+          </Button>
+        )}
       </div>
 
       <ScrollArea className="flex-1">
@@ -253,11 +258,13 @@ function ChatView({
   onBack,
   currentUserId,
   teamMembers,
+  canWrite,
 }: {
   conversation: ConversationWithDetails;
   onBack: () => void;
   currentUserId: string;
   teamMembers: { userId: string; displayName: string | null }[];
+  canWrite: boolean;
 }) {
   const [messageInput, setMessageInput] = useState("");
   const messagesEndRef = useRef<HTMLLIElement>(null);
@@ -419,6 +426,11 @@ function ChatView({
       </ScrollArea>
 
       <Separator />
+      {!canWrite ? (
+        <p className="p-3 text-sm text-muted-foreground m-0" data-testid="text-messaging-read-only">
+          You can read these messages on your current plan. Sending new ones needs Pro or higher.
+        </p>
+      ) : (
       <div className="p-3 flex items-center gap-2">
         <Input
           placeholder="Type a message…"
@@ -445,6 +457,7 @@ function ChatView({
           )}
         </Button>
       </div>
+      )}
     </div>
   );
 }
@@ -466,6 +479,8 @@ function ConversationTrayContent({ onClose }: { onClose?: () => void }) {
   
   const hasMessagingAccess = seatInfo?.hasTeamMessaging ?? false;
   
+  // Asked on any plan: after a trial or a downgrade the server still serves the
+  // conversations the org already has (reading stays; writing needs the seats).
   const { data: conversations = [], isLoading: isConversationsLoading } = useQuery<ConversationWithDetails[]>({
     queryKey: ["/api/team-messaging/conversations"],
     queryFn: async () => {
@@ -476,8 +491,8 @@ function ConversationTrayContent({ onClose }: { onClose?: () => void }) {
       if (!res.ok) throw new Error("Failed to fetch conversations");
       return res.json();
     },
-    enabled: hasMessagingAccess,
-    refetchInterval: 10000,
+    enabled: seatInfo !== undefined,
+    refetchInterval: hasMessagingAccess ? 10000 : false,
   });
 
   const createConversationMutation = useMutation({
@@ -524,7 +539,7 @@ function ConversationTrayContent({ onClose }: { onClose?: () => void }) {
     }
   };
 
-  if (isSeatInfoLoading) {
+  if (isSeatInfoLoading || (!hasMessagingAccess && isConversationsLoading)) {
     return (
       <div role="status" aria-busy="true" aria-live="polite" className="p-3 space-y-2">
         <span className="sr-only">Loading messaging settings</span>
@@ -541,7 +556,7 @@ function ConversationTrayContent({ onClose }: { onClose?: () => void }) {
     );
   }
 
-  if (!hasMessagingAccess) {
+  if (!hasMessagingAccess && conversations.length === 0) {
     return <TierGatingPrompt />;
   }
 
@@ -564,6 +579,7 @@ function ConversationTrayContent({ onClose }: { onClose?: () => void }) {
         onBack={handleBack}
         currentUserId={currentUserId}
         teamMembers={teamMembers}
+        canWrite={hasMessagingAccess}
       />
     );
   }
@@ -576,6 +592,7 @@ function ConversationTrayContent({ onClose }: { onClose?: () => void }) {
       onNewConversation={handleNewConversation}
       currentUserId={currentUserId}
       teamMembers={teamMembers}
+      canWrite={hasMessagingAccess}
     />
   );
 }

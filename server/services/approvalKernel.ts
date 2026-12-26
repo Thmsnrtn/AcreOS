@@ -33,6 +33,7 @@ import { logger } from "../utils/logger";
 import { wsServer } from "../websocket";
 import { dispatchForTool, type PaxAskOrigin, type PaxAskSourceRef } from "@shared/pax-controls";
 import { clock } from "../utils/clock";
+import type { LeadViewer } from "./noticeLeadScope";
 
 /**
  * Tools that require an explicit human approval before execution
@@ -234,7 +235,13 @@ const PAX_NEEDS_YOU_EVENT = "pax.needs_you";
 async function publishNeedsYou(organizationId: number): Promise<void> {
   try {
     const count = await countPendingActions(organizationId);
-    wsServer.broadcastToOrg(organizationId, PAX_NEEDS_YOU_EVENT, { count });
+    // The count is the organization's. A member limited to their own leads has a
+    // smaller list, so theirs carries no number and the client reads its own.
+    const { usersToSkip } = await import("./noticeLeadScope");
+    const limited = await usersToSkip(organizationId, null).catch(() => null);
+    if (limited?.size === 0) return wsServer.broadcastToOrg(organizationId, PAX_NEEDS_YOU_EVENT, { count });
+    if (limited) wsServer.broadcastToOrg(organizationId, PAX_NEEDS_YOU_EVENT, { count }, (userId) => !limited.has(userId));
+    wsServer.broadcastToOrg(organizationId, PAX_NEEDS_YOU_EVENT, {}, limited ? (userId) => limited.has(userId) : undefined);
   } catch (err) {
     logger.warn(
       `[approvalKernel] failed to publish ${PAX_NEEDS_YOU_EVENT} over WebSocket (poll fallback remains)`,
@@ -281,8 +288,15 @@ export async function listPendingActions(
     .limit(cap);
 }
 
-/** Badge count: how many live actions await a tap in this org. Same predicate as the list. */
-export async function countPendingActions(organizationId: number): Promise<number> {
+/** The live asks a member limited to their own leads may see. The rows, because the rule reads what each one names. */
+async function liveAsksFor(organizationId: number, viewer: LeadViewer): Promise<PendingAction[]> {
+  const { asksVisibleTo } = await import("./noticeLeadScope");
+  return asksVisibleTo(organizationId, viewer, await db.select().from(pendingActions).where(livePendingPredicate(organizationId)));
+}
+
+/** Badge count: how many live actions await a tap in this org, or of those, how many `viewer` may see. Same predicate as the list. */
+export async function countPendingActions(organizationId: number, viewer?: LeadViewer): Promise<number> {
+  if (viewer?.scope) return (await liveAsksFor(organizationId, viewer)).length;
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(pendingActions)
@@ -296,7 +310,12 @@ export async function countPendingActions(organizationId: number): Promise<numbe
  * morningBriefSections.ts). Read-only, and the SAME predicate as the list and
  * the badge, so the brief can never name an ask the queue does not show.
  */
-export async function countPendingActionsByTool(organizationId: number): Promise<Record<string, number>> {
+export async function countPendingActionsByTool(organizationId: number, viewer?: LeadViewer): Promise<Record<string, number>> {
+  if (viewer?.scope) {
+    const mine: Record<string, number> = {};
+    for (const ask of await liveAsksFor(organizationId, viewer)) mine[ask.toolName] = (mine[ask.toolName] ?? 0) + 1;
+    return mine;
+  }
   const rows = await db
     .select({ toolName: pendingActions.toolName, count: sql<number>`count(*)::int` })
     .from(pendingActions)

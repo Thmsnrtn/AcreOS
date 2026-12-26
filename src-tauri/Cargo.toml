@@ -1,8 +1,8 @@
 [package]
-name = "acreos"
+name = "eighty-chains"
 version = "1.0.0"
-description = "AcreOS - Real Estate Platform"
-authors = ["AcreOS Team"]
+description = "Eighty Chains - Real Estate Platform"
+authors = ["Eighty Chains Team"]
 license = "MIT"
 repository = ""
 edition = "2021"

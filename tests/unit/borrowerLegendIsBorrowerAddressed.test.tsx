@@ -7,8 +7,8 @@
  * you provided" and to check them "with your attorney or CPA"; the lender's
  * §1026.41 statement told the borrower it "may be incomplete or contain
  * errors"; the account statement and the payoff quote said nothing about who
- * AcreOS is. Now every borrower artifact carries one legend
- * (shared/notes/borrowerLegend.ts): the lender keeps the account, AcreOS is
+ * Eighty Chains is. Now every borrower artifact carries one legend
+ * (shared/notes/borrowerLegend.ts): the lender keeps the account, Eighty Chains is
  * the software the lender uses, it is not the lender or servicer, it holds no
  * payment, and a wrong-looking figure goes to the lender.
  *
@@ -19,7 +19,7 @@
  *   3. the portal account statement (renderBorrowerStatementPdf, type statement)
  *   4. the payoff quote PDF         (borrowerPayoffQuoteRoute.test.ts (7))
  * Out of it, on purpose: the settlement-rail payoff letter, which already
- * says AcreOS does not receive or hold payoff funds and also goes to closing
+ * says Eighty Chains does not receive or hold payoff funds and also goes to closing
  * agents; and the borrower Form 1098 copy, whose posture is founder item N-G6.
  */
 import { readFileSync } from "node:fs";
@@ -28,7 +28,8 @@ import { describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-vi.mock("@/hooks/use-white-label", () => ({ useBrandName: () => "AcreOS" }));
+// 2026-12-21: the name comes from shared/brand.ts, as it does in the hook.
+vi.mock("@/hooks/use-white-label", async () => { const { PRODUCT_NAME } = await import("@shared/brand"); return { useBrandName: () => PRODUCT_NAME }; });
 vi.mock("@/components/ReadAloudButton", () => ({ ReadAloudButton: () => null }));
 
 /** pdfkit stand-in that records every line of text it was asked to print. */
@@ -51,6 +52,7 @@ vi.mock("pdfkit", () => {
   return { default: FakePdf };
 });
 
+import { PRODUCT_NAME } from "@shared/brand";
 import { borrowerLegend } from "@shared/notes/borrowerLegend";
 import { RequiredDisclaimer } from "../../client/src/components/required-disclaimer";
 import { renderPeriodicStatementPdf } from "../../server/services/periodicStatements/pdf";
@@ -66,11 +68,11 @@ const ROOT = path.resolve(__dirname, "../..");
 const OPERATOR_PHRASES = [/data you provided/i, /may be incomplete/i, /contain errors/i, /attorney/i, /\bCPA\b/];
 
 describe("the legend itself", () => {
-  it("names the lender, says what AcreOS is and is not, and sends a wrong figure to the lender", () => {
+  it("names the lender, says what Eighty Chains is and is not, and sends a wrong figure to the lender", () => {
     const text = borrowerLegend("Linnea Lending LLC");
     expect(text.startsWith("Linnea Lending LLC keeps this loan account.")).toBe(true);
-    expect(text).toContain("AcreOS is the software your lender uses");
-    expect(text).toContain("AcreOS is not your lender or servicer");
+    expect(text).toContain(`${PRODUCT_NAME} is the software your lender uses`);
+    expect(text).toContain(`${PRODUCT_NAME} is not your lender or servicer`);
     expect(text).toContain("it does not hold your payments");
     expect(text).toMatch(/contact Linnea Lending LLC\.$/);
   });
@@ -85,7 +87,7 @@ describe("the legend itself", () => {
 
   it("carries the brand it is given (the portal passes the white-label name)", () => {
     expect(borrowerLegend("L", "Brand Co")).toContain("Brand Co is the software your lender uses");
-    expect(borrowerLegend("L", "Brand Co")).not.toContain("AcreOS");
+    expect(borrowerLegend("L", "Brand Co")).not.toMatch(new RegExp(`Eighty Chains|${PRODUCT_NAME}`));
   });
 
   it("says none of the operator-addressed things", () => {
@@ -170,7 +172,8 @@ describe("2. the §1026.41 periodic statement", () => {
 
 describe("3. the portal account statement", () => {
   /** jsPDF text, with PDF string escapes undone (as borrowerStatementPdf.test.ts reads it). */
-  const pdfText = (buf: Buffer) => buf.toString("latin1").replace(/\\([()\\])/g, "$1");
+  // 2026-12-21: wrapped lines are joined too, because where a line breaks depends on the product's name.
+  const pdfText = (buf: Buffer) => buf.toString("latin1").replace(/\) Tj\s*T\* \(/g, " ").replace(/\\([()\\])/g, "$1");
   const base: BorrowerAccountStatementData = {
     type: "statement",
     generatedDate: "2026-11-17T15:00:00.000Z",

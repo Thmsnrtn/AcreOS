@@ -4,10 +4,10 @@
  *
  * Reads and writes GET/PUT /api/deals/:id/dual-agency (server/routes-deals.ts):
  * the side the agent represented, the date a disclosure was acknowledged and a
- * link to the disclosure the operator keeps. RECORD ONLY: AcreOS stores what
+ * link to the disclosure the operator keeps. RECORD ONLY: Eighty Chains stores what
  * the operator enters. It does not prepare, send or sign a disclosure, and it
  * does not say whether one is required — that depends on the state and the
- * brokerage, and AcreOS encodes no such rule.
+ * brokerage, and Eighty Chains encodes no such rule.
  *
  * Not persona-gated (decided 2026-11-29, recommend-proceed §3, Founder Call
  * 2 second half): the copy and framing stay agent-oriented, but the panel
@@ -60,7 +60,7 @@ export function AgencyDisclosurePanel({ dealId }: { dealId: number }) {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          Record only. AcreOS stores what you enter here. It doesn&apos;t prepare, send or sign a
+          Record only. Eighty Chains stores what you enter here. It doesn&apos;t prepare, send or sign a
           disclosure, or decide whether one is required.
         </p>
         {isError ? (

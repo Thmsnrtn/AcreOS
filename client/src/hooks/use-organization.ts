@@ -40,8 +40,14 @@ export interface StripeProduct {
 export interface StripeSubscription {
   id: string;
   status: string;
-  current_period_start: number;
-  current_period_end: number;
+  /**
+   * Unix seconds, from the server's `subscriptionPeriod`: the pinned Stripe API
+   * carries the period on the items, not here. Null when Stripe named none.
+   */
+  period: { start: number; end: number } | null;
+  cancel_at_period_end: boolean;
+  /** Unix seconds at which a cancelled subscription ends; null while it renews. */
+  ends_at: number | null;
   items: {
     data: Array<{
       price: {

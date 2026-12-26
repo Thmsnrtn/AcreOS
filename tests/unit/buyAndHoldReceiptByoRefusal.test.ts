@@ -25,8 +25,15 @@ vi.mock("../../server/storage", () => ({
     updateWorkflowRun: (...args: any[]) => updateWorkflowRun(...(args as [number, any])),
     createTask: async (t: any) => ({ id: 42, ...t }),
     createNotification: async (n: any) => ({ id: 7, ...n }),
+    getTeamMembers: async () => [{ userId: "u-1", email: null, isActive: true }],
     getActiveWorkflowsByTrigger: async () => [],
   },
+}));
+// 2026-12-21: a workflow notification goes to each active team member by their
+// own preferences (it used to be addressed to "system", which nobody reads), so
+// these fixtures have one member who accepts it.
+vi.mock("../../server/services/notificationPreferences", () => ({
+  notificationPrefsService: { shouldNotify: async () => true },
 }));
 const sendEmail = vi.fn(async (_opts: any): Promise<any> => ({ success: true, messageId: "m", attempts: 1 }));
 vi.mock("../../server/services/emailService", () => ({
@@ -78,7 +85,7 @@ const MANIFEST = [
 ];
 
 const REASON =
-  "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); AcreOS never sends to your sellers and buyers from the platform address.";
+  "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); Eighty Chains never sends to your sellers and buyers from the platform address.";
 
 function receiptRun(over: { email?: Record<string, unknown>; notice?: Record<string, unknown>; status?: string; trigger?: unknown; log?: any[] } = {}) {
   return {

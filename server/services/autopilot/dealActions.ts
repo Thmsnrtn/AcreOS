@@ -23,6 +23,7 @@
  */
 
 import { clock } from "../../utils/clock";
+import type { AssignedLeadScope } from "../../storage/leadScope";
 export interface DealSignal {
   id: string;
   /** Pipeline status as stored (seller or buyer vocabulary; matched loosely). */
@@ -164,11 +165,12 @@ export function recommendNextActions(deals: DealSignal[], now: number, limit = 1
  * Adapter: read an org's open leads, normalize, and return the top next actions.
  * Thin DB seam over the pure core. Best-effort — never throws.
  */
-export async function getDealActionsForOrg(organizationId: number, limit = 10): Promise<DealAction[]> {
+export async function getDealActionsForOrg(organizationId: number, limit = 10, leadScope?: AssignedLeadScope): Promise<DealAction[]> {
   try {
     const { db } = await import("../../db");
     const { leads } = await import("@shared/schema");
     const { and, eq, sql } = await import("drizzle-orm");
+    const { inLeadScope } = await import("../../storage/leadScope");
     const rows = await db
       .select({
         id: leads.id,
@@ -181,7 +183,7 @@ export async function getDealActionsForOrg(organizationId: number, limit = 10): 
         taxDelinquent: leads.taxDelinquent,
       })
       .from(leads)
-      .where(and(eq(leads.organizationId, organizationId), sql`${leads.deletedAt} IS NULL`))
+      .where(and(eq(leads.organizationId, organizationId), sql`${leads.deletedAt} IS NULL`, inLeadScope(leadScope)))
       .limit(1000);
     const signals: DealSignal[] = rows.map((r) => ({
       id: String(r.id),
@@ -226,8 +228,8 @@ export interface DealCoachItem extends DealAction {
  * lead's display name. Best-effort — degrades to a generic name (never throws),
  * mirroring getDealActionsForOrg.
  */
-export async function getDealCoachForOrg(organizationId: number, limit = 8): Promise<DealCoachItem[]> {
-  const actions = await getDealActionsForOrg(organizationId, limit);
+export async function getDealCoachForOrg(organizationId: number, limit = 8, leadScope?: AssignedLeadScope): Promise<DealCoachItem[]> {
+  const actions = await getDealActionsForOrg(organizationId, limit, leadScope);
   if (actions.length === 0) return [];
   try {
     const { db } = await import("../../db");

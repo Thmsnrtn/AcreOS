@@ -43,7 +43,7 @@ export function MoveToLandControl({ certificateId }: { certificateId: string }) 
   if (linked) {
     return (
       <p className="text-sm" data-testid="move-to-land-linked">
-        In Land inventory — <Link href={`/properties?id=${linked.propertyId}`} className="underline">open the parcel</Link>. Feasibility, plat and marketing stay locked until the quiet-title gate clears.
+        In Land inventory — <Link href={`/parcels/${linked.propertyId}`} className="underline">open the parcel</Link>. Feasibility, plat and marketing stay locked until the quiet-title gate clears.
       </p>
     );
   }

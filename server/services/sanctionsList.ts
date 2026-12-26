@@ -36,6 +36,7 @@
  */
 
 import crypto from "crypto";
+import { BRAND_EMAIL } from "@shared/brand";
 import { eq, and } from "drizzle-orm";
 import { db } from "../db";
 import { sanctionsList } from "@shared/schema";
@@ -119,7 +120,7 @@ export function checkSanctionedCountry(country: string | undefined | null): Sanc
       // mechanism.
       message:
         "We're unable to provision an account from this country at this time. " +
-        "If you believe this is in error, please contact support@acreos.io.",
+        `If you believe this is in error, please contact ${BRAND_EMAIL.support}.`,
     };
   }
   return { matched: false };
@@ -153,7 +154,7 @@ export async function checkOfacSdn(
         reason: "ofac-sdn-hash",
         message:
           "We're unable to create this account. " +
-          "If you believe this is in error, please contact support@acreos.io.",
+          `If you believe this is in error, please contact ${BRAND_EMAIL.support}.`,
       };
     }
   } catch (err) {

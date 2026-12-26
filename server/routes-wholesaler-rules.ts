@@ -14,6 +14,7 @@
  */
 
 import type { Express, Response } from "express";
+import { BRAND_EMAIL } from "@shared/brand";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { wholesalerStateRules } from "@shared/schema";
@@ -100,7 +101,7 @@ export function registerWholesalerRuleRoutes(app: Express): void {
               recommendation: "double_close_only",
               citation: null,
               summary:
-                `No rule entry on file for ${state}. AcreOS BLOCKS assignment-template generation for unseeded states until counsel has reviewed the state's broker-licensing + assignment-disclosure regime. Use the double-close path or request a statute review from support.`,
+                `No rule entry on file for ${state}. Eighty Chains BLOCKS assignment-template generation for unseeded states until counsel has reviewed the state's broker-licensing + assignment-disclosure regime. Use the double-close path or request a statute review from support.`,
               detail:
                 "Unseeded states are treated as license-required by default. " +
                 "Reason: in the post–Dodd-Frank wave, the states that most " +
@@ -108,7 +109,7 @@ export function registerWholesalerRuleRoutes(app: Express): void {
                 "858-301; IL 225 ILCS 454/1-10; SC § 40-57-30; PA § 35.201) " +
                 "are exactly the states most likely to be missing from a " +
                 "partial seed. A permissive default biases failure toward " +
-                "the customer. Request review at support@acreos.io with " +
+                `the customer. Request review at ${BRAND_EMAIL.support} with ` +
                 "the statute citation you want us to load.",
               attorneyReviewedAt: null,
               attorneyReviewedBy: null,
@@ -117,7 +118,7 @@ export function registerWholesalerRuleRoutes(app: Express): void {
             preliminary: true,
             unseeded: true,
             requestCitationUrl:
-              `mailto:support@acreos.io?subject=Statute%20citation%20request%3A%20${state}%20wholesaler%20rules&body=I%27m%20wholesaling%20in%20${state}.%20Please%20review%20the%20broker-license%20%2B%20assignment-disclosure%20regime%20and%20seed%20the%20wholesaler_state_rules%20entry.%0A%0AStatute%20citation%20(if%20I%20have%20one)%3A%20`,
+              `mailto:${BRAND_EMAIL.support}?subject=Statute%20citation%20request%3A%20${state}%20wholesaler%20rules&body=I%27m%20wholesaling%20in%20${state}.%20Please%20review%20the%20broker-license%20%2B%20assignment-disclosure%20regime%20and%20seed%20the%20wholesaler_state_rules%20entry.%0A%0AStatute%20citation%20(if%20I%20have%20one)%3A%20`,
           });
         }
         return res.json({
@@ -184,12 +185,12 @@ export async function checkAssignmentCompliance(
       warn: false,
       recommendation: "double_close_only",
       citation: null,
-      summary: `No rule entry on file for ${stateUp}. AcreOS blocks assignment-template generation in unseeded states; use the double-close flow or request a statute review.`,
+      summary: `No rule entry on file for ${stateUp}. Eighty Chains blocks assignment-template generation in unseeded states; use the double-close flow or request a statute review.`,
       attorneyReviewed: false,
     };
   }
 
-  // license_required → block. Trey's exact framing: "If AcreOS lets me
+  // license_required → block. Trey's exact framing: "If Eighty Chains lets me
   // generate and send an assignment-of-contract document in a regulated
   // state without a warning, the platform is materially complicit."
   // We go further than warning when the state is license_required —

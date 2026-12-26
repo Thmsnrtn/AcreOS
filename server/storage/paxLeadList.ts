@@ -23,6 +23,7 @@ import { db } from "../db";
 import { leads, type Lead } from "@shared/schema";
 import { readAllPages, WHOLE_BOOK_PAGE } from "./wholeBookReads";
 import { LIST_READ_CAP } from "./listCap";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 export interface PaxLeadFilters {
   status?: string;
@@ -31,7 +32,8 @@ export interface PaxLeadFilters {
   countyNormalized?: string;
 }
 
-export async function leadsThatCanMatchForPax(orgId: number, f: PaxLeadFilters): Promise<Lead[]> {
+/** `scope` narrows to one team member's assigned leads (assignedLeadScope.ts); undefined is the whole book. */
+export async function leadsThatCanMatchForPax(orgId: number, f: PaxLeadFilters, scope?: AssignedLeadScope): Promise<Lead[]> {
   const conditions: SQL[] = [eq(leads.organizationId, orgId)];
   if (f.status) conditions.push(eq(leads.status, f.status));
   if (f.type) conditions.push(eq(leads.type, f.type));
@@ -44,7 +46,7 @@ export async function leadsThatCanMatchForPax(orgId: number, f: PaxLeadFilters):
     db
       .select()
       .from(leads)
-      .where(and(...conditions, isNull(leads.deletedAt), gt(leads.id, afterId)) as SQL)
+      .where(and(...conditions, inLeadScope(scope), isNull(leads.deletedAt), gt(leads.id, afterId)) as SQL)
       .orderBy(asc(leads.id))
       .limit(WHOLE_BOOK_PAGE),
   );

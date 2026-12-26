@@ -1,9 +1,9 @@
 /**
- * Team-invite email: the one place a seat invitation leaves AcreOS by mail.
+ * Team-invite email: the one place a seat invitation leaves Eighty Chains by mail.
  *
- * LANE. This is AcreOS inviting a person onto AcreOS on the inviting
+ * LANE. This is Eighty Chains inviting a person onto Eighty Chains on the inviting
  * customer's behalf: account mail, not deal mail. It rides the `system` lane
- * (`purpose: "system"`, "AcreOS talking to its own users"). The invitee is
+ * (`purpose: "system"`, "Eighty Chains talking to its own users"). The invitee is
  * nobody's seller, buyer or borrower, and nothing here touches a counterparty
  * identity or weakens the counterparty guard. The lane is declared explicitly,
  * and `transactional: true` keeps the marketing unsubscribe footer off a
@@ -23,6 +23,7 @@
  * the idempotency key carries a hash prefix, not the token.
  */
 import { emailService } from "./emailService";
+import { APP_ORIGIN } from "@shared/brand";
 import { filterSuppressed } from "./emailSuppressions";
 import { shouldSimulate } from "../utils/simulationMode";
 import { hashInviteToken, buildInviteLink } from "../utils/inviteTokens";
@@ -79,7 +80,7 @@ function formatDate(d: Date): string {
 // emailRegistry, unsubscribeTokens, periodicStatements/delivery). Production
 // sets APP_URL from Fly secrets; when it is unset the fallback is taken
 // explicitly and logged at warn on every composed invite, never silently.
-const APP_URL_FALLBACK = "https://app.acreos.io";
+const APP_URL_FALLBACK = APP_ORIGIN;
 function appBaseUrl(): string {
   const configured = (process.env.APP_URL ?? "").trim();
   if (configured) return configured;
@@ -103,22 +104,22 @@ function compose(
   const address = oneLine(t.email, 254);
   const replaces = t.reissued ? "This link replaces any invitation link you were sent earlier." : "";
 
-  const subject = `${inviter} invited you to join ${orgName} on AcreOS`;
+  const subject = `${inviter} invited you to join ${orgName} on Eighty Chains`;
   const text = [
-    `${inviter} invited you to join ${orgName} on AcreOS as ${role}.`,
+    `${inviter} invited you to join ${orgName} on Eighty Chains as ${role}.`,
     "",
     "Accept the invitation:",
     link,
     "",
-    `The invitation is for ${address}: sign in to AcreOS, or create an account, with that same address. It expires on ${expires}.`,
+    `The invitation is for ${address}: sign in to Eighty Chains, or create an account, with that same address. It expires on ${expires}.`,
     ...(replaces ? ["", replaces] : []),
     "",
     "If you weren't expecting this, you can ignore this email. Nothing changes unless you accept.",
   ].join("\n");
   const html = [
-    `<p><strong>${escapeHtml(inviter)}</strong> invited you to join <strong>${escapeHtml(orgName)}</strong> on AcreOS as ${escapeHtml(role)}.</p>`,
+    `<p><strong>${escapeHtml(inviter)}</strong> invited you to join <strong>${escapeHtml(orgName)}</strong> on Eighty Chains as ${escapeHtml(role)}.</p>`,
     `<p><a href="${escapeHtml(link)}">Accept the invitation</a></p>`,
-    `<p>The invitation is for ${escapeHtml(address)}: sign in to AcreOS, or create an account, with that same address. It expires on ${escapeHtml(expires)}.</p>`,
+    `<p>The invitation is for ${escapeHtml(address)}: sign in to Eighty Chains, or create an account, with that same address. It expires on ${escapeHtml(expires)}.</p>`,
     ...(replaces ? [`<p>${escapeHtml(replaces)}</p>`] : []),
     `<p>If you weren't expecting this, you can ignore this email. Nothing changes unless you accept.</p>`,
   ].join("\n");

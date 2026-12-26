@@ -12,6 +12,7 @@
  * without any network or DB.
  */
 import { randomBytes } from "node:crypto";
+import { APP_ORIGIN } from "@shared/brand";
 import { logger } from "../../utils/logger";
 import {
   providerSpec,
@@ -29,7 +30,7 @@ export function isOAuthProvider(p: string): p is OAuthProvider {
 
 /** Where the provider sends the browser back. One callback for all providers. */
 export function oauthRedirectUri(): string {
-  const base = (process.env.PUBLIC_BASE_URL || "https://acreos.io").replace(/\/$/, "");
+  const base = (process.env.PUBLIC_BASE_URL || APP_ORIGIN).replace(/\/$/, "");
   return `${base}/api/founder/connections/oauth/callback`;
 }
 

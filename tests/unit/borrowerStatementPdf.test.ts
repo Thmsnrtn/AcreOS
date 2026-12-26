@@ -42,6 +42,8 @@ const form1098: Borrower1098StatementData = {
   principalBalance: 11980,
   refundOfOverpaidInterest: 25.5,
   loanOriginationDate: "2024-03-15",
+  propertyIsBorrowerAddress: false,
+  propertyDescription: "APN 703-45-120, Costilla County, CO",
 };
 
 const statement: BorrowerAccountStatementData = {
@@ -89,6 +91,10 @@ describe("Form 1098 rendering (server-side, BD-1)", () => {
     "$25.50",
     "Loan Origination Date:",
     "Mar 15, 2024",
+    // 2026-12-21: the borrower's copy left Boxes 7 and 8 out.
+    "Box 7 - Property is at your address:",
+    "Box 8 - Property:",
+    "APN 703-45-120, Costilla County, CO",
     "This is for informational purposes. Please consult your tax advisor.",
   ])("contains %s", (s) => {
     expect(text).toContain(s);
@@ -98,6 +104,12 @@ describe("Form 1098 rendering (server-side, BD-1)", () => {
     const noRefund = pdfText(renderBorrowerStatementPdf({ ...form1098, refundOfOverpaidInterest: 0 }));
     expect(noRefund).not.toContain("Box 4");
     expect(noRefund).toContain("Box 1 - Mortgage Interest Received:");
+  });
+
+  it("Box 8 is only for a property that is not at the borrower's address", () => {
+    const home = pdfText(renderBorrowerStatementPdf({ ...form1098, propertyIsBorrowerAddress: true, propertyDescription: "" }));
+    expect(home).toContain("Yes");
+    expect(home).not.toContain("Box 8");
   });
 
   it("renders without lender/borrower addresses", () => {
@@ -168,23 +180,23 @@ describe("Account statement rendering (server-side, BD-1)", () => {
     expect(empty).not.toContain("PAYMENT HISTORY");
   });
 
-  it("caps the payment history at 20 rows, as the client renderer did", () => {
+  // 2026-12-21: this pinned a cut at 20 rows. The totals above the list counted
+  // every payment, so a borrower's older payments were in the sum and nowhere
+  // on the page. Every payment is listed now, on as many pages as it takes.
+  it("lists every payment its totals count", () => {
     const many: BorrowerAccountStatementData = {
       ...statement,
-      payments: Array.from({ length: 25 }, (_, i) => ({
+      payments: Array.from({ length: 125 }, (_, i) => ({
         date: "2026-10-01T12:00:00.000Z",
         amount: 101 + i,
         principal: 1,
         interest: 1,
         method: "ACH",
       })),
-      summary: { totalPaid: 2825, totalPrincipal: 25, totalInterest: 25, paymentsCount: 25 },
+      summary: { totalPaid: 20375, totalPrincipal: 125, totalInterest: 125, paymentsCount: 125 },
     };
     const t = pdfText(renderBorrowerStatementPdf(many));
-    expect(t).toContain("$101.00"); // first row renders
-    expect(t).toContain("$120.00"); // 20th row renders
-    expect(t).not.toContain("$121.00"); // 21st row is cut, as before
-    expect(t).not.toContain("$125.00"); // 25th row is cut, as before
+    for (let i = 0; i < 125; i++) expect(t).toContain(`$${101 + i}.00`);
   });
 
   it("names the download statement_<generated date>.pdf", () => {

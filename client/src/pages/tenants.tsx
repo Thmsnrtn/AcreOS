@@ -61,7 +61,7 @@ function statusTone(s: string): "default" | "secondary" | "outline" | "destructi
 }
 
 export default function TenantsPage() {
-  useDocumentTitle("Tenants — AcreOS");
+  useDocumentTitle("Tenants — Eighty Chains");
   const { toast } = useToast();
   const [showCreate, setShowCreate] = useState(false);
   const [isEntity, setIsEntity] = useState(false);
