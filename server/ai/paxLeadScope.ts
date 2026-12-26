@@ -167,6 +167,7 @@ export const PAX_LEAD_RULES: Readonly<Record<string, PaxLeadRule>> = {
   get_lease_ledger: none("rentals: tenants, not leads"),
   get_rental_underwriting_decision: none(NO_LEAD_FIELD),
   get_property_performance: none(NO_LEAD_FIELD),
+  record_property_expense: none(NO_LEAD_FIELD),
   record_rent_payment: none("rentals: tenants, not leads"),
   generate_scheduled_rent_charges: none("rentals: tenants, not leads"),
   get_rehab_projects: none(NO_LEAD_FIELD),
