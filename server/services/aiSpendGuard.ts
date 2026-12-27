@@ -47,7 +47,7 @@ import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
 import { storedAiOrigin } from "./aiAllowanceRule";
 import { withAiConcurrencySlot } from "./aiConcurrency";
-import { reportAiCreditRefusal } from "./aiProviderCredit";
+import { accountOf, reportAiCreditRefusal } from "./aiProviderCredit";
 
 /**
  * Throws AiCostCeilingExceededError (code AI_COST_CEILING_EXCEEDED) when the
@@ -535,7 +535,7 @@ export async function meteredEmbeddingsCreate(
     });
     return response;
   } catch (err) {
-    reportAiCreditRefusal(err, { provider: "openai", byok: meta.byok });
+    reportAiCreditRefusal(err, { provider: accountOf(client), byok: meta.byok });
     const estCents = estimateFailedCallCostCents(params.model, inputChars);
     recordExternalAiSpend({
       orgId: meta.orgId ?? null,
