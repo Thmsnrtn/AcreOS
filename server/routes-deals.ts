@@ -57,7 +57,7 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 // transitions — see services/wholesaleEvents.ts. deal.contract_signed is
 // emitted by the deal repository's transition hook (dealContractEvidence.ts).
 import { emitAssignmentPending } from "./services/wholesaleEvents";
-import { withdrawAssignmentDocument } from "./services/wholesale/withdrawAssignmentDocument";
+import { withdrawFromSigning } from "./services/esign/withdrawFromSigning";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
@@ -652,7 +652,7 @@ export function registerDealRoutes(app: Express): void {
               .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)))
               .returning();
             if (!row) return null;
-            return { ...row, documentOutcome: await withdrawAssignmentDocument(tx, org.id, row.generatedDocumentId) };
+            return { ...row, documentOutcome: await withdrawFromSigning(tx, org.id, row.generatedDocumentId) };
           });
           if (!cancelled) return Errors.notFound(res, "Assignment");
           return res.json(cancelled);

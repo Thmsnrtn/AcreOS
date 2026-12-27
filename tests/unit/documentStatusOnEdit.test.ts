@@ -19,6 +19,7 @@ const H = vi.hoisted(() => {
   const state = {
     doc: null as null | Record<string, any>,
     updates: [] as Array<{ id: number; patch: Record<string, any>; orgId: unknown }>,
+    withdrawn: [] as Array<{ orgId: number; id: number | null }>,
   };
   const storageMock: any = {
     getGeneratedDocument: async (orgId: number, id: number) =>
@@ -34,6 +35,11 @@ const H = vi.hoisted(() => {
 
 // 2026-12-21: these routes also ask whether the caller is limited to their assigned leads. This one is not.
 vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}), assignedLeadScopeForRequest: async () => undefined }));
+// 2026-12-26: an edit that changes the status also ends the document's signing links. What that does to
+// the row is documentsComeBackFromSigning.realdb.test.ts; here, when it is asked for, and that a refused edit never asks.
+vi.mock("../../server/services/esign/withdrawFromSigning", () => ({
+  withdrawFromSigning: async (_db: unknown, orgId: number, id: number | null) => { H.state.withdrawn.push({ orgId, id }); return "not_out"; },
+}));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -73,6 +79,7 @@ const put = (body: unknown) => request(app).put("/api/generated-documents/5").se
 function seed(status: string) {
   H.state.doc = { id: 5, organizationId: 42, name: "Purchase agreement", type: "purchase_agreement", content: "body", status, signers: [] };
   H.state.updates = [];
+  H.state.withdrawn = [];
 }
 
 beforeEach(() => seed("draft"));
@@ -82,6 +89,7 @@ describe("an edit cannot record signing progress", () => {
     const res = await put({ status });
     expect(res.status).toBe(422);
     expect(H.state.updates).toHaveLength(0);
+    expect(H.state.withdrawn).toHaveLength(0);
     expect(H.state.doc!.status).toBe("draft");
   });
 
@@ -90,6 +98,7 @@ describe("an edit cannot record signing progress", () => {
     const res = await put({ status: "signed" });
     expect(res.status).toBe(422);
     expect(H.state.updates).toHaveLength(0);
+    expect(H.state.withdrawn).toHaveLength(0);
     expect(H.state.doc!.status).toBe(from);
   });
 
@@ -97,6 +106,7 @@ describe("an edit cannot record signing progress", () => {
     const res = await put({ name: "Renamed", status: "signed" });
     expect(res.status).toBe(422);
     expect(H.state.updates).toHaveLength(0);
+    expect(H.state.withdrawn).toHaveLength(0);
     expect(H.state.doc!.name).toBe("Purchase agreement");
   });
 
@@ -106,6 +116,7 @@ describe("an edit cannot record signing progress", () => {
       const res = await put({ status });
       expect(res.status).toBe(422);
       expect(H.state.updates).toHaveLength(0);
+      expect(H.state.withdrawn).toHaveLength(0);
     },
   );
 });
@@ -117,6 +128,7 @@ describe("a frozen document can only be archived", () => {
       const res = await put({ status });
       expect(res.status, `${frozen} → ${status}`).toBe(422);
       expect(H.state.updates).toHaveLength(0);
+      expect(H.state.withdrawn).toHaveLength(0);
       expect(H.state.doc!.status).toBe(frozen);
     }
   });
@@ -126,6 +138,7 @@ describe("a frozen document can only be archived", () => {
     const res = await put({ status: "archived" });
     expect(res.status).toBe(200);
     expect(H.state.updates).toEqual([{ id: 5, patch: { status: "archived" }, orgId: 42 }]);
+    expect(H.state.withdrawn).toEqual([{ orgId: 42, id: 5 }]);
   });
 });
 
@@ -134,12 +147,14 @@ describe("what an edit could always do, it still does", () => {
     const res = await put({ status });
     expect(res.status).toBe(200);
     expect(H.state.updates).toEqual([{ id: 5, patch: { status }, orgId: 42 }]);
+    expect(H.state.withdrawn).toHaveLength(status === "draft" ? 0 : 1);
   });
 
   it("an edit with no status changes content and name, and leaves the status alone", async () => {
     const res = await put({ name: "Renamed", content: "new body" });
     expect(res.status).toBe(200);
     expect(H.state.updates).toEqual([{ id: 5, patch: { name: "Renamed", content: "new body" }, orgId: 42 }]);
+    expect(H.state.withdrawn).toHaveLength(0);
     expect(H.state.doc!.status).toBe("draft");
   });
 
@@ -149,6 +164,7 @@ describe("what an edit could always do, it still does", () => {
       const res = await put({ status });
       expect(res.status, status).toBe(200);
       expect(H.state.doc!.status).toBe(status);
+      expect(H.state.withdrawn, "its signing links are ended").toEqual([{ orgId: 42, id: 5 }]);
     }
   });
 });
