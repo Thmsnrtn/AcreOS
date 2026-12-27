@@ -1,7 +1,7 @@
 import { db } from '../db';
 import { appOrigin } from "../utils/appOrigin";
 import { digestSubscriptions, organizations, leads, campaigns, notes, payments, teamMembers, pendingActions } from '@shared/schema';
-import { eq, and, gte, lte, sql, isNull, or, lt, gt, min } from 'drizzle-orm';
+import { eq, and, sql, isNull, or, lt, gt, min } from 'drizzle-orm';
 import { storage } from '../storage';
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
