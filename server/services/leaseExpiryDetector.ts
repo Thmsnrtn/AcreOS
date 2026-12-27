@@ -24,10 +24,20 @@
  * month-to-month leases (null end_date — no end, no signal) and non-active
  * leases. No fabrication anywhere — a lease with no primary tenant / no property
  * address emits those fields as null (handled in rentalEvents), never invented.
+ *
+ * It also covers the lease that went PAST its end with no decision (2026-12-21).
+ * Rent stops posting at the end date, so silence there cost the landlord every
+ * month the tenant stayed. That is one in-app alert per (lease, end date), not
+ * a renewal-countdown event: "60 days left" is not true of a lease that is over.
  */
-import { and, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { db } from "../db";
-import { rentalLeases, eventMeshEvents } from "@shared/schema";
+import { rentalLeases, eventMeshEvents, organizations, properties, systemAlerts } from "@shared/schema";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
+import { calendarDayIn } from "@shared/dates/calendar";
+import { PRODUCT_NAME } from "@shared/brand";
+import { leasePlaceLabel } from "@shared/rental/leaseLabel";
+import { PAST_END_CHOICES } from "@shared/rental/leasePastEnd";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import { eventMeshPublisher } from "./eventMeshPublisher";
@@ -38,6 +48,7 @@ import {
 } from "./rentalEvents";
 import { clock } from "../utils/clock";
 import { realLease } from "./onboarding/sampleFilters";
+import { leaseOnLiveProperty } from "./rental/rentChargeGenerator";
 
 export const LEASE_EXPIRY_CHANNEL = "lease:expiry";
 
@@ -130,7 +141,160 @@ export interface LeaseExpiryScanResult {
   inWindow: number;
   published: number;
   emitted: number;
+  /** Active leases already past their end date. */
+  pastEnd: number;
+  /** Of those, how many were raised to the customer for the first time. */
+  alerted: number;
   errors: number;
+}
+
+/** Which of these dedupe keys the mesh ledger already holds. */
+async function publishedKeys(keys: string[]): Promise<Set<string>> {
+  if (keys.length === 0) return new Set();
+  // READ AND VERIFIED 2026-09-04, because "reads the mesh ledger with no
+  // org predicate" is alarming until you look at the KEY. Every dedupeKey
+  // carries a lease id and an end date, and `rental_leases.id` is a PRIMARY
+  // KEY — globally unique, not per-org. So this asks "which of MY OWN keys are
+  // already on the channel", a cross-org row can only match by carrying an id
+  // that cannot collide, and the SELECT returns nothing but the keys the
+  // caller already holds. It cannot leak, and it cannot false-dedupe.
+  const existing = await unscopedForPlatformOps(
+    "lease expiry dedupe ledger: matches globally-unique lease-id keys the caller already holds against the mesh channel, returning only those keys",
+  )
+    .select({ key: sql<string>`${eventMeshEvents.payload} ->> 'dedupeKey'` })
+    .from(eventMeshEvents)
+    .where(
+      and(
+        eq(eventMeshEvents.channel, LEASE_EXPIRY_CHANNEL),
+        sql`${eventMeshEvents.payload} ->> 'dedupeKey' IN (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`,
+      ),
+    );
+  return new Set(existing.map((r) => r.key));
+}
+
+/** The customer alert for a lease that ended with no decision. */
+const LEASE_ENDED_ALERT = "lease_ended_undecided";
+
+/** True where the lease's last day is behind the organization's own today. */
+function isPastEnd(
+  lease: { status: string; endDate: string | null },
+  now: Date,
+  timeZone: string | null | undefined,
+): boolean {
+  return lease.status === "active" && lease.endDate !== null
+    && lease.endDate.slice(0, 10) < calendarDayIn(now, timeZone).toISOString().slice(0, 10);
+}
+
+/**
+ * Close the ended-lease alerts that no longer hold: the lease was renewed or
+ * ended, its end date changed, or its property was deleted. Called when a lease
+ * is ended or renewed, so Today stops asking at once, and for every organization
+ * by the daily scan. Never throws: the lease change it follows is already saved.
+ */
+export async function settleEndedLeaseAlerts(organizationId: number | null): Promise<void> {
+  try {
+    await db
+      .update(systemAlerts)
+      .set({ status: "resolved", resolvedAt: clock.now() })
+      .where(and(
+        organizationId === null ? undefined : eq(systemAlerts.organizationId, organizationId),
+        eq(systemAlerts.type, LEASE_ENDED_ALERT),
+        inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
+        sql`NOT EXISTS (SELECT 1 FROM ${rentalLeases}
+          WHERE ${rentalLeases.organizationId} = ${systemAlerts.organizationId}
+            AND ${rentalLeases.id}::text = ${systemAlerts.metadata} ->> 'leaseId'
+            AND ${rentalLeases.status} = 'active'
+            AND ${rentalLeases.endDate}::text = ${systemAlerts.metadata} ->> 'endDate'
+            AND ${leaseOnLiveProperty()})`,
+      ));
+  } catch (err) {
+    logger.error("[leaseExpiryDetector] could not close settled ended-lease alerts", err instanceof Error ? err : undefined);
+  }
+}
+
+/**
+ * Raise each active lease that is past its end date, once. Two records say it
+ * was raised: the alert row, whatever became of it, and the mesh ledger, because
+ * a resolved alert is deleted after 30 days and the lease may still be undecided.
+ */
+async function raiseEndedLeases(now: Date, result: LeaseExpiryScanResult): Promise<void> {
+  await settleEndedLeaseAlerts(null);
+  const tomorrowUtc = new Date(now.getTime() + DAY_MS).toISOString().slice(0, 10);
+  const rows = await unscopedForPlatformOps(
+    "ended-lease daily sweep: a scheduled platform job that reads every organization's active leases past their end date and writes one alert to the organization that owns each",
+  )
+    .select({
+      id: rentalLeases.id,
+      organizationId: rentalLeases.organizationId,
+      propertyId: rentalLeases.propertyId,
+      unitLabel: rentalLeases.unitLabel,
+      status: rentalLeases.status,
+      endDate: rentalLeases.endDate,
+      timeZone: organizations.timezone,
+      address: properties.address,
+      city: properties.city,
+      county: properties.county,
+      state: properties.state,
+      apn: properties.apn,
+    })
+    .from(rentalLeases)
+    .innerJoin(organizations, eq(organizations.id, rentalLeases.organizationId))
+    .leftJoin(properties, and(
+      eq(properties.id, rentalLeases.propertyId),
+      eq(properties.organizationId, rentalLeases.organizationId),
+    ))
+    .where(and(
+      eq(rentalLeases.status, "active"),
+      isNotNull(rentalLeases.endDate),
+      // A day wide of UTC: each row is then held to its own organization's date.
+      lte(rentalLeases.endDate, tomorrowUtc),
+      realLease(),
+      leaseOnLiveProperty(),
+    ));
+  const ended = rows
+    .filter((r) => isPastEnd(r, now, r.timeZone))
+    .map((r) => ({ ...r, dedupeKey: `lease-ended:${r.id}:${r.endDate}` }));
+  result.pastEnd = ended.length;
+
+  const raised = await publishedKeys(ended.map((r) => r.dedupeKey));
+  for (const lease of ended) {
+    if (raised.has(lease.dedupeKey)) continue;
+    try {
+      const [existing] = await db.select({ id: systemAlerts.id }).from(systemAlerts)
+        .where(and(
+          eq(systemAlerts.organizationId, lease.organizationId),
+          eq(systemAlerts.type, LEASE_ENDED_ALERT),
+          sql`${systemAlerts.metadata} ->> 'dedupeKey' = ${lease.dedupeKey}`,
+        ))
+        .limit(1);
+      if (!existing) {
+        const place = leasePlaceLabel(lease);
+        await db.insert(systemAlerts).values({
+          type: LEASE_ENDED_ALERT,
+          alertType: LEASE_ENDED_ALERT,
+          organizationId: lease.organizationId,
+          severity: "warning",
+          title: `Lease ended, no decision recorded: ${place}`,
+          message:
+            `The lease at ${place} ended ${lease.endDate} and is still marked active. ` +
+            `${PRODUCT_NAME} posts no rent for months after that date. ${PAST_END_CHOICES}`,
+          relatedEntityType: "property",
+          relatedEntityId: lease.propertyId,
+          metadata: { leaseId: lease.id, endDate: lease.endDate, dedupeKey: lease.dedupeKey },
+        });
+        result.alerted += 1;
+      }
+      await eventMeshPublisher.publish(
+        LEASE_EXPIRY_CHANNEL,
+        "lease:ended_undecided",
+        { leaseId: lease.id, endDate: lease.endDate, dedupeKey: lease.dedupeKey },
+        { publisher: "lease-expiry-detector", priority: 4, orgId: lease.organizationId },
+      );
+    } catch (err) {
+      result.errors += 1;
+      logger.warn(`[leaseExpiryDetector] could not raise ${lease.dedupeKey}`, err instanceof Error ? err : undefined);
+    }
+  }
 }
 
 /**
@@ -140,7 +304,16 @@ export interface LeaseExpiryScanResult {
  * to fewer signals, never a crash or an invented value.
  */
 export async function runLeaseExpiryScan(now: Date = clock.now()): Promise<LeaseExpiryScanResult> {
-  const result: LeaseExpiryScanResult = { scanned: 0, inWindow: 0, published: 0, emitted: 0, errors: 0 };
+  const result: LeaseExpiryScanResult = {
+    scanned: 0, inWindow: 0, published: 0, emitted: 0, pastEnd: 0, alerted: 0, errors: 0,
+  };
+
+  try {
+    await raiseEndedLeases(now, result);
+  } catch (err) {
+    result.errors += 1;
+    logger.warn("[leaseExpiryDetector] ended-lease scan failed; none raised this run", err instanceof Error ? err : undefined);
+  }
 
   let findings: LeaseExpiryFinding[] = [];
   try {
@@ -198,27 +371,7 @@ export async function runLeaseExpiryScan(now: Date = clock.now()): Promise<Lease
   let alreadyPublished = new Set<string>();
   if (findings.length > 0) {
     try {
-      const keys = findings.map((f) => f.dedupeKey);
-      // READ AND VERIFIED 2026-09-04, because "reads the mesh ledger with no
-      // org predicate" is alarming until you look at the KEY. Every dedupeKey
-      // is `lease-expiry:${lease.id}:${endDate}` and `rental_leases.id` is a
-      // serial PRIMARY KEY — globally unique, not per-org. So this asks "which
-      // of MY OWN keys are already on the channel", a cross-org row can only
-      // match by carrying an id that cannot collide, and the SELECT returns
-      // nothing but the keys the caller already holds. It cannot leak, and it
-      // cannot false-dedupe.
-      const existing = await unscopedForPlatformOps(
-        "lease expiry dedupe ledger: matches globally-unique lease-id keys the caller already holds against the mesh channel, returning only those keys",
-      )
-        .select({ key: sql<string>`${eventMeshEvents.payload} ->> 'dedupeKey'` })
-        .from(eventMeshEvents)
-        .where(
-          and(
-            eq(eventMeshEvents.channel, LEASE_EXPIRY_CHANNEL),
-            sql`${eventMeshEvents.payload} ->> 'dedupeKey' IN (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`,
-          ),
-        );
-      alreadyPublished = new Set(existing.map((r) => r.key));
+      alreadyPublished = await publishedKeys(findings.map((f) => f.dedupeKey));
     } catch (err) {
       result.errors += 1;
       // Fail CLOSED on publishing (skip all) rather than risk re-emitting the

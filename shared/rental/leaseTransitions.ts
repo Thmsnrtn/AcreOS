@@ -140,7 +140,8 @@ export function evaluateLeaseRenewal(args: {
   startDate: string;
   endDate: string | null;
   newStartDate: string | null;
-  newEndDate: string;
+  /** null: month to month, with no end date. */
+  newEndDate: string | null;
   today: string;
 }): LeaseRenewalDecision {
   if (args.status !== "active") {
@@ -161,7 +162,7 @@ export function evaluateLeaseRenewal(args: {
       reason: `The current lease starts ${args.startDate}, so the new term has to start after that.`,
     };
   }
-  if (args.newEndDate <= newStart) {
+  if (args.newEndDate !== null && args.newEndDate <= newStart) {
     return {
       ok: false,
       code: "RENEWAL_END_NOT_AFTER_START",
