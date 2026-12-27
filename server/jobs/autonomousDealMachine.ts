@@ -546,7 +546,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 2,
       action: `Follow up on ${offersAwaitingResponse} offer(s) awaiting seller response`,
-      reason: "Offers older than 5 days need a phone call — silence often means they're considering",
+      reason: "An offer older than 5 days is worth a polite phone call to see whether the owner has questions",
       urgency: "critical",
       link: "/deals",
     });
@@ -556,7 +556,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 3,
       action: `Re-engage ${leadsGoingCold.length} warm lead(s) before they go cold`,
-      reason: "These leads haven't been contacted in 25+ days — sending a new touch today doubles response odds",
+      reason: "These leads haven't been contacted in 25+ days — reach out today, before they forget you",
       urgency: "high",
       link: "/leads",
     });
@@ -576,7 +576,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 5,
       action: `Call your top ${Math.min(3, hotLeads.length)} hot lead(s) this morning`,
-      reason: "Hot leads contacted within 24 hours have 3x higher close rates",
+      reason: "Call your hottest leads first, while they are expecting to hear from you",
       urgency: "medium",
       link: "/leads",
     });
@@ -604,8 +604,8 @@ async function collectEnhancedBriefingData(
   if (topActions.length === 0) {
     topActions.push(
       { priority: 1, action: "Review your target county market data", reason: "Stay ahead of price trends", urgency: "medium", link: "/counties" },
-      { priority: 2, action: "Send this week's outreach batch", reason: "Consistency is the #1 predictor of deal flow", urgency: "medium", link: "/campaigns" },
-      { priority: 3, action: "Update your target county criteria", reason: "Fine-tuning your criteria improves lead quality 2–3x", urgency: "medium", link: "/counties" }
+      { priority: 2, action: "Send this week's outreach batch", reason: "Steady weekly outreach keeps new conversations coming in", urgency: "medium", link: "/campaigns" },
+      { priority: 3, action: "Update your target county criteria", reason: "Tighter criteria leave you fewer poor-fit leads to sort through", urgency: "medium", link: "/counties" }
     );
   }
 
@@ -788,20 +788,20 @@ ${overnightTiles
 // Rotating expert wisdom — one per day of year
 function getDailyWisdom(): string {
   const wisdomList = [
-    "The #1 mistake new real estate investors make: sending one letter and giving up. The investor who sends 5 touches gets 4–5× the deals of someone who sends 1.",
-    "Out-of-state owner + tax delinquency = the golden combination. These sellers don't know local market value AND they're financially stressed. Offer fast.",
-    "Price at 25–35% of market value. Sounds crazy until you realize the seller paid $800 in 1987 and you're offering $3,000. That's found money to them.",
-    "Owner financing is where the real money is. Buy cash at 30%, sell on terms at 80%. The monthly payment becomes passive income that never stops.",
-    "County selection matters more than any other variable. A mediocre deal in a great county beats a great deal in a dead county every time.",
+    "An easy mistake is to send one letter and give up. Plan several polite contacts before you move on, and stop when an owner says no.",
+    "An out-of-state owner behind on property tax may be glad to hear from a buyer. Make a clear, fair offer, and give them time to check it.",
+    "25–35% of market value is a common starting point for a cash offer, not a rule. Check it against recent sales, and be ready to explain how you got there.",
+    "Selling on terms trades cash today for monthly payments over several years. Those payments last only as long as the buyer keeps paying, so check the buyer and keep the paperwork clean.",
+    "Choose the county before the parcel. A cheap parcel is no bargain in a county where nothing sells.",
     "The 5-minute rule: if you can't explain the deal to someone in 5 minutes, you don't understand it well enough to buy it.",
-    "Your best buyers are people who want land but can't qualify for a bank loan. They'll pay a premium for owner financing. That's your market.",
+    "Many banks do not lend on raw land. Offering owner financing opens your listing to buyers who cannot pay cash.",
     "Due diligence checklist: access road? Utilities available? Flood zone? Zoning? Environmental issues? If any of these are 'no / unknown', price accordingly.",
-    "The deals you DON'T do are just as important as the ones you do. Discipline in county selection and pricing prevents 90% of problems.",
-    "Passive income from land notes is the most underrated wealth-building strategy in real estate. No toilets, no tenants, no trash.",
-    "Your mailing list IS your business. A high-quality tax delinquent list in a good county is worth more than almost any other asset in real estate investing.",
-    "Speed of response matters enormously. A seller who called you after seeing your letter is at peak motivation RIGHT NOW. Call back within the hour.",
-    "The best time to raise your offer is after you've already gotten the seller to say yes at the low price. Rarely needed — but it closes the deal faster.",
-    "Consistency compounds. 500 letters a month for 12 months beats 6,000 letters in one month. Predictable deal flow requires predictable input.",
+    "The deals you DON'T do are just as important as the ones you do. Pass when the county or the price does not fit your rules.",
+    "A land note has no tenants and no repairs, but it still needs work: record every payment, and call early when one is late.",
+    "Your mailing list IS your business. Keep it clean: remove duplicates, fix bad addresses, and take off anyone who asks.",
+    "When a seller calls after seeing your letter, call back the same day, while your offer is still in front of them.",
+    "Decide the most you will pay before you call. It is easier to raise an offer calmly than to walk back one you cannot afford.",
+    "Mail on a steady schedule you can keep up. Replies you have time to answer are worth more than a pile you do not.",
     "An LLC protects you, but more importantly — having a business entity signals professionalism to sellers and title companies. Set it up before your first deal.",
   ];
 
