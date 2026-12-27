@@ -38,7 +38,7 @@ import {
   resolveToken,
   markTokenUsed,
 } from "./services/unsubscribeTokens";
-import { suppress } from "./services/emailSuppressions";
+import { recordEmailOptOut } from "./services/emailOptOut";
 import { db } from "./db";
 import {
   orgEmailIdentities,
@@ -259,15 +259,17 @@ export function registerDeliverabilityRoutes(app: Express): void {
         }));
     }
     if (!resolved.alreadyUsed) {
-      // DELIBERATE (PKG-6 N3, 2026-11-10): suppress() propagates DB
+      // DELIBERATE (PKG-6 N3, 2026-11-10): recordEmailOptOut() propagates DB
       // failures and there is intentionally no try/catch here — a
       // failed write fails loudly (500) instead of showing the
       // "unsubscribed" page while recording nothing. markTokenUsed
       // below is never reached on that path, so the token stays
       // unused and a retry self-heals once the DB recovers.
-      await suppress(resolved.email, "one_click_unsubscribe", "unsubscribe", {
-        bounceCategory: "unsubscribe",
-        organizationId: resolved.organizationId ?? undefined,
+      await recordEmailOptOut({
+        emails: [resolved.email],
+        organizationId: resolved.organizationId,
+        reason: "one_click_unsubscribe",
+        how: "They used the unsubscribe link in an email.",
       });
       await markTokenUsed(token);
       logger.info("[deliverability] one-click unsubscribe", {
@@ -294,12 +296,14 @@ export function registerDeliverabilityRoutes(app: Express): void {
     }
     if (!resolved.alreadyUsed) {
       // DELIBERATE (PKG-6 N3, 2026-11-10): same choice as the GET
-      // handler above — suppress() failures propagate (loud 500)
+      // handler above — opt-out write failures propagate (loud 500)
       // rather than a silently unrecorded unsubscribe; the token
       // stays unused, so a provider retry self-heals.
-      await suppress(resolved.email, "one_click_unsubscribe_post", "unsubscribe", {
-        bounceCategory: "unsubscribe",
-        organizationId: resolved.organizationId ?? undefined,
+      await recordEmailOptOut({
+        emails: [resolved.email],
+        organizationId: resolved.organizationId,
+        reason: "one_click_unsubscribe_post",
+        how: "They used the unsubscribe link in an email.",
       });
       await markTokenUsed(token);
     }

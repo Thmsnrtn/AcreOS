@@ -147,7 +147,9 @@ export function serverSources(): Map<string, string> {
 
 /** Files whose every route is behind `guards = [isAuthenticated, getOrCreateOrg, requireFounder]`, declared in the function that registers them. */
 const FOUNDER_GUARDS = /\bguards = \[[^\]]*\brequireFounder\b[^\]]*\]/;
-const OUTSIDER_PATH = /^\/api\/(?:webhooks|public)\/|^\/r\/:code$/;
+// `/u/:token` is the unsubscribe link in an email: whoever got the email opens it, signed in or not,
+// and it writes the stop on that address's leads without showing any of them.
+const OUTSIDER_PATH = /^\/api\/(?:webhooks|public)\/|^\/r\/:code$|^\/u\/:token$/;
 
 export function classOfLinked(r: LinkedRoute, fileText = ""): "path" | "narrowed" | "role" | "outsider" | null {
   if (/:/.test(r.fullPath) && parseLeadIdSegment(r.fullPath.replace(/:[A-Za-z]+/g, "7"))?.ids.includes(7)) return "path";
