@@ -108,7 +108,7 @@ describe("not a request", () => {
     "Take me off your calling list",
     "Stop mailing me letters",
     // Our own message, quoted in each way mail programs quote.
-    `Yes, I still own it.\n\n> ${FOOTER.replace("\n", "\n> ")}`,
+    `Yes, I still own it.\n\n> ${FOOTER.replace(/\n/g, "\n> ")}`,
     `Yes, I still own it.\n\nOn Mon, Dec 21, 2026 at 3:04 PM Acme Land <a@b.test> wrote:\n\n${FOOTER}`,
     `Yes, I still own it.\n\nOn Mon, Dec 21, 2026 at 3:04 PM Acme Land and Cattle Company\n<a@b.test> wrote:\n\n${FOOTER}`,
     `Yes, I still own it.\n\n-----Original Message-----\nFrom: Acme\n\n${FOOTER}`,
