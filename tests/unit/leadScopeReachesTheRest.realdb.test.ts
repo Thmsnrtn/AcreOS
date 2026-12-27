@@ -430,22 +430,22 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
       const args = { lead_id: leadId, subject: "a", message: "b" };
       return { organizationId: orgId, status: "pending", toolName: "send_email", args, contentHash: actionContentHash("send_email", args), expiresAt: new Date(Date.now() + hours * 3_600_000) };
     };
-    const [, hers] = await db.insert(s.pendingActions).values([ask(lead.ben, 1), ask(lead.ana, 5)]).returning();
+    const [, , hers] = await db.insert(s.pendingActions).values([ask(lead.ben, 1), ask(lead.ana, 9), ask(lead.ana, 5)]).returning();
     await db.insert(s.digestSubscriptions).values([ANA, OWNER].map((userId) => ({ organizationId: orgId, userId, frequency: "weekly", emailEnabled: true })));
     const { digestService } = await import("../../server/services/digest");
     const mine = await digestService.generateWeeklyDigest(orgId, viewer());
     expect(mine.leads).toEqual({ new: 1, bySegment: { hot: 1 }, topSources: [{ source: "source-ana", count: 1 }] });
-    expect(mine.paxWaiting).toEqual({ count: 1, oldestExpiresAt: hers.expiresAt });
+    expect(mine.paxWaiting).toEqual({ count: 2, oldestExpiresAt: hers.expiresAt });
     expect([mine.paxDid, mine.campaigns.responded, mine.campaigns.responseRate]).toEqual([null, null, null]);
     const everyone = await digestService.generateWeeklyDigest(orgId);
-    expect([everyone.leads.new, everyone.paxWaiting.count, everyone.paxDid]).toEqual([2, 2, { recordChanges: 0, rulesRan: 0, approvedSends: 0 }]);
+    expect([everyone.leads.new, everyone.paxWaiting.count, everyone.paxDid]).toEqual([2, 3, { recordChanges: 0, rulesRan: 0, approvedSends: 0 }]);
 
     // The job, for these two subscribers only: each email is made for the person it goes to.
     vi.spyOn(digestService, "getSubscriptionsNeedingDigest").mockResolvedValue([ANA, OWNER].map((userId) => ({ userId, organizationId: orgId })));
     expect(await digestService.processWeeklyDigests()).toEqual({ sent: 2, failed: 0, skipped: 0 });
     const mail = Object.fromEntries(H.sendEmail.mock.calls.map(([m]) => [m.to.split("@")[0], m.html]));
-    expect(mail.ana).toMatch(/\(1, oldest expires/);
-    expect(mail.owner).toMatch(/\(2/);
+    expect(mail.ana).toMatch(/\(2, oldest expires/);
+    expect(mail.owner).toMatch(/\(3, oldest expires/);
     for (const label of ["Responses logged", "Rules ran", "Record changes on its own"]) {
       expect(mail.ana, label).not.toContain(label);
       expect(mail.owner, label).toContain(label);

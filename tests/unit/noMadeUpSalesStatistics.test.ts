@@ -214,6 +214,9 @@ describe("no made-up sales statistics", () => {
     expect(growth).toBeDefined();
     const optimizer = words("client/src/pages/portfolio-optimizer.tsx");
     expect(optimizer).toMatch(/rest on assumptions, not on your market/);
+    // The card itself says it, beside the figure, not only the paragraph above it.
+    const page = population().find((f) => f.file === "client/src/pages/portfolio-optimizer.tsx")!.source;
+    expect(page).toMatch(/label="Avg appreciation"\s+value=\{[^\n]+\}\s+sub="Assumed, not measured"/);
     expect(optimizer).toContain(`assumed to gain about ${growth}% a year`);
     expect(words("client/src/components/ai-offer-generator.tsx")).toMatch(/percentage is an assumption, not a measurement/);
   });
