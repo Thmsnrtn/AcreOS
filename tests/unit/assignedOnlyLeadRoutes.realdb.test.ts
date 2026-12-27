@@ -64,7 +64,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   const linked = () => ({
     lead: none, property: none, deal: none, note: none, buyer: none, qualification: none, dossier: none, queued: none, document: none, version: none, signature: none,
     package: none, message: none, conversation: none, offer: none, sellerMessage: none, letter: none,
-    task: none, assignment: none, prequalification: none, reservation: none, analysis: none,
+    task: none, assignment: none, prequalification: none, reservation: none, analysis: none, reminder: none,
   });
   type Linked = ReturnType<typeof linked>;
   const theirs = linked();
@@ -75,6 +75,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   /** Mail linked to no lead, from the address of the teammate's lead. */
   let unlinked = 0;
   let mailing = 0;
+  let campaign = 0;
   let shipment = 0;
 
   const insert = async (table: any, values: Record<string, unknown>): Promise<{ id: number }> => {
@@ -106,6 +107,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     const vaMember = await insert(schema.teamMembers, { organizationId, userId: va, role: "va", isActive: true });
     const other = await insert(schema.teamMembers, { organizationId, userId: teammate, role: "member", isActive: true });
     const old = new Date(Date.now() - 90 * 86_400_000);
+    const lastYear = new Date(new Date().getFullYear() - 1, 5, 15);
     const lead = (v: Record<string, unknown>) =>
       insert(schema.leads, {
         organizationId, status: "new", type: "seller", county: "Cochise", state: "AZ", address: "1 Dirt Rd", city: "Bisbee", zip: "85603",
@@ -149,8 +151,20 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     })).id;
     mailing = (await insert(schema.mailingOrders, { organizationId, mailType: "postcard_4x6", totalPieces: 2 })).id;
     shipment = (await insert(schema.mailShipments, { organizationId, status: "sent", pieceType: "postcard_4x6", speed: "standard", pieceCount: 2, perPieceCents: 1, totalCents: 2, leavesAt: old })).id;
+    campaign = (await insert(schema.campaigns, { organizationId, name: "Campaign", type: "email", status: "active" })).id;
+    const sequence = (await insert(schema.campaignSequences, { organizationId, name: "Sequence" })).id;
     for (const [set, who] of [[theirs, secret], [own, mine]] as const) {
       const name = `${who.firstName} Owner`;
+      // What a loan and a campaign keep about the lead: a year's payments, tax escrow, a send, a reply, a place in a sequence.
+      await db.update(schema.notes).set({ taxEscrowEnabled: true, annualPropertyTax: "120" }).where(eq(schema.notes.id, set.note));
+      await insert(schema.payments, {
+        organizationId, noteId: set.note, amount: "200", principalAmount: "130", interestAmount: "70", paymentDate: lastYear, dueDate: lastYear, status: "completed",
+      });
+      await insert(schema.sequenceEnrollments, { sequenceId: sequence, leadId: set.lead, status: "active" });
+      await insert(schema.campaignDeliveryEvents, { campaignId: campaign, leadId: set.lead, channel: "email", status: "sent", sentAt: old });
+      await insert(schema.leadActivities, {
+        organizationId, leadId: set.lead, type: "email_received", description: `Reply from ${name}`, createdAt: new Date(old.getTime() + 86_400_000),
+      });
       set.buyer = (await insert(schema.buyerProfiles, { organizationId, leadId: set.lead, profileType: "individual", isActive: true })).id;
       set.qualification = (await insert(schema.buyerQualifications, { organizationId, buyerProfileId: set.buyer, status: "qualified", notes: name, assessment: { overallScore: 40, riskLevel: "high", strengths: [], concerns: [name, "a"], recommendations: [], closingProbability: 1 } })).id;
       set.dossier = (await insert(schema.dueDiligenceDossiers, { organizationId, propertyId: set.property, status: "completed", executiveSummary: name })).id;
@@ -173,7 +187,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       set.prequalification = (await insert(schema.buyerPrequalifications, { organizationId, leadId: set.lead, propertyId: set.property, followUpNotes: name })).id;
       set.reservation = (await insert(schema.buyerReservations, { organizationId, propertyId: set.property, buyerId: set.lead, buyerName: name, buyerPhone: who.phone })).id;
       set.analysis = (await insert(schema.documentAnalysis, { organizationId, propertyId: set.property, dealId: set.deal, documentType: "contract", documentName: `Contract with ${name}`, rawText: name, status: "completed" })).id;
-      await insert(schema.paymentReminders, { organizationId, noteId: set.note, borrowerId: set.lead, type: "due", scheduledFor: old, content: `Dear ${name}` });
+      set.reminder = (await insert(schema.paymentReminders, { organizationId, noteId: set.note, borrowerId: set.lead, type: "due", scheduledFor: old, content: `Dear ${name}` })).id;
       await insert(schema.leadEmails, { organizationId, leadId: set.lead, direction: "inbound", fromEmail: who.email, toEmail: "us@here.test", bodyText: name });
       await insert(schema.mailShipmentPieces, { organizationId, shipmentId: shipment, leadId: set.lead, recipientName: name, addressLine1: "1 Main", city: "Tucson", state: "AZ", zip: "85701" });
       await insert(schema.borrowerMessages, { orgId: organizationId, noteId: set.note, senderType: "borrower", content: `From ${name}` });
@@ -192,7 +206,10 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   afterAll(async () => {
     vi.unstubAllGlobals();
     if (db && mailing) await db.delete(schema.mailingOrderPieces).where(eq(schema.mailingOrderPieces.mailingOrderId, mailing));
-    // Neither has an `organization_id`, so the sweep below does not see them.
+    // None of these has an `organization_id`, so the sweep below does not see them.
+    const theirLeads = db?.select({ id: schema.leads.id }).from(schema.leads).where(inArray(schema.leads.organizationId, orgIds));
+    if (db) await db.delete(schema.sequenceEnrollments).where(inArray(schema.sequenceEnrollments.leadId, theirLeads));
+    if (db) await db.delete(schema.campaignDeliveryEvents).where(inArray(schema.campaignDeliveryEvents.leadId, theirLeads));
     if (db) await db.delete(schema.landCreditScores).where(inArray(schema.landCreditScores.propertyId, db.select({ id: schema.properties.id }).from(schema.properties).where(inArray(schema.properties.organizationId, orgIds))));
     if (db) await db.delete(schema.borrowerMessages).where(inArray(schema.borrowerMessages.orgId, orgIds));
     // Task calls write chained audit rows, which the database never deletes (audit_log_chain_block
@@ -287,18 +304,19 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     expect(gets.length).toBeGreaterThanOrEqual(60);
     // What each path's last id names, read from the segment before it.
     const NAMES: Array<[RegExp, (r: Linked) => number]> = [
-      [/\/entity\/:/, (r) => r.deal], [/shipments?\/:|results\/:|funnel\/:/, () => shipment], [/mailing-orders\/:/, () => mailing], [/offer-batches\/:|batch\/:/, () => batch],
+      [/\/entity\/:/, (r) => r.deal], [/shipments?\/:|results\/:|funnel\/:/, () => shipment], [/mailing-orders\/:/, () => mailing], [/campaigns\/:/, () => campaign], [/offer-batches\/:|batch\/:/, () => batch],
       [/leads?\/:/, (r) => r.lead], [/deals?\/:/, (r) => r.deal], [/propert(?:y|ies)\/:|ai\/documents\/:/, (r) => r.property], [/versions\/:/, (r) => r.version], [/signatures\/:/, (r) => r.signature],
       [/packages\/:/, (r) => r.package], [/document-intelligence\/documents\/:/, (r) => r.analysis], [/documents\/:/, (r) => r.document],
       [/inbox\/:/, (r) => r.message], [/conversations\/:/, (r) => r.conversation], [/offers\/:/, (r) => r.offer], [/seller-communications\/:/, (r) => r.sellerMessage],
       [/tasks\/:/, (r) => r.task], [/prequalifications\/:/, (r) => r.prequalification], [/reservations\/:/, (r) => r.reservation],
+      [/notes\/:/, (r) => r.note], [/:propertyId/, (r) => r.property], [/:leadId|lead-score-explanation\/:|tax-delinquent\/:/, (r) => r.lead],
     ];
     const wrong: string[] = [];
     let ownerSaw = 0;
     for (const r of gets) {
       const id = NAMES.find(([at]) => at.test(r.fullPath))?.[1](theirs);
-      if (/:/.test(r.fullPath) && id === undefined) { wrong.push(`${r.key}: this test does not know what its id names`); continue; }
-      const url = `${r.fullPath.replace(":entityType", "deal").replace(/:[A-Za-z]+/g, String(id)).replace(/(.)\/$/, "$1")}?propertyId=${theirs.property}&dealId=${theirs.deal}&limit=50`;
+      if (/:(?!year\b|month\b)/.test(r.fullPath) && id === undefined) { wrong.push(`${r.key}: this test does not know what its id names`); continue; }
+      const url = `${r.fullPath.replace(":entityType", "deal").replace(":year", String(new Date().getFullYear())).replace(":month", String(new Date().getMonth() + 1)).replace(/:[A-Za-z]+/g, String(id)).replace(/(.)\/$/, "$1")}?propertyId=${theirs.property}&dealId=${theirs.deal}&limit=50`;
       const [asVa, asOwner] = [await get(va, url), await get(owner, url)];
       if (asVa.status === 429 || asOwner.status === 429) wrong.push(`${r.key}: rate limited, so it proves nothing`);
       if (holdsSecret(asVa)) wrong.push(`${r.key} (${asVa.status})${LINKED_REVIEWED[r.key] ? ": its written reason is not true" : ""}`);
@@ -489,6 +507,11 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     ["POST", (r) => `/api/document-intelligence/documents/${r.analysis}/process`],
     ["POST", (r) => `/api/document-intelligence/documents/${r.analysis}/compare`, () => ({ compareDocumentId: own.analysis })],
     ["POST", () => `/api/document-intelligence/documents/${own.analysis}/compare`, (r) => ({ compareDocumentId: r.analysis })],
+    // 2026-12-26: a loan's reminders, a lot, a deal read for its pattern.
+    ["GET", (r) => `/api/payment-reminders?noteId=${r.note}`],
+    ["PUT", (r) => `/api/payment-reminders/${r.reminder}`, () => ({ channel: "email" })],
+    ["PATCH", (r) => `/api/lots/${r.property}`, () => ({ zoning: "AG" })],
+    ["POST", () => "/api/ai/patterns/analyze", (r) => ({ dealId: r.deal })],
     // Something new of their own, tied in the request to someone else's record.
     ["POST", () => "/api/tasks", (r) => ({ title: "Call", entityType: "deal", entityId: r.deal })],
     ["POST", () => "/api/tasks", (r) => ({ title: "Call", entityType: "lead", entityId: r.lead })],
@@ -538,6 +561,63 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     expect(wrong).toEqual([]);
     expect(named, "the owner's answers name the lead").toBeGreaterThanOrEqual(20);
   }, 240_000);
+
+  it("what a loan or a campaign keeps about each lead is a VA's own only, and what is added up beside it too", async () => {
+    const year = new Date().getFullYear();
+    const reports: Array<[string, (b: any) => unknown[], ((b: any) => number)?]> = [
+      ["/api/payment-reminders", (b) => b],
+      ["/api/compliance/usury-audit", (b) => b.results, (b) => b.compliant + b.warnings + b.violations + b.indeterminate],
+      [`/api/enhancements/payment-calendar/${year}/${new Date().getMonth() + 1}`, (b) => b],
+      [`/api/bookkeeping/annual-report?year=${year - 1}`, (b) => b.notes, (b) => b.totalInterestIncome / 70],
+      [`/api/bookkeeping/annual-interest-report?year=${year - 1}`, (b) => b.notes, (b) => b.totalInterestIncome / 70],
+      ["/api/property-tax/portfolio", (b) => b.notes, (b) => b.totalAnnualTaxExposure / 120],
+      ["/api/enrollments/active", (b) => b],
+      [`/api/campaigns/${campaign}/delivery-events`, (b) => b.rows],
+      [`/api/campaigns/${campaign}/analytics`, (b) => b.responses],
+    ];
+    for (const [url, rows, added] of reports) {
+      for (const [user, n] of [[owner, 2], [teammate, 2], [va, 1]] as const) {
+        const r = await get(user, url);
+        expect.soft(r.status, `${url} ${r.text}`).toBe(200);
+        expect.soft(rows(r.body), `${url} as ${user}`).toHaveLength(n);
+        if (added) expect.soft(added(r.body), `${url} total as ${user}`).toBe(n);
+        expect.soft(holdsMine(r), `${url} as ${user}: the VA's own is there`).toBe(true);
+        expect.soft(holdsSecret(r), `${url} as ${user}`).toBe(user !== va);
+      }
+    }
+    // The campaign's own figures are the campaign's, whoever reads them.
+    expect((await get(va, `/api/campaigns/${campaign}/analytics`)).body.metrics.responded).toBe(2);
+  });
+
+  it("a VA may not put someone else's lead on a lot as its buyer", async () => {
+    const organizationId = orgIds[0];
+    const lot = (await insert(schema.properties, { organizationId, apn: `${tag}-lot`, county: "Cochise", state: "AZ", sizeAcres: "1" })).id;
+    const buyerOf = async () => (await db.select({ buyerId: schema.properties.buyerId }).from(schema.properties).where(eq(schema.properties.id, lot)))[0].buyerId;
+    const [hidden, missing] = [await call(va, "PATCH", `/api/lots/${lot}`, { buyerId: theirs.lead }), await call(va, "PATCH", `/api/lots/${lot}`, { buyerId: none })];
+    expect([hidden.status, hidden.body.message]).toEqual([404, missing.body.message]);
+    expect(missing.status).toBe(404);
+    expect(await buyerOf()).toBeNull();
+    expect((await call(va, "PATCH", `/api/lots/${lot}`, { buyerId: own.lead })).status).toBe(200);
+    expect(await buyerOf()).toBe(own.lead);
+    expect((await call(teammate, "PATCH", `/api/lots/${lot}`, { buyerId: theirs.lead })).status).toBe(200);
+    expect(await buyerOf()).toBe(theirs.lead);
+    await db.delete(schema.properties).where(eq(schema.properties.id, lot));
+  });
+
+  it("a page of due reminders is filled with a VA's own, however many of a colleague's come first", async () => {
+    const organizationId = orgIds[0];
+    const earlier = new Date(Date.now() - 200 * 86_400_000);
+    const made = await db.insert(schema.paymentReminders)
+      .values(Array.from({ length: 120 }, () => ({ organizationId, noteId: theirs.note, borrowerId: theirs.lead, type: "due", scheduledFor: earlier })) as never)
+      .returning({ id: schema.paymentReminders.id });
+    try {
+      const seen = (await get(va, "/api/payment-reminders")).body as Array<{ id: number }>;
+      expect(seen.map((r) => r.id)).toEqual([own.reminder]);
+      expect((await get(owner, "/api/payment-reminders")).body).toHaveLength(100);
+    } finally {
+      await db.delete(schema.paymentReminders).where(inArray(schema.paymentReminders.id, made.map((r) => r.id)));
+    }
+  });
 
   it("lists hold a VA's own records and nobody else's, and everyone else's list is whole", async () => {
     const LISTS: Array<[string, string]> = [

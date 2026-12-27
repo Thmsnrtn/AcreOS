@@ -5,7 +5,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 export async function registerEnhancementRoutes(app: Express) {
@@ -137,7 +137,7 @@ export async function registerEnhancementRoutes(app: Express) {
     try {
       const org = (req as AuthenticatedRequest).organization;
       const { getPaymentCalendar } = await import("./services/financeEnhancements");
-      const calendar = await getPaymentCalendar(org.id, parseInt(routeParam(req.params.year)), parseInt(routeParam(req.params.month)));
+      const calendar = await getPaymentCalendar(org.id, parseInt(routeParam(req.params.year)), parseInt(routeParam(req.params.month)), await leadViewerForRequest(req as AuthenticatedRequest));
       res.json(calendar);
     } catch (err) {
       Errors.internal(res, err);

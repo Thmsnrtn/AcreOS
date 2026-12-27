@@ -50,7 +50,8 @@ import { routeParam } from "./utils/routeParams";
 import { ActivationRefused } from "./services/notes/originationGate";
 import { liveNote } from "./storage/liveNotes";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
-import { mayOpenRecord } from "./services/recordsForViewer";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
+import { visiblePage } from "./services/noticeLeadScope";
 
 /**
  * The one mapping of an activation refusal to its response, shared by the
@@ -973,16 +974,22 @@ export function registerFinanceRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { noteId, status, type } = req.query;
+      const viewer = await leadViewerForRequest(req);
       
       let reminders;
       if (noteId) {
         // 2026-06-10 (T0-2 sweep): verify note ownership — this branch
         // previously returned any org's reminders for a guessed noteId.
         const note = await storage.getNote(org.id, Number(noteId));
-        if (!note) return Errors.notFound(res, "Note");
+        if (!note || !(await mayOpenRecord(org.id, viewer, { noteId: note.id }))) return Errors.notFound(res, "Note");
         reminders = await storage.getRemindersForNote(org.id, Number(noteId));
       } else {
-        reminders = await storage.getPendingReminders(org.id, 100);
+        reminders = await visiblePage(
+          viewer,
+          { limit: 100 },
+          (limit, offset) => storage.getPendingReminders(org.id, limit, offset),
+          (rows) => linkedVisibleTo(org.id, viewer, rows),
+        );
       }
       
       if (status) {
@@ -1004,11 +1011,11 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const reminderId = Number(routeParam(req.params.id));
       // Task #2: IDOR prevention — verify reminder belongs to requesting org
-      const [existing] = await db.select({ id: paymentReminders.id })
+      const [existing] = await db.select({ id: paymentReminders.id, noteId: paymentReminders.noteId })
         .from(paymentReminders)
         .where(and(eq(paymentReminders.id, reminderId), eq(paymentReminders.organizationId, org.id)))
         .limit(1);
-      if (!existing) return Errors.notFound(res, "Payment reminder");
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId: existing.noteId }))) return Errors.notFound(res, "Payment reminder");
       const { status, content, channel } = req.body;
 
       const updates: any = {};
