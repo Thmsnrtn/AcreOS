@@ -43,8 +43,8 @@ vi.mock("../../server/middleware/roleGuard", async (importOriginal) => ({
 import express from "express";
 import request from "supertest";
 import { and, eq } from "drizzle-orm";
-import { acquiredNotes, noteFieldObservations, notePayments, organizations } from "@shared/schema";
-import { paymentApplications } from "@shared/schema/reg-z";
+import { acquiredNotes, noteFieldObservations, noteOwnershipOfRecord, notePayments, organizations } from "@shared/schema";
+import { paymentApplications, periodicStatements } from "@shared/schema/reg-z";
 import { clock, setSimulatedClockOffset } from "../../server/utils/clock";
 
 const tag = `bounce-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -77,7 +77,7 @@ const NOTE = {
 };
 
 /** `imported` records the paid-through the way the tape import does: in the note's own transaction. */
-async function makeNote(over: Partial<typeof NOTE> & { status?: string } = {}, imported?: { paidThroughDate: string }): Promise<string> {
+async function makeNote(over: Partial<typeof acquiredNotes.$inferInsert> = {}, imported?: { paidThroughDate: string }): Promise<string> {
   return db.transaction(async (tx) => {
     const [n] = await tx
       .insert(acquiredNotes)
@@ -151,6 +151,8 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
   });
   afterAll(async () => {
     if (!orgId) return;
+    await db.delete(periodicStatements).where(eq(periodicStatements.organizationId, orgId));
+    await db.delete(noteOwnershipOfRecord).where(eq(noteOwnershipOfRecord.organizationId, orgId));
     await db.delete(paymentApplications).where(eq(paymentApplications.organizationId, orgId));
     await db.delete(acquiredNotes).where(eq(acquiredNotes.organizationId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
@@ -349,6 +351,41 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
       expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", daysLate: 0, status: "performing" });
     });
 
+    it("the borrower's statement takes back all that was received, also what was only being held", async () => {
+      const { generateStatementsForCycle } = await import("../../server/services/periodicStatements");
+      const id = await makeNote({ isConsumerPurpose: true, collateralIsDwelling: true, servicingArrangement: "self_serviced" });
+      await db.insert(noteOwnershipOfRecord).values({ organizationId: orgId, noteId: id, ownerOrgId: orgId, ownerType: "org", basisPercentage: "100.00" });
+      setDay("2026-11-05");
+      const held = await pay(id, { paymentType: "partial", unappliedCents: 70_000 });
+      const over = await pay(id, { principalCents: MONTH, unappliedCents: 5_000 });
+      setDay("2026-11-09");
+      for (const paid of [held, over]) expect((await bounce(id, paid)).status).toBe(201);
+      setDay("2026-11-30");
+      expect((await generateStatementsForCycle(orgId, clock.now())).errors).toEqual([]);
+      const [s] = await db.select().from(periodicStatements).where(and(eq(periodicStatements.organizationId, orgId), eq(periodicStatements.loanId, id)));
+      expect(s.transactions.map((t) => [t.date, t.label, t.amountCents]).sort((a, b) => Number(b[2]) - Number(a[2]))).toEqual([
+        ["2026-11-05", "Partial payment (held)", MONTH + 5_000],
+        ["2026-11-05", "Partial payment (held)", 70_000],
+        ["2026-11-09", "Payment reversed", -70_000],
+        ["2026-11-09", "Payment reversed", -(MONTH + 5_000)],
+      ]);
+      expect(s.pastPaymentBreakdown).toMatchObject({ unappliedCents: 0, totalReceivedCents: 0 });
+      // Money released from holding came in before, so applying it is not received again.
+      setDay("2026-12-01");
+      await pay(id, { paymentType: "partial", unappliedCents: MONTH });
+      await pay(id, { paymentType: "unapplied_apply", unappliedCents: -MONTH, principalCents: MONTH });
+      setDay("2026-12-31");
+      expect((await generateStatementsForCycle(orgId, clock.now())).errors).toEqual([]);
+      const [december] = await db.select().from(periodicStatements).where(and(
+        eq(periodicStatements.organizationId, orgId), eq(periodicStatements.loanId, id), eq(periodicStatements.cycleEnd, "2026-12-31"),
+      ));
+      expect(december.pastPaymentBreakdown).toMatchObject({ principalCents: MONTH, unappliedCents: 0, totalReceivedCents: MONTH });
+      expect(december.transactions.map((t) => [t.label, t.amountCents, t.appliedTo]).sort()).toEqual([
+        ["Held money applied", MONTH, "principal/interest"],
+        ["Partial payment (held)", MONTH, "suspense"],
+      ]);
+    });
+
     it("a part payment past the grace days still ends the on-time run", async () => {
       const id = await makeNote();
       setDay("2026-11-20");
@@ -402,6 +439,8 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
 
     it("a payoff from before this change is rebuilt from the import and the ledger", async () => {
       const id = await makeNote({ status: "paid_off", currentBalanceCents: 0, paidThroughDate: NOTE.maturityDate, nextPaymentDate: null }, { paidThroughDate: "2026-08-01" });
+      // A tape read later that names this note changed nothing on it, so its payment amount says nothing here.
+      await db.insert(noteFieldObservations).values(observation(id, "paymentAmount", 20_000, "note_tape"));
       await oldPayment(id, "2026-09-01", MONTH);
       await oldPayment(id, "2026-10-01", 41_250);
       await oldPayment(id, "2026-10-03", 40_000);

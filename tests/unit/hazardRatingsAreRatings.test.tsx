@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   county: null as Record<string, unknown> | null,
   whp: null as string | null,
   down: [] as string[],
+  refused: false,
   asked: [] as string[],
 }));
 
@@ -45,7 +46,7 @@ const county = (ratings: Record<string, unknown>, flood = "IFLD") => ({
 const reply = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
 const realFetch = global.fetch;
 beforeEach(() => {
-  Object.assign(h, { county: county({}), whp: null, down: [], asked: [] });
+  Object.assign(h, { county: county({}), whp: null, down: [], refused: false, asked: [] });
   global.fetch = (async (input: unknown) => {
     const url = String(input);
     h.asked.push(url);
@@ -53,7 +54,7 @@ beforeEach(() => {
     if (url.includes("National_Risk_Index_Counties")) {
       const fields = new URL(url).searchParams.get("outFields")!;
       const unknown = fields !== "*" && fields.split(",").some((f) => !(f in (h.county ?? county({}))));
-      return reply(unknown ? { error: { code: 400, message: "Invalid query parameters" } } : { features: h.county ? [{ attributes: h.county }] : [] });
+      return reply(h.refused || unknown ? { error: { code: 400, message: "Invalid query parameters" } } : { features: h.county ? [{ attributes: h.county }] : [] });
     }
     if (url.includes("WildfireHazardPotentialClassified")) return h.whp === null ? reply({}, 503) : reply({ value: h.whp });
     const { hostname, pathname } = new URL(url);
@@ -97,9 +98,12 @@ describe("a property's earthquake and wildfire readings", () => {
     const r = await enrich();
     expect(r.hazards).toMatchObject({ earthquakeRisk: "high", wildfireRisk: "medium" });
     expect(r.scores?.riskScore).toBe(32);
+    // Asked about this parcel's own point, longitude first as ArcGIS wants it.
+    const asked = h.asked.filter((url) => url.includes("National_Risk_Index_Counties")).map((url) => new URL(url).searchParams.get("geometry"));
+    expect(new Set(asked)).toEqual(new Set(["-110.900000,32.200000"]));
   });
 
-  it.each([["5", "high"], ["3", "medium"], ["1", "low"], ["NoData", "medium"]])(
+  it.each([["5", "high"], ["4", "high"], ["3", "medium"], ["1", "low"], ["NoData", "medium"]])(
     "the map at the parcel (class %s) goes before the county for wildfire: %s",
     async (whp, level) => {
       h.county = county({ WFIR: "Relatively Moderate" });
@@ -141,6 +145,19 @@ describe("FEMA's index", () => {
     h.county = { ...county({}), RISK_SCORE: null };
     const { checkNationalRisk } = await import("../../server/services/dueDiligenceEngine");
     expect((await checkNationalRisk(32.2, -110.9)).compositeScore).toBeNull();
+  });
+
+  it("FEMA not answering is a check that failed; a place it has no entry for is a check that ran", async () => {
+    const { runAutoDueDiligence } = await import("../../server/services/dueDiligenceEngine");
+    const wildfire = async () => (await runAutoDueDiligence(1, 5, 32.2, -110.9)).checks.wildfireRisk;
+    h.county = null;
+    expect(await wildfire()).toMatchObject({ status: "done", wildfireRisk: "unknown" });
+    // ArcGIS refuses a query with a 200 and an error inside.
+    h.refused = true;
+    expect(await wildfire()).toMatchObject({ status: "error", wildfireRisk: "unknown" });
+    h.refused = false;
+    h.down = ["National_Risk_Index_Counties"];
+    expect(await wildfire()).toMatchObject({ status: "error", wildfireRisk: "unknown" });
   });
 });
 

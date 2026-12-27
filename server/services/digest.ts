@@ -1,7 +1,7 @@
 import { db } from '../db';
 import { appOrigin } from "../utils/appOrigin";
 import { digestSubscriptions, organizations, leads, campaigns, notes, payments, teamMembers, pendingActions } from '@shared/schema';
-import { eq, and, gte, lte, sql, isNull, or, lt, gt } from 'drizzle-orm';
+import { eq, and, gte, lte, sql, isNull, or, lt, gt, min } from 'drizzle-orm';
 import { storage } from '../storage';
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
@@ -206,13 +206,13 @@ export class DigestService {
       const [waitingRow] = await db
         .select({
           count: sql<number>`count(*)::int`,
-          oldest: sql<Date | null>`min(${pendingActions.expiresAt})`,
+          oldest: min(pendingActions.expiresAt),
         })
         .from(pendingActions)
         .where(waiting);
       paxWaiting = {
         count: Number(waitingRow?.count ?? 0),
-        oldestExpiresAt: waitingRow?.oldest instanceof Date ? waitingRow.oldest : null,
+        oldestExpiresAt: waitingRow?.oldest ?? null,
       };
     }
     const paxDid = viewer.scope ? null : await countPaxEffects(organizationId, start);

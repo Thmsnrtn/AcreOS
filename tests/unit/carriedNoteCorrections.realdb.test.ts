@@ -204,6 +204,16 @@ describe.runIf(realDbAvailable)("corrections on a carried note (real DB, real ro
       expect((await noteNow(id)).nextPaymentDate?.toISOString()).toBe("2026-12-01T12:00:00.000Z");
     });
 
+    it("does not lengthen the on-time run printed on the borrower's receipt", async () => {
+      const { countConsecutiveOnTimePayments } = await import("../../server/services/noteEvents");
+      const { id } = await makeNote();
+      expect((await record(id, "300", "2026-10-15", { extraPrincipal: true })).status).toBe(201);
+      expect(await countConsecutiveOnTimePayments(orgId, id, 10)).toBe(0);
+      expect((await record(id, "500", "2026-11-01")).status).toBe(201);
+      expect((await record(id, "300", "2026-11-15", { extraPrincipal: true })).status).toBe(201);
+      expect(await countConsecutiveOnTimePayments(orgId, id, 10)).toBe(1);
+    });
+
     it("a part payment after it is still a part payment: the installment is not covered twice", async () => {
       const { id } = await makeNote();
       await record(id, "400", "2026-11-01", { extraPrincipal: true });

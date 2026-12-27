@@ -8,7 +8,7 @@ import { z } from "zod";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { usageMeteringService, creditService } from "./services/credits";
-import { contractAssignments, deals, properties, leads, notes, organizations } from "@shared/schema";
+import { contractAssignments, deals, properties, leads, organizations } from "@shared/schema";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { format as formatDate } from "date-fns";
 import { logger } from "./utils/logger";

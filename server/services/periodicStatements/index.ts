@@ -991,21 +991,33 @@ async function paymentsForStatement(
 }
 
 /**
- * The money one application row says came in. Money released from suspense was
- * received earlier, so it is not received again; a payment taken back (a
- * refund, a return, a reversal) takes back its unapplied part with the rest.
+ * The money one application row says came in: the plain sum. A row splits what
+ * was paid across these buckets, and the held one is negative when earlier held
+ * money is applied (nothing new came in) or when a payment is taken back.
  */
 function receivedCents(p: PaymentApplication): number {
-  const applied =
-    p.appliedToPrincipalCents + p.appliedToInterestCents + p.appliedToEscrowCents + p.appliedToFeesCents;
-  return applied + (applied < 0 ? p.appliedToSuspenseCents : Math.max(p.appliedToSuspenseCents, 0));
+  return appliedToLoanCents(p) + p.appliedToSuspenseCents;
 }
 
-function paymentLabel(p: PaymentApplication, cycleStart: Date): string {
-  const label =
-    receivedCents(p) < 0 ? "Payment reversed"
+function appliedToLoanCents(p: PaymentApplication): number {
+  return p.appliedToPrincipalCents + p.appliedToInterestCents + p.appliedToEscrowCents + p.appliedToFeesCents;
+}
+
+/** One application row as the borrower reads it. Both loan books print this. */
+function transactionLine(p: PaymentApplication, cycleStart: Date) {
+  const received = receivedCents(p);
+  // Held money put toward the loan: worth a line, at what was applied, though none of it is new.
+  const released = received === 0 && p.appliedToSuspenseCents < 0;
+  const label = released ? "Held money applied"
+    : received < 0 ? "Payment reversed"
       : p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
-  return p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label;
+  const heldOnly = appliedToLoanCents(p) === 0 && p.appliedToSuspenseCents !== 0;
+  return {
+    date: new Date(p.appliedAt).toISOString().slice(0, 10),
+    label: p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label,
+    amountCents: released ? appliedToLoanCents(p) : received,
+    appliedTo: heldOnly || p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
+  };
 }
 
 async function computeStatementFields(
@@ -1072,12 +1084,7 @@ async function computeStatementFields(
     pastPaymentBreakdown.unappliedCents += p.appliedToSuspenseCents;
     pastPaymentBreakdown.totalReceivedCents += receivedCents(p);
 
-    transactions.push({
-      date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: paymentLabel(p, cycleStart),
-      amountCents: receivedCents(p),
-      appliedTo: p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
-    });
+    transactions.push(transactionLine(p, cycleStart));
   }
 
   // YTD totals: sum from Jan 1 to cycleEnd. One query.
@@ -1362,24 +1369,9 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     pastPaymentBreakdown.escrowCents += p.appliedToEscrowCents;
     pastPaymentBreakdown.feesCents += p.appliedToFeesCents;
     pastPaymentBreakdown.unappliedCents += p.appliedToSuspenseCents;
-    pastPaymentBreakdown.totalReceivedCents +=
-      p.appliedToPrincipalCents +
-      p.appliedToInterestCents +
-      p.appliedToEscrowCents +
-      p.appliedToFeesCents +
-      Math.max(p.appliedToSuspenseCents, 0);
+    pastPaymentBreakdown.totalReceivedCents += receivedCents(p);
 
-    transactions.push({
-      date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: paymentLabel(p, cycleStart),
-      amountCents:
-        p.appliedToPrincipalCents +
-        p.appliedToInterestCents +
-        p.appliedToEscrowCents +
-        p.appliedToFeesCents +
-        Math.max(p.appliedToSuspenseCents, 0),
-      appliedTo: p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
-    });
+    transactions.push(transactionLine(p, cycleStart));
   }
 
   const ytdStart = new Date(Date.UTC(cycleStart.getUTCFullYear(), 0, 1));
