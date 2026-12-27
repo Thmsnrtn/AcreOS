@@ -67,6 +67,8 @@ const C = vi.hoisted(() => ({
   audit: [] as any[],
 }));
 
+// 2026-12-24: the route now asks which leads the caller may see. This caller sees every lead; the assigned-only rule has its own suite (assignedOnlyLeadRoutes.realdb).
+vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForRequest: async () => undefined, leadViewerForRequest: async () => ({}) }));
 vi.mock("../../server/db", async () => {
   const { getTableName } = await import("drizzle-orm");
   const read = () => {

@@ -36,6 +36,8 @@ import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { markInstallmentsPaid } from "./services/notes/installmentAdvance";
 import { decimalDollarsToCents } from "./services/notePaymentMath";
 import { receivedAtFor } from "./services/notes/paymentReceivedDate";
+import { noteAroundPayment } from "./services/notes/noteAroundPayment";
+import { HAND_REVERSAL_REASONS, handPaymentTransactionId } from "@shared/notes/handRecordedPayment";
 import { isCalendarDate, parseCalendarDate } from "@shared/dates/calendar";
 import {
   persistAtrDetermination,
@@ -49,6 +51,9 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { ActivationRefused } from "./services/notes/originationGate";
 import { liveNote } from "./storage/liveNotes";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
+import { visiblePage } from "./services/noticeLeadScope";
 
 /**
  * The one mapping of an activation refusal to its response, shared by the
@@ -733,7 +738,7 @@ export function registerFinanceRoutes(app: Express): void {
     const org = req.organization;
     const noteId = Number(routeParam(req.params.id));
     const note = await storage.getNote(org.id, noteId);
-    if (!note) return Errors.notFound(res, "Note");
+    if (!note || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
     const reminders = await storage.getRemindersForNote(org.id, noteId);
     res.json(reminders);
@@ -749,6 +754,8 @@ export function registerFinanceRoutes(app: Express): void {
       if (!validTypes.includes(type)) {
         return Errors.badRequest(res, "Invalid reminder type");
       }
+      
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
       
       const result = await financeAgentService.sendManualReminder(noteId, org.id, type);
       
@@ -865,7 +872,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const noteId = Number(routeParam(req.params.id));
       const note = await storage.getNote(org.id, noteId);
-      if (!note) return Errors.notFound(res, "Note");
+      if (!note || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
       const reminders = await storage.getRemindersForNote(org.id, noteId);
       // Delinquency is DERIVED from the payment record at read time (the
@@ -920,6 +927,7 @@ export function registerFinanceRoutes(app: Express): void {
       
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
       const validActions = ["send_reminder", "escalate", "record_contact", "waive_fee", "set_payment_plan"];
       if (!validActions.includes(action)) {
@@ -968,16 +976,22 @@ export function registerFinanceRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { noteId, status, type } = req.query;
+      const viewer = await leadViewerForRequest(req);
       
       let reminders;
       if (noteId) {
         // 2026-06-10 (T0-2 sweep): verify note ownership — this branch
         // previously returned any org's reminders for a guessed noteId.
         const note = await storage.getNote(org.id, Number(noteId));
-        if (!note) return Errors.notFound(res, "Note");
+        if (!note || !(await mayOpenRecord(org.id, viewer, { noteId: note.id }))) return Errors.notFound(res, "Note");
         reminders = await storage.getRemindersForNote(org.id, Number(noteId));
       } else {
-        reminders = await storage.getPendingReminders(org.id, 100);
+        reminders = await visiblePage(
+          viewer,
+          { limit: 100 },
+          (limit, offset) => storage.getPendingReminders(org.id, limit, offset),
+          (rows) => linkedVisibleTo(org.id, viewer, rows),
+        );
       }
       
       if (status) {
@@ -999,11 +1013,11 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const reminderId = Number(routeParam(req.params.id));
       // Task #2: IDOR prevention — verify reminder belongs to requesting org
-      const [existing] = await db.select({ id: paymentReminders.id })
+      const [existing] = await db.select({ id: paymentReminders.id, noteId: paymentReminders.noteId })
         .from(paymentReminders)
         .where(and(eq(paymentReminders.id, reminderId), eq(paymentReminders.organizationId, org.id)))
         .limit(1);
-      if (!existing) return Errors.notFound(res, "Payment reminder");
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId: existing.noteId }))) return Errors.notFound(res, "Payment reminder");
       const { status, content, channel } = req.body;
 
       const updates: any = {};
@@ -1534,8 +1548,6 @@ export function registerFinanceRoutes(app: Express): void {
       if (typeof rawKey !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(rawKey)) {
         return Errors.badRequest(res, "An Idempotency-Key header (8-128 letters, digits, '-' or '_') is required to record a payment");
       }
-      const transactionId = `op:${org.id}:${rawKey}`;
-
       // Only these fields are read from the body. The split, the fee, the
       // status and the identity are the server's. The date is the day the
       // money was RECEIVED: the lender may name it (a check that arrived on
@@ -1552,6 +1564,9 @@ export function registerFinanceRoutes(app: Express): void {
             .regex(/^\d{4}-\d{2}-\d{2}$/)
             .refine((v) => isCalendarDate(v), "That date does not exist")
             .optional(),
+          // The lender says this money is extra principal: no interest, no
+          // installment, no due date.
+          extraPrincipal: z.boolean().default(false),
         })
         .safeParse(req.body ?? {});
       if (!body.success) {
@@ -1560,7 +1575,10 @@ export function registerFinanceRoutes(app: Express): void {
         }
         return Errors.badRequest(res, "noteId, amount and a known paymentMethod are required");
       }
-      const { noteId, paymentMethod } = body.data;
+      const { noteId, paymentMethod, extraPrincipal } = body.data;
+      const transactionId = handPaymentTransactionId(org.id, rawKey, extraPrincipal);
+      const isThisPayment = (p: { noteId: number; amount: string; transactionId: string | null }) =>
+        p.noteId === noteId && p.transactionId === transactionId && decimalDollarsToCents(p.amount) === amountCents;
 
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
@@ -1580,12 +1598,16 @@ export function registerFinanceRoutes(app: Express): void {
       // then refuse the retry as "more than the payoff" instead of replaying
       // it (audit of 9ed61f4).
       const [prior] = await db
-        .select({ id: paymentsTable.id, noteId: paymentsTable.noteId, amount: paymentsTable.amount })
+        .select({ id: paymentsTable.id, noteId: paymentsTable.noteId, amount: paymentsTable.amount, transactionId: paymentsTable.transactionId })
         .from(paymentsTable)
-        .where(and(eq(paymentsTable.organizationId, org.id), eq(paymentsTable.transactionId, transactionId)))
+        // Under either kind: the key names one payment, extra principal or not.
+        .where(and(
+          eq(paymentsTable.organizationId, org.id),
+          inArray(paymentsTable.transactionId, [true, false].map((extra) => handPaymentTransactionId(org.id, rawKey, extra))),
+        ))
         .limit(1);
       if (prior) {
-        if (prior.noteId === noteId && decimalDollarsToCents(prior.amount) === amountCents) {
+        if (isThisPayment(prior)) {
           const [row] = await db
             .select()
             .from(paymentsTable)
@@ -1634,7 +1656,7 @@ export function registerFinanceRoutes(app: Express): void {
       // measures it, under the note's row lock and with the allocation it is
       // about to post, so the guard and the posting are one number: the payoff
       // the quote gives for the day the money was received, late fees included.
-      const { postServicedNotePayment, AchDebitInFlightError, MoreThanPayoffError } = await import("./services/borrower/portalPaymentPosting");
+      const { postServicedNotePayment, AchDebitInFlightError, ExtraPrincipalTooMuchError, MoreThanPayoffError } = await import("./services/borrower/portalPaymentPosting");
       let result: Awaited<ReturnType<typeof postServicedNotePayment>>;
       try {
         result = await postServicedNotePayment({
@@ -1650,8 +1672,19 @@ export function registerFinanceRoutes(app: Express): void {
           // check above is still seen (DEFECT-0265).
           refuseIfAchDebitInFlight: true,
           refuseMoreThanPayoff: true,
+          ...(extraPrincipal ? { extraPrincipal } : {}),
         });
       } catch (postErr) {
+        if (postErr instanceof ExtraPrincipalTooMuchError) {
+          const owed = postErr.principalOwedCents;
+          return Errors.badRequest(
+            res,
+            amountCents > owed
+              ? `Extra principal cannot be more than the $${(owed / 100).toFixed(2)} of principal owed.`
+              : "This would pay off the whole balance. Record it as a regular payment, so the interest owed since the last payment is settled too.",
+            { principalOwedCents: owed },
+          );
+        }
         if (postErr instanceof MoreThanPayoffError) {
           return Errors.badRequest(res, "This amount is more than the note's payoff. Record the payoff amount, and return or apply the excess outside this form.", {
             payoffCents: postErr.payoffCents,
@@ -1669,8 +1702,7 @@ export function registerFinanceRoutes(app: Express): void {
 
       if (result.outcome === "already_recorded") {
         const prior = result.payment;
-        const same = prior.noteId === noteId && decimalDollarsToCents(prior.amount) === amountCents;
-        if (same) return res.json({ ...prior, replayed: true });
+        if (isThisPayment(prior)) return res.json({ ...prior, replayed: true });
         return sendError(res, 409, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for a different payment. Nothing was recorded.", {
           recordedPaymentId: prior.id,
         });
@@ -1683,7 +1715,18 @@ export function registerFinanceRoutes(app: Express): void {
           action: "create",
           entityType: "payment",
           entityId: result.payment.id,
-          changes: { after: { noteId, amountCents, paymentMethod, installment: result.installment }, fields: ["noteId", "amount", "paymentMethod"] },
+          // The note before and after is what reversing this payment goes back
+          // to (noteAroundPayment reads it).
+          changes: {
+            before: { noteStatus: result.note.statusBefore, nextPaymentDate: result.note.nextPaymentDateBefore },
+            after: {
+              noteId, amountCents, paymentMethod, installment: result.installment,
+              noteStatus: result.note.statusAfter,
+              nextPaymentDate: result.note.nextPaymentDateAfter,
+              scheduleRowsMarked: result.note.scheduleRowsMarked,
+            },
+            fields: ["noteId", "amount", "paymentMethod"],
+          },
           ipAddress: req.ip || null,
           userAgent: req.headers["user-agent"] || null,
           metadata: {},
@@ -1703,6 +1746,59 @@ export function registerFinanceRoutes(app: Express): void {
     }
   });
 
+  // POST /api/payments/:id/reverse — take back a payment recorded by hand
+  // (the check bounced, or it was a mistake). Bookkeeping only: no money moves.
+  // The same roles as recording one. A payment has one reversal, so a retry or
+  // a double click answers with the one already recorded.
+  api.post("/api/payments/:id/reverse", isAuthenticated, getOrCreateOrg, requireRole(["owner", "admin"]), async (req, res) => {
+    try {
+      const org = req.organization;
+      const paymentId = Number(routeParam(req.params.id));
+      if (!Number.isSafeInteger(paymentId) || paymentId <= 0) return Errors.badRequest(res, "Invalid payment ID");
+      const body = z.object({ reason: z.enum(HAND_REVERSAL_REASONS) }).safeParse(req.body ?? {});
+      if (!body.success) return Errors.badRequest(res, "Say why: the payment bounced, or it was entered by mistake.");
+      const { reason } = body.data;
+
+      const { reverseHandRecordedPayment } = await import("./services/borrower/portalPaymentPosting");
+      const result = await reverseHandRecordedPayment({
+        organizationId: org.id,
+        paymentId,
+        reason,
+        around: await noteAroundPayment(org.id, paymentId),
+      });
+      if (result.outcome === "not_found") return Errors.notFound(res, "Payment");
+      if (result.outcome === "refused") return sendError(res, 409, result.code, result.message);
+      if (result.outcome === "already_reversed") return res.json({ ...result.reversal, replayed: true });
+
+      try {
+        await storage.createAuditLogEntry({
+          organizationId: org.id,
+          userId: req.user?.id?.toString() || null,
+          action: "update",
+          entityType: "payment",
+          entityId: paymentId,
+          changes: {
+            before: { status: "completed" },
+            after: { status: result.reversal.status, reason, reversalPaymentId: result.reversal.id, noteId: result.noteId, noteStatus: result.noteStatus },
+            fields: ["status"],
+          },
+          ipAddress: req.ip || null,
+          userAgent: req.headers["user-agent"] || null,
+          metadata: {},
+        });
+      } catch (e) { /* non-fatal */ }
+
+      res.json({
+        ...result.reversal,
+        noteStatus: result.noteStatus,
+        remainingBalanceCents: result.balanceCents,
+        nextPaymentDate: result.nextPaymentDate,
+      });
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
   // ============================================
 
   // GET /api/finance/ltv-report
@@ -1710,7 +1806,7 @@ export function registerFinanceRoutes(app: Express): void {
     try {
       const { ltvMonitorService } = await import("./services/ltvMonitor");
       const org = req.organization;
-      const report = await ltvMonitorService.getOrgLTVReport(org.id);
+      const report = await ltvMonitorService.getOrgLTVReport(org.id, await leadViewerForRequest(req));
       res.json(report);
     } catch (e) {
       Errors.internal(res, e);
@@ -1724,6 +1820,7 @@ export function registerFinanceRoutes(app: Express): void {
       const noteId = Number(routeParam(req.params.id));
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
       const PDFDocument = (await import("pdfkit")).default;
       const doc = new PDFDocument({ margin: 50, size: "LETTER" });
@@ -1813,6 +1910,7 @@ export function registerFinanceRoutes(app: Express): void {
       // returns null and answers 404, which is also the right disclosure
       // posture — it does not reveal that the id exists elsewhere.
       const organizationId = getOrganizationId(req as AuthenticatedRequest);
+      if (!(await mayOpenRecord(organizationId, await leadViewerForRequest(req), { noteId: parseInt(routeParam(req.params.noteId)) }))) return Errors.notFound(res, "Note");
       const snapshot = await ltvMonitorService.getLTVSnapshot(
         parseInt(routeParam(req.params.noteId)),
         organizationId,

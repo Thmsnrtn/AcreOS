@@ -18,7 +18,7 @@
  * getOrCreateOrg).
  */
 
-import { Router, type Response } from "express";
+import { Router, type NextFunction, type Response } from "express";
 import { and, desc, eq } from "drizzle-orm";
 import { paxMorningBriefs } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
@@ -28,10 +28,27 @@ import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { assertWritablePatch } from "./utils/patch";
+import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { db } from "./db";
 import type { BriefSectionKey } from "./services/morningBriefSections";
 
 const router = Router();
+
+/**
+ * A past brief is the whole organization's day: its counts are over everyone's
+ * leads and asks, and its dismissal is everyone's. Someone who sees only the
+ * leads assigned to them reads today's card, counted over their own, and
+ * neither these nor their stamp (assigned-leads rule, 2026-12-21).
+ */
+router.use(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    if (!(await assignedLeadScopeForRequest(req))) return next();
+    return Errors.forbidden(res, "Past briefs cover the whole organization, and your account sees only the leads assigned to you.");
+  } catch (error) {
+    logger.error("Today brief archive access error", error instanceof Error ? error : undefined);
+    return Errors.internal(res, error);
+  }
+});
 
 /** A brief id from the path, or null when it is not a positive integer. */
 function briefIdParam(req: AuthenticatedRequest): number | null {

@@ -19,6 +19,7 @@ import { useState } from "react";
 import { useSearch } from "wouter";
 import { CertificateClockPanel } from "@/components/tax/CertificateClockPanel";
 import { ImportCertificatesDialog } from "@/components/tax/ImportCertificatesDialog";
+import { EMPTY_OWNER_ADDRESS, OwnerAddressFields, ownerAddressToSend, type OwnerAddressDraft } from "@/components/tax/OwnerMailingAddress";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   Clock,
@@ -85,7 +86,8 @@ interface Certificate {
   modelUsed: string;
   amountRefusalReason: string | null;
   preliminary: boolean;
-  daysRemaining: number;
+  // null once the certificate is not active: it is not counting down or overdue.
+  daysRemaining: number | null;
 }
 
 interface ListResponse {
@@ -135,7 +137,30 @@ function Uncomputed({ reason }: { reason: string | null }) {
   );
 }
 
-function dayCellTone(days: number): string {
+/**
+ * How a certificate that is no longer active ended. It earns nothing and is not
+ * overdue, so it has no running total: a redeemed one shows the day and what
+ * the county paid, or that the amount was not recorded.
+ */
+function Outcome({ c }: { c: Certificate }) {
+  if (c.status !== "redeemed") return <span className="font-sans text-xs font-normal text-muted-foreground">{STATUS_LABELS[c.status]}</span>;
+  return (
+    <span data-testid="certificate-redeemed">
+      {c.redeemedAmountCents === null
+        ? <span className="font-sans text-xs font-normal text-muted-foreground">amount not recorded</span>
+        : <>{fmtUsd(c.redeemedAmountCents)} paid</>}
+      <span className="block font-sans text-xs font-normal text-muted-foreground">Redeemed {c.redeemedAt ? formatDate(c.redeemedAt) : "(date not recorded)"}</span>
+    </span>
+  );
+}
+
+/** A figure that stopped with the certificate: a dash, with the reason for a screen reader. */
+function Stopped({ reason }: { reason: string | null }) {
+  return <span className="font-normal text-muted-foreground" title={reason ?? undefined}><span aria-hidden="true">—</span><span className="sr-only">none{reason ? `: ${reason}` : ""}</span></span>;
+}
+
+function dayCellTone(days: number | null): string {
+  if (days === null) return "";
   if (days < 0) return "text-acr-neg font-bold";
   if (days <= 30) return "text-acr-warning font-semibold";
   if (days <= 90) return "text-foreground";
@@ -196,7 +221,7 @@ export default function RedemptionClockPage() {
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             Every active tax certificate sorted by days-to-deadline. Running
             redemption amount = principal + statutory interest as of today,
-            computed per the state's interest model.
+            computed per the state's interest model. Later taxes you paid are not in it.
           </p>
           {/* Standing disclaimer — computed deadlines/amounts are an informational worksheet */}
           <RequiredDisclaimer type="worksheet" className="mt-3" />
@@ -300,8 +325,8 @@ export default function RedemptionClockPage() {
         <div className="space-y-2">
           {certs.map((c) => {
             const tone =
-              c.daysRemaining < 0
-                ? "border-acr-neg"
+              c.daysRemaining === null
+                ? ""
                 : c.daysRemaining <= 7
                   ? "border-acr-neg"
                   : c.daysRemaining <= 30
@@ -327,6 +352,9 @@ export default function RedemptionClockPage() {
                       {c.state} · {c.county} · {c.saleType.replace("_", " ")}
                     </div>
                   </div>
+                  {c.daysRemaining === null ? (
+                    <div className="shrink-0 text-right text-xs font-medium">{STATUS_LABELS[c.status]}</div>
+                  ) : (
                   <div className="text-right shrink-0">
                     <div
                       className={`text-2xl font-semibold tabular-nums ${
@@ -345,6 +373,7 @@ export default function RedemptionClockPage() {
                       {c.daysRemaining < 0 ? "overdue" : "to deadline"}
                     </div>
                   </div>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-3 mt-3 text-xs">
                   <div>
@@ -358,7 +387,7 @@ export default function RedemptionClockPage() {
                       Rate
                     </div>
                     <div className={`tabular-nums ${c.preliminary ? "text-acr-warn" : ""}`}>
-                      {c.appliedRateBps === null ? <Uncomputed reason={c.amountRefusalReason} /> : <>{fmtReturn(c.appliedRateBps, c.modelUsed)}{c.preliminary && "*"}</>}
+                      {c.status !== "active" ? <Stopped reason={c.amountRefusalReason} /> : c.appliedRateBps === null ? <Uncomputed reason={c.amountRefusalReason} /> : <>{fmtReturn(c.appliedRateBps, c.modelUsed)}{c.preliminary && "*"}</>}
                       {c.preliminary && c.appliedRateBps !== null && <span className="sr-only"> (preliminary rate — verify with the county clerk)</span>}
                     </div>
                   </div>
@@ -373,17 +402,17 @@ export default function RedemptionClockPage() {
                       Interest
                     </div>
                     <div className="tabular-nums text-acr-pos">
-                      {c.currentInterestCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : `+${fmtUsd(c.currentInterestCents)}`}
+                      {c.status !== "active" ? <Stopped reason={c.amountRefusalReason} /> : c.currentInterestCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : `+${fmtUsd(c.currentInterestCents)}`}
                     </div>
                   </div>
                 </div>
                 <Button size="sm" variant="outline" className="mt-3 h-8 w-full text-xs" aria-label={`Open the redemption clock for APN ${c.apn}`} onClick={() => setClockFor({ id: c.id, label: `APN ${c.apn}, ${c.county} County, ${c.state}` })}>Clock</Button>
                 <div className="mt-3 pt-3 border-t border-border/40 flex items-baseline justify-between">
                   <div className="text-micro uppercase tracking-wide text-muted-foreground">
-                    Total redemption
+                    {c.status === "active" ? "Total redemption" : "Outcome"}
                   </div>
-                  <div className="text-base font-semibold tabular-nums">
-                    {c.currentRedemptionAmountCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : fmtUsd(c.currentRedemptionAmountCents)}
+                  <div className="text-right text-base font-semibold tabular-nums">
+                    {c.status !== "active" ? <Outcome c={c} /> : c.currentRedemptionAmountCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : fmtUsd(c.currentRedemptionAmountCents)}
                   </div>
                 </div>
               </Card>
@@ -431,14 +460,14 @@ export default function RedemptionClockPage() {
                     </td>
                     <td className="px-3 py-2.5 text-xs">{formatDate(c.redemptionDeadline)}</td>
                     <td className={`px-3 py-2.5 text-right text-xs ${dayCellTone(c.daysRemaining)}`}>
-                      {c.daysRemaining < 0 ? `${Math.abs(c.daysRemaining)} overdue` : `${c.daysRemaining}`}
+                      {c.daysRemaining === null ? <Stopped reason={c.amountRefusalReason} /> : c.daysRemaining < 0 ? `${Math.abs(c.daysRemaining)} overdue` : `${c.daysRemaining}`}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono text-xs">{fmtUsd(c.purchaseAmountCents)}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs text-acr-pos">{c.currentInterestCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : `+${fmtUsd(c.currentInterestCents)}`}</td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold">{c.currentRedemptionAmountCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : fmtUsd(c.currentRedemptionAmountCents)}</td>
+                    <td className="px-3 py-2.5 text-right font-mono text-xs text-acr-pos">{c.status !== "active" ? <Stopped reason={c.amountRefusalReason} /> : c.currentInterestCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : `+${fmtUsd(c.currentInterestCents)}`}</td>
+                    <td className="px-3 py-2.5 text-right font-mono font-semibold">{c.status !== "active" ? <Outcome c={c} /> : c.currentRedemptionAmountCents === null ? <Uncomputed reason={c.amountRefusalReason} /> : fmtUsd(c.currentRedemptionAmountCents)}</td>
                     <td className="px-3 py-2.5 text-right text-xs">
                       <span className={c.preliminary ? "text-acr-warning" : ""}>
-                        {c.appliedRateBps === null ? <Uncomputed reason={c.amountRefusalReason} /> : fmtReturn(c.appliedRateBps, c.modelUsed)}
+                        {c.status !== "active" ? <Stopped reason={c.amountRefusalReason} /> : c.appliedRateBps === null ? <Uncomputed reason={c.amountRefusalReason} /> : fmtReturn(c.appliedRateBps, c.modelUsed)}
                       </span>
                       {c.preliminary && c.appliedRateBps !== null && (
                         <span className="ml-0.5">
@@ -491,6 +520,8 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [bidDownRate, setBidDownRate] = useState("");
   const [ownerOccupied, setOwnerOccupied] = useState(false);
   const [ownerName, setOwnerName] = useState("");
+  const [ownerAddress, setOwnerAddress] = useState<OwnerAddressDraft>(EMPTY_OWNER_ADDRESS);
+  const owner = ownerAddressToSend(ownerAddress);
   // Only when Eighty Chains has no rule to compute the deadline: the county's own
   // deadline, and where it came from. The server refuses one without the other.
   const [countyDeadline, setCountyDeadline] = useState("");
@@ -499,7 +530,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
   const reset = () => {
     setState(""); setCounty(""); setApn(""); setCertificateNumber("");
     setSaleType("lien"); setSaleDate(""); setPurchase("");
-    setBidDownRate(""); setOwnerOccupied(false); setOwnerName("");
+    setBidDownRate(""); setOwnerOccupied(false); setOwnerName(""); setOwnerAddress(EMPTY_OWNER_ADDRESS);
     setCountyDeadline(""); setCountyDeadlineSource("");
   };
 
@@ -525,6 +556,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
           purchaseAmountCents: purchaseCents,
           bidDownRateBps: bidDownBps,
           ownerName: ownerName.trim() || undefined,
+          ownerAddress: owner.address ?? undefined,
           ownerOccupiedAtSale: ownerOccupied,
           redemptionDeadline: countyDeadline.trim() || undefined,
           redemptionDeadlineSource: countyDeadlineSource.trim() || undefined,
@@ -548,7 +580,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add tax certificate</DialogTitle>
           <DialogDescription>
@@ -608,6 +640,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
               <Input id="cert-owner" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
             </div>
           </div>
+          <OwnerAddressFields idPrefix="cert-owner-address" value={ownerAddress} onChange={setOwnerAddress} />
           <div className="flex items-center gap-2">
             <input
               id="cert-owner-occ"
@@ -641,7 +674,7 @@ function CreateCertificateDialog({ open, onOpenChange }: { open: boolean; onOpen
           <Button variant="outline" onClick={() => { reset(); onOpenChange(false); }}>{Verbs.CANCEL}</Button>
           <Button
             onClick={() => submit.mutate()}
-            disabled={!state || !county || !apn || !saleDate || !purchase || submit.isPending}
+            disabled={!state || !county || !apn || !saleDate || !purchase || owner.problem !== null || submit.isPending}
             data-testid="confirm-add-certificate"
           >
             {submit.isPending ? "Adding…" : "Add"}

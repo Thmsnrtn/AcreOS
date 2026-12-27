@@ -84,7 +84,8 @@ const entityTypeIcons: Record<string, typeof Users> = {
 interface ActivityFeedResponse {
   events: ActivityEvent[];
   hasMore: boolean;
-  total: number;
+  /** null for a member limited to their assigned leads. */
+  total: number | null;
 }
 
 interface ActivityFeedItemProps {

@@ -4,6 +4,7 @@ import {
   negotiationMoves, 
   negotiationOutcomes,
   negotiationStrategies,
+  organizations,
   properties 
 } from '../../shared/schema';
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
@@ -14,68 +15,81 @@ import { wrapUntrustedFields } from "../ai/untrustedEnvelope";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
+import {
+  HARD_SPOT_ADVICE,
+  HONEST_POINTS,
+  HONEST_SCRIPT_RULES,
+  landValueOnFile,
+  workOutLandOffer,
+  type LandOffer,
+  type LandOfferRules,
+} from "./fairLandOffer";
+
+const COMMUNICATION_STYLES = ['analytical', 'amiable', 'driver', 'expressive'] as const;
+type CommunicationStyle = (typeof COMMUNICATION_STYLES)[number];
+
+/**
+ * How to talk with this seller. It is not a measure of how badly they need to
+ * sell: motivation, urgency, "emotional triggers" and price flexibility used to
+ * live here, and the first two set the offer (founder decision, 2026-12-23).
+ */
 interface SellerProfile {
-  motivation: 'distressed' | 'motivated' | 'neutral' | 'passive';
-  urgency: number; // 0-100
-  emotionalTriggers: string[];
-  communicationStyle: 'analytical' | 'amiable' | 'driver' | 'expressive';
-  priceFlexibility: number; // 0-100
-  keyPainPoints: string[];
+  communicationStyle: CommunicationStyle;
+  /** What they asked about or raised, in their own terms. */
+  questions: string[];
+  /** Adds advice to be patient. Nothing that produces a price reads it. */
+  mayBeInAHardSpot: boolean;
 }
 
+/** The land, the asking price and the customer's own rules. No seller. */
 interface NegotiationContext {
-  propertyId: string;
-  askingPrice: number;
-  marketValue: number;
-  comparables: any[];
-  sellerHistory: any[];
-  timeOnMarket: number;
-  competingOffers: number;
+  landValue: number;
+  valueBasis?: string;
+  askingPrice?: number | null;
+  workNeeded?: number | null;
+  rules?: LandOfferRules | null;
 }
 
-interface CounterOfferRecommendation {
-  amount: number;
-  confidence: number;
-  reasoning: string;
-  tactics: string[];
-  expectedAcceptanceProbability: number;
-  alternativeOffers: {
-    amount: number;
-    terms: string;
-    probability: number;
-  }[];
-}
+type CounterOfferRecommendation =
+  | { ok: true; offer: LandOffer; talkingPoints: string[]; advice: string | null }
+  | { ok: false; reason: string };
 
-interface NegotiationStrategy {
-  name: string;
-  description: string;
-  openingOffer: number;
-  incrementStrategy: 'aggressive' | 'moderate' | 'conservative';
-  concessionPattern: number[];
-  psychologicalTactics: string[];
-  expectedWinRate: number;
+/** A talking point that suits how the person likes to deal, and nothing more. */
+const STYLE_POINT: Record<CommunicationStyle, string> = {
+  analytical: 'Bring the sales you compared and the numbers behind your offer.',
+  amiable: 'Take time to talk and answer questions before you get to the numbers.',
+  driver: 'Keep it short: the price, the terms and the date.',
+  expressive: 'Let them tell you about the land, and listen.',
+};
+
+/** Honest points for this conversation, the same for every seller but the first. */
+function talkingPointsFor(style: CommunicationStyle): string[] {
+  return [STYLE_POINT[style], ...HONEST_POINTS];
 }
 
 class NegotiationOrchestrator {
   /**
-   * Analyze seller psychology from communication and behavior patterns
+   * Read how a seller likes to talk, what they have asked, and whether they may
+   * be in a hard spot. The last one only ever adds advice to be patient.
    */
   async analyzeSellerPsychology(
     organizationId: string,
-    propertyId: string,
     sellerCommunication: string[]
   ): Promise<SellerProfile> {
+    const neutral: SellerProfile = {
+      communicationStyle: 'analytical',
+      questions: [],
+      mayBeInAHardSpot: false,
+    };
     try {
-      // Analyze communication patterns with GPT-4
-      const analysisPrompt = `Analyze the following seller communications and determine:
-1. Motivation level (distressed/motivated/neutral/passive)
-2. Urgency score (0-100)
-3. Emotional triggers
-4. Communication style (analytical/amiable/driver/expressive)
-5. Price flexibility estimate (0-100)
-6. Key pain points
+      const analysisPrompt = `Read these messages from a land owner and answer three things:
+1. communicationStyle: how they like to deal (analytical, amiable, driver or expressive)
+2. questions: what they have asked or raised, as a list of short phrases
+3. mayBeInAHardSpot: true if they mention trouble that may make this a difficult time for them, otherwise false
 
-Seller communications:
+Do not rate how badly they need to sell or how low they might go.
+
+Messages:
 ${sellerCommunication.join('\n\n')}
 
 Respond in JSON format.`;
@@ -87,163 +101,42 @@ Respond in JSON format.`;
       }, { taskType: "negotiation", orgId: Number(organizationId), origin: "customer" });
 
       const analysis = JSON.parse(completion.choices[0].message.content || '{}');
+      const style = COMMUNICATION_STYLES.find((c) => c === analysis.communicationStyle);
 
-      const profile: SellerProfile = {
-        motivation: analysis.motivation || 'neutral',
-        urgency: analysis.urgency || 50,
-        emotionalTriggers: analysis.emotionalTriggers || [],
-        communicationStyle: analysis.communicationStyle || 'analytical',
-        priceFlexibility: analysis.priceFlexibility || 50,
-        keyPainPoints: analysis.keyPainPoints || [],
-      };
-
-      return profile;
-    } catch (error) {
-      logger.error('Seller psychology analysis failed', error);
-      // Return neutral profile as fallback
       return {
-        motivation: 'neutral',
-        urgency: 50,
-        emotionalTriggers: [],
-        communicationStyle: 'analytical',
-        priceFlexibility: 50,
-        keyPainPoints: [],
+        communicationStyle: style ?? neutral.communicationStyle,
+        questions: Array.isArray(analysis.questions)
+          ? analysis.questions.filter((q: unknown): q is string => typeof q === 'string')
+          : [],
+        mayBeInAHardSpot: analysis.mayBeInAHardSpot === true,
       };
-    }
-  }
-
-  /**
-   * Generate optimal counter-offer based on psychology and market data
-   */
-  async generateCounterOffer(
-    organizationId: string,
-    threadId: string,
-    context: NegotiationContext,
-    sellerProfile: SellerProfile,
-    previousOffers: { amount: number; response: string }[]
-  ): Promise<CounterOfferRecommendation> {
-    try {
-      // Calculate value gap
-      const valueGap = context.askingPrice - context.marketValue;
-      const gapPercentage = (valueGap / context.askingPrice) * 100;
-
-      // Determine aggressiveness based on seller profile
-      let offerPercentage = 0.75; // Start at 75% of asking price
-
-      if (sellerProfile.motivation === 'distressed' && sellerProfile.urgency > 70) {
-        offerPercentage = 0.60; // More aggressive
-      } else if (sellerProfile.motivation === 'passive' || sellerProfile.urgency < 30) {
-        offerPercentage = 0.85; // More conservative
-      }
-
-      // Adjust for time on market
-      if (context.timeOnMarket > 90) {
-        offerPercentage -= 0.05;
-      } else if (context.timeOnMarket < 30) {
-        offerPercentage += 0.05;
-      }
-
-      // Adjust for competing offers
-      if (context.competingOffers > 2) {
-        offerPercentage += 0.10;
-      }
-
-      // Calculate recommended offer
-      const recommendedAmount = Math.round(context.askingPrice * offerPercentage);
-
-      // Generate psychological tactics
-      const tactics: string[] = [];
-      
-      if (sellerProfile.motivation === 'distressed') {
-        tactics.push('Emphasize quick close and cash certainty');
-        tactics.push('Highlight risks of waiting (tax implications, maintenance costs)');
-      }
-
-      if (sellerProfile.communicationStyle === 'analytical') {
-        tactics.push('Provide detailed comps and market data');
-        tactics.push('Use logical argumentation with numbers');
-      } else if (sellerProfile.communicationStyle === 'amiable') {
-        tactics.push('Build rapport and trust first');
-        tactics.push('Emphasize win-win outcome');
-      } else if (sellerProfile.communicationStyle === 'driver') {
-        tactics.push('Be direct and results-focused');
-        tactics.push('Emphasize efficiency and speed');
-      } else if (sellerProfile.communicationStyle === 'expressive') {
-        tactics.push('Use storytelling and vision');
-        tactics.push('Appeal to emotions and legacy');
-      }
-
-      if (context.timeOnMarket > 60) {
-        tactics.push('Reference market time concerns');
-      }
-
-      // Use GPT-4 for sophisticated reasoning
-      const reasoningPrompt = `Generate negotiation reasoning for a land deal:
-Asking Price: $${context.askingPrice.toLocaleString()}
-Market Value: $${context.marketValue.toLocaleString()}
-Recommended Offer: $${recommendedAmount.toLocaleString()}
-Seller Motivation: ${sellerProfile.motivation}
-Urgency: ${sellerProfile.urgency}/100
-Time on Market: ${context.timeOnMarket} days
-Competing Offers: ${context.competingOffers}
-
-Provide: 
-1. Brief compelling reasoning for this offer amount
-2. Estimated acceptance probability (0-100)
-3. Three alternative offer structures with different terms
-
-Respond in JSON format.`;
-
-      const reasoning = await meteredChatCompletion(requireOpenAIClient(), {
-        model: 'openai/gpt-4o',
-        messages: [{ role: 'user', content: reasoningPrompt }],
-        response_format: { type: 'json_object' },
-      }, { taskType: "negotiation", orgId: Number(organizationId), origin: "customer" });
-
-      const reasoningData = JSON.parse(reasoning.choices[0].message.content || '{}');
-
-      const recommendation: CounterOfferRecommendation = {
-        amount: recommendedAmount,
-        confidence: this.calculateConfidence(sellerProfile, context),
-        reasoning: reasoningData.reasoning || 'Strategic offer based on market analysis',
-        tactics,
-        expectedAcceptanceProbability: reasoningData.acceptanceProbability || 45,
-        alternativeOffers: reasoningData.alternativeOffers || [],
-      };
-
-      return recommendation;
     } catch (error) {
-      logger.error('Counter-offer generation failed', error);
-      throw error;
+      logger.error('Reading seller messages failed', error);
+      return neutral;
     }
   }
 
   /**
-   * Calculate confidence score for negotiation recommendation
+   * What to offer, and honest points to make.
+   *
+   * The amount is arithmetic on the land and the customer's rules
+   * (`workOutLandOffer`). The seller's profile is read twice, both times for
+   * words: which talking point suits them, and whether to add advice to be
+   * patient. It used to set the number (60% of asking for a "distressed"
+   * seller, 75% otherwise), and a model then invented an acceptance rate.
    */
-  private calculateConfidence(profile: SellerProfile, context: NegotiationContext): number {
-    let confidence = 50;
-
-    // High urgency increases confidence
-    if (profile.urgency > 70) confidence += 20;
-    else if (profile.urgency < 30) confidence -= 10;
-
-    // Distressed sellers increase confidence
-    if (profile.motivation === 'distressed') confidence += 15;
-    else if (profile.motivation === 'passive') confidence -= 15;
-
-    // High price flexibility increases confidence
-    if (profile.priceFlexibility > 70) confidence += 15;
-    else if (profile.priceFlexibility < 30) confidence -= 10;
-
-    // Time on market
-    if (context.timeOnMarket > 90) confidence += 10;
-    else if (context.timeOnMarket < 30) confidence -= 5;
-
-    // Competing offers reduce confidence
-    confidence -= context.competingOffers * 5;
-
-    return Math.max(10, Math.min(95, confidence));
+  recommendOffer(
+    context: NegotiationContext,
+    sellerProfile: SellerProfile
+  ): CounterOfferRecommendation {
+    const worked = workOutLandOffer(context);
+    if (!worked.ok) return worked;
+    return {
+      ok: true,
+      offer: worked.offer,
+      talkingPoints: talkingPointsFor(sellerProfile.communicationStyle),
+      advice: sellerProfile.mayBeInAHardSpot ? HARD_SPOT_ADVICE : null,
+    };
   }
 
   /**
@@ -381,12 +274,10 @@ Respond in JSON format.`;
       incrementStrategy: 'aggressive' | 'moderate' | 'conservative';
       maxCounters: number;
       walkawayThreshold: number;
-      psychologicalTactics: string[];
     }
   ): Promise<string> {
     try {
-      // The config blob (psychologicalTactics etc.) still has no schema home;
-      // only the mappable fields + org scope are persisted.
+      // Only the fields with a column and the org scope are persisted.
       const [strategy] = await db.insert(negotiationStrategies).values({
         organizationId: Number(organizationId),
         name,
@@ -510,11 +401,10 @@ Respond in JSON format.`;
   }
 
   /**
-   * Get best performing strategy for given seller profile
+   * Get this organization's best performing strategy
    */
   async getBestStrategy(
-    organizationId: string,
-    sellerProfile: SellerProfile
+    organizationId: string
   ): Promise<any | null> {
     try {
       // Only THIS org's strategies — never rank against another tenant's
@@ -540,41 +430,41 @@ Respond in JSON format.`;
   }
 
   /**
-   * Generate negotiation script using AI
+   * Write a script around the offer the CUSTOMER made.
+   *
+   * It used to script a different price from the one on the deal, and to be told
+   * the seller's motivation and "pain points" with a list of tactics. Now it gets
+   * the customer's offer, how the seller likes to talk, and the honesty rules.
+   * It is not told what trouble a seller may be in, only to be extra patient.
    */
   async generateNegotiationScript(
     organizationId: string,
-    threadId: string,
-    sellerProfile: SellerProfile,
-    counterOffer: CounterOfferRecommendation
+    offerAmount: number,
+    sellerProfile: SellerProfile
   ): Promise<string> {
-    try {
-      const prompt = `Generate a persuasive negotiation script for a land deal:
+    const points = talkingPointsFor(sellerProfile.communicationStyle);
+    const prompt = `Write a short script (200-300 words) a land buyer can use to talk with an owner about an offer.
 
-Offer Amount: $${counterOffer.amount.toLocaleString()}
-Seller Motivation: ${sellerProfile.motivation}
-Communication Style: ${sellerProfile.communicationStyle}
-Key Pain Points: ${sellerProfile.keyPainPoints.join(', ')}
-Tactics to Use: ${counterOffer.tactics.join(', ')}
+The buyer's offer: $${offerAmount.toLocaleString()}
+The owner's communication style: ${sellerProfile.communicationStyle}
+Points to make:
+${points.map((p) => `- ${p}`).join('\n')}
+${sellerProfile.mayBeInAHardSpot ? '- Be especially patient. Offer to talk another day if this is not a good time.\n' : ''}
+${HONEST_SCRIPT_RULES}
 
-Create a professional, persuasive script (200-300 words) that:
-1. Opens with rapport-building
-2. Presents the offer with compelling reasoning
-3. Addresses likely objections
-4. Closes with clear next steps
+The offer amount above is the only figure you have. Do not state any other.
+Open politely, present the offer, answer the questions an owner is likely to ask, and end by leaving the next step to them.`;
 
-Tone should match the ${sellerProfile.communicationStyle} communication style.`;
+    const completion = await meteredChatCompletion(requireOpenAIClient(), {
+      model: 'openai/gpt-4o',
+      messages: [{ role: 'user', content: prompt }],
+    }, { taskType: "negotiation", orgId: Number(organizationId), origin: "customer" });
 
-      const completion = await meteredChatCompletion(requireOpenAIClient(), {
-        model: 'openai/gpt-4o',
-        messages: [{ role: 'user', content: prompt }],
-      }, { taskType: "negotiation", orgId: Number(organizationId), origin: "customer" });
-
-      return completion.choices[0].message.content || '';
-    } catch (error) {
-      logger.error('Failed to generate negotiation script', error);
-      return 'Script generation failed';
-    }
+    // An empty answer is a failure. It used to come back as the words "Script
+    // generation failed", which the deal page showed as the script.
+    const script = completion.choices[0]?.message?.content?.trim();
+    if (!script) throw new Error('The model returned no negotiation script');
+    return script;
   }
 
   /**
@@ -660,7 +550,7 @@ Tone should match the ${sellerProfile.communicationStyle} communication style.`;
   /**
    * AI-powered negotiation assistant using OpenAI function calling (tools API).
    * The model can call structured tools to look up property data, comparables,
-   * and recommended tactics, then synthesize a final negotiation plan.
+   * and honest talking points, then synthesize a final negotiation plan.
    */
   async runNegotiationAssistant(
     organizationId: string,
@@ -671,9 +561,7 @@ Tone should match the ${sellerProfile.communicationStyle} communication style.`;
     toolsInvoked: string[];
     structuredPlan?: {
       recommendedOffer: number;
-      confidence: number;
-      primaryTactic: string;
-      walkAwayPrice: number;
+      howItWasWorkedOut: string;
       nextSteps: string[];
     };
   }> {
@@ -725,20 +613,18 @@ Tone should match the ${sellerProfile.communicationStyle} communication style.`;
       {
         type: 'function',
         function: {
-          name: 'select_negotiation_tactic',
-          description: 'Choose the optimal negotiation tactic given seller psychology and market conditions',
+          name: 'list_talking_points',
+          description: 'Honest points to make in this conversation, suited to how the owner likes to talk',
           parameters: {
             type: 'object',
             properties: {
-              seller_motivation: {
+              communication_style: {
                 type: 'string',
-                enum: ['distressed', 'motivated', 'neutral', 'passive'],
-                description: 'Seller motivation level',
+                enum: [...COMMUNICATION_STYLES],
+                description: 'How the owner likes to deal',
               },
-              days_on_market: { type: 'number', description: 'How long the property has been listed' },
-              price_gap_pct: { type: 'number', description: 'Gap between asking and market value as a percentage' },
             },
-            required: ['seller_motivation', 'days_on_market', 'price_gap_pct'],
+            required: ['communication_style'],
           },
         },
       },
@@ -746,16 +632,14 @@ Tone should match the ${sellerProfile.communicationStyle} communication style.`;
         type: 'function',
         function: {
           name: 'build_negotiation_plan',
-          description: 'Generate a structured negotiation plan with offer amounts and walk-away price',
+          description: "Work out the offer from the property's value, the costs and the customer's target profit",
           parameters: {
             type: 'object',
             properties: {
-              market_value: { type: 'number', description: 'Estimated market value' },
-              asking_price: { type: 'number', description: 'Seller asking price' },
-              tactic: { type: 'string', description: 'Chosen negotiation tactic' },
-              seller_motivation: { type: 'string', description: 'Seller motivation level' },
+              property_id: { type: 'string', description: 'The property to price' },
+              work_needed: { type: 'number', description: 'Cost in dollars of work the land needs, if known' },
             },
-            required: ['market_value', 'asking_price', 'tactic', 'seller_motivation'],
+            required: ['property_id'],
           },
         },
       },
@@ -849,45 +733,37 @@ Tone should match the ${sellerProfile.communicationStyle} communication style.`;
           }
         }
 
-        case 'select_negotiation_tactic': {
-          const { seller_motivation, days_on_market, price_gap_pct } = args;
-          let tactic = 'anchoring';
-          if (seller_motivation === 'distressed' && days_on_market > 90) {
-            tactic = 'low_ball_with_speed';
-          } else if (seller_motivation === 'motivated' && price_gap_pct > 20) {
-            tactic = 'bracketing';
-          } else if (seller_motivation === 'neutral') {
-            tactic = 'market_value_anchor';
-          } else if (seller_motivation === 'passive') {
-            tactic = 'relationship_first';
-          }
-          return JSON.stringify({
-            tactic,
-            rationale: `${tactic} chosen for ${seller_motivation} seller at ${days_on_market} DOM`,
-          });
+        case 'list_talking_points': {
+          const style = COMMUNICATION_STYLES.find((c) => c === args.communication_style) ?? 'analytical';
+          return JSON.stringify({ talkingPoints: talkingPointsFor(style) });
         }
 
         case 'build_negotiation_plan': {
-          const { market_value, asking_price, tactic, seller_motivation } = args;
-          const discount = seller_motivation === 'distressed' ? 0.65
-            : seller_motivation === 'motivated' ? 0.75
-            : seller_motivation === 'neutral' ? 0.85
-            : 0.92;
-          const recommendedOffer = Math.round(market_value * discount);
-          const walkAwayPrice = Math.round(market_value * 1.05);
-          const confidence = seller_motivation === 'distressed' ? 80
-            : seller_motivation === 'motivated' ? 70
-            : 55;
+          // The model names a property; the figures come from the record and the
+          // customer's rules. It used to pass the market value and the seller's
+          // motivation itself, and "distressed" bought at 65% of value.
+          const property = await db.query.properties.findFirst({
+            where: and(
+              eq(properties.id, parseInt(args.property_id)),
+              eq(properties.organizationId, Number(organizationId)),
+            ),
+          });
+          const value = property ? landValueOnFile(property) : null;
+          if (!value) return JSON.stringify({ error: 'No value on file for this property, so no offer can be worked out' });
+          const org = await db.query.organizations.findFirst({
+            where: eq(organizations.id, Number(organizationId)),
+            columns: { underwritingDefaults: true },
+          });
+          const worked = workOutLandOffer({
+            ...value,
+            workNeeded: Number(args.work_needed) || 0,
+            rules: org?.underwritingDefaults?.landDeal,
+          });
+          if (!worked.ok) return JSON.stringify({ error: worked.reason });
           return JSON.stringify({
-            recommendedOffer,
-            walkAwayPrice,
-            confidence,
-            primaryTactic: tactic,
-            nextSteps: [
-              `Open at $${recommendedOffer.toLocaleString()} using ${tactic}`,
-              'Emphasize quick close and cash offer benefits',
-              `Walk away if price exceeds $${walkAwayPrice.toLocaleString()}`,
-            ],
+            recommendedOffer: worked.offer.amount,
+            howItWasWorkedOut: worked.offer.howItWasWorkedOut,
+            nextSteps: [...HONEST_POINTS],
           });
         }
 
@@ -901,7 +777,10 @@ Tone should match the ${sellerProfile.communicationStyle} communication style.`;
         role: 'system',
         content: `You are an expert land acquisition negotiation assistant. Use the available tools to
 gather property data and comparables, then build a structured negotiation plan. Always call
-build_negotiation_plan as your final tool to produce the structured output.`,
+build_negotiation_plan as your final tool to produce the structured output.
+
+${HONEST_SCRIPT_RULES}
+- If the seller seems to be in a hard spot, advise patience and time to get advice. It never changes the offer.`,
       },
       { role: 'user', content: userMessage },
     ];
@@ -927,7 +806,11 @@ build_negotiation_plan as your final tool to produce the structured output.`,
           const planCall = toolsInvoked.find((t) => t.startsWith('build_negotiation_plan:'));
           let structuredPlan: any;
           if (planCall) {
-            try { structuredPlan = JSON.parse(planCall.split(':').slice(1).join(':')); } catch { /* noop */ }
+            try {
+              // A refusal ("no value on file") is not a plan with a blank price.
+              const plan = JSON.parse(planCall.split(':').slice(1).join(':'));
+              if (typeof plan.recommendedOffer === 'number') structuredPlan = plan;
+            } catch { /* noop */ }
           }
           return { recommendation, toolsInvoked: toolsInvoked.map((t) => t.split(':')[0]), structuredPlan };
         }

@@ -805,15 +805,15 @@ export function registerPlatformFeatureRoutes(app: Express): void {
     try {
       const org = req.organization;
       const leadId = Number(routeParam(req.params.id));
-      const { buildMotivationProfile, selectNegotiationStrategy, recommendOfferTier } = await import("./services/sellerPsychologyStrategy");
+      const { buildMotivationProfile, selectNegotiationStrategy, offerForLeadsLand } = await import("./services/sellerPsychologyStrategy");
 
       const profile = await buildMotivationProfile(org.id, leadId);
       if (!profile) return res.json({ available: false, message: "No seller intent prediction available for this lead." });
 
       const strategy = selectNegotiationStrategy(profile);
-      const offerTier = recommendOfferTier(profile);
+      const offer = await offerForLeadsLand(org.id, leadId, org.underwritingDefaults?.landDeal);
 
-      res.json({ available: true, profile, strategy, offerTier });
+      res.json({ available: true, profile, strategy, offer });
     } catch (error) {
       Errors.internal(res, error);
     }

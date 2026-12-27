@@ -21,6 +21,7 @@ import { properties } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { sampleParcelTerrain } from "./terrain";
 import { floodZoneFromNfhl } from "./data-source-broker";
+import { NRI_HAZARDS, fetchNriCounty, nriRating, ratingLevel } from "./femaRiskIndex";
 import { clock } from "../utils/clock";
 
 // ============================================
@@ -955,34 +956,10 @@ async function checkEndangeredSpecies(lat: number, lng: number): Promise<Endange
 // FEMA National Risk Index API (free, no key)
 // ============================================
 
-/**
- * FEMA NRI counties ArcGIS FeatureServer — point-in-polygon query.
- * The old `hazards.fema.gov/nri/api/county` endpoint is dead (redirects to
- * a fema.gov page, then 403s), which made this check silently return
- * "unknown" in production. This FeatureServer is the live NRI distribution
- * channel; verified 2026-07-13.
- */
-const NRI_COUNTIES_QUERY_URL =
-  "https://services.arcgis.com/XG15cJAlne2vxtgt/arcgis/rest/services/National_Risk_Index_Counties/FeatureServer/0/query";
-
-async function queryNriCounty(lat: number, lng: number, outFields: string): Promise<Record<string, any> | null> {
-  const url = `${NRI_COUNTIES_QUERY_URL}?geometry=${safeCoord(lng, "lng")},${safeCoord(lat, "lat")}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=${encodeURIComponent(outFields)}&returnGeometry=false&f=json`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
-  const resp = await fetch(url, { signal: controller.signal });
-  clearTimeout(timeout);
-  if (!resp.ok) throw new Error(`FEMA NRI ${resp.status}`);
-  const data = await resp.json();
-  if (data.error) throw new Error(`FEMA NRI query error ${data.error.code ?? ""}`);
-  return data?.features?.[0]?.attributes ?? null;
-}
-
 async function checkWildfireRisk(lat: number, lng: number, state: string): Promise<WildfireRiskResult> {
   try {
-    const nriData = await queryNriCounty(lat, lng, "WFIR_RISKR,WFIR_RISKS");
-
-    // WFIR_RISKR: Wildfire Risk Rating from FEMA NRI
-    const riskRating = nriData?.WFIR_RISKR || "";
+    const nriData = await fetchNriCounty(lat, lng);
+    const riskRating = nriRating(nriData, "Wildfire") ?? "";
     const riskScore = Number(nriData?.WFIR_RISKS || 0);
 
     // NRI rating vocabulary: "Very Low" | "Relatively Low" |
@@ -1004,7 +981,7 @@ async function checkWildfireRisk(lat: number, lng: number, state: string): Promi
       offerAdjustment,
     };
   } catch {
-    return { status: "done", wildfireRisk: "unknown", fireBehaviorClass: null, offerAdjustment: 0 };
+    return { status: "error", wildfireRisk: "unknown", fireBehaviorClass: null, offerAdjustment: 0 };
   }
 }
 
@@ -1016,41 +993,9 @@ async function checkWildfireRisk(lat: number, lng: number, state: string): Promi
 // wildfire alone. Free, no key. See docs/company/open-data-program.md.
 // ============================================
 
-const NRI_HAZARD_FIELDS: Record<string, string> = {
-  AVLN_RISKR: "Avalanche",
-  CFLD_RISKR: "Coastal Flooding",
-  CWAV_RISKR: "Cold Wave",
-  DRGT_RISKR: "Drought",
-  ERQK_RISKR: "Earthquake",
-  HAIL_RISKR: "Hail",
-  HWAV_RISKR: "Heat Wave",
-  HRCN_RISKR: "Hurricane",
-  ISTM_RISKR: "Ice Storm",
-  LNDS_RISKR: "Landslide",
-  LTNG_RISKR: "Lightning",
-  RFLD_RISKR: "Riverine Flooding",
-  SWND_RISKR: "Strong Wind",
-  TRND_RISKR: "Tornado",
-  TSUN_RISKR: "Tsunami",
-  VLCN_RISKR: "Volcanic Activity",
-  WFIR_RISKR: "Wildfire",
-  WNTW_RISKR: "Winter Weather",
-};
-
 export async function checkNationalRisk(lat: number, lng: number): Promise<NationalRiskIndexResult> {
   try {
-    const fields = [
-      "COUNTY",
-      "STATE",
-      "RISK_SCORE",
-      "RISK_RATNG",
-      "EAL_RATNG",
-      "SOVI_RATNG",
-      "RESL_RATNG",
-      ...Object.keys(NRI_HAZARD_FIELDS),
-    ].join(",");
-
-    const attrs = await queryNriCounty(lat, lng, fields);
+    const attrs = await fetchNriCounty(lat, lng);
     if (!attrs) {
       // Point outside NRI coverage (e.g. territories) — no data is not an error.
       return {
@@ -1067,13 +1012,12 @@ export async function checkNationalRisk(lat: number, lng: number): Promise<Natio
       };
     }
 
-    const compositeRating: string = attrs.RISK_RATNG || "";
-    const elevatedHazards = Object.entries(NRI_HAZARD_FIELDS)
-      .filter(([field]) => {
-        const r: string = attrs[field] || "";
-        return r === "Very High" || r === "Relatively High";
-      })
-      .map(([, label]) => label);
+    const text = (column: string): string | null => {
+      const value = attrs[column];
+      return typeof value === "string" && value ? value : null;
+    };
+    const compositeRating = text("RISK_RATNG") ?? "";
+    const elevatedHazards: string[] = NRI_HAZARDS.filter((hazard) => ratingLevel(nriRating(attrs, hazard)) === "high");
 
     let risk: RiskLevel = "unknown";
     if (compositeRating === "Very High") risk = "critical";
@@ -1083,13 +1027,13 @@ export async function checkNationalRisk(lat: number, lng: number): Promise<Natio
 
     return {
       status: "done",
-      county: attrs.COUNTY || null,
-      state: attrs.STATE || null,
-      compositeScore: Number.isFinite(Number(attrs.RISK_SCORE)) ? Math.round(Number(attrs.RISK_SCORE) * 10) / 10 : null,
+      county: text("COUNTY"),
+      state: text("STATE"),
+      compositeScore: typeof attrs.RISK_SCORE === "number" ? Math.round(attrs.RISK_SCORE * 10) / 10 : null,
       compositeRating: compositeRating || null,
-      expectedAnnualLossRating: attrs.EAL_RATNG || null,
-      socialVulnerabilityRating: attrs.SOVI_RATNG || null,
-      communityResilienceRating: attrs.RESL_RATNG || null,
+      expectedAnnualLossRating: text("EAL_RATNG"),
+      socialVulnerabilityRating: text("SOVI_RATNG"),
+      communityResilienceRating: text("RESL_RATNG"),
       elevatedHazards,
       risk,
     };

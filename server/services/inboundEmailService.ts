@@ -7,7 +7,9 @@ import { activityLogger } from "./activityLogger";
 import { wsServer } from "../websocket";
 import { clock } from "../utils/clock";
 import { pauseSequencesOnResponse } from "./leadResponse";
+import { tellTeamSellerReplied } from "./teamNotices";
 import { mayMoveToResponded } from "./leadRespondedStatus";
+import { aboutLeadInScope, type AssignedLeadScope } from "../storage/leadScope";
 
 const HMAC_SECRET = process.env.INBOUND_EMAIL_HMAC_SECRET
   || process.env.SESSION_SECRET
@@ -182,6 +184,14 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
     // lead's active drip enrollments is what actually stops the next step.
     await pauseSequencesOnResponse(lead.organizationId, leadId);
 
+    // Not awaited: the reply is stored, and the webhook must not wait on email.
+    void tellTeamSellerReplied({
+      orgId: lead.organizationId,
+      lead,
+      body: payload.textBody ?? "",
+      via: { channel: "email", emailId: stored.id, messageId: stored.messageId },
+    });
+
     logger.info("Inbound email processed", { leadId, emailId: stored.id });
     return { success: true, leadId };
   }
@@ -231,14 +241,15 @@ export async function markEmailsRead(emailIds: number[], organizationId: number,
 }
 
 /**
- * Count unread inbound emails for an organization.
+ * Count unread inbound emails for an organization, or on one person's leads.
  */
-export async function getUnreadEmailCount(organizationId: number): Promise<number> {
+export async function getUnreadEmailCount(organizationId: number, scope?: AssignedLeadScope): Promise<number> {
   const results = await db.select()
     .from(leadEmails)
     .where(and(
       eq(leadEmails.organizationId, organizationId),
       eq(leadEmails.direction, "inbound"),
+      aboutLeadInScope(organizationId, scope, leadEmails.leadId),
     ));
   return results.filter(e => !e.readAt).length;
 }

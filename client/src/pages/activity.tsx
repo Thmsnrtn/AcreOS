@@ -38,7 +38,8 @@ interface ActivityEvent {
 interface ActivityResponse {
   events: ActivityEvent[];
   hasMore: boolean;
-  total: number;
+  /** null for a member limited to their assigned leads. */
+  total: number | null;
 }
 
 /**

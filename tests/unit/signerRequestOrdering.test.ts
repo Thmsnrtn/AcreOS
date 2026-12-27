@@ -126,7 +126,9 @@ describe("the request-signature route reads the body LAST", () => {
 
   it("every server-side gate precedes the body parse", () => {
     const bodyParse = at("parseSignerRequest(req.body");
-    expect(at("storage.getGeneratedDocument"), "org-scoped load").toBeLessThan(bodyParse);
+    // 2026-12-21: the load moved into documentFor, which also hides a document about someone else's lead.
+    expect(ROUTE).toMatch(/async function documentFor\([^)]*\) \{\s*const orgId = getOrganization\(req\)\.id;\s*const document = await storage\.getGeneratedDocument\(orgId, id\)/);
+    expect(at("await documentFor(req, id)"), "org-scoped load").toBeLessThan(bodyParse);
     expect(at('document.status !== "draft"'), "draft check").toBeLessThan(bodyParse);
     expect(at("checkDisclosure("), "state-disclosure gate").toBeLessThan(bodyParse);
     expect(at("verifyChainReviewSeal("), "reviewed-content seal").toBeLessThan(bodyParse);

@@ -405,6 +405,7 @@ export const organizations = pgTable("organizations", {
       dispositionCostPct?: number; // resale closing + marketing, percent of sale, e.g. 8
       holdMonths?: number; // whole months held from close to resale
       monthlyHoldingPctOfSale?: number; // carry per month as a percent of sale price
+      targetProfitPct?: number; // profit to aim for, percent of sale (fairLandOffer.ts)
     };
   }>(),
   // ─── Per-tenant constitutional / alignment preferences (Tahoe L11) ────
@@ -3232,12 +3233,15 @@ export const sellerIntentPredictions = pgTable("seller_intent_predictions", {
   predictionAccurate: boolean("prediction_accurate"),
   
   // Recommended approach
-  recommendedApproach: text("recommended_approach"), // aggressive, standard, patient, walk_away
+  recommendedApproach: text("recommended_approach"), // standard, patient, walk_away (rows before 2026-12-23 may hold "aggressive")
   approachReasoning: text("approach_reasoning"),
   suggestedOfferRange: jsonb("suggested_offer_range").$type<{
     min: number;
     optimal: number;
     max: number;
+    /** Set when the figure was worked out from the land. Older rows weren't. */
+    basis?: "land";
+    howItWasWorkedOut?: string;
   }>(),
   
   createdAt: timestamp("created_at").defaultNow(),

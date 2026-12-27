@@ -82,6 +82,9 @@ const DEFAULTS = queryClient.getDefaultOptions().queries;
 beforeAll(() => queryClient.setDefaultOptions({ queries: { ...DEFAULTS, retry: false } }));
 afterAll(() => queryClient.setDefaultOptions({ queries: DEFAULTS }));
 beforeEach(async () => {
+  // 2026-12-21: the date is pinned. These renewals happen before the lease ends
+  // (2026-11-30); once it has ended the dialog says so instead (rentMonthTwo.test.tsx).
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-10T12:00:00Z") });
   lease = { ...LEASE };
   calls = [];
   queryClient.clear();
@@ -99,6 +102,7 @@ afterEach(async () => {
   await act(async () => { root.unmount(); });
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("ending a lease from its row", () => {

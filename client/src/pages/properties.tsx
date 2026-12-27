@@ -1,6 +1,6 @@
 import { PageShell } from "@/components/page-shell";
 import type { EnrichmentData } from "@/components/property-enrichment-widget";
-import { hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
+import { HAZARD_RATING_BASIS, hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
 import { usePersona, useTerm } from "@/hooks/use-persona";
 import { propertyListTools, applyPropertyListFilters } from "@/lib/propertyListFit";
 import { PropertyListHeading, FetchBoundariesButton, PropertyListFilterTools, PropertyCardFacts } from "@/components/properties/property-list-parts";
@@ -2536,6 +2536,9 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                       {risk.score === null ? "Unknown" : `${risk.score}/100${risk.level ? ` (${risk.level})` : ""}`}
                     </span>
                   </div>
+                  {(enrichmentData.hazards.earthquakeRisk || enrichmentData.hazards.wildfireRisk) && (
+                    <p className="text-xs text-muted-foreground">{HAZARD_RATING_BASIS}</p>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -3088,7 +3091,7 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                   <h4 className="font-semibold">FEMA National Risk Index</h4>
                 </div>
                 <div className="space-y-2 text-sm">
-                  {enrichmentData.femaNri.compositeScore !== undefined && (
+                  {typeof enrichmentData.femaNri.compositeScore === "number" && (
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">Composite Risk Score</span>
                       <span className={`font-bold text-lg ${enrichmentData.femaNri.compositeScore > 70 ? "text-acr-neg" : enrichmentData.femaNri.compositeScore > 40 ? "text-acr-warn" : "text-acr-pos"}`}>
@@ -3098,7 +3101,7 @@ function PropertyIntelligenceTab({ property }: { property: Property }) {
                   )}
                   {enrichmentData.femaNri.riverineFloodRisk && (
                     <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Riverine Flood</span>
+                      <span className="text-muted-foreground">Inland Flood</span>
                       <span className="capitalize">{enrichmentData.femaNri.riverineFloodRisk}</span>
                     </div>
                   )}

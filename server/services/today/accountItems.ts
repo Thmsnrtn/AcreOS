@@ -21,7 +21,7 @@ import { clock } from "../../utils/clock";
 /** Written for the customer, but nothing to decide: each has its own place in the app. */
 const NOT_A_DECISION = new Set(["legal_hold_placed", "external_outage", "low_credits"]);
 
-/** `services/alerting.ts` writes these afresh every day a condition lasts. */
+/** `services/alerting.ts` keeps one of these open per condition; rows from before it did can still be stacked. */
 const DAILY_ALERT_TYPES = new Set(["revenue_drop", "mass_delinquency", "conversion_drop", "high_churn_risk"]);
 const isLeadAging = (type: string) => type.startsWith("lead_aging_");
 
@@ -47,6 +47,7 @@ export const ACCOUNT_ALERT_LINKS: Record<string, { href: string; label: string }
   finance_delinquency: { href: "/money", label: "View notes" },
   conversion_drop: { href: "/pipeline#leads", label: "View leads" },
   lead_aging: { href: "/pipeline#leads", label: "View leads" },
+  lease_ended_undecided: { href: "/leases", label: "View leases" },
   vision_change_detected: { href: "/pipeline#properties", label: "View properties" },
   direct_mail_failure: { href: "/campaigns", label: "View campaigns" },
   trial_ending: { href: "/settings#billing", label: "See plans" },

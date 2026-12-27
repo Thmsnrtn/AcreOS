@@ -136,22 +136,17 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   // allow-no-invalidation: generated script lands in component-local state (setNegotiationScript)
   const negotiationMutation = useMutation({
     mutationFn: async () => {
-      // No invented price (DEFECT-0168): a deal with neither figure fell
-      // back to a flat 50000 and the script negotiated against it.
-      // The route needs both figures; say so in the customer's words rather
-      // than surfacing its 400.
-      const askingPrice = deal.property?.assessedValue || deal.offerAmount;
-      if (!deal.offerAmount || !askingPrice) {
+      // No invented price (DEFECT-0168): the script is about the offer on this
+      // deal, so without one there is nothing to write. It used to send the
+      // assessed value as the "asking price" and call every seller motivated.
+      if (!deal.offerAmount) {
         throw new Error("Add an offer amount to this deal first");
       }
       const response = await apiRequest("POST", "/api/ai/negotiation/script", {
-        askingPrice,
-        offerAmount: deal.offerAmount || undefined,
-        sellerMessages: [],
-        sellerMotivation: "motivated",
+        offerAmount: deal.offerAmount,
       });
       if (!response.ok) throw new Error("Failed to generate negotiation script");
-      return response.json() as Promise<{ script: string; counterOffer: any; sellerProfile: any }>;
+      return response.json() as Promise<{ script: string }>;
     },
     onSuccess: (data) => {
       setNegotiationScript(data.script);
@@ -623,7 +618,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                             <Sparkles className="w-5 h-5 text-primary" aria-hidden="true" />
                             Negotiation coaching
                           </ResponsiveModalTitle>
-                          <ResponsiveModalDescription>Negotiation strategy and talking points for this deal.</ResponsiveModalDescription>
+                          <ResponsiveModalDescription>A script for talking through your offer on this deal.</ResponsiveModalDescription>
                         </ResponsiveModalHeader>
                         {negotiationScript && (
                           <div className="space-y-4">
@@ -631,6 +626,10 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                             <div className="bg-primary/5 dark:bg-primary/10 rounded-card p-4 border border-primary/20">
                               <pre className="text-sm whitespace-pre-wrap font-sans leading-relaxed">{negotiationScript}</pre>
                             </div>
+                            <p className="text-sm text-muted-foreground" data-testid="negotiation-patience">
+                              If the seller is in a hard spot, be patient and give them time to get advice from a lawyer or
+                              someone they trust.
+                            </p>
                             <Button
                               variant="outline"
                               size="sm"

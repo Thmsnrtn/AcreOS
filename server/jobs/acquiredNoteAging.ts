@@ -89,6 +89,7 @@ import {
 import { emitDurablePaymentEvent } from "../services/workflow-engine";
 import { recordLadderStageIfEntered } from "../services/notes/delinquencyLadder";
 import type { OutboxExecutor } from "../services/workflowOutbox";
+import { tellTeamPaymentsMissed, type MissedPayment } from "../services/teamNotices";
 import { clock } from "../utils/clock";
 
 /** The lock / roster key. */
@@ -451,6 +452,7 @@ export async function runAcquiredNoteAgingSweep(options?: {
     .orderBy(asc(acquiredNotes.organizationId));
 
   const orgs = new Set<number>();
+  const newlyMissed: MissedPayment[] = [];
 
   for (const note of rows) {
     summary.scanned++;
@@ -521,6 +523,16 @@ export async function runAcquiredNoteAgingSweep(options?: {
 
       if (plan.transition) {
         summary.transitioned++;
+        // The status has committed, so the next run sees no change and tells nobody twice.
+        if (plan.transition.worsening && plan.nextPaymentDate) {
+          newlyMissed.push({
+            orgId: note.organizationId,
+            noteId: note.id,
+            dueDate: plan.nextPaymentDate,
+            daysLate: plan.daysDelinquent,
+            marked: plan.transition.to,
+          });
+        }
         // The workflow hand-off was staged inside the status transaction above,
         // so the worker can only drain it once that status has committed.
         logger.info("[acquiredNoteAging] status transition", {
@@ -561,6 +573,8 @@ export async function runAcquiredNoteAgingSweep(options?: {
       );
     }
   }
+
+  await tellTeamPaymentsMissed(newlyMissed);
 
   summary.organizations = orgs.size;
   logger.info("[acquiredNoteAging] sweep complete", { metadata: { ...summary } });

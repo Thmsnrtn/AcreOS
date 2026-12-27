@@ -7,6 +7,7 @@ import { claimsFromEnrichment } from "./evidence/enrichmentToClaims";
 import { recordClaims } from "./evidence/evidenceStore";
 import { clock } from "../utils/clock";
 import { hazardRisk } from "@shared/property/hazardRisk";
+import { earthquakeAndWildfire } from "./femaRiskIndex";
 
 export interface EnrichmentResult {
   propertyId?: number;
@@ -269,6 +270,7 @@ export const LAND_PROFILE_COORDINATE_CATEGORIES: LookupCategory[] = [
   // Wave-2 Tier-1 signals — both are pure lat/lng lookups (USFS WHP raster,
   // FCC BDC availability), no county seeding required.
   "wildfire_hazard",
+  "fema_nri",
   "broadband",
 ];
 
@@ -324,7 +326,6 @@ export class PropertyEnrichmentService {
       "soil",
       "environmental",
       "infrastructure",
-      "natural_hazards",
       "demographics",
       "public_lands",
       "transportation",
@@ -339,6 +340,7 @@ export class PropertyEnrichmentService {
       "plss",
       "watershed",
       "fema_nri",
+      "wildfire_hazard",
       "usda_clu",
     ];
     
@@ -451,16 +453,6 @@ export class PropertyEnrichmentService {
             result.infrastructure.nearestSchoolMiles = data.schools.nearestMiles;
           }
           result.infrastructure.accessScore = this.calculateAccessScore(result.infrastructure);
-          break;
-          
-        case "natural_hazards":
-          result.hazards = result.hazards || {};
-          if (data.earthquake) {
-            result.hazards.earthquakeRisk = data.earthquake.riskLevel;
-          }
-          if (data.wildfire) {
-            result.hazards.wildfireRisk = data.wildfire.riskLevel;
-          }
           break;
           
         case "demographics":
@@ -665,6 +657,13 @@ export class PropertyEnrichmentService {
       }
     }
     
+    const { earthquakeRisk, wildfireRisk } = earthquakeAndWildfire({
+      earthquakeRating: result.femaNri?.earthquakeRisk,
+      wildfireRating: result.femaNri?.wildfireRisk,
+      whpClass: result.wildfireHazard?.whpClass,
+    });
+    if (earthquakeRisk || wildfireRisk) result.hazards = { ...result.hazards, earthquakeRisk, wildfireRisk };
+
     this.calculateScores(result);
 
     if (Object.keys(provenance).length > 0) {

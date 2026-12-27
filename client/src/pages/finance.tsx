@@ -2,7 +2,7 @@ import { PageShell } from "@/components/page-shell";
 import { CustomerOutcomeCard } from "@/components/finance/CustomerOutcomeCard";
 import { useNotes, useCreateNote, useDeleteNote } from "@/hooks/use-notes";
 import { CollateralWatchPanel } from "@/components/finance/CollateralWatchPanel";
-import { usePayments, useRecordPayment } from "@/hooks/use-payments";
+import { usePayments, useRecordPayment, useReversePayment } from "@/hooks/use-payments";
 import { useLeadsByIds } from "@/hooks/use-leads";
 import { LeadCombobox } from "@/components/record-pickers";
 import { useUserPermissions } from "@/hooks/use-organization";
@@ -18,12 +18,12 @@ import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
 import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
 import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
-import type { Note, Lead, Property } from "@shared/schema";
+import type { Note, Lead, Payment, Property } from "@shared/schema";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { DoorHeading, doorDataState } from "@/components/door-heading";
 import { useToast } from "@/hooks/use-toast";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { clientLogger } from "@/lib/clientLogger";
 import { PAX_LABELS } from "@shared/pax-glossary-core";
 
@@ -47,6 +47,7 @@ import { usd } from "@/lib/format";
 import { calendarDateToInput, formatCalendarDate, formatCalendarMonth, viewerCalendarDay } from "@/lib/calendar-date";
 import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { RecordPaymentModal } from "@/components/record-payment-modal";
+import { PaymentStatusCell, ReversePaymentDialog } from "@/components/reverse-payment";
 import "./today.css";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { DisclaimerBanner } from "@/components/disclaimer-banner";
@@ -229,6 +230,15 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [selectedNote, setSelectedNote] = useState<NoteWithDetails | null>(null);
+  // /finance?note=12 opens that note: where a notice about one lands.
+  const [, navigate] = useLocation();
+  const linkedNoteId = new URLSearchParams(financeSearch).get("note");
+  const linkedNote = linkedNoteId ? notes?.find((n) => String(n.id) === linkedNoteId) : undefined;
+  useEffect(() => {
+    if (!linkedNote) return;
+    setSelectedNote(linkedNote);
+    navigate("/finance", { replace: true });
+  }, [linkedNote, navigate]);
   const [deletingNote, setDeletingNote] = useState<NoteWithDetails | null>(null);
   // Recording a borrower payment from the Notes list itself. It used to need
   // three taps the persona walks never found (open a note → scroll → Record
@@ -891,7 +901,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
 
       {selectedNote && (
         <NoteDetailDrawer
-          note={selectedNote}
+          // The note as it reads now, not as it did when it was opened: a
+          // payment recorded or reversed here changes it.
+          note={enrichedNotes.find((n) => n.id === selectedNote.id) ?? selectedNote}
           onClose={() => setSelectedNote(null)}
           onDelete={() => setDeletingNote(selectedNote)}
         />
@@ -943,6 +955,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
   // Held here, not in the modal: closing and reopening the modal to retry a
   // timed-out payment must keep the same Idempotency-Key.
   const recordPayment = useRecordPayment();
+  const [reversingPayment, setReversingPayment] = useState<Payment | null>(null);
+  const reversePayment = useReversePayment();
   const { data: permissions } = useUserPermissions();
   const mayRecordPayment = permissions?.role === "owner" || permissions?.role === "admin";
   const [isDownloading, setIsDownloading] = useState(false);
@@ -1150,7 +1164,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // A dialog open on top of the drawer has already taken this Escape.
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -1468,9 +1483,10 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                               <span className="font-medium tabular-nums">{usd(payment.amount)}</span>
                             </div>
                             <div className="flex items-center justify-between gap-3 mt-1.5">
-                              <Badge variant={payment.status === 'completed' ? 'default' : 'secondary'} className="capitalize">
-                                {payment.status}
-                              </Badge>
+                              <PaymentStatusCell
+                                payment={payment}
+                                onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
+                              />
                               <span className="text-xs text-muted-foreground tabular-nums">
                                 P {usd(payment.principalAmount)} · I {usd(payment.interestAmount)}
                               </span>
@@ -1525,9 +1541,10 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                               {usd(payment.interestAmount)}
                             </TableCell>
                             <TableCell>
-                              <Badge variant={payment.status === 'completed' ? 'default' : 'secondary'} className="capitalize">
-                                {payment.status}
-                              </Badge>
+                              <PaymentStatusCell
+                                payment={payment}
+                                onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
+                              />
                             </TableCell>
                           </TableRow>
                         ))
@@ -1925,6 +1942,13 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
             note={note}
             recordPayment={recordPayment}
             onClose={() => setShowRecordPayment(false)}
+          />
+        )}
+        {reversingPayment && (
+          <ReversePaymentDialog
+            payment={reversingPayment}
+            reversePayment={reversePayment}
+            onClose={() => setReversingPayment(null)}
           />
         )}
 

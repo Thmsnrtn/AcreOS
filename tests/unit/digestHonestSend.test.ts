@@ -93,7 +93,8 @@ beforeEach(() => {
     emailEnabled: true,
     lastSentAt: null,
   });
-  h.orgs.push({ id: 7, name: "Test Org" });
+  // 2026-12-21: the job asks who sees only their assigned leads. The owner never does.
+  h.orgs.push({ id: 7, name: "Test Org", ownerId: "u1" });
   h.members.push({ userId: "u1", organizationId: 7, email: "u1@test.com" });
 });
 

@@ -13,7 +13,7 @@
     "unregisteredRoutes": 4,
     "opaqueExports": 18,
     "moduleOrphans": 31,
-    "unreachedExportsShared": 35,
+    "unreachedExportsShared": 34,
     "internalOnlyExportsShared": 399,
     "moduleOrphansShared": 0,
     "opaqueExportsShared": 8
@@ -1650,6 +1650,11 @@
       "kind": "export",
       "id": "server/jobs/wallClockDailyJobs.ts::startCollateralWatchJob",
       "reason": "TEST SEAM (W5a trust wall-clock cure, 2026-12-17). The collateral_watch starter (daily 09:00 UTC self-rescheduling pin, no boot catch-up); production reaches it through startTrustWallClockJobs in the same module, because runScheduledJobs.ts is under a strictly-down linecount ratchet and the three W5a starters share one aggregator call line there (the startStrategicProposalsJobs convention). Exported so tests/unit/wallClockTrustJobs.test.ts pins the pin and the lock name/TTL directly. REVOCATION: if a production module outside wallClockDailyJobs.ts imports it, remove this entry."
+    },
+    {
+      "kind": "export",
+      "id": "server/jobs/wallClockDailyJobs.ts::startRedemptionPushJob",
+      "reason": "TEST SEAM (2026-12-24), same category as the three W5a starters above. The redemption_push starter (daily 18:15 UTC pin, no boot catch-up); production reaches it through startTrustWallClockJobs in the same module, because runScheduledJobs.ts is under a strictly-down linecount ratchet. Exported so tests/unit/wallClockTrustJobs.test.ts checks the hour it really registers against the quiet-hours rule in every US time zone, and that it does not run at boot. REVOCATION: if a production module outside wallClockDailyJobs.ts imports it, remove this entry."
     },
     {
       "kind": "export",
