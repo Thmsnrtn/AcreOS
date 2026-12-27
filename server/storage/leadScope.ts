@@ -55,9 +55,3 @@ export async function rowsInLeadScope<T>(
     return typeof id !== "number" || allowed.has(id);
   });
 }
-
-/** The lead a Pax observation is about, when it is about one. */
-export function leadOfObservation(o: { metadata?: unknown }): number | null {
-  const m = o.metadata as { relatedEntityType?: unknown; relatedEntityId?: unknown } | null | undefined;
-  return m?.relatedEntityType === "lead" && Number.isSafeInteger(Number(m.relatedEntityId)) ? Number(m.relatedEntityId) : null;
-}

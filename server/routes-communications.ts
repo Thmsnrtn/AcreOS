@@ -24,6 +24,8 @@ import { workflowEngine, LAND_INVESTING_WORKFLOW_TEMPLATES } from "./services/wo
 import { processMentions } from "./services/mentionService";
 import { clock } from "./utils/clock";
 import { withoutOthersTickets } from "./services/support/ticketAccess";
+import { activityForViewer } from "./services/activityForViewer";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { getUserId, type AuthenticatedRequest } from "./types/request";
 import { taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
@@ -858,7 +860,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const limit = Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50);
       const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
 
-      const activities = await storage.getActivityFeed(org.id, { entityType, limit, offset });
+      const activities = await activityForViewer(org.id, await leadViewerForRequest(req), { entityType, limit, offset });
       res.json(await withoutOthersTickets(req, activities));
     } catch (error: any) {
       logger.error("Get activity feed error", error instanceof Error ? error : undefined);

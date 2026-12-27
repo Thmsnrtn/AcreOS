@@ -63,9 +63,12 @@ type LeadGroup = number[];
 
 interface Concern {
   groups: LeadGroup[];
-  /** Leads recognised only from the words. */
+  /** Leads recognised only from an address in the words. Those named in them are found from `words`. */
   inWords: LeadGroup[];
-  /** A person is described and no lead matches them. */
+  words: string;
+  /** A person is described. If no lead matches them, nobody can say whose it is. */
+  describesAPerson: boolean;
+  /** It is known to be about leads that cannot be named. */
   unplaced: boolean;
   /** Support tickets it came out of. */
   tickets: number[];
@@ -268,6 +271,7 @@ const BY_FIELD: Record<string, Follow> = {
   borrowerid: followLead,
   sellerid: followLead,
   dealid: (orgId, id, beside) => ofDeal(orgId, id, beside.assignmentId ?? beside.assignment_id),
+  dealids: (orgId, id) => ofDeal(orgId, id, null),
   propertyid: ofProperty,
   propertyids: ofProperty,
   noteid: ofNote,
@@ -282,29 +286,37 @@ const BY_FIELD: Record<string, Follow> = {
 /** The payload fields that describe a person without saying which lead they are. */
 const PERSON_FIELDS = new Set(["firstname", "lastname", "leadname", "sellername", "buyername", "borrowername", "ownername", "contactname"]);
 
-/** The live leads these words name: by "lead #12", by address, or by first and last name together. */
-async function namedInWords(orgId: number, words: string): Promise<LeadGroup[]> {
+/** The leads these words give the number, the email address or the phone of. */
+async function addressedInWords(orgId: number, words: string): Promise<LeadGroup[]> {
   if (!words.trim()) return [];
   const groups: LeadGroup[] = [...words.matchAll(/\blead\s*#\s*(\d{1,10})\b/gi)].map((m) => [Number(m[1])]);
   groups.push(...(await atAddress(orgId, { email: words.replace(/[()[\]{}!?]|\.(?=\s|$)/g, " ") })));
   const phones = (words.match(/\d[\d ().-]{8,16}\d/g) ?? []).filter((p) => p.replace(/\D/g, "").length >= 10);
   for (const phone of new Set(phones)) groups.push(...(await atAddress(orgId, { phone })));
+  return groups;
+}
 
+/** For each text, the live leads it names by first and last name together. One read for all of them: a page is many texts. */
+async function namedInTexts(orgId: number, texts: string[]): Promise<LeadGroup[][]> {
+  if (!texts.some((t) => t.trim())) return texts.map(() => []);
   // Both sides are folded by the database, so an accent or a case it treats its own way still compares equal.
   const folded = (text: unknown) => sql<string>`btrim(regexp_replace(lower(${text}), '[^[:alnum:]]+', ' ', 'g'))`;
-  const name = folded(sql`${leads.firstName} || ' ' || ${leads.lastName}`);
-  const rows = await db
-    .select({ id: leads.id, name })
-    .from(leads)
-    .where(and(
-      eq(leads.organizationId, orgId),
-      isNull(leads.deletedAt),
-      sql`${folded(leads.firstName)} <> '' and ${folded(leads.lastName)} <> ''`,
-      sql`position(' ' || ${name} || ' ' in ' ' || ${folded(sql`${words}::text`)} || ' ') > 0`,
-    ));
-  const byName = new Map<string, number[]>();
-  for (const r of rows) byName.set(r.name, [...(byName.get(r.name) ?? []), r.id]);
-  return [...groups, ...byName.values()];
+  const { rows } = await db.execute<{ i: number; id: number; name: string }>(sql`
+    with named as materialized (
+      select ${leads.id} as id, ${folded(sql`${leads.firstName} || ' ' || ${leads.lastName}`)} as name
+        from ${leads}
+       where ${leads.organizationId} = ${orgId} and ${leads.deletedAt} is null
+         and ${folded(leads.firstName)} <> '' and ${folded(leads.lastName)} <> ''
+    ), texts as materialized (
+      select t.i::int as i, ' ' || ${folded(sql`t.words`)} || ' ' as words
+        from jsonb_array_elements_text(${JSON.stringify(texts)}::jsonb) with ordinality as t(words, i)
+    )
+    select texts.i, named.id, named.name from texts join named on position(' ' || named.name || ' ' in texts.words) > 0`);
+  return texts.map((_text, n) => {
+    const byName = new Map<string, number[]>();
+    for (const r of rows) if (Number(r.i) === n + 1) byName.set(r.name, [...(byName.get(r.name) ?? []), Number(r.id)]);
+    return [...byName.values()];
+  });
 }
 
 async function ofPayload(orgId: number, data: unknown, madeBy: string | null): Promise<Concern> {
@@ -340,8 +352,8 @@ async function ofPayload(orgId: number, data: unknown, madeBy: string | null): P
     }
   };
   await read(data);
-  const inWords = await namedInWords(orgId, words.join("\n"));
-  return { groups, inWords, tickets, madeBy, unplaced: describesAPerson && groups.length + inWords.length === 0 };
+  const text = words.join("\n");
+  return { groups, inWords: await addressedInWords(orgId, text), words: text, tickets, madeBy, describesAPerson, unplaced: false };
 }
 
 /** The columns of a waiting ask that say what it is about. */
@@ -377,7 +389,7 @@ async function concernOf(orgId: number, subject: NoticeSubject): Promise<Concern
     return ofAsk(orgId, found(row, "ask"));
   }
   const groups = subject.kind === "no_record" ? [] : await ofRecord(orgId, subject.entityType, subject.entityId, subject.data ?? {});
-  return { groups, inWords: [], unplaced: false, tickets: [], madeBy: null };
+  return { groups, inWords: [], words: "", describesAPerson: false, unplaced: false, tickets: [], madeBy: null };
 }
 
 /** A limited member, by team_members.id and by login. */
@@ -386,30 +398,35 @@ interface LimitedPerson {
   userId?: string | null;
 }
 
-async function mayKnow(orgId: number, c: Concern): Promise<(m: LimitedPerson) => boolean> {
-  const ids = [...new Set([...c.groups, ...c.inWords].flat())];
+/** For each concern, who may know about it. */
+async function mayKnow(orgId: number, concerns: Concern[]): Promise<Array<(m: LimitedPerson) => boolean>> {
+  const named = await namedInTexts(orgId, concerns.map((c) => c.words));
+  const inWords = concerns.map((c, i) => [...c.inWords, ...named[i]]);
+  const ids = [...new Set([...concerns.flatMap((c) => c.groups), ...inWords.flat()].flat())];
   const rows = ids.length
     ? await db
         .select({ id: leads.id, assignedTo: leads.assignedTo })
         .from(leads)
         .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inArray(leads.id, ids)))
     : [];
-  const opened = c.tickets.length
+  const tickets = [...new Set(concerns.flatMap((c) => c.tickets))];
+  const opened = tickets.length
     ? await db
         .select({ id: supportTickets.id, userId: supportTickets.userId })
         .from(supportTickets)
-        .where(and(eq(supportTickets.organizationId, orgId), inArray(supportTickets.id, c.tickets)))
+        .where(and(eq(supportTickets.organizationId, orgId), inArray(supportTickets.id, tickets)))
     : [];
   // `leads.assigned_to` holds a team_members.id. An unassigned or deleted lead is nobody's.
   const assignee = new Map(rows.map((r) => [r.id, r.assignedTo]));
   const opener = new Map(opened.map((t) => [t.id, t.userId]));
-  return (m) => {
+  return concerns.map((c, i) => (m) => {
     const theirs = (group: LeadGroup) => group.some((id) => assignee.get(id) === m.id);
     if (!c.groups.every(theirs)) return false;
     if (!c.tickets.every((t) => !!m.userId && opener.get(t) === m.userId)) return false;
+    const unplaced = c.unplaced || (c.describesAPerson && c.groups.length + inWords[i].length === 0);
     // Someone may read back the words of an ask they made themselves.
-    return (!!m.userId && c.madeBy === m.userId) || (!c.unplaced && c.inWords.every(theirs));
-  };
+    return (!!m.userId && c.madeBy === m.userId) || (!unplaced && inWords[i].every(theirs));
+  });
 }
 
 const couldNotTell = (orgId: number, err: unknown) =>
@@ -440,7 +457,7 @@ export async function membersWhoMayBeTold<M extends MemberRow>(
 
   let mayBeTold: (m: M) => boolean;
   try {
-    mayBeTold = await mayKnow(orgId, await concernOf(orgId, subject));
+    [mayBeTold] = await mayKnow(orgId, [await concernOf(orgId, subject)]);
   } catch (err) {
     couldNotTell(orgId, err);
     mayBeTold = () => false;
@@ -467,23 +484,63 @@ export async function usersToSkip(orgId: number, subject: NoticeSubject | null):
 /** The person reading a list. No scope: they may see the whole organization's leads. */
 export type LeadViewer = { scope?: undefined } | { scope: AssignedLeadScope; userId: string };
 
-async function visibleTo<T>(orgId: number, viewer: LeadViewer, rows: T[], concern: (row: T) => Promise<Concern>): Promise<T[]> {
-  if (!viewer.scope) return rows;
+async function visibleTo<T>(orgId: number, viewer: LeadViewer, rows: T[], concerns: (row: T) => Promise<Concern[]>): Promise<T[]> {
+  if (!viewer.scope || rows.length === 0) return rows;
   const me = { id: viewer.scope.assignedTo, userId: viewer.userId };
-  const visible: T[] = [];
+  const read: Array<{ row: T; about: Concern[] }> = [];
+  let unread: unknown;
   for (const row of rows) {
     try {
-      if ((await mayKnow(orgId, await concern(row)))(me)) visible.push(row);
+      read.push({ row, about: await concerns(row) });
     } catch (err) {
-      couldNotTell(orgId, err);
+      unread ??= err;
     }
   }
-  return visible;
+  if (unread !== undefined) couldNotTell(orgId, unread); // once for the list: each entry on a deleted deal is one
+  try {
+    const may = await mayKnow(orgId, read.flatMap((r) => r.about));
+    let next = 0;
+    return read.filter((r) => r.about.map(() => may[next++](me)).every(Boolean)).map((r) => r.row);
+  } catch (err) {
+    couldNotTell(orgId, err);
+    return [];
+  }
+}
+
+/** Of these rows, the ones this person may see, each read as what `about` says it is about. Not limited: all of them, with no read. */
+export function aboutVisibleTo<T>(orgId: number, viewer: LeadViewer, rows: T[], about: (row: T) => NoticeSubject): Promise<T[]> {
+  return visibleTo(orgId, viewer, rows, async (row) => [await concernOf(orgId, about(row))]);
+}
+
+/** How many times a list is read to fill one page for a limited member. Past it they get the shorter page. */
+const MAX_READS = 10;
+
+/**
+ * One page of a list that has to be filtered after it is read. The limit and
+ * the offset count the rows this person may see, so a page is not cut short by
+ * rows they may not. Not limited: one read of exactly the page asked for.
+ */
+export async function visiblePage<T>(
+  viewer: LeadViewer,
+  page: { limit: number; offset?: number },
+  read: (limit: number, offset: number) => Promise<T[]>,
+  visible: (rows: T[]) => Promise<T[]>,
+): Promise<T[]> {
+  const { limit, offset = 0 } = page;
+  if (!viewer.scope) return visible(await read(limit, offset));
+  const size = Math.max(limit, 50);
+  const seen: T[] = [];
+  for (let n = 0; n < MAX_READS && seen.length < offset + limit; n++) {
+    const rows = await read(size, n * size);
+    seen.push(...(await visible(rows)));
+    if (rows.length < size) break;
+  }
+  return seen.slice(offset, offset + limit);
 }
 
 /** Of these asks, the ones this person may see, count and act on. Not limited: all of them, with no read. */
 export function asksVisibleTo<T extends AskAbout>(orgId: number, viewer: LeadViewer, asks: T[]): Promise<T[]> {
-  return visibleTo(orgId, viewer, asks, (ask) => ofAsk(orgId, ask));
+  return visibleTo(orgId, viewer, asks, async (ask) => [await ofAsk(orgId, ask)]);
 }
 
 /** Of these receipts of what Pax did, the ones this person may see. One made by a tap is about what its ask was about. */
@@ -495,15 +552,10 @@ export function receiptsVisibleTo<T extends { entityType: string; entityId: numb
   return visibleTo(orgId, viewer, receipts, async (receipt) => {
     const own = await ofPayload(orgId, receipt, null);
     const askId = receipt.pendingActionId ?? (receipt.entityType === "pending_action" ? receipt.entityId : undefined);
-    if (askId === undefined) return own;
+    if (askId === undefined) return [own];
     const ask = await concernOf(orgId, { kind: "pax_ask", pendingActionId: askId });
-    return {
-      groups: [...own.groups, ...ask.groups],
-      inWords: [...own.inWords, ...ask.inWords],
-      unplaced: ask.unplaced,
-      tickets: ask.tickets,
-      madeBy: ask.madeBy,
-    };
+    // Whoever made the ask may read back what came of it, and the ask says who a person described in it is.
+    return [{ ...own, madeBy: ask.madeBy, describesAPerson: false }, ask];
   });
 }
 
@@ -519,6 +571,57 @@ export function alertsVisibleTo(
     const about = await ofPayload(orgId, [{ leadId }, named, alert.metadata, alert.title, alert.message], null);
     // A total over the organization's leads is not one limited member's figure.
     if (alert.relatedEntityType === "lead" && alert.relatedEntityId === null) about.unplaced = true;
-    return about;
+    return [about];
   });
 }
+
+/**
+ * Of these entries of the account's activity log, the ones this person may see.
+ * Whoever did it may read back their own words. What came of a tap is also
+ * about what its ask was about.
+ */
+export function entriesVisibleTo<T extends {
+  entityType: string;
+  entityId: number;
+  description?: string | null;
+  changes?: unknown;
+  metadata?: unknown;
+  userId?: string | null;
+}>(orgId: number, viewer: LeadViewer, entries: T[]): Promise<T[]> {
+  return visibleTo(orgId, viewer, entries, async (e) => {
+    const named = { entityType: e.entityType, entityId: e.entityId };
+    const own = await ofPayload(orgId, [named, e.description, e.changes, e.metadata], e.userId ?? null);
+    const askId = e.entityType === "pending_action" ? e.entityId : positiveId((e.metadata as { pendingActionId?: unknown } | null | undefined)?.pendingActionId);
+    return askId === null ? [own] : [own, await concernOf(orgId, { kind: "pax_ask", pendingActionId: askId })];
+  });
+}
+
+/** What a comment on a record is about: the record, and any other lead its words name. */
+export const commentSubject = (comment: { entityType: string; entityId: number; content: string; userId?: string }): NoticeSubject => ({
+  kind: "payload",
+  data: { entityType: comment.entityType, entityId: comment.entityId, content: comment.content },
+  madeBy: comment.userId,
+});
+
+/** What one of Pax's cards is about. A card about a kind of record this file cannot follow is about nobody knows whom. */
+export function nudgeSubject(card: {
+  content: string;
+  actionPrompt?: string | null;
+  entityType?: string | null;
+  entityId?: number | null;
+}): NoticeSubject {
+  const { entityType, entityId, content, actionPrompt } = card;
+  if (entityType === "task") return { kind: "payload", data: { taskId: entityId, content, actionPrompt } };
+  if (entityType && !PAYLOAD_RECORD_TYPES.has(entityType)) return { kind: "record", entityType, entityId };
+  return { kind: "payload", data: { entityType, entityId, content, actionPrompt } };
+}
+
+/** What something Pax noticed is about: the record it names, and every lead and deal its figures were counted from. */
+export function observationSubject(o: { title: string; description: string; metadata?: unknown }): NoticeSubject {
+  const m = (o.metadata ?? {}) as { relatedEntityType?: unknown; relatedEntityId?: unknown };
+  return { kind: "payload", data: [{ entityType: m.relatedEntityType, entityId: m.relatedEntityId }, m, o.title, o.description] };
+}
+
+/** Of these things Pax noticed, the ones this person may see. */
+export const observationsVisibleTo = <T extends Parameters<typeof observationSubject>[0]>(orgId: number, viewer: LeadViewer, rows: T[]) =>
+  aboutVisibleTo(orgId, viewer, rows, observationSubject);

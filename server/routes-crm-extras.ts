@@ -9,6 +9,9 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { usageMeteringService, creditService } from "./services/credits";
 import { activityLogger } from "./services/activityLogger";
+import { activityVisibleTo } from "./services/activityForViewer";
+import { visiblePage } from "./services/noticeLeadScope";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { generateOfferSuggestions, generateOfferLetter, predictAcceptanceProbability, type PropertyData, type OfferLetterRequest, type AcceptancePredictionRequest } from "./services/aiOfferService";
 import { logger } from "./utils/logger";
 import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatus";
@@ -135,12 +138,23 @@ export function registerCRMExtrasRoutes(app: Express): void {
         eventTypes && eventTypes.length > 0 ? inArray(activityEvents.eventType, eventTypes) : undefined,
         entityType ? eq(activityEvents.entityType, entityType) : undefined,
       );
-      const [page, [{ total }]] = await Promise.all([
+      const read = (take: number, skip: number) =>
         db.select().from(activityEvents)
           .where(and(eq(activityEvents.organizationId, orgId), filters))
           .orderBy(desc(activityEvents.eventDate))
-          .limit(limit + 1)
-          .offset(offset),
+          .limit(take)
+          .offset(skip);
+
+      // A member limited to their assigned leads gets pages of what they may
+      // see. How many there are in all counts everyone's leads, so not theirs.
+      const viewer = await leadViewerForRequest(req);
+      if (viewer.scope) {
+        const mine = await visiblePage(viewer, { limit: limit + 1, offset }, read, (rows) => activityVisibleTo(orgId, viewer, rows));
+        return res.json({ events: mine.slice(0, limit), hasMore: mine.length > limit, total: null });
+      }
+
+      const [page, [{ total }]] = await Promise.all([
+        read(limit + 1, offset),
         db.select({ total: sql<number>`count(*)::int` }).from(activityEvents)
           .where(and(eq(activityEvents.organizationId, orgId), filters)),
       ]);

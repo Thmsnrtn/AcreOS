@@ -28,6 +28,8 @@ import {
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
+import type { AssignedLeadScope } from "./leadScope";
+import { activityInLeadScope } from "./workspaceActivityRepo";
 
 export const automationRepo = {
   // ENHANCED TASKS (8.2)
@@ -91,13 +93,14 @@ export const automationRepo = {
 
     // Cohesion Wave-1: push the new row to its recipient in real-time so the
     // notification center updates live instead of waiting on its 5-min poll.
-    // Scoped strictly to the recipient's own `user:{id}` channel — never the
-    // org channel — so one user's notification is never delivered to another.
+    // Scoped strictly to the recipient's own `user:{id}` channel, in this
+    // organization — never the org channel — so one user's notification is
+    // never delivered to another, or to their screen in another organization.
     // Fail-safe: a WS hiccup must never fail notification creation; the poll
     // remains the fallback.
     if (newNotification?.userId) {
       try {
-        wsServer.sendToUser(newNotification.userId, "notification.new", {
+        wsServer.sendToUser(newNotification.organizationId, newNotification.userId, "notification.new", {
           id: newNotification.id,
           type: newNotification.type,
         });
@@ -143,8 +146,10 @@ export const automationRepo = {
   },
 
   // ACTIVITY FEED (8.3)
-  async getActivityFeed(this: DatabaseStorage, orgId: number, filters?: { entityType?: string; limit?: number; offset?: number }): Promise<ActivityLogEntry[]> {
-    const conditions = [eq(activityLog.organizationId, orgId)];
+  // `leadScope` drops the entries on other people's leads in the read itself. What an entry NAMES is read after
+  // (services/activityForViewer.ts), so a limited member's page comes from there and not from here alone.
+  async getActivityFeed(this: DatabaseStorage, orgId: number, filters?: { entityType?: string; limit?: number; offset?: number; leadScope?: AssignedLeadScope }): Promise<ActivityLogEntry[]> {
+    const conditions = [eq(activityLog.organizationId, orgId), activityInLeadScope(orgId, filters?.leadScope)];
 
     if (filters?.entityType) {
       conditions.push(eq(activityLog.entityType, filters.entityType));
@@ -156,7 +161,7 @@ export const automationRepo = {
     return await db.select()
       .from(activityLog)
       .where(and(...conditions))
-      .orderBy(desc(activityLog.createdAt))
+      .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
       .limit(limit)
       .offset(offset);
   },

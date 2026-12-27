@@ -8,6 +8,7 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 
 export function registerCoreAIRoutes(app: Express): void {
   const api = app;
@@ -308,13 +309,14 @@ export function registerCoreAIRoutes(app: Express): void {
       const unreadOnly = req.query.unread === "true";
 
       const { paxObserver } = await import('./services/paxObserver');
+      const viewer = await leadViewerForRequest(req);
 
       if (unreadOnly) {
-        const count = await paxObserver.getUnreadPassiveCount(org.id);
+        const count = await paxObserver.getUnreadPassiveCount(org.id, viewer);
         return res.json({ count });
       }
 
-      const observations = await paxObserver.getActiveObservations(org.id, limit);
+      const observations = await paxObserver.getActiveObservations(org.id, limit, viewer);
       res.json({ observations });
     } catch (err) {
       logger.error("Pax observations error", err);
@@ -333,7 +335,7 @@ export function registerCoreAIRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid observation ID");
       }
       const { paxObserver } = await import('./services/paxObserver');
-      const ok = await paxObserver.acknowledgeObservation(getOrganizationId(req as AuthenticatedRequest), observationId);
+      const ok = await paxObserver.acknowledgeObservation(getOrganizationId(req as AuthenticatedRequest), observationId, await leadViewerForRequest(req));
       res.json({ success: ok });
     } catch (err) {
       logger.error("Acknowledge observation error", err);

@@ -367,7 +367,7 @@ import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 import { secretEquals } from "./utils/secretEquals";
 import { withoutOthersTickets } from "./services/support/ticketAccess";
 import { clock } from "./utils/clock";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 // The job-locks janitor (clean_expired_job_locks) and the borrower-session
@@ -954,8 +954,8 @@ export async function registerRoutes(
     const org = req.organization;
     // One cached answer per organization, so a person limited to their
     // assigned leads is answered fresh, with their own lead count.
-    const leadScope = await assignedLeadScopeForRequest(req);
-    if (leadScope) return res.json(await storage.getDashboardStats(org.id, leadScope));
+    const viewer = await leadViewerForRequest(req);
+    if (viewer.scope) return res.json(await storage.getDashboardStats(org.id, viewer));
     const key = org.id as number;
     const now = clock.nowMs();
     const cached = statsCache.get(key);
