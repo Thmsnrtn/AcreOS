@@ -1,8 +1,9 @@
 import { db } from '../db';
-import { systemAlerts, organizations, leads, type Lead, type IrSeverity, IR_SEVERITY_RANK, coerceIrSeverity } from '@shared/schema';
+import { systemAlerts, organizations, type Lead, type IrSeverity, IR_SEVERITY_RANK, coerceIrSeverity } from '@shared/schema';
 import { eq, and, desc, inArray, like, sql, ne } from 'drizzle-orm';
 import {
   agingLeadCandidates,
+  lateOpenNotes,
   leadStageFigures,
   noteIdsNewlyDelinquent,
   noteRiskFigures,
@@ -10,6 +11,7 @@ import {
 } from '../storage/bookAggregates';
 import { logger } from "../utils/logger";
 import { getPaxControls } from "./paxControls";
+import { lenderCalendarDay } from "./notes/lenderCalendarDay";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
@@ -32,6 +34,13 @@ export interface AlertRule {
   /** Locked to the IR severity ladder (shared/schema/ir-severity.ts). */
   severity: IrSeverity;
   check: (orgId: number) => Promise<AlertResult | null>;
+  /**
+   * For a rule whose `check` sees only the day something HAPPENED to a batch
+   * of notes. The next day `check` is quiet although the notes are no better,
+   * so a quiet check must not close the alert: it closes when none of the
+   * notes it named is in this set any more.
+   */
+  notesStillLate?: (orgId: number) => Promise<ReadonlySet<number>>;
 }
 
 export interface AlertResult {
@@ -39,6 +48,32 @@ export interface AlertResult {
   title: string;
   message: string;
   metadata?: Record<string, any>;
+}
+
+const MASS_DELINQUENCY = 'mass_delinquency';
+/** Notes that become late together before it is an alert, or news again. */
+const MASS_DELINQUENCY_MIN = 5;
+
+/** The alert for one batch of late notes, `noteIds`, of which `fresh` turned late today. */
+function massDelinquencyAlert(noteIds: number[], fresh: number): AlertResult {
+  const message =
+    fresh === noteIds.length
+      ? `${fresh} notes became delinquent today. Review and take action.`
+      : fresh > 0
+        ? `${fresh} notes became delinquent today, and ${noteIds.length - fresh} from earlier are still late. Review and take action.`
+        : `${noteIds.length} ${noteIds.length === 1 ? 'note' : 'notes'} from this alert ${noteIds.length === 1 ? 'is' : 'are'} still late. Review and take action.`;
+  return {
+    alertType: MASS_DELINQUENCY,
+    title: 'Multiple Notes Became Delinquent',
+    message,
+    metadata: { noteIds, count: noteIds.length },
+  };
+}
+
+/** The notes a stored batch alert names, or null when the row does not say. */
+function namedNotes(metadata: unknown): number[] | null {
+  const ids = (metadata as { noteIds?: unknown } | null)?.noteIds;
+  return Array.isArray(ids) ? ids.filter((id): id is number => typeof id === 'number') : null;
 }
 
 const alertRules: AlertRule[] = [
@@ -74,16 +109,10 @@ const alertRules: AlertRule[] = [
     check: async (orgId: number): Promise<AlertResult | null> => {
       const noteIds = await noteIdsNewlyDelinquent(orgId);
 
-      if (noteIds.length >= 5) {
-        return {
-          alertType: 'mass_delinquency',
-          title: 'Multiple Notes Became Delinquent',
-          message: `${noteIds.length} notes became delinquent today. Review and take action.`,
-          metadata: { noteIds, count: noteIds.length },
-        };
-      }
-      return null;
+      return noteIds.length >= MASS_DELINQUENCY_MIN ? massDelinquencyAlert(noteIds, noteIds.length) : null;
     },
+    notesStillLate: async (orgId: number) =>
+      new Set((await lateOpenNotes(orgId, await lenderCalendarDay(orgId))).map((n) => n.id)),
   },
   {
     id: 'low_credits',
@@ -154,12 +183,18 @@ const alertRules: AlertRule[] = [
   },
 ];
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const sortedUnion = (a: number[], b: number[]): number[] => [...new Set([...a, ...b])].sort((x, y) => x - y);
+
 export class AlertingService {
   async checkAlerts(organizationId: number): Promise<void> {
     for (const rule of alertRules) {
       try {
         const result = await rule.check(organizationId);
-        if (result) {
+        if (rule.notesStillLate) {
+          await this.reconcileLateNotesAlert(organizationId, rule.severity, result, await rule.notesStillLate(organizationId));
+        } else if (result) {
           await this.createAlert(organizationId, rule.severity, result);
         } else {
           // Every rule's id is the alert type it raises.
@@ -188,10 +223,7 @@ export class AlertingService {
     alert: AlertResult
   ): Promise<boolean> {
     const created = await db.transaction(async (tx) => {
-      // Two passes over one org at once must not both find nothing live.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${`alerting:${organizationId}:${alert.alertType}`}))`,
-      );
+      await this.lockCondition(tx, organizationId, alert.alertType);
       const isLive = and(eq(systemAlerts.alertType, alert.alertType), ne(systemAlerts.status, 'resolved'));
       const [live] = await tx
         .select({ id: systemAlerts.id, severity: systemAlerts.severity, status: systemAlerts.status })
@@ -236,13 +268,113 @@ export class AlertingService {
     });
 
     if (!created) return false;
+    await this.announce(created.id, organizationId, severity, alert);
+    return true;
+  }
 
+  /** Two passes over one org at once must not both find nothing live. */
+  private async lockCondition(tx: Tx, organizationId: number, alertType: string): Promise<void> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`alerting:${organizationId}:${alertType}`}))`);
+  }
+
+  /**
+   * One open alert for the notes that went late together, kept open while any
+   * of them is still late (`AlertRule.notesStillLate`).
+   *
+   *   nothing live, nothing new       nothing
+   *   nothing live, a batch today     a new alert
+   *   a batch not already covered     a new alert that also carries the earlier
+   *                                   notes still late; the old row closes
+   *   the same notes, still late      the open row says how many are left
+   *   none of them late any more      the row closes
+   *
+   * A dismissed batch stays dismissed while its notes are late, and its notes
+   * are not carried into the next alert. A row that does not name its notes
+   * cannot be judged, so it stays for a person to close.
+   */
+  private async reconcileLateNotesAlert(
+    organizationId: number,
+    severity: IrSeverity,
+    today: AlertResult | null,
+    stillLate: ReadonlySet<number>,
+  ): Promise<void> {
+    const fresh = namedNotes(today?.metadata) ?? [];
+    const raised = await db.transaction(async (tx) => {
+      await this.lockCondition(tx, organizationId, MASS_DELINQUENCY);
+      const isLive = and(eq(systemAlerts.alertType, MASS_DELINQUENCY), ne(systemAlerts.status, 'resolved'));
+      const live = (
+        await tx
+          .select({ id: systemAlerts.id, status: systemAlerts.status, metadata: systemAlerts.metadata })
+          .from(systemAlerts)
+          .where(and(eq(systemAlerts.organizationId, organizationId), isLive))
+          .orderBy(desc(systemAlerts.id))
+      ).map((row) => ({ ...row, noteIds: namedNotes(row.metadata) }));
+      const close = async (ids: number[]) => {
+        if (ids.length === 0) return;
+        await tx
+          .update(systemAlerts)
+          .set({ status: 'resolved', resolvedAt: clock.now() })
+          .where(and(eq(systemAlerts.organizationId, organizationId), isLive, inArray(systemAlerts.id, ids)));
+      };
+
+      const known = live.filter((row) => row.noteIds !== null);
+      const open = known.filter((row) => row.status !== 'dismissed');
+      const covered = new Set(known.flatMap((row) => row.noteIds ?? []));
+      const uncovered = fresh.filter((id) => !covered.has(id));
+      const dismissed = new Set(
+        known.filter((row) => row.status === 'dismissed').flatMap((row) => row.noteIds ?? []),
+      );
+      const openIds = new Set(open.flatMap((row) => row.noteIds ?? []));
+      const carried = [...openIds].filter((id) => stillLate.has(id) || fresh.includes(id));
+
+      if (uncovered.length >= MASS_DELINQUENCY_MIN) {
+        const alert = massDelinquencyAlert(sortedUnion(carried, uncovered), uncovered.length);
+        await close(open.map((row) => row.id));
+        const [row] = await tx.insert(systemAlerts).values({
+          type: MASS_DELINQUENCY,
+          alertType: MASS_DELINQUENCY,
+          severity,
+          organizationId,
+          title: alert.title,
+          message: alert.message,
+          metadata: alert.metadata,
+          status: 'new',
+        }).returning();
+        return { alert, id: row.id };
+      }
+
+      // A dismissed row closes once none of its notes is late.
+      await close(
+        known
+          .filter((row) => row.status === 'dismissed' && !(row.noteIds ?? []).some((id) => stillLate.has(id) || fresh.includes(id)))
+          .map((row) => row.id),
+      );
+      if (carried.length === 0) {
+        await close(open.map((row) => row.id));
+        return null;
+      }
+      // Fewer than a batch turned late today: the open alert takes them in, unannounced.
+      const [keep, ...older] = open;
+      await close(older.map((row) => row.id));
+      const joining = fresh.filter((id) => !dismissed.has(id));
+      const alert = massDelinquencyAlert(sortedUnion(carried, joining), joining.length);
+      await tx
+        .update(systemAlerts)
+        .set({ severity, title: alert.title, message: alert.message, metadata: alert.metadata })
+        .where(and(eq(systemAlerts.organizationId, organizationId), isLive, eq(systemAlerts.id, keep.id)));
+      return null;
+    });
+    if (raised) await this.announce(raised.id, organizationId, severity, raised.alert);
+  }
+
+  /** A new alert is news: it goes to the founder's policy and, if critical, to the incidents channel. */
+  private async announce(alertId: number, organizationId: number, severity: IrSeverity, alert: AlertResult): Promise<void> {
     logger.info(`[Alerting] Created ${severity} alert: ${alert.title}`);
 
     // Route alert through escalation-only policy (P0-P3)
     try {
       const { alertPolicyService } = await import("./alertPolicy");
-      await alertPolicyService.routeAlert(created.id);
+      await alertPolicyService.routeAlert(alertId);
     } catch (policyErr) {
       logger.error("[Alerting] Alert policy routing failed", policyErr);
     }
@@ -263,7 +395,6 @@ export class AlertingService {
         });
       } catch {}
     }
-    return true;
   }
 
   /** The condition no longer holds: close every live alert about it. */
