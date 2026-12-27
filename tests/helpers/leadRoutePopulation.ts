@@ -22,7 +22,8 @@ export const toolKeys = censusKeys.filter((k) => k.startsWith("server/ai/tools.t
 
 export interface Route { key: string; verb: string; fullPath: string; middleware: string; handler: string }
 
-function routesOf(file: string): Map<string, Route> {
+/** Every route a file registers, by its census key, comments stripped. */
+export function routesOf(file: string): Map<string, Route> {
   const src = stripComments(read(file));
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true);
   const mount = ROUTE_MANIFEST.find((m) => `server/${m.file}` === file)?.mountPath ?? "";
@@ -61,8 +62,8 @@ export function routeFor(key: string): Route | undefined {
 export const ADMIN_PERMISSIONS = ["canExportData", "canImportData", "canCreateCampaign", "canDeleteLeads"] as const;
 
 /** The shared rule (alone, or with the login beside it), or one of the two write guards built on it. */
-const NARROWED = /\b(?:assignedLeadScopeForRequest|leadViewerForRequest|refuseBulkLeadWrite|assertAssignedLeadWritable|actionsInLeadScope)\(|\bpermissions\??\.viewOnlyAssignedLeads\b/;
-const ROLE = new RegExp(
+export const NARROWED = /\b(?:assignedLeadScopeForRequest|leadViewerForRequest|refuseBulkLeadWrite|assertAssignedLeadWritable|actionsInLeadScope)\(|\bpermissions\??\.viewOnlyAssignedLeads\b/;
+export const ROLE = new RegExp(
   String.raw`\brequireFounder\b|\bisFounderAdmin\b|\bownerOrAdmin\b|requireRole\(\["owner", "admin"\]|requireScope\("tenant_pii_(?:read|write)"\)|requirePermission\("(?:${ADMIN_PERMISSIONS.join("|")})"\)`,
 );
 /** Handlers that refuse everyone but an owner, an admin or a founder in their first statement. */
@@ -70,7 +71,7 @@ const ROLE_IN_HANDLER = /^async \([^)]*\)[^{]*\{\s*(?:try \{\s*const org = \(req
 const BODY_LEAD = /\bleadIds?\b/;
 const READS_BODY = /\breq\.body\b/;
 
-const OUTSIDER_FILES = new Set([
+export const OUTSIDER_FILES = new Set([
   "server/routes-borrower.ts",
   "server/api-v1/leads.ts",
   "server/index.ts",
@@ -90,7 +91,6 @@ export function classOf(r: Route): "path" | "narrowed" | "role" | "outsider" | "
 }
 
 const OWNER_OF_LAND = "public parcel or tax-roll data about land, not a lead";
-const DOCUMENT = "a document or page for a deal, note or property the person can already open; it names the seller or borrower";
 const FIGURES = "organization-wide counts; names no lead";
 
 export const REVIEWED: Record<string, { kind: "no_lead" | "open"; why: string }> = {
@@ -101,8 +101,6 @@ export const REVIEWED: Record<string, { kind: "no_lead" | "open"; why: string }>
   "server/routes-deal-patterns.ts route:POST /extract/:dealId": { kind: "no_lead", why: "price and days figures from one closed deal" },
   "server/routes-customer-letter.ts route:POST /generate": { kind: "no_lead", why: FIGURES },
   "server/routes-epic-services.ts route:POST /seller-motivation/rescore-org": { kind: "no_lead", why: "answers that rescoring is not available" },
-  "server/routes-due-diligence.ts route:POST /:id/run": { kind: "open", why: DOCUMENT },
-  "server/routes-due-diligence.ts route:GET /:propertyId/owner": { kind: "open", why: DOCUMENT },
   "server/routes-deals.ts route:POST /api/due-diligence/:propertyId/lookup/tax": { kind: "no_lead", why: OWNER_OF_LAND },
   "server/routes-field-scout.ts route:GET /properties/parcel-lookup": { kind: "no_lead", why: OWNER_OF_LAND },
   "server/routes-land-data.ts route:GET /api/land-data/parcels/:parcelKey": { kind: "no_lead", why: OWNER_OF_LAND },
@@ -113,36 +111,6 @@ export const REVIEWED: Record<string, { kind: "no_lead" | "open"; why: string }>
   "server/routes-tax-researcher.ts route:POST /listings/:id/won-certificate": { kind: "no_lead", why: OWNER_OF_LAND },
   "server/routes-tax-researcher.ts route:POST /listings/:id/bid-log": { kind: "no_lead", why: OWNER_OF_LAND },
   "server/routes-title-search.ts route:POST /search": { kind: "no_lead", why: OWNER_OF_LAND },
-  "server/routes-buyer-qualification.ts route:POST /:id/background": { kind: "open", why: DOCUMENT },
-  "server/routes-buyer-qualification.ts route:POST /:id/assess": { kind: "open", why: DOCUMENT },
-  "server/routes-buyer-qualification.ts route:GET /:id/report": { kind: "open", why: DOCUMENT },
-  "server/routes-ai-operations.ts route:POST /buyer-matching/match": { kind: "open", why: DOCUMENT },
-  "server/routes-closing.ts route:POST /api/deals/:id/closing-package": { kind: "open", why: DOCUMENT },
-  "server/routes-contract-chain.ts route:GET /api/deals/:id/contract-preview": { kind: "open", why: DOCUMENT },
-  "server/routes-contract-chain.ts route:POST /api/deals/:id/contract": { kind: "open", why: DOCUMENT },
-  "server/routes-deals.ts route:GET /api/properties/:id/report": { kind: "open", why: DOCUMENT },
-  "server/routes-deals.ts route:GET /api/properties/:id/report/pdf": { kind: "open", why: DOCUMENT },
-  "server/routes-deals.ts route:GET /api/deals/:id/report": { kind: "open", why: DOCUMENT },
-  "server/routes-deals.ts route:POST /api/deals/:id/offer-letter-pdf": { kind: "open", why: DOCUMENT },
-  "server/routes-doc-system.ts route:GET /api/documents/resolve-context": { kind: "open", why: DOCUMENT },
-  "server/routes-doc-system.ts route:POST /api/generated-documents": { kind: "open", why: DOCUMENT },
-  "server/routes-doc-system.ts route:POST /api/document-packages/:id/generate-all": { kind: "open", why: DOCUMENT },
-  "server/routes-documents.ts route:GET /api/notes/:id/document": { kind: "open", why: DOCUMENT },
-  "server/routes-documents.ts route:GET /api/properties/:id/deed": { kind: "open", why: DOCUMENT },
-  "server/routes-documents.ts route:POST /api/documents/generate/settlement-statement": { kind: "open", why: DOCUMENT },
-  "server/routes-documents.ts route:POST /api/documents/generate/promissory-note": { kind: "open", why: DOCUMENT },
-  "server/routes-documents.ts route:POST /api/documents/generate/warranty-deed": { kind: "open", why: DOCUMENT },
-  "server/routes-documents.ts route:POST /api/documents/generate": { kind: "open", why: DOCUMENT },
-  "server/routes-finance.ts route:POST /api/notes/:id/send-reminder": { kind: "open", why: DOCUMENT },
-  "server/routes-finance.ts route:POST /api/notes/:id/dunning": { kind: "open", why: DOCUMENT },
-  "server/routes-finance.ts route:GET /api/finance/ltv-report": { kind: "open", why: DOCUMENT },
-  "server/routes-finance.ts route:GET /api/notes/:id/schedule/pdf": { kind: "open", why: DOCUMENT },
-  "server/routes-finance.ts route:GET /api/finance/ltv/:noteId": { kind: "open", why: DOCUMENT },
-  "server/routes-properties.ts route:GET /api/properties/:id/report.pdf": { kind: "open", why: DOCUMENT },
-  "server/routes-trust-checks.ts route:GET /api/deals/:id/fraud-check": { kind: "open", why: DOCUMENT },
-  "server/routes-wholesale-disposition.ts route:GET /deals/:dealId/seller-follow-ups/preview": { kind: "open", why: DOCUMENT },
-  "server/routes-wholesale-disposition.ts route:POST /deals/:dealId/seller-follow-ups": { kind: "open", why: DOCUMENT },
-  "server/routes-wholesale-disposition.ts route:GET /deals/:dealId/seller-follow-ups": { kind: "open", why: DOCUMENT },
   "server/routes-analytics.ts route:GET /api/analytics/cohort-dashboard": { kind: "no_lead", why: FIGURES },
   "server/routes-organization.ts route:GET /api/team/performance": { kind: "no_lead", why: FIGURES },
   "server/routes-platform-features.ts route:GET /api/pipeline/attribution": { kind: "no_lead", why: FIGURES },

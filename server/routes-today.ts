@@ -62,6 +62,7 @@ import { todayLeadFigures, type TodayLeadFigures } from "./storage/todayLeadFigu
 import { inLeadScope, type AssignedLeadScope } from "./storage/leadScope";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { observationsVisibleTo, type LeadViewer } from "./services/noticeLeadScope";
+import { tasksVisibleTo } from "./services/recordsForViewer";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
@@ -1168,7 +1169,7 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
     allNotes,
   ] = await Promise.all([
     gatherPaxPriorities(orgId, now, leadScope),
-    storage.getTasks(orgId),
+    storage.getTasks(orgId).then((all) => tasksVisibleTo(orgId, viewer, all)),
     getActiveAlerts(orgId, viewer),
     gatherPaxNoticed(orgId, now, viewer),
     gatherPaxSuggests(orgId, now, viewer),

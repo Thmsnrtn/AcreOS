@@ -23,6 +23,8 @@ import {
   isReplay,
 } from "./middleware/inboundEmailSignature";
 import { routeParam } from "./utils/routeParams";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 const inboundEmailSchema = z.object({
   from: z.string().email(),
@@ -139,7 +141,7 @@ export function registerInboundEmailRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res) => {
       try {
         const orgId = getOrganizationId(req);
-        const count = await getUnreadEmailCount(orgId);
+        const count = await getUnreadEmailCount(orgId, await assignedLeadScopeForRequest(req));
         res.json({ count });
       } catch (error) {
         Errors.internal(res, error);
@@ -170,6 +172,8 @@ export function registerInboundEmailRoutes(app: Express): void {
         if (!(await assertEntityBelongsToOrg("lead", leadId, org.id))) return Errors.notFound(res, "Lead");
 
         const { to, subject, body } = parsed.data;
+        // The address is typed: it may be someone else's lead.
+        if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { to }))) return Errors.notFound(res, "Lead");
         const replyTo = generateReplyToAddress(leadId, org.id);
 
         // Send via SES.

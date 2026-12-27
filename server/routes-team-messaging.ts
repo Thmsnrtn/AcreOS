@@ -25,11 +25,13 @@ import * as listingSyndication from "./services/listingSyndication";
 import { inArray } from "drizzle-orm";
 import { wsServer } from "./websocket";
 import { isLimitedMember } from "./services/noticeLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { offerLetterQueueRefusal } from "@shared/outreach/offerLetterQueue";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 
 export function registerTeamMessagingRoutes(app: Express): void {
   const api = app;
@@ -541,7 +543,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (typeof status === 'string') filters.status = status;
       if (typeof batchId === 'string') filters.batchId = batchId;
       
-      const letters = await storage.getOfferLetters(org.id, filters);
+      const letters = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getOfferLetters(org.id, filters));
       res.json(letters);
     } catch (error) {
       logger.error("Get offer letters error", error);
@@ -563,6 +565,8 @@ export function registerTeamMessagingRoutes(app: Express): void {
         const refusal = offerLetterQueueRefusal(parsed.data);
         if (refusal) return Errors.badRequest(res, refusal);
       }
+
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: parsed.data.propertyId }))) return Errors.notFound(res, "Property");
 
       const letter = await storage.createOfferLetter({
         ...parsed.data,
@@ -793,7 +797,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       const existing = await storage.getOfferLetter(org.id, id);
-      if (!existing) {
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
         return Errors.notFound(res, "Offer letter");
       }
       
@@ -801,6 +805,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: parsed.data.propertyId }))) return Errors.notFound(res, "Property");
       
       // Once a letter is queued its text is what is mailed (or was): changing it
       // then would leave a record that disagrees with the paper.
@@ -835,7 +840,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       const existing = await storage.getOfferLetter(org.id, id);
-      if (!existing) {
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
         return Errors.notFound(res, "Offer letter");
       }
       
@@ -858,7 +863,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       const letter = await storage.getOfferLetter(org.id, id);
-      if (!letter) {
+      if (!letter || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), letter))) {
         return Errors.notFound(res, "Offer letter");
       }
       

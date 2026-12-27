@@ -213,7 +213,9 @@ async function atAddress(orgId: number, to: { email?: unknown; phone?: unknown }
     groups.push((await storage.findLeadsByPhoneLast10(orgId, to.phone)).map((l) => l.id));
   }
   if (typeof to.email === "string") {
-    const addresses = [...new Set(to.email.split(/[\s<>,;:"']/).filter((part) => part.includes("@")).map((e) => e.toLowerCase()))];
+    const text = to.email;
+    // An apostrophe is a quote around an address, or part of one (o'brien@).
+    const addresses = [...new Set([/[\s<>,;:"']/, /[\s<>,;:"]/].flatMap((at) => text.split(at)).filter((part) => part.includes("@")).map((e) => e.toLowerCase()))];
     if (addresses.length > 0) {
       const rows = await db
         .select({ id: leads.id, email: sql<string>`lower(trim(${leads.email}))` })

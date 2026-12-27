@@ -44,7 +44,7 @@ import { recordAttemptIfDetected } from "./utils/injectionRateLimiter";
 import { poolDebit, refundPoolDebit, poolRefusalDetails } from "./services/creditPool";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
-import { rowsInLeadScope } from "./storage/leadScope";
+import { fromLeadInScope } from "./storage/leadScope";
 
 const router = Router();
 
@@ -98,14 +98,15 @@ router.post("/draft-reply", async (req: AuthenticatedRequest, res: Response) => 
 
     // Pull the inbound message + lead context. Drafts are scoped to org —
     // the JOIN guards against leaking another org's inbox.
+    // A message from a lead outside the caller's assigned leads would put that
+    // lead's name and notes in the draft, so it is not found, as in the inbox.
+    const theirs = fromLeadInScope(orgId, await assignedLeadScopeForRequest(req), inboxMessages.leadId, inboxMessages.senderEmail);
     const [message] = await db
       .select()
       .from(inboxMessages)
-      .where(and(eq(inboxMessages.id, messageId), eq(inboxMessages.organizationId, orgId)))
+      .where(and(eq(inboxMessages.id, messageId), eq(inboxMessages.organizationId, orgId), theirs))
       .limit(1);
-    // A message from a lead outside the caller's assigned leads would put that
-    // lead's name and notes in the draft.
-    if (!message || (await rowsInLeadScope(orgId, await assignedLeadScopeForRequest(req), [message], (m) => m.leadId)).length === 0) {
+    if (!message) {
       return Errors.notFound(res, "Inbox message");
     }
 

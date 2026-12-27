@@ -411,7 +411,8 @@ export class DigestService {
             .where(
               and(
                 eq(teamMembers.userId, sub.userId),
-                eq(teamMembers.organizationId, sub.organizationId)
+                eq(teamMembers.organizationId, sub.organizationId),
+                eq(teamMembers.isActive, true)
               )
             );
           const email = teamMember?.email;

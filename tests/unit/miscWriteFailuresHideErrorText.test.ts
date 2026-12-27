@@ -74,6 +74,8 @@ const SVC = vi.hoisted(() => ({
 
 const pass: RequestHandler = (_req, _res, next) => next();
 
+// 2026-12-21: these routes also ask whether the caller is limited to their assigned leads. This one is not.
+vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}), assignedLeadScopeForRequest: async () => undefined }));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/db", () => ({ db: DB.db }));
 vi.mock("../../server/storage", () => ({ storage: SVC.storage, db: DB.db }));
