@@ -1,8 +1,8 @@
 import type { EnrichmentData } from "@/components/property-enrichment-widget";
 
 /** What the server works the four scores out from (`calculateScores`). */
-const SCORED_FROM = ["flood_zone", "wetlands", "natural_hazards", "infrastructure", "transportation", "demographics"];
-const OVERALL_RISK_FROM = ["flood_zone", "wetlands", "natural_hazards"];
+const SCORED_FROM = ["flood_zone", "wetlands", "wildfire_hazard", "fema_nri", "infrastructure", "transportation", "demographics"];
+const OVERALL_RISK_FROM = ["flood_zone", "wetlands", "wildfire_hazard", "fema_nri"];
 /** Worked out or descriptive: none of these is an answer a source gave. */
 const NOT_AN_ANSWER = new Set(["overallRiskScore", "overallRiskLevel", "accessScore", "roadAccessScore", "source", "note", "searchRadiusMiles", "period"]);
 
