@@ -55,7 +55,7 @@ function fmtTime(iso: string | null): string {
 }
 
 export default function AccountSecurityPage() {
-  useDocumentTitle("Security — AcreOS");
+  useDocumentTitle("Security — Eighty Chains");
   const { toast } = useToast();
 
   const summary = useQuery<SecuritySummary>({

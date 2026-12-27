@@ -205,7 +205,7 @@ async function runUpsellEngine(): Promise<{ sent: number }> {
         subject: `You've used ${usagePct}% of your ${limits.name} plan's ${hitResource} — here's what's next`,
         html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#1a1a1a;">
           <h2 style="color:#174B40;">You're scaling fast, ${contact.name}</h2>
-          <p>Your AcreOS account has ${closest.current.toLocaleString("en-US")} of the ${closest.limit.toLocaleString("en-US")} ${hitResource} your ${limits.name} plan allows (<strong>${usagePct}%</strong>).</p>
+          <p>Your Eighty Chains account has ${closest.current.toLocaleString("en-US")} of the ${closest.limit.toLocaleString("en-US")} ${hitResource} your ${limits.name} plan allows (<strong>${usagePct}%</strong>).</p>
           <p>At the limit, you can't add new ${hitResource} until you upgrade or delete some.</p>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:20px 0;">
             <p style="margin:0;font-size:14px;color:#374151;">${nextTier} allows ${planAllowance(limits.nextTier)}.</p>
@@ -287,7 +287,7 @@ async function runWinBackEngine(): Promise<{ sent: number }> {
         subject = "We noticed you left — here's what's changed";
         htmlBody = `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">
           <h2 style="color:#174B40;">Hey ${contact.name},</h2>
-          <p>We noticed your AcreOS account isn't active anymore — and we wanted to reach out personally.</p>
+          <p>We noticed your Eighty Chains account isn't active anymore — and we wanted to reach out personally.</p>
           <p>We've shipped several features recently that might change things for you:</p>
           <ul style="line-height:1.8;color:#374151;">
             <li><strong>Morning briefings</strong> — your pipeline, summarised for your morning review</li>
@@ -299,13 +299,13 @@ async function runWinBackEngine(): Promise<{ sent: number }> {
             <a href="${CONFIG.APP_URL}" style="background:#174B40;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">See what's new →</a>
           </div>
         </div>`;
-        textBody = `Hey ${contact.name}, we noticed you left AcreOS. We've added a lot — would love to show you what's changed. ${CONFIG.APP_URL}`;
+        textBody = `Hey ${contact.name}, we noticed you left Eighty Chains. We've added a lot — would love to show you what's changed. ${CONFIG.APP_URL}`;
 
       } else if (touchNumber === 2) {
-        subject = "AcreOS product update — new features you might have missed";
+        subject = "Eighty Chains product update — new features you might have missed";
         htmlBody = `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">
           <h2 style="color:#174B40;">Product Update for ${contact.name}</h2>
-          <p>It's been about a month since you left AcreOS. We wanted to share what we've been building:</p>
+          <p>It's been about a month since you left Eighty Chains. We wanted to share what we've been building:</p>
           <ul style="line-height:1.8;color:#374151;">
             <li><strong>Offline field maps</strong> — save the area around a parcel before a field visit</li>
           </ul>
@@ -314,20 +314,20 @@ async function runWinBackEngine(): Promise<{ sent: number }> {
             <a href="${CONFIG.APP_URL}" style="background:#174B40;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Take a look →</a>
           </div>
         </div>`;
-        textBody = `AcreOS product update for ${contact.name}. We've built a lot since you left. ${CONFIG.APP_URL}`;
+        textBody = `Eighty Chains product update for ${contact.name}. We've built a lot since you left. ${CONFIG.APP_URL}`;
 
       } else {
         // Touch 3 — final touch, 60 days post-cancel
-        subject = "Last note from AcreOS — a special offer";
+        subject = "Last note from Eighty Chains — a special offer";
         htmlBody = `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">
           <h2 style="color:#174B40;">Hey ${contact.name},</h2>
           <p>This is our last outreach — promise.</p>
-          <p>You left AcreOS about two months ago. We've been thinking about what we could have done better for you, and we'd genuinely appreciate knowing.</p>
+          <p>You left Eighty Chains about two months ago. We've been thinking about what we could have done better for you, and we'd genuinely appreciate knowing.</p>
           <p>If you want to come back, reply to this email and we'll work something out. We're flexible for the right customers.</p>
           <p>If we're not the right fit, that's okay too. We wish you the best with your land investing journey.</p>
-          <p style="margin-top:24px;">— The AcreOS Team</p>
+          <p style="margin-top:24px;">— The Eighty Chains Team</p>
         </div>`;
-        textBody = `Last note from AcreOS. We'd love to have you back — reply to this email if you want to reconnect.`;
+        textBody = `Last note from Eighty Chains. We'd love to have you back — reply to this email if you want to reconnect.`;
       }
 
       await emailService.sendEmail({ to: contact.email, organizationId: orgId, subject, html: htmlBody, text: textBody });
@@ -364,7 +364,7 @@ async function runReferralActivation(): Promise<{ sent: number }> {
   // The one real program, in the machine's own numbers (referralReward.ts):
   // referee $49 at first paid invoice; referrer $49 after the 30-day
   // retention hold ($98 total when the referee bills annually); milestone
-  // bonuses at the 5th / 10th lifetime conversion. Credits apply to AcreOS
+  // bonuses at the 5th / 10th lifetime conversion. Credits apply to Eighty Chains
   // invoices only. Never restate these as literals — derive them.
   const rewardUsd = `$${Math.round(REFERRAL_REWARD_CENTS / 100)}`;
   const annualTotalUsd = `$${Math.round((REFERRAL_REWARD_CENTS + REFERRAL_ANNUAL_BONUS_CENTS) / 100)}`;
@@ -422,10 +422,10 @@ async function runReferralActivation(): Promise<{ sent: number }> {
               <li>Your referral gets a <strong>${rewardUsd} account credit</strong> when their first paid invoice lands</li>
               <li>You get a <strong>${rewardUsd} account credit</strong> once they've stayed a subscriber for ${REFERRAL_RETENTION_HOLD_DAYS} days (${annualTotalUsd} total if they chose annual billing)</li>
               <li>Bonus credits: ${milestoneCopy} — and no limit on how many people you refer</li>
-              <li>Credits apply to AcreOS invoices only</li>
+              <li>Credits apply to Eighty Chains invoices only</li>
             </ul>
           </div>
-          <p>If you know other Land Investors who'd benefit from AcreOS, we'd love the introduction.</p>
+          <p>If you know other Land Investors who'd benefit from Eighty Chains, we'd love the introduction.</p>
           <div style="text-align:center;margin:24px 0;">
             <a href="${CONFIG.APP_URL}/settings?tab=account" style="background:#174B40;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Get your referral link →</a>
           </div>
@@ -510,7 +510,7 @@ async function runEngagementReactivation(): Promise<{ sent: number }> {
       await emailService.sendEmail({
         to: contact.email,
         organizationId: org.orgId,
-        subject: `${urgentItems.length} item(s) need your attention in AcreOS`,
+        subject: `${urgentItems.length} item(s) need your attention in Eighty Chains`,
         html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">
           <h2 style="color:#174B40;">Hey ${contact.name},</h2>
           <p>It's been ${daysSinceActivity} days since you last logged in — a few things have been piling up:</p>
@@ -519,7 +519,7 @@ async function runEngagementReactivation(): Promise<{ sent: number }> {
           </ul>
           <p>Hot leads go cold fast. Deals go stale. We wanted to make sure these didn't slip through the cracks.</p>
           <div style="text-align:center;margin:24px 0;">
-            <a href="${CONFIG.APP_URL}/dashboard" style="background:#174B40;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Open AcreOS →</a>
+            <a href="${CONFIG.APP_URL}/dashboard" style="background:#174B40;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Open Eighty Chains →</a>
           </div>
         </div>`,
         text: `Hey ${contact.name}, ${daysSinceActivity} days inactive — ${urgentItems.join("; ")}. Log in: ${CONFIG.APP_URL}`,
@@ -567,11 +567,11 @@ async function runChurnRiskInterventions(): Promise<{ reengaged: number; alerted
         await emailService.sendEmail({
           to: contact.email,
           organizationId: orgId,
-          subject: `${contact.name}, your AcreOS account needs attention`,
+          subject: `${contact.name}, your Eighty Chains account needs attention`,
           html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#1a1a1a;">
             <h2 style="color:#174B40;">We want to make sure you're getting value</h2>
             <p>Hi ${contact.name},</p>
-            <p>We noticed your activity on AcreOS has slowed down recently. We want to make sure you're getting the most out of the platform.</p>
+            <p>We noticed your activity on Eighty Chains has slowed down recently. We want to make sure you're getting the most out of the platform.</p>
             <p>Here are a few things you might not have tried yet:</p>
             <ul style="line-height:1.8;color:#374151;">
               <li><strong>Pax</strong> — drafts your replies and follow-ups for your approval</li>
@@ -582,7 +582,7 @@ async function runChurnRiskInterventions(): Promise<{ reengaged: number; alerted
             </div>
             <p style="color:#6b7280;font-size:13px;">Questions or feedback? Just reply to this email.</p>
           </div>`,
-          text: `Hi ${contact.name}, your AcreOS activity has slowed down. Log back in to see what's new: ${CONFIG.APP_URL}/dashboard`,
+          text: `Hi ${contact.name}, your Eighty Chains activity has slowed down. Log back in to see what's new: ${CONFIG.APP_URL}/dashboard`,
         });
         await logGrowthEmail(orgId, "growth_churn_reengagement", `Churn re-engagement sent (risk score: ${risk})`);
         reengaged++;
@@ -633,17 +633,17 @@ async function runChurnRiskInterventions(): Promise<{ reengaged: number; alerted
         await emailService.sendEmail({
           to: contact.email,
           organizationId: orgId,
-          subject: `${contact.name}, we'd like to hear how AcreOS is working for you`,
+          subject: `${contact.name}, we'd like to hear how Eighty Chains is working for you`,
           html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#1a1a1a;">
             <h2 style="color:#174B40;">We value you as a customer</h2>
             <p>Hi ${contact.name},</p>
-            <p>We noticed you haven't been using AcreOS as much lately, and we want to make sure we're the right fit for your business.</p>
+            <p>We noticed you haven't been using Eighty Chains as much lately, and we want to make sure we're the right fit for your business.</p>
             <p>If there's something that's not working for you, we genuinely want to know. Reply to this email and we'll work with you personally.</p>
             <div style="text-align:center;margin:24px 0;">
               <a href="${CONFIG.APP_URL}/dashboard" style="background:#174B40;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Log back in</a>
             </div>
           </div>`,
-          text: `Hi ${contact.name}, we noticed you haven't been using AcreOS as much lately. If something isn't working for you, reply to this email and tell us. ${CONFIG.APP_URL}/dashboard`,
+          text: `Hi ${contact.name}, we noticed you haven't been using Eighty Chains as much lately. If something isn't working for you, reply to this email and tell us. ${CONFIG.APP_URL}/dashboard`,
         });
         await logGrowthEmail(orgId, "growth_churn_save_offer", `Save offer sent (risk score: ${risk}, health: ${health.healthScore})`);
         saveOffers++;

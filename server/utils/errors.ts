@@ -210,7 +210,7 @@ function limitExceededMessage(details: unknown): string {
   ) {
     const needed = typeof d.needed === "number" ? ` — this needs ${d.needed}¢` : "";
     return (
-      `You don't have enough AcreOS credits for this${needed}. ` +
+      `You don't have enough Eighty Chains credits for this${needed}. ` +
       "Buy a credit pack in Settings → Usage & Credits to continue, or add your own provider key in Settings → Your provider keys where one applies."
     );
   }
@@ -245,7 +245,7 @@ function limitExceededMessage(details: unknown): string {
  * client can render a "Learn why" link in the failure toast.
  */
 /**
- * Voice pattern: every default copy line uses AcreOS's client-toast
+ * Voice pattern: every default copy line uses Eighty Chains' client-toast
  * voice — "Couldn't X — what's still true / what to try". Mirrors the
  * tone the front-end toast handler uses so users get one coherent
  * experience whether the failure surfaces in the UI or in a raw API
@@ -261,6 +261,27 @@ function setRetryAfter(res: Response, seconds: number): void {
   if (typeof res.setHeader === "function") {
     res.setHeader("Retry-After", String(seconds));
   }
+}
+
+/** What a customer sees when Stripe refuses checkout because Stripe Tax is not set up. */
+const CHECKOUT_UNAVAILABLE_COPY =
+  "Checkout isn't available right now, and our team has been told. Your card wasn't charged and your plan wasn't changed.";
+
+/** The setting the founder finishes, named in the log line. */
+const STRIPE_TAX_SETUP_FIX =
+  "Stripe Dashboard > Settings > Tax: add the head office address and finish setup (in test mode for staging, live mode for production).";
+
+/**
+ * A Stripe SDK error whose code is `stripe_tax_inactive`: Stripe refused a
+ * request that asked for automatic tax because the account's Tax settings are
+ * not finished. Detected by shape so utils does not import the Stripe SDK.
+ */
+function isStripeTaxInactive(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "stripe_tax_inactive"
+  );
 }
 
 export const Errors = {
@@ -538,6 +559,27 @@ export const Errors = {
       ((error as { code?: string }).code === "FOUNDER_ORG_UNRESOLVED" || error.name === "FounderOrgUnresolvedError")
     ) {
       this.serviceUnavailable(res, "The founder workspace isn't configured on this deployment yet.", opts);
+      return;
+    }
+    // Stripe refuses every Checkout Session that asks for automatic tax while
+    // the Stripe account's Tax settings are not finished (Stripe error code
+    // `stripe_tax_inactive`). That is an account setup state, not a code bug:
+    // the customer gets a clear 503 instead of the generic 500, and the log
+    // names the setting so the founder can see exactly what to finish. Tax is
+    // NOT switched off here; whether to charge tax is a founder decision.
+    // Shape-detected by the Stripe error code (utils does not import stripe).
+    if (isStripeTaxInactive(error)) {
+      // logger.error's second argument is the error itself; the detail goes
+      // in metadata so the real logger prints it (an object passed second is
+      // stringified to "[object Object]").
+      logger.error("Stripe Tax is not set up, so Stripe refused to start checkout", undefined, {
+        metadata: {
+          code: "STRIPE_TAX_INACTIVE",
+          fix: STRIPE_TAX_SETUP_FIX,
+          stripeRequestId: (error as { requestId?: string }).requestId,
+        },
+      });
+      sendError(res, 503, "CHECKOUT_UNAVAILABLE", CHECKOUT_UNAVAILABLE_COPY, undefined, buildDocsUrl(opts));
       return;
     }
     // A whole-book read that refused past its ceiling (DEFECT-0170) says so:

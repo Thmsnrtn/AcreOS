@@ -18,6 +18,7 @@ import { EmptyState } from "@/components/empty-state";
 import { TemplateEditor } from "@/components/template-editor";
 import { RequestSignaturesDialog } from "@/components/request-signatures-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { WithdrawSigningButton, signingLinksEnded } from "@/components/withdraw-signing-button";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
@@ -807,12 +808,13 @@ export default function DocumentsPage() {
                       Request signatures
                     </Button>
                   )}
-                  {doc.status === "pending_signature" && (
-                    <Badge variant="outline" className="text-acr-warn dark:text-acr-warn">
+                  {(doc.status === "pending_signature" || signingLinksEnded(doc)) && (
+                    <Badge variant="outline" className="text-acr-warn dark:text-acr-warn" data-testid={`badge-signing-links-${doc.id}`}>
                       <Clock className="w-3 h-3 mr-1" aria-hidden="true" />
-                      Awaiting signatures
+                      {signingLinksEnded(doc) ? "Signing links ended" : "Awaiting signatures"}
                     </Badge>
                   )}
+                  <WithdrawSigningButton document={doc} />
                 </div>
               </CardContent>
             </Card>

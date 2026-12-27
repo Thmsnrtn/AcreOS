@@ -2,7 +2,7 @@ import { PageShell } from "@/components/page-shell";
 import { CustomerOutcomeCard } from "@/components/finance/CustomerOutcomeCard";
 import { useNotes, useCreateNote, useDeleteNote } from "@/hooks/use-notes";
 import { CollateralWatchPanel } from "@/components/finance/CollateralWatchPanel";
-import { usePayments, useRecordPayment } from "@/hooks/use-payments";
+import { usePayments, useRecordPayment, useReversePayment } from "@/hooks/use-payments";
 import { useLeadsByIds } from "@/hooks/use-leads";
 import { LeadCombobox } from "@/components/record-pickers";
 import { useUserPermissions } from "@/hooks/use-organization";
@@ -18,7 +18,7 @@ import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
 import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
 import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
-import type { Note, Lead, Property } from "@shared/schema";
+import type { Note, Lead, Payment, Property } from "@shared/schema";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { DoorHeading, doorDataState } from "@/components/door-heading";
@@ -47,6 +47,7 @@ import { usd } from "@/lib/format";
 import { calendarDateToInput, formatCalendarDate, formatCalendarMonth, viewerCalendarDay } from "@/lib/calendar-date";
 import { NOTE_STATUSES_TAKING_PAYMENT } from "@shared/forms/entity-forms";
 import { RecordPaymentModal } from "@/components/record-payment-modal";
+import { PaymentStatusCell, ReversePaymentDialog } from "@/components/reverse-payment";
 import "./today.css";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { DisclaimerBanner } from "@/components/disclaimer-banner";
@@ -158,7 +159,7 @@ const FOLLOW_UP_OUTCOME_TOAST: Record<string, { title: string; description: stri
   },
   document_ready: {
     title: "Letter ready",
-    description: "The letter is written. AcreOS does not mail it — send it yourself.",
+    description: "The letter is written. Eighty Chains does not mail it — send it yourself.",
   },
   blocked: {
     title: "Not sent",
@@ -900,7 +901,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
 
       {selectedNote && (
         <NoteDetailDrawer
-          note={selectedNote}
+          // The note as it reads now, not as it did when it was opened: a
+          // payment recorded or reversed here changes it.
+          note={enrichedNotes.find((n) => n.id === selectedNote.id) ?? selectedNote}
           onClose={() => setSelectedNote(null)}
           onDelete={() => setDeletingNote(selectedNote)}
         />
@@ -952,6 +955,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
   // Held here, not in the modal: closing and reopening the modal to retry a
   // timed-out payment must keep the same Idempotency-Key.
   const recordPayment = useRecordPayment();
+  const [reversingPayment, setReversingPayment] = useState<Payment | null>(null);
+  const reversePayment = useReversePayment();
   const { data: permissions } = useUserPermissions();
   const mayRecordPayment = permissions?.role === "owner" || permissions?.role === "admin";
   const [isDownloading, setIsDownloading] = useState(false);
@@ -976,7 +981,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
       if (!res.ok) {
         // The server refuses with a NAMED reason when no processor is
         // connected — surface that reason rather than a bare status code.
-        // AcreOS never falls back to collecting on its own account.
+        // Eighty Chains never falls back to collecting on its own account.
         const body = await res.json().catch(() => ({} as { message?: string }));
         throw new Error(body.message || `Server returned ${res.status}`);
       }
@@ -984,7 +989,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
       setPaymentLink(data.paymentLink);
       toast({
         title: "Payment link created",
-        description: "Stripe hosts it on your own account — the payment settles to you, and AcreOS takes no cut.",
+        description: "Stripe hosts it on your own account — the payment settles to you, and Eighty Chains takes no cut.",
       });
     } catch (err: any) {
       toast({
@@ -1159,7 +1164,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // A dialog open on top of the drawer has already taken this Escape.
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -1344,14 +1350,14 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                   <div className="p-3 rounded-full bg-muted/50 w-fit mx-auto mb-3">
                     <Settings className="w-6 h-6 text-muted-foreground" aria-hidden="true" />
                   </div>
-                  {/* Honest about WHY, and no fallback offered: AcreOS will
+                  {/* Honest about WHY, and no fallback offered: Eighty Chains will
                       not collect your borrower's payment onto its own account
                       (founder ruling 2026-07-29). The link uses the HASH form
                       — settings.tsx reads only the hash, so `?tab=payments`
                       (what this was) silently landed on the Account tab. */}
                   <p className="text-sm text-muted-foreground mb-3">
                     Connect your own Stripe account to accept card payments here. Until you do, there&rsquo;s
-                    nowhere for a borrower payment to land &mdash; AcreOS won&rsquo;t collect it for you.
+                    nowhere for a borrower payment to land &mdash; Eighty Chains won&rsquo;t collect it for you.
                   </p>
                   <Button asChild variant="outline" size="sm">
                     <Link href="/settings#billing">
@@ -1412,7 +1418,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         Share this link with the borrower. The payment is charged on your own Stripe
-                        account and pays out to you &mdash; AcreOS doesn&rsquo;t hold it or take a share.
+                        account and pays out to you &mdash; Eighty Chains doesn&rsquo;t hold it or take a share.
                       </p>
                     </div>
                   )}
@@ -1477,9 +1483,10 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                               <span className="font-medium tabular-nums">{usd(payment.amount)}</span>
                             </div>
                             <div className="flex items-center justify-between gap-3 mt-1.5">
-                              <Badge variant={payment.status === 'completed' ? 'default' : 'secondary'} className="capitalize">
-                                {payment.status}
-                              </Badge>
+                              <PaymentStatusCell
+                                payment={payment}
+                                onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
+                              />
                               <span className="text-xs text-muted-foreground tabular-nums">
                                 P {usd(payment.principalAmount)} · I {usd(payment.interestAmount)}
                               </span>
@@ -1534,9 +1541,10 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                               {usd(payment.interestAmount)}
                             </TableCell>
                             <TableCell>
-                              <Badge variant={payment.status === 'completed' ? 'default' : 'secondary'} className="capitalize">
-                                {payment.status}
-                              </Badge>
+                              <PaymentStatusCell
+                                payment={payment}
+                                onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
+                              />
                             </TableCell>
                           </TableRow>
                         ))
@@ -1934,6 +1942,13 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
             note={note}
             recordPayment={recordPayment}
             onClose={() => setShowRecordPayment(false)}
+          />
+        )}
+        {reversingPayment && (
+          <ReversePaymentDialog
+            payment={reversingPayment}
+            reversePayment={reversePayment}
+            onClose={() => setReversingPayment(null)}
           />
         )}
 
@@ -2355,7 +2370,7 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
                   </FormControl>
                 </div>
                 <FormDescription>
-                  Leave blank if the note has no late-fee clause. AcreOS charges this amount as entered once the grace period passes. It does not check your state&apos;s limit on late fees.
+                  Leave blank if the note has no late-fee clause. Eighty Chains charges this amount as entered once the grace period passes. It does not check your state&apos;s limit on late fees.
                 </FormDescription>
                 <FormMessage />
               </FormItem>

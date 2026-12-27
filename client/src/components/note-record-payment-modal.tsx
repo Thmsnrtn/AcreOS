@@ -33,8 +33,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import type { AcquiredNote, NotePayment, NotePaymentType } from "@/pages/note-detail";
+import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { useOperationKey } from "@/hooks/use-operation-key";
 
@@ -68,7 +69,7 @@ const TYPE_OPTIONS: Array<{ value: NotePaymentType; label: string; help: string 
   {
     value: "unapplied_apply",
     label: "Apply held funds",
-    help: "Consume previously held unapplied funds toward a regular payment.",
+    help: "Consume previously held unapplied funds toward a regular payment. The amounts below must add up to what you draw.",
   },
   {
     value: "nsf_reversal",
@@ -84,15 +85,21 @@ function dollarsToCents(s: string): number {
   return Math.round(n * 100);
 }
 
-/** Payments that can still be reversed: not themselves a reversal, and not already reversed. */
+/** Payments that can still be reversed: cash came in, and they were not already reversed. */
 function reversiblePayments(all: NotePayment[]): NotePayment[] {
   const reversed = new Set(all.map((p) => p.originalPaymentId).filter((id): id is string => !!id));
-  return all.filter((p) => p.paymentType !== "nsf_reversal" && !reversed.has(p.id));
+  return all.filter((p) => p.paymentType !== "nsf_reversal" && p.paymentType !== "unapplied_apply" && !reversed.has(p.id));
 }
 
 function formatPaymentChoice(p: NotePayment): string {
   const cents = p.principalCents + p.interestCents + p.escrowCents + p.lateFeeCents + p.unappliedCents;
   return `${p.paymentDate} · ${fmtUsd(cents)} · ${p.paymentType.replace(/_/g, " ")}`;
+}
+
+/** The server could not work out what the note was paid through, and asks. */
+function asksForPaidThrough(err: unknown): boolean {
+  const details = err instanceof ApiError ? err.body?.details : null;
+  return typeof details === "object" && details !== null && "needs" in details && details.needs === "paidThroughDate";
 }
 
 export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
@@ -103,6 +110,9 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
   const [originalPaymentId, setOriginalPaymentId] = useState("");
+  // Asked for only when the server says the records can't answer it.
+  const [askPaidThrough, setAskPaidThrough] = useState(false);
+  const [paidThroughDate, setPaidThroughDate] = useState("");
   // The note's own recorded payments, so a bounced one is picked from a list
   // (date, amount, kind) rather than named by a copied row id. Same endpoint and
   // cache entry the note page reads.
@@ -131,6 +141,8 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
     setReferenceNumber("");
     setPaymentNotes("");
     setOriginalPaymentId("");
+    setAskPaidThrough(false);
+    setPaidThroughDate("");
     setPrincipalDollars("");
     setInterestDollars("");
     setEscrowDollars("");
@@ -197,6 +209,8 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
     const exceedsUnapplied =
       paymentType === "unapplied_apply" &&
       apply > (note.unappliedBalanceCents ?? 0);
+    const applyTotal = principal + interest + escrow + lateFee;
+    const applyMismatch = paymentType === "unapplied_apply" && (apply > 0 || applyTotal > 0) && apply !== applyTotal;
     const exceedsBalance =
       principalApplied > (note.currentBalanceCents ?? 0) &&
       paymentType !== "nsf_reversal";
@@ -211,7 +225,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
     // original), so it is "empty" only until the original payment is named.
     const everythingZero =
       paymentType === "nsf_reversal"
-        ? originalPaymentId.trim() === ""
+        ? originalPaymentId.trim() === "" || (askPaidThrough && paidThroughDate === "")
         : grossCash === 0 && unappliedDelta === 0 && principalApplied === 0;
 
     return {
@@ -225,6 +239,8 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
       newCurrentBalance,
       newUnappliedBalance,
       exceedsUnapplied,
+      applyTotal,
+      applyMismatch,
       exceedsBalance,
       payoffMismatch,
       noteAlreadyPaidOff,
@@ -239,6 +255,8 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
     partialDollars,
     unappliedApplyDollars,
     originalPaymentId,
+    askPaidThrough,
+    paidThroughDate,
     note.currentBalanceCents,
     note.unappliedBalanceCents,
     note.status,
@@ -271,6 +289,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
         // dollar figures used to be trusted as-is, so a reversal could move
         // the balance by an amount no payment ever posted.
         body.originalPaymentId = originalPaymentId.trim();
+        if (askPaidThrough) body.paidThroughDate = paidThroughDate;
       } else {
         // regular | payoff
         body.principalCents = dollarsToCents(principalDollars);
@@ -296,15 +315,28 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
       );
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (recorded: { nextPaymentDate?: string | null }) => {
       operationKey.settle();
-      toast({ title: "Payment recorded", description: `${typeMeta.label} logged.` });
+      if (paymentType === "nsf_reversal") {
+        toast({
+          title: "Bounced payment reversed",
+          description: recorded.nextPaymentDate
+            ? `The next payment due is now ${formatDate(recorded.nextPaymentDate)}.`
+            : "The balance is restored.",
+        });
+      } else {
+        toast({ title: "Payment recorded", description: `${typeMeta.label} logged.` });
+      }
       queryClient.invalidateQueries({ queryKey: ["/api/notes", note.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/notes", note.id, "payments"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notes"] });
       handleClose();
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
+      if (asksForPaidThrough(err)) {
+        setAskPaidThrough(true);
+        return;
+      }
       toast({ title: "Couldn't record payment", description: err.message, variant: "destructive" });
     },
   });
@@ -426,7 +458,14 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
           {paymentType === "nsf_reversal" && (
             <div className="space-y-1.5">
               <Label htmlFor="orig-id">Payment that bounced</Label>
-              <Select value={originalPaymentId} onValueChange={setOriginalPaymentId}>
+              <Select
+                value={originalPaymentId}
+                onValueChange={(v) => {
+                  setOriginalPaymentId(v);
+                  setAskPaidThrough(false);
+                  setPaidThroughDate("");
+                }}
+              >
                 <SelectTrigger id="orig-id" aria-label="Payment that bounced">
                   <SelectValue placeholder={paymentsQuery.isLoading ? "Loading payments…" : "Choose the payment"} />
                 </SelectTrigger>
@@ -444,8 +483,24 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
                 <p className="text-xs text-muted-foreground">There are no recorded payments on this note to reverse.</p>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                The reversal backs out exactly what that payment posted — you don't re-enter the amounts.
+                The reversal backs out exactly what that payment posted — you don't re-enter the amounts. Any
+                month it paid is due again.
               </p>
+              {askPaidThrough && (
+                <div className="space-y-1.5 pt-2" role="alert">
+                  <Label htmlFor="paid-through">Paid through, without that payment</Label>
+                  <Input
+                    id="paid-through"
+                    type="date"
+                    value={paidThroughDate}
+                    onChange={(e) => setPaidThroughDate(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    This note's records don't show what it was paid through before that payment. Nothing was recorded.
+                    Enter the due date of the last month that is fully paid, then record again.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -454,6 +509,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
               I hit the button, not after." Soft warnings (yellow) don't
               block; hard blockers (red) disable submit. */}
           {(preview.exceedsUnapplied ||
+            preview.applyMismatch ||
             preview.exceedsBalance ||
             preview.payoffMismatch ||
             preview.noteAlreadyPaidOff) && (
@@ -461,7 +517,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
               role="alert"
               data-testid="record-payment-warning"
               className={`rounded-md border p-3 text-sm flex items-start gap-2 ${
-                preview.exceedsUnapplied || preview.noteAlreadyPaidOff
+                preview.exceedsUnapplied || preview.applyMismatch || preview.noteAlreadyPaidOff
                   ? "border-destructive/40 bg-destructive/5 text-foreground"
                   : "border-acr-warning/30 bg-acr-warning/5 text-foreground"
               }`}
@@ -479,6 +535,12 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
                   <p>
                     Draw of {fmtUsd(dollarsToCents(unappliedApplyDollars))} exceeds the{" "}
                     {fmtUsd(note.unappliedBalanceCents)} held in unapplied funds.
+                  </p>
+                )}
+                {preview.applyMismatch && (
+                  <p>
+                    You are drawing {fmtUsd(dollarsToCents(unappliedApplyDollars))}, but principal, interest, escrow and
+                    late fee add up to {fmtUsd(preview.applyTotal)}. They must match.
                   </p>
                 )}
                 {preview.exceedsBalance && (
@@ -573,12 +635,14 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
               submitMutation.isPending ||
               preview.everythingZero ||
               preview.exceedsUnapplied ||
+              preview.applyMismatch ||
               preview.noteAlreadyPaidOff
             }
             aria-disabled={
               submitMutation.isPending ||
               preview.everythingZero ||
               preview.exceedsUnapplied ||
+              preview.applyMismatch ||
               preview.noteAlreadyPaidOff
             }
             data-testid="record-payment-submit"

@@ -23,6 +23,7 @@ import {
   getPortfolioTaxSummary,
 } from "./services/propertyTaxService";
 import { Errors } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -51,7 +52,7 @@ router.get("/portal", (req: Request, res: Response) => {
 router.get("/portfolio", async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const summary = await getPortfolioTaxSummary(org.id);
+    const summary = await getPortfolioTaxSummary(org.id, await leadViewerForRequest(req));
     res.json(summary);
   } catch (err) {
     Errors.internal(res, err);

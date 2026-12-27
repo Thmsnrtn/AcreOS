@@ -1,6 +1,6 @@
 /**
  * LandDealCalculator — shared body used by `/tools/calculator` (with
- * AcreOS chrome) and `/tools/calculator/embed` (bare, iframe-friendly).
+ * Eighty Chains chrome) and `/tools/calculator/embed` (bare, iframe-friendly).
  *
  * The calculator math + URL encoding live in @shared/calculators/landDeal
  * so the page can stay thin. Inputs debounce 150ms before recomputing +
@@ -27,7 +27,7 @@ import {
 import { ArrowRight, Copy, RotateCcw, Code2 } from "lucide-react";
 
 interface Props {
-  /** When true: hide AcreOS marketing CTA + embed snippet; render minimal layout for iframe. */
+  /** When true: hide Eighty Chains marketing CTA + embed snippet; render minimal layout for iframe. */
   embed?: boolean;
 }
 
@@ -220,7 +220,7 @@ export function LandDealCalculator({ embed = false }: Props) {
                   rel="noopener noreferrer"
                   className="font-medium underline underline-offset-2 hover:text-foreground"
                 >
-                  AcreOS
+                  Eighty Chains
                 </a>
               </p>
             )}
@@ -354,7 +354,7 @@ function CtaCard({ onClick }: { onClick: () => void }) {
     >
       <div className="space-y-1">
         <p className="text-sm font-medium">
-          AcreOS tracks 100+ of these in one dashboard and runs the mail.
+          Eighty Chains tracks 100+ of these in one dashboard and runs the mail.
         </p>
         <p className="text-xs text-muted-foreground">See how it fits your workflow.</p>
       </div>
@@ -372,7 +372,7 @@ function MobileStickyCta({ onClick }: { onClick: () => void }) {
         className="flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         data-testid="calc-cta-mobile"
       >
-        Get the full AcreOS workflow
+        Get the full Eighty Chains workflow
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </a>
     </div>

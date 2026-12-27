@@ -32,9 +32,9 @@
  *    PUBLIC_REPORT_DAILY_HARD_CAP (existing reports still serve — only fresh
  *    upstream work is capped).
  *
- * W3 — "Carfax for land". Where AcreOS KEEPS the parcel (owned_pipeline rows:
+ * W3 — "Carfax for land". Where Eighty Chains KEEPS the parcel (owned_pipeline rows:
  * Tennessee from the Comptroller download, and any county the on-demand
- * pipeline has stored), the report also carries AcreOS's own land facts
+ * pipeline has stored), the report also carries Eighty Chains' own land facts
  * (access, frontage, buildable acres, public-land adjacency, distance to town)
  * — ONLY the ones that passed W2's accuracy gate, each with its sources, dates
  * and confidence, plus the data-truth warnings. They come from ONE projection,
@@ -236,7 +236,7 @@ const DIMENSION_LABELS: Record<PublicLcsDimensionKey, string> = {
   market: "Market",
 };
 
-/** Sub-factors per dimension that need full-AcreOS (paid/owner) data. Named
+/** Sub-factors per dimension that need full-Eighty Chains (paid/owner) data. Named
  *  so the locked tiles can say exactly WHAT is missing, never guess at it. */
 const LOCKED_SUBFACTORS: Record<PublicLcsDimensionKey, string[]> = {
   location: ["marketStrength", "growthRate", "economicHealth", "accessibility"],
@@ -526,7 +526,7 @@ async function freeGeoCategories(centroid: { lat: number; lng: number }): Promis
  * tier filter makes paid providers structurally unreachable on this path.
  */
 async function buildFacts(key: ReportKey): Promise<PublicReportFacts | null> {
-  // 0) A parcel AcreOS keeps answers its own identity: centroid and acres come
+  // 0) A parcel Eighty Chains keeps answers its own identity: centroid and acres come
   //    from the owned row and the county GIS is not called at all.
   const owned = await findOwnedParcelRow(key.state, key.countySlug, key.apn);
   if (owned) {
@@ -805,7 +805,7 @@ export async function listReportsForSitemap(
   return rows;
 }
 
-// ── AcreOS land facts (W3 "Carfax for land") ────────────────────────────────
+// ── Eighty Chains land facts (W3 "Carfax for land") ────────────────────────────────
 
 export type { PublicLandFacts } from "@shared/landData/publicFactText";
 
@@ -854,7 +854,7 @@ export function publicLandFactsOf(row: ParcelSnapshot): PublicLandFacts {
 }
 
 /**
- * The land facts for a permalink, or null when AcreOS keeps no such parcel.
+ * The land facts for a permalink, or null when Eighty Chains keeps no such parcel.
  * READ-ONLY — one DB read, no upstream call, never creates a row — so the
  * crawler-facing page route may call it.
  */
@@ -942,6 +942,6 @@ export function buildOgSvg(report: PublicParcelReport): string {
   <text x="${lcs.partialScore != null ? 80 + String(score).length * 56 + 24 : 80}" y="356" font-size="56" font-weight="bold" fill="#B6D3BA" font-family="Helvetica, Arial, sans-serif">${escapeXml(lcs.partialScore != null ? `(${grade})` : "")}</text>
   ${dimLines}
   <text x="80" y="546" font-size="24" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Based on ${coveredPct}% of scoring weight — government-data dimensions only.</text>
-  <text x="80" y="582" font-size="24" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Partial Land Credit Score. Full score inside AcreOS.</text>
+  <text x="80" y="582" font-size="24" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Partial Land Credit Score. Full score inside Eighty Chains.</text>
 </svg>`;
 }

@@ -17,7 +17,7 @@ import { ChurnRiskPanel } from "@/components/founder/customers-health/churn-risk
 import { OrgHealthMonitor } from "@/components/founder/customers-health/org-health-monitor";
 
 export default function FounderCustomersHealthPage() {
-  useDocumentTitle("Customers — Health — AcreOS");
+  useDocumentTitle("Customers — Health — Eighty Chains");
 
   return (
     <PageShell label="Customer health">

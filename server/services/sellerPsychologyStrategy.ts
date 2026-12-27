@@ -1,19 +1,32 @@
 /**
- * Seller Psychology → Negotiation Strategy
+ * How to talk with a seller, from the latest seller intent prediction.
  *
- * Bridges seller intent predictions (motivation, urgency, emotional state)
- * into concrete negotiation strategy selection, offer tier recommendations,
- * and Deal Feed motivation signals.
+ * It chooses WORDS, never a price. Until 2026-12-23 it also priced: 55% of
+ * market, less 5 points when the seller was in financial distress, less 5 for
+ * urgency, less 2 for an inheritance; and it answered "high urgency" with
+ * "anchor at a strong position" and "highlight conditions that favor acting
+ * now". The founder's rule is that hardship never lowers the number and the
+ * pressure tactics go. The offer for a lead's land comes from `fairLandOffer`.
  */
 
 import { db } from "../db";
-import { sellerIntentPredictions, leads, deals, properties } from "@shared/schema";
+import { sellerIntentPredictions, deals, properties } from "@shared/schema";
 import { eq, desc, and } from "drizzle-orm";
-import { logger } from "../utils/logger";
+import {
+  HARD_SPOT_ADVICE,
+  HONEST_POINTS,
+  landValueOnFile,
+  workOutLandOffer,
+  type LandOfferResult,
+  type LandOfferRules,
+} from "./fairLandOffer";
 
 // ── Types ───────────────────────────────────────────────────────────
 
-type NegotiationStrategy = "empathy" | "logic" | "urgency" | "anchor" | "silence";
+type NegotiationStrategy = "empathy" | "logic" | "patience";
+
+/** Life events that make this a hard time for somebody. They ask for patience. */
+const HARD_TIMES = new Set(["financial_distress", "inheritance", "divorce"]);
 
 export interface MotivationProfile {
   leadId: number;
@@ -31,15 +44,7 @@ export interface StrategySelection {
   secondaryStrategy: NegotiationStrategy;
   reasoning: string;
   openingApproach: string;
-  avoidStrategies: NegotiationStrategy[];
   talkingPoints: string[];
-}
-
-export interface OfferTierRecommendation {
-  tier: "aggressive" | "standard" | "competitive";
-  percentOfMarket: number;
-  reasoning: string;
-  adjustmentFactors: { factor: string; impact: number; explanation: string }[];
 }
 
 export interface DealFeedMotivationSignal {
@@ -89,155 +94,74 @@ export async function buildMotivationProfile(
 // ── Strategy Selection ──────────────────────────────────────────────
 
 export function selectNegotiationStrategy(profile: MotivationProfile): StrategySelection {
-  let primary: NegotiationStrategy = "empathy";
-  let secondary: NegotiationStrategy = "logic";
-  const avoid: NegotiationStrategy[] = [];
-  const talkingPoints: string[] = [];
-  let reasoning = "";
-  let openingApproach = "";
-
-  // High emotional attachment → lead with empathy, never use urgency
+  if (profile.lifeEvent && HARD_TIMES.has(profile.lifeEvent)) {
+    return {
+      primaryStrategy: "patience",
+      secondaryStrategy: "empathy",
+      reasoning: HARD_SPOT_ADVICE,
+      openingApproach: "Ask whether now is a good time to talk, and offer another day if it isn't.",
+      talkingPoints: [
+        "Leave their circumstances out of the conversation unless they bring them up",
+        ...HONEST_POINTS,
+      ],
+    };
+  }
   if (profile.emotionalAttachment === "high") {
-    primary = "empathy";
-    secondary = "silence";
-    avoid.push("urgency");
-    reasoning = "Seller has strong emotional connection to the property. Lead with understanding.";
-    openingApproach = "Acknowledge the property's personal significance before discussing numbers.";
-    talkingPoints.push("Ask about the property's history and what it means to them");
-    talkingPoints.push("Validate their feelings before transitioning to business");
-
-    if (profile.lifeEvent === "inheritance") {
-      talkingPoints.push("Be sensitive about the loss — this land represents a loved one");
-    } else if (profile.lifeEvent === "divorce") {
-      talkingPoints.push("Keep the conversation straightforward — avoid mentioning family");
-    }
+    return {
+      primaryStrategy: "empathy",
+      secondaryStrategy: "patience",
+      reasoning: "This land seems to matter to the seller. Listen before you get to the numbers.",
+      openingApproach: "Ask about the land and its history before you discuss price.",
+      talkingPoints: [...HONEST_POINTS],
+    };
   }
-  // High urgency + high price flexibility → anchor low, move fast
-  else if (profile.urgencyLevel === "high" && profile.priceFlexibility === "high") {
-    primary = "anchor";
-    secondary = "urgency";
-    reasoning = "Seller is motivated and price-flexible. Anchor at a strong position and emphasize speed.";
-    openingApproach = "Lead with your ability to close fast. Present a firm initial offer.";
-    talkingPoints.push("Emphasize cash offer and quick closing timeline");
-    talkingPoints.push("Mention your track record of closing on schedule");
+  if (profile.urgencyLevel === "high") {
+    return {
+      primaryStrategy: "logic",
+      secondaryStrategy: "empathy",
+      reasoning: "The seller has asked about timing. Answer promptly, with a date you can keep.",
+      openingApproach: "Answer their question about timing first, then explain your offer.",
+      talkingPoints: [...HONEST_POINTS],
+    };
   }
-  // High urgency + low price flexibility → logic with urgency
-  else if (profile.urgencyLevel === "high" && profile.priceFlexibility === "low") {
-    primary = "logic";
-    secondary = "urgency";
-    reasoning = "Seller needs to sell but has firm price expectations. Use data to justify your offer.";
-    openingApproach = "Lead with market comparables and data. Show them the reality.";
-    talkingPoints.push("Present comparable sales data to support your offer");
-    talkingPoints.push("Highlight market conditions that favor acting now");
-    avoid.push("silence"); // they need action, not waiting
-  }
-  // Low urgency → patience and logic
-  else if (profile.urgencyLevel === "low") {
-    primary = "logic";
-    secondary = "silence";
-    avoid.push("urgency");
-    reasoning = "Seller is not in a rush. Build the case logically and give them time.";
-    openingApproach = "Present a well-researched offer with supporting data. No pressure.";
-    talkingPoints.push("Provide thorough market analysis");
-    talkingPoints.push("Offer to answer questions at their pace");
-  }
-  // Default: standard approach
-  else {
-    primary = "empathy";
-    secondary = "logic";
-    reasoning = "Balanced motivation. Build rapport first, then use data.";
-    openingApproach = "Warm introduction, then transition to a fair offer backed by data.";
-    talkingPoints.push("Introduce yourself and your company briefly");
-    talkingPoints.push("Transition naturally from rapport to business");
-  }
-
-  // Life event adjustments
-  if (profile.lifeEvent === "financial_distress") {
-    talkingPoints.push("Be compassionate about their situation — offer is a lifeline, not a lowball");
-    if (!avoid.includes("urgency")) {
-      secondary = "urgency";
-    }
-  }
-
-  // Intent score adjustments
-  if (profile.intentScore >= 80) {
-    talkingPoints.push("High seller motivation detected — maintain your position");
-  } else if (profile.intentScore <= 30) {
-    talkingPoints.push("Low motivation — consider whether this lead is worth pursuing now");
-  }
-
   return {
-    primaryStrategy: primary,
-    secondaryStrategy: secondary,
-    reasoning,
-    openingApproach,
-    avoidStrategies: avoid,
-    talkingPoints,
+    primaryStrategy: "logic",
+    secondaryStrategy: "patience",
+    reasoning: "Explain your offer clearly and give them time to think it over.",
+    openingApproach: "Introduce yourself, then walk through how you worked out the offer.",
+    talkingPoints: [...HONEST_POINTS],
   };
 }
 
-// ── Offer Tier Recommendation ───────────────────────────────────────
+// ── The offer ───────────────────────────────────────────────────────
 
-export function recommendOfferTier(profile: MotivationProfile): OfferTierRecommendation {
-  const factors: { factor: string; impact: number; explanation: string }[] = [];
-  let basePercent = 55; // default: 55% of market value
-
-  // Urgency adjustments
-  if (profile.urgencyLevel === "high") {
-    factors.push({ factor: "High urgency", impact: -5, explanation: "Seller needs to move fast — lower offer more likely accepted" });
-    basePercent -= 5;
-  } else if (profile.urgencyLevel === "low") {
-    factors.push({ factor: "Low urgency", impact: +5, explanation: "Seller can wait — need a more competitive offer" });
-    basePercent += 5;
+/**
+ * What to offer for the land linked to a lead. It takes no profile, so nothing
+ * known about the seller can reach the number.
+ */
+export async function offerForLeadsLand(
+  orgId: number,
+  leadId: number,
+  rules: LandOfferRules | null | undefined,
+): Promise<LandOfferResult> {
+  const linked = await db.select({
+    marketValue: properties.marketValue,
+    assessedValue: properties.assessedValue,
+  })
+    .from(properties)
+    .where(and(eq(properties.organizationId, orgId), eq(properties.sellerId, leadId)))
+    .limit(2);
+  if (linked.length !== 1) {
+    return {
+      ok: false,
+      reason: linked.length === 0
+        ? "No property is linked to this lead, so there's no land to work an offer out from."
+        : "This lead has more than one property. Open one of them to work out an offer.",
+    };
   }
-
-  // Price flexibility
-  if (profile.priceFlexibility === "high") {
-    factors.push({ factor: "Price flexible", impact: -3, explanation: "Seller has shown willingness to negotiate on price" });
-    basePercent -= 3;
-  } else if (profile.priceFlexibility === "low") {
-    factors.push({ factor: "Price firm", impact: +5, explanation: "Seller has firm price expectations" });
-    basePercent += 5;
-  }
-
-  // Emotional attachment
-  if (profile.emotionalAttachment === "high") {
-    factors.push({ factor: "Emotional attachment", impact: +3, explanation: "Seller needs to feel the property is valued" });
-    basePercent += 3;
-  }
-
-  // Life events
-  if (profile.lifeEvent === "financial_distress") {
-    factors.push({ factor: "Financial distress", impact: -5, explanation: "Seller may accept lower offers due to financial pressure" });
-    basePercent -= 5;
-  } else if (profile.lifeEvent === "inheritance") {
-    factors.push({ factor: "Inherited property", impact: -2, explanation: "Inherited properties often have less price anchoring" });
-    basePercent -= 2;
-  }
-
-  // Intent score
-  if (profile.intentScore >= 75) {
-    factors.push({ factor: "High intent score", impact: -3, explanation: "Strong signals of willingness to sell" });
-    basePercent -= 3;
-  } else if (profile.intentScore <= 35) {
-    factors.push({ factor: "Low intent score", impact: +5, explanation: "Seller may not be serious — need compelling offer" });
-    basePercent += 5;
-  }
-
-  // Clamp
-  basePercent = Math.max(40, Math.min(75, basePercent));
-
-  let tier: "aggressive" | "standard" | "competitive";
-  if (basePercent <= 48) tier = "aggressive";
-  else if (basePercent <= 58) tier = "standard";
-  else tier = "competitive";
-
-  return {
-    tier,
-    percentOfMarket: basePercent,
-    reasoning: `Based on seller's ${profile.urgencyLevel} urgency, ${profile.priceFlexibility} price flexibility, and ${profile.emotionalAttachment} emotional attachment.`,
-    adjustmentFactors: factors,
-  };
+  const value = landValueOnFile(linked[0]);
+  if (!value) return { ok: false, reason: "Add what the land is worth to work out an offer." };
+  return workOutLandOffer({ ...value, rules });
 }
 
 // ── Deal Feed Motivation Signals ────────────────────────────────────
@@ -267,22 +191,23 @@ export async function getDealFeedMotivationSignals(
     let action: string;
 
     if (profile.intentScore >= 70) {
-      label = "Motivated Seller";
+      label = "Ready to talk";
       color = "green";
-      shortDesc = profile.lifeEvent
-        ? `${profile.lifeEvent.replace(/_/g, " ")} — likely to accept`
-        : "Strong intent signals detected";
-      action = "Move fast — send offer today";
+      shortDesc = "Strong signs they want to sell";
+      action = "Reply promptly and explain your offer";
     } else if (profile.intentScore >= 40) {
-      label = "Warm Seller";
+      label = "Open to talking";
       color = "yellow";
-      shortDesc = "Moderate motivation — may need nurturing";
-      action = "Follow up with market data and a fair offer";
+      shortDesc = "Some signs they may sell";
+      action = "Follow up and answer their questions";
     } else {
-      label = "Cold Seller";
+      label = "Not ready";
       color = "red";
-      shortDesc = "Low intent — may not be ready to sell";
-      action = "Add to drip campaign and revisit in 30 days";
+      shortDesc = "Few signs they want to sell now";
+      action = "Check back in 30 days";
+    }
+    if (profile.lifeEvent && HARD_TIMES.has(profile.lifeEvent)) {
+      action = "Be patient and give them time to get advice";
     }
 
     signals.push({

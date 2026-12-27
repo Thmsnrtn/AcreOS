@@ -137,6 +137,22 @@ describe.runIf(realDbAvailable)("importing a loan that is already being paid", (
     expect(Number(note.lateFee)).toBe(0);
   });
 
+  it("one borrower column is enough: only 'Last, First' is split, no first name is made up", async () => {
+    const orgId = await newOrg("onename");
+    for (const [head, cell] of [["Borrower", '"Synth, Ann"'], ["Borrower Name", "Bo Synth"], ["borrower_name", "Synth Family Trust"]]) {
+      const r = await importRows(orgId, `${head},${HEAD.split(",").slice(2).join(",")}`, `${cell},${TERMS},,,,Active,${first(0)},${first(1)}`);
+      expect(r.errors.map((e) => e.error), head).toEqual([]);
+    }
+    const { pool } = await import("../../server/db");
+    const { rows } = await pool.query("SELECT first_name, last_name FROM leads WHERE organization_id = $1 ORDER BY id", [orgId]);
+    expect(rows).toEqual([
+      { first_name: "Ann", last_name: "Synth" },
+      { first_name: "", last_name: "Bo Synth" },
+      { first_name: "", last_name: "Synth Family Trust" },
+    ]);
+    expect(await bookOf(orgId)).toHaveLength(3);
+  });
+
   it("refuses contradictions and cells it cannot read instead of guessing", async () => {
     const orgId = await newOrg("contradict");
     const h2 = `${HEAD},Next Payment Date,Paid Through Date`;

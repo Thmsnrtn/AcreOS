@@ -253,7 +253,8 @@ describe.runIf(realDbAvailable)("limited members get their own notices (real DB)
     const ask = async (args: Record<string, unknown>, sourceRef: Record<string, number> | null = null) => {
       const { proposePendingAction } = await import("../../server/services/approvalKernel");
       await proposePendingAction({ organizationId: orgId, toolName: `t_${randomUUID().slice(0, 6)}`, args, sourceRef });
-      const toasts = H.toUser.mock.calls.filter((c) => c[1] === "notification").map((c) => String(c[0]));
+      // 2026-12-21: sendToUser takes the organization first.
+      const toasts = H.toUser.mock.calls.filter((c) => c[0] === orgId && c[2] === "notification").map((c) => String(c[1]));
       return {
         bell: await told(),
         email: H.sendEmail.mock.calls.map((c) => c[0].to.replace("@example.test", "")).sort(),

@@ -7,6 +7,7 @@
  * OpenRouter client, where it could never succeed; all three now come here.
  */
 import { z } from "zod";
+import { reportAiCreditRefusal } from "./aiProviderCredit";
 
 const TRANSCRIPTIONS_URL = "https://api.openai.com/v1/audio/transcriptions";
 const TIMEOUT_MS = 120_000;
@@ -56,7 +57,13 @@ export async function transcribeAudio(audio: {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!response.ok) {
-    throw new Error(`Transcription provider answered ${response.status}`);
+    const body = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+    const refusal = Object.assign(new Error(`Transcription provider answered ${response.status}`), {
+      status: response.status,
+      code: body?.error?.code,
+    });
+    reportAiCreditRefusal(refusal, { provider: "openai", speech: true });
+    throw refusal;
   }
   return responseSchema.parse(await response.json());
 }

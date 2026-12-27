@@ -7,7 +7,7 @@
  *     sentences are the client-side rendering of the same reasons, kept
  *     here so the mapping is reviewable and pinned.
  *   - An unknown refusal or a server fault renders as a generic failure —
- *     never as a success, and never with a reason AcreOS does not know.
+ *     never as a success, and never with a reason Eighty Chains does not know.
  *   - A downloaded draft is labelled a draft. Only a provider receipt
  *     (provider id + the delivery state the provider reported) may be
  *     rendered as sent, and a test-mode acceptance is rendered as what it
@@ -24,7 +24,7 @@ export type RedemptionNoticeDelivery = {
 
 const REFUSAL_TEXT: Record<string, string> = {
   notice_requirements_not_recorded:
-    "Not sent — no notice requirements are recorded for this county yet. Record what the county requires a redemption notice to say, with its source, on the county procedure card first; AcreOS will not improvise statutory notice language.",
+    "Not sent — no notice requirements are recorded for this county yet. Record what the county requires a redemption notice to say, with its source, on the county procedure card first; Eighty Chains will not improvise statutory notice language.",
   notice_requirements_stale:
     "Not sent — the recorded notice requirements rest on a source more than 12 months old. Re-verify them with the county before a notice goes out on them.",
   amount_not_determinable:
@@ -32,7 +32,7 @@ const REFUSAL_TEXT: Record<string, string> = {
   not_redeemable:
     "Not sent — this certificate is no longer redeemable, so there is no redemption left to notice.",
   recipient_incomplete:
-    "Not sent — the owner of record's name and complete mailing address are not on the certificate, so the notice cannot be mailed. Complete them first, or download the notice and mail it yourself.",
+    "Not sent — the owner of record's name and complete mailing address are not on the certificate, so the notice cannot be mailed. Enter them with the button below, or download the notice and mail it yourself.",
 };
 
 /**

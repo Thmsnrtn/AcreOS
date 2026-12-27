@@ -286,7 +286,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/services/marketWatchlist.ts::updateEntry",
   "server/services/paxObserver.ts::cleanupOldObservations",
   "server/services/priceOptimizer.ts::assessCompetition",
-  "server/services/priceOptimizer.ts::getLatestSellerIntent",
   "server/services/priceOptimizer.ts::getMarketTiming",
   "server/services/priceOptimizer.ts::getMarketVolatility",
   "server/services/priceOptimizer.ts::incorporateMarketTrends",

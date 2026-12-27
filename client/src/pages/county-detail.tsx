@@ -115,7 +115,7 @@ export default function CountyDetailPage() {
     enabled: !!county,
   });
 
-  useDocumentTitle(county ? `${county.name}, ${county.state} — AcreOS` : "County — AcreOS");
+  useDocumentTitle(county ? `${county.name}, ${county.state} — Eighty Chains` : "County — Eighty Chains");
 
   if (!id) return null;
 

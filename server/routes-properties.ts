@@ -28,6 +28,8 @@ import { CSV_IMPORT_MAX_ROWS_PER_FILE } from "@shared/product-limits";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 // Write schemas for POST / PUT / bulk-update. `land_status` is a free-text
 // column, so drizzle-zod's insert schema accepts ANY string for it; the
@@ -248,6 +250,7 @@ export function registerPropertyRoutes(app: Express): void {
         if (!Number.isFinite(propertyId)) {
           return Errors.badRequest(res, "Invalid property id");
         }
+        if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
         const { generatePropertyReport } = await import("./services/propertyReportPdf");
         const doc = await generatePropertyReport({
           propertyId,

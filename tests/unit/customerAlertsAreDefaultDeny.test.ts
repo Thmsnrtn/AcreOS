@@ -51,6 +51,7 @@ const FOUNDER_ONLY_TYPES = [
   "public_parcel_reports", "ensemble_cap", "county_market_rollup", "reconciliation_divergent",
   "vendorCredentialExpiry", "lcs_calibrator", "credit_pool_refund_failed", "autoTopUp", "email_byo_identity",
   "connect_endpoint_assertion", "clerk_domain_probe", "ai_calibration_failing", "autopilot_funnel_health",
+  "ai_provider_credit",
 ] as const;
 
 /**
@@ -301,6 +302,7 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   "server/services/usageLimits.ts": "internal",
   "server/services/churnEngine.ts": "internal",
   "server/services/externalStatusMonitor.ts": "internal",
+  "server/services/leaseExpiryDetector.ts": "internal", // was this ended lease already raised?
   "server/services/refunds/requestGuaranteeRefund.ts": "internal",
   "server/jobs/autonomousHealthMonitor.ts": "internal",
   "server/jobs/growthAutomation.ts": "internal",

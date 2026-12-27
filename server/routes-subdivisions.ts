@@ -34,6 +34,8 @@ import { getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -414,7 +416,9 @@ export function registerSubdivisionRoutes(app: Express): void {
             eq(properties.id, childId),
             eq(properties.organizationId, orgId),
           ));
-        if (!existing) return Errors.notFound(res, "Lot");
+        const viewer = await leadViewerForRequest(req);
+        if (!existing || !(await mayOpenRecord(orgId, viewer, { propertyId: childId }))) return Errors.notFound(res, "Lot");
+        if (!(await mayOpenRecord(orgId, viewer, { leadId: parsed.data.buyerId }))) return Errors.notFound(res, "Buyer");
 
         // Usury hard block on the LOT → NOTE bridge (L-18 follow-up). A
         // seller-financed lot sale originates a note below; refuse a rate

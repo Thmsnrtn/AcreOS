@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { useToast } from "@/hooks/use-toast";
+import { mentionNotice } from "@/lib/mention-notice";
 
 interface TeamMessage {
   id: number;
@@ -65,8 +66,10 @@ export function TeamGeneralChannel({ open, onClose }: TeamGeneralChannelProps) {
       if (!res.ok) throw new Error("Failed to send message");
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (sent: { notNotified?: string[] }) => {
       setMessage("");
+      const notice = mentionNotice(sent.notNotified, "conversation");
+      if (notice) toast(notice);
       queryClient.invalidateQueries({
         queryKey: [`/api/team-messaging/conversations/${generalChannel?.id}/messages`],
       });

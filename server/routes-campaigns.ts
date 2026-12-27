@@ -47,6 +47,7 @@ import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { aboutLeadInScope, rowsInLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 
 // Delivery-event statuses that record a send which did NOT happen. They are on
@@ -111,7 +112,7 @@ export function registerCampaignRoutes(app: Express): void {
         if (body[key] === "") body[key] = null;
       }
       // W5b: the campaign's language is the customer's choice and one of the
-      // languages AcreOS ships checks for (shared/outreach/outreachLanguage.ts).
+      // languages Eighty Chains ships checks for (shared/outreach/outreachLanguage.ts).
       if (body.language === "" || body.language === undefined) body.language = null;
       if (body.language !== null && !isOutreachLanguage(body.language)) {
         return Errors.badRequest(res, `language must be one of ${OUTREACH_LANGUAGES.join(", ")}`);
@@ -178,7 +179,7 @@ export function registerCampaignRoutes(app: Express): void {
         })
         .from(campaignDeliveryEvents)
         .leftJoin(leads, eq(campaignDeliveryEvents.leadId, leads.id))
-        .where(eq(campaignDeliveryEvents.campaignId, campaignId))
+        .where(and(eq(campaignDeliveryEvents.campaignId, campaignId), aboutLeadInScope(org.id, await assignedLeadScopeForRequest(req), campaignDeliveryEvents.leadId)))
         .orderBy(desc(campaignDeliveryEvents.sentAt))
         .limit(100);
       res.json({
@@ -204,9 +205,10 @@ export function registerCampaignRoutes(app: Express): void {
     if (!campaign) return Errors.notFound(res, "Campaign");
 
     // The count, the list and the campaign row are one read, so they agree.
+    // A person limited to their leads gets the campaign's figures and only their own leads' replies.
     const replies = await listLoggedReplies(org.id, campaignId);
     const responsesCount = replies.length;
-    const responses = replies.map((r) => ({
+    const responses = (await rowsInLeadScope(org.id, await assignedLeadScopeForRequest(req), replies, (r) => r.leadId)).map((r) => ({
       id: r.leadId,
       channel: r.channel,
       responseDate: r.at,
@@ -638,7 +640,7 @@ export function registerCampaignRoutes(app: Express): void {
   api.get("/api/enrollments/active", isAuthenticated, getOrCreateOrg, async (req, res) => {
     const org = req.organization;
     const enrollments = await storage.getActiveEnrollments(org.id);
-    res.json(enrollments);
+    res.json(await rowsInLeadScope(org.id, await assignedLeadScopeForRequest(req), enrollments, (e) => e.leadId));
   });
 
   // Enroll a lead in a sequence
@@ -813,7 +815,7 @@ export function registerCampaignRoutes(app: Express): void {
       const { directMailService, DIRECT_MAIL_COSTS, MailAlreadySentError } = await import("./services/directMail");
       
       // The physical-mail lane (founder decision 2026-10-17, mail/mailLane.ts):
-      // the org's own Lob key (no credits), or AcreOS house mail (credits,
+      // the org's own Lob key (no credits), or Eighty Chains house mail (credits,
       // under the org's VERIFIED return address). A refused lane stops here,
       // before anything is claimed or charged.
       // A house piece is priced at this surface's listed price (sendPricing),
@@ -846,7 +848,7 @@ export function registerCampaignRoutes(app: Express): void {
       if (!mailContent) {
         return Errors.badRequest(
           res,
-          "This campaign has no content, so there is nothing to print. AcreOS will not mail placeholder " +
+          "This campaign has no content, so there is nothing to print. Eighty Chains will not mail placeholder " +
             "text — add the letter or postcard content to the campaign and send again.",
           { campaignId: campaign.id },
         );
@@ -854,7 +856,7 @@ export function registerCampaignRoutes(app: Express): void {
       if (pieceType.startsWith('postcard_') && !mailMessage) {
         return Errors.badRequest(
           res,
-          "This postcard has no subject, which is the message printed on its back. AcreOS will not print a " +
+          "This postcard has no subject, which is the message printed on its back. Eighty Chains will not print a " +
             "default message — add a subject to the campaign and send again.",
           { campaignId: campaign.id },
         );
@@ -911,7 +913,7 @@ export function registerCampaignRoutes(app: Express): void {
 
       // A house order is charged only when it will PRINT: a live-mode send
       // that is not simulated (the house lane itself requires the armed
-      // interlock and a live AcreOS key). A test-mode or simulated send
+      // interlock and a live Eighty Chains key). A test-mode or simulated send
       // prints nothing and costs nothing.
       const houseCharges =
         mailLane.lane === 'house' && (org.settings?.mailMode || 'test') === 'live' && !shouldSimulate("lob", org as never);
@@ -923,7 +925,7 @@ export function registerCampaignRoutes(app: Express): void {
       if (houseCharges) {
         const purchased = await purchasedCreditsAvailable(org.id);
         if (purchased < totalCost) {
-          return Errors.paymentRequired(res, "AcreOS mail is paid from purchased credits, and your purchased balance is short.", {
+          return Errors.paymentRequired(res, "Eighty Chains mail is paid from purchased credits, and your purchased balance is short.", {
             requiredCredits: totalCost,
             purchasedCredits: purchased,
             creditsPerPiece: costPerPiece,
@@ -1829,7 +1831,7 @@ export function registerCampaignRoutes(app: Express): void {
       const org = req.organization;
       
       // A LEAD-address check (founder decision 2026-10-18): on the org's own
-      // Lob key; on AcreOS's account only once a per-check cost is set, and
+      // Lob key; on Eighty Chains' account only once a per-check cost is set, and
       // then pre-paid from purchased credits (mail/mailLane.ts).
       const { resolveAddressCheckLane, chargeHouseMail, isHouseMailShort, refundUnbilledHouseMail } = await import("./services/mail/mailLane");
       const lane = await resolveAddressCheckLane(org.id);
@@ -1882,7 +1884,7 @@ export function registerCampaignRoutes(app: Express): void {
       }
       
       // LEAD-address checks (founder decision 2026-10-18): on the org's own
-      // Lob key; on AcreOS's account only once a per-check cost is set, and
+      // Lob key; on Eighty Chains' account only once a per-check cost is set, and
       // then every check is pre-paid from purchased credits before Lob runs.
       const { resolveAddressCheckLane, chargeHouseMail, isHouseMailShort, refundUnbilledHouseMail } = await import("./services/mail/mailLane");
       const lane = await resolveAddressCheckLane(org.id);
@@ -1893,7 +1895,7 @@ export function registerCampaignRoutes(app: Express): void {
       const { verifyAddress } = await import("./services/directMailService");
 
       // Read every lead first, so the checks that will reach Lob are counted
-      // (and, on AcreOS's account, paid for) before the first one runs.
+      // (and, on Eighty Chains' account, paid for) before the first one runs.
       const loaded = await Promise.all(leadIds.map(async (leadId) => ({ leadId, lead: await storage.getLead(org.id, leadId) })));
       const checkable = loaded.filter(({ lead }) => lead && lead.address && lead.city && lead.state && lead.zip).length;
       let charge: Awaited<ReturnType<typeof chargeHouseMail>> | null = null;
@@ -2154,8 +2156,8 @@ export function registerCampaignRoutes(app: Express): void {
       const confidenceLabel = !hasEnoughData
         ? "Insufficient data (need 50+ sends per variant)"
         : isSignificant
-        ? "Statistically significant (>10% lift with 50+ sends)"
-        : "Not yet significant";
+        ? "Ahead by more than 10%, with 50+ sends each. This is a simple threshold, not a statistical test."
+        : "Too close to call yet";
 
       res.json({
         hasVariants: true,
@@ -2174,7 +2176,7 @@ export function registerCampaignRoutes(app: Express): void {
         recommendation: isSignificant
           ? `Declare "${top.name}" as winner — it has a ${Number((top.responseRate * 100).toFixed(2))}% response rate.`
           : hasEnoughData
-          ? `"${top.name}" is leading but the difference is not yet statistically significant. Continue sending.`
+          ? `"${top.name}" is ahead, but not by enough to pick a winner. Keep sending.`
           : `Not enough data yet. Each variant needs at least 50 sends (current minimum: ${minSends}).`,
       });
     } catch (err: any) {
@@ -2332,14 +2334,14 @@ export function registerCampaignRoutes(app: Express): void {
       const { emailService, counterpartyEmailIdentityStatus } = await import("./services/emailService");
 
       // No platform-branded fallback on the counterparty lane. This read
-      // `|| "Message from AcreOS"`, and the send below is `purpose: 'counterparty'`
+      // `|| "Message from Eighty Chains"`, and the send below is `purpose: 'counterparty'`
       // in a per-lead loop — so a campaign with no subject and no name put
-      // AcreOS's name in the subject line of every email a customer sent to
+      // Eighty Chains' name in the subject line of every email a customer sent to
       // their own leads. Same shape as the communications.ts default fixed
       // alongside it, on the higher-volume surface.
       //
       // Refuse rather than invent: a campaign with nothing to put in a subject
-      // line is not a campaign AcreOS should complete on the customer's behalf
+      // line is not a campaign Eighty Chains should complete on the customer's behalf
       // under a name that is not theirs.
       // `subject` IS a real column of campaigns; the cast was spurious. Removed
       // 2026-08-21 — an unnecessary `as any` is how the four ghost content
@@ -2351,7 +2353,7 @@ export function registerCampaignRoutes(app: Express): void {
         return Errors.badRequest(
           res,
           "This campaign has no subject and no name, so there is nothing to put in the " +
-            "subject line. AcreOS will not substitute its own name on mail you are sending " +
+            "subject line. Eighty Chains will not substitute its own name on mail you are sending " +
             "to your leads — add a subject to the campaign and send again.",
           { campaignId: campaign.id },
         );
@@ -2369,7 +2371,7 @@ export function registerCampaignRoutes(app: Express): void {
       if (!body) {
         return Errors.badRequest(
           res,
-          "This campaign has no content, so there is nothing to send. AcreOS will not " +
+          "This campaign has no content, so there is nothing to send. Eighty Chains will not " +
             "substitute the campaign's name as the message body — add the email content " +
             "to the campaign and send again.",
           { campaignId: campaign.id },
@@ -2404,14 +2406,14 @@ export function registerCampaignRoutes(app: Express): void {
           res,
           "Nothing was sent and nothing was charged: campaign email goes out under your own " +
             "sending identity, and this organization has no verified sending domain or connected " +
-            "email account yet. AcreOS does not email your leads from its own address. " +
+            "email account yet. Eighty Chains does not email your leads from its own address. " +
             "Verify your sending domain (contact support to set it up), then send again.",
           { reason: "no_counterparty_email_identity", sent: 0, charged: 0 },
         );
       }
 
       // Charging. The org's OWN SES account carries the send when it is
-      // connected — that is the customer's provider spend, so AcreOS charges
+      // connected — that is the customer's provider spend, so Eighty Chains charges
       // nothing for it (same rule as BYO SMS). Otherwise 1¢ per recipient is
       // deducted UPFRONT atomically (DEFECT-0047: WHERE balance >= amount, so
       // the check and the deduct cannot race), and every send that does not go
@@ -2725,7 +2727,7 @@ export function registerCampaignRoutes(app: Express): void {
       if (!messageBody) {
         return Errors.badRequest(
           res,
-          "This campaign has no content, so there is nothing to text. AcreOS will not " +
+          "This campaign has no content, so there is nothing to text. Eighty Chains will not " +
             "substitute the campaign's name as the message body — add the SMS content to " +
             "the campaign and send again.",
           { campaignId: campaign.id },
@@ -2745,7 +2747,7 @@ export function registerCampaignRoutes(app: Express): void {
 
       // BYO billing: a text that goes out on the org's OWN Twilio/SMS number is
       // the customer's provider spend — they pay the carrier directly — so
-      // AcreOS charges nothing for it (creditPool's BYOK bypass, and what the
+      // Eighty Chains charges nothing for it (creditPool's BYOK bypass, and what the
       // help text promises). The deduct below ran unconditionally, so every BYO
       // text was billed twice. `orgHasConnectedSmsIdentity` is the same check
       // the send path uses to pick the number, so the charge follows the
@@ -2758,11 +2760,11 @@ export function registerCampaignRoutes(app: Express): void {
       // (BYO) Twilio identity. The comms router falls back to the platform
       // TWILIO_* account when no BYO is connected (that account is system-mail
       // only) — so refuse the whole batch here, before any credit moves, rather
-      // than send counterparty texts on AcreOS's account.
+      // than send counterparty texts on Eighty Chains' account.
       if (!simulated && !byoSms) {
         return Errors.badRequest(
           res,
-          "Connect your own Twilio/SMS number before sending campaign texts — AcreOS does not send counterparty SMS on the platform account.",
+          "Connect your own Twilio/SMS number before sending campaign texts — Eighty Chains does not send counterparty SMS on the platform account.",
           { reason: "no_byo_sms_identity" },
         );
       }

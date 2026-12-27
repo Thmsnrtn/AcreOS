@@ -1,3 +1,5 @@
+import type { LeadViewer } from "./noticeLeadScope";
+
 // State usury limits for seller-financed real property notes (simplified)
 // Sources: state statutes as of 2024. Always verify with local counsel.
 const STATE_USURY_LIMITS: Record<string, { maxRate: number; notes: string }> = {
@@ -130,7 +132,7 @@ export function checkUsury(state: string, annualInterestRate: number): UsuryClea
  * count, because a compliance audit that guesses the jurisdiction is not a
  * weaker audit, it is a different document about a different place.
  */
-export async function auditOrgUsury(orgId: number): Promise<{
+export async function auditOrgUsury(orgId: number, viewer: LeadViewer): Promise<{
   compliant: number;
   warnings: number;
   violations: number;
@@ -150,10 +152,11 @@ export async function auditOrgUsury(orgId: number): Promise<{
   const { notes, properties, leads } = await import("@shared/schema");
   const { eq, and } = await import("drizzle-orm");
   const { liveNote } = await import("../storage/liveNotes");
+  const { linkedVisibleTo } = await import("./recordsForViewer");
 
   // One org-scoped read; the joins carry the org predicate too, so a note
   // pointing at another tenant's property cannot pull that property's state.
-  const rows = await db
+  const book = await db
     .select({
       id: notes.id,
       interestRate: notes.interestRate,
@@ -168,6 +171,8 @@ export async function auditOrgUsury(orgId: number): Promise<{
     )
     .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
     .where(and(eq(notes.organizationId, orgId), liveNote()));
+  // Before anything is counted, so the counts are of the loans listed.
+  const rows = await linkedVisibleTo(orgId, viewer, book.map((r) => ({ ...r, noteId: r.id })));
 
   const results = rows.map((row) => {
     const rate = Number(row.interestRate || 0);
@@ -183,7 +188,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
         state: null,
         clearance: null,
         indeterminateReason:
-          "No state on file for this note's property, so AcreOS cannot say which usury " +
+          "No state on file for this note's property, so Eighty Chains cannot say which usury " +
           "cap applies. Link the note to a property with a state, or check the rate " +
           "against the governing state's limit directly.",
       };
@@ -191,7 +196,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
 
     // Founder ruling 2026-08-24: where authoritative jurisdiction-specific
     // evidence is unresolved, classification must fail to INDETERMINATE rather
-    // than guess. AcreOS ships three tables describing the same cap and they
+    // than guess. Eighty Chains ships three tables describing the same cap and they
     // disagree for 28 of 51 jurisdictions — Texas among them. Reporting one of
     // three conflicting numbers as this note's legal ceiling is a guess wearing
     // a verdict, so the audit declines to classify instead.
@@ -215,7 +220,7 @@ export async function auditOrgUsury(orgId: number): Promise<{
         rate,
         state,
         clearance: null,
-        indeterminateReason: `AcreOS has no usury limit on file for ${state}.`,
+        indeterminateReason: `Eighty Chains has no usury limit on file for ${state}.`,
       };
     }
 

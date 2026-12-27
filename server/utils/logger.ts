@@ -93,8 +93,12 @@ export function redactPII(input: string): string {
   return out;
 }
 
+/** An Error's own fields are not enumerable, so walked as an object it comes out `{}`. */
+const errorFields = (e: Error) => ({ name: e.name, message: e.message, stack: e.stack });
+
 function redactValue(v: unknown): unknown {
   if (typeof v === "string") return redactPII(v);
+  if (v instanceof Error) return redactValue(errorFields(v));
   if (Array.isArray(v)) return v.map(redactValue);
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
@@ -110,6 +114,7 @@ function redactValue(v: unknown): unknown {
  * patterns, never credential masking. */
 function redactUrlSecretsDeep(v: unknown): unknown {
   if (typeof v === "string") return redactUrlSecrets(v);
+  if (v instanceof Error) return redactUrlSecretsDeep(errorFields(v));
   if (Array.isArray(v)) return v.map(redactUrlSecretsDeep);
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
@@ -246,8 +251,7 @@ function log(level: LogLevel, message: string, options: Partial<LogEntry> = {}):
   const safeExtras: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(options)) {
     if (STRUCTURAL_LOG_FIELDS.has(k)) continue;
-    safeExtras[k] =
-      v instanceof Error ? scrub({ name: v.name, message: v.message, stack: v.stack }) : scrub(v);
+    safeExtras[k] = scrub(v);
   }
 
   // L4 — stamp W3C trace context onto every log line. When we're outside a
@@ -308,7 +312,20 @@ function normalizeOptions(input?: unknown): Partial<LogEntry> | undefined {
     return { error: { name: input.name, message: input.message, stack: input.stack } };
   }
   if (typeof input === "string") return { error: input };
-  if (typeof input === "object") return input as Partial<LogEntry>;
+  if (typeof input === "object") {
+    // `{ message: err.message }` is the reason, not a new text for the line.
+    const { message, ...rest } = input as Record<string, unknown>;
+    if (typeof message !== "string") return rest as Partial<LogEntry>;
+    const { name, stack, ...others } = rest;
+    return {
+      ...others,
+      error: (others.error as LogEntry["error"]) ?? {
+        name: typeof name === "string" ? name : "UnknownError",
+        message,
+        ...(typeof stack === "string" ? { stack } : {}),
+      },
+    };
+  }
   return { error: String(input) };
 }
 
@@ -321,18 +338,30 @@ export const logger = {
     log("warn", message, normalizeOptions(options));
   },
 
+  /**
+   * The second argument is the thing that went wrong, or details about it, in
+   * the shape info/warn take: `logger.error("failed", { jobId, error })`. Until
+   * 2026-12-26 such an object was turned into text and every one of those lines
+   * read "[object Object]".
+   */
   error(message: string, error?: Error | unknown, options?: Partial<LogEntry>): void {
-    const errorDetails = error instanceof Error
-      ? {
-          name: error.name,
-          message: error.message,
-          stack: error.stack,
-        }
-      : error
-        ? { name: "UnknownError", message: String(error) }
-        : undefined;
-
-    log("error", message, { ...options, error: errorDetails });
+    if (typeof error !== "object" || error === null || error instanceof Error) {
+      const errorDetails = error instanceof Error
+        ? { name: error.name, message: error.message, stack: error.stack }
+        : error
+          ? { name: "UnknownError", message: String(error) }
+          : undefined;
+      log("error", message, { ...options, error: errorDetails });
+      return;
+    }
+    const details = normalizeOptions(error) ?? {};
+    const metadata = details.metadata || options?.metadata ? { ...details.metadata, ...options?.metadata } : undefined;
+    try {
+      log("error", message, { ...details, ...options, metadata });
+    } catch {
+      // Something thrown that cannot be written out (a cycle, a BigInt): the line still goes out.
+      log("error", message, { ...options, error: { name: "UnknownError", message: "details could not be written" } });
+    }
   },
 
   debug(message: string, options?: Partial<LogEntry> | Error | unknown): void {

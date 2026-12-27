@@ -184,7 +184,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
   // API integration; the honest path is the ledger export at
   // GET /api/accounting/qbo-export (IIF or QBO-shaped JSON).
   const QBO_REFUSAL =
-    "QuickBooks Online sync is not available: AcreOS has no QuickBooks token exchange, " +
+    "QuickBooks Online sync is not available: Eighty Chains has no QuickBooks token exchange, " +
     "so it cannot connect to or write to your QuickBooks company. Export your ledger " +
     "instead (Accounting → QuickBooks export, IIF or JSON) and import it in QuickBooks.";
   app.get("/api/integrations/quickbooks/connect", isAuthenticated, (_req, res) =>
@@ -551,7 +551,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
       const { generateFullExport } = await import("./services/dataPortability");
       const data = await generateFullExport(org.id);
       res.setHeader("Content-Type", "application/json");
-      res.setHeader("Content-Disposition", `attachment; filename="acreos-export-${org.id}-${clock.nowMs()}.json"`);
+      res.setHeader("Content-Disposition", `attachment; filename="eighty-chains-export-${org.id}-${clock.nowMs()}.json"`);
       res.json(data);
     } catch (error) { Errors.internal(res, error); }
   });
@@ -805,15 +805,15 @@ export function registerPlatformFeatureRoutes(app: Express): void {
     try {
       const org = req.organization;
       const leadId = Number(routeParam(req.params.id));
-      const { buildMotivationProfile, selectNegotiationStrategy, recommendOfferTier } = await import("./services/sellerPsychologyStrategy");
+      const { buildMotivationProfile, selectNegotiationStrategy, offerForLeadsLand } = await import("./services/sellerPsychologyStrategy");
 
       const profile = await buildMotivationProfile(org.id, leadId);
       if (!profile) return res.json({ available: false, message: "No seller intent prediction available for this lead." });
 
       const strategy = selectNegotiationStrategy(profile);
-      const offerTier = recommendOfferTier(profile);
+      const offer = await offerForLeadsLand(org.id, leadId, org.underwritingDefaults?.landDeal);
 
-      res.json({ available: true, profile, strategy, offerTier });
+      res.json({ available: true, profile, strategy, offer });
     } catch (error) {
       Errors.internal(res, error);
     }

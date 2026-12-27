@@ -3,7 +3,7 @@
  *
  * It used to promise "A human will be on this shortly — typically within
  * minutes during business hours, and within a few hours otherwise". There is
- * no support staff. The case is flagged to the AcreOS team and stays open;
+ * no support staff. The case is flagged to the Eighty Chains team and stays open;
  * nothing sets a response time, so none may be stated.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -32,7 +32,7 @@ describe("the escalation message on a Help case", () => {
     expect(messages.find((m) => m.role === "ai_support")?.content).toBe(r.response);
     expect(r.response).not.toMatch(/\b(?:minutes?|hours?|days?|shortly|soon|business|immediately|right away)\b/i);
     expect(r.response).not.toMatch(/\bhuman\b|\bspecialist\b|\bagent\b/i);
-    expect(r.response).toMatch(/passed your case to the AcreOS team/);
+    expect(r.response).toMatch(/passed your case to the Eighty Chains team/);
     expect(r.response).toMatch(/can't tell you when/);
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ orgId: 7, ticketId: 5, reason: "escalated" }));
   });

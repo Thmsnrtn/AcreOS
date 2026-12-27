@@ -93,7 +93,7 @@ const countyValueSchema = z
   });
 
 // The auction calendar as the operator states it (shared/tax/auctionCalendar.ts).
-// The county's time zone is STATED with its source — AcreOS has no
+// The county's time zone is STATED with its source — Eighty Chains has no
 // county→zone map and never guesses one.
 const calSource = z.string().trim().min(1).max(500);
 const calendarSchema: z.ZodType<AuctionCalendarRecord> = z.object({
@@ -172,7 +172,7 @@ const auctionBodySchema = z.object({
   /**
    * Capital the operator has allocated to this sale. TRACKING ONLY — founder
    * ruling #15: deposits and purchases move on the operator's own rails and
-   * never through AcreOS. This number is a notebook, not a balance.
+   * never through Eighty Chains. This number is a notebook, not a balance.
    */
   sessionBudgetCents: z.number().int().nonnegative().nullable().optional(),
   notes: z.string().max(4_000).nullable().optional(),
@@ -550,7 +550,7 @@ router.post('/auctions/:id/lots', async (req: AuthenticatedRequest, res: Respons
     if (coverage.tier === "not_encoded") {
       return Errors.badRequest(
         res,
-        `AcreOS has no tax-sale rules encoded for '${state}'. The lot is not saved — nothing is assumed on your behalf.`,
+        `Eighty Chains has no tax-sale rules encoded for '${state}'. The lot is not saved — nothing is assumed on your behalf.`,
         { state, ruleCoverage: coverage.tier },
       );
     }
@@ -631,7 +631,7 @@ router.patch('/auctions/:id', async (req: AuthenticatedRequest, res: Response) =
 });
 
 // GET /tax-researcher/auctions/:id/session-budget — live remaining capital.
-// TRACKING ONLY (founder ruling #15). AcreOS never holds or moves this money.
+// TRACKING ONLY (founder ruling #15). Eighty Chains never holds or moves this money.
 router.get('/auctions/:id/session-budget', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const organizationId = getOrganizationId(req);
@@ -649,7 +649,7 @@ router.get('/auctions/:id/session-budget', async (req: AuthenticatedRequest, res
     res.json({
       auctionId,
       ...budget,
-      moneyCustody: "none — AcreOS tracks this figure; the funds move on your own rails",
+      moneyCustody: "none — Eighty Chains tracks this figure; the funds move on your own rails",
     });
   } catch (err) {
     Errors.internal(res, err);

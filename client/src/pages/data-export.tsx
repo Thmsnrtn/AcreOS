@@ -202,7 +202,7 @@ export default function DataExportPage() {
       const downloadUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = downloadUrl;
-      a.download = "acreos-account-archive.zip";
+      a.download = "eighty-chains-account-archive.zip";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -225,7 +225,7 @@ export default function DataExportPage() {
       <div>
         <h1 className="text-2xl md:text-3xl font-bold">Data export</h1>
         <p className="text-muted-foreground text-sm md:text-base">
-          Download your AcreOS data in bulk. All exports are scoped to your organization.
+          Download your Eighty Chains data in bulk. All exports are scoped to your organization.
         </p>
       </div>
 

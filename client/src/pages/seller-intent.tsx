@@ -33,7 +33,8 @@ interface SellerIntentPrediction {
     emotional?: { score: number; indicators?: string[] };
   } | null;
   recommendedApproach?: string | null;
-  suggestedOfferRange?: { min: number; optimal: number; max: number } | null;
+  approachReasoning?: string | null;
+  suggestedOfferRange?: { max: number; basis?: "land"; howItWasWorkedOut?: string } | null;
   createdAt: string;
 }
 
@@ -65,12 +66,26 @@ function indicatorsOf(prediction: SellerIntentPrediction): string[] {
     .slice(0, 4);
 }
 
+/**
+ * What each stored approach means. "aggressive" is missing on purpose: it told
+ * the reader to push for a fast close, and rows saved before 2026-12-23 may
+ * still hold it. An approach that isn't here isn't shown.
+ */
+const APPROACH_LABEL: Record<string, string> = {
+  standard: "Make your offer and explain it",
+  patient: "Be patient",
+  walk_away: "Leave it for now",
+};
+
 function IntentCard({ prediction }: { prediction: SellerIntentPrediction }) {
   const config = INTENT_CONFIG[prediction.intentLevel] ?? { icon: Wind, color: "text-muted-foreground", label: prediction.intentLevel };
   const Icon = config.icon;
   const indicators = indicatorsOf(prediction);
   const urgencyScore = prediction.signals?.urgency?.score;
-  const range = prediction.suggestedOfferRange;
+  const approach = APPROACH_LABEL[prediction.recommendedApproach ?? ""];
+  // Only a figure worked out from the land. Ranges saved before 2026-12-23 went
+  // down as the seller's need went up.
+  const offer = prediction.suggestedOfferRange?.basis === "land" ? prediction.suggestedOfferRange : null;
 
   return (
     <Card>
@@ -124,18 +139,22 @@ function IntentCard({ prediction }: { prediction: SellerIntentPrediction }) {
           </ul>
         )}
 
-        {prediction.recommendedApproach && (
-          <p className="text-xs text-muted-foreground border-l-2 border-primary/30 pl-2">
-            {prediction.recommendedApproach}
-          </p>
+        {approach && (
+          <div className="text-xs text-muted-foreground border-l-2 border-primary/30 pl-2 space-y-1">
+            <p className="font-medium text-foreground">{approach}</p>
+            {prediction.approachReasoning && <p>{prediction.approachReasoning}</p>}
+          </div>
         )}
 
-        {range && (
-          <div className="flex items-center gap-1 text-xs">
-            <DollarSign className="w-3 h-3 text-acr-pos" aria-hidden="true" />
-            <span className="text-muted-foreground">
-              Offer range: <span className="tabular-nums">{usd(range.min)}</span> – <span className="tabular-nums">{usd(range.max)}</span>
-            </span>
+        {offer && (
+          <div className="text-xs text-muted-foreground space-y-1" data-testid="seller-intent-offer">
+            <p className="flex items-center gap-1">
+              <DollarSign className="w-3 h-3 text-acr-pos" aria-hidden="true" />
+              <span>
+                Most you could offer: <span className="tabular-nums font-medium text-foreground">{usd(offer.max, { noCents: true })}</span>
+              </span>
+            </p>
+            {offer.howItWasWorkedOut && <p>{offer.howItWasWorkedOut}</p>}
           </div>
         )}
 

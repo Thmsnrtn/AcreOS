@@ -2,11 +2,11 @@
  * Prototype reference: /acreos/command-palette.jsx → CommandPalette
  *
  * Key patterns from prototype:
- * - Three top-level groups: Navigate / Actions / Ask AcreOS
+ * - Three top-level groups: Navigate / Actions / Ask Eighty Chains
  * - Per-item two-letter chord shortcuts (e.g., "G H" go-home, "N D" new-deal)
  * - Bottom footer with discoverable keyboard hints (↑↓ navigate, ↵ open, ⌘J ask)
- * - Empty state offers "Ask AcreOS '<query>'" — press ↵ to send to AcreOS Intelligence
- * - Placeholder: "Search or ask AcreOS…"
+ * - Empty state offers "Ask Eighty Chains '<query>'" — press ↵ to send to Eighty Chains Intelligence
+ * - Placeholder: "Search or ask Eighty Chains…"
  * - max-width 560px, top 14vh, max-height 70vh, blur backdrop
  *
  * Patterns extrapolated (not in prototype):
@@ -17,7 +17,7 @@
  * - Backdrop and dialog use Framer Motion spring rather than the prototype's CSS keyframes
  *
  * Phase 2A.2 visual application:
- * - Placeholder updated to "Search or ask AcreOS…" / "Ask AcreOS anything…"
+ * - Placeholder updated to "Search or ask Eighty Chains…" / "Ask Eighty Chains anything…"
  * - Modal: max-w-[560px] (was 640), top-[14vh] (was 20%)
  * - Background: .palette-modal (flat homestead surface) replaces .glass-panel
  *   .floating-window for this palette only — other glass-panel surfaces
@@ -31,8 +31,8 @@
  * - Two-letter chord shortcuts per item ("G H", "N D", etc.) — absent because
  *   production has many more nav targets than the prototype's curated set
  *   (would need a per-item chord registry; lower priority)
- * - Empty state copy: "Ask AcreOS '<query>'" with "Press ↵ to send as a
- *   question to AcreOS Intelligence" — production currently relies on the
+ * - Empty state copy: "Ask Eighty Chains '<query>'" with "Press ↵ to send as a
+ *   question to Eighty Chains Intelligence" — production currently relies on the
  *   AI-mode toggle pattern instead
  */
 import { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } from "react";
@@ -905,7 +905,7 @@ export function CommandPalette() {
               <div className="relative">
                 <CommandInput
                   ref={inputRef}
-                  placeholder={showAIMode ? "Ask AcreOS anything…" : "Search or ask AcreOS…"}
+                  placeholder={showAIMode ? "Ask Eighty Chains anything…" : "Search or ask Eighty Chains…"}
                   value={inputValue}
                   onValueChange={(val) => { setInputValue(val); setSearch(val); setQuery(val); }}
                   onKeyDown={(e) => {

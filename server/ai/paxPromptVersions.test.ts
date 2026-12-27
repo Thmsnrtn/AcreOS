@@ -19,7 +19,7 @@ import {
   composePaxSystemPrompt,
 } from "./paxPromptVersions";
 
-const BASE = "You are Pax, the AcreOS land-investing assistant. BASE_PROMPT_SENTINEL.";
+const BASE = "You are Pax, the Eighty Chains land-investing assistant. BASE_PROMPT_SENTINEL.";
 
 describe("PAX_CONSTITUTIONAL_BLOCK", () => {
   it("contains every customer immutable, numbered, verbatim", () => {

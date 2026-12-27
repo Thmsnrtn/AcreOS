@@ -33,6 +33,7 @@ import { lateFeeAssessments } from "@shared/schema/reg-z";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { notes, payments, type Note } from "@shared/schema";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
+import { EXTRA_PRINCIPAL_LIKE } from "@shared/notes/handRecordedPayment";
 import { db, type PrimaryDb } from "../../db";
 import { logger } from "../../utils/logger";
 import { shouldAssessLateFee } from "../lateFees";
@@ -63,6 +64,10 @@ const SWEPT_NOTE_STATUSES = ["active", "late", "delinquent"];
 const statusAccruesFees = (status: string | null | undefined) =>
   status == null || SWEPT_NOTE_STATUSES.includes(status);
 const SWEEP_LIMIT = 5000;
+
+/** Extra principal pays no installment, so it is never counted toward one. */
+export const paidTowardInstallments = () =>
+  sql`COALESCE(${payments.transactionId}, '') NOT LIKE ${EXTRA_PRINCIPAL_LIKE}`;
 
 export type ServicedNoteForFees = Pick<
   Note,
@@ -118,6 +123,7 @@ async function evaluateInstallment(
         eq(payments.organizationId, note.organizationId),
         eq(payments.noteId, note.id),
         eq(payments.status, "completed"),
+        paidTowardInstallments(),
         gte(payments.dueDate, dayStart),
         lt(payments.dueDate, dayEnd),
       ),
@@ -201,6 +207,7 @@ async function laterInstallmentRefusal(
         eq(payments.organizationId, note.organizationId),
         eq(payments.noteId, note.id),
         eq(payments.status, "completed"),
+        paidTowardInstallments(),
         gte(payments.paymentDate, periodOpens),
         lt(payments.paymentDate, graceEnds),
       ),

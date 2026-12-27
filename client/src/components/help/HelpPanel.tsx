@@ -292,7 +292,7 @@ const helpTopics = [
   {
     category: "Getting Started",
     items: [
-      { title: "Creating your first lead", description: "Learn how to add and manage leads in AcreOS" },
+      { title: "Creating your first lead", description: "Learn how to add and manage leads in Eighty Chains" },
       { title: "Adding properties", description: "Track properties you're evaluating or own" },
       { title: "Managing deals", description: "Use the deal pipeline to track acquisitions and dispositions" },
     ]
@@ -918,7 +918,7 @@ export function HelpPanel() {
                 <Sparkles className="h-5 w-5 text-primary" />
                 <div>
                   <p className="font-medium text-sm">Chat with Pax</p>
-                  <p className="text-xs text-muted-foreground">Your AcreOS support assistant</p>
+                  <p className="text-xs text-muted-foreground">Your Eighty Chains support assistant</p>
                 </div>
               </div>
 

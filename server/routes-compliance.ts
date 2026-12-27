@@ -6,6 +6,7 @@ import { auditEvents, deals } from '@shared/schema';
 import { and, eq, desc } from 'drizzle-orm';
 import { logger } from './utils/logger';
 import { Errors, sendError } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
@@ -203,7 +204,7 @@ router.get('/usury-audit', async (req: Request, res: Response) => {
   try {
     const { auditOrgUsury } = await import('./services/usury');
     const org = req.organization;
-    const audit = await auditOrgUsury(org.id);
+    const audit = await auditOrgUsury(org.id, await leadViewerForRequest(req));
     res.json(audit);
   } catch (e) {
     Errors.internal(res, e);
@@ -304,7 +305,7 @@ router.get('/evidence-pack/:dealId', async (req: Request, res: Response) => {
       // The PDF cover stamp says this is the evidence pack the
       // customer would hand an attorney. Wording is intentional.
       header:
-        'AcreOS Evidence Pack — forensic export of every recorded event tied to this deal. Audit trail integrity is enforced by AcreOS at the database layer; the export below reflects the system of record as of the timestamp above.',
+        'Eighty Chains Evidence Pack — forensic export of every recorded event tied to this deal. Audit trail integrity is enforced by Eighty Chains at the database layer; the export below reflects the system of record as of the timestamp above.',
     };
 
     res.json({ summary, events: grouped });

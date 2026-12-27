@@ -275,7 +275,7 @@ describe("the win sheet", () => {
 const BLOCKED = { status: "blocked", code: "redemption_deadline_required", message: "No encoded rule.", state: "WY", ruleCoverage: "not_encoded", needsRedemptionDeadline: true };
 
 describe("a win with no certificate can be finished", () => {
-  it("on the phone, in Courthouse Mode, with the date AcreOS will not invent", async () => {
+  it("on the phone, in Courthouse Mode, with the date Eighty Chains will not invent", async () => {
     wonHandoff = BLOCKED;
     wonCertificate = (body) => body.redemptionDeadline
       ? { status: 201, body: { certificate: { status: "created", certificateId: "c1", redemptionDeadline: body.redemptionDeadline, deadlineSource: "operator_supplied", deadlineBasis: "Entered by the operator", citation: null, attorneyReviewed: false, caveat: "c" } } }

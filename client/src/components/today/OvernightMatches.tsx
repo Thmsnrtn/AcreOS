@@ -119,7 +119,7 @@ export function OvernightMatches() {
           <EmptyState
             icon={Moon}
             headline="No overnight match yet"
-            subtitle="Once a night AcreOS matches your imported tax-sale lists against your buy box. No run has recorded matches for your workspace yet; when one does, they wait here."
+            subtitle="Once a night Eighty Chains matches your imported tax-sale lists against your buy box. No run has recorded matches for your workspace yet; when one does, they wait here."
             tone="default"
             tips={[
               "Import a county lot list on the auction worksheet.",

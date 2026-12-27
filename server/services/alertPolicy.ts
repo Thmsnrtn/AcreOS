@@ -152,7 +152,7 @@ class AlertPolicyService {
         const { smsService } = await import("./smsService");
         await smsService.sendSMS({
           to: this.config.founderPhone,
-          message: `[AcreOS P0] ${alert.title}: ${alert.message.substring(0, 120)}`,
+          message: `[Eighty Chains P0] ${alert.title}: ${alert.message.substring(0, 120)}`,
         });
       } catch (err) {
         logger.error("[AlertPolicy] Failed to send P0 SMS", err);
@@ -245,13 +245,13 @@ class AlertPolicyService {
 
     return {
       html: `
-        <h2>AcreOS Weekly Alert Digest</h2>
+        <h2>Eighty Chains Weekly Alert Digest</h2>
         <p>${p2Alerts.length} non-urgent items from the past week:</p>
         ${sections}
         <p><a href="${this.config.appUrl}/founder/dashboard">View Full Dashboard</a></p>
-        <p>— AcreOS Ops</p>
+        <p>— Eighty Chains Ops</p>
       `,
-      text: `AcreOS Weekly Alert Digest\n\n${p2Alerts.length} items:\n\n${textSections}\n\nDashboard: ${this.config.appUrl}/founder/dashboard`,
+      text: `Eighty Chains Weekly Alert Digest\n\n${p2Alerts.length} items:\n\n${textSections}\n\nDashboard: ${this.config.appUrl}/founder/dashboard`,
       count: p2Alerts.length,
     };
   }
@@ -275,7 +275,7 @@ class AlertPolicyService {
       const { emailService } = await import("./emailService");
       await emailService.sendEmail({
         to: this.config.founderEmail,
-        subject: `[AcreOS Weekly Digest] ${digest.count} items to review`,
+        subject: `[Eighty Chains Weekly Digest] ${digest.count} items to review`,
         html: digest.html,
         text: digest.text,
       });

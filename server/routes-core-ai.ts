@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
 import { storage } from "./storage";
 import { z } from "zod";
 import { isAuthenticated } from "./auth";
@@ -8,6 +8,24 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord, mayRunOn } from "./services/recordsForViewer";
+
+/** Some skills are given a whole marketing list or offer batch: everyone's leads at once. */
+const NAMES_A_WHOLE_LIST = /"(?:list|batch)Id"\s*:/;
+
+/** Answers, and says so, when someone limited to their assigned leads may not have this run. Nobody else is asked anything. */
+async function refusedToRun(req: AuthenticatedRequest, res: Response, parameters: unknown): Promise<boolean> {
+  const viewer = await leadViewerForRequest(req);
+  if (!viewer.scope) return false;
+  if (NAMES_A_WHOLE_LIST.test(JSON.stringify(parameters ?? null))) {
+    Errors.forbidden(res, "This runs on a whole list of leads, and your access covers the leads assigned to you.");
+    return true;
+  }
+  if (await mayRunOn(getOrganizationId(req), viewer, parameters)) return false;
+  Errors.notFound(res, "Record");
+  return true;
+}
 
 export function registerCoreAIRoutes(app: Express): void {
   const api = app;
@@ -64,6 +82,7 @@ export function registerCoreAIRoutes(app: Express): void {
       const user = req.user;
       const skillId = routeParam(req.params.skillId);
       const { params, agentType } = req.body;
+      if (await refusedToRun(req, res, params)) return;
       
       const { executeAgentTask } = await import('./services/core-agents');
       
@@ -114,6 +133,7 @@ export function registerCoreAIRoutes(app: Express): void {
       }
 
       const { agentType, action, parameters } = parseResult.data;
+      if (await refusedToRun(req, res, parameters)) return;
       const { executeAgentTask } = await import('./services/core-agents');
       
       const result = await executeAgentTask(agentType, {
@@ -143,6 +163,7 @@ export function registerCoreAIRoutes(app: Express): void {
       if (!propertyId) {
         return Errors.badRequest(res, "propertyId is required");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { executeAgentTask } = await import('./services/core-agents');
       const result = await executeAgentTask("research", {
@@ -162,6 +183,7 @@ export function registerCoreAIRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { leadId, propertyId, offerPrice, terms } = req.body;
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { executeAgentTask } = await import('./services/core-agents');
       const result = await executeAgentTask("deals", {
@@ -308,13 +330,14 @@ export function registerCoreAIRoutes(app: Express): void {
       const unreadOnly = req.query.unread === "true";
 
       const { paxObserver } = await import('./services/paxObserver');
+      const viewer = await leadViewerForRequest(req);
 
       if (unreadOnly) {
-        const count = await paxObserver.getUnreadPassiveCount(org.id);
+        const count = await paxObserver.getUnreadPassiveCount(org.id, viewer);
         return res.json({ count });
       }
 
-      const observations = await paxObserver.getActiveObservations(org.id, limit);
+      const observations = await paxObserver.getActiveObservations(org.id, limit, viewer);
       res.json({ observations });
     } catch (err) {
       logger.error("Pax observations error", err);
@@ -333,7 +356,7 @@ export function registerCoreAIRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid observation ID");
       }
       const { paxObserver } = await import('./services/paxObserver');
-      const ok = await paxObserver.acknowledgeObservation(getOrganizationId(req as AuthenticatedRequest), observationId);
+      const ok = await paxObserver.acknowledgeObservation(getOrganizationId(req as AuthenticatedRequest), observationId, await leadViewerForRequest(req));
       res.json({ success: ok });
     } catch (err) {
       logger.error("Acknowledge observation error", err);
@@ -431,39 +454,25 @@ export function registerCoreAIRoutes(app: Express): void {
   // NEGOTIATION COACHING (wires negotiationOrchestrator to the UI)
   // ──────────────────────────────────────────────
 
-  // GET /api/ai/negotiation/counter-offer — recommend a counter-offer amount + tactics
+  // GET /api/ai/negotiation/counter-offer — what to offer, worked out from the land
   api.get("/api/ai/negotiation/counter-offer", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { propertyId, askingPrice, offeredPrice, timeOnMarket, competingOffers } = req.query;
-      if (!propertyId || !askingPrice) {
-        return Errors.badRequest(res, "propertyId and askingPrice are required");
+      // The asking price used to stand in for the land's value, and an invented
+      // "motivated" seller set the percentage. No value, no offer.
+      const landValue = Number(req.query.landValue);
+      if (!Number.isFinite(landValue) || landValue <= 0) {
+        return Errors.badRequest(res, "Add what the land is worth to work out an offer");
       }
-
       const { negotiationOrchestrator } = await import("./services/negotiationOrchestrator");
-      const orgId = String(req.organization?.id ?? "");
-      const recommendation = await negotiationOrchestrator.generateCounterOffer(
-        orgId,
-        "counter-offer",
+      const recommendation = negotiationOrchestrator.recommendOffer(
         {
-          propertyId: String(propertyId),
-          askingPrice: Number(askingPrice),
-          marketValue: Number(askingPrice), // fallback
-          comparables: [],
-          sellerHistory: [],
-          timeOnMarket: timeOnMarket ? Number(timeOnMarket) : 60,
-          competingOffers: competingOffers ? Number(competingOffers) : 0,
+          landValue,
+          askingPrice: Number(req.query.askingPrice) || null,
+          workNeeded: Number(req.query.workNeeded) || null,
+          rules: req.organization?.underwritingDefaults?.landDeal,
         },
-        {
-          motivation: "motivated",
-          urgency: 50,
-          emotionalTriggers: [],
-          communicationStyle: "analytical",
-          priceFlexibility: 20,
-          keyPainPoints: [],
-        },
-        []
+        { communicationStyle: "analytical", questions: [], mayBeInAHardSpot: false },
       );
-
       res.json(recommendation);
     } catch (err) {
       logger.error("Counter offer error", err);
@@ -471,76 +480,47 @@ export function registerCoreAIRoutes(app: Express): void {
     }
   });
 
-  // POST /api/ai/negotiation/analyze-seller — analyze seller psychology from messages
+  // POST /api/ai/negotiation/analyze-seller — how a seller likes to talk, from messages
   api.post("/api/ai/negotiation/analyze-seller", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { messages, propertyId } = req.body;
+      const { messages } = req.body;
       if (!messages || !Array.isArray(messages)) {
         return Errors.badRequest(res, "messages array is required");
       }
 
       const { negotiationOrchestrator } = await import("./services/negotiationOrchestrator");
-      const orgId = String(req.organization?.id ?? "");
+      const { HARD_SPOT_ADVICE } = await import("./services/fairLandOffer");
       const profile = await negotiationOrchestrator.analyzeSellerPsychology(
-        orgId,
-        propertyId ? String(propertyId) : "unknown",
+        String(req.organization?.id ?? ""),
         messages
       );
 
-      res.json(profile);
+      res.json({ ...profile, advice: profile.mayBeInAHardSpot ? HARD_SPOT_ADVICE : null });
     } catch (err) {
       logger.error("Analyze seller error", err);
       Errors.internal(res, err);
     }
   });
 
-  // POST /api/ai/negotiation/script — generate a negotiation script for an active offer
+  // POST /api/ai/negotiation/script — a script for the offer the customer made
   api.post("/api/ai/negotiation/script", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { sellerMessages, askingPrice, offerAmount, sellerMotivation } = req.body;
-      if (!askingPrice || !offerAmount) {
-        return Errors.badRequest(res, "askingPrice and offerAmount are required");
+      const { sellerMessages } = req.body;
+      const offerAmount = Number(req.body.offerAmount);
+      if (!Number.isFinite(offerAmount) || offerAmount <= 0) {
+        return Errors.badRequest(res, "Add an offer amount to this deal first");
       }
 
       const { negotiationOrchestrator } = await import("./services/negotiationOrchestrator");
+      const { HARD_SPOT_ADVICE } = await import("./services/fairLandOffer");
+      const orgId = String(req.organization?.id ?? "");
+      const sellerProfile = Array.isArray(sellerMessages) && sellerMessages.length > 0
+        ? await negotiationOrchestrator.analyzeSellerPsychology(orgId, sellerMessages)
+        : { communicationStyle: "analytical" as const, questions: [], mayBeInAHardSpot: false };
 
-      // Build a seller profile from the provided context
-      const scriptOrgId = String(req.organization?.id ?? "");
-      const sellerProfile = sellerMessages?.length
-        ? await negotiationOrchestrator.analyzeSellerPsychology(scriptOrgId, "active", sellerMessages)
-        : {
-            motivation: sellerMotivation ?? "motivated",
-            urgency: 50,
-            emotionalTriggers: [],
-            communicationStyle: "analytical",
-            priceFlexibility: 20,
-            keyPainPoints: [],
-          };
+      const script = await negotiationOrchestrator.generateNegotiationScript(orgId, offerAmount, sellerProfile);
 
-      const counterOffer = await negotiationOrchestrator.generateCounterOffer(
-        scriptOrgId,
-        "active",
-        {
-          propertyId: "active",
-          askingPrice: Number(askingPrice),
-          marketValue: Number(askingPrice),
-          comparables: [],
-          sellerHistory: [],
-          timeOnMarket: 60,
-          competingOffers: 0,
-        },
-        sellerProfile as any,
-        []
-      );
-
-      const script = await negotiationOrchestrator.generateNegotiationScript(
-        scriptOrgId,
-        "active",
-        sellerProfile as any,
-        counterOffer
-      );
-
-      res.json({ script, counterOffer, sellerProfile });
+      res.json({ script, advice: sellerProfile.mayBeInAHardSpot ? HARD_SPOT_ADVICE : null });
     } catch (err) {
       logger.error("Negotiation script error", err);
       Errors.internal(res, err);

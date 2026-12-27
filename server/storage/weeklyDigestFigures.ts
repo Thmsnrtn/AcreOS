@@ -14,10 +14,12 @@
  *   notes    — the org's, any status (getNotes);
  *   payments — the org's, any status (getPayments).
  */
-import { and, count, desc, eq, gt, gte, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import { leads, notes, payments } from "@shared/schema";
+import { REVERSED_PAYMENT_STATUS } from "@shared/notes/handRecordedPayment";
 import { liveNote } from "./liveNotes";
+import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
 interface WeeklyDigestFigures {
   /** Leads created at or after `since`. */
@@ -40,23 +42,24 @@ interface WeeklyDigestFigures {
   totalCollected: number;
 }
 
-export async function weeklyDigestFigures(orgId: number, since: Date): Promise<WeeklyDigestFigures> {
+/** `leadScope`: the lead figures of someone who sees only their assigned leads are over those. */
+export async function weeklyDigestFigures(orgId: number, since: Date, leadScope?: AssignedLeadScope): Promise<WeeklyDigestFigures> {
   const stage = sql<string>`coalesce(nullif(${leads.nurturingStage}, ''), 'new')`;
   const source = sql<string>`coalesce(nullif(${leads.source}, ''), 'unknown')`;
 
   const segmentRows = await db
     .select({ stage, n: count() })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt)))
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope)))
     .groupBy(stage);
 
-  const newLeadWhere = and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), gte(leads.createdAt, since));
+  const newLeadWhere = and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope), gte(leads.createdAt, since));
   const [newRow] = await db.select({ n: count() }).from(leads).where(newLeadWhere);
 
   const [scoredRow] = await db
     .select({ n: count() })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), gte(leads.lastScoreAt, since)));
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope), gte(leads.lastScoreAt, since)));
 
   const newest = sql`max(${leads.createdAt})`;
   const sourceRows = await db
@@ -75,7 +78,7 @@ export async function weeklyDigestFigures(orgId: number, since: Date): Promise<W
   const [paymentRow] = await db
     .select({ n: count(), total: sql<string>`coalesce(sum(${payments.amount}), 0)` })
     .from(payments)
-    .where(and(eq(payments.organizationId, orgId), gte(payments.paymentDate, since)));
+    .where(and(eq(payments.organizationId, orgId), gte(payments.paymentDate, since), ne(payments.status, REVERSED_PAYMENT_STATUS)));
 
   const bySegment: Record<string, number> = {};
   for (const r of segmentRows) bySegment[r.stage] = Number(r.n);

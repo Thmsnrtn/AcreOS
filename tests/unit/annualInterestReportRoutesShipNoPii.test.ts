@@ -59,7 +59,8 @@ function res() {
   r.json = (b: unknown) => ((r.body = b), r);
   return r;
 }
-const req = { organization: { id: 7 }, query: { year: "2025" }, user: { id: "u" } };
+// An owner: the report is not narrowed for them, so the whole stand-in report comes back.
+const req = { organization: { id: 7 }, query: { year: "2025" }, user: { id: "u" }, permissionContext: { role: "owner", permissions: {} } };
 
 function assertProjected(body: any) {
   expect(Object.keys(body).sort()).toEqual(TOP_KEYS);
