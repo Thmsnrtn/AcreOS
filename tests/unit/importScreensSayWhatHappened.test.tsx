@@ -69,7 +69,7 @@ const PREVIEW = {
   rows: [{ rowNumber: 2, data: { Email: "a@b.test" }, valid: true, errors: [] }, { rowNumber: 1102, data: { Email: "" }, valid: false, errors: ["First name is required"] }],
 };
 const SKIPPED = [
-  { reason: "A lead with this email is already in AcreOS", count: 23, rows: [4, 9] },
+  { reason: "A lead with this email is already in Eighty Chains", count: 23, rows: [4, 9] },
   { reason: "Asked not to be contacted", count: 1, rows: [30] },
 ];
 
@@ -96,7 +96,7 @@ describe("Settings > Import", () => {
     await click(container.querySelector('[data-testid="button-confirm-import"]'));
     await settle(() => !!container.querySelector('[data-testid="import-result"]'));
     expect(text()).toContain("24 rows skipped:");
-    expect(text()).toContain("23: A lead with this email is already in AcreOS (rows 4, 9 and 21 more)");
+    expect(text()).toContain("23: A lead with this email is already in Eighty Chains (rows 4, 9 and 21 more)");
     expect(text()).toContain("1: Asked not to be contacted (row 30)");
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["/api/leads"] });
   });

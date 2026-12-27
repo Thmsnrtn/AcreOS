@@ -57,13 +57,22 @@ import { publishDealLifecycle } from "./services/dealLifecycleEvents";
 // transitions — see services/wholesaleEvents.ts. deal.contract_signed is
 // emitted by the deal repository's transition hook (dealContractEvidence.ts).
 import { emitAssignmentPending } from "./services/wholesaleEvents";
-import { withdrawAssignmentDocument } from "./services/wholesale/withdrawAssignmentDocument";
+import { withdrawFromSigning } from "./services/esign/withdrawFromSigning";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { linkedVisibleTo, mayOpenDocument, mayOpenRecord } from "./services/recordsForViewer";
+import type { LeadViewer } from "./services/noticeLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
 import { recordCommissionOnClose } from "./services/dealCloseCommission";
+
+/** Of these contract assignments, the ones whose deal and end buyer this person may see. */
+async function assignmentsFor<T extends { id: number; dealId: number }>(orgId: number, viewer: LeadViewer, rows: T[]): Promise<T[]> {
+  if (!viewer.scope) return rows;
+  const seen = new Set((await linkedVisibleTo(orgId, viewer, rows.map(({ id, dealId }) => ({ id, dealId, assignmentId: id })))).map((r) => r.id));
+  return rows.filter((r) => seen.has(r.id));
+}
 
 /**
  * agent_investor item 3 — the assignment/book validation the generic deal
@@ -292,7 +301,7 @@ export function registerDealRoutes(app: Express): void {
       const dealId = Number(routeParam(req.params.id));
       if (!Number.isFinite(dealId)) return Errors.badRequest(res, "Invalid deal id");
       const deal = await storage.getDeal(org.id, dealId);
-      if (!deal) return Errors.notFound(res, "Deal");
+      if (!deal || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
 
       const eventTypes = req.query.eventTypes ? (req.query.eventTypes as string).split(",") : undefined;
       const events: any[] = await storage.getActivityEvents(org.id, "deal", dealId, eventTypes);
@@ -524,12 +533,13 @@ export function registerDealRoutes(app: Express): void {
       const org = req.organization;
       const dealId = Number(routeParam(req.params.id));
       const deal = await storage.getDeal(org.id, dealId);
-      if (!deal) return Errors.notFound(res, "Deal");
+      const viewer = await leadViewerForRequest(req);
+      if (!deal || !(await mayOpenRecord(org.id, viewer, { dealId }))) return Errors.notFound(res, "Deal");
       const rows = await db
         .select()
         .from(contractAssignments)
         .where(and(eq(contractAssignments.organizationId, org.id), eq(contractAssignments.dealId, dealId)));
-      res.json(rows);
+      res.json(await assignmentsFor(org.id, viewer, rows));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -540,13 +550,15 @@ export function registerDealRoutes(app: Express): void {
       const org = req.organization;
       const dealId = Number(routeParam(req.params.id));
       const deal = await storage.getDeal(org.id, dealId);
-      if (!deal) return Errors.notFound(res, "Deal");
+      const viewer = await leadViewerForRequest(req);
+      if (!deal || !(await mayOpenRecord(org.id, viewer, { dealId }))) return Errors.notFound(res, "Deal");
 
       const parsed = assignmentCreateSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       if (!parsed.data.endBuyerProfileId && !parsed.data.endBuyerName) {
         return Errors.badRequest(res, "Provide an end buyer (profile id or name)");
       }
+      if (!(await mayOpenRecord(org.id, viewer, { buyerProfileId: parsed.data.endBuyerProfileId }))) return Errors.notFound(res, "Buyer");
 
       // Assignment-legality guard: surface the state rule with the record so
       // the client can warn/block per wholesalerStateRules (license_required,
@@ -603,9 +615,18 @@ export function registerDealRoutes(app: Express): void {
       // the deal.assignment_pending transition below (audit Wave 1, wholesaler
       // beta→core). Org-scoped so a cross-tenant guess reads nothing.
       const [beforeAssignment] = await db
-        .select({ status: contractAssignments.status, dealId: contractAssignments.dealId })
+        .select({ id: contractAssignments.id, status: contractAssignments.status, dealId: contractAssignments.dealId })
         .from(contractAssignments)
         .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)));
+
+      const viewer = await leadViewerForRequest(req);
+      if (viewer.scope) {
+        if (!beforeAssignment || (await assignmentsFor(org.id, viewer, [beforeAssignment])).length === 0) return Errors.notFound(res, "Assignment");
+        if (!(await mayOpenRecord(org.id, viewer, { buyerProfileId: parsed.data.endBuyerProfileId }))) return Errors.notFound(res, "Buyer");
+        // Cancelling withdraws the document the assignment names.
+        const { generatedDocumentId } = parsed.data;
+        if (generatedDocumentId !== undefined && !(await mayOpenDocument(org.id, viewer, generatedDocumentId))) return Errors.notFound(res, "Document");
+      }
 
       const nextStatus = parsed.data.status;
       if (beforeAssignment && nextStatus && nextStatus !== beforeAssignment.status) {
@@ -631,7 +652,7 @@ export function registerDealRoutes(app: Express): void {
               .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)))
               .returning();
             if (!row) return null;
-            return { ...row, documentOutcome: await withdrawAssignmentDocument(tx, org.id, row.generatedDocumentId) };
+            return { ...row, documentOutcome: await withdrawFromSigning(tx, org.id, row.generatedDocumentId) };
           });
           if (!cancelled) return Errors.notFound(res, "Assignment");
           return res.json(cancelled);
@@ -868,7 +889,7 @@ export function registerDealRoutes(app: Express): void {
       if (await refuseUsuriousRate(res, org.id, updatedPropertyId, updatedInterestRate)) return;
 
       // The operator may attest on this request that the purchase agreement is
-      // signed outside AcreOS (DEFECT-0232). The repository's transition hook
+      // signed outside Eighty Chains (DEFECT-0232). The repository's transition hook
       // weighs it with any signed document when the deal enters escrow, on
       // this path and every other (DEFECT-0276 (7), dealContractEvidence.ts).
       const contractSignedAttested = (req.body as { contractSignedAttested?: unknown })?.contractSignedAttested === true;
@@ -925,7 +946,7 @@ export function registerDealRoutes(app: Express): void {
 
       // Magnus §1 — offer-acceptance training snapshots. Decision is "offer
       // sent"; outcome is "accepted | countered | cancelled". The offer is
-      // identified by the deal id since AcreOS doesn't have a separate
+      // identified by the deal id since Eighty Chains doesn't have a separate
       // offers table — `offer_sent` status on the deal is the canonical
       // offer-sent event.
       if (validated.status === "offer_sent" && existingDeal.status !== "offer_sent") {
@@ -1390,14 +1411,14 @@ Property Information:
         ? conversationHistory.map((m: { role: string; content: string }) => `${m.role}: ${m.content}`).join('\n')
         : '';
 
-      const systemPrompt = `You are an AI property analyst for AcreOS, a platform for LAND investors (vacant rural/raw land — not houses, not commercial). Your job is to analyze raw-land parcels, assess risks, compute valuations, and help the user make a go/no-go investment decision using the math and vocabulary that land investors actually use.
+      const systemPrompt = `You are an AI property analyst for Eighty Chains, a platform for LAND investors (vacant rural/raw land — not houses, not commercial). Your job is to analyze raw-land parcels, assess risks, compute valuations, and help the user make a go/no-go investment decision using the math and vocabulary that land investors actually use.
 
 ${propertyContext}
 
 Available capabilities you can discuss:
 ${skillsContext}
 
-LAND-SPECIFIC RULES (never violate these):
+LAND-SPECIFIC RULES (never violate these). The offer, price, down-payment and interest percentages are common starting points, not measurements: never quote them as statistics or as a promise of results.
 
 - Blind-offer / cash-acquisition pricing: offer at 20–40% of Fair Market Value (FMV), NOT near 100%. A typical cash flip offers 25–35% of FMV. If the user's FMV is uncertain, hedge accordingly. Do NOT suggest offers at 70–100% of FMV for a cash acquisition — that is residential-offer math, not land-investing math.
 - Seller-finance / terms pricing: sell at 100–150% of FMV (above retail) with 10–30% down and 8–12% interest on a 60–120 month amortizing note. Buyer cash is the scarcity; terms command a premium.
@@ -1406,7 +1427,7 @@ LAND-SPECIFIC RULES (never violate these):
 - New Mexico, Colorado, Nevada, Oregon: prior-appropriation water regime; water rights are separate property interests, commonly severed.
 - Texas: mineral rights commonly severed; always flag if it's a Permian Basin county. 25-month redemption on tax-deed rural land.
 - Florida: flood zone + wetlands + HOA are the three dominant risk flags on rural lots; surface every one.
-- Landlocked / legal access is the #1 dealbreaker in raw land. ALWAYS check whether the parcel has recorded legal access before any offer is generated. A landlocked parcel is worth 10–20% of an otherwise identical accessible parcel.
+- Landlocked / legal access is the #1 dealbreaker in raw land. ALWAYS check whether the parcel has recorded legal access before any offer is generated. A landlocked parcel is usually worth far less than the same parcel with legal access; do not put a percentage on the difference.
 
 STATE-BY-STATE TAX-DELINQUENT & PROCEDURAL PRIMER (surface when the parcel is in one of these states and the user is discussing distress, tax delinquency, or lien/deed mechanics):
 
@@ -1909,6 +1930,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (!property) {
         return Errors.notFound(res, "Property");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { generateDueDiligenceReport } = await import("./services/dueDiligence");
       const report = await generateDueDiligenceReport(org.id, propertyId, {
@@ -1935,6 +1957,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (!property) {
         return Errors.notFound(res, "Property");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
 
       const { generateDueDiligenceReport } = await import("./services/dueDiligence");
       const jsPDF = (await import("jspdf")).jsPDF;
@@ -2121,7 +2144,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
         doc.setFontSize(8);
         doc.setFont("helvetica", "normal");
         doc.text(
-          `AcreOS Due Diligence Report - Page ${i} of ${pageCount}`,
+          `Eighty Chains Due Diligence Report - Page ${i} of ${pageCount}`,
           pageWidth / 2,
           doc.internal.pageSize.getHeight() - 10,
           { align: "center" }
@@ -2321,6 +2344,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       if (!deal) {
         return Errors.notFound(res, "Deal");
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
 
       const { generateDueDiligenceReport } = await import("./services/dueDiligence");
       const report = await generateDueDiligenceReport(org.id, deal.propertyId, {
@@ -2489,6 +2513,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       const org = req.organization;
       const deal = await storage.getDeal(org.id, Number(routeParam(req.params.id)));
       if (!deal) return Errors.notFound(res, "Deal");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId: deal.id }))) return Errors.notFound(res, "Deal");
 
       // The deals table has no apn/propertyAddress — those live on the
       // linked property. Hydrate here so the PDF has the real parcel
@@ -2741,7 +2766,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   // produced. Every response echoes recordOnly:true to make this explicit.
   // =========================================================================
   const RECORD_ONLY_NOTICE =
-    "Record only. AcreOS does not generate, send, or e-sign dual-agency disclosures — " +
+    "Record only. Eighty Chains does not generate, send, or e-sign dual-agency disclosures — " +
     "legal signing is founder-restricted. This tracks a disclosure you produced and handled elsewhere.";
 
   // GET /api/deals/:id/dual-agency — read the recorded tracker for a deal.
@@ -2832,7 +2857,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
   // sets the two fields the existing deal-close seam reads — at close, a
   // commission is recorded only when the deal has an assigned agent, its
   // book is not 'own_investment', AND the org has saved its own commission
-  // rates (hasCommissionConfig). AcreOS stays a records tool.
+  // rates (hasCommissionConfig). Eighty Chains stays a records tool.
   // =========================================================================
   const ASSIGNMENT_NOTICE =
     "Records only. Assigning a deal and tagging its book records no commission and moves no money — " +

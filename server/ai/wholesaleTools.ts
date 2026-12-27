@@ -341,7 +341,7 @@ export async function paxGetWholesaleAssignments(orgId: number, args: { deal_id?
     data: {
       coverage:
         "Coverage: this answer reads the contract assignments recorded on ONE deal in THIS account. " +
-        `An assignment fee is a RECORD of the fee in the contract — AcreOS holds and moves no money. Only a signed assignment counts toward the fee total. ${OWN_BOOK_NOT_COVERED}`,
+        `An assignment fee is a RECORD of the fee in the contract — Eighty Chains holds and moves no money. Only a signed assignment counts toward the fee total. ${OWN_BOOK_NOT_COVERED}`,
       dealId: deal.id,
       assignments: rows.map((r) => ({
         assignmentId: r.id,
@@ -369,7 +369,7 @@ export async function paxGetWholesaleDecision(orgId: number, args: { deal_id?: u
   const latest = history.find((d) => d.body.strategyPackId === "residential_wholesaler" && d.body.scenarios.some((s) => s.engineId === "wholesale_mao")) ?? null;
   const coverage =
     "Coverage: this answer reads the latest wholesale underwriting decision THIS account recorded on ONE property (the max-allowable-offer scenario it cited), and the outcomes recorded against it. " +
-    "Comps and ARV in it are the operator's own inputs — AcreOS supplies no residential comps. A decision is the operator's act on the Underwrite screen; I can read it, never make one. " +
+    "Comps and ARV in it are the operator's own inputs — Eighty Chains supplies no residential comps. A decision is the operator's act on the Underwrite screen; I can read it, never make one. " +
     OWN_BOOK_NOT_COVERED;
   if (!latest) {
     return { ok: true, data: { coverage, dealId: dp.deal.id, propertyId: dp.property.id, decision: null, statement: "No wholesale underwriting decision is recorded on this property yet." } };

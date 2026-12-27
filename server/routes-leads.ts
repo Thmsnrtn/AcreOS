@@ -63,7 +63,8 @@ import { leadParcelFactsFromRow } from "@shared/leads/parcelFacts";
 import { parcelStateOfLead, propertyStateNote, stateAtEndOfAddress, stateCodeOf } from "@shared/leads/parcelState";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { activityVisibleTo } from "./services/activityForViewer";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
 import { teamMemberIdOf } from "./services/teamMemberId";
 import { routeParam } from "./utils/routeParams";
@@ -1399,7 +1400,8 @@ export function registerLeadRoutes(app: Express): void {
     const eventTypes = req.query.eventTypes ? (req.query.eventTypes as string).split(",") : undefined;
     const includeDealChanges = req.query.includeDealChanges !== "false";
 
-    const events = await storage.getActivityEvents(org.id, "lead", leadId, eventTypes);
+    const viewer = await leadViewerForRequest(req);
+    const events = await activityVisibleTo(org.id, viewer, await storage.getActivityEvents(org.id, "lead", leadId, eventTypes));
 
     // Also fetch related deal stage changes and campaign touches for a richer timeline
     if (includeDealChanges) {
@@ -1420,7 +1422,7 @@ export function registerLeadRoutes(app: Express): void {
           : [];
         const existingIds = new Set(events.map((e: any) => e.id));
         for (const d of dealRows) {
-          const dealEvents = await storage.getActivityEvents(org.id, "deal", d.id, undefined);
+          const dealEvents = await activityVisibleTo(org.id, viewer, await storage.getActivityEvents(org.id, "deal", d.id, undefined));
           for (const de of dealEvents) {
             if (!existingIds.has((de as any).id)) {
               existingIds.add((de as any).id);
@@ -1446,7 +1448,7 @@ export function registerLeadRoutes(app: Express): void {
     const org = req.organization;
     const propertyId = Number(routeParam(req.params.id));
     const eventTypes = req.query.eventTypes ? (req.query.eventTypes as string).split(",") : undefined;
-    const events = await storage.getActivityEvents(org.id, "property", propertyId, eventTypes);
+    const events = await activityVisibleTo(org.id, await leadViewerForRequest(req), await storage.getActivityEvents(org.id, "property", propertyId, eventTypes));
     res.json(events);
   });
 
@@ -1454,7 +1456,7 @@ export function registerLeadRoutes(app: Express): void {
     const org = req.organization;
     const dealId = Number(routeParam(req.params.id));
     const eventTypes = req.query.eventTypes ? (req.query.eventTypes as string).split(",") : undefined;
-    const events = await storage.getActivityEvents(org.id, "deal", dealId, eventTypes);
+    const events = await activityVisibleTo(org.id, await leadViewerForRequest(req), await storage.getActivityEvents(org.id, "deal", dealId, eventTypes));
     res.json(events);
   });
 

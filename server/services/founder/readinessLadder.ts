@@ -2,7 +2,7 @@
  * Founder Readiness Ladder — the founder's OWN onboarding, derived from
  * measured state (founder ask, 2026-07-30).
  *
- * There is exactly ONE founder: the platform owner running AcreOS as a
+ * There is exactly ONE founder: the platform owner running Eighty Chains as a
  * business. (Customers running their own land/note/rental operations are never
  * "founders" here.) This module answers a different question from
  * stepAwayReadiness ("can I leave right now?") — it answers "what do I still
@@ -166,7 +166,7 @@ export const RUNG_SPECS: readonly RungSpec[] = [
     stage: "rails",
     title: "Let it get paid",
     unlocks:
-      "Subscription checkout, dunning recovery, refunds — the only money AcreOS is ever a party to. (Customer-managed money movement never touches this account: that runs on the customer's OWN connected processor, by standing decision.)",
+      "Subscription checkout, dunning recovery, refunds — the only money Eighty Chains is ever a party to. (Customer-managed money movement never touches this account: that runs on the customer's OWN connected processor, by standing decision.)",
     costs: "Stripe's per-charge fee on real revenue. Nothing until a customer actually pays.",
     ifItLapses:
       "No one can subscribe and renewals fail silently. A missing webhook secret is the quiet version: payments succeed at Stripe but the app never learns, so entitlements drift.",
@@ -233,10 +233,10 @@ export const RUNG_SPECS: readonly RungSpec[] = [
     stage: "safety",
     title: "Arm the watchdogs outside the app",
     unlocks:
-      "Three checks that run on the code host's computers, NOT on AcreOS: a morning pulse text, an outside-in uptime probe, and an hourly stale-release alarm. They keep working when AcreOS itself is dark — which is exactly when you need them.",
+      "Three checks that run on the code host's computers, NOT on Eighty Chains: a morning pulse text, an outside-in uptime probe, and an hourly stale-release alarm. They keep working when Eighty Chains itself is dark — which is exactly when you need them.",
     costs: null,
     ifItLapses:
-      "You lose the only monitoring that survives an AcreOS outage. An app that is down cannot tell you it is down.",
+      "You lose the only monitoring that survives an Eighty Chains outage. An app that is down cannot tell you it is down.",
     dependsOn: ["github"],
     critical: false,
     href: CONTROLS,

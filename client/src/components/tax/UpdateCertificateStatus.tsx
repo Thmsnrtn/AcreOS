@@ -64,7 +64,7 @@ export function UpdateCertificateStatus({ certificateId, label, clock }: { certi
         <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Update status — {label}</DialogTitle>
-            <DialogDescription>Record what the county shows. This changes your records in AcreOS only; nothing is sent to the county.</DialogDescription>
+            <DialogDescription>Record what the county shows. This changes your records in Eighty Chains only; nothing is sent to the county.</DialogDescription>
           </DialogHeader>
           {q.isLoading ? (
             <Skeleton className="h-40" aria-label="Loading the certificate" />
@@ -128,7 +128,7 @@ function StatusForms({ certificateId, clock, cert, onSaved }: { certificateId: s
         onSubmit={(e) => {
           e.preventDefault();
           if (!outcome || problem) return;
-          save.mutate(outcome === "redeemed" ? { status: outcome, redeemedAt, ...(cents === null ? {} : { redeemedAmountCents: cents }) } : { status: outcome });
+          save.mutate(outcome === "redeemed" ? { status: outcome, redeemedAt, redeemedAmountCents: cents } : { status: outcome });
         }}
       >
         <RadioGroup value={outcome ?? ""} onValueChange={(v) => setOutcome(v as Outcome)} aria-label="What happened to this certificate">
@@ -147,7 +147,7 @@ function StatusForms({ certificateId, clock, cert, onSaved }: { certificateId: s
                 <Input id={`${id}-amount`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby={`${id}-amount-hint`} />
               </div>
               <p id={`${id}-amount-hint`} className="text-xs text-muted-foreground sm:col-span-2">
-                If you leave the amount blank, AcreOS records its own computed payoff for that date, not what the county paid (nothing, if it has no rule for the state). You can correct it here later.
+                Enter what the county actually paid you. If you leave it blank, the amount shows as not recorded. You can add or correct it here later.
               </p>
             </div>
           )}
@@ -185,11 +185,11 @@ function StatusForms({ certificateId, clock, cert, onSaved }: { certificateId: s
             <option value="yes">Yes</option>
             <option value="no">No</option>
           </select>
-          <p className="text-xs text-muted-foreground">Some states give an owner-occupant longer to redeem. A deadline AcreOS computed is worked out again overnight; one you entered from the county's records is not changed.</p>
+          <p className="text-xs text-muted-foreground">Some states give an owner-occupant longer to redeem. A deadline Eighty Chains computed is worked out again overnight; one you entered from the county's records is not changed.</p>
         </div>
         <div className="flex items-start gap-2">
           <Checkbox id={`${id}-scra`} className="mt-0.5" checked={scra} onCheckedChange={(v) => setScra(v === true)} />
-          <Label htmlFor={`${id}-scra`} className="font-normal">The owner is on active duty (SCRA). While this is on, AcreOS holds the foreclosure steps for this certificate; it does not move the deadline.</Label>
+          <Label htmlFor={`${id}-scra`} className="font-normal">The owner is on active duty (SCRA). While this is on, Eighty Chains holds the foreclosure steps for this certificate; it does not move the deadline.</Label>
         </div>
         <div className="flex justify-end">
           <Button type="submit" size="sm" variant="outline" disabled={Object.keys(facts).length === 0 || save.isPending} data-testid="button-save-certificate-facts">Save corrections</Button>

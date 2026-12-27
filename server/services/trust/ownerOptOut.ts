@@ -228,13 +228,13 @@ export async function submitOwnerOptOut(input: OwnerOptOutSubmission): Promise<S
     const base = appOrigin();
     const link = `${base}/privacy/owner-request?ref=${encodeURIComponent(ref)}&token=${encodeURIComponent(secret)}`;
     const { emailService } = await import("../emailService");
-    // AcreOS answering a request made to AcreOS itself: system lane,
+    // Eighty Chains answering a request made to Eighty Chains itself: system lane,
     // transactional (no marketing footer). Sent once, at submission.
     const sent = await emailService.sendEmail({
       to: email,
-      subject: "Confirm your request to AcreOS",
+      subject: "Confirm your request to Eighty Chains",
       html:
-        `<p>Someone asked AcreOS to stop contacting this person and to delete their records.</p>` +
+        `<p>Someone asked Eighty Chains to stop contacting this person and to delete their records.</p>` +
         `<p>If that was you, confirm here: <a href="${link}">${link}</a></p>` +
         `<p>The link works for ${EMAIL_VERIFICATION_DAYS} days. If you did not ask, ignore this email and nothing will change.</p>`,
       purpose: "system",
@@ -365,7 +365,7 @@ function unprovenNoticeSentence(n: {
     n.unprovenCount === n.leadCount ? (n.leadCount === 1 ? "This record" : "These records") : `${n.unprovenCount} of them`;
   if (!n.proofRecorded) {
     return (
-      ` AcreOS did not record which detail ${n.unprovenCount === 1 ? "this record" : "these records"} matched, ` +
+      ` Eighty Chains did not record which detail ${n.unprovenCount === 1 ? "this record" : "these records"} matched, ` +
       `so it cannot confirm ${n.unprovenCount === 1 ? "it carries" : "they carry"} the detail the requester proved (${PROVEN_PHRASE[n.provenKind]}). ` +
       "Contact stays stopped, as asked, and nothing will be deleted on this request."
     );
@@ -403,8 +403,8 @@ async function notifyOrgOfSuppression(
       type: "system_alert",
       title: leadCount === 1 ? "A lead asked not to be contacted" : `${leadCount} leads asked not to be contacted`,
       message:
-        "A property owner asked AcreOS to stop all contact. Their records in your account are now marked do-not-contact, " +
-        "and AcreOS will not send them mail, email, texts or calls from any account. Deleting the records is reviewed separately." +
+        "A property owner asked Eighty Chains to stop all contact. Their records in your account are now marked do-not-contact, " +
+        "and Eighty Chains will not send them mail, email, texts or calls from any account. Deleting the records is reviewed separately." +
         unprovenNoticeSentence({ leadCount, unprovenCount, provenKind, unprovenKinds, proofRecorded }),
       entityType: "lead",
       metadata: { source: "owner_optout", leadCount, unprovenCount, provenKind, unprovenKinds, proofRecorded },
@@ -581,7 +581,7 @@ export async function decideOwnerDeletion(
  * The status a REQUESTER may see. Internally a confirmed request is
  * "completed" at once when no org held a matching record and "verified" while
  * an org's records await the founder — so exposing it would tell anyone who
- * controls one email whether ANY AcreOS customer holds a lead with the phone
+ * controls one email whether ANY Eighty Chains customer holds a lead with the phone
  * or address they typed beside it (an enumeration oracle across every org).
  * Both read "confirmed" publicly.
  */

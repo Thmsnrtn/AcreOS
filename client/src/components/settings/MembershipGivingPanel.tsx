@@ -1,7 +1,7 @@
 /**
  * "Your membership makes a difference" — Settings → Billing (W5a giving).
  *
- * Shows ONLY money AcreOS has actually paid, with its receipt: the server
+ * Shows ONLY money Eighty Chains has actually paid, with its receipt: the server
  * builds this from receipts alone (shared/trust/giving.ts memberGivingPanel),
  * and this panel has no field for a pledged or approved amount. When nothing
  * is receipted it says so plainly.
@@ -66,7 +66,7 @@ export function MembershipGivingPanel() {
           Your membership makes a difference
         </CardTitle>
         <CardDescription>
-          For every paying member, AcreOS commits $1 a month of its own money to a food bank serving that member's area.
+          For every paying member, Eighty Chains commits $1 a month of its own money to a food bank serving that member's area.
           This panel shows only what has actually been paid, with the receipt.
         </CardDescription>
       </CardHeader>

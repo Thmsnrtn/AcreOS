@@ -45,7 +45,11 @@ describe.runIf(realDbAvailable)("Today and a book of notes, certificates or leas
   let current = 0;
   const orgs: number[] = [];
 
-  /** A customer of their own for each case; requests go out as the newest one. */
+  /**
+   * A customer of their own for each case; requests go out as the newest one.
+   * In UTC (2026-12-23), because `day()` counts UTC days: on the default zone
+   * these cases failed for the hours each night when its date is still yesterday.
+   */
   async function newOrg(): Promise<number> {
     const name = `${tag}-${orgs.length}`;
     const [org] = await db.insert(s.organizations).values({ name, slug: name, ownerId: `${name}-o`, timezone: "UTC" } as never).returning();

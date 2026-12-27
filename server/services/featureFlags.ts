@@ -17,6 +17,7 @@ import {
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { effectiveTierFor } from "./effectiveTier";
+import { currentStoredText } from "../utils/storedProductName";
 
 export interface FlagContext {
   userId?: string;
@@ -105,7 +106,7 @@ function rowToFlag(row: typeof platformFeatureFlags.$inferSelect): FeatureFlag {
   return {
     key: row.key,
     label: row.label,
-    description: row.description,
+    description: currentStoredText(row.description),
     state,
     audience: (row.audience ?? {}) as { betaUserIds?: string[] },
     changedBy: row.changedBy,

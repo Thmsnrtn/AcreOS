@@ -90,6 +90,9 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { startDepositClock } from "./services/rental/depositClock";
+import { leaseDeposits, leaseLabels, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
+import { orgToday } from "./utils/orgToday";
 import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
@@ -245,7 +248,8 @@ const endLeaseSchema = z.object({
 const renewSchema = z.object({
   /** Omitted: the day after the current lease ends, or next month's 1st. */
   newStartDate: isoDateSchema.optional(),
-  newEndDate: isoDateSchema,
+  /** null: month to month. The key is required, so an end date is never lost by leaving it out. */
+  newEndDate: isoDateSchema.nullable(),
   /** Omitted: the rent the tenant is paying when the new term starts. */
   newMonthlyRentCents: z.number().int().nonnegative().optional(),
   /** Pre-1978 only, when the current lease never confirmed it: see leaseSchema. */
@@ -275,7 +279,7 @@ function leadPaintBlocked(res: Response, detail: Record<string, unknown>) {
 
 /**
  * What a lease route tells the operator about a lease it just wrote: which
- * months will and will not be posted when it started before AcreOS was tracking
+ * months will and will not be posted when it started before Eighty Chains was tracking
  * it, and whether the lead-paint rule could be checked at all.
  */
 async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSelect) {
@@ -928,7 +932,7 @@ export function registerRentalRoutes(app: Express): void {
     }
   });
 
-  // RS-2: adverse-action notice RECORD. AcreOS has no adverse-action send
+  // RS-2: adverse-action notice RECORD. Eighty Chains has no adverse-action send
   // rail yet, so this route never claims one: it records the denial with
   // the FCRA template version and deliveryStatus='recorded', and the
   // operator must deliver the letter manually. adverseActionNoticeSentAt
@@ -995,7 +999,7 @@ export function registerRentalRoutes(app: Express): void {
         deliveryStatus: "recorded",
         message:
           `Adverse-action notice recorded (template ${ADVERSE_ACTION_TEMPLATE_VERSION}). ` +
-          "AcreOS does not send adverse-action letters yet — print and deliver the FCRA notice " +
+          "Eighty Chains does not send adverse-action letters yet — print and deliver the FCRA notice " +
           "to the applicant manually within the statutory window. This record marks the denial, not delivery.",
       });
     } catch (err) {
@@ -1075,7 +1079,20 @@ export function registerRentalRoutes(app: Express): void {
       if (propertyId) conditions.push(eq(rentalLeases.propertyId, propertyId));
       if (status) conditions.push(eq(rentalLeases.status, status as any));
       const rows = await db.select().from(rentalLeases).where(and(...conditions)).orderBy(desc(rentalLeases.startDate));
-      return res.json({ leases: rows });
+      const ids = rows.map((l) => l.id);
+      const [labels, pastEnd, deposits] = await Promise.all([
+        leaseLabels(orgId, ids),
+        orgToday(orgId).then((today) => leasesPastEnd(orgId, today.toISOString().slice(0, 10))),
+        leaseDeposits(orgId, rows),
+      ]);
+      return res.json({
+        leases: rows.map((l) => ({
+          ...l,
+          label: labels.get(l.id),
+          pastEnd: pastEnd.get(l.id) ?? null,
+          deposit: deposits.get(l.id),
+        })),
+      });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -1486,6 +1503,7 @@ export function registerRentalRoutes(app: Express): void {
         orgId, userId, leaseId: ended.id, fromStatus: before.status, outcome,
         endDateBefore: before.endDate, endDate,
       });
+      await settleEndedLeaseAlerts(orgId);
       return res.json({
         lease: ended,
         chargesAfterEnd: posted.filter((c) => c.chargedForMonth > monthKey(endDate)),
@@ -1843,13 +1861,15 @@ export function registerRentalRoutes(app: Express): void {
           organizationId: orgId,
           leaseId: parent.id,
           kind: "renewal",
-          title: `Renewal — extends through ${parsed.data.newEndDate}`,
-          bodyMarkdown: `Renewal extends the lease from ${newStart} through ${parsed.data.newEndDate} at ${formatCents(newRentCents)} / month.`,
+          title: parsed.data.newEndDate === null ? "Renewal — month to month" : `Renewal — extends through ${parsed.data.newEndDate}`,
+          bodyMarkdown: parsed.data.newEndDate === null
+            ? `Renewal continues the lease month to month from ${newStart}, with no end date, at ${formatCents(newRentCents)} / month.`
+            : `Renewal extends the lease from ${newStart} through ${parsed.data.newEndDate} at ${formatCents(newRentCents)} / month.`,
           effectiveDate: newStart,
         });
 
         // Rent paid ahead stays on the old lease: credit is held per lease and
-        // AcreOS does not move it, so the operator is told.
+        // Eighty Chains does not move it, so the operator is told.
         const [{ heldCreditCents }] = await tx
           .select({ heldCreditCents: sql<string>`COALESCE(SUM(${rentPayments.unappliedCents}), 0)` })
           .from(rentPayments)
@@ -1880,6 +1900,7 @@ export function registerRentalRoutes(app: Express): void {
         orgId, userId: getUserId(req), leaseId: current.id, renewalLeaseId: result.renewal.lease.id,
         leadPaintDisclosureConfirmed: parsed.data.leadPaintDisclosureConfirmed === true,
       });
+      await settleEndedLeaseAlerts(orgId);
       return res.status(201).json({ ...result.renewal, ...(await leaseNotices(orgId, result.renewal.lease)) });
     } catch (err) {
       return Errors.internal(res, err);

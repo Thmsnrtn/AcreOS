@@ -139,7 +139,7 @@ export interface EmailKindProps {
   // negative customer signal (detractor NPS / low support rating /
   // cancellation). Transactional: a direct human response to the customer's
   // action, so it always sends. `body` is the founder's final (edited) words —
-  // we render them as-is in the AcreOS chrome, no template framing layered on.
+  // we render them as-is in the Eighty Chains chrome, no template framing layered on.
   recourse_reply: {
     firstName?: string;
     body: string;
@@ -161,7 +161,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
   password_reset: {
     category: "transactional",
     render: (p) => ({
-      subject: "Reset your AcreOS password",
+      subject: "Reset your Eighty Chains password",
       html: shell({
         heading: "Reset your password",
         bodyHtml: paragraphs(
@@ -200,8 +200,8 @@ export const EMAIL_KINDS: EmailKindRegistry = {
     category: "transactional",
     render: (p) => ({
       // Personal, low-key subject — this is a human reaching out, not a system
-      // notice. No "[AcreOS]" prefix, no marketing.
-      subject: "A note from AcreOS",
+      // notice. No "[Eighty Chains]" prefix, no marketing.
+      subject: "A note from Eighty Chains",
       html: shell({
         heading: p.firstName ? `Hi ${p.firstName},` : "Hi there,",
         // Render the founder's exact words. paragraphs() escapes + splits on
@@ -250,7 +250,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
       return {
         subject:
           p.subject ??
-          `AcreOS Daily Briefing — ${clock.now().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+          `Eighty Chains Daily Briefing — ${clock.now().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
         html: shell({
           heading: `Daily Briefing · ${date}`,
           bodyHtml:
@@ -269,12 +269,12 @@ export const EMAIL_KINDS: EmailKindRegistry = {
   welcome: {
     category: "lifecycle",
     render: (p) => ({
-      subject: "Welcome to AcreOS",
+      subject: "Welcome to Eighty Chains",
       html: shell({
-        heading: "Welcome to AcreOS",
+        heading: "Welcome to Eighty Chains",
         bodyHtml:
           paragraphs(
-            `Hi ${p.firstName ?? "there"},\n\nThanks for joining. AcreOS is built for Land Investors — find parcels, mail offers, reply to sellers, close, and service the note, all in one place.`,
+            `Hi ${p.firstName ?? "there"},\n\nThanks for joining. Eighty Chains is built for Land Investors — find parcels, mail offers, reply to sellers, close, and service the note, all in one place.`,
           ) +
           `<ul style="margin:0 0 16px;padding-left:20px;color:#374151;line-height:1.7;">
              <li>Import your first list of parcels</li>
@@ -292,8 +292,8 @@ export const EMAIL_KINDS: EmailKindRegistry = {
     render: (p) => ({
       subject:
         p.daysLeft <= 1
-          ? "Your AcreOS trial ends within a day"
-          : `Your AcreOS trial ends in ${p.daysLeft} days`,
+          ? "Your Eighty Chains trial ends within a day"
+          : `Your Eighty Chains trial ends in ${p.daysLeft} days`,
       html: shell({
         heading:
           p.daysLeft <= 1
@@ -311,7 +311,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
   trial_ended: {
     category: "lifecycle",
     render: (p) => ({
-      subject: "Your AcreOS trial has ended",
+      subject: "Your Eighty Chains trial has ended",
       html: shell({
         heading: "Your trial has ended",
         bodyHtml: paragraphs(
@@ -326,7 +326,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
   payment_failed: {
     category: "lifecycle",
     render: (p) => ({
-      subject: "We couldn't process your AcreOS payment",
+      subject: "We couldn't process your Eighty Chains payment",
       html: shell({
         heading: "Your payment didn't go through",
         bodyHtml: paragraphs(
@@ -360,7 +360,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
       html: shell({
         heading: `You hit a milestone: ${p.milestoneLabel}`,
         bodyHtml: paragraphs(
-          `That's real traction. Your land business is moving forward with AcreOS.\n\nKnow another Land Investor who could use the same momentum? Share AcreOS — you'll both benefit. Your referral link lives in Settings → Refer & Earn.`,
+          `That's real traction. Your land business is moving forward with Eighty Chains.\n\nKnow another Land Investor who could use the same momentum? Share Eighty Chains — you'll both benefit. Your referral link lives in Settings → Refer & Earn.`,
         ),
         ctaText: "Get your referral link",
         ctaUrl: p.referralUrl ?? `${APP_URL}/settings#referral`,
@@ -371,9 +371,9 @@ export const EMAIL_KINDS: EmailKindRegistry = {
   nps_prompt: {
     category: "lifecycle",
     render: (p) => ({
-      subject: "Quick question — how's AcreOS working for you?",
+      subject: "Quick question — how's Eighty Chains working for you?",
       html: shell({
-        heading: "How likely are you to recommend AcreOS?",
+        heading: "How likely are you to recommend Eighty Chains?",
         bodyHtml: paragraphs(
           `Hi ${p.firstName ?? "there"},\n\nIt takes 15 seconds and it genuinely shapes what we build next for Land Investors. One tap on the scale below.`,
         ),
@@ -387,7 +387,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
 export interface RegisteredSendOptions {
   to: string;
   organizationId?: number;
-  /** Override the from-name (defaults to AcreOS). */
+  /** Override the from-name (defaults to Eighty Chains). */
   fromName?: string;
   replyTo?: string;
   /** Override the suppression check — only honor for transactional sends. */
@@ -396,7 +396,7 @@ export interface RegisteredSendOptions {
    * Lane for the underlying send (founder decision, 2026-07-17), forwarded
    * verbatim to emailService.sendEmail.
    *
-   * Every kind in EMAIL_KINDS today is AcreOS talking to its OWN users, so no
+   * Every kind in EMAIL_KINDS today is Eighty Chains talking to its OWN users, so no
    * caller passes "counterparty" yet. The field exists so that the first one
    * that isn't CAN say so: without it this registry is a one-way door onto the
    * platform sender, and `kb_reply` — a template whose props are a question

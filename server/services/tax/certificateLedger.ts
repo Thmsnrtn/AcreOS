@@ -7,10 +7,10 @@
  * provider's receipt, as the same event type with `sentViaRail` detail.
  * The projection is pure, in shared/tax/ledger.ts.
  */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { taxCertificates, taxEvents, type TaxRuleCited } from "@shared/schema";
-import { certificateLedger, type CertificateLedger } from "@shared/tax/ledger";
-import { computeRedemptionAmount } from "../redemptionClock";
+import { certificateLedger, correctsEntryId, type CertificateLedger } from "@shared/tax/ledger";
+import { certificateRedemptionAmount } from "./certificateStanding";
 import { clock } from "../../utils/clock";
 
 async function loadCertificate(organizationId: number, certificateId: string) {
@@ -51,6 +51,53 @@ export async function recordLedgerEntry(organizationId: number, certificateId: s
   return true;
 }
 
+/**
+ * Take a later-tax payment that was recorded by mistake off the total, with a
+ * correcting entry linked to it: the same type, tax year and date, the amount
+ * negative, and why. tax_events is append-only, so the payment itself stays,
+ * and a total over any period nets to what was really paid.
+ *
+ * Once per payment: the certificate row is locked first, so two presses at the
+ * same moment cannot both find it uncorrected. A correcting entry is not a
+ * payment and cannot itself be corrected; record the right payment instead.
+ */
+export async function correctSubsequentTax(
+  organizationId: number,
+  certificateId: string,
+  entryId: string,
+  reason: string,
+  recordedBy: string,
+): Promise<"corrected" | "not_found" | "already_corrected"> {
+  const { db } = await import("../../db");
+  return db.transaction(async (tx) => {
+    const [cert] = await tx
+      .select({ id: taxCertificates.id })
+      .from(taxCertificates)
+      .where(and(eq(taxCertificates.id, certificateId), eq(taxCertificates.organizationId, organizationId)))
+      .for("update");
+    if (!cert) return "not_found";
+    const laterTaxHere = and(eq(taxEvents.certificateId, certificateId), eq(taxEvents.eventType, "subsequent_tax_paid"));
+    const [payment] = await tx.select().from(taxEvents).where(and(eq(taxEvents.organizationId, organizationId), laterTaxHere, eq(taxEvents.id, entryId))).limit(1);
+    if (!payment || correctsEntryId(payment.detail) !== null) return "not_found";
+    const [existing] = await tx
+      .select({ id: taxEvents.id })
+      .from(taxEvents)
+      .where(and(eq(taxEvents.organizationId, organizationId), laterTaxHere, sql`${taxEvents.detail}->>'correctsEntryId' = ${entryId}`))
+      .limit(1);
+    if (existing) return "already_corrected";
+    await tx.insert(taxEvents).values({
+      organizationId,
+      certificateId,
+      eventType: "subsequent_tax_paid",
+      eventDate: payment.eventDate,
+      ruleCited: { kind: "county_record", source: reason },
+      detail: { amountCents: -Number(payment.detail.amountCents ?? 0), taxYear: payment.detail.taxYear ?? null, correctsEntryId: entryId },
+      recordedBy,
+    });
+    return "corrected";
+  });
+}
+
 export async function buildCertificateLedger(organizationId: number, certificateId: string, deadlineBasis: string): Promise<CertificateLedger | null> {
   const cert = await loadCertificate(organizationId, certificateId);
   if (!cert) return null;
@@ -61,14 +108,7 @@ export async function buildCertificateLedger(organizationId: number, certificate
     .where(and(eq(taxEvents.organizationId, organizationId), eq(taxEvents.certificateId, certificateId)))
     .orderBy(asc(taxEvents.recordedAt));
   const today = clock.now().toISOString().slice(0, 10);
-  const amount = computeRedemptionAmount({
-    state: cert.state,
-    saleDate: cert.saleDate as unknown as string,
-    asOfDate: today,
-    purchaseAmountCents: cert.purchaseAmountCents,
-    bidDownRateBps: cert.bidDownRateBps ?? undefined,
-    ownerOccupied: cert.ownerOccupiedAtSale ?? undefined,
-  });
+  const amount = certificateRedemptionAmount(cert, today);
   const { countyBidStanding } = await import("./taxProcedures");
   const standing = await countyBidStanding(organizationId, cert.state, cert.county, today);
   const rule = standing.current?.fields.subsequentTaxRules;
@@ -80,6 +120,7 @@ export async function buildCertificateLedger(organizationId: number, certificate
     interest: { interestCents: amount.interestCents, asOfDate: amount.asOfDate, refusalReason: amount.refusalReason, preliminary: amount.preliminary },
     subsequentTaxRule: rule && standing.current ? { value: rule.value, source: rule.source, asOf: rule.asOf, version: standing.current.version } : null,
     events: events.map((e) => ({
+      id: e.id,
       eventType: e.eventType,
       eventDate: e.eventDate as unknown as string,
       ruleCited: e.ruleCited as LedgerRule,

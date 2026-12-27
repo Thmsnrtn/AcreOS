@@ -121,6 +121,8 @@ const H = vi.hoisted(() => {
   return { tables, state, dbMock, storageMock, real, reset };
 });
 
+// 2026-12-21: these routes also ask whether the caller is limited to their assigned leads. This one is not.
+vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}), assignedLeadScopeForRequest: async () => undefined }));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));

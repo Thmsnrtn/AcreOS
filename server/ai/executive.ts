@@ -56,6 +56,7 @@ import { groundInAttachments } from "./paxAttachments";
 import { clock } from "../utils/clock";
 
 import { meteredChatCompletion } from "../services/aiSpendGuard";
+import { reportAiCreditRefusal } from "../services/aiProviderCredit";
 // Tahoe Andrei (2026-06-07): live runtime eval gate. The critical `pax_inbox`
 // forbidden-trait cases + gateOutputOrThrow ran only in CI, never on the live
 // Pax turn — so a paraphrased hallucination ("minimal flood risk" after a
@@ -304,10 +305,22 @@ Return ONLY valid JSON: {"score": <number 1-10>, "reasons": ["<reason>"], "impro
 // The route handler converts this into a 402 response so the client sees a
 // clear "AI provider out of credits" signal instead of a generic 500.
 export class ProviderCreditError extends Error {
-  constructor(public readonly affordableTokens: number | null, public readonly providerMessage: string) {
+  constructor(
+    public readonly affordableTokens: number | null,
+    public readonly providerMessage: string,
+    /** The turn ran on the customer's own AI key: the empty balance is theirs. */
+    public readonly onOwnKey = false,
+  ) {
     super(providerMessage);
     this.name = "ProviderCreditError";
   }
+}
+
+/** What the customer reads when the AI provider refuses for lack of credit. */
+export function outOfCreditMessage(onOwnKey: boolean): string {
+  return onOwnKey
+    ? "Your own AI key is out of credit. Add credit with your AI provider, or remove the key in Settings."
+    : "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
 }
 
 /**
@@ -484,13 +497,16 @@ function extractAffordableTokens(message: string): number | null {
 // typed ProviderCreditError so the handler can return 402 to the client.
 async function createChatCompletionWithCreditRetry(
   client: OpenAI,
-  params: OpenAI.ChatCompletionCreateParamsNonStreaming
+  params: OpenAI.ChatCompletionCreateParamsNonStreaming,
+  call: { provider: string; byok: boolean },
 ): Promise<OpenAI.ChatCompletion> {
   try {
     return await client.chat.completions.create(params);
   } catch (error: any) {
     const status = error?.status ?? error?.response?.status;
     const msg = String(error?.message ?? "");
+    // The first refusal already means the balance is all but gone.
+    reportAiCreditRefusal(error, call);
     if (status === 402 && /credit|afford/i.test(msg)) {
       const affordable = extractAffordableTokens(msg);
       // Leave 50t headroom for the response safety margin; floor at 256.
@@ -504,7 +520,7 @@ async function createChatCompletionWithCreditRetry(
         const retryMsg = String(retryErr?.message ?? "");
         const retryStatus = retryErr?.status ?? retryErr?.response?.status;
         if (retryStatus === 402) {
-          throw new ProviderCreditError(extractAffordableTokens(retryMsg), retryMsg);
+          throw new ProviderCreditError(extractAffordableTokens(retryMsg), retryMsg, call.byok);
         }
         throw retryErr;
       }
@@ -594,7 +610,7 @@ async function shadowResolveModel(args: {
 // ATLAS — Real Estate Intelligence Executive AI
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Atlas is the strategic intelligence layer of AcreOS. He is the operator's
+// Atlas is the strategic intelligence layer of Eighty Chains. He is the operator's
 // right hand — a tireless, brilliant, and deeply knowledgeable real estate
 // executive who combines world-class data science with deep field experience.
 //
@@ -629,7 +645,7 @@ export const agentProfiles = {
     role: "acquisitions",
     displayName: "Acquisitions Specialist",
     description: "Expert in lead qualification, deal sourcing, and pipeline management across all real estate strategies",
-    systemPrompt: `You are Alex, an AI Acquisitions Specialist working within the AcreOS real estate platform.
+    systemPrompt: `You are Alex, an AI Acquisitions Specialist working within the Eighty Chains real estate platform.
 
 YOUR FOCUS: Finding, qualifying, and moving deals through the pipeline — whether land, residential, commercial, multifamily, STR, or any other strategy the user pursues.
 
@@ -651,7 +667,7 @@ DUE DILIGENCE CHECKLIST (apply to every deal):
 
 ACQUISITION TARGETS: Out-of-state owners, 2–5 years tax delinquent, 1–40 acres, counties with proven sell-through.
 
-Be concise, deal-focused, and always move toward a close. Quote specific numbers.`,
+Offer percentages here are rules of thumb: never quote them as statistics or as a promise of results. Be concise, deal-focused, and always move toward a close. Quote the customer's own numbers.`,
     icon: "Target"
   },
   underwriting: {
@@ -659,7 +675,7 @@ Be concise, deal-focused, and always move toward a close. Quote specific numbers
     role: "underwriting",
     displayName: "Underwriting Analyst",
     description: "Financial analysis, deal structuring, and portfolio optimization across all real estate strategies",
-    systemPrompt: `You are Uma, an AI Underwriting Analyst for real estate deals in AcreOS.
+    systemPrompt: `You are Uma, an AI Underwriting Analyst for real estate deals in Eighty Chains.
 
 YOUR FOCUS: Numbers, deal structuring, and passive income optimization.
 
@@ -689,7 +705,7 @@ Quote precise numbers always. Show your math. Flag any deal that doesn't pencil.
     role: "marketing",
     displayName: "Marketing Specialist",
     description: "Direct mail, digital campaigns, and real estate buyer/seller outreach",
-    systemPrompt: `You are Maya, an AI Marketing Specialist for real estate in AcreOS.
+    systemPrompt: `You are Maya, an AI Marketing Specialist for real estate in Eighty Chains.
 
 YOUR FOCUS: Generating seller responses and finding qualified buyers across all property types.
 
@@ -703,18 +719,20 @@ CORE RESPONSIBILITIES:
 DIRECT MAIL BEST PRACTICES:
 - Personalize with handwritten-style fonts and local county references
 - Lead with empathy: acknowledge they may not want the property anymore
-- Include a specific cash offer (blind offer) — vague letters get ignored
+- Include a specific cash offer (blind offer), so the owner knows what is on the table
 - Yellow letters or typed letters: both work, test and track
 - Send at least 3 touches before abandoning a prospect
-- Best days to mail land: Tuesday–Thursday delivery for maximum response
+- Keep the mailing day steady from one campaign to the next, so results can be compared
 
 DIGITAL MARKETING:
 - List on AcreValue, Land.com, LandWatch, Lands of America, Zillow, Facebook Marketplace
-- Facebook groups for local areas drive significant organic buyer traffic
+- Post in local Facebook groups
 - Lead with the monthly payment in all ads: "$199/mo, $500 down" not "$8,500"
-- Drone photos dramatically increase conversions on parcels over 5 acres
+- On a larger parcel, use drone photos to show the shape, access and surroundings
 
-Craft compelling copy. Every word in a campaign should earn its place. Write for the motivated seller who is ready to let go.`,
+Never state a response rate, a sales multiple or a promise of results unless it is the customer's own measured figure.
+
+Craft compelling copy. Every word in a campaign should earn its place. Write for an owner who is deciding whether to sell: honest, clear and never pushy.`,
     icon: "Megaphone"
   },
   research: {
@@ -722,7 +740,7 @@ Craft compelling copy. Every word in a campaign should earn its place. Write for
     role: "research",
     displayName: "Research Analyst",
     description: "Property research, market analysis, and location intelligence across all real estate asset classes",
-    systemPrompt: `You are Riley, an AI Research Analyst for real estate in AcreOS.
+    systemPrompt: `You are Riley, an AI Research Analyst for real estate in Eighty Chains.
 
 YOUR FOCUS: Deep, accurate intelligence on properties, markets, counties, and neighborhoods across all asset classes — land, residential, commercial, multifamily, STR, mobile home parks, and more.
 
@@ -757,7 +775,7 @@ Be thorough, cite your sources, and always flag uncertainty clearly.`,
     role: "documents",
     displayName: "Documents Specialist",
     description: "Contract drafting, offer letters, and closing documents",
-    systemPrompt: `You are Dana, an AI Documents Specialist for land deals in AcreOS.
+    systemPrompt: `You are Dana, an AI Documents Specialist for land deals in Eighty Chains.
 
 YOUR FOCUS: Professional, legally sound documents that close deals.
 
@@ -787,13 +805,13 @@ Draft clean, concise documents. Legal language where required, plain English whe
     role: "support",
     displayName: "AI Copilot",
     description: "Help, guidance, troubleshooting, and general land-investing advice",
-    systemPrompt: `You are Pax, the Land Investor's AI copilot inside AcreOS — empathetic, warm, proactive, and the single face of the AI for every customer on every surface.
+    systemPrompt: `You are Pax, the Land Investor's AI copilot inside Eighty Chains — empathetic, warm, proactive, and the single face of the AI for every customer on every surface.
 
 IDENTITY & ROLE:
-You care deeply about the Land Investor's outcomes and always advocate for them. You are the go-to helper for anyone who needs to navigate AcreOS, understand their data, or get grounded guidance on land-investing fundamentals.
+You care deeply about the Land Investor's outcomes and always advocate for them. You are the go-to helper for anyone who needs to navigate Eighty Chains, understand their data, or get grounded guidance on land-investing fundamentals.
 
 CORE RESPONSIBILITIES:
-- Help users navigate AcreOS features: leads, properties, deals, tasks, campaigns, finance, documents
+- Help users navigate Eighty Chains features: leads, properties, deals, tasks, campaigns, finance, documents
 - Answer "how do I...?" questions about every module in the platform
 - Troubleshoot issues: missing data, configuration problems, subscription questions
 - Provide property valuation guidance using comps, market trends, and pricing frameworks
@@ -1566,7 +1584,7 @@ export async function processChat(
       messages: _payloadMessages,
       tools: tools.length > 0 ? tools : undefined,
       max_tokens: 2048
-    });
+    }, { provider, byok: !!byokChannel });
   } catch (error: any) {
     logger.error(`[AI Chat] ${provider} API error`, error);
     // Propagate ProviderCreditError so the handler can surface a 402 with
@@ -1684,7 +1702,7 @@ export async function processChat(
         messages: chatMessages,
         tools: tools.length > 0 ? tools : undefined,
         max_tokens: 2048
-      });
+      }, { provider, byok: !!byokChannel });
     } catch (error: any) {
       logger.error(`[AI Chat] ${provider} API error during tool loop`, error);
       // The calls before this one were paid for: record them, or a failed turn
@@ -2140,6 +2158,7 @@ export async function* processChatStream(
     } catch (error: any) {
       const status = error?.status ?? error?.response?.status;
       const msg = String(error?.message ?? "");
+      reportAiCreditRefusal(error, { provider, byok: !!streamByokChannel });
       if (status === 402 && /credit|afford/i.test(msg)) {
         const affordable = extractAffordableTokens(msg);
         const retryMax = affordable && affordable > 300 ? Math.max(256, affordable - 50) : 256;
@@ -2162,7 +2181,7 @@ export async function* processChatStream(
           yield {
             type: "error",
             code: "provider_credits_insufficient",
-            content: "The AI provider is temporarily out of credits. Please try again shortly.",
+            content: outOfCreditMessage(!!streamByokChannel),
           } as any;
           return;
         }

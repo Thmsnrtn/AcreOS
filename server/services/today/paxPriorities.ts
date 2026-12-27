@@ -89,7 +89,7 @@ export function buildPaxPriorities(input: PaxPriorityInputs): PaxPriority[] {
       type: "campaign",
       priority: lastCampaignDaysAgo > 60 ? "high" : "medium",
       title: `Send a direct mail campaign — you haven't mailed in ${Math.min(lastCampaignDaysAgo, 90)}+ days`,
-      description: "The mailer that goes out today is the passive income that arrives next quarter. Keep your pipeline full.",
+      description: "Mail takes time to turn into conversations, so a steady schedule keeps your pipeline from running dry.",
       actionLabel: "Plan Campaign",
       actionUrl: "/campaigns",
     });

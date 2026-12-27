@@ -29,7 +29,8 @@ import {
   sealIntegrationCredentials,
 } from "./services/integrationCredentials";
 import { clock } from "./utils/clock";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 import { rowsInLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 import { assertEntityBelongsToOrg } from "./utils/orgScope";
@@ -258,6 +259,11 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       // its own first-match scan of every lead in the org, and allowed an
       // unmatched number on area-code quiet hours alone.
       const cleanTo = to.replace(/\D/g, "").slice(-10);
+
+      // Someone limited to their assigned leads may not text another lead by
+      // typing the number, nor a note's borrower who is one. Before the pool
+      // is drawn, so nothing is charged for a text that is refused.
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId, noteId, to: cleanTo }))) return Errors.notFound(res, "Lead");
 
       // Lens 3 (Pricing Coherence) — debit the pool BEFORE we call Twilio so
       // the gauge in the client doesn't show free SMS. Idempotency key is

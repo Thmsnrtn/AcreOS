@@ -24,11 +24,14 @@ import { shouldSimulate, recordSimulatedAction } from "./utils/simulationMode";
 import * as listingSyndication from "./services/listingSyndication";
 import { inArray } from "drizzle-orm";
 import { wsServer } from "./websocket";
+import { isLimitedMember } from "./services/noticeLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { offerLetterQueueRefusal } from "@shared/outreach/offerLetterQueue";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 
 export function registerTeamMessagingRoutes(app: Express): void {
   const api = app;
@@ -299,6 +302,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       const mentionPattern = /@(\w+)/g;
       let match;
       const mentionedUsernames: string[] = [];
+      const notNotified: string[] = [];
       while ((match = mentionPattern.exec(body)) !== null) {
         mentionedUsernames.push(match[1].toLowerCase());
       }
@@ -308,13 +312,17 @@ export function registerTeamMessagingRoutes(app: Express): void {
           .from(teamMembers)
           .where(eq(teamMembers.organizationId, org.id));
         const convName = conversation.name ?? (conversation.isDirect ? "direct message" : "group");
-        const notificationsToInsert = allMembers
-          .filter(m =>
-            m.userId !== userId &&
-            mentionedUsernames.some(u =>
-              (m.displayName ?? m.email ?? "").toLowerCase().replace(/\s+/g, "").startsWith(u)
-            )
+        // Someone limited to their assigned leads is not sent words from a conversation they are not in.
+        const isKeptFrom = (m: (typeof allMembers)[number]) => !participants.has(m.userId) && isLimitedMember(m);
+        const mentioned = allMembers.filter(m =>
+          m.userId !== userId &&
+          mentionedUsernames.some(u =>
+            (m.displayName ?? m.email ?? "").toLowerCase().replace(/\s+/g, "").startsWith(u)
           )
+        );
+        notNotified.push(...mentioned.filter(isKeptFrom).map(m => m.displayName || m.email || "A team member"));
+        const notificationsToInsert = mentioned
+          .filter(m => !isKeptFrom(m))
           .map(m => ({
             organizationId: org.id,
             userId: m.userId,
@@ -330,7 +338,8 @@ export function registerTeamMessagingRoutes(app: Express): void {
         }
       }
 
-      res.status(201).json(message);
+      // `notNotified`: the people named who were not told, so the author can be.
+      res.status(201).json({ ...message, notNotified });
     } catch (error) {
       logger.error("Send team message error", error);
       Errors.internal(res, error);
@@ -534,7 +543,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (typeof status === 'string') filters.status = status;
       if (typeof batchId === 'string') filters.batchId = batchId;
       
-      const letters = await storage.getOfferLetters(org.id, filters);
+      const letters = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getOfferLetters(org.id, filters));
       res.json(letters);
     } catch (error) {
       logger.error("Get offer letters error", error);
@@ -556,6 +565,8 @@ export function registerTeamMessagingRoutes(app: Express): void {
         const refusal = offerLetterQueueRefusal(parsed.data);
         if (refusal) return Errors.badRequest(res, refusal);
       }
+
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: parsed.data.propertyId }))) return Errors.notFound(res, "Property");
 
       const letter = await storage.createOfferLetter({
         ...parsed.data,
@@ -786,7 +797,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       const existing = await storage.getOfferLetter(org.id, id);
-      if (!existing) {
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
         return Errors.notFound(res, "Offer letter");
       }
       
@@ -794,6 +805,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: parsed.data.propertyId }))) return Errors.notFound(res, "Property");
       
       // Once a letter is queued its text is what is mailed (or was): changing it
       // then would leave a record that disagrees with the paper.
@@ -828,7 +840,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       const existing = await storage.getOfferLetter(org.id, id);
-      if (!existing) {
+      if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), existing))) {
         return Errors.notFound(res, "Offer letter");
       }
       
@@ -851,7 +863,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       }
       
       const letter = await storage.getOfferLetter(org.id, id);
-      if (!letter) {
+      if (!letter || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), letter))) {
         return Errors.notFound(res, "Offer letter");
       }
       
@@ -1040,7 +1052,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
       // Only land the org holds can be offered (DEFECT-0174).
       const notOfferable = offerabilityRefusal(property.status);
       if (notOfferable) return Errors.badRequest(res, notOfferable);
-      // V-Tax-1 T4b: nor land still held by a tax position (not yet marketable in AcreOS).
+      // V-Tax-1 T4b: nor land still held by a tax position (not yet marketable in Eighty Chains).
       if (!(await refuseRedeemableDeedSpend(res, org.id, parsed.data.propertyId, "Listing this property"))) return;
       // Assignment compliance (Leg 3, coordinator ruling 2026-11-05): creating
       // a listing for a property held under an assignable contract is gated
@@ -1310,20 +1322,20 @@ export function registerTeamMessagingRoutes(app: Express): void {
               platform: p,
               status: "missing_credentials",
               error: "Marketplace syndication requires a Scale plan or higher",
-              manualInstructions: `Channel publishing is on the Scale plan and up. Even there, ${listingSyndication.PLATFORMS[p].name} posts only on your own ${listingSyndication.PLATFORMS[p].name} account, which AcreOS can't connect yet — post this listing there yourself.`,
+              manualInstructions: `Channel publishing is on the Scale plan and up. Even there, ${listingSyndication.PLATFORMS[p].name} posts only on your own ${listingSyndication.PLATFORMS[p].name} account, which Eighty Chains can't connect yet — post this listing there yourself.`,
             });
             continue;
           }
 
           // 3. Account gate: an API channel posts on the org's OWN account
-          // (founder decision 2026-10-20 #3), never on AcreOS env keys.
+          // (founder decision 2026-10-20 #3), never on Eighty Chains env keys.
           const cfg = listingSyndication.PLATFORMS[p];
           if (!(await listingSyndication.customerAccountConnected(org.id, p))) {
             earlyResults.push({
               platform: p,
               status: "missing_credentials",
               error: `${cfg.name} is not connected to your own account`,
-              manualInstructions: `Automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and AcreOS can't connect one yet. Post this listing on ${cfg.name} yourself.`,
+              manualInstructions: `Automatic posting to ${cfg.name} runs on your own ${cfg.name} account, and Eighty Chains can't connect one yet. Post this listing on ${cfg.name} yourself.`,
             });
             continue;
           }
@@ -1553,9 +1565,9 @@ export function registerTeamMessagingRoutes(app: Express): void {
   // operator's word, not a channel's — the same attestation pattern as
   // confirm-removed. The write touches ONLY status + publishedAt (the
   // on-market date the forecasting code reads for days-on-market):
-  // syndicationTargets keep saying exactly what AcreOS itself did
+  // syndicationTargets keep saying exactly what Eighty Chains itself did
   // (manual_posting, needs_credentials, …), and `active` keeps its strict
-  // meaning — a provider accepted a posting through AcreOS. No publish run
+  // meaning — a provider accepted a posting through Eighty Chains. No publish run
   // is required first. Sold/withdrawn listings refuse (off the market);
   // an already-`active` listing refuses too — downgrading it to `listed`
   // would understate a provider-proven fact. Re-marking a `listed` listing
@@ -1571,7 +1583,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
         return Errors.badRequest(res, `This listing is ${listing.status}; a listing that is off the market cannot be marked as listed.`);
       }
       if (listing.status === "active") {
-        return Errors.badRequest(res, "This listing is already active — a channel accepted its posting through AcreOS.");
+        return Errors.badRequest(res, "This listing is already active — a channel accepted its posting through Eighty Chains.");
       }
       if (listing.status === "listed") return res.json(listing);
       const updated = await storage.updatePropertyListing(

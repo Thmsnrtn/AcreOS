@@ -135,7 +135,7 @@ export const DATA_SOURCES: DataSourceEntry[] = [
   {
     name: "FEMA National Risk Index",
     category: "fema_nri",
-    probeUrl: "https://hazards.fema.gov/nri/rest/services/NRI/MapServer?f=json",
+    probeUrl: "https://services.arcgis.com/XG15cJAlne2vxtgt/arcgis/rest/services/National_Risk_Index_Counties/FeatureServer/0?f=json",
     expectedStatus: 200,
     timeout: 5000,
   },

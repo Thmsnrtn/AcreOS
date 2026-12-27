@@ -10,7 +10,7 @@
  * Counted when the monthly job runs; the card says when.
  *
  * NOTHING HERE MOVES MONEY. The job proposes; the founder approves on the
- * Decisions door and pays outside AcreOS; a receipt records it.
+ * Decisions door and pays outside Eighty Chains; a receipt records it.
  */
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../../db";
@@ -125,7 +125,7 @@ export async function computeGivingMonth(now: Date = clock.now()): Promise<{ mon
       `${p.payingMembers} paying member(s) counted ${now.toISOString().slice(0, 10)}: ` +
       `$${(p.pledgeCents / 100).toFixed(2)} pledged to mapped food banks; ` +
       `${p.unmappedMembers} member(s) in counties with no food bank entered and ${p.membersWithoutCounty} with no county are not pledged. ` +
-      "Nothing is paid until you approve on Decisions → Giving and pay outside AcreOS.",
+      "Nothing is paid until you approve on Decisions → Giving and pay outside Eighty Chains.",
     recommendedAction: "Review the giving pledge",
     recommendedActionLabel: "Open Giving",
     subject: `Giving pledge for ${month}`,

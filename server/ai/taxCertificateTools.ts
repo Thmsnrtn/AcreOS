@@ -3,7 +3,7 @@
  *
  * The reads and the one record change go through the SAME service layer the
  * REST routes use (routes-tax-certificates.ts): `clockForCertificate`,
- * `buildCertificateLedger`, `recordLedgerEntry`, `computeRedemptionAmount`,
+ * `buildCertificateLedger`, `recordLedgerEntry`, `certificateStanding`,
  * and the one shared ledger-entry schema. The organization always comes from
  * the session (`orgId`), never from a model-supplied argument.
  *
@@ -18,7 +18,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { taxCertificates, taxEvents, TAX_CERT_STATUSES } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
-import { computeRedemptionAmount } from "../services/redemptionClock";
+import { certificateStanding } from "../services/tax/certificateStanding";
 import { ledgerEntrySchema, happenedOnOf } from "../services/tax/ledgerEntryInput";
 import { clock } from "../utils/clock";
 
@@ -66,30 +66,6 @@ async function loadCertificate(orgId: number, certificateId: unknown) {
   return row ?? null;
 }
 
-function redemptionAmountFor(row: typeof taxCertificates.$inferSelect, today: string) {
-  const amt = computeRedemptionAmount({
-    state: row.state,
-    saleDate: row.saleDate as unknown as string,
-    asOfDate: today,
-    purchaseAmountCents: row.purchaseAmountCents,
-    bidDownRateBps: row.bidDownRateBps ?? undefined,
-    ownerOccupied: row.ownerOccupiedAtSale ?? undefined,
-  });
-  return {
-    currentRedemptionAmountCents: amt.totalRedemptionCents,
-    currentInterestCents: amt.interestCents,
-    appliedRateBps: amt.appliedRateBps,
-    modelUsed: amt.modelUsed,
-    amountRefusalReason: amt.refusalReason,
-    preliminary: amt.preliminary,
-  };
-}
-
-function daysRemaining(row: typeof taxCertificates.$inferSelect, today: string): number {
-  const deadline = new Date(row.redemptionDeadline as unknown as string);
-  return Math.ceil((deadline.getTime() - new Date(today).getTime()) / 86_400_000);
-}
-
 function shapeCertificate(row: typeof taxCertificates.$inferSelect, today: string) {
   return {
     id: row.id,
@@ -104,8 +80,10 @@ function shapeCertificate(row: typeof taxCertificates.$inferSelect, today: strin
     bidDownRateBps: row.bidDownRateBps ?? null,
     redemptionDeadline: row.redemptionDeadline,
     deadlineSource: row.deadlineSource ?? null,
-    daysRemaining: daysRemaining(row, today),
-    ...redemptionAmountFor(row, today),
+    redeemedAt: row.status === "redeemed" ? row.redeemedAt : null,
+    // What the customer recorded the county paid them; null = not recorded.
+    redeemedAmountCents: row.status === "redeemed" ? row.redeemedAmountCents : null,
+    ...certificateStanding(row, today),
   };
 }
 
@@ -205,7 +183,7 @@ async function noticeMarkers(orgId: number, certificateId: string): Promise<Noti
     const viaRail = d.sentViaRail === true;
     const providerId = typeof d.providerId === "string" ? d.providerId : null;
     // Operator-recorded entries are the operator's word about a send made
-    // outside AcreOS. Only a rail receipt can carry the marker.
+    // outside Eighty Chains. Only a rail receipt can carry the marker.
     const simulated = !viaRail ? false : d.testMode === true || (providerId?.startsWith("sim_") ?? false) ? true : d.testMode === false ? false : null;
     return { sentOn: e.eventDate as unknown as string, method: String(d.method ?? "not stated"), viaRail, providerId, simulated };
   });
@@ -217,8 +195,8 @@ function simulationStatement(markers: NoticeMarker[]): string {
   if (markers.length === 0) return "No redemption notice is recorded on this certificate.";
   const parts: string[] = [];
   if (sim > 0) parts.push(`${sim} notice${sim === 1 ? " was" : "s were"} SIMULATED — recorded in test mode, NOT mailed. Never tell the customer a simulated notice went out.`);
-  if (unknown > 0) parts.push(`${unknown} notice${unknown === 1 ? "" : "s"} sent through AcreOS carr${unknown === 1 ? "ies" : "y"} no simulation marker either way — say the record does not show whether ${unknown === 1 ? "it was" : "they were"} mailed for real.`);
-  if (parts.length === 0) parts.push("Every recorded notice is either a real send or one the operator says they sent themselves outside AcreOS.");
+  if (unknown > 0) parts.push(`${unknown} notice${unknown === 1 ? "" : "s"} sent through Eighty Chains carr${unknown === 1 ? "ies" : "y"} no simulation marker either way — say the record does not show whether ${unknown === 1 ? "it was" : "they were"} mailed for real.`);
+  if (parts.length === 0) parts.push("Every recorded notice is either a real send or one the operator says they sent themselves outside Eighty Chains.");
   return parts.join(" ");
 }
 
@@ -238,7 +216,7 @@ export async function paxGetTaxCertificateLedger(orgId: number, certificateId: u
     data: {
       coverage:
         `Coverage: the ledger of ONE certificate in THIS account — payments, notices and the foreclosure-filing deadline recorded here. ` +
-        `It shows what is recorded, not everything that may have happened outside AcreOS. ${TAX_BOOK_NOT_COVERED}`,
+        `It shows what is recorded, not everything that may have happened outside Eighty Chains. ${TAX_BOOK_NOT_COVERED}`,
       certificateId: row.id,
       ledger,
       noticeSimulation: { statement: simulationStatement(markers), notices: markers },
@@ -298,7 +276,7 @@ export async function paxRecordTaxLedgerEntry(
   return {
     ok: true,
     data: {
-      message: `Recorded ${label} on the certificate ledger. This is a record of what the customer told me; AcreOS did not send anything.`,
+      message: `Recorded ${label} on the certificate ledger. This is a record of what the customer told me; Eighty Chains did not send anything.`,
       certificateId: row.id,
       entry: e,
     },

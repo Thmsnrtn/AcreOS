@@ -294,7 +294,7 @@ describe.runIf(realDbAvailable)("team messages follow the assigned-leads rule (r
 
   it("What Pax did: a receipt about Ben's lead, or from an ask about it, is not on Ana's page", async () => {
     const askId = await ask({ args: { lead_id: lead.ben } });
-    // A second apart: the page cursor holds milliseconds, so rows in one millisecond could straddle it.
+    // A second apart, so the newest page is known.
     let at = Date.now() - 60_000;
     const receipt = async (over: Partial<typeof s.activityLog.$inferInsert>) =>
       (await db.insert(s.activityLog).values({ createdAt: new Date((at += 1000)), organizationId: orgId, agentType: "pax", action: "did", entityType: "organization", entityId: orgId, description: "Did it", ...over }).returning())[0].id;

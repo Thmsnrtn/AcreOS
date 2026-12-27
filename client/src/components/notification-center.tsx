@@ -140,6 +140,10 @@ export function NotificationCenter() {
   };
 
   const getEntityLink = (notification: Notification): string | null => {
+    // A notice that says where it opens is taken at its word, inside this app only.
+    const actionUrl = (notification.metadata as { actionUrl?: unknown } | null)?.actionUrl;
+    if (typeof actionUrl === "string" && /^\/(?![/\\])/.test(actionUrl)) return actionUrl;
+
     if (!notification.entityType || !notification.entityId) return null;
 
     // S-05 (P1-4b): a borrower-message notification lands on the note itself,

@@ -11,19 +11,38 @@
  * the loop — one toast, fresh data, then the params are stripped so a
  * refresh doesn't re-toast.
  *
+ * Coming back from a plan checkout does not mean the plan is on yet: Stripe
+ * tells the server separately, usually seconds later. So the first words are
+ * "checkout complete", the account is re-read until it carries a paid plan,
+ * and only then does it say the plan is active.
+ *
  * Runs once on mount. Uses history.replaceState for cleanup (no navigation,
  * no tab reset — the user's tab state is untouched).
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearch } from "wouter";
 import { queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useOrganization } from "@/hooks/use-organization";
+import { BRAND_EMAIL } from "@shared/brand";
+
+/** How often, and how many times, the account is re-read after a plan checkout. */
+const PLAN_POLL_MS = 3_000;
+const PLAN_POLL_TRIES = 20;
+
+/** The stored plan, not `effectiveTier`: an open trial already lends Pro. */
+function carriesPaidPlan(org: { subscriptionTier?: string | null; subscriptionStatus?: string | null } | undefined): boolean {
+  if (!org?.subscriptionTier || org.subscriptionTier === "free") return false;
+  return org.subscriptionStatus === "active" || org.subscriptionStatus === "trialing";
+}
 
 export function CheckoutReturnHandler() {
   const search = useSearch();
   const { toast } = useToast();
   const handled = useRef(false);
+  const [awaitingPlan, setAwaitingPlan] = useState(false);
+  const { refetch: readOrganization } = useOrganization();
 
   useEffect(() => {
     if (handled.current) return;
@@ -34,14 +53,10 @@ export function CheckoutReturnHandler() {
     handled.current = true;
 
     if (subscription === "success") {
-      // Plan data lives under these keys; refetch so the plans section
-      // shows the new tier as Current instead of a stale card.
-      queryClient.invalidateQueries({ queryKey: ["/api/organization"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/stripe/products"] });
+      setAwaitingPlan(true);
       toast({
-        title: "You're subscribed",
-        description:
-          "Your plan is active. Find it under Settings → Billing, and cancel anytime there — no calls, no forms.",
+        title: "Checkout complete",
+        description: "We're turning your plan on. This usually takes a few seconds.",
       });
     } else if (subscription === "cancelled") {
       toast({
@@ -76,6 +91,42 @@ export function CheckoutReturnHandler() {
     window.history.replaceState(null, "", url);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
+
+  useEffect(() => {
+    if (!awaitingPlan) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const look = async (triesLeft: number) => {
+      const { data } = await readOrganization();
+      if (stopped) return;
+      if (carriesPaidPlan(data)) {
+        setAwaitingPlan(false);
+        // The plan card, usage limits and plan list all read from the plan.
+        queryClient.invalidateQueries({ queryKey: ["/api/stripe/subscription"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/stripe/products"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
+        toast({
+          title: "Your plan is active",
+          description: "Find it under Settings → Billing, and cancel anytime there — no calls, no forms.",
+        });
+      } else if (triesLeft > 1) {
+        timer = setTimeout(() => void look(triesLeft - 1), PLAN_POLL_MS);
+      } else {
+        setAwaitingPlan(false);
+        toast({
+          title: "Your plan isn't on yet",
+          description: `Checkout went through, but your account hasn't caught up. Look again in a few minutes. If it still hasn't changed, write to ${BRAND_EMAIL.support} and we'll put it right.`,
+        });
+      }
+    };
+    void look(PLAN_POLL_TRIES);
+
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [awaitingPlan, readOrganization, toast]);
 
   return null;
 }

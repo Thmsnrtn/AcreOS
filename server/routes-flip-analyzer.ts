@@ -77,6 +77,8 @@ import {
 } from "./services/flipUnderwriting";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 // ── money boundary ─────────────────────────────────────────────────────────
 
@@ -487,7 +489,7 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
           .select({ id: properties.id, sellerId: properties.sellerId })
           .from(properties)
           .where(and(eq(properties.id, parsed.data.propertyId), eq(properties.organizationId, orgId)));
-        if (!prop) return Errors.notFound(res, "Property");
+        if (!prop || !(await mayOpenRecord(orgId, await leadViewerForRequest(req), { propertyId: prop.id }))) return Errors.notFound(res, "Property");
 
         // Recompute server-side from the same inputs. The offer amount written
         // to the row is therefore provably the operator's own rule applied to a

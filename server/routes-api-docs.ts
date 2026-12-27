@@ -1,7 +1,7 @@
 /**
  * routes-api-docs.ts
  *
- * Serves Swagger UI and OpenAPI 3.0 spec for the AcreOS API.
+ * Serves Swagger UI and OpenAPI 3.0 spec for the Eighty Chains API.
  *
  * GET /api/docs          → Swagger UI HTML
  * GET /api/docs/openapi.json → Raw OpenAPI 3.0 spec
@@ -134,7 +134,7 @@ ${methods}
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${esc(spec.info?.title ?? "AcreOS API")}</title>
+  <title>${esc(spec.info?.title ?? "Eighty Chains API")}</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -174,7 +174,7 @@ ${methods}
 <body>
   <div class="wrap">
     <header>
-      <h1>${esc(spec.info?.title ?? "AcreOS API")}</h1>
+      <h1>${esc(spec.info?.title ?? "Eighty Chains API")}</h1>
       <p class="meta">Version ${esc(spec.info?.version ?? "")} · machine-readable spec at
         <a href="/api/docs/openapi.json">/api/docs/openapi.json</a></p>
     </header>

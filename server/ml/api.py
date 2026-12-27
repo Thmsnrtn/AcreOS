@@ -1,5 +1,5 @@
 """
-AcreOS ML Model Serving API — Epic I
+Eighty Chains ML Model Serving API — Epic I
 
 FastAPI microservice wrapping the existing Python ML models for use by the Node.js backend.
 Runs on port 5001. Node.js calls http://localhost:5001/predict/... internally.
@@ -29,7 +29,7 @@ import traceback
 sys.path.insert(0, os.path.dirname(__file__))
 
 app = FastAPI(
-    title="AcreOS ML API",
+    title="Eighty Chains ML API",
     description="Land valuation and deal probability ML microservice",
     version="1.0.0",
 )
@@ -100,7 +100,7 @@ class DealProbabilityResponse(BaseModel):
 async def predict_valuation(req: ValuationRequest) -> ValuationResponse:
     """
     ML-powered land valuation using USDA data, parcel characteristics,
-    and the AcreOS offer formula as a baseline.
+    and the Eighty Chains offer formula as a baseline.
     """
     try:
         # Try to use the valuation_model.py if available
@@ -112,7 +112,7 @@ async def predict_valuation(req: ValuationRequest) -> ValuationResponse:
         except (ImportError, Exception):
             pass  # Fall back to rule-based
 
-        # Rule-based valuation (AcreOS offer formula + USDA data)
+        # Rule-based valuation (Eighty Chains offer formula + USDA data)
         acres = req.acres
         usda_per_acre = req.usdaPricePerAcre or estimate_usda_price(req.state)
         nccpi = req.nccpiScore or 0.3

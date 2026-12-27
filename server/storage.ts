@@ -265,7 +265,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   
   // Dashboard Stats
   /** Top-level note figures are the seller-finance book only; `byBook` labels each book (H-DEF-4). */
-  getDashboardStats(orgId: number, leadScope?: AssignedLeadScope): ReturnType<WorkspaceActivityRepo["getDashboardStats"]>;
+  getDashboardStats(orgId: number, viewer?: import("./services/noticeLeadScope").LeadViewer): ReturnType<WorkspaceActivityRepo["getDashboardStats"]>;
   
   // Activity Log
   logActivity(entry: {
@@ -421,7 +421,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
 
   // Payment Reminders (Finance Agent)
   getDelinquentNotes(orgId: number): Promise<Note[]>;
-  getPendingReminders(organizationId: number, limit?: number): Promise<PaymentReminder[]>;
+  getPendingReminders(organizationId: number, limit?: number, offset?: number): Promise<PaymentReminder[]>;
   getRemindersForNote(orgId: number, noteId: number): Promise<PaymentReminder[]>;
   createPaymentReminder(reminder: InsertPaymentReminder): Promise<PaymentReminder>;
   updatePaymentReminder(id: number, updates: Partial<InsertPaymentReminder>): Promise<PaymentReminder>;
@@ -651,7 +651,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   markAllNotificationsRead(orgId: number, userId: string): Promise<void>;
 
   // Activity Feed (8.3)
-  getActivityFeed(orgId: number, filters?: { entityType?: string; limit?: number; offset?: number }): Promise<ActivityLogEntry[]>;
+  getActivityFeed(orgId: number, filters?: { entityType?: string; limit?: number; offset?: number; leadScope?: AssignedLeadScope }): Promise<ActivityLogEntry[]>;
 
   // Job Cursors (prevent duplicate processing on restart)
   getJobCursor(jobType: string): Promise<JobCursor | undefined>;

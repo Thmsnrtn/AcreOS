@@ -48,6 +48,7 @@ vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => {
   servicedNoteTakesPayment: real.servicedNoteTakesPayment,
   AchDebitInFlightError: real.AchDebitInFlightError,
   MoreThanPayoffError: real.MoreThanPayoffError,
+  ExtraPrincipalTooMuchError: real.ExtraPrincipalTooMuchError,
   postServicedNotePayment: async (input: Record<string, unknown>) => {
     // The real rule throws this from inside its locked transaction, which
     // rolls the posting back; only when asked to refuse.
@@ -71,7 +72,10 @@ vi.mock("../../server/services/borrower/portalPaymentPosting", async (orig) => {
     S.byTxn.set(txn, payment);
     // A payoff pays the note down, as the real posting does.
     if (S.paysDown && (input.amountCents as number) >= 1_005_000) S.balance = "0.00";
-    return { outcome: "posted", payment, installment: "applied", nextPaymentDate: null, remainingBalanceCents: 0, lateFeeCents: 0 };
+    // 2026-12-21: a posting also says what it found and left on the note, which
+    // the route keeps in the audit entry for a later reversal.
+    const note = { statusBefore: S.noteStatus, nextPaymentDateBefore: null, statusAfter: S.noteStatus, nextPaymentDateAfter: null, scheduleRowsMarked: 1 };
+    return { outcome: "posted", payment, installment: "applied", nextPaymentDate: null, remainingBalanceCents: 0, lateFeeCents: 0, note };
   },
   };
 });

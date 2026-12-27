@@ -18,14 +18,17 @@ vi.mock("../../client/src/hooks/use-persona", () => ({ useTerm: () => "Collatera
 let container: HTMLDivElement;
 let root: Root;
 const sent: FormData[] = [];
+const ALL_IN = { totalRows: 1, successCount: 1, errorCount: 0, errors: [] as Array<{ row: number; error: string }> };
+let answer = ALL_IN;
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sent.length = 0;
+  answer = ALL_IN;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url).includes("/api/import/notes")) {
       sent.push(init!.body as FormData);
-      return new Response(JSON.stringify({ totalRows: 1, successCount: 1, errorCount: 0, errors: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
   }));
@@ -53,7 +56,15 @@ async function upload(csv: string) {
     await new Promise((r) => setTimeout(r, 50));
   });
 }
-const chosen = (col: string) => q(`[aria-label="AcreOS field for ${col}"]`)?.textContent;
+const chosen = (col: string) => q(`[aria-label="Eighty Chains field for ${col}"]`)?.textContent;
+
+async function pressImport() {
+  const go = [...document.body.querySelectorAll("button")].find((b) => /^Import\b/.test(b.textContent ?? ""))!;
+  await act(async () => {
+    go.click();
+    await new Promise((r) => setTimeout(r, 20));
+  });
+}
 
 describe("Import notes — I originated these notes", () => {
   it("detects the dates under a servicer's own header names and sends them mapped", async () => {
@@ -70,11 +81,7 @@ describe("Import notes — I originated these notes", () => {
     expect(chosen("Property Address")).toBe("— Skip this column —");
     expect(q('[data-testid="notes-import-seasoned-hint"]')?.textContent).toMatch(/Next Payment Date or Paid Through\s+Date, and Current Balance/);
 
-    const go = [...document.body.querySelectorAll("button")].find((b) => /^Import\b/.test(b.textContent ?? ""))!;
-    await act(async () => {
-      go.click();
-      await new Promise((r) => setTimeout(r, 20));
-    });
+    await pressImport();
     expect(sent).toHaveLength(1);
     expect(sent[0].get("intent")).toBe("originated");
     expect(JSON.parse(String(sent[0].get("fieldMap")))).toEqual({
@@ -85,5 +92,24 @@ describe("Import notes — I originated these notes", () => {
       "Paid Thru": "paidThroughDate",
       "Late Fee": "lateFeeAmount",
     });
+  });
+
+  it("reads one Borrower column as the whole name, and says so when nothing came in", async () => {
+    answer = { totalRows: 1, successCount: 0, errorCount: 1, errors: [{ row: 2, error: "Start Date is required" }] };
+    await upload("Borrower,Original Principal\nJane Synth,20000");
+    expect(chosen("Borrower")).toBe("Borrower Full Name (one column)");
+
+    await pressImport();
+    expect(JSON.parse(String(sent[0].get("fieldMap")))).toEqual({ Borrower: "borrowerName", "Original Principal": "originalPrincipal" });
+    expect(q('[role="alert"]')?.textContent).toContain("No notes were imported");
+    expect(document.body.textContent).toContain("Start Date is required");
+    expect(document.body.textContent).not.toContain("Import complete");
+  });
+
+  it("still says the import is complete when notes came in", async () => {
+    await upload("Borrower Name,Original Principal\nJane Synth,20000");
+    await pressImport();
+    expect(document.body.textContent).toContain("Import complete");
+    expect(document.body.textContent).not.toContain("No notes were imported");
   });
 });

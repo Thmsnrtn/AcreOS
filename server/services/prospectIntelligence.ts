@@ -29,8 +29,8 @@ export const MOTIVATION_SIGNALS = {
   // Tax signals (highest predictive power)
   TAX_DELINQUENT_2YR: { weight: 25, category: "tax", description: "2+ years delinquent" },
   TAX_DELINQUENT_3YR: { weight: 35, category: "tax", description: "3+ years delinquent" },
-  TAX_DELINQUENT_5YR: { weight: 45, category: "tax", description: "5+ years delinquent (peak motivation)" },
-  TAX_SALE_SCHEDULED: { weight: 50, category: "tax", description: "Tax sale scheduled within 90 days (maximum urgency)" },
+  TAX_DELINQUENT_5YR: { weight: 45, category: "tax", description: "5+ years delinquent" },
+  TAX_SALE_SCHEDULED: { weight: 50, category: "tax", description: "Tax sale scheduled within 90 days" },
 
   // Ownership signals
   OUT_OF_STATE_OWNER: { weight: 20, category: "ownership", description: "Owner lives outside the county state" },
@@ -156,12 +156,12 @@ export function getOutreachRecommendation(
   // CRITICAL: Tax auction imminent
   if (daysUntilTaxAuction !== undefined && daysUntilTaxAuction <= 30) {
     return {
-      nextAction: "Send urgent offer letter immediately",
+      nextAction: "Contact this owner now, and be patient",
       channel: "direct_mail",
       timing: "immediately",
-      message: "Tax auction in 30 days or less — send an offer TODAY. This is the peak motivation window.",
-      template: "urgent_tax_sale_offer",
-      reason: `Tax auction in ${daysUntilTaxAuction} days — seller faces losing property entirely`,
+      message: "A tax auction is close. Reach out, be clear about your offer, and suggest they get advice about their options, including paying the taxes and keeping the land.",
+      template: "blind_offer_letter",
+      reason: `Tax auction in ${daysUntilTaxAuction} days`,
     };
   }
 
@@ -171,7 +171,7 @@ export function getOutreachRecommendation(
       nextAction: "Send blind offer letter",
       channel: "direct_mail",
       timing: "immediately",
-      message: "High motivation score — send a specific cash offer letter. Don't wait.",
+      message: "Strong signs they may sell. Send a specific offer and explain how you worked it out.",
       template: "blind_offer_letter",
       reason: "Multiple strong motivation signals present — first contact should include a specific offer",
     };
@@ -200,8 +200,8 @@ export function getOutreachRecommendation(
       nextAction: "Call seller to discuss terms",
       channel: "phone",
       timing: "immediately",
-      message: "Seller responded positively — call within 24 hours while motivation is high.",
-      reason: "Positive response signals readiness — speed closes deals",
+      message: "Seller responded positively — call within 24 hours and answer their questions.",
+      reason: "They replied, so a prompt answer is good manners",
     };
   }
 
@@ -342,7 +342,7 @@ export function getCampaignIntelligence(
       pct: countyMedianDom <= 60 ? 25 : 15, // More competitive in fast markets
       rationale: countyMedianDom <= 60
         ? "Active market — offer at 25% of FMV to win deals before competition"
-        : "Slower market — offer at 15% of FMV, sellers have more time pressure",
+        : "Slower market — offer at 15% of FMV, because land takes longer to resell",
     },
     bestMailingDay: "Tuesday", // Delivers Wed-Thu, highest response days
     templateRecommendation: hotLeads > warmLeads ? "personal_letter" : "typed_letter",

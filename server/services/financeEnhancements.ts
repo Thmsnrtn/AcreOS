@@ -9,6 +9,8 @@ import { eq, and, sql, gte, lte } from "drizzle-orm";
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
+import type { LeadViewer } from "./noticeLeadScope";
+import { linkedVisibleTo } from "./recordsForViewer";
 
 /**
  * A note has no borrower-name column: the borrower is the lead `borrowerId`
@@ -27,7 +29,7 @@ function borrowerNameOf(
 }
 
 // Item 86: Payment calendar data
-export async function getPaymentCalendar(orgId: number, year: number, month: number): Promise<Array<{
+export async function getPaymentCalendar(orgId: number, year: number, month: number, viewer: LeadViewer): Promise<Array<{
   day: number;
   noteId: number;
   borrowerName: string;
@@ -37,10 +39,11 @@ export async function getPaymentCalendar(orgId: number, year: number, month: num
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 0);
 
-  const allNotes = await db.select({ note: notes, ...borrowerNameColumns })
+  const book = await db.select({ note: notes, ...borrowerNameColumns })
     .from(notes)
     .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
     .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
+  const allNotes = await linkedVisibleTo(orgId, viewer, book.map((r) => ({ ...r, noteId: r.note.id })));
 
   const calendar = [];
   for (const row of allNotes) {

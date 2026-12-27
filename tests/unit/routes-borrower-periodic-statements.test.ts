@@ -17,7 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 
-const loggerErrors: Array<{ msg: unknown; err?: unknown }> = [];
+// Hoisted: a module these routes import reads the database as it loads, and with
+// none here it logs before this file's own constants exist (2026-12-23).
+const loggerErrors = vi.hoisted(() => [] as Array<{ msg: unknown; err?: unknown }>);
 vi.mock("../../server/utils/logger", () => ({
   logger: {
     info: vi.fn(),

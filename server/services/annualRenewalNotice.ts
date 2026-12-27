@@ -13,7 +13,7 @@
  * regime's window is open (15–30 days for California; 5–30 days for
  * Massachusetts — the 5–14-day band is Massachusetts-timely even when it is
  * California-late) and no notice went out for that period, send one notice
- * carrying both regimes' contents on the SYSTEM lane (AcreOS's own mail to
+ * carrying both regimes' contents on the SYSTEM lane (Eighty Chains' own mail to
  * its own customer) and record it in subscription_history keyed by the
  * period end, so it is sent once per renewal. The recorded amount is the
  * FULL renewal charge — every subscription item (base plan plus seat
@@ -30,7 +30,7 @@ import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
 const ANNUAL_NOTICE_EVENT = "annual_renewal_notice_sent";
-const REASON = "annual renewal notice: AcreOS reads its own yearly subscribers to send the renewal notice the auto-renewal law requires (AcreOS operating itself)";
+const REASON = "annual renewal notice: Eighty Chains reads its own yearly subscribers to send the renewal notice the auto-renewal law requires (Eighty Chains operating itself)";
 
 export interface AnnualNoticeDeps {
   getSubscription: (id: string) => Promise<{ current_period_end?: number; cancel_at_period_end?: boolean; items?: { data?: Array<{ current_period_end?: number; quantity?: number; price?: { unit_amount?: number | null; currency?: string } }> } } | null>;
@@ -97,8 +97,8 @@ export async function runAnnualRenewalNotices(opts: { deps?: AnnualNoticeDeps; n
         out.failed++;
         continue;
       }
-      const planName = (o.tier ?? "AcreOS").charAt(0).toUpperCase() + (o.tier ?? "AcreOS").slice(1);
-      const products = items.map((_, idx) => (idx === 0 ? `AcreOS ${planName} plan` : "additional seat add-on"));
+      const planName = (o.tier ?? "Eighty Chains").charAt(0).toUpperCase() + (o.tier ?? "Eighty Chains").slice(1);
+      const products = items.map((_, idx) => (idx === 0 ? `Eighty Chains ${planName} plan` : "additional seat add-on"));
       const notice = annualRenewalNotice({ planName, renewsOn: new Date(renewsAtMs), amountCents: amount, currency: item?.price?.currency, appUrl: appOrigin(), products });
       // Keyed by org and period: a job that crashes after the send and before the
       // history row replays the next day instead of sending twice.

@@ -14,10 +14,13 @@ import React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-const S = vi.hoisted(() => ({ prefsStatus: 500, patches: 0 }));
+const S = vi.hoisted(() => ({ prefsStatus: 500, patches: 0, saveFails: false, body: undefined as unknown, toasts: [] as string[] }));
+vi.mock("../../client/src/hooks/use-toast", () => ({ useToast: () => ({ toast: (t: { title: string }) => S.toasts.push(t.title) }) }));
 vi.mock("../../client/src/lib/queryClient", () => ({
-  apiRequest: async () => {
+  apiRequest: async (_method: string, _url: string, body: unknown) => {
     S.patches++;
+    S.body = body;
+    if (S.saveFails) throw new Error("500");
     return new Response("{}", { status: 200 });
   },
 }));
@@ -29,6 +32,8 @@ let host: HTMLDivElement;
 beforeEach(() => {
   S.prefsStatus = 500;
   S.patches = 0;
+  S.saveFails = false;
+  S.toasts = [];
   globalThis.fetch = vi.fn(async () =>
     new Response(JSON.stringify({ notificationQuietHours: { enabled: true, startHour: 21, endHour: 7 } }), {
       status: S.prefsStatus,
@@ -67,5 +72,30 @@ describe("quiet hours after a failed read", () => {
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(toggle().disabled).toBe(false);
     expect(toggle().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("saves the window with the browser's time zone, and says so when a save fails", async () => {
+    S.prefsStatus = 200;
+    act(() => root.render(React.createElement(NotificationQuietHours)));
+    await settle();
+    act(() => toggle().click());
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(S.body).toEqual({
+      notificationQuietHours: { enabled: false, startHour: 21, endHour: 7, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+    });
+    expect(S.toasts).toEqual([]);
+
+    S.saveFails = true;
+    act(() => toggle().click());
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(S.toasts).toEqual(["Quiet hours not saved"]);
+  });
+
+  it("promises only what is enforced", async () => {
+    S.prefsStatus = 200;
+    act(() => root.render(React.createElement(NotificationQuietHours)));
+    await settle();
+    expect(host.textContent).toMatch(/No push notifications/);
+    expect(host.textContent).toMatch(/emails still arrive/);
   });
 });

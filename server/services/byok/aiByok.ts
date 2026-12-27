@@ -134,7 +134,7 @@ export async function resolveAiByokClient(
       client = new OpenAI({
         ...common,
         baseURL: "https://openrouter.ai/api/v1",
-        defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "AcreOS" },
+        defaultHeaders: { "HTTP-Referer": "https://acreos.fly.dev", "X-Title": "Eighty Chains" },
       });
       break;
     case "anthropic":
