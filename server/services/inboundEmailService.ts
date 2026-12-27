@@ -7,6 +7,7 @@ import { activityLogger } from "./activityLogger";
 import { wsServer } from "../websocket";
 import { clock } from "../utils/clock";
 import { pauseSequencesOnResponse } from "./leadResponse";
+import { tellTeamSellerReplied } from "./teamNotices";
 import { mayMoveToResponded } from "./leadRespondedStatus";
 import { aboutLeadInScope, type AssignedLeadScope } from "../storage/leadScope";
 
@@ -182,6 +183,14 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
     // member, so the row above is what checkLeadResponded reads; pausing the
     // lead's active drip enrollments is what actually stops the next step.
     await pauseSequencesOnResponse(lead.organizationId, leadId);
+
+    // Not awaited: the reply is stored, and the webhook must not wait on email.
+    void tellTeamSellerReplied({
+      orgId: lead.organizationId,
+      lead,
+      body: payload.textBody ?? "",
+      via: { channel: "email", emailId: stored.id, messageId: stored.messageId },
+    });
 
     logger.info("Inbound email processed", { leadId, emailId: stored.id });
     return { success: true, leadId };

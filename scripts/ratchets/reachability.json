@@ -1653,6 +1653,11 @@
     },
     {
       "kind": "export",
+      "id": "server/jobs/wallClockDailyJobs.ts::startRedemptionPushJob",
+      "reason": "TEST SEAM (2026-12-24), same category as the three W5a starters above. The redemption_push starter (daily 18:15 UTC pin, no boot catch-up); production reaches it through startTrustWallClockJobs in the same module, because runScheduledJobs.ts is under a strictly-down linecount ratchet. Exported so tests/unit/wallClockTrustJobs.test.ts checks the hour it really registers against the quiet-hours rule in every US time zone, and that it does not run at boot. REVOCATION: if a production module outside wallClockDailyJobs.ts imports it, remove this entry."
+    },
+    {
+      "kind": "export",
       "id": "shared/alerts/systemAlertStatus.ts::SYSTEM_ALERT_STATUSES",
       "reason": "TEST-ONLY VOCABULARY (2026-12-18, system_alerts status vocabulary). tests/unit/systemAlertStatusVocabulary.test.ts holds every status literal written to or compared against system_alerts, across server/ and shared/, to this list, and checks the legacy reader set. Production consumes the vocabulary through UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ (server/jobs/autonomousHealthMonitor.ts, server/routes-founder-intelligence.ts), which is built from these lists in the same module, so nothing computes the vocabulary independently. REVOCATION: if a production module imports this export, remove this entry."
     },

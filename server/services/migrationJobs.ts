@@ -79,6 +79,7 @@ import { FULL_EXPORT_TABLES, fullExportTableCsv } from "./fullExportTables";
 import { storeObjectDocument } from "./objectDocuments";
 import { importOverPlanLimit, importPlanLimitMessage } from "./importPlanLimit";
 import { exportAcquiredNotesToCSV } from "./notes/acquiredNotesExport";
+import { tellTeamLeadsImported } from "./teamNotices";
 
 import { DATA_IMPORT_JOB_MAX_ROWS } from "@shared/product-limits";
 import { clock } from "../utils/clock";
@@ -947,7 +948,7 @@ async function processDocumentImport(
 }
 
 async function markImportComplete(
-  job: Pick<ImportJob, "id" | "organizationId" | "kind">,
+  job: Pick<ImportJob, "id" | "organizationId" | "kind" | "userId">,
   result: {
     totalRows: number;
     successCount: number;
@@ -987,6 +988,17 @@ async function markImportComplete(
   // (blocking / act-and-confirm binding is CP3). enqueueImportVerification
   // catches everything internally.
   void enqueueImportVerification(job, result);
+
+  if (job.kind === "leads") {
+    void tellTeamLeadsImported({
+      orgId: job.organizationId,
+      jobId: job.id,
+      importedBy: job.userId,
+      added: result.successCount,
+      duplicates: result.duplicatesSkipped,
+      errors: result.errorCount,
+    });
+  }
 }
 
 /**

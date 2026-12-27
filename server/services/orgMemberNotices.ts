@@ -4,14 +4,16 @@
  * `notifications` by the signed-in user's id, so a row addressed to anyone else
  * reaches nobody.
  *
- * Used by the Pax ask dispatcher and the workflow engine's Send Notification
- * step. Never throws: the counts say what happened and the caller decides.
+ * Used by the notices in notificationDispatcher.ts (Pax asks, team notices), the
+ * borrower notices and the workflow engine's Send Notification step. Never throws: the counts say what happened and the caller decides.
  *
  * A member limited to their own assigned leads is told about those leads only
  * (founder ruling 2026-12-22). `about` is required so a caller cannot leave the
  * question unasked; `members` comes back already narrowed, so another channel
  * built on it keeps the same rule.
  */
+import { inArray } from "drizzle-orm";
+import { users } from "@shared/models/auth";
 import { logger } from "../utils/logger";
 import type { InsertNotification } from "@shared/schema";
 import type { NoticeSubject } from "./noticeLeadScope";
@@ -31,6 +33,27 @@ interface OrgMemberNoticeResult {
   membersRead: boolean;
   /** The active members who may be told, for a caller with another channel to try. */
   members: Array<{ userId: string; email: string | null; limited: boolean }>;
+}
+
+/**
+ * An account owner's team row is written at sign-up without an email address, so
+ * an email switch did nothing for the one person every account has. The address
+ * they sign in with is used instead. A failed read leaves them without one.
+ */
+async function fillLoginEmails(members: OrgMemberNoticeResult["members"]): Promise<void> {
+  const without = members.filter((m) => !m.email);
+  if (without.length === 0) return;
+  try {
+    const { db } = await import("../db");
+    const rows = await db
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .where(inArray(users.id, without.map((m) => m.userId)));
+    const byId = new Map(rows.map((r) => [r.id, r.email]));
+    for (const m of without) m.email = byId.get(m.userId) ?? null;
+  } catch (err) {
+    logger.warn("[org-member-notices] could not read sign-in addresses; those members get no email", err instanceof Error ? err : undefined);
+  }
 }
 
 export async function notifyActiveMembersInApp(
@@ -59,6 +82,7 @@ export async function notifyActiveMembersInApp(
     }));
     result.withheld = withheld;
     result.membersRead = true;
+    await fillLoginEmails(result.members);
   } catch (err) {
     logger.error(
       `[org-member-notices] could not list org ${orgId} members for ${preferenceId} — no rows written`,

@@ -17,6 +17,7 @@
 import { wsServer } from "../websocket";
 import { broadcastToOrgAbout } from "./orgBroadcast";
 import { logger } from "../utils/logger";
+import { appOrigin } from "../utils/appOrigin";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import {
   arbitrateFounderInterrupt,
@@ -99,6 +100,21 @@ const PAX_EVENT_PREFERENCE: Record<PaxAskEventType, string> = {
 
 /** Where every Pax ask notification deep-links: Today's queue renders the same card. */
 const PAX_ASK_ACTION_URL = "/today";
+
+/** A path is a link inside the app and nothing at all inside an email. */
+const absoluteUrl = (path: string) => `${appOrigin()}${path}`;
+
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** The one email send in this file: the platform writing to its own user, never to a counterparty. */
+async function emailTeammate(
+  orgId: number,
+  { idempotencyKey: key, ...mail }: { to: string; subject: string; text: string; html: string; idempotencyKey?: string; transactional?: boolean },
+) {
+  const { emailService } = await import("./emailService");
+  return emailService.sendEmail({ ...mail, purpose: "system", organizationId: orgId, idempotencyKey: key });
+}
 
 export interface PaxAskEvent {
   type: PaxAskEventType;
@@ -611,8 +627,8 @@ export const notificationDispatcher = new NotificationDispatcher();
  *      only when the provider accepted it.
  * A member limited to their own assigned leads is left out of all three when
  * the ask is about someone else's lead (noticeLeadScope.ts).
- * Push is never attempted: the schema row says push OFF until the
- * org-scoped push lane is proven.
+ * Push is never attempted here: the push under `pax.needs_you` is the urgent
+ * card's (paxNudges.ts), a different alert with its own switch.
  *
  * Never throws into the caller: an ask that was proposed or expired is a
  * fact already; a notification that failed is logged and counted `failed`.
@@ -693,15 +709,12 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
         delivery.skipped++;
         continue;
       }
-      const { emailService } = await import("./emailService");
       const { title, message } = copyFor(member);
-      const result = await emailService.sendEmail({
+      const result = await emailTeammate(event.orgId, {
         to: member.email,
         subject: title,
-        text: `${message}\n\nOpen Today: ${PAX_ASK_ACTION_URL}`,
-        html: `<p>${message}</p><p><a href="${PAX_ASK_ACTION_URL}">Open Today</a></p>`,
-        purpose: "system",
-        organizationId: event.orgId,
+        text: `${message}\n\nOpen Today: ${absoluteUrl(PAX_ASK_ACTION_URL)}`,
+        html: `<p>${escapeHtml(message)}</p><p><a href="${absoluteUrl(PAX_ASK_ACTION_URL)}">Open Today</a></p>`,
         ...(event.pendingActionId != null
           ? { idempotencyKey: `pax-ask:${event.type}:${event.pendingActionId}:${member.userId}` }
           : {}),
@@ -723,4 +736,131 @@ export async function dispatchPaxAskEvent(event: PaxAskEvent): Promise<PaxAskDel
   }
 
   return delivery;
+}
+
+/** One thing that happened, as the bell and the email both tell it. */
+export interface TeamNoticeItem {
+  about: NoticeSubject;
+  title: string;
+  message: string;
+  /** Where the record opens: a path in the app. */
+  path: string;
+  entityType: string;
+  /** Null for a record whose id is not an integer; `path` still opens it. */
+  entityId: number | null;
+}
+
+interface TeamNotice {
+  orgId: number;
+  /** NOTIFICATION_SCHEMA event id: each person's switch for it decides. */
+  eventId: string;
+  /** What happened, once: a second dispatch with this key sends no second email. */
+  key: string;
+  /** Set for something that comes in bursts: at most one email an hour per person for this subject. */
+  hourlySubject?: string;
+  items: TeamNoticeItem[];
+  /** The email's subject line when it carries several items. */
+  summary?: (count: number) => string;
+}
+
+/** More than this in one email is a list nobody reads; the rest are in the app. */
+const EMAIL_ITEM_LIMIT = 25;
+const HOUR_MS = 60 * 60 * 1000;
+
+/** True when this person was emailed about this subject within the last hour. */
+async function emailedWithinTheHour(orgId: number, keyPrefix: string): Promise<boolean> {
+  const { db } = await import("../db");
+  const { outwardActions } = await import("@shared/schema");
+  const { and, eq, gt, ne, sql } = await import("drizzle-orm");
+  const [row] = await db
+    .select({ id: outwardActions.id })
+    .from(outwardActions)
+    .where(
+      and(
+        eq(outwardActions.organizationId, orgId),
+        eq(outwardActions.actionKind, "email.system"),
+        sql`starts_with(${outwardActions.idempotencyKey}, ${keyPrefix})`,
+        ne(outwardActions.status, "failed"),
+        gt(outwardActions.claimedAt, new Date(clock.nowMs() - HOUR_MS)),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Tell the customer's own team that something happened: a row in the bell for
+ * each item, and one email per person carrying every item they may know about.
+ * Each person's switches decide each channel, and a member limited to their own
+ * leads hears about those only (noticeLeadScope.ts).
+ *
+ * The email is the platform writing to its own user (system lane), never a
+ * message to a counterparty. Never throws: what happened has already happened,
+ * and a notice that failed must not undo it.
+ */
+export async function dispatchTeamNotice(notice: TeamNotice): Promise<void> {
+  const inbox = new Map<string, { email: string; items: TeamNoticeItem[] }>();
+  try {
+    const { notificationPrefsService } = await import("./notificationPreferences");
+    const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
+    for (const item of notice.items) {
+      const { members } = await notifyActiveMembersInApp(notice.orgId, notice.eventId, item.about, {
+        type: notice.eventId,
+        title: item.title,
+        message: item.message,
+        entityType: item.entityType,
+        entityId: item.entityId,
+        metadata: { source: "team_notice", actionUrl: item.path },
+      });
+      for (const { userId, email } of members) {
+        if (!email) continue;
+        const mine = inbox.get(userId) ?? { email, items: [] };
+        mine.items.push(item);
+        inbox.set(userId, mine);
+      }
+    }
+
+    for (const [userId, { email, items }] of inbox) {
+      try {
+        if (!(await notificationPrefsService.shouldNotify(userId, notice.orgId, notice.eventId, "email"))) continue;
+        let key = `${notice.eventId}:${notice.key}:${userId}`;
+        if (notice.hourlySubject) {
+          const prefix = `${notice.eventId}:${notice.hourlySubject}:${userId}:`;
+          if (await emailedWithinTheHour(notice.orgId, prefix)) continue;
+          // The hour in the key makes two replies landing together claim the same send.
+          key = `${prefix}${Math.floor(clock.nowMs() / HOUR_MS)}`;
+        }
+        const shown = items.slice(0, EMAIL_ITEM_LIMIT);
+        const more = items.length - shown.length;
+        const moreLine = more > 0 ? `And ${more} more, in your notifications.` : null;
+        const settings = absoluteUrl("/settings#notifications");
+        const result = await emailTeammate(notice.orgId, {
+          to: email,
+          subject: items.length > 1 && notice.summary ? notice.summary(items.length) : items[0].title,
+          text: [
+            ...shown.map((i) => `${i.title}\n${i.message}\n${absoluteUrl(i.path)}`),
+            ...(moreLine ? [moreLine] : []),
+            `Choose which emails you get: ${settings}`,
+          ].join("\n\n"),
+          html: [
+            ...shown.map(
+              (i) =>
+                `<p><strong>${escapeHtml(i.title)}</strong><br>${escapeHtml(i.message)}<br><a href="${escapeHtml(absoluteUrl(i.path))}">Open it</a></p>`,
+            ),
+            ...(moreLine ? [`<p>${moreLine}</p>`] : []),
+            `<p><a href="${settings}">Choose which emails you get</a></p>`,
+          ].join(""),
+          transactional: true,
+          idempotencyKey: key,
+        });
+        if (!result.success) {
+          logger.warn(`[notification-dispatcher] email for ${notice.eventId} NOT delivered to user ${userId}: ${result.error ?? "no email provider configured"}`);
+        }
+      } catch (err) {
+        logger.error(`[notification-dispatcher] email for ${notice.eventId} threw for user ${userId}`, err instanceof Error ? err : undefined);
+      }
+    }
+  } catch (err) {
+    logger.error(`[notification-dispatcher] team notice ${notice.eventId} failed for org ${notice.orgId}`, err instanceof Error ? err : undefined);
+  }
 }

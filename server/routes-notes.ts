@@ -55,6 +55,7 @@ import { logger } from "./utils/logger";
 import { encrypt as encryptField } from "./services/fieldEncryption";
 import { emitPaymentEvent } from "./services/workflow-engine";
 import { periodLabelForDueDate } from "./services/noteEvents";
+import { tellTeamNotePaidOff } from "./services/teamNotices";
 import { recordPostedPaymentApplication } from "./services/paymentApplication";
 // The ONE schedule engine for the acquired book (pure — no db, no clock).
 import {
@@ -2756,6 +2757,9 @@ export function registerNoteRoutes(app: Express): void {
         emitNotePaymentWorkflowEvent(
           await resolveNotePaymentWorkflowFields(outcome.posted, outcome.schedule),
         );
+        if (outcome.posted.paymentType === "payoff" && outcome.posted.noteStatus === "paid_off" && outcome.posted.principalCents > 0) {
+          void tellTeamNotePaidOff({ orgId, noteId: id, paymentId: outcome.posted.paymentId });
+        }
 
         // Reperforming milestone. The state is PERSISTED above (the counters
         // are real columns and this is their first production writer). The

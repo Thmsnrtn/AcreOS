@@ -392,6 +392,14 @@ function normalizeForPhrases(messageBody: string): string {
     .trim();
 }
 
+/** Clause-level keyword: "Stop. I'm not selling." / "STOP please". */
+export function hasStopClause(messageBody: string): boolean {
+  return messageBody.split(/[.!?,;:\n\r]+/).some((clause) => {
+    const content = normalizeForPhrases(clause).split(' ').filter((w) => w && !POLITE_WORDS.has(w));
+    return content.length === 1 && STOP_KEYWORDS.has(content[0]);
+  });
+}
+
 /**
  * True when a free-text inbound message revokes consent ("please stop
  * texting me", "remove me from your list", "wrong number"). Conservative by
@@ -399,13 +407,7 @@ function normalizeForPhrases(messageBody: string): string {
  */
 function detectNaturalLanguageOptOut(messageBody: string): boolean {
   if (!messageBody) return false;
-  // Clause-level keyword: "Stop. I'm not selling." / "STOP please".
-  for (const clause of messageBody.split(/[.!?,;:\n\r]+/)) {
-    const words = normalizeForPhrases(clause).split(' ').filter(Boolean);
-    if (words.length === 0) continue;
-    const content = words.filter((w) => !POLITE_WORDS.has(w));
-    if (content.length === 1 && STOP_KEYWORDS.has(content[0])) return true;
-  }
+  if (hasStopClause(messageBody)) return true;
   const text = normalizeForPhrases(messageBody);
   return NL_OPT_OUT_PATTERNS.some((re) => re.test(text));
 }
