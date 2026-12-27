@@ -208,7 +208,7 @@ const STEPS: StepId[] = ["workspace", "data", "ready"];
 
 export default function OnboardingV2() {
   const whiteLabelName = useWhiteLabelName();
-  useDocumentTitle("Welcome to AcreOS");
+  useDocumentTitle("Welcome to Eighty Chains");
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const reduced = useReducedMotionPreference();

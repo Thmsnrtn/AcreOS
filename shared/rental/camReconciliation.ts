@@ -29,7 +29,7 @@
 //      unrecorded or gross lease type refuses (a gross lease reimburses no CAM).
 //      A lease whose term does not span the whole pool period refuses, and so
 //      does an annual base-year stop on a pool that is not twelve months: both
-//      would need the lease's proration clause, which AcreOS does not hold — the
+//      would need the lease's proration clause, which Eighty Chains does not hold — the
 //      same rule the rent-charge generator follows for partial periods.
 //   5. One expense recovers once. A lease already reconciled in another pool of
 //      the same property whose period overlaps this one and shares a recoverable
@@ -220,7 +220,7 @@ export function computeCamReconciliation(args: {
     return refuse(
       `This lease runs ${termStart} to ${termEnd ?? "open-ended"}, which does not cover the whole ` +
         `pool period ${pool.periodStart} to ${pool.periodEnd}. A partial-period CAM share depends on ` +
-        "the lease's proration clause, which AcreOS does not hold — refusing rather than bill a full " +
+        "the lease's proration clause, which Eighty Chains does not hold — refusing rather than bill a full " +
         "period's share. Define a pool whose period falls inside the lease term to reconcile those months.",
     );
   }
@@ -263,7 +263,7 @@ export function computeCamReconciliation(args: {
   if (stopApplies && periodMonths !== 12) {
     return refuse(
       `This lease's base-year stop is an annual figure and the pool period is ${periodMonths} ` +
-        "month(s). AcreOS will not prorate the stop — that is a lease term it does not hold. " +
+        "month(s). Eighty Chains will not prorate the stop — that is a lease term it does not hold. " +
         "Reconcile this lease against a twelve-month pool.",
     );
   }
@@ -272,7 +272,7 @@ export function computeCamReconciliation(args: {
   //    landlord's own stated total — never an assumed $0 or estimate × months.
   if (estimatedBilledCents == null) {
     return refuse(
-      "AcreOS has no record of the CAM estimates billed to this tenant for the period: no CAM " +
+      "Eighty Chains has no record of the CAM estimates billed to this tenant for the period: no CAM " +
         "charges are on the ledger and no billed total was entered. Enter the total CAM estimates you " +
         "billed for the period (0 if you billed none) — refusing to assume a figure.",
     );
@@ -339,7 +339,7 @@ export function resolveCamEstimatedBilled(args: {
         basis: null,
         conflict:
           `The ledger records ${formatCents(ledgerCents)} of CAM charges for this period, but the ` +
-          `billed total entered is ${formatCents(statedCents)}. AcreOS reconciles against the ledger — ` +
+          `billed total entered is ${formatCents(statedCents)}. Eighty Chains reconciles against the ledger — ` +
           "clear the entered total, or correct the ledger.",
       };
     }
@@ -389,7 +389,7 @@ export function findCamDoubleRecovery(
 function billedBasisLabel(basis: CamBilledBasis | null | undefined): string {
   switch (basis) {
     case "from_charges": return " (from recorded CAM charges)";
-    case "operator_stated": return " (as stated by the landlord; not recorded on the AcreOS ledger)";
+    case "operator_stated": return " (as stated by the landlord; not recorded on the Eighty Chains ledger)";
     default: return "";
   }
 }
@@ -407,7 +407,7 @@ function billedBasisLabel(basis: CamBilledBasis | null | undefined): string {
  * cure verbatim (paper-cures-commercial-2026-11.md, Item 1) — do not paraphrase.
  */
 const CAM_STATEMENT_LEGEND =
-  "This reconciliation is a calculation by AcreOS software from the expenses the landlord recorded " +
+  "This reconciliation is a calculation by Eighty Chains software from the expenses the landlord recorded " +
   "and the pro-rata share in the lease terms the landlord entered. It is not a determination of what " +
   "the lease requires: the lease governs, and any dispute or audit right under the lease is between " +
   "the landlord and the tenant. Verify the figures against the lease and the underlying expense " +

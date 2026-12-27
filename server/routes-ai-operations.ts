@@ -69,7 +69,6 @@ const portfolioMonitorSchema = z.object({
 const portfolioAlertUpdateSchema = z.object({
   action: z.enum(["acknowledge", "resolve", "dismiss"], { message: "action is required" }),
   resolution: z.string().optional(),
-  userId: z.string().optional(),
 });
 
 // Documents
@@ -165,8 +164,11 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { logger } from "./utils/logger";
 import { BuyerMatchPropertyNotFoundError, BuyerMatchRefusal } from "./services/buyerMatchRefusal";
 import { Errors, sendErrorWithFields } from "./utils/errors";
-import { getOrganizationId } from "./types/request";
+import { getOrganizationId, getUserId } from "./types/request";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { teamMemberIdOf } from "./services/teamMemberId";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerAIOperationsRoutes(app: Express): void {
   const router = createRouter();
@@ -178,6 +180,7 @@ export function registerAIOperationsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { propertyId, priorityLevel } = req.body;
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
       // V-Tax-1 T4b: no due-diligence spend on a parcel still held by a tax position.
       const { refuseRedeemableDeedSpend } = await import("./services/tax/landExit");
       if (!(await refuseRedeemableDeedSpend(res, org.id, propertyId, "A due-diligence dossier"))) return;
@@ -209,7 +212,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       // other would have left the leak reachable under a different path.
       const dossier = await dueDiligencePodService.getDossier(dossierId, getOrganizationId(req));
       
-      if (!dossier) {
+      if (!dossier || !(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId: dossier.propertyId }))) {
         return Errors.notFound(res, "Dossier");
       }
       res.json(dossier);
@@ -460,6 +463,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const { propertyId } = req.body;
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
       const result = await portfolioSentinelService.monitorProperty(org.id, propertyId);
       
       res.json(result);
@@ -477,6 +481,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         limit: Math.min(100, req.query.limit ? parseInt(req.query.limit as string) : 50),
         offset: req.query.offset ? parseInt(req.query.offset as string) : 0,
         status: req.query.status as string | undefined,
+        viewer: await leadViewerForRequest(req),
       };
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
@@ -487,8 +492,8 @@ export function registerAIOperationsRoutes(app: Express): void {
       // (DEFECT-0171). Without it the response stays the bare array the
       // founder AI console reads.
       if (req.query.withTotal === "1") {
-        const { severities, status } = options;
-        const counts = await portfolioSentinelService.countActiveAlerts(org.id, { severities, status });
+        const { severities, status, viewer } = options;
+        const counts = await portfolioSentinelService.countActiveAlerts(org.id, { severities, status, viewer });
         return res.json({ alerts, total: counts.total, bySeverity: counts.bySeverity });
       }
 
@@ -503,16 +508,17 @@ export function registerAIOperationsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const alertId = parseInt(routeParam(req.params.id));
-      const { action, resolution, userId } = req.body;
+      const { action, resolution } = req.body;
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
+      const viewer = await leadViewerForRequest(req);
       let alert;
       if (action === "acknowledge") {
-        alert = await portfolioSentinelService.acknowledgeAlert(org.id, alertId, userId);
+        alert = await portfolioSentinelService.acknowledgeAlert(org.id, alertId, await teamMemberIdOf(org.id, getUserId(req)), viewer);
       } else if (action === "resolve") {
-        alert = await portfolioSentinelService.resolveAlert(org.id, alertId, resolution);
+        alert = await portfolioSentinelService.resolveAlert(org.id, alertId, resolution, viewer);
       } else if (action === "dismiss") {
-        alert = await portfolioSentinelService.dismissAlert(org.id, alertId);
+        alert = await portfolioSentinelService.dismissAlert(org.id, alertId, viewer);
       }
       
       if (!alert) {
@@ -530,7 +536,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const org = req.organization;
       
       const { portfolioSentinelService } = await import("./services/portfolioSentinel");
-      const results = await portfolioSentinelService.monitorPortfolio(org.id);
+      const results = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await portfolioSentinelService.monitorPortfolio(org.id));
       
       res.json({ success: true, results, alertsGenerated: results.reduce((sum, r) => sum + r.alertsCreated, 0) });
     } catch (error) {
@@ -548,6 +554,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const documentData = req.body;
       
       const { documentIntelligenceService } = await import("./services/documentIntelligence");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId: documentData.propertyId, dealId: documentData.dealId }))) return Errors.notFound(res, "Record");
       const analysis = await documentIntelligenceService.uploadDocument(org.id, documentData);
       
       res.json(analysis);
@@ -565,7 +572,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const { documentIntelligenceService } = await import("./services/documentIntelligence");
       const documents = await documentIntelligenceService.getDocumentsByProperty(org.id, propertyId);
       
-      res.json(documents);
+      res.json(await linkedVisibleTo(org.id, await leadViewerForRequest(req), documents));
     } catch (error) {
       logger.error("Get document analysis error", error);
       Errors.internal(res, error);
@@ -717,7 +724,9 @@ export function registerAIOperationsRoutes(app: Express): void {
       const { propertyId } = req.body;
       
       const { buyerMatchingAIService } = await import("./services/buyerMatchingAI");
-      const matches = await buyerMatchingAIService.matchPropertyToBuyers(org.id, propertyId);
+      const viewer = await leadViewerForRequest(req);
+      if (!(await mayOpenRecord(org.id, viewer, { propertyId }))) return Errors.notFound(res, "Property");
+      const matches = await linkedVisibleTo(org.id, viewer, await buyerMatchingAIService.matchPropertyToBuyers(org.id, propertyId));
       
       res.json(matches);
     } catch (error) {
@@ -738,6 +747,7 @@ export function registerAIOperationsRoutes(app: Express): void {
       const org = req.organization;
       const { buyerProfileId } = req.body;
       
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { buyerProfileId }))) return Errors.notFound(res, "Buyer profile");
       const { buyerQualificationBotService } = await import("./services/buyerQualificationBot");
       const qualification = await buyerQualificationBotService.startQualification(org.id, buyerProfileId);
       
@@ -759,7 +769,7 @@ export function registerAIOperationsRoutes(app: Express): void {
         qualificationId,
       );
       
-      if (!qualification) {
+      if (!qualification || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { buyerProfileId: qualification.buyerProfileId }))) {
         return Errors.notFound(res, "Qualification");
       }
       res.json(qualification);

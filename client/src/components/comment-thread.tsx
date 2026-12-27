@@ -13,6 +13,7 @@ import { motion } from "@/lib/motion-features";
 import { fadeInUp } from "@/lib/animations";
 import { okOrThrow } from "@/lib/fetch-honesty";
 import { Verbs } from "@/lib/labels";
+import { mentionNotice } from "@/lib/mention-notice";
 
 interface Comment {
   id: number;
@@ -153,8 +154,10 @@ export function CommentThread({ entityType, entityId, currentUserId }: CommentTh
       const res = await apiRequest("POST", `/api/comments/${entityType}/${entityId}`, { content: commentContent });
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (posted: { notNotified?: string[] }) => {
       setInput("");
+      const notice = mentionNotice(posted.notNotified, "record");
+      if (notice) toast(notice);
       qc.invalidateQueries({ queryKey });
       qc.invalidateQueries({ queryKey: [...queryKey, "count"] });
     },

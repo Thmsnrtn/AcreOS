@@ -116,8 +116,9 @@ describe("every per-document endpoint passes the caller's org", () => {
 
 describe("the service filters on the organization, in reads and writes alike", () => {
   it("every per-document read goes through requireDoc", () => {
-    expect(service).toContain("private async requireDoc(documentId: number, organizationId: number)");
-    const at = service.indexOf("private async requireDoc");
+    // 2026-12-24: no longer private. The router reads the document through it to ask who may open it.
+    expect(service).toContain("async requireDoc(documentId: number, organizationId: number)");
+    const at = service.indexOf("async requireDoc(documentId");
     const body = service.slice(at, service.indexOf("\n  }", at));
     expect(body).toContain("eq(documentAnalysis.organizationId, organizationId)");
     expect(body, "requireDoc does not refuse").toContain("throw new DocumentNotInOrgError");

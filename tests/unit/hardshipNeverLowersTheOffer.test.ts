@@ -117,6 +117,8 @@ const PRESSURE: ReadonlyArray<[RegExp, string]> = [
   [/favor acting now/i, "Highlight conditions that favor acting now"],
   [/ultra-motivated/i, "Ultra-motivated sellers"],
   [/isn't a lowball/i, "The 25-cent offer isn't a lowball"],
+  [/offer fast/i, "Look up the owner and make an offer fast"],
+  [/golden combination/i, "Out-of-state + delinquent = golden combination"],
 ];
 /** Sentences that forbid the phrase, or press nobody who is selling land. */
 const ALLOWED: ReadonlyArray<[string, RegExp]> = [

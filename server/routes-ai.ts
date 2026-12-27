@@ -12,7 +12,7 @@ import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { countPaxMessage, type PaxMessage } from "./services/paxMessageCount";
-import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, PaxAiPausedError } from "./ai/executive";
+import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, outOfCreditMessage, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
 import { preparePaxAttachments } from "./ai/paxAttachments";
 import { resolvePaxMentions } from "./ai/paxMentions";
@@ -20,7 +20,11 @@ import { isTranscriptionConfigured, transcribeAudio } from "./services/audioTran
 import { summariseCostSavings } from "./services/aiCostSavings";
 import { computeNextPromptRun } from "./services/promptSchedule";
 import { storage, db } from "./storage";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { usersToSkip, type NoticeSubject } from "./services/noticeLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
+import { rowsInLeadScope } from "./storage/leadScope";
+import { mayActOnNudge, openNudgesFor } from "./services/paxNudges";
 import { promptTaskAsSeenBy, taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
 import { eq, sql, and } from "drizzle-orm";
 import type { SubscriptionTier } from "./services/usageLimits";
@@ -118,7 +122,7 @@ export function registerAIRoutes(app: Express): void {
   // table has other live writers); nothing customer-facing writes it now.
 
   // Background agent statuses for the founder's agent console. FOUNDER-ONLY:
-  // agent_runs holds AcreOS's own background jobs, not one org's rows.
+  // agent_runs holds Eighty Chains' own background jobs, not one org's rows.
   api.get("/api/agents/status", isAuthenticated, getOrCreateOrg, requireFounder, async (req, res) => {
     try {
       const statuses = await storage.getAgentStatuses();
@@ -141,7 +145,7 @@ export function registerAIRoutes(app: Express): void {
     if (req.query.channel && typeof req.query.channel === 'string') {
       filters.channel = req.query.channel;
     }
-    const conversations = await storage.getConversations(org.id, filters);
+    const conversations = await rowsInLeadScope(org.id, await assignedLeadScopeForRequest(req), await storage.getConversations(org.id, filters), (c) => c.leadId);
     res.json(conversations);
   });
   
@@ -151,7 +155,7 @@ export function registerAIRoutes(app: Express): void {
     // F-D31 IDOR fix: gate messages by conversation ownership so a user can't
     // read another org's chat by guessing the conversation id.
     const conv = await storage.getConversation(org.id, conversationId);
-    if (!conv) return Errors.notFound(res, "Conversation");
+    if (!conv || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId: conv.leadId }))) return Errors.notFound(res, "Conversation");
     const messages = await storage.getMessages(conversationId);
     res.json(messages);
   });
@@ -164,7 +168,7 @@ export function registerAIRoutes(app: Express): void {
     const org = req.organization;
     const conversationId = Number(routeParam(req.params.id));
     const conv = await storage.getConversation(org.id, conversationId);
-    if (!conv) return Errors.notFound(res, "Conversation");
+    if (!conv || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { leadId: conv.leadId }))) return Errors.notFound(res, "Conversation");
 
     const allowedStatuses = new Set(["active", "closed", "escalated"]);
     const nextStatus = typeof req.body?.status === "string" ? req.body.status : null;
@@ -444,12 +448,12 @@ export function registerAIRoutes(app: Express): void {
       if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: `error at ${step}` });
       if (error instanceof ProviderCreditError) {
         logger.error(`[AI Chat] provider out of credits at step=${step}`, error);
-        // AcreOS's PROVIDER account is out of credits — a dependency outage,
+        // Eighty Chains' PROVIDER account is out of credits — a dependency outage,
         // not the customer's balance. It was a 402, which the client renders
         // as "Insufficient credits." to a customer who has plenty.
         return Errors.serviceUnavailable(
           res,
-          "The AI provider is temporarily out of credits. We've been notified — please try again shortly.",
+          outOfCreditMessage(error.onOwnKey),
         );
       }
       if (error instanceof PaxAiPausedError) {
@@ -712,22 +716,20 @@ export function registerAIRoutes(app: Express): void {
         return;
       }
       logger.error(`AI Stream error at step=${step}`, error instanceof Error ? error : undefined);
-      const providerOutOfCredits =
-        "The AI provider is temporarily out of credits. We've been notified — please try again shortly.";
       if (!res.headersSent) {
         // Nothing has gone out yet: an ordinary refusal, as /api/ai/chat gives.
         res.removeHeader("Content-Type");
         if (error instanceof PaxAiPausedError) {
           return refusePaxPaused(res, error);
         }
-        if (error instanceof ProviderCreditError) return Errors.serviceUnavailable(res, providerOutOfCredits);
+        if (error instanceof ProviderCreditError) return Errors.serviceUnavailable(res, outOfCreditMessage(error.onOwnKey));
         return Errors.internal(res, error);
       }
       const reason =
         error instanceof PaxAiPausedError
           ? error.message
           : error instanceof ProviderCreditError
-            ? providerOutOfCredits
+            ? outOfCreditMessage(error.onOwnKey)
             : "Something went wrong on our side and Pax couldn't finish this answer. Please try again.";
       res.write(`data: ${JSON.stringify({ type: "error", error: reason })}\n\n`);
       res.end();
@@ -1293,22 +1295,7 @@ export function registerAIRoutes(app: Express): void {
 
   api.get("/api/ai/nudges", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization;
-      const user = req.user;
-      const userId = user?.id || user?.id;
-      const { paxNudges } = await import("@shared/schema");
-      const { eq: _eq, and: _and, isNull, or: _or, lte: _lte, sql: _sql } = await import("drizzle-orm");
-      const now = clock.now();
-      const nudges = await db.select().from(paxNudges)
-        .where(_and(
-          _eq(paxNudges.organizationId, org.id),
-          isNull(paxNudges.dismissedAt),
-          // Exclude snoozed nudges (snoozedUntil IS NULL OR snoozedUntil < NOW)
-          _or(isNull(paxNudges.snoozedUntil), _lte(paxNudges.snoozedUntil, now))
-        ))
-        .orderBy(paxNudges.priority, paxNudges.createdAt)
-        .limit(5);
-      res.json(nudges);
+      res.json(await openNudgesFor(req.organization.id, await leadViewerForRequest(req)));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -1317,8 +1304,10 @@ export function registerAIRoutes(app: Express): void {
   api.post("/api/ai/nudges/:id/dismiss", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const { paxNudges } = await import("@shared/schema");
-      const { eq: _eq } = await import("drizzle-orm");
-      const { and: _and } = await import("drizzle-orm");
+      const { eq: _eq, and: _and } = await import("drizzle-orm");
+      const nudgeId = parseInt(routeParam(req.params.id));
+      const orgId = getOrganizationId(req as AuthenticatedRequest);
+      if (!(await mayActOnNudge(orgId, await leadViewerForRequest(req), nudgeId))) return res.json({ success: true });
       // Tenant-scoped: keyed on id alone, this dismissed any organization's
       // nudge — a caller could silence every other tenant's Pax nudges by
       // walking the id space (2026-09-04).
@@ -1327,8 +1316,8 @@ export function registerAIRoutes(app: Express): void {
         .set({ dismissedAt: clock.now() })
         .where(
           _and(
-            _eq(paxNudges.id, parseInt(routeParam(req.params.id))),
-            _eq(paxNudges.organizationId, getOrganizationId(req as AuthenticatedRequest)),
+            _eq(paxNudges.id, nudgeId),
+            _eq(paxNudges.organizationId, orgId),
           ),
         );
       res.json({ success: true });
@@ -1389,13 +1378,13 @@ export function registerAIRoutes(app: Express): void {
       // credentials anyway, encrypted them, stored them and answered
       // `status: "connected"`, so a customer could hand over their DocuSign or
       // QuickBooks secrets and be told the integration was live. Taking custody
-      // of a third-party credential AcreOS has no code to use is responsibility
+      // of a third-party credential Eighty Chains has no code to use is responsibility
       // assumed for nothing, and it is the customer who carries the loss if it
       // leaks.
       if (def.availability === "planned") {
         return Errors.badRequest(
           res,
-          `${def.name} is not implemented yet, so AcreOS will not take your credentials for it. ` +
+          `${def.name} is not implemented yet, so Eighty Chains will not take your credentials for it. ` +
             "The catalog lists it because it is intended, not because it is available.",
           { connectorId, availability: "planned" },
         );
@@ -1439,7 +1428,7 @@ export function registerAIRoutes(app: Express): void {
       // silently broken.
       //
       // There is no per-connector adapter to probe with yet (see
-      // CONNECTOR_REGISTRY.availability), so the honest answer is that AcreOS
+      // CONNECTOR_REGISTRY.availability), so the honest answer is that Eighty Chains
       // cannot verify this. The attempt is still recorded, because "when did we
       // last look" is true and useful; what is not returned is a verdict.
       const { getConnector } = await import("./services/connectors/registry");
@@ -1452,7 +1441,7 @@ export function registerAIRoutes(app: Express): void {
         verified: false,
         testedAt: clock.now(),
         message:
-          `AcreOS cannot verify the ${def?.name ?? connectorId} connection: there is no ` +
+          `Eighty Chains cannot verify the ${def?.name ?? connectorId} connection: there is no ` +
           "adapter behind this connector to call, so a reachability check would be " +
           "reporting on nothing. Stored credentials are unchanged.",
       });
@@ -2158,7 +2147,8 @@ export function registerAIRoutes(app: Express): void {
   // ============================================
 
   // Map of orgId → Set of SSE response objects
-  const obsClients = new Map<number, Set<any>>();
+  // Each open stream, and who is reading it.
+  const obsClients: ObservationStreams = new Map();
   (global as any).__paxObsClients = obsClients;
 
   api.get("/api/pax/observations/stream", isAuthenticated, getOrCreateOrg, (req, res) => {
@@ -2170,18 +2160,18 @@ export function registerAIRoutes(app: Express): void {
     res.flushHeaders();
 
     const MAX_CLIENTS_PER_ORG = 10;
-    if (!obsClients.has(org.id)) obsClients.set(org.id, new Set());
+    if (!obsClients.has(org.id)) obsClients.set(org.id, new Map());
     const orgSet = obsClients.get(org.id)!;
 
     // Evict oldest client if at cap (oldest = first inserted, but Set doesn't track order;
     // if at cap, reject this new connection gracefully instead of evicting silently)
     if (orgSet.size >= MAX_CLIENTS_PER_ORG) {
       // Remove the first (oldest) client to make room
-      const oldest = orgSet.values().next().value;
+      const oldest = orgSet.keys().next().value;
       try { oldest?.end(); } catch {}
-      orgSet.delete(oldest);
+      if (oldest) orgSet.delete(oldest);
     }
-    orgSet.add(res);
+    orgSet.set(res, getUserId(req as AuthenticatedRequest));
 
     // Heartbeat every 25s
     const heartbeat = setInterval(() => {
@@ -2196,12 +2186,20 @@ export function registerAIRoutes(app: Express): void {
 
 }
 
-// Push a new observation to all connected SSE clients for an org
-export function pushObservationSSE(orgId: number, observation: any) {
-  const clients: Set<any> | undefined = (global as any).__paxObsClients?.get(orgId);
-  if (!clients || clients.size === 0) return;
+type ObservationStreams = Map<number, Map<Response, string>>;
+
+/**
+ * Push something Pax noticed to the org's open streams. A member limited to
+ * their assigned leads is skipped when `about` is someone else's lead. Throws
+ * when nobody can say who is limited; both callers treat a push as best-effort.
+ */
+export async function pushObservationSSE(orgId: number, observation: Record<string, unknown>, about: NoticeSubject): Promise<void> {
+  const streams = (global as { __paxObsClients?: ObservationStreams }).__paxObsClients?.get(orgId);
+  if (!streams || streams.size === 0) return;
+  const skip = await usersToSkip(orgId, about);
   const payload = `data: ${JSON.stringify(observation)}\n\n`;
-  for (const res of clients) {
+  for (const [res, userId] of streams) {
+    if (skip.has(userId)) continue;
     try { res.write(payload); } catch {}
   }
 }

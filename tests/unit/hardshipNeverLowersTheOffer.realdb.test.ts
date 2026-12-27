@@ -146,6 +146,16 @@ describeReal("two sellers, one price (real DB)", () => {
     expect((await plan(at.calm))?.recommendedOffer).toBe(37_254); // 38,000 ÷ 1.02
   });
 
+  it("saving a target profit keeps every other underwriting rule the customer saved", async () => {
+    const read = async () => (await db.select().from(s.organizations).where(eq(s.organizations.id, org)))[0].underwritingDefaults;
+    const before = await read();
+    // Rules this screen doesn't send.
+    const others = { ...before, flip: { maoRulePct: 65 }, landDeal: { ...before?.landDeal, closingAtBuyPct: 3, holdMonths: 9 } };
+    await db.update(s.organizations).set({ underwritingDefaults: others }).where(eq(s.organizations.id, org));
+    expect((await request(await app()).patch("/api/me/underwriting-defaults").send({ targetProfitPct: 30 })).status).toBe(200);
+    expect(await read()).toEqual({ ...others, landDeal: { ...others.landDeal, targetProfitPct: 30 } });
+  });
+
   it("no value on file is a refusal, not a plan with a blank price", async () => {
     const { negotiationOrchestrator } = await import("../../server/services/negotiationOrchestrator");
     h.tool = { name: "build_negotiation_plan", args: { property_id: "0" } };

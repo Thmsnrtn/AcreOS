@@ -233,7 +233,7 @@ export function NotificationPreferences() {
                   ? "Blocked in your browser settings — allow notifications for this site to turn this on."
                   : push.isSubscribed
                     ? "This device receives urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap."
-                    : "Get urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap, even when AcreOS is closed."}
+                    : "Get urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap, even when Eighty Chains is closed."}
               </p>
             </div>
             <Switch

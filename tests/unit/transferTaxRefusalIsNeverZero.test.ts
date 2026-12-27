@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   property: null as null | Record<string, unknown>,
 }));
 
+// 2026-12-21: these routes also ask whether the caller is limited to their assigned leads. This one is not.
+vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}), assignedLeadScopeForRequest: async () => undefined }));
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (req: { user?: unknown }, _s: unknown, n: () => void) => {
     req.user = { id: "u1" };

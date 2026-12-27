@@ -53,7 +53,7 @@ export function buildIgnitionDrafts(input: IgnitionDraftInput): IgnitionDrafts {
     ``,
     `Land investors (and anyone buying rural land) usually have to check 5+ separate government sites to answer "is this lot buildable / in a flood zone / wet?". This does it in one search. Try it on a parcel in ${ex}: ${toolUrl}`,
     ``,
-    `It's free and stays free — it's the front door to a paid platform (AcreOS) that does the full workflow, but the parcel report itself needs no account. Every report is real government data with the source cited; it leaves a field blank rather than guess.`,
+    `It's free and stays free — it's the front door to a paid platform (Eighty Chains) that does the full workflow, but the parcel report itself needs no account. Every report is real government data with the source cited; it leaves a field blank rather than guess.`,
     ``,
     `Feedback welcome, especially from people who actually do land due diligence — what's missing?`,
   ].join("\n");

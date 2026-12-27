@@ -18,6 +18,7 @@ import { clock } from "../utils/clock";
 import { liveNote } from "./liveNotes";
 import { openNote } from "./openNotes";
 import { inLeadScope, type AssignedLeadScope } from "./leadScope";
+import type { LeadViewer } from "../services/noticeLeadScope";
 
 /** Activity about a lead outside the scope is left out (its description names the lead). */
 export function activityInLeadScope(orgId: number, leadScope: AssignedLeadScope | undefined) {
@@ -32,9 +33,10 @@ export function activityInLeadScope(orgId: number, leadScope: AssignedLeadScope 
 }
 
 export const workspaceActivityRepo = {
-  // Dashboard Stats. `leadScope` narrows the lead count and the lead entries of
-  // the activity list to one team member's assigned leads.
-  async getDashboardStats(orgId: number, leadScope?: AssignedLeadScope) {
+  // Dashboard Stats. A `viewer` limited to their assigned leads gets their own
+  // lead count, and the activity they may see.
+  async getDashboardStats(orgId: number, viewer: LeadViewer = {}) {
+    const leadScope = viewer.scope;
     const [leadCount] = await db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), inLeadScope(leadScope)));
     const [propertyCount] = await db.select({ count: count() }).from(properties)
       .where(and(eq(properties.organizationId, orgId), eq(properties.status, "owned")));
@@ -47,10 +49,13 @@ export const workspaceActivityRepo = {
     const monthlyRevenue = activeNotes.reduce((sum, note) => sum + Number(note.monthlyPayment || 0), 0);
     
     // Get recent activity
-    const recentActivity = await db.select().from(activityLog)
-      .where(and(eq(activityLog.organizationId, orgId), activityInLeadScope(orgId, leadScope)))
-      .orderBy(desc(activityLog.createdAt))
-      .limit(10);
+    // Lazy: the rule reads through storage, which this file is part of.
+    const recentActivity = leadScope
+      ? await (await import("../services/activityForViewer")).activityForViewer(orgId, viewer, { limit: 10 })
+      : await db.select().from(activityLog)
+          .where(eq(activityLog.organizationId, orgId))
+          .orderBy(desc(activityLog.createdAt))
+          .limit(10);
     
     // H-DEF-4: the acquired book joins the dashboard stats, labelled as its
     // own book. The hybrid walk found this surface serviced-only, so an org

@@ -1,8 +1,8 @@
 /**
  * Autonomous Deal Machine (EPIC 2 — 24/7 Agent)
  *
- * The single biggest differentiator in AcreOS:
- * "Set your criteria once. AcreOS works while you sleep. New warm leads every morning."
+ * The single biggest differentiator in Eighty Chains:
+ * "Set your criteria once. Eighty Chains works while you sleep. New warm leads every morning."
  *
  * Expert land investing wisdom integrated throughout:
  *
@@ -34,7 +34,7 @@
  * EXPERT INSIGHT — The Morning Briefing:
  *   Top investors review their pipeline every morning before doing anything else.
  *   The 5-minute morning review determines the day's priorities.
- *   AcreOS automates this with AI — the user wakes up to a curated action list.
+ *   Eighty Chains automates this with AI — the user wakes up to a curated action list.
  *
  * Runs once per UTC day from 1 AM UTC. Morning briefing fires at 7 AM CT (13 UTC).
  */
@@ -533,7 +533,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 1,
       action: `Review ${overnightActivity.hotDealsFound} hot deal(s) found overnight`,
-      reason: `AcreOS found ${overnightActivity.hotDealsFound} high-motivation opportunity(ies) while you slept`,
+      reason: `Eighty Chains found ${overnightActivity.hotDealsFound} high-motivation opportunity(ies) while you slept`,
       urgency: "critical",
       // `/deal-hunter` was retired 2026-06-08 and survives only as a Redirect
       // chain (→ /deals/discover → /deals). Point at the destination directly:
@@ -546,7 +546,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 2,
       action: `Follow up on ${offersAwaitingResponse} offer(s) awaiting seller response`,
-      reason: "Offers older than 5 days need a phone call — silence often means they're considering",
+      reason: "An offer older than 5 days is worth a polite phone call to see whether the owner has questions",
       urgency: "critical",
       link: "/deals",
     });
@@ -556,7 +556,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 3,
       action: `Re-engage ${leadsGoingCold.length} warm lead(s) before they go cold`,
-      reason: "These leads haven't been contacted in 25+ days — sending a new touch today doubles response odds",
+      reason: "These leads haven't been contacted in 25+ days — reach out today, before they forget you",
       urgency: "high",
       link: "/leads",
     });
@@ -576,7 +576,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 5,
       action: `Call your top ${Math.min(3, hotLeads.length)} hot lead(s) this morning`,
-      reason: "Hot leads contacted within 24 hours have 3x higher close rates",
+      reason: "Call your hottest leads first, while they are expecting to hear from you",
       urgency: "medium",
       link: "/leads",
     });
@@ -604,8 +604,8 @@ async function collectEnhancedBriefingData(
   if (topActions.length === 0) {
     topActions.push(
       { priority: 1, action: "Review your target county market data", reason: "Stay ahead of price trends", urgency: "medium", link: "/counties" },
-      { priority: 2, action: "Send this week's outreach batch", reason: "Consistency is the #1 predictor of deal flow", urgency: "medium", link: "/campaigns" },
-      { priority: 3, action: "Update your target county criteria", reason: "Fine-tuning your criteria improves lead quality 2–3x", urgency: "medium", link: "/counties" }
+      { priority: 2, action: "Send this week's outreach batch", reason: "Steady weekly outreach keeps new conversations coming in", urgency: "medium", link: "/campaigns" },
+      { priority: 3, action: "Update your target county criteria", reason: "Tighter criteria leave you fewer poor-fit leads to sort through", urgency: "medium", link: "/counties" }
     );
   }
 
@@ -652,7 +652,7 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
       <div style="font-size: 11px; color: ${urgencyColors[a.urgency]}; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;">${urgencyLabels[a.urgency]}</div>
       <div style="font-size: 15px; font-weight: 600; color: #1a1a1a; margin: 4px 0;">${a.action}</div>
       <div style="font-size: 13px; color: #6b7280;">${a.reason}</div>
-      <a href="${appUrl}${a.link}" style="font-size: 12px; color: #3b82f6; text-decoration: none;">View in AcreOS →</a>
+      <a href="${appUrl}${a.link}" style="font-size: 12px; color: #3b82f6; text-decoration: none;">View in Eighty Chains →</a>
     </div>`
     )
     .join("");
@@ -715,7 +715,7 @@ ${overnightTiles
     <div style="display: flex; justify-content: space-between; align-items: center;">
       <div>
         <h1 style="color: white; margin: 0; font-size: 22px;">☀️ Good Morning, ${data.recipientName}</h1>
-        <p style="color: rgba(255,255,255,0.75); margin: 6px 0 0; font-size: 13px;">${data.date} · AcreOS Autonomous Briefing</p>
+        <p style="color: rgba(255,255,255,0.75); margin: 6px 0 0; font-size: 13px;">${data.date} · Eighty Chains Autonomous Briefing</p>
       </div>
       <div style="text-align: right;">
         <div style="color: white; font-size: 28px; font-weight: 800;">${data.pipeline.totalPipelineValue > 0 ? "$" + (data.pipeline.totalPipelineValue / 1000).toFixed(0) + "K" : "—"}</div>
@@ -774,11 +774,11 @@ ${overnightTiles
   </div>
 
   <div style="text-align: center; margin: 20px 0;">
-    <a href="${appUrl}/dashboard" style="display: inline-block; background: #174B40; color: white; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">Open AcreOS →</a>
+    <a href="${appUrl}/dashboard" style="display: inline-block; background: #174B40; color: white; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">Open Eighty Chains →</a>
   </div>
 
   <p style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 16px;">
-    AcreOS Autonomous Briefing for ${data.orgName}<br>
+    Eighty Chains Autonomous Briefing for ${data.orgName}<br>
     <a href="${appUrl}/settings/notifications" style="color: #9ca3af;">Manage preferences</a> · <a href="${appUrl}/today" style="color: #9ca3af;">View full briefing online</a>
   </p>
 </body>
@@ -788,20 +788,20 @@ ${overnightTiles
 // Rotating expert wisdom — one per day of year
 function getDailyWisdom(): string {
   const wisdomList = [
-    "The #1 mistake new real estate investors make: sending one letter and giving up. The investor who sends 5 touches gets 4–5× the deals of someone who sends 1.",
-    "Out-of-state owner + tax delinquency = the golden combination. These sellers don't know local market value AND they're financially stressed. Offer fast.",
-    "Price at 25–35% of market value. Sounds crazy until you realize the seller paid $800 in 1987 and you're offering $3,000. That's found money to them.",
-    "Owner financing is where the real money is. Buy cash at 30%, sell on terms at 80%. The monthly payment becomes passive income that never stops.",
-    "County selection matters more than any other variable. A mediocre deal in a great county beats a great deal in a dead county every time.",
+    "An easy mistake is to send one letter and give up. Plan several polite contacts before you move on, and stop when an owner says no.",
+    "An out-of-state owner behind on property tax may be glad to hear from a buyer. Make a clear, fair offer, and give them time to check it.",
+    "25–35% of market value is a common starting point for a cash offer, not a rule. Check it against recent sales, and be ready to explain how you got there.",
+    "Selling on terms trades cash today for monthly payments over several years. Those payments last only as long as the buyer keeps paying, so check the buyer and keep the paperwork clean.",
+    "Choose the county before the parcel. A cheap parcel is no bargain in a county where nothing sells.",
     "The 5-minute rule: if you can't explain the deal to someone in 5 minutes, you don't understand it well enough to buy it.",
-    "Your best buyers are people who want land but can't qualify for a bank loan. They'll pay a premium for owner financing. That's your market.",
+    "Many banks do not lend on raw land. Offering owner financing opens your listing to buyers who cannot pay cash.",
     "Due diligence checklist: access road? Utilities available? Flood zone? Zoning? Environmental issues? If any of these are 'no / unknown', price accordingly.",
-    "The deals you DON'T do are just as important as the ones you do. Discipline in county selection and pricing prevents 90% of problems.",
-    "Passive income from land notes is the most underrated wealth-building strategy in real estate. No toilets, no tenants, no trash.",
-    "Your mailing list IS your business. A high-quality tax delinquent list in a good county is worth more than almost any other asset in real estate investing.",
-    "Speed of response matters enormously. If a seller calls after seeing your letter, call back the same day and be ready to answer questions.",
-    "Know how you worked out your offer before you call. A seller who understands the number is more likely to trust the buyer.",
-    "Consistency compounds. 500 letters a month for 12 months beats 6,000 letters in one month. Predictable deal flow requires predictable input.",
+    "The deals you DON'T do are just as important as the ones you do. Pass when the county or the price does not fit your rules.",
+    "A land note has no tenants and no repairs, but it still needs work: record every payment, and call early when one is late.",
+    "Your mailing list IS your business. Keep it clean: remove duplicates, fix bad addresses, and take off anyone who asks.",
+    "When a seller calls after seeing your letter, call back the same day, while your offer is still in front of them.",
+    "Decide the most you will pay before you call. It is easier to raise an offer calmly than to walk back one you cannot afford.",
+    "Mail on a steady schedule you can keep up. Replies you have time to answer are worth more than a pile you do not.",
     "An LLC protects you, but more importantly — having a business entity signals professionalism to sellers and title companies. Set it up before your first deal.",
   ];
 
@@ -962,13 +962,13 @@ export async function sendEnhancedMorningBriefings(): Promise<{ sent: number; fa
       const subject =
         hotCount > 0
           ? `☀️ ${hotCount} hot deal(s) overnight + your morning briefing`
-          : `☀️ Your AcreOS morning briefing — ${data.date}`;
+          : `☀️ Your Eighty Chains morning briefing — ${data.date}`;
 
       await emailService.sendEmail({
         to: data.recipientEmail,
         subject,
         html,
-        text: `Good morning, ${data.recipientName}! AcreOS found ${hotCount} hot deals overnight. Pipeline: ${data.pipeline.activeDeals} active deals, ${data.pipeline.hotLeads} hot leads. Top action: ${data.topActions[0]?.action || "Review your pipeline"}`,
+        text: `Good morning, ${data.recipientName}! Eighty Chains found ${hotCount} hot deals overnight. Pipeline: ${data.pipeline.activeDeals} active deals, ${data.pipeline.hotLeads} hot leads. Top action: ${data.topActions[0]?.action || "Review your pipeline"}`,
       });
 
       sent++;

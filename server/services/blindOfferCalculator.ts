@@ -878,12 +878,12 @@ function buildHybridRecommendation(
       : "the assumed hold";
 
   if (preferOwnerFinance || ownerFinance.roi > cashFlip.roi * 1.5) {
-    return `Owner Finance (Recommended): ${ownerFinance.roi}% ROI over 7 years vs. ${cashFlip.roi}% ROI from a cash flip. Down payment of $${ownerFinance.downPayment.toLocaleString()} recoups your entire acquisition cost on day 1. Then collect $${ownerFinance.monthlyPayment.toLocaleString()}/month for 84 months — pure passive income. This is how the industry standard model builds wealth compoundingly.`;
+    return `Owner Finance (Recommended): ${ownerFinance.roi}% ROI over 7 years vs. ${cashFlip.roi}% ROI from a cash flip. Down payment of $${ownerFinance.downPayment.toLocaleString()} comes in at closing, then $${ownerFinance.monthlyPayment.toLocaleString()}/month for 84 months. These figures assume the buyer makes every payment.`;
   }
   // The hold reads from the scenario rather than a literal "~45 days": the hold
   // is now an operator-settable rule, and a sentence that contradicts the
   // number above it is its own small fabrication.
-  return `Cash Flip (Recommended for capital recycling): ${cashFlip.roi}% ROI in ${holdDescription}. Deploy capital immediately into the next deal. Once you have 10-20 successful flips and understand the market, transition to owner financing to build the note portfolio that generates true passive income.`;
+  return `Cash Flip (Recommended for capital recycling): ${cashFlip.roi}% ROI in ${holdDescription}. Your cash comes back sooner and can go into the next deal. These figures assume the parcel sells at the projected price.`;
 }
 
 // ---------------------------------------------------------------------------

@@ -64,7 +64,7 @@ export const metaAdProvider = {
 
     try {
       const body = new URLSearchParams({
-        name: `AcreOS: ${spec.objective}`.slice(0, 120),
+        name: `Eighty Chains: ${spec.objective}`.slice(0, 120),
         objective: mapMetaObjective(spec.objective),
         // THE safety line: real campaign, real budget bound, NEVER started by
         // the machine. The founder flips it live in Ads Manager.

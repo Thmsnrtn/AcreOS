@@ -227,7 +227,7 @@ export class DocumentIntelligenceService {
    * through here, so a new method cannot accidentally reintroduce the bare-id
    * lookup this file was built on.
    */
-  private async requireDoc(documentId: number, organizationId: number): Promise<DocumentAnalysis> {
+  async requireDoc(documentId: number, organizationId: number): Promise<DocumentAnalysis> {
     const [doc] = await db
       .select()
       .from(documentAnalysis)

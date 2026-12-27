@@ -112,7 +112,12 @@ describe.runIf(realDbAvailable)("the full export", () => {
   it("leaves out identity numbers, screening records and internal keys, and says so", async () => {
     const [tenant] = await parsed("tenants.csv");
     for (const c of ["dateOfBirth", "governmentIdLast4", "screeningCreditScore", "screeningHasPriorEviction", "screeningHasCriminalRecord", "screeningIncomeMonthly", "screeningCriteriaMet", "organizationId"]) expect(Object.keys(tenant), c).not.toContain(c);
-    expect(await text("tenants.csv")).not.toMatch(/1980-02-03|9876|612|4321/);
+    // Every cell but the ones that are random here: an id or a timestamp can hold
+    // "612" or "4321" by chance, which failed CI with nothing leaked (2026-12-24).
+    const random = ["id", "lastName", "createdAt", "updatedAt"];
+    const cells = Object.entries(tenant).filter(([column]) => !random.includes(column));
+    expect(cells.length).toBe(Object.keys(tenant).length - random.length);
+    expect(cells.map(([, value]) => value).join("\n")).not.toMatch(/1980-02-03|9876|612|4321/);
     expect(await text("rent-payments.csv")).not.toContain(`op-${MINE}`);
     expect(await text("README.md")).toMatch(/Not in this archive: tenants' dates of birth, ID digits and\s+screening records/);
   });

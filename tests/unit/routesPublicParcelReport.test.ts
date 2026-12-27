@@ -240,7 +240,7 @@ describe("page routes", () => {
     const shell = path.join(os.tmpdir(), `acreos-test-shell-${Date.now()}.html`);
     fs.writeFileSync(
       shell,
-      `<html><head><title>AcreOS</title><meta name="description" content="generic" /></head><body><div id="root"></div></body></html>`,
+      `<html><head><title>Eighty Chains</title><meta name="description" content="generic" /></head><body><div id="root"></div></body></html>`,
     );
     h.shellPath = shell;
     h.getExistingReport.mockResolvedValue(REPORT);
@@ -260,7 +260,7 @@ describe("page routes", () => {
     const shell = path.join(os.tmpdir(), `acreos-test-shell-${Date.now()}.html`);
     fs.writeFileSync(
       shell,
-      `<html><head><title>AcreOS</title></head><body></body></html>`,
+      `<html><head><title>Eighty Chains</title></head><body></body></html>`,
     );
     h.shellPath = shell;
     h.getExistingReport.mockResolvedValue(null);

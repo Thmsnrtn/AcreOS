@@ -94,7 +94,7 @@ const CURRENT_YEAR = new Date().getFullYear();
 const DEFAULT_YEAR = CURRENT_YEAR - 1; // Most users want the previous tax year
 
 export default function NotesTaxReadinessPage() {
-  useDocumentTitle("Tax readiness — AcreOS");
+  useDocumentTitle("Tax readiness — Eighty Chains");
   const { toast } = useToast();
   const [taxYear, setTaxYear] = useState(DEFAULT_YEAR);
   const [batchResult, setBatchResult] = useState<BatchResponse | null>(null);

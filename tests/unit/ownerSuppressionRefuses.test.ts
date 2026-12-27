@@ -22,27 +22,27 @@ vi.mock("../../server/services/trust/ownerSuppression", async () => {
   const { ProviderNotContactedError } = await import("../../server/services/actions/outwardAction");
   class OwnerSuppressedError extends ProviderNotContactedError {
     constructor(channel: string) {
-      super(`Not sent: this owner asked AcreOS to stop all contact (${channel}).`);
+      super(`Not sent: this owner asked Eighty Chains to stop all contact (${channel}).`);
       this.name = "OwnerSuppressedError";
     }
   }
   return {
     OwnerSuppressedError,
-    OWNER_OPTOUT_REASON: "Owner opt-out request on file with AcreOS",
+    OWNER_OPTOUT_REASON: "Owner opt-out request on file with Eighty Chains",
     assertOwnerContactAllowed: vi.fn(async (channel: string, ids: any) => {
       guardCalls.push({ channel, ids });
       if (isSuppressed(ids)) throw new OwnerSuppressedError(channel);
     }),
     ownerContactRefusal: vi.fn(async (channel: string, ids: any) => {
       guardCalls.push({ channel, ids });
-      return isSuppressed(ids) ? `Not sent: this owner asked AcreOS to stop all contact (${channel}).` : null;
+      return isSuppressed(ids) ? `Not sent: this owner asked Eighty Chains to stop all contact (${channel}).` : null;
     }),
     stampOwnerSuppression: vi.fn(async (rows: any[]) => {
       let suppressedCount = 0;
       const out = rows.map((r) => {
         if (!isSuppressed({ email: r.email, phone: r.phone, addressLine1: r.address, zip: r.zip })) return r;
         suppressedCount += 1;
-        return { ...r, doNotContact: true, optOutReason: "Owner opt-out request on file with AcreOS" };
+        return { ...r, doNotContact: true, optOutReason: "Owner opt-out request on file with Eighty Chains" };
       });
       return { rows: out, suppressedCount };
     }),

@@ -49,6 +49,8 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { ActivationRefused } from "./services/notes/originationGate";
 import { liveNote } from "./storage/liveNotes";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 /**
  * The one mapping of an activation refusal to its response, shared by the
@@ -733,7 +735,7 @@ export function registerFinanceRoutes(app: Express): void {
     const org = req.organization;
     const noteId = Number(routeParam(req.params.id));
     const note = await storage.getNote(org.id, noteId);
-    if (!note) return Errors.notFound(res, "Note");
+    if (!note || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
     const reminders = await storage.getRemindersForNote(org.id, noteId);
     res.json(reminders);
@@ -749,6 +751,8 @@ export function registerFinanceRoutes(app: Express): void {
       if (!validTypes.includes(type)) {
         return Errors.badRequest(res, "Invalid reminder type");
       }
+      
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
       
       const result = await financeAgentService.sendManualReminder(noteId, org.id, type);
       
@@ -865,7 +869,7 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const noteId = Number(routeParam(req.params.id));
       const note = await storage.getNote(org.id, noteId);
-      if (!note) return Errors.notFound(res, "Note");
+      if (!note || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
       const reminders = await storage.getRemindersForNote(org.id, noteId);
       // Delinquency is DERIVED from the payment record at read time (the
@@ -920,6 +924,7 @@ export function registerFinanceRoutes(app: Express): void {
       
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
       const validActions = ["send_reminder", "escalate", "record_contact", "waive_fee", "set_payment_plan"];
       if (!validActions.includes(action)) {
@@ -1710,7 +1715,7 @@ export function registerFinanceRoutes(app: Express): void {
     try {
       const { ltvMonitorService } = await import("./services/ltvMonitor");
       const org = req.organization;
-      const report = await ltvMonitorService.getOrgLTVReport(org.id);
+      const report = await ltvMonitorService.getOrgLTVReport(org.id, await leadViewerForRequest(req));
       res.json(report);
     } catch (e) {
       Errors.internal(res, e);
@@ -1724,6 +1729,7 @@ export function registerFinanceRoutes(app: Express): void {
       const noteId = Number(routeParam(req.params.id));
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
 
       const PDFDocument = (await import("pdfkit")).default;
       const doc = new PDFDocument({ margin: 50, size: "LETTER" });
@@ -1813,6 +1819,7 @@ export function registerFinanceRoutes(app: Express): void {
       // returns null and answers 404, which is also the right disclosure
       // posture — it does not reveal that the id exists elsewhere.
       const organizationId = getOrganizationId(req as AuthenticatedRequest);
+      if (!(await mayOpenRecord(organizationId, await leadViewerForRequest(req), { noteId: parseInt(routeParam(req.params.noteId)) }))) return Errors.notFound(res, "Note");
       const snapshot = await ltvMonitorService.getLTVSnapshot(
         parseInt(routeParam(req.params.noteId)),
         organizationId,

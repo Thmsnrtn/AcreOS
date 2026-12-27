@@ -303,5 +303,9 @@ describe("the survey email", () => {
     answers["/api/nps/pending"] = { shouldShow: false, trigger: null };
     await open("/today?nps=1", <App />);
     await vi.waitFor(async () => { await flush(50); expect(document.body.textContent).toContain("How likely are you to recommend"); }, { timeout: 20_000 });
-  }, 30_000);
+    // The app loads its other pages behind this one. One that arrives after the
+    // file has closed makes React warn into a closed worker, and vitest fails a
+    // run whose every test passed (CI, 2026-12-24). So wait for them.
+    await act(async () => { await vi.dynamicImportSettled(); });
+  }, 90_000);
 });

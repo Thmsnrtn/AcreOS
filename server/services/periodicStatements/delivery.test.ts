@@ -175,13 +175,13 @@ afterEach(() => {
 // ── buildStatementEmail (pure) ──────────────────────────────────────────
 
 describe("buildStatementEmail — pure body composition", () => {
-  it("sets the subject to 'Your AcreOS statement for [Month Year] is ready'", () => {
+  it("sets the subject to 'Your Eighty Chains statement for [Month Year] is ready'", () => {
     const built = buildStatementEmail({
       borrowerFirstName: "Sam",
       orgName: "Acme Lender",
       statement: { id: "stmt-1", cycleStart: "2026-06-01", dueDate: "2026-07-01", amountDueCents: 50_000 },
     });
-    expect(built.subject).toBe("Your AcreOS statement for June 2026 is ready");
+    expect(built.subject).toBe("Your Eighty Chains statement for June 2026 is ready");
   });
 
   it("includes the borrower's first name in the greeting when provided", () => {
@@ -244,7 +244,7 @@ describe("notifyStatementGenerated — send + persist", () => {
   it("marks the row SENT on success — the carrier accepted it, nobody observed delivery", async () => {
     // WAS `expect(stored.deliveryStatus).toBe("delivered")`, which pinned the
     // defect as the contract. `result.success` is SES accepting a
-    // SendRawEmailCommand — custody, not receipt — and nothing in AcreOS
+    // SendRawEmailCommand — custody, not receipt — and nothing in Eighty Chains
     // consumes a bounce or delivery notification, so "delivered" asserted an
     // observation that never happened and could never be corrected. On a
     // §1026.41 statement that is a regulated record claiming an unseen event,

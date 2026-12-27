@@ -155,7 +155,7 @@ export function PercentageRentCard({ lease }: { lease: CommercialLease }) {
         </CardTitle>
         <CardDescription>
           Retail leases often add a share of the tenant's sales above a breakpoint. Record the lease's
-          terms and the sales the tenant reported, and AcreOS works out the overage. It computes only: no
+          terms and the sales the tenant reported, and Eighty Chains works out the overage. It computes only: no
           charge is posted and nothing is billed — you invoice it on your own.
         </CardDescription>
       </CardHeader>

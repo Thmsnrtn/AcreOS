@@ -161,7 +161,7 @@ router.get("/morning-briefing", requireFounder, async (req: Request, res: Respon
       resolveAgentData("ledger_finance").catch(() => ({})),
     ]);
 
-    // AcreOS MRR is the forge resolver's liveMrrDetail() figure (list price,
+    // Eighty Chains MRR is the forge resolver's liveMrrDetail() figure (list price,
     // billed not collected); null = not measured, never $0. The at-risk count
     // is the resolver's `orgsAtChurnRisk` — the keys this used to read
     // (`mrrCents` off a column organizations does not have, `mrrGrowthPct`,
@@ -422,7 +422,7 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
         paying: sql<number>`count(*) filter (where subscription_tier not in ('free') and subscription_status = 'active')`,
       }).from(organizations),
 
-      // AcreOS MRR — the canonical list-price figure (billed, not
+      // Eighty Chains MRR — the canonical list-price figure (billed, not
       // collected). Never the `payments` table: those are borrower note
       // payments, money customers' borrowers paid the CUSTOMERS, in dollars.
       liveMrrDetail(),
@@ -666,7 +666,7 @@ router.get("/pulse", requireFounder, async (req: Request, res: Response) => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/founder/intelligence/mrr
-// AcreOS MRR history at LIST PRICE (billed, not collected): the newest weekly
+// Eighty Chains MRR history at LIST PRICE (billed, not collected): the newest weekly
 // `mrr_snapshots` row in each calendar month, plus today's live figure from
 // liveMrrDetail(). A month with no snapshot is null ("not measured"), never 0.
 // No forecast and no confidence figure: there is nothing to calibrate one on.
@@ -3584,7 +3584,7 @@ Respond with ONLY the agent codename (e.g. "forge_revenue") or "team" if the mes
 
     // v2: Resolve LIVE data for grounded conversations
     let liveDataStr = "";
-    let systemPrompt = "You are a member of the AcreOS AI executive team. Answer the CEO's question helpfully and in character.";
+    let systemPrompt = "You are a member of the Eighty Chains AI executive team. Answer the CEO's question helpfully and in character.";
     let agentTitle = "AI Team";
 
     if (agentCodename) {
@@ -4607,10 +4607,10 @@ router.get("/data-plane", requireFounder, async (_req: Request, res: Response) =
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/founder/intelligence/break-glass/email
 //
-// Founder decision 2026-07-28 #8: the break-glass card ("if AcreOS is dark")
+// Founder decision 2026-07-28 #8: the break-glass card ("if Eighty Chains is dark")
 // is useless if it only lives inside the app that just went dark — this
-// emails the card's markdown to the founder so a copy exists outside AcreOS
-// (inbox, print). SYSTEM mail lane only (purpose: "system") — this is AcreOS
+// emails the card's markdown to the founder so a copy exists outside Eighty Chains
+// (inbox, print). SYSTEM mail lane only (purpose: "system") — this is Eighty Chains
 // talking to its own founder, exactly what the platform sender is for
 // (BYO-rails decision, 2026-07-17). Honest by construction: every failure
 // path returns { sent: false, reason } with the real reason — a missing card
@@ -4708,7 +4708,7 @@ router.post(
       const { emailService } = await import("./services/emailService");
       const result = await emailService.sendEmail({
         to: founderEmail,
-        subject: "AcreOS break-glass card — print this or file it outside the app",
+        subject: "Eighty Chains break-glass card — print this or file it outside the app",
         html: renderBreakGlassHtml(markdown),
         text: markdown,
         purpose: "system",

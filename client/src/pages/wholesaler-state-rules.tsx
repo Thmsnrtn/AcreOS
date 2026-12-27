@@ -111,7 +111,7 @@ function StickyPreliminaryBanner({
           aria-hidden="true"
         />
         <p className="text-xs leading-snug text-acr-warning">
-          <strong>Not legal advice.</strong> AcreOS's assignment-legality
+          <strong>Not legal advice.</strong> Eighty Chains' assignment-legality
           data is a paralegal-quality reference, not a legal opinion.
           {totalStates > 0 && (
             <> {reviewedCount}/{totalStates} states are attorney-reviewed; the rest are preliminary.</>
@@ -126,7 +126,7 @@ function StickyPreliminaryBanner({
 }
 
 function RulesIndex() {
-  useDocumentTitle("Assignment legality by state — AcreOS");
+  useDocumentTitle("Assignment legality by state — Eighty Chains");
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<ListResponse>({
     queryKey: ["/api/wholesaler-rules"],
@@ -239,7 +239,7 @@ function RulesIndex() {
 }
 
 function RuleDetail({ state }: { state: string }) {
-  useDocumentTitle(`${state} assignment legality — AcreOS`);
+  useDocumentTitle(`${state} assignment legality — Eighty Chains`);
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ rule: Rule; preliminary: boolean }>({
     queryKey: ["/api/wholesaler-rules", state],
     queryFn: async () => {
