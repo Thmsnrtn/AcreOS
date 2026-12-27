@@ -19,13 +19,15 @@ import {
   type CollateralWatchCoverage,
   type CountyTaxSource,
 } from "@shared/trust/collateralWatch";
+import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { liveProperty } from "../../storage/liveBook";
 
-const CLOSED_NOTE_STATUSES = ["paid_off", "sold", "cancelled", "charged_off"];
+/** The carried book only. A bought note uses ENDED_NOTE_STATUSES. */
+const CLOSED_SERVICED_NOTE_STATUSES = ["paid_off", "sold", "cancelled", "charged_off"];
 
 async function countyTaxSources(): Promise<CountyTaxSource[]> {
   const rows = await db
@@ -59,11 +61,11 @@ async function collateralFor(organizationId: number): Promise<Collateral[]> {
   const serviced = await db
     .select({ id: notes.id, propertyId: notes.propertyId })
     .from(notes)
-    .where(and(eq(notes.organizationId, organizationId), isNotNull(notes.propertyId), notInArray(notes.status, CLOSED_NOTE_STATUSES), liveNote()));
+    .where(and(eq(notes.organizationId, organizationId), isNotNull(notes.propertyId), notInArray(notes.status, CLOSED_SERVICED_NOTE_STATUSES), liveNote()));
   const acquired = await db
     .select({ noteNumber: acquiredNotes.noteNumber, propertyId: acquiredNotes.propertyId })
     .from(acquiredNotes)
-    .where(and(eq(acquiredNotes.organizationId, organizationId), isNotNull(acquiredNotes.propertyId), notInArray(acquiredNotes.status, CLOSED_NOTE_STATUSES)));
+    .where(and(eq(acquiredNotes.organizationId, organizationId), isNotNull(acquiredNotes.propertyId), notInArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES])));
   const byProperty = new Map<number, string>();
   for (const n of serviced) if (n.propertyId != null) byProperty.set(n.propertyId, `Note #${n.id}`);
   for (const n of acquired) if (n.propertyId != null) byProperty.set(n.propertyId, `Note ${n.noteNumber}`);

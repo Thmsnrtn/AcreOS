@@ -20,6 +20,7 @@ import {
 } from "./environmentalIntelligence";
 import { clock } from "../utils/clock";
 import { unansweredCoreChecks } from "./dueDiligenceEngine";
+import { attributionFor } from "./providers/data-licenses";
 
 interface ReportResult {
   pdf: Buffer;
@@ -472,7 +473,8 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
     "FEMA NFHL — Flood zone designation",
     "USFWS NWI — Wetlands coverage",
     "EPA ECHO — Superfund/environmental proximity",
-    "OpenStreetMap — Road access analysis",
+    // OpenStreetMap's licence asks for its credit wherever its data is shown.
+    `OpenStreetMap — Road access analysis (${attributionFor("OpenStreetMap")})`,
     "USDA Web Soil Survey — Soil type & farmland class",
     "USGS Elevation — Topography/slope",
     "RangeMeridian Land Credit — 6-dimension scoring",

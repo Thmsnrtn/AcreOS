@@ -58,7 +58,7 @@ async function audit(orgId = 42) {
   vi.resetModules();
   vi.doMock("../../server/db", () => ({ db: makeDb() }));
   const { auditOrgUsury } = await import("../../server/services/usury");
-  return auditOrgUsury(orgId);
+  return auditOrgUsury(orgId, {});
 }
 
 beforeEach(() => {

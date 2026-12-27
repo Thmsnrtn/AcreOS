@@ -384,12 +384,10 @@ export default function Settings() {
   const showTips = settings?.showTips !== false;
 
   useEffect(() => {
-    const subscriptionStatus = searchParams.get("subscription");
-    if (subscriptionStatus === "success") {
-      toast({
-        title: "Subscription activated!",
-        description: "Your subscription has been successfully activated.",
-      });
+    // What the customer is told on the way back from checkout is
+    // CheckoutReturnHandler's job. The app shows one toast at a time, so a
+    // second one here replaced it, and said "activated" before it was true.
+    if (searchParams.get("subscription") === "success") {
       // Tier 2C — `trial_to_paid` is no longer a client event. The
       // Stripe webhook (webhookHandlers.ts) records the server-truth
       // activation_event where the money actually moves; the redirect
@@ -399,14 +397,8 @@ export default function Settings() {
       trackEvent("stripe_checkout_return", {
         surface: "stripe_checkout_return",
       });
-    } else if (subscriptionStatus === "cancelled") {
-      toast({
-        title: "Checkout cancelled",
-        description: "You can upgrade anytime from the settings page.",
-        variant: "destructive",
-      });
     }
-  }, [searchParams, toast]);
+  }, [searchParams]);
 
   const handleUpgrade = async (priceId: string) => {
     try {

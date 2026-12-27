@@ -59,6 +59,7 @@ const ACQUIRED_NOTE_FIELDS = [
 const ORIGINATED_NOTE_FIELDS = [
   { value: "borrowerFirstName", label: "Borrower First Name *" },
   { value: "borrowerLastName", label: "Borrower Last Name *" },
+  { value: "borrowerName", label: "Borrower Full Name (one column)" },
   { value: "borrowerEmail", label: "Borrower Email" },
   { value: "borrowerPhone", label: "Borrower Phone" },
   { value: "originalPrincipal", label: "Original Principal *" },
@@ -83,6 +84,7 @@ function autoDetectField(csvCol: string, intent: ImportIntent): string {
   const lower = csvCol.toLowerCase().replace(/[_\s-]+/g, "");
   if (lower.includes("borrowerfirst") || lower === "firstname") return "borrowerFirstName";
   if (lower.includes("borrowerlast") || lower === "lastname") return "borrowerLastName";
+  if (intent === "originated" && (lower === "borrower" || lower === "borrowername" || lower === "borrowerfullname")) return "borrowerName";
   if (lower.includes("email")) return "borrowerEmail";
   if (lower.includes("phone")) return "borrowerPhone";
 
@@ -425,16 +427,30 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
         {/* Step: Done */}
         {step === "done" && result && (
           <div className="py-6 space-y-5">
-            <div className="flex items-start gap-3 p-4 rounded-xl bg-acr-pos/10 border border-acr-pos/20">
-              <CheckCircle2 className="w-6 h-6 text-acr-pos shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold">Import complete</p>
-                <p className="text-sm text-muted-foreground">
-                  {result.successCount} of {result.totalRows} notes imported successfully.
-                  {result.errorCount > 0 && ` ${result.errorCount} rows had errors.`}
-                </p>
+            {result.successCount === 0 ? (
+              <div role="alert" className="flex items-start gap-3 p-4 rounded-xl bg-destructive/10 border border-destructive/20">
+                <AlertCircle className="w-6 h-6 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">No notes were imported</p>
+                  <p className="text-sm text-muted-foreground">
+                    {result.totalRows === 0
+                      ? "The file has no rows under its header."
+                      : "Each row needs a fix, listed below. Nothing was saved, so you can correct the file and import it again."}
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-start gap-3 p-4 rounded-xl bg-acr-pos/10 border border-acr-pos/20">
+                <CheckCircle2 className="w-6 h-6 text-acr-pos shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Import complete</p>
+                  <p className="text-sm text-muted-foreground">
+                    {result.successCount} of {result.totalRows} notes imported successfully.
+                    {result.errorCount > 0 && ` ${result.errorCount} rows had errors.`}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {result.errors.length > 0 && (
               <div className="space-y-2">

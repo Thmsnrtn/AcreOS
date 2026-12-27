@@ -30,7 +30,7 @@ import {
   Wheat,
 } from "lucide-react";
 import { DataProvenanceChip, type DataClassification } from "@/components/data-provenance-chip";
-import { hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
+import { HAZARD_RATING_BASIS, hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -524,6 +524,7 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                     </span>
                   </div>
                 )}
+                <p className="text-xs text-muted-foreground" data-testid="hazard-basis">{HAZARD_RATING_BASIS}</p>
               </div>
             </CardContent>
           </Card>
@@ -1139,7 +1140,7 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                 <h4 className="font-semibold">FEMA National Risk Index</h4>
               </div>
               <div className="space-y-2 text-sm">
-                {enrichmentData.femaNri.compositeScore !== undefined && (
+                {typeof enrichmentData.femaNri.compositeScore === "number" && (
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Composite Risk Score</span>
                     <span
@@ -1157,7 +1158,7 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                 )}
                 {enrichmentData.femaNri.riverineFloodRisk && (
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Riverine Flood</span>
+                    <span className="text-muted-foreground">Inland Flood</span>
                     <span className="capitalize">{enrichmentData.femaNri.riverineFloodRisk}</span>
                   </div>
                 )}

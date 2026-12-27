@@ -32,7 +32,7 @@ const REFUSAL_TEXT: Record<string, string> = {
   not_redeemable:
     "Not sent — this certificate is no longer redeemable, so there is no redemption left to notice.",
   recipient_incomplete:
-    "Not sent — the owner of record's name and complete mailing address are not on the certificate, so the notice cannot be mailed. Complete them first, or download the notice and mail it yourself.",
+    "Not sent — the owner of record's name and complete mailing address are not on the certificate, so the notice cannot be mailed. Enter them with the button below, or download the notice and mail it yourself.",
 };
 
 /**

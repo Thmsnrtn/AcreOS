@@ -41,11 +41,12 @@ import { lateFeeAssessments, paymentApplications, type PaymentApplication } from
 import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
 import { openInstallmentCredit } from "../notes/servicedPaymentAllocation";
 import { acquiredNotes, notePayments, type AcquiredNote } from "@shared/schema/notes-vertical";
-import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
 import { installmentDueCents, installmentsDueCents } from "@shared/notes/installmentDue";
+import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
@@ -226,15 +227,15 @@ export async function generateStatementsForCycle(
   // whether each row generates — most acquired notes will SKIP because
   // their servicingArrangement defaults to 'passive_holder'. The skip
   // ledger captures every skip with its §-citation for examiner audit.
-  // Pull only rows in active servicing states; paid-off / sold notes
-  // never owe a current statement.
+  // An ended note (paid off, sold, foreclosed, written off) gets no
+  // monthly statement.
   const activeAcquiredNotes = await db
     .select()
     .from(acquiredNotes)
     .where(
       and(
         eq(acquiredNotes.organizationId, organizationId),
-        sql`${acquiredNotes.status} NOT IN ('paid_off', 'sold')`,
+        notInArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES]),
         options.loansAsOf ? lte(acquiredNotes.createdAt, options.loansAsOf) : undefined,
       ),
     );
@@ -989,9 +990,34 @@ async function paymentsForStatement(
     .orderBy(asc(paymentApplications.appliedAt));
 }
 
-function paymentLabel(p: PaymentApplication, cycleStart: Date): string {
-  const label = p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
-  return p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label;
+/**
+ * The money one application row says came in: the plain sum. A row splits what
+ * was paid across these buckets, and the held one is negative when earlier held
+ * money is applied (nothing new came in) or when a payment is taken back.
+ */
+function receivedCents(p: PaymentApplication): number {
+  return appliedToLoanCents(p) + p.appliedToSuspenseCents;
+}
+
+function appliedToLoanCents(p: PaymentApplication): number {
+  return p.appliedToPrincipalCents + p.appliedToInterestCents + p.appliedToEscrowCents + p.appliedToFeesCents;
+}
+
+/** One application row as the borrower reads it. Both loan books print this. */
+function transactionLine(p: PaymentApplication, cycleStart: Date) {
+  const received = receivedCents(p);
+  // Held money put toward the loan: worth a line, at what was applied, though none of it is new.
+  const released = received === 0 && p.appliedToSuspenseCents < 0;
+  const label = released ? "Held money applied"
+    : received < 0 ? "Payment reversed"
+      : p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
+  const heldOnly = appliedToLoanCents(p) === 0 && p.appliedToSuspenseCents !== 0;
+  return {
+    date: new Date(p.appliedAt).toISOString().slice(0, 10),
+    label: p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label,
+    amountCents: released ? appliedToLoanCents(p) : received,
+    appliedTo: heldOnly || p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
+  };
 }
 
 async function computeStatementFields(
@@ -1056,24 +1082,9 @@ async function computeStatementFields(
     pastPaymentBreakdown.escrowCents += p.appliedToEscrowCents;
     pastPaymentBreakdown.feesCents += p.appliedToFeesCents;
     pastPaymentBreakdown.unappliedCents += p.appliedToSuspenseCents;
-    pastPaymentBreakdown.totalReceivedCents +=
-      p.appliedToPrincipalCents +
-      p.appliedToInterestCents +
-      p.appliedToEscrowCents +
-      p.appliedToFeesCents +
-      Math.max(p.appliedToSuspenseCents, 0);
+    pastPaymentBreakdown.totalReceivedCents += receivedCents(p);
 
-    transactions.push({
-      date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: paymentLabel(p, cycleStart),
-      amountCents:
-        p.appliedToPrincipalCents +
-        p.appliedToInterestCents +
-        p.appliedToEscrowCents +
-        p.appliedToFeesCents +
-        Math.max(p.appliedToSuspenseCents, 0),
-      appliedTo: p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
-    });
+    transactions.push(transactionLine(p, cycleStart));
   }
 
   // YTD totals: sum from Jan 1 to cycleEnd. One query.
@@ -1358,24 +1369,9 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     pastPaymentBreakdown.escrowCents += p.appliedToEscrowCents;
     pastPaymentBreakdown.feesCents += p.appliedToFeesCents;
     pastPaymentBreakdown.unappliedCents += p.appliedToSuspenseCents;
-    pastPaymentBreakdown.totalReceivedCents +=
-      p.appliedToPrincipalCents +
-      p.appliedToInterestCents +
-      p.appliedToEscrowCents +
-      p.appliedToFeesCents +
-      Math.max(p.appliedToSuspenseCents, 0);
+    pastPaymentBreakdown.totalReceivedCents += receivedCents(p);
 
-    transactions.push({
-      date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: paymentLabel(p, cycleStart),
-      amountCents:
-        p.appliedToPrincipalCents +
-        p.appliedToInterestCents +
-        p.appliedToEscrowCents +
-        p.appliedToFeesCents +
-        Math.max(p.appliedToSuspenseCents, 0),
-      appliedTo: p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
-    });
+    transactions.push(transactionLine(p, cycleStart));
   }
 
   const ytdStart = new Date(Date.UTC(cycleStart.getUTCFullYear(), 0, 1));

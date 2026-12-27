@@ -21,6 +21,8 @@ export const CUSTOMER_ALERT_TYPES = [
   "stale_leads",
   "stuck_deals",
   "stale_avm",
+  // An active lease whose end date passed (services/leaseExpiryDetector.ts)
+  "lease_ended_undecided",
   // Tax certificates (jobs/redemptionClockRefresh.ts)
   "redemption_clock_30d",
   "redemption_clock_90d",

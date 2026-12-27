@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 import type { AuthenticatedRequest } from './types/request';
-import { realtimeAlertsService } from './services/realtimeAlerts';
+import { realtimeAlertWords, realtimeAlertsService } from './services/realtimeAlerts';
+import { aboutVisibleTo } from './services/noticeLeadScope';
+import { leadViewerForRequest } from './utils/assignedLeadScope';
 import { wsServer } from './websocket';
 import { requireOpenAIClient } from './utils/openaiClient';
 import { logger } from './utils/logger';
@@ -123,6 +125,14 @@ Respond with JSON: { "reply": "...", "actionPath": "/path or null", "actionLabel
 // REAL-TIME ALERTS
 // ============================
 
+/** The alerts a member limited to their assigned leads may see: the whole queue, read by the rule. Null for everyone else. */
+async function alertsForLimitedMember(req: Request) {
+  const viewer = await leadViewerForRequest(req as AuthenticatedRequest);
+  if (!viewer.scope) return null;
+  const orgId = req.organization.id;
+  return aboutVisibleTo(orgId, viewer, realtimeAlertsService.getAlerts(orgId, 100), (alert) => ({ kind: 'payload', data: realtimeAlertWords(alert) }));
+}
+
 /**
  * GET /realtime/alerts
  * Returns recent notifications for the current org.
@@ -131,6 +141,8 @@ router.get('/alerts', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
     const limit = Math.min(100, parseInt(req.query.limit as string || '20'));
+    const theirs = await alertsForLimitedMember(req);
+    if (theirs) return res.json({ alerts: theirs.slice(0, limit), unreadCount: theirs.filter((a) => !a.read).length });
     const alerts = realtimeAlertsService.getAlerts(org.id, limit);
     const unreadCount = realtimeAlertsService.getUnreadCount(org.id);
     res.json({ alerts, unreadCount });
@@ -157,7 +169,9 @@ router.post('/alerts/mark-read', async (req: Request, res: Response) => {
     if (!alertIds.every((id: unknown) => typeof id === 'string')) {
       return Errors.badRequest(res, 'alertIds must be an array of alert id strings');
     }
-    realtimeAlertsService.markRead(org.id, alertIds);
+    // An alert they may not see is, to them, not there: like an unknown id, it is left alone.
+    const theirs = await alertsForLimitedMember(req);
+    realtimeAlertsService.markRead(org.id, theirs ? alertIds.filter((id: string) => theirs.some((a) => a.id === id)) : alertIds);
     res.json({ success: true });
   } catch (err) {
     Errors.internal(res, err);
@@ -171,7 +185,8 @@ router.post('/alerts/mark-read', async (req: Request, res: Response) => {
 router.get('/alerts/count', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const count = realtimeAlertsService.getUnreadCount(org.id);
+    const theirs = await alertsForLimitedMember(req);
+    const count = theirs ? theirs.filter((a) => !a.read).length : realtimeAlertsService.getUnreadCount(org.id);
     res.json({ count });
   } catch (err) {
     Errors.internal(res, err);
@@ -184,6 +199,9 @@ router.get('/alerts/count', async (req: Request, res: Response) => {
  */
 router.get('/stats', async (req: Request, res: Response) => {
   try {
+    if ((await leadViewerForRequest(req as AuthenticatedRequest)).scope) {
+      return Errors.forbidden(res, "These figures are not about your leads, and your access covers the leads assigned to you.");
+    }
     const stats = realtimeAlertsService.getStats();
     res.json({ stats });
   } catch (err) {

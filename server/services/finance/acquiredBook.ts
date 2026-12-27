@@ -30,6 +30,7 @@
 
 import { ACQUIRED_BOOK_ID, type AcquiredNote, type NotePayment } from "@shared/schema/notes-vertical";
 import { parseCalendarDate } from "@shared/dates/calendar";
+import { isOpenAcquiredNoteStatus } from "@shared/notes/acquiredNoteStatus";
 import { computeNoteDelinquency, delinquencyIsDeterminable } from "../notes/acquiredNoteSchedule";
 
 /** The row shape these helpers need — a structural subset of AcquiredNote. */
@@ -52,16 +53,12 @@ export type AcquiredBookPayment = Pick<
   "paymentDate" | "principalCents" | "interestCents" | "lateFeeCents"
 >;
 
-/** Statuses that still owe money / still count as the live book. */
-const ACTIVE_STATUSES = new Set(["performing", "late", "default"]);
-const PAID_OFF_STATUSES = new Set(["paid_off"]);
-
 function dollars(cents: number): number {
   return Math.round(cents) / 100;
 }
 
 function isActive(n: AcquiredBookNote): boolean {
-  return ACTIVE_STATUSES.has(n.status);
+  return isOpenAcquiredNoteStatus(n.status);
 }
 
 /** Live days past due for one note, or null when it cannot be determined. */
@@ -104,7 +101,6 @@ export function summarizeAcquiredBook(
   lateAsOf: Date = now,
 ): AcquiredBookSummary {
   const active = rows.filter(isActive);
-  const paidOff = rows.filter((n) => PAID_OFF_STATUSES.has(n.status));
 
   const totalPortfolioValue = dollars(active.reduce((s, n) => s + Number(n.currentBalanceCents || 0), 0));
   const totalMonthlyPayment = dollars(active.reduce((s, n) => s + Number(n.paymentAmountCents || 0), 0));

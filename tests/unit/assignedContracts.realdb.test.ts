@@ -215,6 +215,27 @@ describe.runIf(realDbAvailable)("contracts assigned to a buyer — real database
     await doubleClose(planned.propertyId, { status: "both_closed", updatedAt: new Date("2020-01-01T00:00:00Z") });
     await me.put(`/api/deals/${planned.dealId}`, { status: "closed" }).expect(200);
     expect(await parcel(planned.propertyId)).toEqual(NOT_HELD);
+
+    // Both sides closed after the assignment: title was taken, whatever an older double close says.
+    const finished = await escrowDeal();
+    await assign(finished.dealId);
+    await doubleClose(finished.propertyId, { status: "both_closed", updatedAt: new Date("2020-01-01T00:00:00Z") });
+    await doubleClose(finished.propertyId, { status: "both_closed" });
+    await me.put(`/api/deals/${finished.dealId}`, { status: "closed" }).expect(200);
+    expect(await parcel(finished.propertyId)).toEqual(BOUGHT);
+  });
+
+  it("two signed assignments: a double close between them still counts, because the first one is the start", async () => {
+    const { db, s } = await tables();
+    const d = await escrowDeal();
+    const [first, between, second] = ["2026-11-01", "2026-11-10", "2026-11-20"].map((day) => new Date(`${day}T12:00:00Z`));
+    await assign(d.dealId, "signed", { createdAt: second });
+    await assign(d.dealId, "signed", { createdAt: first });
+    await db.insert(s.doubleCloseDeals).values({
+      organizationId: org.id, propertyId: d.propertyId, aSellerName: "Ann", aSidePurchasePriceCents: 8_000_000, status: "a_side_closed", updatedAt: between,
+    } as never);
+    await me.put(`/api/deals/${d.dealId}`, { status: "closed" }).expect(200);
+    expect(await parcel(d.propertyId)).toEqual(BOUGHT);
   });
 
   it("a parcel marked listed goes back too, unless a purchase date says it was bought; owned is left alone", async () => {

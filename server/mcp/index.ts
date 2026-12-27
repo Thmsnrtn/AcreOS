@@ -18,6 +18,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { dataSourceBroker } from "../services/data-source-broker.js";
 import { propertyEnrichmentService } from "../services/propertyEnrichment.js";
+import { attributionFor } from "../services/providers/data-licenses.js";
 import { storage } from "../storage.js";
 import { activeNoteTotals } from "../storage/bookAggregates";
 import {
@@ -231,7 +232,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
     async ({ latitude, longitude }) => {
       try {
         const result = await dataSourceBroker.lookup("natural_hazards", { latitude, longitude });
-        return ok(result.data, "Natural Hazards assessment:");
+        return ok(result.data, "Recent hazard events and mapped flood zone (events are not a risk rating):");
       } catch (e: any) {
         return err(e.message);
       }
@@ -419,6 +420,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
           category: data.category,
           type: data.type,
           source: "OpenStreetMap Nominatim",
+          attribution: attributionFor("OpenStreetMap"),
         }, "Reverse geocode result:");
       } catch (e: any) {
         return err(e.message);
@@ -456,6 +458,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
             address: r.address,
             type: r.type,
             source: "OpenStreetMap Nominatim",
+            attribution: attributionFor("OpenStreetMap"),
           })),
           `Geocode results for "${address}":`
         );
@@ -748,7 +751,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // ── 28. FEMA National Risk Index ─────────────────────────────────────────
   tool(
     "get_fema_nri",
-    "Get the official FEMA National Risk Index hazard risk ratings for a location. Returns composite risk score plus individual ratings for riverine flood, hurricane, tornado, hail, wildfire, lightning, earthquake, and drought at the county level. Free – no API key required.",
+    "Get the official FEMA National Risk Index hazard risk ratings for a location. Returns composite risk score plus individual ratings for inland flood, hurricane, tornado, hail, wildfire, lightning, earthquake, and drought at the county level. Free – no API key required.",
     {
       latitude: z.number().describe("Decimal latitude"),
       longitude: z.number().describe("Decimal longitude"),

@@ -57,6 +57,7 @@ const STORED_TIER_READERS: Record<string, [reads: number, cls: ReaderClass, why:
   "server/services/billing/seatBilling.ts": [3, "money", "add-on seats billed in Stripe"],
   "server/routes-team-readiness.ts": [10, "money", "seat bill preview, and the stored seat_count Stripe is billed from"],
   // ── plan the org is on ───────────────────────────────────────────────────
+  "client/src/components/billing/CheckoutReturnHandler.tsx": [2, "plan", "is the plan just bought on yet; a trial's lent Pro must not answer yes"],
   "client/src/pages/settings.tsx": [8, "plan", "current plan badge and plan cards: Free during a trial, so it can still upgrade"],
   "server/routes-billing.ts": [6, "plan", "cancel, pause and resume record the plan being left"],
   "server/routes-subscription.ts": [2, "plan", "the plan a lapsed customer had"],

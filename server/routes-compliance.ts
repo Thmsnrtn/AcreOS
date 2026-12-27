@@ -6,6 +6,7 @@ import { auditEvents, deals } from '@shared/schema';
 import { and, eq, desc } from 'drizzle-orm';
 import { logger } from './utils/logger';
 import { Errors, sendError } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
@@ -203,7 +204,7 @@ router.get('/usury-audit', async (req: Request, res: Response) => {
   try {
     const { auditOrgUsury } = await import('./services/usury');
     const org = req.organization;
-    const audit = await auditOrgUsury(org.id);
+    const audit = await auditOrgUsury(org.id, await leadViewerForRequest(req));
     res.json(audit);
   } catch (e) {
     Errors.internal(res, e);

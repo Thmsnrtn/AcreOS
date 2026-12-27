@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 import { ScrollText } from "lucide-react";
 import { ContractReviewDialog } from "@/components/deals/ContractReviewDialog";
+import { WithdrawSigningButton, signingLinksEnded } from "@/components/withdraw-signing-button";
 import type { GeneratedDocument } from "@shared/schema";
 
 /** generated_documents.status, in words. Never "sent": RangeMeridian emails no one. */
@@ -79,9 +80,13 @@ export function DealPurchaseAgreementSection({
                 data-testid={`deal-purchase-agreement-${doc.id}`}
               >
                 <span className="min-w-0 truncate">{doc.name}</span>
-                <Badge variant="outline" className="shrink-0">
-                  {STATUS_LABEL[doc.status] ?? doc.status.replace(/_/g, " ")}
-                </Badge>
+                <span className="flex shrink-0 items-center gap-2">
+                  <Badge variant="outline">
+                    {STATUS_LABEL[doc.status] ?? doc.status.replace(/_/g, " ")}
+                    {signingLinksEnded(doc) ? ", signing links ended" : ""}
+                  </Badge>
+                  <WithdrawSigningButton document={doc} />
+                </span>
               </li>
             ))}
           </ul>

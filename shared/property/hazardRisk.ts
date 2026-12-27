@@ -45,6 +45,10 @@ export function hazardRisk(hazards: HazardReadings | null | undefined): HazardRi
   return { score, level, missing };
 }
 
+/** Shown under the earthquake and wildfire readings (`server/services/femaRiskIndex.ts`). */
+export const HAZARD_RATING_BASIS =
+  "Earthquake is FEMA's rating for the whole county. Wildfire is the Forest Service map at the property, or FEMA's county rating where the map has none.";
+
 interface SavedScores {
   investmentScore?: number;
   developmentScore?: number;

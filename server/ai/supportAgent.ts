@@ -43,6 +43,7 @@ import { validateCompliance } from "../services/complianceValidator";
 import { assertAiSpendAllowed, meteredChatCompletion } from "../services/aiSpendGuard";
 import { serializeToolResultForModel } from "./untrustedEnvelope";
 import { subscriptionEndedPatch, subscriptionHasEnded } from "../services/borrower/servicingPhase";
+import { runningSubscription, storedSubscriptionStatus, subscriptionIsRunning, tierForStripePrice } from "../services/stripeSubscriptionState";
 import { clock } from "../utils/clock";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 import { liveNote } from "../storage/liveNotes";
@@ -5672,23 +5673,28 @@ export async function executeSupportTool(
           if (sync_type === "all" || sync_type === "subscription") {
             const subscriptions = await stripe.subscriptions.list({
               customer: org.stripeCustomerId,
-              limit: 1
+              limit: 100
             });
-            if (subscriptions.data.length > 0) {
-              const sub = subscriptions.data[0];
+            const sub = runningSubscription(subscriptions.data);
+            if (sub) {
+              const priceId = sub.items.data[0]?.price?.id;
+              // Only a subscription that is running sets the plan, and a price
+              // we cannot place leaves the stored one alone.
+              const { tier } = priceId && subscriptionIsRunning(sub.status) ? await tierForStripePrice(stripe, priceId) : { tier: null };
+              const status = storedSubscriptionStatus(sub.status);
               await db.update(organizations)
                 .set({
                   stripeSubscriptionId: sub.id,
-                  subscriptionStatus: sub.status as any,
-                  subscriptionTier: sub.items.data[0]?.price?.lookup_key as any || org.subscriptionTier,
+                  subscriptionStatus: status,
+                  ...(tier ? { subscriptionTier: tier } : {}),
                   // Syncing an ended subscription starts the borrower
                   // wind-down clock (ruling #3, DEFECT-0106).
-                  ...(subscriptionHasEnded(sub.status) && !subscriptionHasEnded(org.subscriptionStatus)
+                  ...(subscriptionHasEnded(status) && !subscriptionHasEnded(org.subscriptionStatus)
                     ? subscriptionEndedPatch()
                     : {}),
                 })
                 .where(eq(organizations.id, org.id));
-              syncResults.subscription = { id: sub.id, status: sub.status, synced: true };
+              syncResults.subscription = { id: sub.id, status, tier: tier ?? org.subscriptionTier, tierReadFromStripe: tier !== null, synced: true };
             } else {
               syncResults.subscription = { found: false };
             }
@@ -5734,10 +5740,10 @@ export async function executeSupportTool(
           const subscriptions = await stripe.subscriptions.list({
             customer: org.stripeCustomerId,
             status: "all",
-            limit: 1
+            limit: 100
           });
           
-          const sub = subscriptions.data[0];
+          const sub = runningSubscription(subscriptions.data);
           
           if (!sub) {
             return {
@@ -5751,6 +5757,7 @@ export async function executeSupportTool(
           }
           
           const product = sub.items.data[0]?.price;
+          const { tier } = product?.id && subscriptionIsRunning(sub.status) ? await tierForStripePrice(stripe, product.id) : { tier: null };
           
           return {
             success: true,
@@ -5758,7 +5765,7 @@ export async function executeSupportTool(
               hasSubscription: true,
               subscriptionId: sub.id,
               status: sub.status,
-              tier: product?.lookup_key || org.subscriptionTier,
+              tier: tier ?? org.subscriptionTier,
               // Was `new Date((sub as any).current_period_start * 1000).toISOString()`.
               // Those fields are on the subscription ITEM, not the subscription, so
               // this was `new Date(NaN).toISOString()` — a RangeError on every

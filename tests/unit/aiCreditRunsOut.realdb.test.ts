@@ -15,6 +15,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import type { RaiseAlertInput } from "../../server/services/alertSpine";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
@@ -124,9 +125,19 @@ describe.runIf(realDbAvailable)("the AI account runs out of credit (real DB)", (
     await settled();
     expect(alerts().map((a) => a.dedupeKey)).toEqual(["openrouter"]);
 
+    // 2026-12-26: this said "openai" for every embedding, but the app's embeddings
+    // go through the OpenRouter client, so the page sent the founder to top up the
+    // wrong account. The alert names the account the client bills.
+    const embed = (client: OpenAI) =>
+      meteredEmbeddingsCreate(client, { model: "text-embedding-3-small", input: "hi" }, { taskType: "t", orgId: org.id, origin: "customer" });
+    h.alerts.length = 0;
+    await expect(embed(wire())).rejects.toThrow();
+    await settled();
+    expect(alerts().map((a) => a.dedupeKey)).toEqual(["openrouter"]);
+
     h.alerts.length = 0;
     h.refusal = { status: 429, body: { error: { code: "insufficient_quota", message: "You exceeded your current quota" } } };
-    await expect(meteredEmbeddingsCreate(wire(), { model: "text-embedding-3-small", input: "hi" }, { taskType: "t", orgId: org.id, origin: "customer" })).rejects.toThrow();
+    await expect(embed(new OpenAI({ apiKey: "sk-test", baseURL: "https://api.openai.com/v1", maxRetries: 0 }))).rejects.toThrow();
     await settled();
     expect(alerts().map((a) => a.dedupeKey)).toEqual(["openai"]);
 
@@ -134,6 +145,39 @@ describe.runIf(realDbAvailable)("the AI account runs out of credit (real DB)", (
     await routeAITask({ taskType: "t", complexity: TaskComplexity.SIMPLE, messages: [{ role: "user", content: "hi" }] }, { orgId: org.id, skipBudget: true }).catch(() => undefined);
     await settled();
     expect(alerts().length).toBeGreaterThan(0);
+  });
+
+  it("Anthropic says it with a 400 and a sentence, and no other 400 counts", async () => {
+    const { meteredAnthropicMessage } = await import("../../server/services/aiSpendGuard");
+    const call = async (message: string) => {
+      h.alerts.length = 0;
+      h.refusal = { status: 400, body: { type: "error", error: { type: "invalid_request_error", message } } };
+      const client = new Anthropic({ apiKey: "sk-ant-test", maxRetries: 0 });
+      const params = { model: "claude-haiku-4-5", max_tokens: 8, messages: [{ role: "user" as const, content: "hi" }] };
+      await expect(meteredAnthropicMessage(client, params, { taskType: "t", orgId: null, origin: "background" })).rejects.toThrow();
+      await settled();
+      return alerts().map((a) => a.dedupeKey);
+    };
+    expect(await call("Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.")).toEqual(["anthropic"]);
+    expect(await call("max_tokens: must be greater than 0")).toEqual([]);
+  });
+
+  it("speech to text has its own account, and the page says voice stopped, not Pax", async () => {
+    const { transcribeAudio } = await import("../../server/services/audioTranscription");
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
+    const speak = () => transcribeAudio({ data: Buffer.from([1]), filename: "a.mp3", mimeType: "audio/mpeg" });
+    h.refusal = { status: 429, body: { error: { code: "insufficient_quota", message: "You exceeded your current quota" } } };
+    await expect(speak()).rejects.toThrow("Transcription provider answered 429");
+    await settled();
+    expect(alerts()).toEqual([expect.objectContaining({ severity: "critical", dedupeKey: "openai", title: expect.stringContaining("voice input is stopping") })]);
+    expect(alerts()[0].detail).not.toContain("Pax");
+
+    h.alerts.length = 0;
+    h.refusal = { status: 429, body: { error: { code: "rate_limit_exceeded", message: "slow down" } } };
+    await expect(speak()).rejects.toThrow();
+    await settled();
+    expect(alerts()).toEqual([]);
+    vi.unstubAllEnvs();
   });
 
   it("any other failure pages nobody through this path", async () => {
@@ -145,15 +189,18 @@ describe.runIf(realDbAvailable)("the AI account runs out of credit (real DB)", (
 
 it("every file that calls a model reports a refusal for lack of credit", () => {
   // Each calls the provider itself; everything else goes through one of them.
-  const CALLS = /\.(?:completions|messages|embeddings)\.create\(|\.images\.generate\(/;
+  // 2026-12-26: transcription posts to the provider's address without its SDK,
+  // so this list could not see it and an empty speech account paged nobody.
+  const CALLS = /\.(?:completions|messages|embeddings)\.create\(|\.images\.generate\(|\/v1\/(?:audio\/\w+|chat\/completions|messages|embeddings|images\/\w+)\b/;
   const FOUNDER_TOOLS = [
     "server/services/adCreativeService.ts", // the founder's own ad pictures: the founder reads the refusal
     "server/services/solene/chat/anthropicClient.ts", // the founder's own chat: likewise
+    "server/services/solene/chat/openRouterClient.ts", // the same chat on the other provider
   ];
   const callers = listServerSources()
     .map((f) => ({ file: rel(f), src: stripComments(fs.readFileSync(path.resolve(f), "utf8")) }))
     .filter(({ src }) => CALLS.test(src));
-  expect(callers.map((c) => c.file)).toEqual(expect.arrayContaining(["server/ai/executive.ts", "server/services/aiRouter.ts", "server/services/aiSpendGuard.ts", ...FOUNDER_TOOLS]));
+  expect(callers.map((c) => c.file)).toEqual(expect.arrayContaining(["server/ai/executive.ts", "server/services/aiRouter.ts", "server/services/aiSpendGuard.ts", "server/services/audioTranscription.ts", ...FOUNDER_TOOLS]));
   const silent = callers.filter(({ file, src }) => !FOUNDER_TOOLS.includes(file) && !/\breportAiCreditRefusal\(/.test(src)).map((c) => c.file);
   expect(silent).toEqual([]);
 });

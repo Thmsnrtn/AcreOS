@@ -12,6 +12,8 @@
  *      the row turns valid without touching the others;
  *   4. a tape with required columns unmapped is refused with the fields
  *      named, and no preview of rows is shown.
+ *   5. a finished import refreshes the note lists behind the dialog, and a
+ *      refused one refreshes nothing.
  * Mounted via react-dom/client (repo pattern — no @testing-library).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,10 +23,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const calls: Array<{ url: string; body: any }> = [];
+const invalidated: unknown[] = [];
+let commitRefused = false;
 
 vi.mock("@/lib/queryClient", async () => {
   const { readNoteTape, suggestNoteTapeMapping, validateNoteTape } = await import("../../server/services/notes/noteTapeImport");
   return {
+    queryClient: { invalidateQueries: async ({ queryKey }: { queryKey: unknown }) => { invalidated.push(queryKey); } },
     apiRequest: async (_method: string, url: string, body: any) => {
       calls.push({ url, body });
       if (url.endsWith("/preview")) {
@@ -36,6 +41,7 @@ vi.mock("@/lib/queryClient", async () => {
         const validation = validateNoteTape({ sheet, mapping, overrides });
         return new Response(JSON.stringify({ headers: sheet.headers, fileSha256: sha256, mapping, mappingWasSuggested: !body.mapping, unmatchedHeaders: suggestion.unmatchedHeaders, validation }));
       }
+      if (commitRefused) throw new Error("400: the tape was refused");
       return new Response(JSON.stringify({ status: "committed", importId: "i", created: 3, appendedToExisting: 0, excludedRows: body.excludeRows, notes: [] }));
     },
   };
@@ -49,6 +55,8 @@ let host: HTMLDivElement;
 
 beforeEach(() => {
   calls.length = 0;
+  invalidated.length = 0;
+  commitRefused = false;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -119,6 +127,31 @@ describe("note-tape import UI", () => {
     expect(commit.body.isConsumerPurpose).toBe(true);
     expect(commit.body.collateralIsDwelling).toBe(true);
     expect(host.querySelector('[data-testid="note-tape-committed"]')).not.toBeNull();
+  });
+
+  it("a finished import refreshes the bought-notes list and the money panel; a refused one refreshes neither", async () => {
+    const readyToImport = async () => {
+      await chooseFile(golden);
+      for (const b of Array.from(host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]'))) await act(async () => { b.click(); });
+      for (const id of ["note-tape-servicing-self_serviced", "note-tape-scope-isConsumerPurpose-yes", "note-tape-scope-collateralIsDwelling-yes"]) {
+        await act(async () => { host.querySelector<HTMLButtonElement>(`[id="${id}"]`)!.click(); });
+      }
+      expect(commitButton().disabled).toBe(false);
+    };
+
+    commitRefused = true;
+    await readyToImport();
+    await act(async () => { commitButton().click(); });
+    await flush();
+    expect(host.textContent).toMatch(/the tape was refused/);
+    expect(invalidated).toEqual([]);
+
+    commitRefused = false;
+    await act(async () => { commitButton().click(); });
+    await flush();
+    expect(host.querySelector('[data-testid="note-tape-committed"]')).not.toBeNull();
+    // Prefix keys: ["/api/notes"] covers ["/api/notes", "acquired", …], the list on /notes.
+    expect(invalidated).toEqual([["/api/notes"], ["/api/money/notes"]]);
   });
 
   it("corrects one cell of one row in place; that row turns valid and the others are untouched", async () => {

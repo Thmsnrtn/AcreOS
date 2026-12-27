@@ -39,6 +39,7 @@ import { properties, notes, organizations, generatedDocuments, organizationInteg
 import { eq, and } from "drizzle-orm";
 import { logger } from "./utils/logger";
 import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { clock } from "./utils/clock";
 import { annualInterestReportContract, projectAnnualInterestReport } from "@shared/contracts";
 import { validateResponse } from "./utils/contractResponse";
@@ -494,7 +495,7 @@ export async function registerEliteFeatureRoutes(app: Express): Promise<void> {
     try {
       const org = req.organization;
       const taxYear = parseInt(req.query.year as string) || clock.now().getFullYear() - 1;
-      const report = await bookkeeping.generateAnnualInterestReport(org.id, taxYear);
+      const report = await bookkeeping.generateAnnualInterestReport(org.id, taxYear, await leadViewerForRequest(req));
       // Same projection as GET /api/bookkeeping/annual-report: the raw report
       // carries borrower address, email and tax-ID ciphertext.
       res.json(

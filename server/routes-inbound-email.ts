@@ -22,7 +22,10 @@ import {
   assertInboundEmailSecretsConfigured,
   isReplay,
 } from "./middleware/inboundEmailSignature";
+import { releaseReplay } from "./middleware/snsVerification";
 import { routeParam } from "./utils/routeParams";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 const inboundEmailSchema = z.object({
   from: z.string().email(),
@@ -82,6 +85,12 @@ export function registerInboundEmailWebhookRoute(app: Express): void {
 
         res.json({ success: true, leadId: result.leadId });
       } catch (error) {
+        // Forget the delivery, or the sender's retry is dropped as a duplicate
+        // and the email (which may be a request to stop) is lost.
+        const { messageId } = req.body as { messageId?: unknown };
+        const sns = req.headers["x-amz-sns-message-id"];
+        const hmac = messageId || req.headers["x-acreos-message-id"];
+        for (const key of [`email:${messageId}`, `hmac:${hmac}`, `sns:${sns}`]) releaseReplay(key);
         Errors.internal(res, error);
       }
     },
@@ -139,7 +148,7 @@ export function registerInboundEmailRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res) => {
       try {
         const orgId = getOrganizationId(req);
-        const count = await getUnreadEmailCount(orgId);
+        const count = await getUnreadEmailCount(orgId, await assignedLeadScopeForRequest(req));
         res.json({ count });
       } catch (error) {
         Errors.internal(res, error);
@@ -170,6 +179,8 @@ export function registerInboundEmailRoutes(app: Express): void {
         if (!(await assertEntityBelongsToOrg("lead", leadId, org.id))) return Errors.notFound(res, "Lead");
 
         const { to, subject, body } = parsed.data;
+        // The address is typed: it may be someone else's lead.
+        if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { to }))) return Errors.notFound(res, "Lead");
         const replyTo = generateReplyToAddress(leadId, org.id);
 
         // Send via SES.

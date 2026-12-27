@@ -44,8 +44,8 @@ export interface Clock {
   deadline: string;
   deadlineSource: ClockInput["deadlineSource"];
   deadlineBasis: string;
-  /** Days from today to the deadline (negative once passed). */
-  daysToDeadline: number;
+  /** Days from today to the deadline (negative once passed). Null once redeemed or cancelled: nothing is due. */
+  daysToDeadline: number | null;
   alerts: Array<{ daysBefore: number; date: string; reached: boolean }>;
   nextAction: string;
   lock: null | { what: string; until: string; clears: string[] };
@@ -118,7 +118,7 @@ export function redemptionClock(i: ClockInput): Clock {
     deadline: i.redemptionDeadline,
     deadlineSource: i.deadlineSource,
     deadlineBasis: i.deadlineBasis,
-    daysToDeadline,
+    daysToDeadline: phase === "redeemed" || phase === "cancelled" ? null : daysToDeadline,
     alerts,
     nextAction,
     lock,

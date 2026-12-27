@@ -15,6 +15,7 @@ import { getOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { meteredEmbeddingsCreate, type EmbeddingsClient } from "./aiSpendGuard";
+import { HARD_SPOT_ADVICE } from "./fairLandOffer";
 
 export interface PatternFingerprint {
   property: {
@@ -532,10 +533,10 @@ class DealPatternCloningService {
 
     if (fingerprint.seller?.motivation?.length) {
       const motivations = fingerprint.seller.motivation;
-      if (motivations.includes("motivated") || motivations.includes("distressed")) {
-        insights.suggestedApproach = "Quick, decisive offer with short contingencies. Seller appears motivated.";
-      } else if (motivations.includes("inherited") || motivations.includes("estate")) {
-        insights.suggestedApproach = "Patient approach with clear communication. Estate situations may need time for decisions.";
+      if (motivations.some((m) => ["distressed", "inherited", "estate"].includes(m))) {
+        insights.suggestedApproach = HARD_SPOT_ADVICE;
+      } else if (motivations.includes("motivated")) {
+        insights.suggestedApproach = "Reply promptly and explain how you worked out your offer.";
       }
     }
 
