@@ -22,7 +22,7 @@ Stripe's spelling of a cancelled status instead of ours.
 ### Proof
 
 tests/unit/billingResyncKeepsThePlan.realdb.test.ts (6 tests, real Postgres,
-Stripe mocked). The as-any ratchet goes 871 to 869, measured on this branch.
+Stripe mocked). The as-any ratchet goes 866 to 864, measured on main `0434e8497`.
 
 ### Left open
 

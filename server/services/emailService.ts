@@ -1,6 +1,7 @@
 import { SESClient, SendEmailCommand, SendRawEmailCommand, GetSendQuotaCommand } from '@aws-sdk/client-ses';
 import { MAIN_DOMAIN, BRAND_EMAIL, PRODUCT_NAME, EMAIL_SENDER_NAME } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
+import { subjectForThisApp } from "../utils/deployEnvironment";
 import { storage } from '../storage';
 import { readIntegrationCredentials } from './integrationCredentials';
 import { emailCircuitBreaker } from '../utils/circuitBreaker';
@@ -1428,7 +1429,7 @@ export class EmailService {
         const rawMessage = buildRawMimeMessage({
           from: fromFormatted,
           to: toAddresses,
-          subject: options.subject,
+          subject: subjectForThisApp(options.subject),
           html: htmlBody,
           text: textBody,
           replyTo: options.replyTo,
@@ -1896,6 +1897,22 @@ export class EmailService {
     `;
   }
 
+  /**
+   * The alert's own words, as paragraphs. They are plain text written by the
+   * caller (often with a device name or an address in them), so they are
+   * escaped; a blank line starts a new paragraph and a single newline breaks
+   * the line, which is how the callers write them.
+   */
+  private alertParagraphs(text: string): string {
+    const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return escaped
+      .split(/\n[ \t]*\n/)
+      .map((paragraph) => paragraph.trim())
+      .filter((paragraph) => paragraph.length > 0)
+      .map((paragraph) => `<p>${paragraph.replace(/\n/g, '<br>')}</p>`)
+      .join('\n          ');
+  }
+
   private buildAlertTemplate(data: Record<string, any>): string {
     const severityColors: Record<string, string> = {
       critical: '#dc2626',
@@ -1913,7 +1930,7 @@ export class EmailService {
           <h1 style="color: white; margin: 0; font-size: 24px;">${data.alertTitle || 'Alert'}</h1>
         </div>
         <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px;">
-          <p>${data.message || ''}</p>
+          ${this.alertParagraphs(String(data.alertMessage ?? ''))}
           ${data.details ? `<p style="color: #666; font-size: 14px;">${data.details}</p>` : ''}
           ${data.actionUrl ? `
             <div style="text-align: center; margin: 30px 0;">

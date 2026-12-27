@@ -18,6 +18,7 @@
 
 const PRODUCTION_FLY_APP = "acreos";
 const STAGING_FLY_APP = "acreos-staging";
+const STAGING_SUBJECT_LABEL = "[Staging]";
 
 /** True only on the production Fly app. */
 export function isProductionApp(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -30,4 +31,16 @@ export function isProductionApp(env: NodeJS.ProcessEnv = process.env): boolean {
  */
 export function isStagingApp(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.FLY_APP_NAME === STAGING_FLY_APP && !isProductionApp(env);
+}
+
+/**
+ * The subject a message leaves with. Staging runs the same scheduled mail as
+ * production, to the same inboxes, over test organizations. So its briefings
+ * and alerts read exactly like production's: a test organization's plan showed
+ * up as monthly revenue. On staging every subject says so; everywhere else the
+ * subject is returned untouched.
+ */
+export function subjectForThisApp(subject: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (!isStagingApp(env) || subject.startsWith(STAGING_SUBJECT_LABEL)) return subject;
+  return `${STAGING_SUBJECT_LABEL} ${subject}`;
 }

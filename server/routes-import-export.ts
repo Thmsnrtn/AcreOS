@@ -120,7 +120,7 @@ export function registerImportExportRoutes(app: Express): void {
   api.get("/api/import/notes/columns", isAuthenticated, (_req, res) => {
     res.json({
       columns: [
-        "borrowerFirstName", "borrowerLastName", "borrowerEmail", "borrowerPhone",
+        "borrowerFirstName", "borrowerLastName", "borrowerName", "borrowerEmail", "borrowerPhone",
         "originalPrincipal", "currentBalance", "interestRate", "termMonths",
         "monthlyPayment", "paymentDayOfMonth", "serviceFee", "lateFeeAmount",
         "gracePeriodDays", "status", "propertyAddress", "internalNotes",
