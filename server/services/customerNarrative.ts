@@ -50,7 +50,8 @@ import {
   payments,
   churnRiskScores,
 } from "@shared/schema";
-import { and, desc, eq, gte, lt, sql, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, lt, ne, sql, isNull } from "drizzle-orm";
+import { REVERSED_PAYMENT_STATUS } from "@shared/notes/handRecordedPayment";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
 
@@ -413,6 +414,7 @@ async function buildSummary(
             eq(payments.organizationId, orgId),
             gte(payments.createdAt, start),
             lt(payments.createdAt, end),
+            ne(payments.status, REVERSED_PAYMENT_STATUS),
           ),
         ),
       db

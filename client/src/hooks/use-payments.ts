@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
 import type { Payment } from "@shared/schema";
+import type { HandReversalReason } from "@shared/notes/handRecordedPayment";
 import { useOperationKey } from "./use-operation-key";
 
 export function usePayments(noteId?: number) {
@@ -29,13 +30,15 @@ export function useRecordPayment() {
   return useMutation({
     // `receivedDate` (YYYY-MM-DD, optional) is the day the money arrived; the
     // late-fee rule measures from it (DEFECT-0265 (3)). It is part of what
-    // makes the payment the same payment, as the amount is.
-    mutationFn: async (data: { noteId: number; amount: string; paymentMethod: string; receivedDate?: string }) => {
+    // makes the payment the same payment, as the amount is. So is
+    // `extraPrincipal`: the lender says the money is extra principal.
+    mutationFn: async (data: { noteId: number; amount: string; paymentMethod: string; receivedDate?: string; extraPrincipal?: true }) => {
       const idempotencyKey = operationKey.keyFor({
         noteId: data.noteId,
         amount: String(data.amount),
         paymentMethod: data.paymentMethod ?? null,
         receivedDate: data.receivedDate ?? null,
+        extraPrincipal: data.extraPrincipal ?? false,
       });
       const res = await apiRequest("POST", "/api/payments", data, { idempotencyKey });
       return res.json();
@@ -44,6 +47,25 @@ export function useRecordPayment() {
       operationKey.settle();
       queryClient.invalidateQueries({ queryKey: ['/api/payments', variables.noteId] });
       queryClient.invalidateQueries({ queryKey: ['/api/notes'] });
+    },
+  });
+}
+
+/**
+ * Take back a payment recorded by hand. A payment has one reversal on the
+ * server, so a retry needs no Idempotency-Key: it answers with the first one.
+ */
+export function useReversePayment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ paymentId, reason }: { paymentId: number; reason: HandReversalReason }) => {
+      const res = await apiRequest("POST", `/api/payments/${paymentId}/reverse`, { reason });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/payments'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/notes'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/finance/portfolio-summary'] });
     },
   });
 }
