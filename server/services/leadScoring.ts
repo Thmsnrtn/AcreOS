@@ -551,7 +551,7 @@ export class LeadScoringService {
     const isOutOfState = Boolean(ownerState && propState && ownerState.toUpperCase() !== propState.toUpperCase());
     const isDelinquent = enrichment.tax.delinquent || enrichment.parcel.taxDelinquent || false;
     const score = isOutOfState && isDelinquent ? 200 : 0;
-    return { value: isOutOfState && isDelinquent, score, weight: 200, explanation: isOutOfState && isDelinquent ? "COMBO: Out-of-state + tax delinquent — highest motivation signal (+200)" : "Out-of-state + tax delinquent combo not present", rawData: { isOutOfState, isDelinquent } };
+    return { value: isOutOfState && isDelinquent, score, weight: 200, explanation: isOutOfState && isDelinquent ? "COMBO: Out-of-state + tax delinquent — carries the most points in this score (+200)" : "Out-of-state + tax delinquent combo not present", rawData: { isOutOfState, isDelinquent } };
   }
 
   private async calcForestLandCover(enrichmentData: EnrichmentData): Promise<ScoreFactorResult> {

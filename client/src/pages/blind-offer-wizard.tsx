@@ -293,7 +293,7 @@ function StepCounty({ state, setState, county, setCounty, acres, setAcres, selle
           <Star className="w-4 h-4 text-acr-accent mt-0.5 flex-shrink-0" aria-hidden="true" />
           <div className="text-sm text-acr-accent dark:text-acr-accent">
             <p className="font-semibold mb-1">County selection wisdom</p>
-            <p>Validate your county before mailing: search eBay's sold land listings for this county. If you find 10+ listings with multiple bidders, the model works here. No bidders means no buyer market. Counties within 2-3 hours of a major metro consistently outperform remote rural counties.</p>
+            <p>Validate your county before mailing: search eBay's sold land listings for this county. As a rule of thumb, look for 10+ listings with more than one bidder. No bidders is a warning that buyers may be hard to find. A county within a few hours' drive of a large city is easier for buyers to visit.</p>
           </div>
         </div>
       </div>
@@ -923,9 +923,9 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="text-base">Owner financing</CardTitle>
-              <Badge className="bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink">Wealth-building</Badge>
+              <Badge className="bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink">Monthly payments</Badge>
             </div>
-            <CardDescription>9% interest, 84-month note — pure passive income.</CardDescription>
+            <CardDescription>9% interest, 84-month note. These figures assume the buyer makes every payment.</CardDescription>
           </CardHeader>
           <CardContent>
             <dl className="space-y-3 m-0">
@@ -1225,7 +1225,7 @@ Private Real Estate Investor`;
             yours yet. Record each offer you send and each one accepted — your own rate is the only one
             worth sizing a campaign on.
           </p>
-          <p className="text-xs text-muted-foreground mt-3 text-center">Mail consistently every month — sellers often respond to your 2nd or 3rd letter, months after the first campaign.</p>
+          <p className="text-xs text-muted-foreground mt-3 text-center">Mail on a steady schedule. An owner who does not answer the first letter may answer a later one.</p>
         </CardContent>
       </Card>
 
