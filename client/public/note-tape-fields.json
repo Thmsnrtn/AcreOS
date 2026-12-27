@@ -204,7 +204,7 @@
       "performance",
       "pay status"
     ],
-    "fix": "one of: performing, late, default, paid off, sold"
+    "fix": "one of: performing, late, default, paid off, sold, foreclosed, written off"
   },
   {
     "key": "remainingTermMonths",

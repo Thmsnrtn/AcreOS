@@ -95,7 +95,7 @@ export const NOTE_TAPE_FIELDS: readonly NoteTapeFieldDef[] = [
   { key: "maturityDate", label: "Maturity date", group: "terms", kind: "date", required: true, decay: "stable", aliases: ["maturity", "maturity date", "maturity dt"], fix: DATE_FIX },
   { key: "acquisitionDate", label: "Acquisition date", group: "terms", kind: "date", required: true, decay: "stable", aliases: ["acquisition date", "purchase date", "bought", "settlement date"], fix: DATE_FIX },
   { key: "acquisitionPrice", label: "Purchase price", group: "terms", kind: "money", required: true, decay: "stable", aliases: ["purchase price", "acquisition price", "price paid", "cost basis"], fix: MONEY_FIX },
-  { key: "status", label: "Status", group: "terms", kind: "status", required: true, decay: "months", aliases: ["status", "loan status", "performance", "pay status"], fix: "one of: performing, late, default, paid off, sold" },
+  { key: "status", label: "Status", group: "terms", kind: "status", required: true, decay: "months", aliases: ["status", "loan status", "performance", "pay status"], fix: "one of: performing, late, default, paid off, sold, foreclosed, written off" },
   { key: "remainingTermMonths", label: "Remaining term (months)", group: "yield", kind: "int", required: false, decay: "months", aliases: ["remaining term", "remaining months", "months remaining", "rem term"], fix: "a whole number of months" },
   { key: "balloonAmount", label: "Balloon amount", group: "yield", kind: "money", required: false, decay: "months", aliases: ["balloon", "balloon amount", "balloon payment"], fix: MONEY_FIX },
   { key: "balloonDate", label: "Balloon date", group: "yield", kind: "date", required: false, decay: "stable", aliases: ["balloon date", "balloon due"], fix: DATE_FIX },
@@ -117,8 +117,7 @@ export const NOTE_TAPE_FIELDS: readonly NoteTapeFieldDef[] = [
 export const NOTE_TAPE_FIELD = Object.fromEntries(NOTE_TAPE_FIELDS.map((f) => [f.key, f])) as Record<NoteTapeFieldKey, NoteTapeFieldDef>;
 export const REQUIRED_NOTE_TAPE_FIELDS: readonly NoteTapeFieldKey[] = NOTE_TAPE_FIELDS.filter((f) => f.required).map((f) => f.key);
 
-export const NOTE_STATUSES = ["performing", "late", "default", "paid_off", "sold"] as const;
-export type NoteStatus = (typeof NOTE_STATUSES)[number];
+export { NOTE_STATUSES, type NoteStatus } from "./acquiredNoteStatus";
 
 /** A document's state on the tape. `exception` must say what the exception is. */
 export type DocumentState = "present" | "missing" | "exception";

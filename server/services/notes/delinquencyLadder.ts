@@ -39,12 +39,11 @@ import {
   type LadderStage,
 } from "@shared/notes/delinquency";
 import { checkExtendAndPretend } from "@shared/notes/extendAndPretend";
+import { isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 import { computeNoteDelinquency } from "./acquiredNoteSchedule";
 import type { EscalationBundle, LadderView } from "@shared/notes/delinquencyLadderView";
 import { db } from "../../db";
 import { clock } from "../../utils/clock";
-
-const TERMINAL = new Set(["paid_off", "sold"]);
 
 /** The facts the sweep hands over for one determinable, non-terminal note. */
 export interface LadderSweepInput {
@@ -97,7 +96,7 @@ async function latestStageRow(organizationId: number, noteId: string, executor: 
  */
 export async function recordLadderStageIfEntered(input: LadderSweepInput, executor: Executor = db): Promise<LadderStage | null> {
   const { note, plan, asOf } = input;
-  if (TERMINAL.has(note.status)) return null;
+  if (isEndedNoteStatus(note.status)) return null;
   if (plan.skipReason || !delinquencyIsDeterminable(plan.nextPaymentDate)) return null;
   const stage = ladderStageFor(plan.daysDelinquent);
   const prior = await latestStageRow(note.organizationId, note.id, executor);
@@ -144,7 +143,7 @@ export async function recordDefaultReview(params: { organizationId: number; note
     .where(and(eq(acquiredNotes.id, params.noteId), eq(acquiredNotes.organizationId, params.organizationId)))
     .limit(1);
   if (!n) return null;
-  if (TERMINAL.has(n.status)) throw new DefaultReviewRefused(`This note is ${n.status.replace(/_/g, " ")}; it is off the ladder.`);
+  if (isEndedNoteStatus(n.status)) throw new DefaultReviewRefused(`This note is ${noteStatusLabel(n.status).toLowerCase()}; it is off the ladder.`);
   const [existing] = await db
     .select({ id: noteEvents.id })
     .from(noteEvents)
@@ -205,7 +204,7 @@ export async function buildLadderView(organizationId: number, noteId: string): P
 
   let reason: string | null = null;
   let current: LadderView["current"] = null;
-  if (TERMINAL.has(n.status)) reason = `This note is ${n.status.replace(/_/g, " ")}; it is off the ladder.`;
+  if (isEndedNoteStatus(n.status)) reason = `This note is ${noteStatusLabel(n.status).toLowerCase()}; it is off the ladder.`;
   else if (!delinquencyIsDeterminable(n.nextPaymentDate)) reason = "Aging not determinable: the note has no derivable next payment date (missing schedule facts or paid through maturity). Unknown is not late.";
   else {
     // H-DEF-3: derive the day count live from the stored next payment date.

@@ -38,6 +38,7 @@ import type { AcquiredNote, NotePayment, NotePaymentType } from "@/pages/note-de
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { useOperationKey } from "@/hooks/use-operation-key";
+import { isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 
 interface Props {
   open: boolean;
@@ -219,7 +220,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
       principal > 0 &&
       principal !== (note.currentBalanceCents ?? 0);
     const noteAlreadyPaidOff =
-      (note.status === "paid_off" || note.status === "sold") &&
+      isEndedNoteStatus(note.status) &&
       paymentType !== "nsf_reversal";
     // A reversal carries no typed amounts (the server derives them from the
     // original), so it is "empty" only until the original payment is named.
@@ -526,7 +527,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
               <div className="space-y-1">
                 {preview.noteAlreadyPaidOff && (
                   <p>
-                    This note is <strong>{note.status === "sold" ? "sold" : "paid off"}</strong>. Recording
+                    This note is <strong>{noteStatusLabel(note.status).toLowerCase()}</strong>. Recording
                     a new payment will create an orphan ledger entry and corrupt the
                     year's interest totals. Use NSF reversal instead if a prior payment bounced.
                   </p>

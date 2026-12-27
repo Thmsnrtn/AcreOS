@@ -1479,6 +1479,7 @@
       "gte",
       "inArray",
       "ingestDoctrineCorpus",
+      "isEndedNoteStatus",
       "isNotNull",
       "isNull",
       "isOnTrial",

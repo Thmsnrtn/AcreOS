@@ -69,7 +69,8 @@ import { buildNotesCoverageStatement, sliceNotesBooks } from "../../server/servi
 
 const org = { id: 7, name: "Org", ownerId: "u" } as any;
 const SERVICED_WORDS = ["pending", "active", "paid_off", "defaulted", "foreclosed"];
-const ACQUIRED_WORDS = ["performing", "late", "default", "paid_off", "sold"];
+// 2026-12-26: a bought note can end foreclosed or written off, so both words are the acquired book's too.
+const ACQUIRED_WORDS = ["performing", "late", "default", "paid_off", "sold", "foreclosed", "charged_off"];
 const ALL_WORDS = [...new Set([...SERVICED_WORDS, ...ACQUIRED_WORDS])];
 
 const serviced = (id: number, status: string) => ({
