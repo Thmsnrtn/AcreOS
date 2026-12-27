@@ -18,6 +18,7 @@ import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { realDeal } from "../onboarding/sampleFilters";
 import { liveNote } from "../../storage/liveNotes";
 import { liveDeal } from "../../storage/liveBook";
+import { dealsAssignedAway } from "../../storage/assignedAway";
 
 export async function customerOutcomeForOrg(organizationId: number): Promise<CustomerOutcome> {
   const closedDeals = await db
@@ -32,6 +33,7 @@ export async function customerOutcomeForOrg(organizationId: number): Promise<Cus
     .from(deals)
     // Real records only: the "Try with sample data" book is not an outcome.
     .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, [...CLOSED_DEAL_STATUSES]), liveDeal(), realDeal()));
+  const assignedAway = await dealsAssignedAway(organizationId, closedDeals.filter((d) => d.type === "acquisition"));
   const propertyIds = Array.from(new Set(closedDeals.map((d) => d.propertyId)));
   const [props, noted] = propertyIds.length
     ? await Promise.all([
@@ -46,7 +48,7 @@ export async function customerOutcomeForOrg(organizationId: number): Promise<Cus
       ])
     : [[], []];
   return computeCustomerOutcome({
-    closedDeals,
+    closedDeals: closedDeals.map((d) => ({ ...d, assignedAway: assignedAway.has(d.id) })),
     properties: props,
     ownerFinancedPropertyIds: noted.map((n) => n.propertyId).filter((x): x is number => x != null),
   });
