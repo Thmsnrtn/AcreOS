@@ -94,9 +94,9 @@ export const HOOK_ARCHETYPES: ArchetypeDef[] = [
     slug: "stat_then_demo",
     displayName: "Stat then demo",
     description:
-      "Lead with a category-level stat (industry-wide, not specific to Eighty Chains). Then show how Eighty Chains solves the gap that stat implies.",
+      "Lead with a published figure the founder supplied, and name its source on screen. With none supplied, open on the situation itself and state no figure. Then show how Eighty Chains handles it.",
     examplePrompt:
-      "'73% of land investors lose deals to slower follow-up.' Cut to Eighty Chains sending an auto-drafted reply within 60 seconds of a seller text.",
+      "A seller's text sits unread while the investor drives between parcels. Cut to Eighty Chains drafting a reply for the investor to check and send.",
   },
   {
     slug: "anti_guru_pattern_break",

@@ -562,14 +562,14 @@ function buildFallbackLetter(s: CustomerMonthlySummary): string {
     "",
     s.portfolio.revenueThisMonthCents > 0
       ? `Revenue this month: **$${(s.portfolio.revenueThisMonthCents / 100).toFixed(0)}**.`
-      : `No closed revenue yet this month — that's normal for most Land Investors when ${s.portfolio.dealsInPipeline} deals are still in pipeline.`,
+      : `No closed revenue yet this month. Deals still in the pipeline: ${s.portfolio.dealsInPipeline}.`,
     "",
     `## What I recommend next month`,
     "",
     s.engagement.churnRiskBand === "critical"
       ? `Let's get on a quick call. Your account has a few early warning signals I'd like to walk through — it's easier over a conversation than by email.`
       : s.portfolio.dealsInPipeline > 0
-        ? `Focus on moving your top 3 pipeline deals to the next stage. Deals that sit more than 14 days lose 40% of their close probability.`
+        ? `Focus on moving your top 3 pipeline deals to the next stage. Start with the one that has gone longest without an update.`
         : `Start a new direct-mail campaign if you haven't in the last 30 days. Lead flow is the engine; the rest follows.`,
   ].join("\n");
 }
