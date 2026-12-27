@@ -9,6 +9,9 @@
  *     date, receipt). Whether they are reimbursed on redemption, and with what
  *     interest, is the county procedure's subsequent-tax rule: shown with its
  *     source, never added into the redemption amount by Eighty Chains.
+ *   - A payment recorded by mistake is taken off by a CORRECTING entry linked
+ *     to it (`detail.correctsEntryId`, the same amount negative). Both stay on
+ *     the record; the payment shows as corrected and the total nets it out.
  *   - Interest accrues only where Eighty Chains has an encoded rule for the state,
  *     and covers the certificate amount only; otherwise it is "not computed",
  *     with why.
@@ -23,6 +26,8 @@
  */
 
 export interface LedgerEvent {
+  /** The entry's own id, when it comes from the database: what a correction links to. */
+  id?: string;
   eventType: "redemption_expiry" | "quiet_title_filed" | "subsequent_tax_paid" | "redemption_notice_recorded" | "foreclosure_filing_deadline";
   eventDate: string;
   ruleCited: { kind: string; source?: string; [k: string]: unknown };
@@ -45,12 +50,23 @@ export interface LedgerInput {
 const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const sourceOf = (e: LedgerEvent) => (typeof e.ruleCited.source === "string" ? e.ruleCited.source : "source not recorded");
 
+/** The entry this one corrects, or null when it is not a correcting entry. */
+export function correctsEntryId(detail: Record<string, unknown>): string | null {
+  return typeof detail.correctsEntryId === "string" ? detail.correctsEntryId : null;
+}
+
+/** Later taxes paid, corrections netted out. The one total: the position record, the property's costs and the notice all read it. */
+export function subsequentTaxTotalCents(events: Array<{ eventType: string; detail: Record<string, unknown> }>): number {
+  return events.filter((e) => e.eventType === "subsequent_tax_paid").reduce((s, e) => s + Number(e.detail.amountCents ?? 0), 0);
+}
+
 export interface CertificateLedger {
   lienAmount: { amountCents: number; basis: string };
   rate: { text: string };
   redemptionDeadline: { date: string; basis: string };
   subsequentTaxes: {
-    payments: Array<{ paidOn: string; taxYear: string | null; amountCents: number; source: string }>;
+    /** Each payment as it was recorded. One with `corrected` was taken off again and is not in the total. */
+    payments: Array<{ id?: string; paidOn: string; taxYear: string | null; amountCents: number; source: string; corrected?: { on: string; reason: string } }>;
     totalCents: number;
     reimbursement: { status: "stated"; text: string } | { status: "not_stated"; why: string };
   };
@@ -60,9 +76,21 @@ export interface CertificateLedger {
 }
 
 export function certificateLedger(i: LedgerInput): CertificateLedger {
-  const payments = i.events
-    .filter((e) => e.eventType === "subsequent_tax_paid")
-    .map((e) => ({ paidOn: e.eventDate, taxYear: typeof e.detail.taxYear === "string" ? e.detail.taxYear : null, amountCents: Number(e.detail.amountCents ?? 0), source: sourceOf(e) }))
+  const taxEntries = i.events.filter((e) => e.eventType === "subsequent_tax_paid");
+  const correctionOf = new Map(taxEntries.flatMap((e) => { const id = correctsEntryId(e.detail); return id ? [[id, e] as const] : []; }));
+  const payments = taxEntries
+    .filter((e) => correctsEntryId(e.detail) === null)
+    .map((e) => {
+      const correction = e.id ? correctionOf.get(e.id) : undefined;
+      return {
+        ...(e.id ? { id: e.id } : {}),
+        paidOn: e.eventDate,
+        taxYear: typeof e.detail.taxYear === "string" ? e.detail.taxYear : null,
+        amountCents: Number(e.detail.amountCents ?? 0),
+        source: sourceOf(e),
+        ...(correction ? { corrected: { on: correction.recordedAt.slice(0, 10), reason: sourceOf(correction) } } : {}),
+      };
+    })
     .sort((a, b) => a.paidOn.localeCompare(b.paidOn));
   const notices = i.events
     .filter((e) => e.eventType === "redemption_notice_recorded")
@@ -97,7 +125,7 @@ export function certificateLedger(i: LedgerInput): CertificateLedger {
     redemptionDeadline: { date: i.redemptionDeadline, basis: i.deadlineBasis },
     subsequentTaxes: {
       payments,
-      totalCents: payments.reduce((s, p) => s + p.amountCents, 0),
+      totalCents: subsequentTaxTotalCents(taxEntries),
       reimbursement: i.subsequentTaxRule
         ? { status: "stated", text: `${i.subsequentTaxRule.value} — county procedure v${i.subsequentTaxRule.version}, ${i.subsequentTaxRule.source}, as of ${i.subsequentTaxRule.asOf}` }
         : { status: "not_stated", why: "the county procedure does not state its subsequent-tax rule, so Eighty Chains says nothing about whether these are reimbursed" },

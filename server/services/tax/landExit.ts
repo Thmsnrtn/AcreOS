@@ -26,6 +26,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { activityEvents, auctionBidLog, properties, taxCertificates, taxEvents } from "@shared/schema";
 import { normalizeParcelRef } from "@shared/parcel/parcelRef";
 import type { Clock } from "@shared/tax/clock";
+import { correctsEntryId, subsequentTaxTotalCents } from "@shared/tax/ledger";
 import { Errors } from "../../utils/errors";
 import { clock as houseClock } from "../../utils/clock";
 import { clockForCertificate } from "./certificateClock";
@@ -221,7 +222,8 @@ export interface PropertyTaxHistory {
     saleDate: string;
     status: string;
     clock: Clock;
-    events: Array<{ eventType: string; eventDate: string; source: string | null; recordedAt: string }>;
+    /** `correction`: this entry takes a mistyped payment off, or was itself taken off by one. */
+    events: Array<{ eventType: string; eventDate: string; source: string | null; recordedAt: string; correction: "takes_off" | "taken_off" | null }>;
     bids: Array<{ action: string; amountCents: number | null; performedAt: string; overMaxReason: string | null }>;
   }>;
   /** What the tax positions have cost so far — a priced input to the parcel's next offer. */
@@ -247,7 +249,8 @@ export async function propertyTaxHistory(organizationId: number, propertyId: num
   for (const cert of certs) {
     const mine = events.filter((e) => e.certificateId === cert.id);
     purchaseCents += cert.purchaseAmountCents;
-    subsequentTaxesCents += mine.filter((e) => e.eventType === "subsequent_tax_paid").reduce((s, e) => s + Number((e.detail as { amountCents?: number }).amountCents ?? 0), 0);
+    subsequentTaxesCents += subsequentTaxTotalCents(mine);
+    const corrected = new Set(mine.map((e) => correctsEntryId(e.detail)));
     positions.push({
       certificateId: cert.id,
       apn: cert.apn,
@@ -255,7 +258,7 @@ export async function propertyTaxHistory(organizationId: number, propertyId: num
       saleDate: cert.saleDate as unknown as string,
       status: cert.status,
       clock: await clockForCertificate(organizationId, cert),
-      events: mine.map((e) => ({ eventType: e.eventType, eventDate: e.eventDate as unknown as string, source: (e.ruleCited as { source?: string }).source ?? null, recordedAt: e.recordedAt.toISOString() })),
+      events: mine.map((e) => ({ eventType: e.eventType, eventDate: e.eventDate as unknown as string, source: (e.ruleCited as { source?: string }).source ?? null, recordedAt: e.recordedAt.toISOString(), correction: correctsEntryId(e.detail) !== null ? ("takes_off" as const) : corrected.has(e.id) ? ("taken_off" as const) : null })),
       bids: bids.filter((b) => b.listingId === cert.listingId).map((b) => ({ action: b.action, amountCents: b.amountCents ?? null, performedAt: b.performedAt.toISOString(), overMaxReason: b.overMaxReason ?? null })),
     });
   }
@@ -265,7 +268,7 @@ export async function propertyTaxHistory(organizationId: number, propertyId: num
       purchaseCents,
       subsequentTaxesCents,
       totalCents: purchaseCents + subsequentTaxesCents,
-      basis: "what you paid for the tax position(s) plus the subsequent taxes you recorded paying — costs not recorded in Eighty Chains are not included",
+      basis: "what you paid for the tax position(s) plus the subsequent taxes you recorded paying, with corrections taken off — costs not recorded in Eighty Chains are not included",
     },
   };
 }
