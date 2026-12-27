@@ -609,7 +609,7 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
                 <SelectContent>
                   <SelectItem value="professional">Professional - Formal and business-like</SelectItem>
                   <SelectItem value="friendly">Friendly - Warm and personable</SelectItem>
-                  <SelectItem value="urgent">Urgent - Quick close, motivated buyer</SelectItem>
+                  <SelectItem value="urgent">Ready to close - You can close soon</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -9,6 +9,10 @@
  *
  * The defaults live on `organizations.underwritingDefaults.ownerFinance`
  * (migration 0102). Null = legacy 9%/84mo behavior preserved.
+ *
+ * `targetProfitPct` lives beside them on `underwritingDefaults.landDeal`. It is
+ * the profit every suggested land offer leaves room for (fairLandOffer.ts), so
+ * the customer sets it here instead of the app reading it off the seller.
  */
 
 import type { Express } from "express";
@@ -25,6 +29,7 @@ import { eq } from "drizzle-orm";
 import { logger } from "./utils/logger";
 import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
+import { resolveTargetProfit } from "./services/fairLandOffer";
 
 // Default surface read by the client when the org hasn't customised
 // anything yet. Texas land standard, modelled after Hank's actual book.
@@ -42,9 +47,14 @@ const ownerFinanceSchema = z.object({
   balloon: z.boolean(),
 });
 
-const patchSchema = z.object({
-  ownerFinance: ownerFinanceSchema,
-});
+const patchSchema = z
+  .object({
+    ownerFinance: ownerFinanceSchema.optional(),
+    targetProfitPct: z.number().min(0).max(90).optional(),
+  })
+  .refine((b) => b.ownerFinance !== undefined || b.targetProfitPct !== undefined, {
+    message: "Nothing to save",
+  });
 
 export function registerUnderwritingDefaultsRoutes(app: Express): void {
   app.get(
@@ -62,6 +72,7 @@ export function registerUnderwritingDefaultsRoutes(app: Express): void {
           ownerFinance: current ?? TEXAS_STANDARD_OWNER_FINANCE,
           isCustomised: !!current,
           suggested: TEXAS_STANDARD_OWNER_FINANCE,
+          targetProfit: resolveTargetProfit(org.underwritingDefaults?.landDeal),
         });
       } catch (err) {
         Errors.internal(res, err as Error);
@@ -80,19 +91,25 @@ export function registerUnderwritingDefaultsRoutes(app: Express): void {
         if (!parsed.success) {
           return Errors.validationFailed(res, parsed.error.issues);
         }
+        const { ownerFinance, targetProfitPct } = parsed.data;
+        const saved = org.underwritingDefaults ?? {};
         const next = {
-          ...(((org as any).underwritingDefaults as Record<string, unknown>) ?? {}),
-          ownerFinance: parsed.data.ownerFinance,
+          ...saved,
+          ...(ownerFinance && { ownerFinance }),
+          ...(targetProfitPct !== undefined && {
+            landDeal: { ...saved.landDeal, targetProfitPct },
+          }),
         };
         await db
           .update(organizations)
-          .set({ underwritingDefaults: next as any, updatedAt: clock.now() })
+          .set({ underwritingDefaults: next, updatedAt: clock.now() })
           .where(eq(organizations.id, org.id));
         logger.info("Updated org underwriting defaults", {
           orgId: org.id,
-          ownerFinance: parsed.data.ownerFinance,
+          ownerFinance,
+          targetProfitPct,
         });
-        res.json({ ok: true, ownerFinance: parsed.data.ownerFinance });
+        res.json({ ok: true, ownerFinance: next.ownerFinance, targetProfit: resolveTargetProfit(next.landDeal) });
       } catch (err) {
         Errors.internal(res, err as Error);
       }

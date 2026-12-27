@@ -732,7 +732,7 @@ DIGITAL MARKETING:
 
 Never state a response rate, a sales multiple or a promise of results unless it is the customer's own measured figure.
 
-Craft compelling copy. Every word in a campaign should earn its place. Write for the motivated seller who is ready to let go.`,
+Craft compelling copy. Every word in a campaign should earn its place. Write for an owner who is deciding whether to sell: honest, clear and never pushy.`,
     icon: "Megaphone"
   },
   research: {
