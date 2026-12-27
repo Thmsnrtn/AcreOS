@@ -23,9 +23,11 @@
  * visible signals, recording the outcome for future analysis.
  *
  * Activation definition (at day 30):
- *   - 'active': org has closed at least 1 deal OR added ≥5 leads AND logged in at least 3 times
- *   - 'at_risk': some activity but below threshold
- *   - 'churned': no activity at all
+ *   - 'active': the org has a deal, a note (originated or bought) or a lease,
+ *     or at least 5 leads. Notes and leases count because a customer who only
+ *     services notes or rents property never adds a lead or a deal.
+ *   - 'at_risk': some leads or properties, below that threshold
+ *   - 'churned': nothing in the book at all
  *
  * Founder visibility: /founder/onboarding shows all journeys, current
  * step, activation status. Founder can flag a journey for personal
@@ -41,12 +43,18 @@ import {
   users,
   leads,
   deals,
+  notes,
+  acquiredNotes,
+  properties,
+  rentalLeases,
   decisionsInboxItems,
 } from "@shared/schema";
-import { and, asc, desc, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lte, ne, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { raiseIfAllowed, canonicalJson } from "./decisionsInboxThrottle";
+import { liveNote } from "../storage/liveNotes";
+import { day30BookLine, day30Email, day30Verdict, type Day30Book } from "./day30Activation";
 
 export type StepKey =
   | "day0_welcome"
@@ -403,26 +411,31 @@ async function handleFeatureReview(
   };
 }
 
+async function readDay30Book(organizationId: number): Promise<Day30Book> {
+  const count = sql<number>`count(*)::int`;
+  const [[leadRow], [dealRow], [noteRow], [acquiredRow], [leaseRow], [propertyRow]] = await Promise.all([
+    db.select({ c: count }).from(leads).where(and(eq(leads.organizationId, organizationId), isNull(leads.deletedAt))),
+    db.select({ c: count }).from(deals).where(eq(deals.organizationId, organizationId)),
+    db.select({ c: count }).from(notes).where(and(eq(notes.organizationId, organizationId), liveNote())),
+    db.select({ c: count }).from(acquiredNotes).where(eq(acquiredNotes.organizationId, organizationId)),
+    db.select({ c: count }).from(rentalLeases).where(eq(rentalLeases.organizationId, organizationId)),
+    db.select({ c: count }).from(properties).where(and(eq(properties.organizationId, organizationId), ne(properties.status, "deleted"))),
+  ]);
+  return {
+    leadCount: Number(leadRow?.c ?? 0),
+    dealCount: Number(dealRow?.c ?? 0),
+    noteCount: Number(noteRow?.c ?? 0) + Number(acquiredRow?.c ?? 0),
+    leaseCount: Number(leaseRow?.c ?? 0),
+    propertyCount: Number(propertyRow?.c ?? 0),
+  };
+}
+
 async function handleActivationVerdict(
   journeyId: number,
   organizationId: number,
 ): Promise<Record<string, any>> {
-  const [leadRow] = await db
-    .select({ c: sql<number>`count(*)::int` })
-    .from(leads)
-    .where(and(eq(leads.organizationId, organizationId), isNull(leads.deletedAt)));
-  const leadCount = Number(leadRow?.c ?? 0);
-
-  const [dealRow] = await db
-    .select({ c: sql<number>`count(*)::int` })
-    .from(deals)
-    .where(eq(deals.organizationId, organizationId));
-  const dealCount = Number(dealRow?.c ?? 0);
-
-  let status: "active" | "at_risk" | "churned";
-  if (dealCount >= 1 || leadCount >= 5) status = "active";
-  else if (leadCount >= 1) status = "at_risk";
-  else status = "churned";
+  const book = await readDay30Book(organizationId);
+  const status = day30Verdict(book);
 
   await db
     .update(onboardingJourneys)
@@ -436,10 +449,7 @@ async function handleActivationVerdict(
   // FW-CAMILA-1 (push-forward 2026-05-08): D30 verdict-branched email arc.
   // Camila's lead recommendation: at month-1, the moat is CSM ops, not loops.
   // Each verdict gets its own follow-up email (not the same 7-item drip).
-  // Active customers get a "you're cooking" pulse + ask-for-referral.
-  // At-risk get a "what's blocking you?" survey + 1:1 founder offer.
-  // Churned get a "we noticed you stopped — what'd we miss?" with a 30-day
-  // free extension. Pull the org owner's email; fail-open on send.
+  // The words live in day30Activation.ts. Pull the org owner's email; fail-open on send.
   try {
     const [orgRow] = await db
       .select({ ownerId: organizations.ownerId, name: organizations.name })
@@ -454,18 +464,7 @@ async function handleActivationVerdict(
         .limit(1);
       if (ownerRow?.email) {
         const baseUrl = process.env.PUBLIC_APP_URL ?? APP_ORIGIN;
-        const subject =
-          status === "active"
-            ? "30 days in — your Eighty Chains pulse"
-            : status === "at_risk"
-              ? "Hey, can we help unblock something?"
-              : "Was Eighty Chains the wrong fit? (Open invitation)";
-        const body =
-          status === "active"
-            ? `30 days in — ${leadCount} leads, ${dealCount} deals. You're using Eighty Chains the way it was meant to be used.\n\nIf there's anyone in your network who's still juggling spreadsheets, here's a referral link: ${baseUrl}/referrals\n\nReply to this email with "good" or "bad" — I read every response.`
-            : status === "at_risk"
-              ? `30 days in. We see ${leadCount} leads, ${dealCount} deal — and want to know what's blocking you from going further.\n\nReply to this email or grab 15 minutes with me directly: ${baseUrl}/founder/office-hours\n\nWe also extended your trial by 14 days, no action needed on your end.`
-              : `It's been 30 days and we don't see any activity yet. That's our problem, not yours.\n\nReply with one sentence — "wrong tool", "wrong time", "wrong vertical", or "I just got busy" — and we'll respond accordingly.\n\nIf you'd like to keep the door open, here's an extra 30 days on us: ${baseUrl}/account/extend\n\n— ${process.env.FOUNDER_EMAIL ?? "the Eighty Chains team"}`;
+        const { subject, body } = day30Email(status, book);
         try {
           const { emailService } = await import("./emailService");
           await emailService.sendTransactionalEmail("alert", {
@@ -475,7 +474,7 @@ async function handleActivationVerdict(
               alertTitle: subject,
               alertMessage: body,
               actionUrl: `${baseUrl}/today`,
-              actionText: status === "churned" ? "Extend trial" : "Open Eighty Chains",
+              actionText: "Open Eighty Chains",
             },
           });
         } catch (err) {
@@ -509,7 +508,7 @@ async function handleActivationVerdict(
       riskLevel: status === "churned" ? "high" : "medium",
       urgencyScore: status === "churned" ? 85 : 65,
       estimatedImpactCents: -100000,
-      sophieAnalysis: `30-day activation verdict for org ${organizationId}: ${status}. ${leadCount} leads, ${dealCount} deals. Recommended: ${status === "churned" ? "offer pause + future-incentive vs hard churn" : "2-week targeted activation push with dedicated check-ins"}.`,
+      sophieAnalysis: `30-day activation verdict for org ${organizationId}: ${status}. In the book: ${day30BookLine(book) || "nothing"}. Recommended: ${status === "churned" ? "offer pause + future-incentive vs hard churn" : "2-week targeted activation push with dedicated check-ins"}.`,
       sophieConfidenceScore: 90,
       recommendedAction: "post_onboarding_rescue",
       recommendedActionLabel:
@@ -517,12 +516,12 @@ async function handleActivationVerdict(
           ? "Rescue at-risk new customer (post-30 day, zero activity)"
           : "Targeted 2-week activation push (below threshold)",
       ownerAgentCodename: "sophie_csm",
-      contextBundle: { journeyId, verdict: status, leadCount, dealCount },
+      contextBundle: { journeyId, verdict: status, ...book },
     }),
     );
   }
 
-  return { intent: "activation_verdict", status, leadCount, dealCount };
+  return { intent: "activation_verdict", status, ...book };
 }
 
 // ── Founder-facing queries ──────────────────────────────────────────
