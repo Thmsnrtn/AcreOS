@@ -363,11 +363,12 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
       setDay("2026-11-30");
       expect((await generateStatementsForCycle(orgId, clock.now())).errors).toEqual([]);
       const [s] = await db.select().from(periodicStatements).where(and(eq(periodicStatements.organizationId, orgId), eq(periodicStatements.loanId, id)));
-      expect(s.transactions.map((t) => [t.date, t.label, t.amountCents]).sort((a, b) => Number(b[2]) - Number(a[2]))).toEqual([
-        ["2026-11-05", "Partial payment (held)", MONTH + 5_000],
-        ["2026-11-05", "Partial payment (held)", 70_000],
-        ["2026-11-09", "Payment reversed", -70_000],
-        ["2026-11-09", "Payment reversed", -(MONTH + 5_000)],
+      expect(s.transactions.map((t) => [t.date, t.label, t.amountCents, t.appliedTo]).sort((a, b) => Number(b[2]) - Number(a[2]))).toEqual([
+        ["2026-11-05", "Partial payment (held)", MONTH + 5_000, "suspense"],
+        ["2026-11-05", "Partial payment (held)", 70_000, "suspense"],
+        // It was only being held, so nothing comes off principal or interest.
+        ["2026-11-09", "Payment reversed", -70_000, "suspense"],
+        ["2026-11-09", "Payment reversed", -(MONTH + 5_000), "principal/interest"],
       ]);
       expect(s.pastPaymentBreakdown).toMatchObject({ unappliedCents: 0, totalReceivedCents: 0 });
       // Money released from holding came in before, so applying it is not received again.

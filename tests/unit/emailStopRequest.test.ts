@@ -100,6 +100,11 @@ describe("not a request", () => {
     "Do not contact me until I have talked to my brother",
     "Please don't contact me before Friday",
     "Don't contact me unless you can pay 40k",
+    // For a while, not for good: a person has to read these.
+    "Stop emailing me until June",
+    "Please stop contacting me until after the holidays",
+    "No more emails until June please",
+    "Take me off your list until June",
     "I do not want to receive less than 40k",
     // About other channels: an emailed stop is for email only.
     "Stop calling me, email is better",
