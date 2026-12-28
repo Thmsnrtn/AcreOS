@@ -101,6 +101,7 @@ const LEDGER_FILES: Record<string, string> = {
   "server/services/founder-chat/tools/synthesis.ts": "Atlas synthesis reads (revenue/opex totals, provider spend, forecast runout)",
   "server/services/founder-chat/tools/action.ts": "Atlas bucket-transfer writer + counter-entry read-back",
   "server/services/finance/runwayModel.ts": "runway model bucket balance + opex window reads",
+  "server/services/finance/platformCosts.ts": "the platform's own costs over a window (runway model, running-costs warning)",
   "server/services/finance/scaleUpTriggers.ts": "scale-up trigger revenue read",
   "server/services/unitEconomics.ts": "per-org variable-cost reads",
   "server/services/reconciliation.ts": "Stripe-vs-ledger revenue reconciliation read (dynamic import)",

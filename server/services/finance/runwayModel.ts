@@ -10,13 +10,9 @@
 // 30-day burn. This module replaces that with a REAL model read off the
 // system-of-record:
 //
-//   • burn   — opex actually spent against the financial_ledger (category
-//              'opex_spent', the only category that debits opex_available),
-//              normalised to a monthly figure, PLUS the founder-declared
-//              fixed infra lines (Fly + other) which are not yet on the
-//              ledger. AI/agent spend that posts to solene_capital_events is
-//              folded in too (it's company burn that never hits the customer
-//              ledger).
+//   • burn   — what running the platform cost, from platformCosts.ts: AI on
+//              our own keys, the vendors the plans' credits pay, card fees,
+//              and the fixed monthly bills entered in the environment.
 //   • cash   — the SUM of the real reserve-bucket balances on the ledger
 //              (profit_reserve + opex_available + owner_draw — the spendable
 //              + retained capital), with the founder-declared cash kept ONLY
@@ -39,19 +35,18 @@
 // directly so the scenario math is provable without a database.
 // ============================================================================
 
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 
 import { db } from "../../db";
 import { financialLedger, organizations, mrrSnapshots } from "@shared/schema";
 import { desc, lte } from "drizzle-orm";
 import { monthlyRevenueCentsFor } from "@shared/billing/tier-pricing";
 import type { BillingInterval } from "@shared/billing/tier-pricing";
-import { soleneCapitalEvents } from "@shared/schema/solene-capital";
+import { platformCostsBetween } from "./platformCosts";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-const DAYS_PER_MONTH = 30;
 
 /** Downside stress multiplier on costs (+20%). */
 export const DOWNSIDE_COST_MULTIPLIER = 1.2;
@@ -263,54 +258,6 @@ async function bucketBalanceAsOf(
   return row?.total ?? 0;
 }
 
-/** Monthly opex (USD) = (sum of |opex_spent| over the window) normalised to 30d. */
-async function monthlyOpexUsd(windowStart: Date, windowEnd: Date): Promise<number> {
-  const [row] = await db
-    .select({
-      total: sql<number>`COALESCE(SUM(${financialLedger.amountCents}), 0)`.mapWith(
-        Number,
-      ),
-    })
-    .from(financialLedger)
-    .where(
-      and(eq(financialLedger.book, "platform"), 
-        eq(financialLedger.category, "opex_spent"),
-        gte(financialLedger.postedAt, windowStart),
-        lt(financialLedger.postedAt, windowEnd),
-      ),
-    );
-  const spentCents = Math.abs(row?.total ?? 0); // opex rows are negative
-  const windowDays = Math.max(
-    1,
-    (windowEnd.getTime() - windowStart.getTime()) / ONE_DAY_MS,
-  );
-  return (spentCents / 100) * (DAYS_PER_MONTH / windowDays);
-}
-
-/** AI/agent burn (USD) from solene_capital_events over the window, normalised
- *  to 30d. This is company burn that never hits the customer ledger. */
-async function monthlyAiBurnUsd(windowStart: Date, windowEnd: Date): Promise<number> {
-  const [row] = await db
-    .select({
-      total: sql<number>`COALESCE(SUM(${soleneCapitalEvents.costUsd}), 0)`.mapWith(
-        Number,
-      ),
-    })
-    .from(soleneCapitalEvents)
-    .where(
-      and(
-        gte(soleneCapitalEvents.occurredAt, windowStart),
-        lt(soleneCapitalEvents.occurredAt, windowEnd),
-      ),
-    );
-  const usd = row?.total ?? 0;
-  const windowDays = Math.max(
-    1,
-    (windowEnd.getTime() - windowStart.getTime()) / ONE_DAY_MS,
-  );
-  return usd * (DAYS_PER_MONTH / windowDays);
-}
-
 /**
  * A10-01 — what the figure this module calls "MRR" actually is, stated once
  * so every consumer labels it the same way. `liveMrrDetail()` sums LIST
@@ -432,10 +379,8 @@ export async function computeRunway(): Promise<RunwayResult> {
     profitReservePrior,
     opexAvailPrior,
     ownerDrawPrior,
-    opexMonthly,
-    opexMonthlyPrior,
-    aiBurnMonthly,
-    aiBurnMonthlyPrior,
+    costs,
+    costsPriorWeek,
     mrrUsd,
   ] = await Promise.all([
     bucketBalanceAsOf("profit_reserve"),
@@ -444,10 +389,8 @@ export async function computeRunway(): Promise<RunwayResult> {
     bucketBalanceAsOf("profit_reserve", weekAgo),
     bucketBalanceAsOf("opex_available", weekAgo),
     bucketBalanceAsOf("owner_draw", weekAgo),
-    monthlyOpexUsd(thirtyDaysAgo, now),
-    monthlyOpexUsd(thirtySevenDaysAgo, weekAgo),
-    monthlyAiBurnUsd(thirtyDaysAgo, now),
-    monthlyAiBurnUsd(thirtySevenDaysAgo, weekAgo),
+    platformCostsBetween(thirtyDaysAgo, now),
+    platformCostsBetween(thirtySevenDaysAgo, weekAgo),
     liveMrrUsd(),
   ]);
 
@@ -474,19 +417,11 @@ export async function computeRunway(): Promise<RunwayResult> {
   const cashOnHandUsd = useFounderCash ? founderDeclared! : ledgerCashUsd;
   const cashUsdPriorWeek = useFounderCash ? founderDeclared! : ledgerCashUsdPrior;
 
-  // Fixed infra lines — founder-declared env knobs (not yet on the ledger).
-  const fixedInfraMonthlyUsd =
-    envFloat("FLY_INFRA_MONTHLY_USD", 24) + envFloat("OTHER_INFRA_MONTHLY_USD", 0);
-
-  const monthlyCostsUsd = opexMonthly + aiBurnMonthly + fixedInfraMonthlyUsd;
-  const monthlyCostsPriorWeekUsd =
-    opexMonthlyPrior + aiBurnMonthlyPrior + fixedInfraMonthlyUsd;
-
   const scenarios = buildScenarios({
     cashUsd: cashOnHandUsd,
     cashUsdPriorWeek,
-    monthlyCostsUsd,
-    monthlyCostsPriorWeekUsd,
+    monthlyCostsUsd: costs.totalUsd,
+    monthlyCostsPriorWeekUsd: costsPriorWeek.totalUsd,
     mrrUsd,
     mrrPriorWeekUsd,
     wowMrrGrowthRate,
@@ -496,7 +431,7 @@ export async function computeRunway(): Promise<RunwayResult> {
     metadata: {
       cashOnHandUsd,
       cashBasis: useFounderCash ? "founder-declared" : "ledger",
-      monthlyCostsUsd,
+      monthlyCostsUsd: costs.totalUsd,
       mrrUsd,
       baseMonthsToZero: scenarios.base.monthsToZero,
       downsideMonthsToZero: scenarios.downside.monthsToZero,
@@ -517,9 +452,9 @@ export async function computeRunway(): Promise<RunwayResult> {
     inputs: {
       ledgerCashUsd: round2(ledgerCashUsd),
       founderDeclaredCashUsd: founderDeclared,
-      monthlyOpexUsd: round2(opexMonthly),
-      monthlyAiBurnUsd: round2(aiBurnMonthly),
-      fixedInfraMonthlyUsd: round2(fixedInfraMonthlyUsd),
+      monthlyOpexUsd: round2(costs.vendorUsd + costs.cardFeesUsd),
+      monthlyAiBurnUsd: round2(costs.aiUsd),
+      fixedInfraMonthlyUsd: round2(costs.fixedUsd),
       mrrUsd: round2(mrrUsd),
       mrrPriorWeekUsd: round2(mrrPriorWeekUsd),
       wowMrrGrowthRate: round2(wowMrrGrowthRate),
