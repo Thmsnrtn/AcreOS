@@ -94,6 +94,9 @@ const REGISTER: Record<string, [number, SendClass]> = {
   "server/services/dunning.ts": [1, "system-mail"],
   "server/services/emailRegistry.ts": [1, "system-mail"],
   "server/services/founderDigest.ts": [2, "system-mail"],
+  // Founder decision 2026-12-28: the running-costs warning, AcreOS mailing its
+  // own founder about AcreOS's own costs. Never a customer.
+  "server/services/finance/costWarning.ts": [1, "system-mail"],
   // Pax "waiting for your tap" / expiring / expired notifications, delivered
   // to the org's OWN members by their notification preference, purpose:
   // "system" (2026-09-04, autonomy wave 1). System mail to our own user is
