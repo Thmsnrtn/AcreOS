@@ -54,6 +54,11 @@ const STATIC_DATA_PATHS = new Set([
 ]);
 const isStaticDataPath = (urlPath: string) => STATIC_DATA_PATHS.has(urlPath);
 
+/** The logo, icons and share picture keep their file names when the brand
+ * changes, so an hour in the browser, never the 1-year immutable cache. */
+const BRAND_PICTURE_RX = /^\/(?:images\/brand-[^/]+|favicon[^/]*|apple-touch-icon)\.(?:svg|png)$/;
+const BRAND_PICTURE_CACHE = "public, max-age=3600";
+
 /**
  * URL prefix the FOUNDER build is served under (P1-9 / X-2): its own URL space
  * (`/founder-app/founder-assets/…`), so the customer's `/assets/*` stale-chunk
@@ -115,6 +120,8 @@ function preCompressedAssets(distPath: string, hashedAssetRx: RegExp = CUSTOMER_
           res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         } else if (isLearnContentPath(requested) || isPaxGlossaryPath(requested) || isStaticDataPath(requested)) {
           setNoCacheHeaders(res);
+        } else if (BRAND_PICTURE_RX.test(requested)) {
+          res.setHeader("Cache-Control", BRAND_PICTURE_CACHE);
         }
         const stream = fs.createReadStream(cmpPath);
         stream.on("error", () => res.end());
@@ -271,6 +278,9 @@ export function serveStatic(
       ) {
         setNoCacheHeaders(res);
       }
+      if (BRAND_PICTURE_RX.test("/" + path.relative(distPath, filePath).split(path.sep).join("/"))) {
+        res.setHeader("Cache-Control", BRAND_PICTURE_CACHE);
+      }
       // Service worker file must NOT be cached as immutable. Browsers check
       // /sw.js on every page load to detect SW updates; a 1-year immutable
       // cache pins users to whatever SW they first installed and prevents
@@ -424,6 +434,11 @@ export function serveStatic(
     // Return 404 instead so the client-side chunk-error handler can detect
     // the deploy and trigger a hard reload to fetch the new bundle.
     if (/^\/assets\/.*\.(js|css|map|wasm)(\.(br|gz))?$/i.test(fullPath)) {
+      return sendStaleAsset404(res);
+    }
+    // Same for a picture: answering with the shell and a 200 hid that the
+    // deployed image carried no /images folder at all.
+    if (/\.(png|jpe?g|svg|webp|gif|ico)$/i.test(fullPath)) {
       return sendStaleAsset404(res);
     }
 
