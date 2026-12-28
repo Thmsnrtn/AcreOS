@@ -185,7 +185,7 @@ describe("buildStatementEmail — pure body composition", () => {
     });
     expect(built.subject).toBe("Your June 2026 statement from Acme Lender is ready");
     expect(built.text).toContain("Your June 2026 statement from Acme Lender is ready in your borrower portal.");
-    const heading = new RegExp("<span[^>]*>([^<]*)</span>").exec(built.html)?.[1];
+    const heading = built.html.split("</span>")[0].split(">").pop();
     expect(heading).toBe("Acme Lender");
     // Ours stays in the small print only.
     const [letter] = built.html.split("Sent by");
