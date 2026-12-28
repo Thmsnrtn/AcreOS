@@ -64,6 +64,7 @@ import { PAX_LEAD_RULES, paxToolReachesLeads, refuseLeadOutsideScope } from "./p
 // a status Pax moves is a status change like any other. Both fire the same
 // workflow events the human routes fire. Fire-and-forget: never throws.
 import { PLACE_TEXT } from "../services/paxPlaces";
+import { enrollNewLead } from "../services/sequenceEnrollment";
 import { emitLeadCreated, emitLeadUpdated } from "../services/leadEvents";
 // Same reasoning for deals + properties: a deal Pax creates (including the
 // offer-letter → pipeline bridge below) is a deal like any other, and a stage
@@ -2493,6 +2494,8 @@ export async function executeTool(
           status: "new"
         });
         emitLeadCreated(org.id, lead);
+        // Leads read off a web page can come many at a time; those start nothing.
+        if (!leadFence.webSourced) await enrollNewLead(lead);
         return { success: true, data: { message: "Lead created successfully", lead } };
       }
       

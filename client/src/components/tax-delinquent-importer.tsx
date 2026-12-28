@@ -121,6 +121,7 @@ interface TaxListImportResult {
   successCount: number;
   errorCount: number;
   duplicatesSkipped: number;
+  blanksFilled: number;
   suppressedSkipped: number;
   withoutMailingAddress: number;
   errors: { row: number; error: string }[];
@@ -511,6 +512,13 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
                 <dt className="text-xs text-muted-foreground">Skipped: owner asked not to be contacted</dt>
               </div>
             </dl>
+
+            {importResult.blanksFilled > 0 && (
+              <p className="text-sm text-muted-foreground" data-testid="text-import-blanks-filled">
+                <span className="tabular-nums">{importResult.blanksFilled}</span> lead{importResult.blanksFilled === 1 ? "" : "s"} you already
+                had got blank details filled in from this file. Nothing already entered was changed.
+              </p>
+            )}
 
             {importResult.withoutMailingAddress > 0 && (
               <p className="text-sm text-muted-foreground" data-testid="text-import-not-mailable">
