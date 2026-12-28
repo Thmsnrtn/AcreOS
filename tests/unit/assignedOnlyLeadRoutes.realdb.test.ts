@@ -703,12 +703,20 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     const unread = async (u: string) => (await get(u, "/api/inbox/unread-count")).body.count;
     const total = async (u: string) => (await get(u, "/api/inbox/unified")).body.emailTotal;
     await db.update(schema.inboxMessages).set({ isRead: false, isArchived: false }).where(inArray(schema.inboxMessages.organizationId, orgIds));
-    // Five messages. Theirs: the two from their own lead's address, and the one from an address on no lead.
+    // Five messages. Theirs: the two from their own lead's address. Until 2026-12-28 they also
+    // had the one from an address on no lead (founder decision: owners and admins sort those).
     expect.soft({
       unread: [await unread(owner), await unread(teammate), await unread(va)],
       total: [await total(owner), await total(teammate), await total(va)],
-    }).toEqual({ unread: [5, 5, 3], total: [5, 5, 3] });
-    expect.soft(textOf(await get(va, "/api/inbox"))).toContain("Unlinked");
+    }).toEqual({ unread: [5, 5, 2], total: [5, 5, 2] });
+    expect.soft(textOf(await get(va, "/api/inbox"))).not.toContain("nobody@elsewhere.test");
+    expect.soft(textOf(await get(owner, "/api/inbox"))).toContain("nobody@elsewhere.test");
+    // Pax answers from the same rule.
+    const { readInboxRepliesForPax } = await import("../../server/services/paxAccountReads");
+    const [{ id: vaMember }] = await db.select({ id: schema.teamMembers.id }).from(schema.teamMembers).where(eq(schema.teamMembers.userId, va));
+    const toldByPax = async (leadScope?: { assignedTo: number }) => (await readInboxRepliesForPax(orgIds[0], { days: 90, limit: 50, leadScope })).emailReplies.map((m) => m.from);
+    expect.soft((await toldByPax()).some((from) => from.includes("nobody@elsewhere.test"))).toBe(true);
+    expect.soft(await toldByPax({ assignedTo: vaMember })).toHaveLength(2);
     // And it can neither be opened nor answered by its id.
     const draft = (u: string) => post(u, "/api/ai/draft-reply", { messageId: unlinked });
     expect.soft([(await get(va, `/api/inbox/${unlinked}`)).status, (await draft(va)).status]).toEqual([404, 404]);

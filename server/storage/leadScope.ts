@@ -6,7 +6,7 @@
  * `leads`. An undefined scope is the whole organization's leads. An UNASSIGNED
  * lead is in nobody's scope.
  */
-import { and, eq, inArray, isNotNull, isNull, not, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { leads } from "@shared/schema";
 import { db } from "../db";
 
@@ -71,7 +71,8 @@ export function aboutLeadInScope(organizationId: number, scope: AssignedLeadScop
 
 /**
  * The predicate to AND into a query over messages: one linked to a lead in
- * scope, or one linked to no lead whose sender is not someone else's lead.
+ * scope, or one linked to no lead whose sender is a lead in scope. Mail from an
+ * address on no lead is the owners' and admins' to sort (2026-12-28).
  * Undefined when unrestricted.
  */
 export function fromLeadInScope(
@@ -86,7 +87,6 @@ export function fromLeadInScope(
   const folded = sql<string>`lower(trim(${leads.email}))`;
   const sender = sql`lower(trim(${senderEmail}))`;
   const theirs = inArray(leadId, db.select({ id: leads.id }).from(leads).where(and(live, inLeadScope(scope))));
-  const onNoLead = not(inArray(sender, db.select({ value: folded }).from(leads).where(and(live, isNotNull(leads.email)))));
   const onTheirs = inArray(sender, db.select({ value: folded }).from(leads).where(and(live, inLeadScope(scope))));
-  return or(theirs, and(isNull(leadId), or(onNoLead, onTheirs)));
+  return or(theirs, and(isNull(leadId), onTheirs));
 }

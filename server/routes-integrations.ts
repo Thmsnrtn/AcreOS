@@ -13,6 +13,7 @@ import { insertAbTestSchema, insertAbTestVariantSchema, Z_SCORES } from "@shared
 import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioCountryCode, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendError } from "./utils/errors";
+import { NOT_YOUR_VIEW, withMayChange } from "./services/savedViewOwnership";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
@@ -1811,8 +1812,10 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const entityType = req.query.entityType as string | undefined;
-      const views = await storage.getSavedViews(org.id, getUserId(req as AuthenticatedRequest), entityType);
-      res.json(views);
+      const viewerId = getUserId(req as AuthenticatedRequest);
+      const views = await storage.getSavedViews(org.id, viewerId, entityType);
+      // `mayChange`: whether to offer this person Delete.
+      res.json(await withMayChange(org, viewerId, views));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -1876,6 +1879,9 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
+      const [{ mayChange }] = await withMayChange(org, getUserId(req as AuthenticatedRequest), [existing]);
+      if (!mayChange) return Errors.forbidden(res, NOT_YOUR_VIEW);
+
       const updated = await storage.updateSavedView(id, omitProtectedFields(req.body), org.id);
 
       try {
@@ -1908,6 +1914,9 @@ export function registerIntegrationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
+
+      const [{ mayChange }] = await withMayChange(org, getUserId(req as AuthenticatedRequest), [existing]);
+      if (!mayChange) return Errors.forbidden(res, NOT_YOUR_VIEW);
 
       await storage.deleteSavedView(id, org.id);
 
