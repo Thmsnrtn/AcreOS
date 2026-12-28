@@ -167,7 +167,7 @@ registerHand({
   schema: {
     name: NAME,
     description:
-      "Send a single email to an RANGEMERIDIAN USER (trial, activation, win-back, churn — RangeMeridian talking to its own customers about RangeMeridian). SYSTEM MAIL ONLY: a recipient that resolves to a customer's lead, seller, buyer or borrower is refused, because counterparty mail must go out on that org's own connected email identity (founder ruling, 2026-08-16). Routes through the platform email service on the RangeMeridian identity (suppression list + CAN-SPAM footer + unsubscribe are enforced automatically). REQUIRES a founder tap — cannot be executed autonomously.",
+      "Send a single email to a RANGEMERIDIAN USER (trial, activation, win-back, churn — RangeMeridian talking to its own customers about RangeMeridian). SYSTEM MAIL ONLY: a recipient that resolves to a customer's lead, seller, buyer or borrower is refused, because counterparty mail must go out on that org's own connected email identity (founder ruling, 2026-08-16). Routes through the platform email service on the RangeMeridian identity (suppression list + CAN-SPAM footer + unsubscribe are enforced automatically). REQUIRES a founder tap — cannot be executed autonomously.",
     input_schema: {
       type: "object",
       properties: {

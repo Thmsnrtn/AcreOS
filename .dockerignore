@@ -35,7 +35,6 @@ android/
 evals/
 tests/
 acreos-picker/
-client/public/images/
 
 # Local env / secrets
 .env
