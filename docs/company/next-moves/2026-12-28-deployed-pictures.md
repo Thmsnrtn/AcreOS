@@ -9,7 +9,7 @@
 - The logo, icons and share picture are kept in the browser for an hour instead of a year. They keep their file names when the brand changes, so a year's copy would show the old one.
 - One grammar slip in the platform email tool's description ("an RANGEMERIDIAN USER").
 
-**Proof.** `tests/unit/deployedPictures.test.ts` reads `.dockerignore` the way Docker does and fails if any file under `client/public`, `client/src`, `server` or `shared` is left out, if the code names a picture that doesn't exist, or if a missing picture answers 200. Seven deliberate breaks each fail it. 5 neighbouring test files pass (90 tests). The repo's 34 other checks, lint and type check pass.
+**Proof.** `tests/unit/deployedPictures.test.ts` reads `.dockerignore` the way Docker does and fails if any file under `client/public`, `client/src`, `server` or `shared` is left out, if the code names a picture that doesn't exist, or if a missing picture answers 200. Seven deliberate breaks each fail it. All 48 neighbouring test files pass, database ones included. The repo's 34 other checks, lint and type check pass.
 
 **Left open.**
 
