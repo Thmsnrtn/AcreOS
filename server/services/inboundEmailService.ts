@@ -8,7 +8,8 @@ import { wsServer } from "../websocket";
 import { clock } from "../utils/clock";
 import { pauseSequencesOnResponse } from "./leadResponse";
 import { tellTeamSellerReplied } from "./teamNotices";
-import { emailStopRequest, ownHtml } from "./emailStopRequest";
+import { channelStopRequests, emailStopRequest, ownHtml, type ChannelStops } from "./emailStopRequest";
+import { recordChannelStops } from "./channelStop";
 import { recordEmailedStop } from "./emailOptOut";
 import { mayMoveToResponded } from "./leadRespondedStatus";
 import { aboutLeadInScope, type AssignedLeadScope } from "../storage/leadScope";
@@ -69,14 +70,15 @@ export interface InboundEmailPayload {
   inReplyTo?: string;
 }
 
-/** The words in which this email asks us to stop, or null. Many programs send HTML alone. */
-async function stopRequestIn(payload: InboundEmailPayload): Promise<string | null> {
+/** The words in which this email asks us to stop, for each channel. Many programs send HTML alone. */
+async function stopRequestsIn(payload: InboundEmailPayload): Promise<{ email: string | null; others: ChannelStops }> {
   let text = payload.textBody ?? "";
   if (!text.trim() && payload.htmlBody) {
     const { htmlToPlainText } = await import("./esign/sealedDocumentPdf");
     text = htmlToPlainText(ownHtml(payload.htmlBody));
   }
-  return emailStopRequest({ from: payload.from, subject: payload.subject, text });
+  const read = { from: payload.from, subject: payload.subject, text };
+  return { email: emailStopRequest(read), others: channelStopRequests(read) };
 }
 
 /**
@@ -111,16 +113,20 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
 
     // Asked us to stop. Written before anything else is stored: if it cannot be
     // written this throws, the webhook answers 500, and the delivery comes again.
-    const stopWords = await stopRequestIn(payload);
-    if (stopWords) {
+    const asked = await stopRequestsIn(payload);
+    if (asked.email) {
       await recordEmailedStop({
         organizationId: lead.organizationId,
         lead,
         from: payload.from,
-        words: stopWords,
+        words: asked.email,
         messageId: payload.messageId,
       });
       logger.info("Inbound email asked to stop; address opted out of email", { leadId });
+    }
+    if (asked.others.phone || asked.others.mail) {
+      await recordChannelStops({ organizationId: lead.organizationId, lead, stops: asked.others, messageId: payload.messageId });
+      logger.info("Inbound email asked to stop calls, texts or letters", { leadId });
     }
 
     // Store the email
@@ -211,8 +217,8 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
     await pauseSequencesOnResponse(lead.organizationId, leadId);
 
     // Not awaited: the reply is stored, and the webhook must not wait on email.
-    // A request to stop is not a reply.
-    if (!stopWords) {
+    // A request to stop email is not a reply. One about calls or letters is: they still read email.
+    if (!asked.email) {
       void tellTeamSellerReplied({
         orgId: lead.organizationId,
         lead,

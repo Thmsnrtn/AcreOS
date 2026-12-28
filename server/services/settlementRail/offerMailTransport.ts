@@ -34,7 +34,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { leads, offerLetters, type OfferLetter } from "@shared/schema";
 import { mergeMailCopy } from "@shared/parcel/ownerName";
-import { leadNotOptedOutSql } from "../leadContactability";
+import { leadMayBeMailedSql } from "../leadContactability";
 import { deliverRailLetterByMail, type RailMailRecipient } from "./delivery";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { logger } from "../../utils/logger";
@@ -86,7 +86,7 @@ async function sendOne(letter: OfferLetter): Promise<"sent" | "failed" | "skippe
         eq(leads.id, letter.leadId),
         eq(leads.organizationId, letter.organizationId),
         sql`${leads.deletedAt} IS NULL`,
-        leadNotOptedOutSql(),
+        leadMayBeMailedSql(),
       ),
     )
     .limit(1);
