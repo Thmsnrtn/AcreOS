@@ -22,7 +22,7 @@ import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 
 // retryPayment / cancelCase / resolveCase serve the founder dunning console
 // (`/api/dunning`, requireFounder) and the autopilot dunning hand. Dunning
-// chases subscription payments TO Eighty Chains, so the queue belongs to no single
+// chases subscription payments TO RangeMeridian, so the queue belongs to no single
 // organization and these methods address an event by its id across all of
 // them — stated here through the sanctioned hatch rather than implied.
 const DUNNING_CONSOLE_REASON =
@@ -39,16 +39,16 @@ const APP_URL = appOrigin();
 function dunningEmailTemplates(org: Organization, amountDue: string, updatePaymentUrl: string) {
   return {
     payment_failed: {
-      subject: "Your Eighty Chains payment didn't go through",
+      subject: "Your RangeMeridian payment didn't go through",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>We tried to charge your card for <strong>${amountDue}</strong> but the payment didn't go through.</p>
         <p>This can happen when a card expires or your bank flags the charge — it's usually easy to fix.</p>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Method</a></p>
         <p>Your account is fully active — no action is needed right away, but please update your payment within a few days to avoid any interruption.</p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nWe tried to charge your card for ${amountDue} but the payment didn't go through.\n\nPlease update your payment method: ${updatePaymentUrl}\n\nYour account is fully active for now.\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nWe tried to charge your card for ${amountDue} but the payment didn't go through.\n\nPlease update your payment method: ${updatePaymentUrl}\n\nYour account is fully active for now.\n\n— The RangeMeridian Team`,
     },
     reminder: {
       subject: "Reminder: please update your payment method",
@@ -58,12 +58,12 @@ function dunningEmailTemplates(org: Organization, amountDue: string, updatePayme
         <p>To keep your account running smoothly, please update your payment method:</p>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Method</a></p>
         <p>If you've already updated it, you can ignore this email — we'll retry automatically.</p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nFriendly reminder: your payment of ${amountDue} is still outstanding.\n\nUpdate your payment method: ${updatePaymentUrl}\n\nIf you've already updated, we'll retry automatically.\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nFriendly reminder: your payment of ${amountDue} is still outstanding.\n\nUpdate your payment method: ${updatePaymentUrl}\n\nIf you've already updated, we'll retry automatically.\n\n— The RangeMeridian Team`,
     },
     warning: {
-      subject: "Action needed: your Eighty Chains account will be restricted soon",
+      subject: "Action needed: your RangeMeridian account will be restricted soon",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>Your payment of <strong>${amountDue}</strong> has been outstanding for a week. We'll need to restrict some features on your account soon if we can't process payment.</p>
@@ -75,31 +75,31 @@ function dunningEmailTemplates(org: Organization, amountDue: string, updatePayme
         </ul>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Now</a></p>
         <p>If you're having trouble or want to discuss your plan, reply to this email — we're happy to help.</p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nYour payment of ${amountDue} has been outstanding for a week.\n\nDay 8-14: Limited access\nDay 15+: Account suspended\nDay 21: Subscription cancelled (data preserved)\n\nUpdate now: ${updatePaymentUrl}\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nYour payment of ${amountDue} has been outstanding for a week.\n\nDay 8-14: Limited access\nDay 15+: Account suspended\nDay 21: Subscription cancelled (data preserved)\n\nUpdate now: ${updatePaymentUrl}\n\n— The RangeMeridian Team`,
     },
     final_notice: {
-      subject: "Final notice: your Eighty Chains subscription will be cancelled in 7 days",
+      subject: "Final notice: your RangeMeridian subscription will be cancelled in 7 days",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>This is your final notice. Your payment of <strong>${amountDue}</strong> has been outstanding for two weeks, and your account features are currently restricted.</p>
         <p><strong>Your subscription will be cancelled in 7 days</strong> if we can't process payment. Your data will be preserved, and you can re-subscribe at any time.</p>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Now</a></p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nFinal notice: your payment of ${amountDue} has been outstanding for two weeks.\n\nYour subscription will be cancelled in 7 days if we can't process payment. Your data will be preserved.\n\nUpdate now: ${updatePaymentUrl}\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nFinal notice: your payment of ${amountDue} has been outstanding for two weeks.\n\nYour subscription will be cancelled in 7 days if we can't process payment. Your data will be preserved.\n\nUpdate now: ${updatePaymentUrl}\n\n— The RangeMeridian Team`,
     },
     recovery_success: {
       subject: "You're all set — payment received!",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>Great news — we've successfully processed your payment of <strong>${amountDue}</strong>. Your account is fully active again.</p>
-        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#174B40;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
-        <p>Thanks for being an Eighty Chains customer!</p>
-        <p>— The Eighty Chains Team</p>
+        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#16a34a;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
+        <p>Thanks for being a RangeMeridian customer!</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nGreat news — your payment of ${amountDue} was processed successfully. Your account is fully active.\n\nGo to your dashboard: ${APP_URL}\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nGreat news — your payment of ${amountDue} was processed successfully. Your account is fully active.\n\nGo to your dashboard: ${APP_URL}\n\n— The RangeMeridian Team`,
     },
   };
 }
@@ -439,7 +439,7 @@ class DunningService {
 
       const amountDue = `$${(amountCents / 100).toFixed(2)}`;
       const message =
-        `Hi ${org.name}, Eighty Chains — your card was declined for ${amountDue}. ` +
+        `Hi ${org.name}, RangeMeridian — your card was declined for ${amountDue}. ` +
         `Update at ${MAIN_DOMAIN}/settings#billing to keep service running.`;
 
       const { smsService } = await import("./smsService");
@@ -844,7 +844,7 @@ class DunningService {
   /**
    * One dunning case, by id — the single platform read behind the founder's
    * dunning console (retry / cancel / resolve) and the founder approval card
-   * that summarizes a pending dunning action. A dunning event is Eighty Chains' own
+   * that summarizes a pending dunning action. A dunning event is RangeMeridian's own
    * subscription billing of an org; the caller holds only the event id.
    */
   async getCaseForConsole(eventId: number): Promise<DunningEvent | undefined> {

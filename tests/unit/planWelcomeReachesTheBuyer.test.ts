@@ -40,7 +40,7 @@ const session = (over: Record<string, unknown> = {}) =>
     customer_details: { email: "buyer@x.test" },
     subscription: "sub_1",
     // What checkout writes when the price itself names no plan, as ours do not.
-    metadata: { organizationId: "7", auto_renewal_plan: "Eighty Chains" },
+    metadata: { organizationId: "7", auto_renewal_plan: "RangeMeridian" },
     ...over,
   }) as any;
 
@@ -66,7 +66,7 @@ describe("the plan welcome email", () => {
 
   it("names the plan bought and its real limits, though the org row still says free", async () => {
     await WebhookHandlers.sendPlanWelcome(session(), 7);
-    expect(h.sent[0].subject).toBe("Welcome to Eighty Chains Pro!");
+    expect(h.sent[0].subject).toBe("Welcome to RangeMeridian Pro!");
     const leads = TIER_LIMITS.pro.leads;
     expect(h.sent[0].text).toContain(`- Leads: ${leads == null ? "Unlimited" : leads.toLocaleString("en-US")}`);
   });
@@ -76,7 +76,7 @@ describe("the plan welcome email", () => {
     h.owner = "owner@x.test";
     h.tier = "starter";
     await WebhookHandlers.sendPlanWelcome(session({ customer_details: null }), 7);
-    expect(h.sent[0]).toMatchObject({ to: "owner@x.test", subject: "Welcome to Eighty Chains Starter!" });
+    expect(h.sent[0]).toMatchObject({ to: "owner@x.test", subject: "Welcome to RangeMeridian Starter!" });
   });
 
   it("never welcomes a paying customer to the free plan: with no plan known it says so in the log", async () => {

@@ -102,7 +102,7 @@ export async function buildLotRecord(organizationId: number, listingId: number):
     const { findOwnedParcelByKey } = await import("../landData/ownedParcelView");
     const snap = await findOwnedParcelByKey(parcelKey);
     const raw = (snap?.rawData ?? {}) as Record<string, unknown>;
-    const sourceName = typeof raw.sourceName === "string" ? raw.sourceName : "Eighty Chains public-record parcel";
+    const sourceName = typeof raw.sourceName === "string" ? raw.sourceName : "RangeMeridian public-record parcel";
     const retrieved = snap?.fetchedAt ?? null;
     const warehouse = (field: LotRecordField, cents: number | null) => {
       if (cents === null) return;

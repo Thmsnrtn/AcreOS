@@ -82,7 +82,7 @@ export function unfillableTokensMessage(channel: CampaignChannel, where: string,
       ? `${label} fills no variables: it is sent exactly as written.`
       : `${label} fills only ${fillable.map((t) => `{{${t}}}`).join(", ")}.`;
   return (
-    `The campaign's ${where} contains ${list}, which Eighty Chains cannot fill for this channel, ` +
+    `The campaign's ${where} contains ${list}, which RangeMeridian cannot fill for this channel, ` +
     `so it would be sent with the braces showing. ${fills} Remove or replace it and send again.`
   );
 }

@@ -316,7 +316,7 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
       if (climateRisk.overallRisk === "unknown") {
         // This section only ever printed for a drought/coastal HIT. In a
         // document called "due diligence", printing nothing is read as "we
-        // checked and found nothing" — so a state Eighty Chains has no climate data
+        // checked and found nothing" — so a state RangeMeridian has no climate data
         // for silently produced a clean bill of health. State the absence.
         doc.setFontSize(9);
         doc.setFont("helvetica", "bold");
@@ -477,7 +477,7 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
     `OpenStreetMap — Road access analysis (${attributionFor("OpenStreetMap")})`,
     "USDA Web Soil Survey — Soil type & farmland class",
     "USGS Elevation — Topography/slope",
-    "Eighty Chains Land Credit — 6-dimension scoring",
+    "RangeMeridian Land Credit — 6-dimension scoring",
     "County records — Comparable sales",
     "USDA NASS — Agricultural land values",
     "Census Bureau — Demographics",
@@ -510,7 +510,7 @@ export async function generateFullReport(propertyId: number, orgId: number): Pro
   doc.setFontSize(7);
   // Honest count: the footer claims exactly the sources enumerated on the
   // Data Sources & Methodology page above — never a marketing number.
-  doc.text(`Powered by Eighty Chains — ${sources.length} data sources analyzed`, margin, 10.3);
+  doc.text(`Powered by RangeMeridian — ${sources.length} data sources analyzed`, margin, 10.3);
 
   const pdf = Buffer.from(doc.output("arraybuffer"));
 
@@ -547,7 +547,7 @@ export async function generatePreviewReport(apn: string, state: string): Promise
   doc.setFontSize(9);
   doc.setTextColor(...GRAY);
   doc.text(
-    "This is a preview of the full 6-page Due Diligence Report. Sign up for Eighty Chains to access the complete report with environmental checks, market analysis, financial projections, and more.",
+    "This is a preview of the full 6-page Due Diligence Report. Sign up for RangeMeridian to access the complete report with environmental checks, market analysis, financial projections, and more.",
     margin,
     y,
     { maxWidth: pageWidth - margin * 2 },
@@ -570,7 +570,7 @@ export async function generatePreviewReport(apn: string, state: string): Promise
 
   doc.setFontSize(9);
   doc.setTextColor(...GRAY);
-  doc.text("Full environmental analysis requires a free Eighty Chains account.", margin, y);
+  doc.text("Full environmental analysis requires a free RangeMeridian account.", margin, y);
 
   return Buffer.from(doc.output("arraybuffer"));
 }

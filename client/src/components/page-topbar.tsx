@@ -33,14 +33,14 @@ import { OrgSwitcher } from "@/components/org-switcher";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 
 interface PageTopbarProps {
-  /** Optional explicit title; falls back to document.title minus Eighty Chains suffix */
+  /** Optional explicit title; falls back to document.title minus RangeMeridian suffix */
   title?: string;
   /** Optional override for the breadcrumb crumbs (besides Home + current) */
   crumbs?: Array<{ label: string; href: string }>;
 }
 
 /**
- * Read document.title and strip the trailing " · Eighty Chains". Mirrors the
+ * Read document.title and strip the trailing " · RangeMeridian". Mirrors the
  * pattern in PageShell's useDocumentTitleFallback so the top bar tracks
  * page title without coordinating with each page individually.
  */
@@ -62,7 +62,7 @@ function useDocumentTitle(): string {
 
 function extractTitle(): string {
   if (typeof document === "undefined") return "";
-  return document.title.replace(/\s·\sEighty Chains$/, "").trim();
+  return document.title.replace(/\s·\sRangeMeridian$/, "").trim();
 }
 
 export function PageTopbar({ title: explicitTitle, crumbs }: PageTopbarProps = {}) {

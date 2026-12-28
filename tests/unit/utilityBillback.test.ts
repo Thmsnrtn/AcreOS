@@ -348,7 +348,7 @@ describe("the statement never claims a charge", () => {
       method: "rubs", masterBillCents: 9_000, basis: "equal",
       pads: [{ unitId: "u1", label: "Pad 1", basisValue: null }],
     });
-    const notice = /Eighty Chains has not charged anyone and moved no money; you bill each pad on your own account, outside Eighty Chains\./;
+    const notice = /RangeMeridian has not charged anyone and moved no money; you bill each pad on your own account, outside RangeMeridian\./;
     expect(renderUtilityBillbackStatement(r, CTX)).toMatch(notice);
     expect(renderPadStatement(r, "u1", CTX)).toMatch(notice);
   });

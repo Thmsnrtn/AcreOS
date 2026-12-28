@@ -339,7 +339,7 @@ export function CommissionTiers({
       <EmptyState
         icon={Percent}
         headline="No commission rates saved"
-        subtitle="Eighty Chains calculates a commission only from rates you have saved, and never assumes a default rate. Rates are set up through the API — there is no screen for rate setup yet."
+        subtitle="RangeMeridian calculates a commission only from rates you have saved, and never assumes a default rate. Rates are set up through the API — there is no screen for rate setup yet."
         // TODO(cta): rate setup is API-only today — no screen sets rates yet
         cta={{ label: "", _noOp: true }}
         testId="commission-tiers-unconfigured"

@@ -427,12 +427,12 @@ describe("mobile_homes — deepened to production (wave V4 of ruling #11)", () =
     expect(flat).not.toMatch(/split and POH\/TOH mix are computed/i);
 
     // Pad inventory prose is unchanged and must not regress.
-    expect(flat).toMatch(/Eighty Chains models pad inventory/i);
+    expect(flat).toMatch(/RangeMeridian models pad inventory/i);
     expect(flat).toMatch(/create, edit and retire/i);
     expect(flat).toMatch(/in bulk/i);
     expect(flat).toMatch(/occupancy is computed over those pads/i);
     expect(flat).not.toMatch(/no lot\/pad inventory model/i);
-    expect(flat).not.toMatch(/nothing in Eighty Chains creates one today/i);
+    expect(flat).not.toMatch(/nothing in RangeMeridian creates one today/i);
     expect(flat).not.toMatch(/treat the pad inventory as absent/i);
 
     // The never-imply enumeration guards the residuals — now including an

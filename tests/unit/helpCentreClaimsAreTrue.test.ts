@@ -5,14 +5,14 @@
  * The 2026-12-08 claims pass walked /help-content.json and /glossary.json but
  * only spot-triaged them (docs/evidence/2026-12-08/claims-pass-population.md,
  * "NOT read"). Reading them against the code found the help centre telling a
- * customer that Eighty Chains texts sellers "from shared phone numbers" and sends
- * their email "from Eighty Chains domain" (both refused by the BYO send rails), that
+ * customer that RangeMeridian texts sellers "from shared phone numbers" and sends
+ * their email "from RangeMeridian domain" (both refused by the BYO send rails), that
  * campaigns track open rates (nothing records an open), that data is encrypted
  * "at rest" (the Security page deliberately claims field-level only), that
  * pipelines are customizable (the stage lists are fixed code), that adding a
  * team member means contacting support (admins invite in Settings), and that
  * Pax can create calendar events (the calendar connector cannot connect). The
- * public glossary defined "RVO", a term nothing in Eighty Chains uses, and "Pulse" as
+ * public glossary defined "RVO", a term nothing in RangeMeridian uses, and "Pulse" as
  * a metric it is not.
  *
  * Each rule below pairs the forbidden MEANING with the code fact that makes it
@@ -77,7 +77,7 @@ const population = (): Array<{ file: string; text: string }> => [
 
 /**
  * A forbidden meaning, matched sentence by sentence over the copy. A sentence
- * that DENIES the thing ("Eighty Chains never sends them from a shared number") is
+ * that DENIES the thing ("RangeMeridian never sends them from a shared number") is
  * the cure, not the claim, so a sentence carrying a negation is not a hit.
  */
 const NEGATION = /\b(?:never|not|no|cannot|can't|isn't|aren't|doesn't|don't|won't)\b/i;
@@ -115,9 +115,9 @@ describe("messages to people go out on the customer's own accounts", () => {
     expect(stripComments(read("server/services/comms/providers/twilio.ts"))).toMatch(/opts\.requireByoIdentity/);
   });
 
-  it("no help copy offers Eighty Chains-owned numbers, a shared sender, or 'platform credentials' for messages", () => {
+  it("no help copy offers RangeMeridian-owned numbers, a shared sender, or 'platform credentials' for messages", () => {
     expect(hits(/shared (?:phone )?numbers?|shared sending|platform (?:credentials|sms|texting)|sms (?:and [\w-]+ )?rails?/i)).toEqual([]);
-    expect(hits(/(?:emails?|messages?) (?:are |is )?sent from (?:the )?Eighty Chains(?:'s)? (?:domain|address)/i)).toEqual([]);
+    expect(hits(/(?:emails?|messages?) (?:are |is )?sent from (?:the )?RangeMeridian(?:'s)? (?:domain|address)/i)).toEqual([]);
   });
 
   it("the copy that replaced it says texts come from the customer's own number", () => {
@@ -201,8 +201,8 @@ describe("Pax claims stop at what Pax can do", () => {
   });
 });
 
-describe("the public glossary defines real Eighty Chains terms truthfully", () => {
-  it("defines no term nothing in Eighty Chains uses, and no Pulse metric", () => {
+describe("the public glossary defines real RangeMeridian terms truthfully", () => {
+  it("defines no term nothing in RangeMeridian uses, and no Pulse metric", () => {
     expect(hits(/Reasonable Verified Owner|\bRVO\b/)).toEqual([]);
     expect(hits(/heartbeat metric/i)).toEqual([]);
   });

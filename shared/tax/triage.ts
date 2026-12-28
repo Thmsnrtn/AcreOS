@@ -7,8 +7,8 @@
  *
  *   - Unknown is never clean. "Searched, none found" and "never searched" are
  *     different states, and neither is a value. Missing is null, never 0.
- *   - Cost is a KIND, not a dollar figure: free inside Eighty Chains, the operator's
- *     own time, or a paid search outside Eighty Chains. Eighty Chains does not know what a
+ *   - Cost is a KIND, not a dollar figure: free inside RangeMeridian, the operator's
+ *     own time, or a paid search outside RangeMeridian. RangeMeridian does not know what a
  *     title search costs in a given county, so it does not say.
  *   - The order is a SCREEN, stated as one: each fact carries a decision
  *     weight (how much it can move the bid decision, 1–5) and the order is
@@ -22,9 +22,9 @@ export type ResolveCost = "free_in_acreos" | "your_time" | "paid_outside";
 
 export const RESOLVE_COST_RANK: Record<ResolveCost, number> = { free_in_acreos: 1, your_time: 2, paid_outside: 3 };
 export const RESOLVE_COST_LABEL: Record<ResolveCost, string> = {
-  free_in_acreos: "free in Eighty Chains",
+  free_in_acreos: "free in RangeMeridian",
   your_time: "your time",
-  paid_outside: "a paid search outside Eighty Chains",
+  paid_outside: "a paid search outside RangeMeridian",
 };
 
 export type TriageFactKey = "parcelMatch" | "marketValue" | "amountOwed" | "redemptionPeriod" | "seniorLiens" | "occupancy" | "access";
@@ -41,7 +41,7 @@ export const DECISION_WEIGHT: Record<TriageFactKey, number> = {
 };
 
 export const TRIAGE_ORDER_BASIS =
-  "Ordered by how much each fact can change the bid decision (weight 1–5) against what resolving it costs (free in Eighty Chains, your time, a paid outside search). A screen to direct diligence, not a measurement.";
+  "Ordered by how much each fact can change the bid decision (weight 1–5) against what resolving it costs (free in RangeMeridian, your time, a paid outside search). A screen to direct diligence, not a measurement.";
 
 export type FactState =
   | { status: "known"; value: string; source: string }
@@ -84,9 +84,9 @@ export function triageLot(i: LotTriageInput): { facts: TriageFact[]; unknownsInO
     "parcelMatch",
     "Public-record parcel",
     i.parcel.status === "matched"
-      ? { status: "known", value: "matched by county parcel id", source: "Eighty Chains public-record parcels" }
+      ? { status: "known", value: "matched by county parcel id", source: "RangeMeridian public-record parcels" }
       : i.parcel.status === "searched_none"
-        ? { status: "searched_none", reason: i.parcel.reason, source: "Eighty Chains public-record parcels" }
+        ? { status: "searched_none", reason: i.parcel.reason, source: "RangeMeridian public-record parcels" }
         : { status: "unknown", reason: i.parcel.reason },
     { how: "check the parcel id against the county's records and correct it on a re-import", cost: "your_time" },
   );
@@ -119,7 +119,7 @@ export function triageLot(i: LotTriageInput): { facts: TriageFact[]; unknownsInO
     { how: "state it on the county watch from the county's sale notice or statute", cost: "your_time" },
   );
 
-  // The operator's own search, as recorded on the rights stack. Eighty Chains reads
+  // The operator's own search, as recorded on the rights stack. RangeMeridian reads
   // which liens survive from that record; it does not decide it.
   const liens = i.survivingLiens;
   add(

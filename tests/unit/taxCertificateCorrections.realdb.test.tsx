@@ -304,7 +304,7 @@ describe.runIf(realDbAvailable)("tax certificates: over, addressed, quoted and c
     const r = await send(id);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.notice.amountCents).toBe(123_984);
-    expect(h.mailed[0].html).toMatch(/Redemption amount: \$1,239\.84 — computed by Eighty Chains .*does not include \$900\.00 of later taxes the certificate holder recorded paying/);
+    expect(h.mailed[0].html).toMatch(/Redemption amount: \$1,239\.84 — computed by RangeMeridian .*does not include \$900\.00 of later taxes the certificate holder recorded paying/);
   });
 
   it("Iowa with the county's figure: the notice states the county's, its date and its source, and records them", async () => {
@@ -322,7 +322,7 @@ describe.runIf(realDbAvailable)("tax certificates: over, addressed, quoted and c
     await click(at("button-send-notice"));
     expect(h.mailed).toHaveLength(1);
     expect(h.mailed[0].html).toContain("Redemption amount: $2,211.05 — the county's figure as of 2026-12-20, supplied by the operator from the county's records — source: SYNTHETIC treasurer's payoff letter");
-    expect(h.mailed[0].html).not.toMatch(/1,239\.84|computed by Eighty Chains from its encoded state rule/);
+    expect(h.mailed[0].html).not.toMatch(/1,239\.84|computed by RangeMeridian from its encoded state rule/);
     const { db } = await import("../../server/db");
     const { sql } = await import("drizzle-orm");
     const e = (await db.execute(sql`SELECT detail FROM tax_events WHERE certificate_id = ${id} AND event_type = 'redemption_notice_recorded'`)).rows[0] as { detail: Record<string, unknown> };

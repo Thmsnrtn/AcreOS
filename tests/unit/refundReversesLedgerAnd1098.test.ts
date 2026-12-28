@@ -6,14 +6,14 @@
  * A borrower's card payment is a DIRECT charge on the lender's own Stripe
  * account, so its `charge.refunded` arrives at the CONNECT endpoint and is
  * dispatched by `stripeConnect.handleWebhookEvent`. That switch had no refund
- * branch: the event hit `default:`, Eighty Chains logged "Unhandled Stripe webhook
+ * branch: the event hit `default:`, RangeMeridian logged "Unhandled Stripe webhook
  * event", the payment row stood, the note balance stayed reduced — and Form
  * 1098 Box 1 reported mortgage interest the borrower never actually paid,
  * filed with the IRS under that borrower's real TIN.
  *
  * PRECISELY SCOPED, because the looser claim is false: webhookHandlers' own
  * PLATFORM dispatcher already handled BOTH `charge.refunded` (→
- * processChargeRefunded, which reverses Eighty Chains' own subscription revenue
+ * processChargeRefunded, which reverses RangeMeridian's own subscription revenue
  * recognition) and `charge.dispute.*` (→ processChargeDispute). Neither
  * touches a note ledger and neither ever receives a lender's Connect event.
  * It was the CONNECT switch that lacked the branch, not the codebase.
@@ -742,7 +742,7 @@ describe("charge.refunded → note ledger → Form 1098 Box 1", () => {
     expect(box1FromDb()).toBe(OTHER_2025_INTEREST_CENTS);
   });
 
-  it("looks the charge up on the LENDER'S account, never Eighty Chains'", async () => {
+  it("looks the charge up on the LENDER'S account, never RangeMeridian's", async () => {
     await fireConnectWebhook(
       refundEvent({
         amountRefundedCents: PAYMENT_CENTS,

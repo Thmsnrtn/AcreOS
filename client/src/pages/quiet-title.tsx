@@ -5,7 +5,7 @@
  * exposure (days until next pending step is due). Clicking a row opens
  * the case detail with the 10-step checklist.
  *
- * Marcus: "Eighty Chains could be the first platform to actually run that
+ * Marcus: "RangeMeridian could be the first platform to actually run that
  * workflow. […] each with a deadline driven off the deed-recordation
  * date, each with a generated document template, each with an audit
  * trail when a step is completed and by which attorney."
@@ -162,7 +162,7 @@ export default function QuietTitlePage() {
 }
 
 function QuietTitleIndex() {
-  useDocumentTitle("Quiet-title cases — Eighty Chains");
+  useDocumentTitle("Quiet-title cases — RangeMeridian");
   const [, navigate] = useLocation();
   const [openDialog, setOpenDialog] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -268,7 +268,7 @@ function QuietTitleIndex() {
 }
 
 function QuietTitleDetail({ caseId }: { caseId: string }) {
-  useDocumentTitle("Quiet-title case — Eighty Chains");
+  useDocumentTitle("Quiet-title case — RangeMeridian");
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<DetailResponse>({
     queryKey: ["/api/quiet-title/cases", caseId],
@@ -339,7 +339,7 @@ function QuietTitleDetail({ caseId }: { caseId: string }) {
             <div>
               <p className="text-sm font-semibold">Per-state rule preliminary.</p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Eighty Chains does not set step deadlines: they come from {c.state}
+                RangeMeridian does not set step deadlines: they come from {c.state}
                 statute and the court's calendar. Set each date from your
                 attorney or the procedure.
                 {stateRule.citation && <> Cite: <span className="italic">{stateRule.citation}</span>.</>}

@@ -90,7 +90,7 @@ export class FounderDigestAgent extends BaseAgent {
       const html = this.formatDigestEmail(digest);
       await this.trySendEmail({
         to: f.owner_id,
-        subject: `Eighty Chains Daily Briefing — ${digest.date}`,
+        subject: `RangeMeridian Daily Briefing — ${digest.date}`,
         html,
       });
     }
@@ -136,7 +136,7 @@ export class FounderDigestAgent extends BaseAgent {
 
     return `
 <div style="font-family: -apple-system, sans-serif; max-width: 600px; margin: 0 auto;">
-  <h2>Eighty Chains Daily Briefing — ${digest.date}</h2>
+  <h2>RangeMeridian Daily Briefing — ${digest.date}</h2>
 
   <h3>GROWTH</h3>
   <ul>

@@ -39,7 +39,7 @@ interface Contractor {
 }
 
 // Mirrors the server's NEC_THRESHOLD_CENTS (server/services/form1099NecPayer.ts),
-// the source of truth for the figure Eighty Chains currently applies. The contractors
+// the source of truth for the figure RangeMeridian currently applies. The contractors
 // list response carries no threshold of its own; if the server figure changes,
 // this flag threshold must change with it — the copy below states the figure
 // is unconfirmed either way.
@@ -55,7 +55,7 @@ function csrf(): Record<string, string> {
 }
 
 export default function ContractorsPage() {
-  useDocumentTitle("Contractors — Eighty Chains");
+  useDocumentTitle("Contractors — RangeMeridian");
   const { toast } = useToast();
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
@@ -115,10 +115,10 @@ export default function ContractorsPage() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             Sub bench with YTD payment totals. Auto-flags contractors over the
-            1099-NEC reporting threshold Eighty Chains currently applies ($600) so
+            1099-NEC reporting threshold RangeMeridian currently applies ($600) so
             you're not chasing W-9s in December. The $600 reporting threshold
             has not been confirmed for this tax year — confirm it with your tax
-            professional. Eighty Chains flags against the unconfirmed figure so no one
+            professional. RangeMeridian flags against the unconfirmed figure so no one
             is missed while it is confirmed; the flag is a reminder, not a
             determination that a form is owed.
           </p>

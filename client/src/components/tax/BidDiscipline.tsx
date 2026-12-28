@@ -229,7 +229,7 @@ export function RightsStackEditor({ listing, onDone }: { listing: BidDisciplineL
     <div className="space-y-2 text-xs" data-testid={`rights-stack-${listing.id}`}>
       <AmountField id={`${id}-value`} label={STACK_LINE_LABEL.value} draft={value} onChange={setValue} allowSearchedNone={false} />
       <AmountField id={`${id}-liens`} label={STACK_LINE_LABEL.survivingLiens} draft={liens} onChange={setLiens} allowSearchedNone />
-      <p className="text-muted-foreground">Which liens survive a tax sale is a reading of your title work and the state's law — Eighty Chains records what your search says; it does not decide it.</p>
+      <p className="text-muted-foreground">Which liens survive a tax sale is a reading of your title work and the state's law — RangeMeridian records what your search says; it does not decide it.</p>
       <AmountField id={`${id}-taxes`} label={STACK_LINE_LABEL.otherTaxes} draft={taxes} onChange={setTaxes} allowSearchedNone />
 
       <fieldset className="space-y-1 rounded-md border p-2">

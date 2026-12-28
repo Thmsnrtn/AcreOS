@@ -117,12 +117,12 @@ async function sendReplyEmail(input: SupportReplyToEmail): Promise<SupportReplyE
     html: [
       `<p>${customerFacingAgentName(input.agentName)} replied to your support ticket:</p>`,
       replyToHtml(input.content),
-      `<p>To answer, open the ticket in Eighty Chains under <a href="${link}">Help → Support</a>.</p>`,
+      `<p>To answer, open the ticket in RangeMeridian under <a href="${link}">Help → Support</a>.</p>`,
     ].join("\n"),
-    // Eighty Chains answering its own customer about Eighty Chains: the system lane, stated.
+    // RangeMeridian answering its own customer about RangeMeridian: the system lane, stated.
     // `organizationId` is left off on purpose. With it, sendEmail would use the
     // org's own SES keys and sender, and spend its warmup allowance, on mail
-    // that is Eighty Chains'.
+    // that is RangeMeridian's.
     purpose: "system",
     isCampaignEmail: false,
     transactional: true, // an answer the customer asked for, not marketing

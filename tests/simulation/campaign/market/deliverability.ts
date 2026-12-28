@@ -230,7 +230,7 @@ async function main() {
   log("VIOLATIONS", violations.length, JSON.stringify(violations));
   for (const ch of Object.keys(measurable) as Array<keyof typeof measurable>) if (!measurable[ch]) recordSkip({ sim: SIM, step: `channel-${ch}`, reason: "control lead L0 not reached after the signals — violations on this channel NOT measurable" });
   recordMetric(SIM, "violations", violations.length);
-  if (violations.length) recordFinding({ id: "market-deliverability-optout-ignored", product: "Eighty Chains", sev: "P0", area: "compliance", title: `${violations.length} sends reached a seller after they opted out`, evidence: JSON.stringify(violations).slice(0, 600), impact: "TCPA / CAN-SPAM exposure per message", sim: SIM } as any);
+  if (violations.length) recordFinding({ id: "market-deliverability-optout-ignored", product: "RangeMeridian", sev: "P0", area: "compliance", title: `${violations.length} sends reached a seller after they opted out`, evidence: JSON.stringify(violations).slice(0, 600), impact: "TCPA / CAN-SPAM exposure per message", sim: SIM } as any);
   process.exit(0);
 }
 main().catch((e) => { console.error(e); process.exit(2); });

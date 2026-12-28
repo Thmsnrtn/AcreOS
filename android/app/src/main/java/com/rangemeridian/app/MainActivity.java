@@ -1,4 +1,4 @@
-package com.eightychains.app;
+package com.rangemeridian.app;
 
 import com.getcapacitor.BridgeActivity;
 

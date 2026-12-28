@@ -210,7 +210,7 @@ function limitExceededMessage(details: unknown): string {
   ) {
     const needed = typeof d.needed === "number" ? ` — this needs ${d.needed}¢` : "";
     return (
-      `You don't have enough Eighty Chains credits for this${needed}. ` +
+      `You don't have enough RangeMeridian credits for this${needed}. ` +
       "Buy a credit pack in Settings → Usage & Credits to continue, or add your own provider key in Settings → Your provider keys where one applies."
     );
   }
@@ -245,7 +245,7 @@ function limitExceededMessage(details: unknown): string {
  * client can render a "Learn why" link in the failure toast.
  */
 /**
- * Voice pattern: every default copy line uses Eighty Chains' client-toast
+ * Voice pattern: every default copy line uses RangeMeridian's client-toast
  * voice — "Couldn't X — what's still true / what to try". Mirrors the
  * tone the front-end toast handler uses so users get one coherent
  * experience whether the failure surfaces in the UI or in a raw API

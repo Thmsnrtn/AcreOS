@@ -288,7 +288,7 @@ async function handleWelcome(
       sent: false,
       reason: "no_owner_email",
       description:
-        "Hi from Pax, your Eighty Chains assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
+        "Hi from Pax, your RangeMeridian assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
     };
   }
 
@@ -315,7 +315,7 @@ async function handleWelcome(
     sent,
     suppressed,
     description:
-      "Hi from Pax, your Eighty Chains assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
+      "Hi from Pax, your RangeMeridian assistant. Over the next 30 days I'll check in at key moments to help you get active. If you need anything, just reply.",
   };
 }
 
@@ -474,7 +474,7 @@ async function handleActivationVerdict(
               alertTitle: subject,
               alertMessage: body,
               actionUrl: `${baseUrl}/today`,
-              actionText: "Open Eighty Chains",
+              actionText: "Open RangeMeridian",
             },
           });
         } catch (err) {

@@ -10,7 +10,7 @@
  *      replay sent no second copy);
  *   4. the download lane's outcome is labelled a draft;
  *   5. a rail-sent notice in the position record shows it was sent through
- *      Eighty Chains with its provider id; an operator-recorded one does not.
+ *      RangeMeridian with its provider id; an operator-recorded one does not.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
@@ -34,7 +34,7 @@ afterEach(() => { if (root) act(() => root!.unmount()); host?.remove(); root = n
 const baseLedger: CertificateLedger = {
   lienAmount: { amountCents: 600000, basis: "what you paid at the sale, as recorded on the certificate" },
   rate: { text: "20% under the encoded rule" },
-  redemptionDeadline: { date: "2027-01-15", basis: "computed by Eighty Chains from its encoded GA rule" },
+  redemptionDeadline: { date: "2027-01-15", basis: "computed by RangeMeridian from its encoded GA rule" },
   subsequentTaxes: { payments: [], totalCents: 0, reimbursement: { status: "not_stated", why: "the county procedure does not state it" } },
   interest: { status: "not_computed", why: "not computed in this fixture" },
   notices: [],
@@ -129,10 +129,10 @@ describe("redemption notice control", () => {
   });
 
   it("a delivery-lane refusal (400) shows the operator-facing message", async () => {
-    postHandler = () => new Response(JSON.stringify({ error: "BAD_REQUEST", message: "Eighty Chains mail needs your own return address. Add one in Mail Settings and verify it before mailing from the rail.", statusCode: 400 }), { status: 400, headers: { "Content-Type": "application/json" } });
+    postHandler = () => new Response(JSON.stringify({ error: "BAD_REQUEST", message: "RangeMeridian mail needs your own return address. Add one in Mail Settings and verify it before mailing from the rail.", statusCode: 400 }), { status: 400, headers: { "Content-Type": "application/json" } });
     await mount(baseLedger);
     await clickSend();
-    expect(outcome()).toMatch(/^Not sent — Eighty Chains mail needs your own return address/);
+    expect(outcome()).toMatch(/^Not sent — RangeMeridian mail needs your own return address/);
   });
 
   it("a provider receipt displays the provider id and the sent state", async () => {
@@ -171,13 +171,13 @@ describe("redemption notice control", () => {
     const ledger: CertificateLedger = {
       ...baseLedger,
       notices: [
-        { sentOn: "2026-11-10", method: "certified mail via Eighty Chains", note: null, source: "county procedure v1", viaRail: true, providerId: "ltr_xyz789", simulated: false },
+        { sentOn: "2026-11-10", method: "certified mail via RangeMeridian", note: null, source: "county procedure v1", viaRail: true, providerId: "ltr_xyz789", simulated: false },
         { sentOn: "2026-10-01", method: "Certified mail", note: null, source: "post office receipt", viaRail: false, providerId: null, simulated: false },
       ],
     };
     await mount(ledger);
     const notices = host!.querySelector('[data-testid="ledger-notices"]')!.textContent!;
-    expect(notices).toMatch(/sent through Eighty Chains · provider id ltr_xyz789/);
-    expect(notices.match(/sent through Eighty Chains/g)).toHaveLength(1);
+    expect(notices).toMatch(/sent through RangeMeridian · provider id ltr_xyz789/);
+    expect(notices.match(/sent through RangeMeridian/g)).toHaveLength(1);
   });
 });

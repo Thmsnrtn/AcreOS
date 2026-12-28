@@ -22,7 +22,7 @@
  *    into the lease (monthly/30ths, actual days, half-month). We do not hold
  *    that term, so we do NOT compute an amount: the partial period comes back
  *    as a `skipped` entry with a reason, for the operator to record at the
- *    agreed figure on their own books (Eighty Chains has no manual-charge route yet). Charging a full month for a half month of tenancy
+ *    agreed figure on their own books (RangeMeridian has no manual-charge route yet). Charging a full month for a half month of tenancy
  *    would be an overcharge we invented.
  * 3. NO BACK-FILL BEFORE THE LEDGER'S FIRST MONTH. An imported lease keeps the
  *    seller's start date; the months before the import were never owed to the
@@ -198,7 +198,7 @@ export function planRentCharges(args: {
   // the SELLER's lease start and seeds the import month's charge, so planning
   // from the lease start put every month before the acquisition on the buyer's
   // ledger as rent owed to them — money nobody owed this operator. The first
-  // month already on a lease's ledger is where Eighty Chains' record of the tenancy
+  // month already on a lease's ledger is where RangeMeridian's record of the tenancy
   // begins; months before it are not planned. A lease with nothing on its
   // ledger still plans from its own start, unless the caller says otherwise.
   const floorKey = args.fromMonth ?? firstMonthOnLedger(args.existingMonths) ?? args.notBeforeMonth ?? null;
@@ -224,7 +224,7 @@ export function planRentCharges(args: {
         code: "partial_first_period",
         reason:
           `Tenancy starts ${lease.startDate}, so ${key.slice(0, 7)} is a partial period. ` +
-          "Proration is a lease term Eighty Chains does not hold — Eighty Chains cannot post a manual charge yet, so record this first period at the agreed amount on your own books.",
+          "Proration is a lease term RangeMeridian does not hold — RangeMeridian cannot post a manual charge yet, so record this first period at the agreed amount on your own books.",
       });
       continue;
     }
@@ -236,7 +236,7 @@ export function planRentCharges(args: {
         code: "partial_final_period",
         reason:
           `Tenancy ends ${lease.endDate}, so ${key.slice(0, 7)} is a partial period. ` +
-          "Proration is a lease term Eighty Chains does not hold — Eighty Chains cannot post a manual charge yet, so record this final period at the agreed amount on your own books.",
+          "Proration is a lease term RangeMeridian does not hold — RangeMeridian cannot post a manual charge yet, so record this final period at the agreed amount on your own books.",
       });
       continue;
     }
@@ -299,7 +299,7 @@ function monthName(key: string): string {
 }
 
 /**
- * One plain sentence for a lease that started before Eighty Chains was tracking it:
+ * One plain sentence for a lease that started before RangeMeridian was tracking it:
  * which months will be posted for the operator and which will not. Null when
  * the lease has no such months. `trackedFromMonth` is the server's answer
  * (`trackedFromMonths`), the same one the daily job posts from.
@@ -327,9 +327,9 @@ export function earlierStartNotice(args: {
   const byHand = "post those yourself under Rent due on the Rent roll if the tenant still owes any";
 
   if (lease.endDate && String(lease.endDate) < from) {
-    return "This lease's end date is before Eighty Chains started tracking it, so no rent is posted on it for you" +
+    return "This lease's end date is before RangeMeridian started tracking it, so no rent is posted on it for you" +
       (before.length > 0 ? `; ${byHand}.` : ".");
   }
-  return `${args.running ? "Eighty Chains posts" : "Once you activate it, Eighty Chains posts"} rent on this lease from ${monthName(from)}` +
+  return `${args.running ? "RangeMeridian posts" : "Once you activate it, RangeMeridian posts"} rent on this lease from ${monthName(from)}` +
     (before.length > 0 ? `, and does not post ${span}; ${byHand}.` : ", and does not post the part-month before that.");
 }

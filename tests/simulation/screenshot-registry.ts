@@ -142,7 +142,7 @@ export function generateGallery(registry: RegistryIndex): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Eighty Chains Simulation Screenshot Gallery</title>
+  <title>RangeMeridian Simulation Screenshot Gallery</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0a0a0a; color: #e5e5e5; padding: 2rem; }
@@ -167,7 +167,7 @@ export function generateGallery(registry: RegistryIndex): string {
   </style>
 </head>
 <body>
-  <h1>Eighty Chains Simulation Screenshot Gallery</h1>
+  <h1>RangeMeridian Simulation Screenshot Gallery</h1>
   <p class="meta">Generated ${registry.generated} — ${registry.totalScreenshots} screenshots</p>
 
   <div class="stats">

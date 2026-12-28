@@ -27,9 +27,9 @@ const ROOTS: Record<string, number> = { server: 1500, "client/src": 1000, shared
 const SINGLE_FILES = ["capacitor.config.ts"];
 
 /** acreos.com is the wrong ending; it had been written in by mistake. */
-const OURS = /(?:acreos\.(?:io|com)|(?:eighty|80)chains\.com)(?![\w-])/i;
+const OURS = /(?:acreos\.(?:io|com)|(?:eighty|80)chains\.com|(?<!\bcom\.)rangemeridian\.(?:com|app))(?![\w-])/i;
 /** The whole host or mailbox a match sits in. */
-const TOKEN = /[\w.+%@-]*(?:acreos\.(?:io|com)|(?:eighty|80)chains\.com)(?![\w-])/gi;
+const TOKEN = /[\w.+%@-]*(?:acreos\.(?:io|com)|(?:eighty|80)chains\.com|(?<!\bcom\.)rangemeridian\.(?:com|app))(?![\w-])/gi;
 
 const SIM = "test simulator receipts; never opened by a person";
 const UA = "user-agent sent to public-data sources, which key their allow-lists on it";
@@ -103,7 +103,7 @@ let parsed = 0;
 for (const f of population) {
   const text = fs.readFileSync(path.join(ROOT, f), "utf8");
   // Only a file holding a fragment of a name can spell one; the rest are read, not parsed.
-  if (!/acre|chains/i.test(text)) continue;
+  if (!/acre|chains|meridian/i.test(text)) continue;
   parsed++;
   const r = writtenDomains(f, text);
   if (r.parseErrors > 0) unparsed.push(f);
@@ -151,7 +151,9 @@ describe("the scanner's shapes", () => {
     ["constant in a hole", "const a = `https://acreos.${\"io\"}`;"],
     ["array join", `const a = ["acreos", "io"].join(".");`],
     ["object key", `const a = { "acreos.io": 1 };`],
-    ["the new domain", `const a = "https://eightychains.com";`],
+    ["the new domain", `const a = "https://rangemeridian.com";`],
+    ["the second new domain", `const a = "https://rangemeridian.app";`],
+    ["an earlier planned domain", `const a = "eightychains.com";`],
     ["the forwarding domain", `const a = "80chains.com";`],
     ["another case", `const a = "https://AcreOS.io";`],
     ["the wrong ending", `const a = "support@acreos.com";`],
@@ -163,6 +165,7 @@ describe("the scanner's shapes", () => {
     ["comments", `// https://acreos.io\n/* support@acreos.io */\nconst a = <p>{/* acreos.io */}</p>;`],
     ["the hosting provider's app name", `const a = "https://acreos.fly.dev";`],
     ["the phone app's id", `const a = "com.acreos.app";`],
+    ["the renamed phone app's id", `const a = "com.rangemeridian.app";`],
     ["a longer foreign domain", `const a = "acreos.io-example";`],
     ["the constants", "import { APP_ORIGIN } from \"@shared/brand\"; const a = `${APP_ORIGIN}/x`;"],
   ])("passes over %s", (_name, src) => {

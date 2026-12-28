@@ -4,7 +4,7 @@
  * Authentication is **Clerk**: `pages/auth-page.tsx` renders `<SignIn>` /
  * `<SignUp>` from `@clerk/react`, and `users.clerkUserId` links the record.
  * Sign-in, password reset and email verification all happen on Clerk's
- * infrastructure — **Eighty Chains never receives a credential.**
+ * infrastructure — **RangeMeridian never receives a credential.**
  *
  * Four separate surfaces said otherwise, in four different registers:
  *
@@ -162,7 +162,7 @@ describe("the documented and reported auth surface matches the real one", () => 
     // contract for something that has no handler and never could.
     expect(
       spec.includes("'/auth/login':"),
-      "the OpenAPI spec documents /auth/login again. Auth is Clerk; Eighty Chains " +
+      "the OpenAPI spec documents /auth/login again. Auth is Clerk; RangeMeridian " +
         "never receives a credential, and there is no handler.",
     ).toBe(false);
   });

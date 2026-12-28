@@ -334,7 +334,7 @@ function PortfolioYieldStrip() {
         <EmptyState
           icon={TrendingUp}
           headline="Import your note portfolio"
-          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and Eighty Chains tracks the book and its yield. The map stays available, but it isn't where notes live."
+          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and RangeMeridian tracks the book and its yield. The map stays available, but it isn't where notes live."
           cta={{
             label: "Import notes",
             href: "/notes?action=new",

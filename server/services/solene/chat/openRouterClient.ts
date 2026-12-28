@@ -105,7 +105,7 @@ const DEFAULT_BASE_URL =
 const DEFAULT_REFERER =
   process.env.SOLENE_CHAT_OPENROUTER_REFERER ?? APP_ORIGIN;
 
-const DEFAULT_TITLE = "Eighty Chains Solene";
+const DEFAULT_TITLE = "RangeMeridian Solene";
 
 const ANTHROPIC_VERSION = "2023-06-01";
 

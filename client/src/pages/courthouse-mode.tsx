@@ -46,7 +46,7 @@ interface Listing {
 }
 
 export default function CourthouseModePage() {
-  useDocumentTitle("Courthouse Mode — Eighty Chains");
+  useDocumentTitle("Courthouse Mode — RangeMeridian");
 
   const [location, setLocation] = useLocation();
   const url = new URL(window.location.origin + location);

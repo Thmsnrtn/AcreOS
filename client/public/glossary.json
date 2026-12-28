@@ -85,7 +85,7 @@
   },
   "1099-INT": {
     "term": "1099-INT",
-    "definition": "IRS information return for interest PAID to a recipient. Eighty Chains withholds its 1099-INT output until a tax review settles which form applies to interest your borrowers pay you."
+    "definition": "IRS information return for interest PAID to a recipient. RangeMeridian withholds its 1099-INT output until a tax review settles which form applies to interest your borrowers pay you."
   },
   "borrower": {
     "term": "Borrower",

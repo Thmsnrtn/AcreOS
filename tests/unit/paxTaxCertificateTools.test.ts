@@ -182,8 +182,8 @@ describe("reads — coverage, org pinning, refusals", () => {
   it("ledger: a SIMULATED rail notice is flagged not-mailed; an unmarked one is not claimed real", async () => {
     H.rows.tax_certificates = [certRow];
     H.rows.tax_events = [
-      { eventType: "redemption_notice_recorded", eventDate: "2026-11-19", ruleCited: { kind: "county_record", source: "s" }, detail: { method: "certified mail via Eighty Chains", sentViaRail: true, providerId: "sim_abc", testMode: true }, recordedBy: "u", recordedAt: new Date("2026-11-19") },
-      { eventType: "redemption_notice_recorded", eventDate: "2026-11-20", ruleCited: { kind: "county_record", source: "s" }, detail: { method: "certified mail via Eighty Chains", sentViaRail: true, providerId: "ltr_1" }, recordedBy: "u", recordedAt: new Date("2026-11-20") },
+      { eventType: "redemption_notice_recorded", eventDate: "2026-11-19", ruleCited: { kind: "county_record", source: "s" }, detail: { method: "certified mail via RangeMeridian", sentViaRail: true, providerId: "sim_abc", testMode: true }, recordedBy: "u", recordedAt: new Date("2026-11-19") },
+      { eventType: "redemption_notice_recorded", eventDate: "2026-11-20", ruleCited: { kind: "county_record", source: "s" }, detail: { method: "certified mail via RangeMeridian", sentViaRail: true, providerId: "ltr_1" }, recordedBy: "u", recordedAt: new Date("2026-11-20") },
     ];
     const r = await executeTool("get_tax_certificate_ledger", { certificate_id: CERT_ID }, org);
     expect(r.success).toBe(true);
@@ -212,7 +212,7 @@ describe("record_tax_ledger_entry — validated, org-scoped, receipted, never a 
     H.rows.tax_certificates = [certRow];
     const r = await executeTool(WRITE, { ...good, organization_id: 999 }, org, { userId: "u-1", origin: "chat" });
     expect(r.success).toBe(true);
-    expect(r.data.message).toMatch(/Eighty Chains did not send anything/);
+    expect(r.data.message).toMatch(/RangeMeridian did not send anything/);
     expect(H.inserts).toHaveLength(1);
     expect(H.inserts[0].table).toBe("tax_events");
     expect(H.inserts[0].values).toMatchObject({ organizationId: 7, certificateId: CERT_ID, eventType: "subsequent_tax_paid", recordedBy: "u-1" });

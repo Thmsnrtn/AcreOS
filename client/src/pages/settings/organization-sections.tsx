@@ -212,7 +212,7 @@ export function GoalsSettings() {
             <EmptyState
               icon={Target}
               headline="No goals yet"
-              subtitle="Set a target — deals closed, revenue earned, leads contacted — and Eighty Chains tracks progress automatically as you work."
+              subtitle="Set a target — deals closed, revenue earned, leads contacted — and RangeMeridian tracks progress automatically as you work."
               cta={{
                 label: "New goal",
                 onClick: () => setShowForm(true),

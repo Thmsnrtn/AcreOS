@@ -63,7 +63,7 @@ const TIER_CONFIG: Record<TrustTier, {
     color: "text-muted-foreground",
     bgColor: "bg-muted",
     borderColor: "border-border",
-    description: "New to the Eighty Chains marketplace",
+    description: "New to the RangeMeridian marketplace",
   },
 };
 

@@ -99,7 +99,7 @@ const PAGE_META: Record<string, PageMeta> = {
   ]},
 };
 
-function getPageMeta(path: string, brandName: string = "Eighty Chains"): PageMeta {
+function getPageMeta(path: string, brandName: string = "RangeMeridian"): PageMeta {
   const exact = PAGE_META[path];
   if (exact) return exact;
   const prefix = Object.keys(PAGE_META).find((k) => path.startsWith(k) && k !== "/");

@@ -75,7 +75,7 @@ export class CustomerSuccessAgent extends BaseAgent {
 
         await this.trySendEmail({
           to: org.owner_id,
-          subject: `How's it going with Eighty Chains?`,
+          subject: `How's it going with RangeMeridian?`,
           html: `<p>Hi,</p><p>${personalizedMessage}</p><p>Reply to this email if you have questions — I read every one.</p>`,
           organizationId: org.id,
         });

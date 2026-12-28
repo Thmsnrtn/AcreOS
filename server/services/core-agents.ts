@@ -109,7 +109,7 @@ abstract class CoreAgent {
   }
 
   protected async getSystemPrompt(context?: AgentContext): Promise<string> {
-    let basePrompt = `You are ${this.name}, an AI agent for Eighty Chains land investment platform.
+    let basePrompt = `You are ${this.name}, an AI agent for RangeMeridian land investment platform.
 Your capabilities include: ${this.capabilities.join(", ")}.
 Always be helpful, accurate, and focused on land investment operations.
 When asked to perform actions, analyze the request and determine the best approach.`;

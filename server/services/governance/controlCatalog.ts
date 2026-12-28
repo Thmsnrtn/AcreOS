@@ -10,7 +10,7 @@
  *
  * This is both a founder-trust surface and the sellable Foundry artifact (it
  * drops straight into the evidence packet / a regulator's questionnaire). It is
- * a COMPOSITION/product layer — it names Eighty Chains-specific control points — so it
+ * a COMPOSITION/product layer — it names RangeMeridian-specific control points — so it
  * lives under governance/, not in the domain-agnostic kernel.
  *
  * Pure data + a renderer. The catalog is asserted COMPLETE by a test: every
@@ -206,7 +206,7 @@ export function renderControlCatalogMarkdown(controls: readonly GovernanceContro
     .map((c) => `| ${c.id} | ${c.name} | ${c.kind} | ${c.failMode} | ${c.prevents} | \`${c.enforcedAt}\` |`)
     .join("\n");
   return [
-    "# Eighty Chains Governance Control Catalog",
+    "# RangeMeridian Governance Control Catalog",
     "",
     "Every control an autonomous action runs under, and how each fails.",
     "",

@@ -312,7 +312,7 @@ export function SequencesContent() {
                 <div className="space-y-2">
                   <p className="text-sm font-medium">Who gets this sequence</p>
                   <p className="text-sm text-muted-foreground" data-testid="text-enrollment-how">
-                    You choose. After saving, use Enroll leads on the sequence. Eighty Chains does not add leads on its own.
+                    You choose. After saving, use Enroll leads on the sequence. RangeMeridian does not add leads on its own.
                   </p>
                   {formData.enrollmentTrigger !== "manual" && (
                     <p className="text-sm text-acr-warn" data-testid="text-trigger-not-automatic">

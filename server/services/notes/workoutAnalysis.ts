@@ -156,13 +156,13 @@ export async function createWorkoutRun(params: {
     rateBps: recorded("interestRate"),
     paymentCents: recorded("paymentAmount"),
     remainingTermMonths: remaining,
-    arrearsCents: { ...stated(op.arrearsCents, "operator_stated"), note: "Eighty Chains records no arrears amount; the operator states it. Delinquency context is shown beside it." },
+    arrearsCents: { ...stated(op.arrearsCents, "operator_stated"), note: "RangeMeridian records no arrears amount; the operator states it. Delinquency context is shown beside it." },
     collateralValueCents: collateral,
     discountRateBps: { ...stated(op.discountRateBps, "operator_set"), note: "Set by the operator for this run. There is no platform default." },
     servicingMonthlyCents: stated(op.servicingMonthlyCents, "operator_entered"),
     foreclosureTimelineMonths: {
       ...stated(op.foreclosure?.timelineMonths ?? null, "operator_entered"),
-      note: "Operator-entered. Eighty Chains holds no cited per-state foreclosure timeline or cost data, so none is presented as a state's law.",
+      note: "Operator-entered. RangeMeridian holds no cited per-state foreclosure timeline or cost data, so none is presented as a state's law.",
     },
     deedInLieuTimelineMonths: stated(op.deedInLieu?.timelineMonths ?? null, "operator_entered"),
   };

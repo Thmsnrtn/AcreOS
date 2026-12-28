@@ -164,7 +164,7 @@ for (const t of ["starter", "pro", "scale"]) {
     metered: { financialLedgerCogsUsd: +(meteredCogs / 100).toFixed(2), aiTelemetryUsd: +(aiTel / 100).toFixed(2), note: "ledger = what /founder/unit-economics reads; telemetry = per-call estimate. They disagree — see summary." },
     notMetered: { lobPostcardsPerMonth: +pieces.toFixed(1), lobCost: "NOT METERED (no financial_ledger 'mail' rows for any piece)", infra: "fixed only", paymentProcessing: "not netted (DEFECT-0133 in unitEconomics.ts)" },
     estimate: {
-      lobAt75c: +(pieces * 0.75).toFixed(2), lobAt75cSource: "assumes Lob costs Eighty Chains what Eighty Chains charges (CREDIT_COSTS direct_mail 75¢) — pass-through, zero margin; Lob's real price is not in the repo",
+      lobAt75c: +(pieces * 0.75).toFixed(2), lobAt75cSource: "assumes Lob costs RangeMeridian what RangeMeridian charges (CREDIT_COSTS direct_mail 75¢) — pass-through, zero margin; Lob's real price is not in the repo",
       stripeFeesUsd: +(stripeFees / 100).toFixed(2), stripeSource: STRIPE.source,
     },
   };

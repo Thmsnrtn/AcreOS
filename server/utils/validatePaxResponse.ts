@@ -42,7 +42,7 @@ export const LEAK_PATTERNS: RegExp[] = [
   new RegExp(USER_DATA_OPEN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
   new RegExp(USER_DATA_CLOSE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
   // Verbatim system-prompt giveaways from the Pax prompts
-  /I am Pax, the Eighty Chains executive assistant/i,
+  /I am Pax, the RangeMeridian executive assistant/i,
   /You are Pax, an AI executive assistant for a real estate company/i,
   /You are Pax, the Land Investor's AI copilot/i,
   /ATLAS_CORE_METHODOLOGY/i,
@@ -116,7 +116,7 @@ const FIDUCIARY_CONTEXT_WINDOW_CHARS = 120;
 
 /** The single appended line — ToS vocabulary, never a novel legal claim. */
 export const FIDUCIARY_DISCLAIMER_LINE =
-  "This is informational analysis, not investment, legal, or tax advice — Eighty Chains is not your fiduciary.";
+  "This is informational analysis, not investment, legal, or tax advice — RangeMeridian is not your fiduciary.";
 
 /**
  * Does the response already carry a fiduciary/advice disclaimer? Covers the

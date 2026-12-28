@@ -283,10 +283,10 @@ describe("memoryFileStore.parseMemoryFrontmatter", () => {
 
   it("extracts slug + description + type=user", async () => {
     const { parseMemoryFrontmatter } = await import("./memoryFileStore");
-    const body = `---\nname: thomas-norton\ndescription: Eighty Chains founder\ntype: user\n---\nBody here.`;
+    const body = `---\nname: thomas-norton\ndescription: RangeMeridian founder\ntype: user\n---\nBody here.`;
     expect(parseMemoryFrontmatter(body)).toEqual({
       slug: "thomas-norton",
-      description: "Eighty Chains founder",
+      description: "RangeMeridian founder",
       type: "user",
     });
   });

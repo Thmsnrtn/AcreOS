@@ -1,5 +1,5 @@
 /**
- * What Eighty Chains still does for a lender's borrowers after the lender's
+ * What RangeMeridian still does for a lender's borrowers after the lender's
  * subscription ends (founder ruling 2026-09-29 #3, DEFECT-0106).
  *
  * Before this, the borrower money paths disagreed: periodic statements ran
@@ -11,7 +11,7 @@
  * The ruling is one policy for every path:
  *  - `full` — the lender's subscription has not ended (active, trialing,
  *    past_due, paused, …). Everything runs. A billing problem between the
- *    lender and Eighty Chains is not the borrower's.
+ *    lender and RangeMeridian is not the borrower's.
  *  - `wind_down` — for 90 days after it ended, autopay, the portal and
  *    periodic statements continue, and the lender is told to export or move
  *    the book.
@@ -34,8 +34,8 @@ export const WIND_DOWN_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Statuses meaning the lender's Eighty Chains subscription has ended: cancelled
- * (Eighty Chains spelling), canceled (Stripe's, written raw by the support resync),
+ * Statuses meaning the lender's RangeMeridian subscription has ended: cancelled
+ * (RangeMeridian spelling), canceled (Stripe's, written raw by the support resync),
  * and an incomplete subscription that expired unpaid (`expired` as mapped by
  * the webhook, `incomplete_expired` raw). `unpaid` and `past_due` are billing
  * problems dunning is still working, not ends.
@@ -119,7 +119,7 @@ export async function lenderServicingPhase(organizationId: number, now: Date = c
 }
 
 /**
- * The lenders whose borrowers Eighty Chains still services: every org except those
+ * The lenders whose borrowers RangeMeridian still services: every org except those
  * whose wind-down is over. The periodic-statements job reads this (it used to
  * select `subscription_status = 'active'` alone).
  */
@@ -138,5 +138,5 @@ export async function orgsStillServiced(now: Date = clock.now()): Promise<number
 /** What a borrower is told when a new payment is refused in the `ended` phase. */
 export function servicingEndedBorrowerMessage(lenderName: string | null): string {
   const who = lenderName || "your lender";
-  return `${who} no longer services this loan through Eighty Chains, so payments can't be made here. Please contact ${who} and pay them directly. Your payment history on this portal is unchanged.`;
+  return `${who} no longer services this loan through RangeMeridian, so payments can't be made here. Please contact ${who} and pay them directly. Your payment history on this portal is unchanged.`;
 }

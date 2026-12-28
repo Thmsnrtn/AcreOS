@@ -56,7 +56,7 @@ async function upload(csv: string) {
     await new Promise((r) => setTimeout(r, 50));
   });
 }
-const chosen = (col: string) => q(`[aria-label="Eighty Chains field for ${col}"]`)?.textContent;
+const chosen = (col: string) => q(`[aria-label="RangeMeridian field for ${col}"]`)?.textContent;
 
 async function pressImport() {
   const go = [...document.body.querySelectorAll("button")].find((b) => /^Import\b/.test(b.textContent ?? ""))!;

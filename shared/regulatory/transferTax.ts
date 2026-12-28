@@ -214,7 +214,7 @@ const TRANSFER_TAX_RULES: Record<string, TransferTaxRule> = {
     state: "HI", kind: "graduated",
     // General schedule only. The higher schedule for a condo or single-family
     // residence sold to a buyer ineligible for the county homeowner exemption
-    // turns on a fact Eighty Chains does not hold, so residences are refused.
+    // turns on a fact RangeMeridian does not hold, so residences are refused.
     schedules: [{ appliesTo: ["vacant_land", "nonresidential"], method: "whole_value", brackets: [
       { upToUsd: 599_999.99, rate: r(0.1, 100, "up", "$0.10 per $100") },
       { upToUsd: 999_999.99, rate: r(0.2, 100, "up", "$0.20 per $100") },
@@ -275,7 +275,7 @@ const TRANSFER_TAX_RULES: Record<string, TransferTaxRule> = {
   },
   NJ: {
     state: "NJ", kind: "refused",
-    refusalReason: "New Jersey's realty transfer fee is graduated by price with partial exemptions, and the graduated-percent fee (from 7/10/2025) applies to classes Eighty Chains does not record. Get the figure from the closing agent.",
+    refusalReason: "New Jersey's realty transfer fee is graduated by price with partial exemptions, and the graduated-percent fee (from 7/10/2025) applies to classes RangeMeridian does not record. Get the figure from the closing agent.",
     customaryPayer: "seller", citation: "N.J.S.A. 46:15-7 et seq.; P.L. 2025, c.69", confidence: "high",
   },
   NM: none("NM", "No transfer tax statute"),
@@ -325,7 +325,7 @@ const TRANSFER_TAX_RULES: Record<string, TransferTaxRule> = {
   VT: {
     state: "VT", kind: "graduated",
     // General rate plus the clean water surcharge. Residences turn on
-    // principal-residence status, which Eighty Chains does not record — refused.
+    // principal-residence status, which RangeMeridian does not record — refused.
     schedules: [{ appliesTo: ["vacant_land", "nonresidential"], method: "whole_value", brackets: [
       { upToUsd: null, rate: pct(1.47, "1.25% general rate + 0.22% clean water surcharge") },
     ] }],
@@ -520,7 +520,7 @@ export function estimateTransferTax(state: string, priceUsd: number, opts: Estim
     }
     const schedule = rule.schedules!.find((s) => s.appliesTo.includes(opts.propertyClass!));
     if (!schedule) {
-      return { kind: "refused", reason: `${rule.state}'s rate for this property class turns on facts Eighty Chains does not record (e.g. principal-residence status). Confirm with the closing agent.`, citation: rule.citation };
+      return { kind: "refused", reason: `${rule.state}'s rate for this property class turns on facts RangeMeridian does not record (e.g. principal-residence status). Confirm with the closing agent.`, citation: rule.citation };
     }
     cents = scheduleCents(priceUsd, schedule);
     statutoryUnit = schedule.brackets.map((b) => b.rate.statutoryUnit).join("; ");

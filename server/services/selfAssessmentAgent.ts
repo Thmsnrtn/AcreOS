@@ -355,7 +355,7 @@ export async function watchTechnology(): Promise<
 > {
   log("watchTechnology — starting");
 
-  const platformDescription = `Eighty Chains is a land investing SaaS platform.  Core capabilities:
+  const platformDescription = `RangeMeridian is a land investing SaaS platform.  Core capabilities:
 - AI-powered CRM for land acquisition leads
 - Deal pipeline and seller financing management
 - Direct mail campaign orchestration
@@ -366,7 +366,7 @@ export async function watchTechnology(): Promise<
 
   const prompt = `${platformDescription}
 
-You are monitoring the AI and proptech landscape for Eighty Chains, a land investing platform.
+You are monitoring the AI and proptech landscape for RangeMeridian, a land investing platform.
 What are the 5 most impactful developments in AI models, land real estate data APIs, proptech tools, or automation capabilities in the past 30 days that would improve this platform?
 
 For each, provide:

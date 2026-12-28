@@ -93,7 +93,7 @@ const BrollCycle: React.FC<{
   fps: number;
 }> = ({ clips, totalFrames, fps }) => {
   if (clips.length === 0) {
-    return <AbsoluteFill style={{ backgroundColor: "#192C28" }} />;
+    return <AbsoluteFill style={{ backgroundColor: "#1F1810" }} />;
   }
 
   // Cycle clips with a slow zoom on each. Total = sum of clip lengths,
@@ -245,7 +245,7 @@ const EndCard: React.FC<{
       <div
         style={{
           fontFamily: brand.fonts.display,
-          color: "#F2F3EB",
+          color: "#FFF7E8",
           fontWeight: 700,
           fontSize: logoFontSize,
           letterSpacing: "-0.03em",
@@ -257,7 +257,7 @@ const EndCard: React.FC<{
       <div
         style={{
           fontFamily: brand.fonts.body,
-          color: "#F2F3EB",
+          color: "#FFF7E8",
           fontWeight: 600,
           fontSize: ctaFontSize,
           letterSpacing: "-0.005em",

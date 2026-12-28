@@ -40,7 +40,7 @@ const SERVICE_DISPLAY_NAME: Record<string, string> = {
 export default function StatusPage() {
   usePageMeta(
     "System status",
-    "Live status of Eighty Chains platform services — database, authentication, email, SMS, payments, and integrations. Real-time health checks."
+    "Live status of RangeMeridian platform services — database, authentication, email, SMS, payments, and integrations. Real-time health checks."
   );
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{
     status: string;
@@ -60,13 +60,13 @@ export default function StatusPage() {
         <div className="mb-8">
           <Button variant="ghost" size="sm" asChild>
             <Link href="/">
-              <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" /> Back to Eighty Chains
+              <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" /> Back to RangeMeridian
             </Link>
           </Button>
         </div>
 
         <div className="text-center mb-12">
-          <h1 className="text-3xl font-bold mb-2">Eighty Chains system status</h1>
+          <h1 className="text-3xl font-bold mb-2">RangeMeridian system status</h1>
           <div className="flex items-center justify-center gap-2 mt-4">
             <StatusDot
               tone={config.tone}

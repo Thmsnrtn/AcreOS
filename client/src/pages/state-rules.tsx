@@ -139,7 +139,7 @@ function fmtWords(v: string | null | undefined): string {
 
 /** The refusal sentence for a jurisdiction we hold nothing for. */
 function notEncodedSentence(state: string): string {
-  return `Eighty Chains has no tax-sale rule encoded for '${state}'. Nothing is assumed on your behalf — there is no default rule behind this page.`;
+  return `RangeMeridian has no tax-sale rule encoded for '${state}'. Nothing is assumed on your behalf — there is no default rule behind this page.`;
 }
 
 export default function StateRulesPage() {
@@ -216,7 +216,7 @@ function CoverageBadge({ coverage }: { coverage: CoverageTier }) {
 }
 
 function StateRulesIndex() {
-  useDocumentTitle("State rules — Eighty Chains");
+  useDocumentTitle("State rules — RangeMeridian");
   const [lookup, setLookup] = useState("");
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<ListResponse>({
@@ -248,7 +248,7 @@ function StateRulesIndex() {
         <h1 className="text-2xl font-semibold tracking-tight">State rules</h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
           Per-state redemption math, statutory citations, notice requirements, and quiet-title
-          procedure. Each jurisdiction says which tier it came from: whether Eighty Chains can{" "}
+          procedure. Each jurisdiction says which tier it came from: whether RangeMeridian can{" "}
           <strong>compute</strong> its redemption math, whether it holds <strong>reference data
           only</strong>, or whether the rule is <strong>not encoded</strong> at all. Nothing on this
           page falls back to a generic default.
@@ -273,7 +273,7 @@ function StateRulesIndex() {
       ) : rules.length === 0 ? (
         <Card>
           <div className="p-6 text-sm text-muted-foreground">
-            No jurisdiction rules are loaded. Eighty Chains will not fall back to a generic rule — until the
+            No jurisdiction rules are loaded. RangeMeridian will not fall back to a generic rule — until the
             library loads, treat every deadline and rate as unknown.
           </div>
         </Card>
@@ -312,7 +312,7 @@ function StateRulesIndex() {
                 {data!.jurisdictionsNotEncoded}
               </div>
               <div className="text-micro text-muted-foreground mt-0.5">
-                Eighty Chains refuses rather than guessing
+                RangeMeridian refuses rather than guessing
               </div>
             </Card>
           </div>
@@ -455,7 +455,7 @@ function StateRulesIndex() {
 }
 
 function StateRuleDetail({ state }: { state: string }) {
-  useDocumentTitle(`${state} tax-sale rules — Eighty Chains`);
+  useDocumentTitle(`${state} tax-sale rules — RangeMeridian`);
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<DetailResponse>({
     queryKey: ["/api/tax-rules", state],
     queryFn: async () => {
@@ -525,13 +525,13 @@ function StateRuleDetail({ state }: { state: string }) {
             <ShieldAlert className="w-5 h-5 text-acr-warning shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-2">
               <p className="text-sm font-semibold">
-                {state} tax-sale rules are {NOT_ENCODED.toLowerCase()} in Eighty Chains.
+                {state} tax-sale rules are {NOT_ENCODED.toLowerCase()} in RangeMeridian.
               </p>
               <p className="text-sm text-muted-foreground" data-testid="text-not-encoded-message">
                 {data.message}
               </p>
               <p className="text-xs text-muted-foreground">
-                No redemption period, interest rate or deadline is shown above, because Eighty Chains holds
+                No redemption period, interest rate or deadline is shown above, because RangeMeridian holds
                 none for {state}. Confirm the rule with the state code and the county clerk, and
                 calendar any deadline yourself.
               </p>
@@ -597,7 +597,7 @@ function StateRuleDetail({ state }: { state: string }) {
                 Redemption math for {r.state} is {NOT_ENCODED.toLowerCase()}.
               </p>
               <p className="text-xs text-muted-foreground mt-1" data-testid="text-math-not-encoded">
-                Eighty Chains holds this jurisdiction's sale type, redemption period and statutory citation
+                RangeMeridian holds this jurisdiction's sale type, redemption period and statutory citation
                 as reference data, but not its interest model or deadline anchor. It will not compute
                 a redemption amount or a redemption deadline for {r.state}, and it will not
                 substitute another state's rule. Enter the deadline yourself when you record a
@@ -647,14 +647,14 @@ function StateRuleDetail({ state }: { state: string }) {
           {computational && r.deadlineAnchor === "deed_recordation" ? (
             <p className="text-sm text-acr-warning" data-testid="text-deadline-derivation">
               <strong>Preliminary — and not derivable from a sale date.</strong> {r.state} anchors
-              redemption on <em>deed recordation</em>, not the sale date. Eighty Chains needs the
+              redemption on <em>deed recordation</em>, not the sale date. RangeMeridian needs the
               recordation date before it will compute this deadline, and will ask you for it rather
               than assume the two are the same day.
             </p>
           ) : computational && r.redemptionPeriodMonths ? (
             <p className="text-sm" data-testid="text-deadline-derivation">
               <strong className="text-acr-warning">Preliminary.</strong> When you record a{" "}
-              {r.state} certificate, Eighty Chains derives the redemption deadline as{" "}
+              {r.state} certificate, RangeMeridian derives the redemption deadline as{" "}
               <span className="font-mono">
                 {fmtWords(r.deadlineAnchor)} + {r.redemptionPeriodMonths} months
               </span>
@@ -668,14 +668,14 @@ function StateRuleDetail({ state }: { state: string }) {
                   where the parcel was owner-occupied at sale)
                 </>
               )}
-              , per Eighty Chains' encoded {r.state} rule
+              , per RangeMeridian's encoded {r.state} rule
               {r.citation ? <> ({r.citation})</> : null}. Each certificate carries this basis
               sentence with it. The date is <strong>preliminary and not attorney-reviewed</strong> —
               confirm it with the county before you rely on it.
             </p>
           ) : (
             <p className="text-sm text-muted-foreground" data-testid="text-deadline-derivation">
-              Eighty Chains will <strong>not</strong> derive a redemption deadline for {r.state}: its
+              RangeMeridian will <strong>not</strong> derive a redemption deadline for {r.state}: its
               deadline anchor is {NOT_ENCODED.toLowerCase()}, and a redemption period without an
               anchor is not enough to know the date. Certificates for this jurisdiction require the
               deadline to be entered by you, and are recorded as operator-supplied.

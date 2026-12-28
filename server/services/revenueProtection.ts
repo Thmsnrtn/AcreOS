@@ -146,7 +146,7 @@ async function generateRetentionEmail(
     responseFormat: "json",
     messages: [{
       role: "system",
-      content: "You are Pax, the Eighty Chains assistant. Write personalized, empathetic retention emails for Land Investors. Do not refer to yourself by any other name. Return JSON with subject and html fields.",
+      content: "You are Pax, the RangeMeridian assistant. Write personalized, empathetic retention emails for Land Investors. Do not refer to yourself by any other name. Return JSON with subject and html fields.",
     }, {
       role: "user",
       content: JSON.stringify({
@@ -158,19 +158,19 @@ async function generateRetentionEmail(
         instruction: "Write a 3-paragraph retention email. Paragraph 1: acknowledge their business. Paragraph 2: offer specific help. Paragraph 3: clear CTA. Keep it under 200 words. Return { subject, html }",
       }),
     }],
-    // Eighty Chains writing to its own customer on a schedule: the customer did not
+    // RangeMeridian writing to its own customer on a schedule: the customer did not
     // ask for it, so it never draws on their AI allowance.
   }, { orgId, origin: "background" });
 
   try {
     const parsed = JSON.parse(response.content ?? "{}");
     return {
-      subject: parsed.subject ?? `Quick check-in from your Eighty Chains team, ${orgName}`,
+      subject: parsed.subject ?? `Quick check-in from your RangeMeridian team, ${orgName}`,
       html: parsed.html ?? `<p>Hi ${orgName} team,</p><p>We noticed you haven't logged in recently. Can we help with anything?</p>`,
     };
   } catch {
     return {
-      subject: `Quick check-in from your Eighty Chains team, ${orgName}`,
+      subject: `Quick check-in from your RangeMeridian team, ${orgName}`,
       html: `<p>Hi ${orgName} team,</p><p>We noticed you haven't been active recently. Our team is here to help — reply to this email or log in to get started.</p>`,
     };
   }
@@ -216,7 +216,7 @@ async function processOrganization(orgId: number): Promise<void> {
       const stripePortalUrl = process.env.STRIPE_BILLING_PORTAL_URL ?? "https://billing.stripe.com/";
       const emailContent = {
         subject: `Action required: Update your payment method for ${org.name}`,
-        html: `<p>Hi ${org.name} team,</p><p>Your Eighty Chains account has been temporarily restricted due to a payment issue. Please update your payment method to restore full access.</p><p><a href="${stripePortalUrl}">Update Payment Method →</a></p><p>If you have any questions, reply to this email.</p>`,
+        html: `<p>Hi ${org.name} team,</p><p>Your RangeMeridian account has been temporarily restricted due to a payment issue. Please update your payment method to restore full access.</p><p><a href="${stripePortalUrl}">Update Payment Method →</a></p><p>If you have any questions, reply to this email.</p>`,
       };
       const emailResult = await emailService.sendEmail({
         to: await resolveOrgEmail(org),

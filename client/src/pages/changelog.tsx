@@ -14,7 +14,7 @@ import { ArrowLeft, Plus, Sparkles, Wrench } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SkipToContent } from "@/components/skip-to-content";
 import { PublicFooter } from "@/components/public-footer";
@@ -66,7 +66,7 @@ function formatDate(iso: string): string {
 export default function ChangelogPage() {
   usePageMeta(
     "Changelog",
-    "Recent updates, new features, and improvements to Eighty Chains — written for Land Investors using the platform.",
+    "Recent updates, new features, and improvements to RangeMeridian — written for Land Investors using the platform.",
   );
 
   // The entries ship as served data (/customer-changelog.json, generated
@@ -87,8 +87,8 @@ export default function ChangelogPage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/changelog`}
-        title="Changelog · Eighty Chains"
-        description="Recent updates, new features, and improvements to Eighty Chains — written for Land Investors using the platform."
+        title="Changelog · RangeMeridian"
+        description="Recent updates, new features, and improvements to RangeMeridian — written for Land Investors using the platform."
         type="website"
       />
       {/* Each release gets its own BlogPosting structured-data record so
@@ -99,8 +99,8 @@ export default function ChangelogPage() {
           id={`changelog-${entry.date}`}
           data={blogPostingSchema({
             title: entry.version
-              ? `Eighty Chains ${entry.version} (${entry.date})`
-              : `Eighty Chains update — ${entry.date}`,
+              ? `RangeMeridian ${entry.version} (${entry.date})`
+              : `RangeMeridian update — ${entry.date}`,
             description: entry.changes
               .map((c) => `${c.title}: ${c.body}`)
               .join(" · ")
@@ -117,10 +117,10 @@ export default function ChangelogPage() {
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to Eighty Chains home"
+            aria-label="Back to RangeMeridian home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <EightyChainsLogo variant="auto" size={26} />
+            <BrandLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
@@ -135,7 +135,7 @@ export default function ChangelogPage() {
 
       <main id="main-content" className="max-w-3xl mx-auto px-6 py-16">
         <header className="mb-12 space-y-3">
-          <h1 className="text-4xl font-bold">What's new in Eighty Chains</h1>
+          <h1 className="text-4xl font-bold">What's new in RangeMeridian</h1>
           <p className="text-muted-foreground max-w-2xl leading-relaxed">
             A running log of features, improvements, and fixes shipped to
             Land Investors. Newest first.

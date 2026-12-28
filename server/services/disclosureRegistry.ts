@@ -255,7 +255,7 @@ export function checkDisclosure(
  */
 /**
  * Thrown by a generator that cannot produce a statutorily required
- * disclosure for the state it is asked to render. Eighty Chains does not author
+ * disclosure for the state it is asked to render. RangeMeridian does not author
  * statutory language: where the registry names a requirement for the
  * (state, document type) a generator emits, the generator refuses rather
  * than hand the operator a document that omits it. Callers map this to a
@@ -273,7 +273,7 @@ export class DisclosureRequiredError extends Error {
   constructor(requirement: DisclosureRequirement) {
     super(
       `${requirement.state} requires the ${requirement.friendlyName} inside this document ` +
-        `(${requirement.statuteCitation}) and Eighty Chains cannot generate that language itself. ` +
+        `(${requirement.statuteCitation}) and RangeMeridian cannot generate that language itself. ` +
         `Your attorney must supply this contract.`,
     );
     this.name = "DisclosureRequiredError";

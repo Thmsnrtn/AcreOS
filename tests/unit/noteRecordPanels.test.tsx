@@ -143,7 +143,7 @@ describe("note record panels", () => {
   });
 
   it("unmatched and never-searched collateral are different empty states, each with its action", async () => {
-    body = record({ status: "unmatched", searchedFor: { state: "NC", county: "Wake", apn: "SYNTH-5" }, reason: "no public-record parcel Eighty Chains holds has this county parcel id", parcel: null }, true);
+    body = record({ status: "unmatched", searchedFor: { state: "NC", county: "Wake", apn: "SYNTH-5" }, reason: "no public-record parcel RangeMeridian holds has this county parcel id", parcel: null }, true);
     await mount();
     const u = host.querySelector('[data-testid="note-collateral-unmatched"]')!;
     expect(u.textContent).toMatch(/Searched — no matching parcel/);

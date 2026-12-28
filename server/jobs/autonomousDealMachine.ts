@@ -1,8 +1,8 @@
 /**
  * Autonomous Deal Machine (EPIC 2 — 24/7 Agent)
  *
- * The single biggest differentiator in Eighty Chains:
- * "Set your criteria once. Eighty Chains works while you sleep. New warm leads every morning."
+ * The single biggest differentiator in RangeMeridian:
+ * "Set your criteria once. RangeMeridian works while you sleep. New warm leads every morning."
  *
  * Expert land investing wisdom integrated throughout:
  *
@@ -34,7 +34,7 @@
  * EXPERT INSIGHT — The Morning Briefing:
  *   Top investors review their pipeline every morning before doing anything else.
  *   The 5-minute morning review determines the day's priorities.
- *   Eighty Chains automates this with AI — the user wakes up to a curated action list.
+ *   RangeMeridian automates this with AI — the user wakes up to a curated action list.
  *
  * Runs once per UTC day from 1 AM UTC. Morning briefing fires at 7 AM CT (13 UTC).
  */
@@ -533,7 +533,7 @@ async function collectEnhancedBriefingData(
     topActions.push({
       priority: 1,
       action: `Review ${overnightActivity.hotDealsFound} hot deal(s) found overnight`,
-      reason: `Eighty Chains found ${overnightActivity.hotDealsFound} high-motivation opportunity(ies) while you slept`,
+      reason: `RangeMeridian found ${overnightActivity.hotDealsFound} high-motivation opportunity(ies) while you slept`,
       urgency: "critical",
       // `/deal-hunter` was retired 2026-06-08 and survives only as a Redirect
       // chain (→ /deals/discover → /deals). Point at the destination directly:
@@ -652,7 +652,7 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
       <div style="font-size: 11px; color: ${urgencyColors[a.urgency]}; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;">${urgencyLabels[a.urgency]}</div>
       <div style="font-size: 15px; font-weight: 600; color: #1a1a1a; margin: 4px 0;">${a.action}</div>
       <div style="font-size: 13px; color: #6b7280;">${a.reason}</div>
-      <a href="${appUrl}${a.link}" style="font-size: 12px; color: #3b82f6; text-decoration: none;">View in Eighty Chains →</a>
+      <a href="${appUrl}${a.link}" style="font-size: 12px; color: #3b82f6; text-decoration: none;">View in RangeMeridian →</a>
     </div>`
     )
     .join("");
@@ -681,7 +681,7 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
   // counts something that happened.
   const overnightTiles: Array<{ value: number; label: string; color: string }> = [
     { value: data.overnightActivity.hotDealsFound, label: "Hot Deals Found", color: "#dc2626" },
-    { value: data.overnightActivity.newDealsFound, label: "Matched", color: "#174B40" },
+    { value: data.overnightActivity.newDealsFound, label: "Matched", color: "#1e3a5f" },
     ...(data.overnightActivity.leadsAutoEnrolled > 0
       ? [{ value: data.overnightActivity.leadsAutoEnrolled, label: "Leads Added", color: "#059669" }]
       : []),
@@ -711,11 +711,11 @@ ${overnightTiles
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 640px; margin: 0 auto; padding: 20px; color: #1a1a1a; background: #ffffff;">
 
-  <div style="background: #123B32; padding: 28px; border-radius: 12px; margin-bottom: 20px;">
+  <div style="background: linear-gradient(135deg, #0f2a4a 0%, #1a4a3a 100%); padding: 28px; border-radius: 12px; margin-bottom: 20px;">
     <div style="display: flex; justify-content: space-between; align-items: center;">
       <div>
         <h1 style="color: white; margin: 0; font-size: 22px;">☀️ Good Morning, ${data.recipientName}</h1>
-        <p style="color: rgba(255,255,255,0.75); margin: 6px 0 0; font-size: 13px;">${data.date} · Eighty Chains Autonomous Briefing</p>
+        <p style="color: rgba(255,255,255,0.75); margin: 6px 0 0; font-size: 13px;">${data.date} · RangeMeridian Autonomous Briefing</p>
       </div>
       <div style="text-align: right;">
         <div style="color: white; font-size: 28px; font-weight: 800;">${data.pipeline.totalPipelineValue > 0 ? "$" + (data.pipeline.totalPipelineValue / 1000).toFixed(0) + "K" : "—"}</div>
@@ -731,7 +731,7 @@ ${overnightTiles
     <h2 style="margin: 0 0 12px; font-size: 15px; color: #374151;">📊 Pipeline Snapshot</h2>
     <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
       <div style="text-align: center; background: white; padding: 10px; border-radius: 6px;">
-        <div style="font-size: 24px; font-weight: 700; color: #174B40;">${data.pipeline.activeDeals}</div>
+        <div style="font-size: 24px; font-weight: 700; color: #1e3a5f;">${data.pipeline.activeDeals}</div>
         <div style="font-size: 11px; color: #6b7280;">Active Deals</div>
       </div>
       <div style="text-align: center; background: white; padding: 10px; border-radius: 6px;">
@@ -774,11 +774,11 @@ ${overnightTiles
   </div>
 
   <div style="text-align: center; margin: 20px 0;">
-    <a href="${appUrl}/dashboard" style="display: inline-block; background: #174B40; color: white; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">Open Eighty Chains →</a>
+    <a href="${appUrl}/dashboard" style="display: inline-block; background: #1e3a5f; color: white; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">Open RangeMeridian →</a>
   </div>
 
   <p style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 16px;">
-    Eighty Chains Autonomous Briefing for ${data.orgName}<br>
+    RangeMeridian Autonomous Briefing for ${data.orgName}<br>
     <a href="${appUrl}/settings/notifications" style="color: #9ca3af;">Manage preferences</a> · <a href="${appUrl}/today" style="color: #9ca3af;">View full briefing online</a>
   </p>
 </body>
@@ -962,13 +962,13 @@ export async function sendEnhancedMorningBriefings(): Promise<{ sent: number; fa
       const subject =
         hotCount > 0
           ? `☀️ ${hotCount} hot deal(s) overnight + your morning briefing`
-          : `☀️ Your Eighty Chains morning briefing — ${data.date}`;
+          : `☀️ Your RangeMeridian morning briefing — ${data.date}`;
 
       await emailService.sendEmail({
         to: data.recipientEmail,
         subject,
         html,
-        text: `Good morning, ${data.recipientName}! Eighty Chains found ${hotCount} hot deals overnight. Pipeline: ${data.pipeline.activeDeals} active deals, ${data.pipeline.hotLeads} hot leads. Top action: ${data.topActions[0]?.action || "Review your pipeline"}`,
+        text: `Good morning, ${data.recipientName}! RangeMeridian found ${hotCount} hot deals overnight. Pipeline: ${data.pipeline.activeDeals} active deals, ${data.pipeline.hotLeads} hot leads. Top action: ${data.topActions[0]?.action || "Review your pipeline"}`,
       });
 
       sent++;

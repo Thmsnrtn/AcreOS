@@ -84,7 +84,7 @@ export class SupportBrainService {
   ): Promise<ClassificationResult> {
     const playbooks = await storage.getSupportPlaybooks();
 
-    const systemPrompt = `You are a support case classifier for Eighty Chains, a land investment management platform.
+    const systemPrompt = `You are a support case classifier for RangeMeridian, a land investment management platform.
 
 Analyze the user's message and classify it:
 1. Category: One of: billing, technical, account, feature, bug, data, integration, other
@@ -383,7 +383,7 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
           return {
             success: false,
             message:
-              "No credit added. Support credits only return what a failed action cost, and charges for failures the platform detects are refunded automatically. This case is passed to the Eighty Chains team; if you think a charge was missed, say which one here.",
+              "No credit added. Support credits only return what a failed action cost, and charges for failures the platform detects are refunded automatically. This case is passed to the RangeMeridian team; if you think a charge was missed, say which one here.",
             data: { amount: 0, refused: "no_failed_charge_to_refund" },
           };
         }
@@ -440,7 +440,7 @@ Account Info:
 - Actions Completed: ${actionsTaken.join(", ")}
 `;
 
-    const systemPrompt = `You are a helpful support agent for Eighty Chains, a land investment management platform.
+    const systemPrompt = `You are a helpful support agent for RangeMeridian, a land investment management platform.
 Generate a friendly, professional response based on the actions taken and account context.
 Keep the response concise but helpful. Do not use emojis.
 
@@ -494,7 +494,7 @@ Adapt this template with the specific details from the context. Be conversationa
     const org = await storage.getOrganization(organizationId);
     const balance = await creditService.getBalance(organizationId);
 
-    const systemPrompt = `You are a helpful support agent for Eighty Chains, a land investment management platform.
+    const systemPrompt = `You are a helpful support agent for RangeMeridian, a land investment management platform.
 Help the user with their question based on the conversation history and account context.
 
 Account Context:
@@ -502,7 +502,7 @@ Account Context:
 - Credit Balance: $${(balance / 100).toFixed(2)}
 - Case Category: ${supportCase.category}
 
-Eighty Chains Features:
+RangeMeridian Features:
 - CRM for managing land leads (buyers and sellers)
 - Property inventory tracking
 - Note/loan management for seller financing
@@ -578,10 +578,10 @@ ${USER_DATA_SYSTEM_CLAUSE}`;
       escalationReason: reason,
     });
 
-    // True of the system as it is: the case is flagged to the Eighty Chains team
+    // True of the system as it is: the case is flagged to the RangeMeridian team
     // (notifyFounderOfTicket below) and stays open. No support staff sit on a
     // queue, so no response time is stated.
-    const response = `I couldn't settle this one myself, so I've passed your case to the Eighty Chains team. I can't tell you when they will answer. Your case stays open, and a reply will appear here in this conversation.
+    const response = `I couldn't settle this one myself, so I've passed your case to the RangeMeridian team. I can't tell you when they will answer. Your case stays open, and a reply will appear here in this conversation.
 
 If there is anything else that would help them, add it here.`;
 

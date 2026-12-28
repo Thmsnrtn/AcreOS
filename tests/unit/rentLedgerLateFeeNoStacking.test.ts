@@ -348,7 +348,7 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
     ]);
     expect(res.body.totalToPostCents).toBe(280_000);
     // There is no manual-charge route: the wire copy must not tell anyone to post one.
-    expect(res.body.prorationPolicy).toContain("Eighty Chains cannot post a manual charge yet");
+    expect(res.body.prorationPolicy).toContain("RangeMeridian cannot post a manual charge yet");
     expect(res.body.prorationPolicy).not.toMatch(/Post those periods manually/);
   });
 
@@ -359,7 +359,7 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
       throughDate: "2026-07-15",
     });
     const partial = plan.skipped.find((s) => s.code === "partial_first_period")!;
-    expect(partial.reason).toContain("Eighty Chains cannot post a manual charge yet");
+    expect(partial.reason).toContain("RangeMeridian cannot post a manual charge yet");
     expect(partial.reason).not.toMatch(/post this first charge manually/);
   });
 });

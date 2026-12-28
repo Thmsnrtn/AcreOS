@@ -143,7 +143,7 @@ export async function createMetaCreative(input: MetaCreativeInput): Promise<Meta
   const url = `${META_BASE}/${adAccountId}/adcreatives`;
 
   const creativePayload = {
-    name: `Eighty Chains · ${input.trackingId}`,
+    name: `RangeMeridian · ${input.trackingId}`,
     object_story_spec: {
       page_id: input.pageId,
       video_data: {

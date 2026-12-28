@@ -104,7 +104,7 @@ describe("T-DEF-2 — lane refusals surface as reason-coded 422s, never a bare 5
 
   it("sender identity unverified (the T-DEF-1 shape) → 422 with the lane's reason and its own words", async () => {
     const laneMessage =
-      'Eighty Chains mail only goes out under a verified return address, and "Main office" is not verified yet. ' +
+      'RangeMeridian mail only goes out under a verified return address, and "Main office" is not verified yet. ' +
       "Verify it in Mail Settings, or connect your own Lob key in Settings → Your provider keys.";
     sendMock.mockRejectedValue(new ProviderNotContactedError(laneMessage, laneRefusal("sender_identity_unverified", laneMessage)));
     const err = await deliverRailLetterByMail(ARGS).catch((e: unknown) => e);
@@ -118,14 +118,14 @@ describe("T-DEF-2 — lane refusals surface as reason-coded 422s, never a bare 5
   });
 
   it("purchased credits short → 422 insufficient_purchased_credits", async () => {
-    const laneMessage = "Eighty Chains mail is paid from purchased credits only: this needs 120 credits and your purchased balance is short. Nothing was mailed.";
+    const laneMessage = "RangeMeridian mail is paid from purchased credits only: this needs 120 credits and your purchased balance is short. Nothing was mailed.";
     sendMock.mockRejectedValue(new ProviderNotContactedError(laneMessage, laneRefusal("insufficient_purchased_credits", laneMessage)));
     const err = await deliverRailLetterByMail(ARGS).catch((e: unknown) => e);
     expect(railDeliveryHttpError(err)).toMatchObject({ status: 422, code: "UNPROCESSABLE", reason: "insufficient_purchased_credits" });
   });
 
   it("house mail unavailable on this deployment → 422 house_mail_unavailable", async () => {
-    const laneMessage = "Eighty Chains mail is not available on this deployment yet. Connect your own Lob key in Settings → Your provider keys to send now.";
+    const laneMessage = "RangeMeridian mail is not available on this deployment yet. Connect your own Lob key in Settings → Your provider keys to send now.";
     sendMock.mockRejectedValue(new ProviderNotContactedError(laneMessage, laneRefusal("house_mail_unavailable", laneMessage)));
     const err = await deliverRailLetterByMail(ARGS).catch((e: unknown) => e);
     expect(railDeliveryHttpError(err)).toMatchObject({ status: 422, reason: "house_mail_unavailable" });

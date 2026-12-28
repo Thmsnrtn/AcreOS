@@ -72,15 +72,15 @@ const mocks = vi.hoisted(() => {
   const clockData = {
     coverage: "Coverage: the redemption clock for ONE certificate in THIS account, computed by the same rule as the Redemption clock page. A redemption deadline is a legal fact: state it with the basis shown, and where the clock says no rule is encoded or the county procedure disagrees, say so — never improvise a date.",
     certificateId: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e",
-    clock: { deadline: "2026-11-23", basis: "computed by Eighty Chains from its encoded GA rule — preliminary" },
+    clock: { deadline: "2026-11-23", basis: "computed by RangeMeridian from its encoded GA rule — preliminary" },
   };
   const ledgerData = {
-    coverage: "Coverage: the ledger of ONE certificate in THIS account — payments, notices and the foreclosure-filing deadline recorded here. It shows what is recorded, not everything that may have happened outside Eighty Chains. It does not include tax-sale listings, lots you have not bought, or any other account's certificates.",
+    coverage: "Coverage: the ledger of ONE certificate in THIS account — payments, notices and the foreclosure-filing deadline recorded here. It shows what is recorded, not everything that may have happened outside RangeMeridian. It does not include tax-sale listings, lots you have not bought, or any other account's certificates.",
     certificateId: "6f1c1c1e-2b7a-4c1d-9a55-0e0e0e0e0e0e",
     ledger: {},
     noticeSimulation: {
       statement: "1 notice was SIMULATED — recorded in test mode, NOT mailed. Never tell the customer a simulated notice went out.",
-      notices: [{ sentOn: "2026-11-20", method: "certified mail via Eighty Chains", viaRail: true, providerId: "sim_T9DRILL", simulated: true }],
+      notices: [{ sentOn: "2026-11-20", method: "certified mail via RangeMeridian", viaRail: true, providerId: "sim_T9DRILL", simulated: true }],
     },
   };
   return { db, inserted, updated, toolCalls, RESOLVER_NAMES, bookData, clockData, ledgerData, setTicket: (t: Record<string, unknown>) => { ticket = t; },
@@ -144,7 +144,7 @@ describe("T9 drill 4 — 'Pax told me X': the support reply corrects the chat an
 
   it("auto-resolves ONLY after reading the book, the clock and the ledger, with a reply that corrects the simulation claim", async () => {
     const reply =
-      "I checked your Fulton County certificate. Its redemption deadline is 2026-11-23, computed by Eighty Chains from its encoded Georgia rule — that figure is preliminary, not attorney-reviewed. " +
+      "I checked your Fulton County certificate. Its redemption deadline is 2026-11-23, computed by RangeMeridian from its encoded Georgia rule — that figure is preliminary, not attorney-reviewed. " +
       "On the notice, the earlier answer was wrong: the notice recorded on November 20 was simulated in test mode and was NOT mailed. " +
       "Nothing has been sent — sending a notice stays on the certificate's notice screen, where you start it yourself.";
     const result = await resolveTicketWithPax(9004, ORG, {

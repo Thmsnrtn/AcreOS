@@ -1,13 +1,13 @@
 /**
- * Leads from Eighty Chains' own Meta lead ads land in the FOUNDER's organisation —
+ * Leads from RangeMeridian's own Meta lead ads land in the FOUNDER's organisation —
  * or nowhere. Never in a guessed one.
  *
  * ── THE DEFECT ──────────────────────────────────────────────────────────────
  * `POST /api/webhooks/meta-lead-ads` wrote every lead into
  * `parseInt(process.env.DEFAULT_ORG_ID || "1")` — a guessed tenant. Meta ads
  * are the founder-only ad rail (founder ruling 2026-08-13), so these are
- * Eighty Chains' OWN prospects; on a multi-tenant database "org 1" is whatever org
- * happened to be created first, and an unset env var routed Eighty Chains' sales
+ * RangeMeridian's OWN prospects; on a multi-tenant database "org 1" is whatever org
+ * happened to be created first, and an unset env var routed RangeMeridian's sales
  * pipeline into it. The route sat behind the `/api` session catch-all, so it
  * never ran — which is the only reason it never did this in production.
  *
@@ -111,7 +111,7 @@ beforeAll(async () => {
           { name: "full_name", values: ["Pat Prospect"] },
           { name: "email", values: ["pat@example.com"] },
         ],
-        campaign_name: "Eighty Chains founder campaign",
+        campaign_name: "RangeMeridian founder campaign",
         ad_name: "ad",
       }),
     })),

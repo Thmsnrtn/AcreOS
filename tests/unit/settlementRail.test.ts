@@ -114,7 +114,7 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
   });
 
   it("states the no-custody line when the lender supplied no instructions", () => {
-    expect(artifact.html).toContain("Eighty Chains does not receive or hold payoff funds");
+    expect(artifact.html).toContain("RangeMeridian does not receive or hold payoff funds");
   });
 
   it("uses the lender's own instructions verbatim when supplied", () => {
@@ -126,7 +126,7 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
       paymentInstructions: "Wire to Acme Note Fund, account on file with escrow.",
     });
     expect(withInstructions.html).toContain("Wire to Acme Note Fund, account on file with escrow.");
-    expect(withInstructions.html).not.toContain("Eighty Chains does not receive or hold payoff funds");
+    expect(withInstructions.html).not.toContain("RangeMeridian does not receive or hold payoff funds");
   });
 
   it("produces a real PDF artifact named for the note + quote", () => {
@@ -168,7 +168,7 @@ describe("N-2 lien release — the satisfaction paper", () => {
     expect(artifact.pdf.subarray(0, 4).toString("latin1")).toBe("%PDF");
   });
 
-  // Bar (f) N-G4: a recordable instrument Eighty Chains drafts carries the same
+  // Bar (f) N-G4: a recordable instrument RangeMeridian drafts carries the same
   // standing document legend as the deed and note generators.
   it("carries the standing document legend, after the notary block", () => {
     expect(artifact.html).toContain(escapeForHtml(DISCLAIMER_DOCUMENT_TEMPLATE));

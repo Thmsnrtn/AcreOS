@@ -2,13 +2,13 @@
  * Founder Autopilot — reply_support_ticket hand (Stage 2, the Support role
  * worker's only customer-facing effect).
  *
- * Answers a ticket an Eighty Chains customer opened: the reply is written on the
+ * Answers a ticket a RangeMeridian customer opened: the reply is written on the
  * ticket thread (what the customer sees under Help → Support) and the customer
- * is told by SYSTEM mail on the Eighty Chains identity, both through the shared writer
+ * is told by SYSTEM mail on the RangeMeridian identity, both through the shared writer
  * (customerComms/supportReply.ts). The recipient is never model-chosen — it
  * is the user who opened the ticket, read from the ticket row — so this hand
  * cannot be pointed at a customer's seller, buyer or borrower (founder rulings
- * 2026-07-17 / 2026-08-16: the autopilot only ever mails Eighty Chains' own users).
+ * 2026-07-17 / 2026-08-16: the autopilot only ever mails RangeMeridian's own users).
  *
  * Governance: customer-facing → requiresApproval (the registry refuses it
  * otherwise). A model call FREEZES it as a pending action; it runs only on a
@@ -37,8 +37,8 @@ async function handler(input: Record<string, unknown>): Promise<HandResult> {
       return { success: false, output: "reply_support_ticket: 'ticket_id', 'organization_id' and a non-empty 'message' are required.", durationMs: clock.nowMs() - started };
     }
     // Platform-scope read by ticket id: the Support worker serves every
-    // customer of Eighty Chains (the business's own support desk).
-    const db = unscopedForPlatformOps("Solene support reply hand: Eighty Chains' own support desk answers the ticket an Eighty Chains customer opened (witnessed send)");
+    // customer of RangeMeridian (the business's own support desk).
+    const db = unscopedForPlatformOps("Solene support reply hand: RangeMeridian's own support desk answers the ticket a RangeMeridian customer opened (witnessed send)");
     const [ticket] = await db.select().from(supportTickets).where(and(eq(supportTickets.id, ticketId), eq(supportTickets.organizationId, organizationId))).limit(1);
     if (!ticket) {
       return { success: false, output: `reply_support_ticket: ticket #${ticketId} not found in org ${organizationId}.`, durationMs: clock.nowMs() - started };
@@ -83,7 +83,7 @@ registerHand({
   schema: {
     name: NAME,
     description:
-      "Reply to a support ticket an Eighty Chains customer opened: the reply is posted on the ticket and the customer is notified by Eighty Chains system mail (the recipient is always the ticket opener — never a free-form address). Set resolve=true only when the reply fully answers the request. REQUIRES a founder tap or a founder-issued support grant.",
+      "Reply to a support ticket a RangeMeridian customer opened: the reply is posted on the ticket and the customer is notified by RangeMeridian system mail (the recipient is always the ticket opener — never a free-form address). Set resolve=true only when the reply fully answers the request. REQUIRES a founder tap or a founder-issued support grant.",
     input_schema: {
       type: "object",
       properties: {

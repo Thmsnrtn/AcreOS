@@ -172,7 +172,7 @@ function cancelDescription(assignment: Assignment, docStatus: string | undefined
   const buyer = assignment.endBuyerName ?? "this buyer";
   const base = `${buyer}'s assignment and its ${centsToDollars(assignment.assignmentFeeCents)} fee stop counting. The record stays on this deal as cancelled, and you can then enter another buyer.`;
   if (assignment.status === "draft" || assignment.status === "doc_generated") return base;
-  const contact = `Eighty Chains does not contact ${buyer}; tell them yourself.`;
+  const contact = `RangeMeridian does not contact ${buyer}; tell them yourself.`;
   if (docStatus === "pending_signature") return `${base} The signing links stop working. ${contact}`;
   if (docStatus === "partially_signed") {
     return `${base} The signing links stop working. Someone has already signed, and what they signed stays on file. ${contact}`;
@@ -181,7 +181,7 @@ function cancelDescription(assignment: Assignment, docStatus: string | undefined
     return `${base} The signed document stays on file: cancelling here does not undo what was signed. ${contact}`;
   }
   // No AcreOS document, or its state is not known yet: promise nothing about it.
-  return `${base} A document you sent or signed outside Eighty Chains is not withdrawn. ${contact}`;
+  return `${base} A document you sent or signed outside RangeMeridian is not withdrawn. ${contact}`;
 }
 
 /** The statuses that say the organization took title to the parcel. */
@@ -728,7 +728,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
                         ? `No reviewed assignment template for ${
                             previewRefusal.stateName || previewRefusal.state || "this state"
                           }`
-                        : "Eighty Chains will not generate this document"}
+                        : "RangeMeridian will not generate this document"}
                     </p>
                     <p className="text-muted-foreground">
                       {previewRefusal.message ??
@@ -806,7 +806,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
                     Legal signing is a founder-only hard-stop
                     {previewQuery.data.hardStop ? ` (${previewQuery.data.hardStop})` : ""}.
                     Creating the draft sends nothing; the assignment fee is paid
-                    between you and the end buyer at closing — Eighty Chains never
+                    between you and the end buyer at closing — RangeMeridian never
                     handles it.
                   </p>
                 </div>

@@ -2,7 +2,7 @@
 /**
  * Hunt 2026-12-21 (rental), on the REAL /leases page and T-12 tab.
  *
- *   2. A lease that started before Eighty Chains was tracking it says which months are
+ *   2. A lease that started before RangeMeridian was tracking it says which months are
  *      and are not posted.
  *   5. A property with stays shows their payouts as their own income line.
  *   6. The year built is asked for and saved to the property, and a lead-paint
@@ -49,7 +49,7 @@ const REFUSAL = {
     details: { code: "LEAD_PAINT_DISCLOSURE_REQUIRED" },
   },
 };
-const EARLIER = "Eighty Chains posts rent on this lease from December 2026, and does not post the 2 months before that (October 2026 to November 2026).";
+const EARLIER = "RangeMeridian posts rent on this lease from December 2026, and does not post the 2 months before that (October 2026 to November 2026).";
 const LEASE = {
   id: "lease-1", propertyId: 42, unitLabel: "3B", status: "draft", startDate: "2026-10-01", endDate: "2027-09-30",
   monthlyRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,

@@ -13,7 +13,7 @@ import { triageLot, DECISION_WEIGHT, RESOLVE_COST_RANK, TRIAGE_ORDER_BASIS } fro
 
 describe("tax-lot triage", () => {
   it("an unmatched lot with nothing stated: every fact is open, cheapest high-weight first", () => {
-    const t = triageLot({ parcel: { status: "searched_none", reason: "no public-record parcel Eighty Chains holds has this county parcel id" }, listMarketValueCents: null, amountOwedCents: null, redemptionPeriod: null });
+    const t = triageLot({ parcel: { status: "searched_none", reason: "no public-record parcel RangeMeridian holds has this county parcel id" }, listMarketValueCents: null, amountOwedCents: null, redemptionPeriod: null });
     expect(t.facts.every((f) => f.state.status !== "known")).toBe(true);
     expect(t.facts.find((f) => f.key === "parcelMatch")!.state).toMatchObject({ status: "searched_none" });
     expect(t.facts.find((f) => f.key === "seniorLiens")!.state).toMatchObject({ status: "unknown", reason: "no lien search has been performed" });

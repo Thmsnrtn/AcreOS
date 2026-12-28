@@ -2,7 +2,7 @@
  * RS-6 (post-may1-resweep): email-change confirmation step to original.
  *
  * Asher-takeover §3 attacker timeline: at 12:10 the attacker changed
- * the org email and Eighty Chains sent zero notification to the original
+ * the org email and RangeMeridian sent zero notification to the original
  * address. Clerk's hosted flow does require the new address be
  * verified — but a takeover with credentials in hand can blow through
  * that verification, and the original address never gets a chance to
@@ -135,8 +135,8 @@ async function sendEmailChangeAlert(opts: {
     const securityUrl = `${process.env.PUBLIC_APP_URL ?? APP_ORIGIN}/account/security`;
     const lead =
       opts.role === "old"
-        ? "The primary email on your Eighty Chains account just changed."
-        : "Your address is now the primary email on this Eighty Chains account.";
+        ? "The primary email on your RangeMeridian account just changed."
+        : "Your address is now the primary email on this RangeMeridian account.";
     const action =
       opts.role === "old"
         ? `If you didn't make this change, sign in immediately, revoke other sessions, change your password, then email ${BRAND_EMAIL.security} with the timestamp above. Account-recovery support requires the OLD email — keep this message.`
@@ -154,13 +154,13 @@ async function sendEmailChangeAlert(opts: {
       to: opts.to,
       subject:
         opts.role === "old"
-          ? "Primary email on your Eighty Chains account changed"
-          : "You're now the primary email on an Eighty Chains account",
+          ? "Primary email on your RangeMeridian account changed"
+          : "You're now the primary email on a RangeMeridian account",
       templateData: {
         alertTitle:
           opts.role === "old"
-            ? "Primary email on your Eighty Chains account changed"
-            : "You're now the primary email on an Eighty Chains account",
+            ? "Primary email on your RangeMeridian account changed"
+            : "You're now the primary email on a RangeMeridian account",
         alertMessage: message,
         actionUrl: securityUrl,
         actionText: "Review your sessions",

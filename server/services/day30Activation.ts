@@ -47,18 +47,18 @@ export function day30Email(verdict: Day30Verdict, book: Day30Book): { subject: s
   const reach = `Reply to this email or write to ${BRAND_EMAIL.support}`;
   if (verdict === "active") {
     return {
-      subject: "30 days in — your Eighty Chains pulse",
-      body: `30 days in: ${day30BookLine(book)}. You're using Eighty Chains the way it was meant to be used.\n\n${reach} and tell us what we should fix next.`,
+      subject: "30 days in — your RangeMeridian pulse",
+      body: `30 days in: ${day30BookLine(book)}. You're using RangeMeridian the way it was meant to be used.\n\n${reach} and tell us what we should fix next.`,
     };
   }
   if (verdict === "at_risk") {
     return {
       subject: "Hey, can we help unblock something?",
-      body: `30 days in, you have ${day30BookLine(book)} in Eighty Chains, and we want to know what's blocking you from going further.\n\n${reach} with the one thing that got in the way.`,
+      body: `30 days in, you have ${day30BookLine(book)} in RangeMeridian, and we want to know what's blocking you from going further.\n\n${reach} with the one thing that got in the way.`,
     };
   }
   return {
-    subject: "Was Eighty Chains the wrong fit? (Open invitation)",
-    body: `It's been 30 days and we don't see any activity yet. That's our problem, not yours.\n\n${reach} with one sentence — "wrong tool", "wrong time", "wrong vertical", or "I just got busy" — and we'll respond accordingly.\n\n— the Eighty Chains team`,
+    subject: "Was RangeMeridian the wrong fit? (Open invitation)",
+    body: `It's been 30 days and we don't see any activity yet. That's our problem, not yours.\n\n${reach} with one sentence — "wrong tool", "wrong time", "wrong vertical", or "I just got busy" — and we'll respond accordingly.\n\n— the RangeMeridian team`,
   };
 }

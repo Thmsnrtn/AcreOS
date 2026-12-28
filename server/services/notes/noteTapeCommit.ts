@@ -9,7 +9,7 @@
  *     are appended as new observations beside the earlier ones, and the fields
  *     whose value differs are reported — N4 surfaces the disagreement; nothing
  *     here resolves, averages or overwrites it.
- *   - Collateral is resolved to a public-record parcel Eighty Chains holds (and an
+ *   - Collateral is resolved to a public-record parcel RangeMeridian holds (and an
  *     APID where the county has a FIPS reference and an applied release).
  *     A searched-but-unmatched reference is recorded as a verified absence
  *     (kind 'searched_none'), never linked; a note with no usable reference
@@ -239,9 +239,9 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
       if (res) {
         const base = { organizationId: a.organizationId, noteId, field: "collateral.parcel", source: "warehouse" as const, asOf: null, decayClass: "years", importId, recordedBy: a.actorUserId };
         if (res.parcelKey) {
-          rows.push({ ...base, kind: "value", value: { parcelKey: res.parcelKey, apid: res.apid, ...res.searchedFor, apidReason: res.reason }, sourceRef: { searchedFor: res.searchedFor }, confidence: "high", confidenceBasis: "the tape's county parcel id matched a public-record parcel Eighty Chains holds exactly" });
+          rows.push({ ...base, kind: "value", value: { parcelKey: res.parcelKey, apid: res.apid, ...res.searchedFor, apidReason: res.reason }, sourceRef: { searchedFor: res.searchedFor }, confidence: "high", confidenceBasis: "the tape's county parcel id matched a public-record parcel RangeMeridian holds exactly" });
         } else {
-          rows.push({ ...base, kind: "searched_none", value: null, sourceRef: { searchedFor: res.searchedFor, reason: res.reason }, confidence: "high", confidenceBasis: "searched the public-record parcels Eighty Chains holds for this county parcel id; none found" });
+          rows.push({ ...base, kind: "searched_none", value: null, sourceRef: { searchedFor: res.searchedFor, reason: res.reason }, confidence: "high", confidenceBasis: "searched the public-record parcels RangeMeridian holds for this county parcel id; none found" });
         }
       }
       if (rows.length > 0) await tx.insert(noteFieldObservations).values(rows);

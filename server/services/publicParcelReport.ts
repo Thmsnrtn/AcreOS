@@ -32,9 +32,9 @@
  *    PUBLIC_REPORT_DAILY_HARD_CAP (existing reports still serve — only fresh
  *    upstream work is capped).
  *
- * W3 — "Carfax for land". Where Eighty Chains KEEPS the parcel (owned_pipeline rows:
+ * W3 — "Carfax for land". Where RangeMeridian KEEPS the parcel (owned_pipeline rows:
  * Tennessee from the Comptroller download, and any county the on-demand
- * pipeline has stored), the report also carries Eighty Chains' own land facts
+ * pipeline has stored), the report also carries RangeMeridian's own land facts
  * (access, frontage, buildable acres, public-land adjacency, distance to town)
  * — ONLY the ones that passed W2's accuracy gate, each with its sources, dates
  * and confidence, plus the data-truth warnings. They come from ONE projection,
@@ -80,7 +80,7 @@ import { publicParcelReportEventsTotal } from "../metrics";
 import { clock } from "../utils/clock";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 import { postureAllowsRedistribution } from "./providers/data-licenses";
-import { EIGHTY_CHAINS_MARK_PATHS, EIGHTY_CHAINS_NAME_PATH, LIT_PARCEL_COLOR, LOGO_FOREST, LOGO_LIMESTONE } from "@shared/brandLogo";
+import { BRAND_MARK_PATHS, BRAND_NAME_PATH, LIT_PARCEL_ON_DARK, LOGO_LIMESTONE } from "@shared/brandLogo";
 
 // ── Tunables ─────────────────────────────────────────────────────────────────
 
@@ -236,7 +236,7 @@ const DIMENSION_LABELS: Record<PublicLcsDimensionKey, string> = {
   market: "Market",
 };
 
-/** Sub-factors per dimension that need full-Eighty Chains (paid/owner) data. Named
+/** Sub-factors per dimension that need full-RangeMeridian (paid/owner) data. Named
  *  so the locked tiles can say exactly WHAT is missing, never guess at it. */
 const LOCKED_SUBFACTORS: Record<PublicLcsDimensionKey, string[]> = {
   location: ["marketStrength", "growthRate", "economicHealth", "accessibility"],
@@ -526,7 +526,7 @@ async function freeGeoCategories(centroid: { lat: number; lng: number }): Promis
  * tier filter makes paid providers structurally unreachable on this path.
  */
 async function buildFacts(key: ReportKey): Promise<PublicReportFacts | null> {
-  // 0) A parcel Eighty Chains keeps answers its own identity: centroid and acres come
+  // 0) A parcel RangeMeridian keeps answers its own identity: centroid and acres come
   //    from the owned row and the county GIS is not called at all.
   const owned = await findOwnedParcelRow(key.state, key.countySlug, key.apn);
   if (owned) {
@@ -805,7 +805,7 @@ export async function listReportsForSitemap(
   return rows;
 }
 
-// ── Eighty Chains land facts (W3 "Carfax for land") ────────────────────────────────
+// ── RangeMeridian land facts (W3 "Carfax for land") ────────────────────────────────
 
 export type { PublicLandFacts } from "@shared/landData/publicFactText";
 
@@ -854,7 +854,7 @@ export function publicLandFactsOf(row: ParcelSnapshot): PublicLandFacts {
 }
 
 /**
- * The land facts for a permalink, or null when Eighty Chains keeps no such parcel.
+ * The land facts for a permalink, or null when RangeMeridian keeps no such parcel.
  * READ-ONLY — one DB read, no upstream call, never creates a row — so the
  * crawler-facing page route may call it.
  */
@@ -895,7 +895,7 @@ function escapeXml(s: string): string {
  * the report's REAL values — the partial grade, the scored dimensions, and
  * the honest "government data only" framing. No fabricated numbers.
  *
- * NOTE on the hex color literals below (#123B32, #B6D3BA, …): these are
+ * NOTE on the hex color literals below (#16211a, #7c9a6d, …): these are
  * INTENTIONAL OG-card paint, not a theming surface. This is a rasterized
  * social-share image (SVG → PNG via sharp), rendered server-side outside the
  * app's light/dark theme — there are no design tokens at the SVG layer. The
@@ -923,25 +923,26 @@ export function buildOgSvg(report: PublicParcelReport): string {
   const dimLines = scoredDims
     .map(
       (d, i) =>
-        `<text x="80" y="${420 + i * 44}" font-size="26" fill="#F2F3EB" font-family="Helvetica, Arial, sans-serif">${escapeXml(
+        `<text x="80" y="${420 + i * 44}" font-size="26" fill="#d6d3cb" font-family="Helvetica, Arial, sans-serif">${escapeXml(
           d.label,
         )} · ${d.score}/100</text>`,
     )
     .join("\n  ");
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="${LOGO_FOREST}"/>
-  <g transform="translate(826 78) scale(1.394)" fill="${LOGO_LIMESTONE}">
-    <g transform="translate(0 1)"><path d="${EIGHTY_CHAINS_MARK_PATHS.land}"/><path d="${EIGHTY_CHAINS_MARK_PATHS.parcel}" fill="${LIT_PARCEL_COLOR}"/></g>
-    <path d="${EIGHTY_CHAINS_NAME_PATH}"/>
+  <rect width="1200" height="630" fill="#16211a"/>
+  <rect x="0" y="0" width="1200" height="8" fill="#7c9a6d"/>
+  <g transform="translate(826 78) scale(1.3125)" fill="${LOGO_LIMESTONE}">
+    <g transform="translate(0 1)"><path d="${BRAND_MARK_PATHS.land}"/><path d="${BRAND_MARK_PATHS.parcel}" fill="${LIT_PARCEL_ON_DARK}"/></g>
+    <path d="${BRAND_NAME_PATH}"/>
   </g>
-  <text x="80" y="120" font-size="34" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Public parcel report</text>
-  <text x="80" y="196" font-size="58" font-weight="bold" fill="#F2F3EB" font-family="Helvetica, Arial, sans-serif">${escapeXml(title)}</text>
-  <text x="80" y="252" font-size="30" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">${escapeXml(apn)}</text>
-  <text x="80" y="356" font-size="96" font-weight="bold" fill="#F2F3EB" font-family="Helvetica, Arial, sans-serif">${escapeXml(score)}</text>
-  <text x="${lcs.partialScore != null ? 80 + String(score).length * 56 + 24 : 80}" y="356" font-size="56" font-weight="bold" fill="#B6D3BA" font-family="Helvetica, Arial, sans-serif">${escapeXml(lcs.partialScore != null ? `(${grade})` : "")}</text>
+  <text x="80" y="120" font-size="34" fill="#9aa896" font-family="Helvetica, Arial, sans-serif">Public parcel report</text>
+  <text x="80" y="196" font-size="58" font-weight="bold" fill="#f3f1ea" font-family="Helvetica, Arial, sans-serif">${escapeXml(title)}</text>
+  <text x="80" y="252" font-size="30" fill="#bcc5b4" font-family="Helvetica, Arial, sans-serif">${escapeXml(apn)}</text>
+  <text x="80" y="356" font-size="96" font-weight="bold" fill="#e8e4d8" font-family="Helvetica, Arial, sans-serif">${escapeXml(score)}</text>
+  <text x="${lcs.partialScore != null ? 80 + String(score).length * 56 + 24 : 80}" y="356" font-size="56" font-weight="bold" fill="#7c9a6d" font-family="Helvetica, Arial, sans-serif">${escapeXml(lcs.partialScore != null ? `(${grade})` : "")}</text>
   ${dimLines}
-  <text x="80" y="546" font-size="24" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Based on ${coveredPct}% of scoring weight — government-data dimensions only.</text>
-  <text x="80" y="582" font-size="24" fill="#BFD0C5" font-family="Helvetica, Arial, sans-serif">Partial Land Credit Score. Full score inside Eighty Chains.</text>
+  <text x="80" y="546" font-size="24" fill="#9aa896" font-family="Helvetica, Arial, sans-serif">Based on ${coveredPct}% of scoring weight — government-data dimensions only.</text>
+  <text x="80" y="582" font-size="24" fill="#9aa896" font-family="Helvetica, Arial, sans-serif">Partial Land Credit Score. Full score inside RangeMeridian.</text>
 </svg>`;
 }

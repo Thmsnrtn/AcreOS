@@ -50,7 +50,7 @@ export default function UnderwriteStrPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             Run the numbers on a nightly-rental purchase or hold — on YOUR OWN assumptions:
             the nightly rate and occupancy you enter, your guest fees, cleaning costs and
-            channel cut. Eighty Chains has no market nightly rate to offer you and invents none;
+            channel cut. RangeMeridian has no market nightly rate to offer you and invents none;
             a missing assumption stops the underwrite rather than being filled in. Record
             your call and pick when you'll know how it went, so the result can be compared
             with what you expected here.

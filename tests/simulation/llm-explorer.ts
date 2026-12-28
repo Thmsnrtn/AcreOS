@@ -2,7 +2,7 @@
 /**
  * Layer 3 — LLM Exploratory Testing
  *
- * Uses Claude to autonomously explore the Eighty Chains API as a given persona,
+ * Uses Claude to autonomously explore the RangeMeridian API as a given persona,
  * making decisions about what to do next based on response data.
  * Produces a structured friction report at the end.
  *
@@ -131,7 +131,7 @@ const API_ENDPOINTS = `
 
 function buildSystemPrompt(personaKey: PersonaKey, dataState: string): string {
   const persona = PERSONAS[personaKey];
-  return `You are a simulated user testing the Eighty Chains land investing platform API.
+  return `You are a simulated user testing the RangeMeridian land investing platform API.
 
 ## Your Persona
 - Name: ${persona.name}

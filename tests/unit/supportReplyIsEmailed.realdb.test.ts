@@ -142,7 +142,7 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
       from: "Pax",
       post: async (id) => {
         const { postAgentSupportReply } = await import("../../server/services/customerComms/supportReply");
-        return postAgentSupportReply({ ticketId: id, organizationId: orgId, content: "Card reply.", agentName: "Pax (Eighty Chains Support)", resolveTicket: true });
+        return postAgentSupportReply({ ticketId: id, organizationId: orgId, content: "Card reply.", agentName: "Pax (RangeMeridian Support)", resolveTicket: true });
       },
     },
     {
@@ -160,7 +160,7 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
     {
       path: "the founder's reply",
       says: "Founder reply.",
-      from: "Eighty Chains team",
+      from: "RangeMeridian team",
       post: async (id) => {
         const r = await request(app).post(`/api/founder/support/${id}/reply`).set("x-test-user", stranger).send({ message: "Founder reply." });
         expect(r.body).toMatchObject({ ok: true, emailed: true });
@@ -189,7 +189,7 @@ describe.runIf(realDbAvailable)("support replies reach the customer", () => {
     expect(H.sendEmail).toHaveBeenCalledTimes(1);
     const sent = mailed()[0];
     expect(sent).toMatchObject({ to: mail(owner), purpose: "system", transactional: true });
-    // The org's own sender and warmup allowance are not spent on Eighty Chains' mail.
+    // The org's own sender and warmup allowance are not spent on RangeMeridian's mail.
     expect(sent.organizationId).toBeUndefined();
     expect(sent.html).toContain(says);
     expect(sent.html).toContain(`${from} replied to your support ticket`);

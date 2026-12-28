@@ -787,7 +787,7 @@ export async function submitDebitForNote(
       attemptNumber: null,
       status: "refused",
       reason: "lender_servicing_ended",
-      message: `The lender's subscription ended ${servicing.endedAt.toISOString().slice(0, 10)}; Eighty Chains stopped taking new payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}.`,
+      message: `The lender's subscription ended ${servicing.endedAt.toISOString().slice(0, 10)}; RangeMeridian stopped taking new payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}.`,
     };
   }
 

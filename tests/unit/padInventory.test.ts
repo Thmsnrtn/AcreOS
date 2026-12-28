@@ -584,7 +584,7 @@ describe("the Pax mobile-homes voice matches what the product does", () => {
   const flat = p.systemPromptAppendix.replace(/\s+/g, " ");
 
   it("says the platform models pad inventory, and how", () => {
-    expect(flat).toMatch(/Eighty Chains models pad inventory/i);
+    expect(flat).toMatch(/RangeMeridian models pad inventory/i);
     expect(flat).toMatch(/create, edit and retire/i);
     expect(flat).toMatch(/Lot 1.{0,20}Lot 60|in bulk/i);
     expect(flat).toMatch(/occupancy is computed over those pads/i);
@@ -592,7 +592,7 @@ describe("the Pax mobile-homes voice matches what the product does", () => {
 
   it("drops the retired claims entirely", () => {
     expect(flat).not.toMatch(/no lot\/pad inventory model/i);
-    expect(flat).not.toMatch(/nothing in Eighty Chains creates one today/i);
+    expect(flat).not.toMatch(/nothing in RangeMeridian creates one today/i);
     expect(flat).not.toMatch(/treat the pad inventory as absent/i);
   });
 
@@ -625,7 +625,7 @@ describe("the Pax mobile-homes voice matches what the product does", () => {
   it("the appendix's pad claim is backed by a real write site, not just prose", () => {
     // The failure mode this file exists to prevent is prose drifting ahead of
     // code. Tie the sentence to the route that makes it true.
-    expect(flat).toMatch(/Eighty Chains models pad inventory/i);
+    expect(flat).toMatch(/RangeMeridian models pad inventory/i);
     expect(RENTALS_CODE).toContain('app.post("/api/rentals/properties/:propertyId/units/bulk"');
     expect(UNITS_PANEL_CODE).toContain("units/bulk");
     // And the persona file itself carries no leftover absence claim.

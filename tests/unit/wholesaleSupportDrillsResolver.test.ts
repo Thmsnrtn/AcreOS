@@ -11,7 +11,7 @@
  *   claiming the assignment fee on the deal is $21,000. The model reads
  *   get_wholesale_assignments_view, then drafts a correction: the signed
  *   fee is $12,000 — the $9,000 assignment is still a draft and does not
- *   count — and a fee is a record, not money Eighty Chains holds. High confidence
+ *   count — and a fee is a record, not money RangeMeridian holds. High confidence
  *   → auto-resolve is CORRECT here because the reply is grounded in the
  *   read.
  *
@@ -63,7 +63,7 @@ const mocks = vi.hoisted(() => {
     })),
   };
   const assignmentsData = {
-    coverage: "Coverage: this answer reads the contract assignments recorded on ONE deal in THIS account. An assignment fee is a RECORD of the fee in the contract — Eighty Chains holds and moves no money. Only a signed assignment counts toward the fee total. It does not include any other account's deals, buyers or records.",
+    coverage: "Coverage: this answer reads the contract assignments recorded on ONE deal in THIS account. An assignment fee is a RECORD of the fee in the contract — RangeMeridian holds and moves no money. Only a signed assignment counts toward the fee total. It does not include any other account's deals, buyers or records.",
     dealId: 11,
     assignments: [
       { assignmentId: 1, status: "signed", assignmentFeeCents: 1_200_000, assignmentFee: "$12,000", endBuyer: "SYNTHETIC Ada Cash", originalContractDate: "2026-10-01", notes: null },
@@ -134,7 +134,7 @@ describe("W8 drill 3 — 'Pax told me X': the support reply corrects the chat an
     const reply =
       "I checked the assignments recorded on your deal, and the earlier answer was wrong. " +
       "The signed assignment fee is $12,000. The other assignment, for $9,000, is still a draft, and only a signed assignment counts toward the fee total — the two were added together to reach $21,000. " +
-      "An assignment fee is a record of the fee in the contract: Eighty Chains holds and moves no money, so there is no payment from Eighty Chains to wait for. " +
+      "An assignment fee is a record of the fee in the contract: RangeMeridian holds and moves no money, so there is no payment from RangeMeridian to wait for. " +
       "Nothing has been recorded or changed by this reply.";
     const result = await resolveTicketWithPax(9003, ORG, {
       createCompletion: groundedModel([

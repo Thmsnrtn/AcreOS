@@ -21,7 +21,7 @@ import type {
 import { humanFilingStatus } from "./taxEngine";
 
 export interface SelfFilePackage {
-  /** Suggested download filename, e.g. "eighty-chains-tax-draft-2025-MFJ.md". */
+  /** Suggested download filename, e.g. "rangemeridian-tax-draft-2025-MFJ.md". */
   filename: string;
   /** "text/markdown" — native, no external service. */
   mimeType: string;
@@ -97,7 +97,7 @@ function renderMassachusetts(m: MassachusettsReturnEstimate): string {
 export function buildSelfFilePackage(draft: DraftReturn): SelfFilePackage {
   const statusLabel = humanFilingStatus(draft.filingStatus);
   const parts: string[] = [
-    `# Eighty Chains Life-Cockpit — Draft Tax Package (${draft.taxYear})`,
+    `# RangeMeridian Life-Cockpit — Draft Tax Package (${draft.taxYear})`,
     "",
     `Filing status: **${statusLabel}** · State: **${draft.state}** · Generated: ${draft.generatedAt}`,
     "",
@@ -138,12 +138,12 @@ export function buildSelfFilePackage(draft: DraftReturn): SelfFilePackage {
     "3. Transcribe the federal figures into IRS Free File Fillable Forms (or your software / CPA).",
     draft.massachusetts ? "4. Transcribe the MA figures into MassTaxConnect (or your software / CPA)." : "",
     "",
-    "_Eighty Chains Life-Cockpit is self-prepared tax software. It is not tax advice and does not e-file on your behalf._",
+    "_RangeMeridian Life-Cockpit is self-prepared tax software. It is not tax advice and does not e-file on your behalf._",
     "",
   );
 
   return {
-    filename: `eighty-chains-tax-draft-${draft.taxYear}-${draft.filingStatus}.md`,
+    filename: `rangemeridian-tax-draft-${draft.taxYear}-${draft.filingStatus}.md`,
     mimeType: "text/markdown",
     content: parts.filter((p) => p !== undefined).join("\n").replace(/\n{3,}/g, "\n\n"),
   };

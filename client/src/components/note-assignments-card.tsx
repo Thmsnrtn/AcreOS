@@ -5,7 +5,7 @@
  * for selling the note to another investor. Uses the existing PDF
  * download pattern (base64 → blob).
  *
- * Linnea: "If Eighty Chains can produce a state-correct Assignment + Allonge
+ * Linnea: "If RangeMeridian can produce a state-correct Assignment + Allonge
  * with the original note attached and route it to the title company,
  * I'd pay for that alone." This ships the generic-template version;
  * state-specific recordable forms ride a separate workstream.
@@ -144,7 +144,7 @@ export function NoteAssignmentsCard({ noteId, noteNumber }: { noteId: string; no
         <p className="text-xs text-muted-foreground mt-4 flex items-start gap-1.5">
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Generic template, in the usual allonge-and-assignment form. Eighty Chains does
+            Generic template, in the usual allonge-and-assignment form. RangeMeridian does
             not determine that this document is legally sufficient, recordable, or
             enforceable in any state or county — have it reviewed by your own
             attorney and verify local recording requirements before submitting it

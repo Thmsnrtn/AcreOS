@@ -19,7 +19,7 @@ export const BRAIN_SKIPPED = "no answer for this call";
 /** The worker a call belongs to, from the start of its system prompt (or first message), or null for a non-worker call. */
 export function workerShapeOf(caller: string): string | null {
   const c = caller.trim();
-  const role = /^Eighty Chains role worker — (\w+)/.exec(c);
+  const role = /^RangeMeridian role worker — (\w+)/.exec(c);
   if (role) return `role worker: ${role[1].toLowerCase()}`;
   if (/^You are Pax\b/.test(c)) return "pax";
   if (/^# Team-state preamble/.test(c)) return "autopilot dispatch (iris and other agents)";

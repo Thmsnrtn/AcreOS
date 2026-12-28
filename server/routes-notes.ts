@@ -2664,7 +2664,7 @@ export function registerNoteRoutes(app: Express): void {
             sourceRef: { via: "POST /api/notes/:id/payments", paymentId: row.id },
             asOf: null,
             confidence: "high",
-            confidenceBasis: "computed by Eighty Chains when the signed-in operator recorded this payment",
+            confidenceBasis: "computed by RangeMeridian when the signed-in operator recorded this payment",
             decayClass: "event",
             recordedBy: getUserId(req),
           });

@@ -443,7 +443,7 @@ export default function LandCreditPage() {
             <EmptyState
               icon={Shield}
               headline="No score for this property yet"
-              subtitle="Calculate this parcel's Eighty Chains Credit Score to evaluate it across location, physical, legal, financial, environmental, and market dimensions."
+              subtitle="Calculate this parcel's RangeMeridian Credit Score to evaluate it across location, physical, legal, financial, environmental, and market dimensions."
               cta={{
                 label: scoreMutation.isPending ? "Calculating…" : "Calculate score",
                 onClick: () => scoreMutation.mutate(selectedPropertyId),
@@ -460,7 +460,7 @@ export default function LandCreditPage() {
               <Card className="lg:col-span-1">
                 <CardHeader>
                   <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
-                    Eighty Chains Credit Score
+                    RangeMeridian Credit Score
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col items-center gap-4">
@@ -653,7 +653,7 @@ export default function LandCreditPage() {
           {!selectedPropertyId && (
             <div className="text-center py-20 text-muted-foreground">
               <Shield className="w-12 h-12 mx-auto mb-4 opacity-30" aria-hidden="true" />
-              <p className="text-lg font-medium">Select a property to view its Eighty Chains Credit Score</p>
+              <p className="text-lg font-medium">Select a property to view its RangeMeridian Credit Score</p>
               <p className="text-sm mt-1">Scores evaluate location, physical, legal, financial, environmental, and market dimensions</p>
             </div>
           )}
@@ -771,7 +771,7 @@ export default function LandCreditPage() {
                 Scoring factor weights
               </CardTitle>
               <CardDescription>
-                Which factors most influence the Eighty Chains Credit Score and by how much
+                Which factors most influence the RangeMeridian Credit Score and by how much
               </CardDescription>
             </CardHeader>
             <CardContent>

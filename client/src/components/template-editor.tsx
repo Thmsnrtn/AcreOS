@@ -302,7 +302,7 @@ export function TemplateEditor({ template, onSave, onCancel, mode = "create" }: 
       "lead.email": "john.smith@example.com",
       "lead.phone": "(555) 123-4567",
       "lead.address": "456 Maple Street, Dallas, TX 75201",
-      "organization.name": "Eighty Chains Land Co.",
+      "organization.name": "RangeMeridian Land Co.",
       "organization.email": "contact@example.com",
       "organization.phone": "(555) 999-0000",
       "organization.address": "789 Business Ave, Suite 100",

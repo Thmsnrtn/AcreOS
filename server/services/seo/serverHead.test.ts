@@ -22,9 +22,9 @@ import {
 } from "./serverHead";
 
 const SHELL = `<!DOCTYPE html><html><head>
-  <title>Eighty Chains — the land investing OS</title>
+  <title>RangeMeridian — the land investing OS</title>
   <meta name="description" content="Default description" />
-  <meta property="og:title" content="Eighty Chains" />
+  <meta property="og:title" content="RangeMeridian" />
   <meta property="og:description" content="Default OG" />
   <meta property="og:url" content="https://acreos.io/" />
   <meta property="og:type" content="website" />
@@ -34,10 +34,10 @@ describe("injectHead", () => {
   it("swaps title, description, OG and adds canonical", () => {
     const out = injectHead(
       SHELL,
-      { title: "My Note · Eighty Chains", description: "A note about Texas dirt.", canonicalPath: "/field-notes/my-note", ogType: "article" },
+      { title: "My Note · RangeMeridian", description: "A note about Texas dirt.", canonicalPath: "/field-notes/my-note", ogType: "article" },
       "https://acreos.io",
     );
-    expect(out).toContain("<title>My Note · Eighty Chains</title>");
+    expect(out).toContain("<title>My Note · RangeMeridian</title>");
     expect(out).toContain('content="A note about Texas dirt."');
     expect(out).toContain('property="og:type" content="article"');
     expect(out).toContain('rel="canonical" href="https://acreos.io/field-notes/my-note"');
@@ -118,7 +118,7 @@ describe("spec builders", () => {
 
   it("compare slugs become competitor titles", () => {
     expect(competitorFromSlug("acreos-vs-propstream")).toBe("Propstream");
-    expect(headForCompare("acreos-vs-dealmachine").title).toContain("Eighty Chains vs Dealmachine");
+    expect(headForCompare("acreos-vs-dealmachine").title).toContain("RangeMeridian vs Dealmachine");
   });
 
   it("learn paths become readable titles", () => {

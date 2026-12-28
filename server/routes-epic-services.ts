@@ -245,9 +245,9 @@ router.get("/seller-motivation/:leadId", async (req: Request, res: Response) => 
       outreachTiming: null,
       available: false,
       reason:
-        "Eighty Chains cannot score this lead's seller motivation. The model needs eleven " +
+        "RangeMeridian cannot score this lead's seller motivation. The model needs eleven " +
         "signals and this lead record carries one of them (tax-delinquent status). " +
-        "The rest are not stored anywhere in Eighty Chains, so any score would be computed " +
+        "The rest are not stored anywhere in RangeMeridian, so any score would be computed " +
         "from placeholder values rather than from anything observed about this owner.",
       signalsAvailable: ["isTaxDelinquent"],
       signalsNotRecorded: NEVER_RECORDED,
@@ -357,7 +357,7 @@ router.get("/county-opportunity/:state/:county", async (req: Request, res: Respo
       activeListings: null,
       monthsOfSupply: null,
       listingCountTrend: null,
-      estimatedInvestorMailingCount: null, // Eighty Chains has never measured this
+      estimatedInvestorMailingCount: null, // RangeMeridian has never measured this
       recentPriceIncreasePercent: null,
       populationGrowthRate: null,
       permitCountTrend: permitTrend?.trendPercent ?? null, // real Census BPS or nothing
@@ -388,7 +388,7 @@ router.get("/county-opportunity/:state/:county", async (req: Request, res: Respo
         unavailable: {
           reason: "no_county_market_data",
           message:
-            `Eighty Chains has no market data on file for ${county} County, ${state.toUpperCase()}, ` +
+            `RangeMeridian has no market data on file for ${county} County, ${state.toUpperCase()}, ` +
             `so no opportunity score or market intelligence report can be produced for it. ` +
             `This is an absence of data, not a finding about the county.`,
           missingRequired: REQUIRED_SIGNALS.filter(
@@ -604,7 +604,7 @@ router.post("/financial/1031-status", async (req: Request, res: Response) => {
 // ----------------------------------------------------------------------------
 // Three endpoints lived here and all three are gone:
 //
-//   GET  /developer/openapi          served a document titled "Eighty Chains Public API"
+//   GET  /developer/openapi          served a document titled "RangeMeridian Public API"
 //   POST /developer/api-keys         minted an `acr_…` secret for any authenticated
 //                                    customer and returned it once
 //   GET  /developer/widget-embed/:t  handed out `pub_<orgId>_<base64(orgId)>` as a

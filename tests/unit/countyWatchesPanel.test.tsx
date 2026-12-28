@@ -66,7 +66,7 @@ describe("county watches panel", () => {
     await settle();
     const items = host.querySelectorAll('[data-testid="triage-lot-SYNTH-1"] ol li');
     expect([...items].map((li) => li.getAttribute("data-testid"))).toEqual(["triage-unknown-marketValue", "triage-unknown-seniorLiens"]);
-    expect(items[1].textContent).toMatch(/order a title or lien search \(a paid search outside Eighty Chains; weight 5\/5\)/);
+    expect(items[1].textContent).toMatch(/order a title or lien search \(a paid search outside RangeMeridian; weight 5\/5\)/);
     expect(host.querySelector('[data-testid="triage-lot-SYNTH-1"]')!.textContent).toMatch(/Amount owed: \$900\.00 \(the tax list\)/);
     expect(host.querySelector('[data-testid="triage-lot-SYNTH-2"]')).toBeNull();
     expect(host.querySelector('[data-testid="triage-discarded-SYNTH-2"]')!.textContent).toMatch(/Landlocked \(no legal access\): SYNTHETIC: no frontage/);

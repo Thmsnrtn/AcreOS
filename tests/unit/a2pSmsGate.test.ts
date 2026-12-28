@@ -183,9 +183,9 @@ describe("2 · sendOrgSMS refuses until the registration is confirmed", () => {
     expect((await send("prospecting")).success).toBe(true);
   });
 
-  it("the platform system rail (smsService.sendSMS — Eighty Chains' own alerts and dunning) never consults an org's A2P row", async () => {
+  it("the platform system rail (smsService.sendSMS — RangeMeridian's own alerts and dunning) never consults an org's A2P row", async () => {
     const { smsService } = await import("../../server/services/smsService");
-    await smsService.sendSMS({ to: "+15125550000", message: "Eighty Chains: your verification code" } as never);
+    await smsService.sendSMS({ to: "+15125550000", message: "RangeMeridian: your verification code" } as never);
     expect(REG.tables).not.toContain("sms_a2p_registrations");
   });
 

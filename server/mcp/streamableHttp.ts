@@ -1,8 +1,8 @@
 /**
- * Tahoe E12 — Eighty Chains as an MCP server (Streamable HTTP transport).
+ * Tahoe E12 — RangeMeridian as an MCP server (Streamable HTTP transport).
  *
  * Implements a focused subset of the Model Context Protocol over JSON-RPC 2.0
- * on a single HTTP endpoint: POST /api/mcp. This makes Eighty Chains a tool callable
+ * on a single HTTP endpoint: POST /api/mcp. This makes RangeMeridian a tool callable
  * by OTHER AI agents (agentic-web prep).
  *
  * Why a hand-rolled JSON-RPC handler rather than the @modelcontextprotocol/sdk
@@ -151,7 +151,7 @@ function handleInitialize(id: JsonRpcId) {
     },
     serverInfo: SERVER_INFO,
     instructions:
-      "Eighty Chains land-investing platform. Tools are read-mostly and scoped to the " +
+      "RangeMeridian land-investing platform. Tools are read-mostly and scoped to the " +
       "organization that owns the API key. Tool availability also depends on the " +
       "key's granted scopes.",
   });

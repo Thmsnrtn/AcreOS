@@ -36,7 +36,7 @@ export interface ComparisonConfig {
   slug: string;
   /** Competitor display name (e.g. "PropStream"). */
   competitor: string;
-  /** One-line H1 (e.g. "Eighty Chains vs PropStream"). */
+  /** One-line H1 (e.g. "RangeMeridian vs PropStream"). */
   h1: string;
   /** Search-result snippet — 140-160 chars works well. */
   metaDescription: string;
@@ -77,15 +77,15 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
   const productSchema = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: "Eighty Chains",
+    name: "RangeMeridian",
     description:
       "Operating system for Land Investors — find deals, run comps, send mail, draft replies, close deals.",
-    brand: { "@type": "Brand", name: "Eighty Chains" },
+    brand: { "@type": "Brand", name: "RangeMeridian" },
     url: `${SITE.url}/compare/${config.slug}`,
     review: {
       "@type": "Review",
       reviewRating: { "@type": "Rating", ratingValue: "5", bestRating: "5" },
-      author: { "@type": "Organization", name: "Eighty Chains" },
+      author: { "@type": "Organization", name: "RangeMeridian" },
       reviewBody: config.metaDescription,
     },
     additionalProperty: config.matrix
@@ -115,7 +115,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
         <Button asChild variant="ghost" size="sm" data-testid="button-back-to-home">
           <Link href="/">
             <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" />
-            Back to Eighty Chains
+            Back to RangeMeridian
           </Link>
         </Button>
       }
@@ -130,7 +130,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
           data-testid="text-compare-summary"
         >
           {config.positioning ??
-            `Eighty Chains is built for one loop: import your county list, mail the right owners, capture every seller response, and turn it into an offer — with Pax doing the busywork and nothing going out to a seller until you tap Approve. Below is how that stacks up against ${config.competitor}, capability by capability. Where we haven't verified ${config.competitor}'s current feature, the cell is left blank rather than guessed.`}
+            `RangeMeridian is built for one loop: import your county list, mail the right owners, capture every seller response, and turn it into an offer — with Pax doing the busywork and nothing going out to a seller until you tap Approve. Below is how that stacks up against ${config.competitor}, capability by capability. Where we haven't verified ${config.competitor}'s current feature, the cell is left blank rather than guessed.`}
         </p>
       }
     >
@@ -141,7 +141,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
               <thead>
                 <tr className="border-b border-border">
                   <th className="text-left p-4 font-semibold">Capability</th>
-                  <th className="text-center p-4 font-semibold text-primary">Eighty Chains</th>
+                  <th className="text-center p-4 font-semibold text-primary">RangeMeridian</th>
                   <th className="text-center p-4 font-semibold text-muted-foreground">
                     {config.competitor}
                   </th>
@@ -175,7 +175,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
       </Card>
 
       <section className="space-y-4 mb-10">
-        <h2 className="text-2xl font-semibold">What you get with Eighty Chains</h2>
+        <h2 className="text-2xl font-semibold">What you get with RangeMeridian</h2>
         <ul className="space-y-3 text-muted-foreground list-disc pl-5">
           <li>
             <span className="font-medium text-foreground">The whole loop in one place.</span>{" "}
@@ -186,7 +186,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
           <li>
             <span className="font-medium text-foreground">Numbers that refuse to lie.</span>{" "}
             Valuations come from comparable sales or a trained model — and when there isn't
-            enough data, Eighty Chains says "not enough data" instead of inventing a figure you might
+            enough data, RangeMeridian says "not enough data" instead of inventing a figure you might
             bid real money on.
           </li>
           <li>
@@ -202,7 +202,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
         <h2 className="text-2xl font-semibold">Migrating from {config.competitor}</h2>
         <ol className="space-y-3 text-muted-foreground list-decimal pl-5">
           <li>
-            Export your owner/lead lists from {config.competitor} as CSV — Eighty Chains imports
+            Export your owner/lead lists from {config.competitor} as CSV — RangeMeridian imports
             standard CSVs directly on the Leads page (names, addresses, phones, and any
             custom columns map on import).
           </li>
@@ -219,7 +219,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
 
       <div className="flex flex-col sm:flex-row gap-3">
         <Button asChild size="lg" data-testid="button-compare-cta-primary">
-          <Link href="/auth?mode=register">Try Eighty Chains free</Link>
+          <Link href="/auth?mode=register">Try RangeMeridian free</Link>
         </Button>
         <Button asChild variant="outline" size="lg" data-testid="button-compare-cta-pricing">
           <Link href="/pricing">See pricing</Link>

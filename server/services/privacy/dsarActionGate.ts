@@ -304,7 +304,7 @@ export async function gateDsarAction(
       404,
       "SUBJECT_NOT_FOUND",
       selector.kind === "user"
-        ? "No Eighty Chains account matches that user id."
+        ? "No RangeMeridian account matches that user id."
         : selector.kind === "tenant"
           ? "No tenant matches that id in that organization."
           : "No lead matches that id in that organization (or it has been deleted).",

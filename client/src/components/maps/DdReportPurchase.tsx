@@ -42,7 +42,7 @@ export function DdReportPurchase({ parcelKey }: { parcelKey: string }) {
       const blob = new Blob([JSON.stringify(body.report, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `eighty-chains-dd-report-${parcelKey}.json`;
+      a.download = `rangemeridian-dd-report-${parcelKey}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
       setMsg(body.charged ? "Report bought and downloaded." : "Report downloaded again (already bought, no charge).");

@@ -2,7 +2,7 @@
  * V-Tax-1 T3b — the position record (certificate ledger). Pure. SYNTHETIC.
  *
  *   - the golden case (shared/tax/golden/ledger-golden.json), field by field;
- *   - with no county subsequent-tax rule, Eighty Chains says nothing about
+ *   - with no county subsequent-tax rule, RangeMeridian says nothing about
  *     reimbursement — it never assumes the taxes come back;
  *   - interest is shown only when computed, and never includes subsequent
  *     taxes; with no foreclosure deadline on record, it says so — no default.
@@ -21,7 +21,7 @@ describe("position record", () => {
 
   it("no county subsequent-tax rule: reimbursement is not stated, not assumed", () => {
     const l = certificateLedger({ ...golden.input, subsequentTaxRule: null });
-    expect(l.subsequentTaxes.reimbursement).toEqual({ status: "not_stated", why: "the county procedure does not state its subsequent-tax rule, so Eighty Chains says nothing about whether these are reimbursed" });
+    expect(l.subsequentTaxes.reimbursement).toEqual({ status: "not_stated", why: "the county procedure does not state its subsequent-tax rule, so RangeMeridian says nothing about whether these are reimbursed" });
     expect(l.subsequentTaxes.totalCents).toBe(100_000);
   });
 
@@ -40,7 +40,7 @@ describe("notice simulation marker (T-DEF-4)", () => {
     eventType: "redemption_notice_recorded" as const,
     eventDate: "2027-03-02",
     ruleCited: { kind: "procedure_object", source: "SYNTHETIC procedure v1" },
-    detail: { method: "certified mail via Eighty Chains", note: null, sentViaRail: true, ...detail },
+    detail: { method: "certified mail via RangeMeridian", note: null, sentViaRail: true, ...detail },
     recordedBy: "u",
     recordedAt: "2027-03-02T10:00:00.000Z",
   });

@@ -39,7 +39,7 @@ const SERVICES = [
   {
     id: "sendgrid",
     name: "SendGrid",
-    description: "Authenticate your sending domain (DKIM/SPF) in your own SendGrid account. Eighty Chains sends email through Amazon SES — connect an Amazon SES key to send on your own account.",
+    description: "Authenticate your sending domain (DKIM/SPF) in your own SendGrid account. RangeMeridian sends email through Amazon SES — connect an Amazon SES key to send on your own account.",
     placeholder: "SG...",
     icon: Mail,
     learnMoreUrl: "https://docs.sendgrid.com/ui/account-and-settings/api-keys",

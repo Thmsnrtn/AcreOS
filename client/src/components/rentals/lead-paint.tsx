@@ -65,7 +65,7 @@ export function LeadPaintActivationDialog({ refusal, isPending, error, onConfirm
         <DialogHeader>
           <DialogTitle>Lead-paint disclosure</DialogTitle>
           <DialogDescription>
-            The lease is still a draft. Activate it once you have done this. Eighty Chains sends nothing to the tenant.
+            The lease is still a draft. Activate it once you have done this. RangeMeridian sends nothing to the tenant.
           </DialogDescription>
         </DialogHeader>
         <LeadPaintConfirmation id="activate-lead-paint" refusal={refusal} checked={confirmed} onChange={setConfirmed} />

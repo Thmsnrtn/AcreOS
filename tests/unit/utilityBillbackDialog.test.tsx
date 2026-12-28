@@ -55,7 +55,7 @@ let host: HTMLDivElement;
 const OK = {
   posted: false,
   frozenCount: 1,
-  statementMarkdown: "## Utility billback\n- Lot 2: vacant — not billed\n> Eighty Chains has not charged anyone and moved no money.",
+  statementMarkdown: "## Utility billback\n- Lot 2: vacant — not billed\n> RangeMeridian has not charged anyone and moved no money.",
   padStatements: [
     { unitId: "pad-1", label: "Lot 1", text: "Utility statement — Lot 1\nAmount: $50.00" },
     { unitId: "pad-2", label: "Lot 2", text: "Utility statement — Lot 2\nThis pad is vacant for the period." },

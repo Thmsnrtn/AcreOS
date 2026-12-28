@@ -1,5 +1,5 @@
 /**
- * Public e-signing endpoints — external signers have no Eighty Chains account
+ * Public e-signing endpoints — external signers have no RangeMeridian account
  * and authenticate via an HMAC token in the URL (see
  * server/services/signingTokens.ts). MUST be registered before the
  * `app.use('/api', isAuthenticated, …)` catch-all or Clerk's auth
@@ -203,7 +203,7 @@ export function registerPublicSignRoutes(app: Express): void {
           status: doc.status,
           expiresAt: doc.expiresAt,
         },
-        organization: { name: org?.name ?? "Eighty Chains" },
+        organization: { name: org?.name ?? "RangeMeridian" },
         signer: {
           id: signer.id,
           name: signer.name,
