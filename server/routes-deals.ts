@@ -65,7 +65,6 @@ import { linkedVisibleTo, mayOpenDocument, mayOpenRecord } from "./services/reco
 import type { LeadViewer } from "./services/noticeLeadScope";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember } from "./utils/orgScope";
-import { recordCommissionOnClose } from "./services/dealCloseCommission";
 
 /** Of these contract assignments, the ones whose deal and end buyer this person may see. */
 async function assignmentsFor<T extends { id: number; dealId: number }>(orgId: number, viewer: LeadViewer, rows: T[]): Promise<T[]> {
@@ -926,16 +925,7 @@ export function registerDealRoutes(app: Express): void {
       // this one (DEFECT-0244, services/dealCloseEvidence.ts).
 
       if (validated.status === "closed" && existingDeal.status !== "closed") {
-        // Wave 2 pass C — auto-record the closing agent's commission
-        // (agent_investor commission wedge). AI-DEF-1: this now goes through
-        // the ONE shared close helper (recordCommissionOnClose,
-        // services/dealCloseCommission.ts) so the stage and advance-stage close paths record exactly
-        // what this form path records — same gates, same argument order
-        // (orgId, teamMemberId = the deal's assigned agent, dealId,
-        // salePriceCents), fire-and-forget so it can never fail the close.
-        void recordCommissionOnClose(org.id, existingDeal.status, deal);
-
-        // Everything else a close records — calibration, the lead-scoring
+        // Everything a close records — the agent's commission, calibration, the lead-scoring
         // conversion, first_deal_closed, the deal_won telemetry row, the
         // pattern fingerprint, the referral share moment and the team
         // webhook — is recorded by the deal repository on EVERY path that
@@ -2413,13 +2403,6 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
       // trigger has to fire from here too.
       emitDealStageChanged(org.id, existingDeal, deal);
 
-      // AI-DEF-1 — a drag to Closed is a close: run the same commission
-      // seam the PUT form path runs, or the agent's commission is silently
-      // never recorded. The helper gates on the transition INTO closed
-      // (plus assignment / book / saved-config / amount), so non-close
-      // stage moves and unconfigured orgs record nothing.
-      void recordCommissionOnClose(org.id, existingDeal.status, deal);
-
       res.json(deal);
     } catch (err: any) {
       if (answerDealWriteRefusal(res, err)) return;
@@ -2727,12 +2710,6 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       // Wave B — the swipe/advance path is a stage transition like any other.
       emitDealStageChanged(orgId, existingDeal, deal);
-
-      // AI-DEF-1 — advancing from in_escrow lands on "closed" (the first
-      // non-cancelled successor), and that close must record the same
-      // commission the other close paths record. The helper no-ops for
-      // every non-close advance.
-      void recordCommissionOnClose(orgId, existingDeal.status, deal);
 
       const user = req.user;
       const userId = user?.id;

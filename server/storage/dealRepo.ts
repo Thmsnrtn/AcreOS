@@ -451,6 +451,11 @@ export const dealRepo = {
       // the deal close that already succeeded, so it is logged, not thrown —
       // the conditional update is a single statement, and the deal row
       // itself records that the close happened.
+      // The agent's commission, here so a close by Pax, a workflow or the title
+      // company is credited like one by hand. The helper gates the transition
+      // and never throws.
+      if (before) await recordCommissionOnClose(updated.organizationId, before.status, updated);
+
       if (updated.status === "closed" && updated.type === "acquisition" && updated.propertyId) {
         try {
           const movedTo = await settlePropertyOnAcquisitionClose(updated.organizationId, updated.propertyId, updated.id);

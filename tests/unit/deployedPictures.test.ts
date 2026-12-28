@@ -112,7 +112,8 @@ describe("how a picture is served", () => {
     write("images/brand-logo.svg.gz", zlib.gzipSync("<svg/>"));
     write("images/brand-share.png", "png");
     write("images/aerial.jpg", "jpg");
-    write("favicon.png", "png");
+    write("images/lake.png", "png");
+    for (const icon of ["favicon", "apple-touch-icon", "pwa-192x192", "apple-splash-750x1334"]) write(`${icon}.png`, "png");
     app = express();
     serveStatic(app, dist);
   });
@@ -140,6 +141,9 @@ describe("how a picture is served", () => {
     ["/images/brand-logo.svg", "identity"],
     ["/images/brand-share.png", "identity"],
     ["/favicon.png", "gzip, br"],
+    ["/apple-touch-icon.png", "identity"],
+    ["/pwa-192x192.png", "identity"],
+    ["/apple-splash-750x1334.png", "identity"],
   ])("%s (%s) is kept for an hour, so a new logo shows", async (p, enc) => {
     const res = await request(app).get(p).set("Accept-Encoding", enc);
     expect(res.status).toBe(200);
@@ -147,8 +151,8 @@ describe("how a picture is served", () => {
     expect(res.headers["cache-control"]).toBe("public, max-age=3600");
   });
 
-  it("other pictures keep the long cache", async () => {
-    const res = await request(app).get("/images/aerial.jpg");
+  it.each(["/images/aerial.jpg", "/images/lake.png"])("%s, not one of ours, keeps the long cache", async (p) => {
+    const res = await request(app).get(p);
     expect(res.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
   });
 });

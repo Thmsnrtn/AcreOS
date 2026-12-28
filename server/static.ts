@@ -56,7 +56,7 @@ const isStaticDataPath = (urlPath: string) => STATIC_DATA_PATHS.has(urlPath);
 
 /** The logo, icons and share picture keep their file names when the brand
  * changes, so an hour in the browser, never the 1-year immutable cache. */
-const BRAND_PICTURE_RX = /^\/(?:images\/brand-[^/]+|favicon[^/]*|apple-touch-icon)\.(?:svg|png)$/;
+const BRAND_PICTURE_RX = /^\/(?:images\/brand-[^/]+|favicon[^/]*|pwa-[^/]+|apple-(?:touch-icon|splash-[^/]+))\.(?:svg|png)$/;
 const BRAND_PICTURE_CACHE = "public, max-age=3600";
 
 /**
