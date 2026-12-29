@@ -106,6 +106,15 @@ const NOT_A_REQUEST = [
   /\b(?:did|have|has|had)\s+(?:you|they|he|she)\s+(?:\w+\s+)?(?:stop|quit|cease)\b/,
 ];
 
+/** "You never call me back" complains that nobody did. "I told you stop calling" does not. */
+const COMPLAINT = /\b(?:you|they|he|she)(?: (?:guys|people|all|folks|still|just|really|always))? $/;
+/** "If you stop calling me I might sell". "I'd like it if you stop calling" is a request. */
+const CONDITION = /^(?:(?:and|but|so|or|ok|okay|well|maybe|perhaps) )?(?:if|once) you $/;
+function saysSomethingElse(words: string, at: number): boolean {
+  const before = words.slice(0, at);
+  return CONDITION.test(before) || (/^(?:never|do not|don't|dont)\b/.test(words.slice(at)) && COMPLAINT.test(before));
+}
+
 /** After the request, a limit or a condition leaves the door open: a person has to read it. */
 const LIMITED = /\b(?:until|till|before|unless|at (?:my )?(?:work|office))\b/;
 
@@ -125,7 +134,7 @@ function asksToStop(sentence: string, isWholeMessage: boolean): boolean {
   if (NOT_A_REQUEST.some((re) => re.test(words))) return false;
   return REQUESTS.some((re) => {
     const at = words.search(re);
-    return at !== -1 && !LIMITED.test(words.slice(at));
+    return at !== -1 && !LIMITED.test(words.slice(at)) && !saysSomethingElse(words, at);
   });
 }
 
@@ -181,20 +190,31 @@ const FEW = "(?:\\s+(?:me|us|out|any|all|these|those|this|your|more|further|with
 /** After the thing to stop: nothing, or words that do not make it narrower ("the letter to my brother"). */
 const ENDS = `(?:${DONE}|\\s+(?:from|at|on|back|to\\s+${WHOM})\\b)`;
 
+const STOP = "(?:stop|quit|cease(?:\\s+and\\s+desist)?(?:\\s+from)?)";
+/** Nothing after it, or only a word that asks. "No calls , no letters , nothing" says what never came. */
+const ONLY = "\\s*(?:$|,?\\s*(?:please|pls|thanks?|thank you|again|any ?more|ever)\\b|\\s*,\\s*(?:just |only )?(?:e-?mail|write)\\b)";
+
 /** The first group of each holds the channels they named. */
 const CHANNEL_REQUESTS = [
-  `\\b(?:stop|quit|cease)\\s+${verbs(`(?:${CALLING}|mailing|${OTHER_VERB})`)}(?:\\s+${WHOM}\\b|${ENDS})`,
+  `\\b${STOP}\\s+${verbs(`(?:${CALLING}|mailing|${OTHER_VERB})`)}(?:\\s+${WHOM}\\b|${ENDS})`,
   `\\b(?:do not|don't|dont|never)\\s+(?:ever\\s+)?${verbs(`(?:${CALL}|mail|${OTHER_VERB})`)}\\s+${WHOM}${ENDS}`,
-  `\\b(?:stop|quit|cease)(?:\\s+(?:sending|making|receiving|getting))?${FEW}\\s+${nouns}${ENDS}`,
+  `\\b${STOP}(?:\\s+(?:sending|making|receiving|getting))?${FEW}\\s+${nouns}${ENDS}`,
   `\\b(?:do not|don't|dont|never)\\s+(?:ever\\s+)?send${FEW}\\s+${nouns}${ENDS}`,
   `\\b(?:do not|don't|dont|no longer)\\s+(?:want|wish|care|need)(?:\\s+to\\s+(?:receive|get))?${FEW}\\s+${nouns}${ENDS}`,
   `\\b(?:do not|don't|dont|no longer)\\s+(?:want|wish|care)\\s+(?:you\\s+)?to\\s+(?:be\\s+)?((?:called|phoned|texted|${CALL}\\s+${WHOM}))${ENDS}`,
-  `^(?:please\\s+)?no\\s+(?:more|further)\\s+${nouns}${ENDS}`,
+  `(?:^|, )(?:please\\s+)?no\\s+(?:more|further)\\s+${nouns}${ENDS}`,
+  `^(?:please\\s+)?no\\s+((?:${CALLS}${OR}(?:no\\s+)?){0,2}${CALLS})${ONLY}`,
+  `^(?:please\\s+)?(?:do not|don't|dont|never)\\s+(?:ever\\s+)?${verbs(CALL)}${ONLY}`,
   `\\b(?:remove|delete|drop|take|get)\\s+(?:me|us|my name|${WHOM})(?:\\s+(?:from|off|of|your|the|this|that|all|any)){0,4}\\s+(call(?:ing)?|phone|text(?:ing)?|sms)\\s+(?:and\\s+\\w+\\s+)?lists?\\b`,
   `\\b(?:remove|delete|lose)\\s+(?:my|this|our)\\s+((?:phone |cell |home |house |mobile )?number)\\b`,
   `\\btake\\s+(?:my|this|our)\\s+((?:phone |cell |home |house |mobile )?number)\\s+(?:off|out of|from)\\b`,
   `\\bon\\s+(?:the|your|a|that)\\s+(?:(?:national|federal|state)\\s+)?do[ -]not[ -](call|text)\\b`,
 ].map((source) => new RegExp(source));
+
+/** "Don't call me now, I'm at the hospital", but not "stop calling me right now". */
+const NOT_TODAY = /\b(?:today|tonight|tomorrow|yet|this (?:week|month|morning|afternoon|evening)|during|while)\b|^(?:do not|don't|dont)\b.*\bnow\b(?!\s+(?:or|and)\s+(?:ever|again))/;
+/** They want a call, on another number. Never read against a request about texts. */
+const CALL_ELSEWHERE = /\b(?:new|other|different) (?:(?:phone|cell|home|mobile) )?number\s*(?:,\s*)?(?:is\b|\d)|(?:^|,|\b(?:and|but|instead|just|please|rather)\b) ?(?:just |please )?(?:call|phone|ring) (?:me|us|my (?:cell|mobile|home|phone|house|new|other))\b/;
 
 /** They moved, and say where letters should go instead. */
 const NEW_ADDRESS = /\b(?:new address|old address|moved|forward(?:ed|ing)?|p ?o box|send (?:it|them) to)\b/;
@@ -209,14 +229,19 @@ export interface ChannelStops {
 /** Which channels besides email they asked us to stop, in the words they used. */
 export function channelStopRequests(email: EmailToRead): ChannelStops {
   const stops: ChannelStops = {};
-  for (const sentence of theirSentences(email)) {
+  const sentences = theirSentences(email);
+  const callElsewhere = sentences.some((s) => CALL_ELSEWHERE.test(plain(s)));
+  for (const sentence of sentences) {
     const words = plain(sentence);
     if (NOT_A_REQUEST.some((re) => re.test(words))) continue;
     for (const re of CHANNEL_REQUESTS) {
       const found = re.exec(words);
-      if (!found || LIMITED.test(words.slice(found.index))) continue;
+      if (!found || saysSomethingElse(words, found.index)) continue;
+      const from = words.slice(found.index);
+      if (LIMITED.test(from) || NOT_TODAY.test(from)) continue;
       const named = found[1];
-      if (/\b(?:call|phon|ring|telephon|text|sms|number)/.test(named)) stops.phone ??= sentence;
+      const texts = /\b(?:text|sms)/.test(named);
+      if (texts || (/\b(?:call|phon|ring|telephon|number)/.test(named) && !callElsewhere)) stops.phone ??= sentence;
       if (/(?:^|[\s,])(?:mail(?:ing|ers)?|letters|post ?cards|fl[iy]ers)\b/.test(named) && !NEW_ADDRESS.test(words)) stops.mail ??= sentence;
     }
   }
