@@ -72,6 +72,7 @@ import {
 } from "@/components/rentals/lead-paint";
 import { LEAD_PAINT_CUTOFF_YEAR, leadPaintRuleUnknown } from "@shared/rental/leadPaint";
 import { api } from "@shared/routes";
+import { LeaseInspections } from "@/components/rentals/lease-inspections";
 import { LeaseRowActions } from "@/components/rentals/lease-row-actions";
 import { UnitsPanel } from "@/components/rentals/units-panel";
 import { ExpensesPanel } from "@/components/rentals/expenses-panel";
@@ -642,6 +643,9 @@ export default function LeasesPage() {
                         isCommercial={isCommercial}
                         name={l.label ?? "This lease"}
                       />
+                      {l.status !== "draft" && (
+                        <LeaseInspections leaseId={l.id} propertyId={l.propertyId} name={l.label ?? "This lease"} />
+                      )}
                     </td>
                   </tr>
                 ))}

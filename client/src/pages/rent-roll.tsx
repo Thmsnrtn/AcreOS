@@ -156,6 +156,8 @@ interface Lease {
   pastEnd?: LeasePastEnd | null;
   /** Security plus pet deposit, and what was done with it. */
   deposit?: { totalCents: number; record: DepositReturnRecord };
+  /** The day the deposit clock runs from, and which record it came from. */
+  moveOut?: { moveOutDate: string | null; basis: string };
 }
 
 /** A lease the operator chose to end or renew from this page. */
@@ -1762,16 +1764,11 @@ function RecordPaymentForm({
 /**
  * The deposit clock, for leases that have ended.
  *
- * CORRECTED 2026-09-01: `security_deposits.statutoryDeadline` DOES have
- * writers now — startDepositClock (server/services/rental/depositClock.ts)
- * persists it from POST /api/inspections/:id/reconcile-deposit and
- * POST /api/leases/:id/security-deposit/clock, using the inspection date as
- * the move-out trigger. This page still computes its own deadline from the
- * registry (`@shared/regulatory/depositReturnRules`) with the lease's own
- * end date as the trigger, and does NOT read the persisted clock — so the
- * two can disagree when an inspection date differs from the lease end date.
- * Reconciling the page onto the persisted clock is queued
- * (docs/autonomous/TRUTH_SWEEP_QUEUE.md). Two things are deliberate:
+ * The day the clock runs from is the server's (`moveOutFrom` in
+ * server/services/rental/depositClock.ts): the earlier of the move-out
+ * inspection and the lease's end date. This page used to count from the end
+ * date alone, so it could show a later deadline than the one stored. Two things
+ * are deliberate:
  *
  *   - A jurisdiction with no encoded deadline renders the registry's
  *     unknown-reason sentence verbatim. There is no 30-day fallback.
@@ -1858,7 +1855,8 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
   const [recording, setRecording] = useState(false);
   const { totalCents, record } = depositOf(lease);
   const answered = depositIsAnswered(record);
-  const moveOutDate = lease.endDate ? String(lease.endDate).slice(0, 10) : null;
+  const moveOutDate = lease.moveOut?.moveOutDate ?? (lease.endDate ? String(lease.endDate).slice(0, 10) : null);
+  const fromInspection = lease.moveOut?.basis === "move_out_inspection";
 
   // Both statutory branches. We do not know whether this operator is
   // withholding anything (no deposit-disposition read exists yet), so where
@@ -1944,8 +1942,11 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
             <span className="text-foreground font-medium">Basis: </span>
             move-out {moveOutDate} + {binding.deadlineDays}{" "}
             {binding.businessDays ? "business" : "calendar"} days
-            {binding.citation ? ` (${binding.citation})` : ""}. Move-out is the lease's
-            recorded end date — if you handed over possession on a different day, that date governs.
+            {binding.citation ? ` (${binding.citation})` : ""}.{" "}
+            {fromInspection
+              ? "Move-out is the day of your move-out inspection."
+              : "Move-out is the lease's recorded end date."}{" "}
+            If the tenant handed over the keys on an earlier day, that day governs.
             <strong className="text-acr-warning"> Preliminary, not attorney-reviewed.</strong>
           </p>
           {branchesDiffer && (

@@ -350,6 +350,7 @@ describe("persona gating", () => {
 describe("plain words on the Leases surface", () => {
   const SURFACE = [
     "client/src/pages/leases.tsx",
+    "client/src/pages/inspection-detail.tsx",
     ...fs.readdirSync(path.join(ROOT, "client/src/components/rentals")).filter((f) => f.endsWith(".tsx")).map((f) => `client/src/components/rentals/${f}`),
   ];
 
@@ -375,6 +376,7 @@ describe("plain words on the Leases surface", () => {
    */
   const KIT_FLOORS: Record<string, number> = {
     "client/src/components/rentals/commercial-form-kit.tsx": 1, // "Not recorded"
+    "client/src/components/rentals/lease-inspections.tsx": 6, // a list and one button; its form is inspection-form.tsx
     "client/src/components/rentals/lease-past-end.tsx": 4, // its sentences live in shared/rental/leasePastEnd.ts
     "client/src/components/rentals/lead-paint.tsx": 8, // the law itself is the server's refusal, shown as sent
   };
