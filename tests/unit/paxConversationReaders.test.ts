@@ -35,7 +35,7 @@ const REGISTER: Record<string, { reads: number; class: Class; why: string }> = {
   "server/ai/executive.ts": { reads: 1, class: "own", why: "getMessages, on the conversation getOrCreateConversation just proved is this person's" },
   "server/routes-founder-chat.ts": { reads: 6, class: "own", why: "the founder's own founder-chat threads, on the founder's user id" },
   "server/jobs/morningBrief.ts": { reads: 2, class: "own", why: "finds the founder's own default thread to write their brief into" },
-  "server/services/privacy/dsarExporters.ts": { reads: 1, class: "subject", why: "a data-subject export of that person's conversations" },
+  "server/services/privacy/dsarExporters.ts": { reads: 3, class: "subject", why: "a data-subject export of that person's conversations and, since 2026-12-29, the messages they wrote in them; Pax's replies are left out" },
   "server/services/paxLearning.ts": { reads: 2, class: "platform", why: "learnFromRating, on a message whose rater was already proven to own it; stores an excerpt under pax_feedback, which no person's recall reads" },
   "server/services/pax/continuousAudit.ts": { reads: 5, class: "platform", why: "the safety audit; findings are read on founder-only routes" },
   "server/services/pax/alignmentDetectors.ts": { reads: 1, class: "platform", why: "a count of replies" },
