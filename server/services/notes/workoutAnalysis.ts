@@ -34,7 +34,7 @@ import {
 } from "@shared/notes/workoutEngine";
 import type { InputProvenance, WorkoutRunRecord } from "@shared/notes/workoutRunRecord";
 import { buildNoteRecord } from "./noteRecord";
-import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 
 /** What the operator states for one run. Every scenario is optional; absent = not stated. */
 export interface OperatorWorkoutInputs {
@@ -132,7 +132,7 @@ export async function createWorkoutRun(params: {
 
   const stated = (v: number | null, basis: NonNullable<InputProvenance["basis"]>): InputProvenance => ({ basis: v === null ? null : basis, value: v, recorded: null, warehouse: null, stated: v, note: null });
 
-  const asOf = clock.now().toISOString().slice(0, 10);
+  const asOf = await orgTodayIso(params.organizationId);
   const inputs: WorkoutInputs = {
     asOf,
     discountRateBps: op.discountRateBps,

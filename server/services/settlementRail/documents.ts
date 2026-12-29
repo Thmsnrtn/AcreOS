@@ -36,7 +36,6 @@
 import { jsPDF } from "jspdf";
 import type { NotePayoffQuote } from "@shared/schema";
 import { RAIL_DOCUMENT_KINDS, RAIL_DOCUMENT_LABELS, type RailDocumentKind } from "@shared/settlement-rail";
-import { clock } from "../../utils/clock";
 import { DISCLAIMER_DOCUMENT_TEMPLATE } from "../legalDisclaimers";
 
 export interface RailDocumentArtifact {
@@ -104,14 +103,16 @@ export interface PayoffLetterModel {
   borrowerName: string | null;
   /** Collateral address line, when the note's property is known. */
   propertyAddress: string | null;
+  /** The lender's calendar day, `YYYY-MM-DD`: the date the letter carries. */
+  letterDate: string;
   /** Where payoff funds go, as the lender instructs — never RangeMeridian. */
   paymentInstructions: string | null;
 }
 
 export function buildPayoffLetter(model: PayoffLetterModel): RailDocumentArtifact {
   const q = model.quote;
+  const letterDate = model.letterDate;
   const borrower = model.borrowerName ?? q.payerName ?? "Borrower";
-  const letterDate = clock.now().toISOString().slice(0, 10);
   const unappliedCreditRow: Array<[string, string]> =
     q.unappliedCreditCents > 0 ? [["Unapplied credit", `-${dollars(q.unappliedCreditCents)}`]] : [];
   const breakdown: Array<[string, string]> = [
@@ -201,10 +202,12 @@ export interface LienReleaseModel {
   noteDate: string | null;
   /** The date the note was satisfied in full (ISO date). */
   payoffDate: string;
+  /** The lender's calendar day, `YYYY-MM-DD`: the date the release carries. */
+  releaseDate: string;
 }
 
 export function buildLienRelease(model: LienReleaseModel): RailDocumentArtifact {
-  const releaseDate = clock.now().toISOString().slice(0, 10);
+  const releaseDate = model.releaseDate;
   const where = [model.county ? `${model.county} County` : null, model.state].filter(Boolean).join(", ");
   const lines = [
     `SATISFACTION OF MORTGAGE / RELEASE OF LIEN`,
@@ -277,10 +280,12 @@ export interface TaxRedemptionNoticeModel {
   /** The citation those requirements rest on (statute section / county document). */
   noticeRequirementsSource: string;
   noticeRequirementsAsOf: string;
+  /** The holder's calendar day, `YYYY-MM-DD`: the date the notice carries. */
+  noticeDate: string;
 }
 
 export function buildTaxRedemptionNotice(model: TaxRedemptionNoticeModel): RailDocumentArtifact {
-  const noticeDate = clock.now().toISOString().slice(0, 10);
+  const noticeDate = model.noticeDate;
   const where = `${model.county} County, ${model.state}`;
   const lines = [
     `NOTICE OF REDEMPTION — TAX CERTIFICATE`,

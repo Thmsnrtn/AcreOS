@@ -59,8 +59,9 @@ import {
 } from "./services/wonBidToCertificate";
 import { getStateRuleCoverage, UNREVIEWED_RULE_CAVEAT } from "./services/taxRuleCoverage";
 import { emitCertAcquired } from "./services/certificateEvents";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "./utils/clock";
+import { orgTodayIso, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { DISCARD_REASONS, DISCARD_REASON_LABEL, deriveMaxBid, type RightsStackInput } from "@shared/tax/maxBid";
 import { basisAfterManualMax, bidStanding, discardLot, recordMaxBid, reopenLot } from "./services/tax/bidDiscipline";
 import { routeParam } from "./utils/routeParams";
@@ -752,8 +753,8 @@ async function handoffWonLotToCertificate(params: {
     params.saleDate ??
     (auction?.auctionDate ? auction.auctionDate.toISOString().slice(0, 10) : null) ??
     // Finished on a later day: the certificate starts on the day of the win.
-    (lot.status === "won" && lot.bidDate ? lot.bidDate.toISOString().slice(0, 10) : null) ??
-    clock.now().toISOString().slice(0, 10);
+    (lot.status === "won" && lot.bidDate ? await orgTodayIso(organizationId, lot.bidDate) : null) ??
+    (await orgTodayIso(organizationId));
 
   const wonAmountCents =
     params.wonAmountCents ??
@@ -1052,7 +1053,7 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
     // stay open.
     if (isBid) {
       const { countyBidStanding } = await import("./services/tax/taxProcedures");
-      const standing = await countyBidStanding(org.id, listing.state, listing.county, clock.now().toISOString().slice(0, 10));
+      const standing = await countyBidStanding(org.id, listing.state, listing.county, zoneTodayIso(req.organization?.timezone));
       if (!standing.biddable) {
         return Errors.unprocessable(
           res,
@@ -1270,7 +1271,7 @@ router.post('/listings/:id/county-values', async (req: AuthenticatedRequest, res
     if (Number.isNaN(id)) return Errors.badRequest(res, "Invalid listing id");
     const parsed = countyValueSchema.safeParse(req.body);
     if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
-    if (parsed.data.asOf > clock.now().toISOString().slice(0, 10)) return Errors.unprocessable(res, "The as-of date is in the future — record what the county's record says today.");
+    if (parsed.data.asOf > zoneTodayIso(req.organization?.timezone)) return Errors.unprocessable(res, "The as-of date is in the future — record what the county's record says today.");
     const organizationId = getOrganizationId(req);
     const ok = await recordCountyValue(organizationId, id, { ...parsed.data, value: parsed.data.value ?? null, userId: req.user?.id ?? "unknown" });
     if (!ok) return Errors.notFound(res, "Listing");
@@ -1371,8 +1372,8 @@ router.get('/county-summary', async (req: Request, res: Response) => {
       return Errors.badRequest(res, "state + county query params required");
     }
 
-    const today = clock.now().toISOString().slice(0, 10);
-    const in90 = new Date(clock.nowMs() + 90 * 86_400_000).toISOString().slice(0, 10);
+    const today = zoneTodayIso(req.organization?.timezone);
+    const in90 = addDaysIso(today, 90);
 
     // Use sql tagged for COUNT readability.
     const { sql: sqlTag } = await import("drizzle-orm");
@@ -1418,7 +1419,7 @@ router.get('/county-summary', async (req: Request, res: Response) => {
 
     // What this org's own tax-sale lists say about the county (counts, stated
     // amounts owed, upcoming list sale dates). Org-scoped, imported lists only.
-    const distressSignals = await getCountyDistressSignals(org.id, state, county, clock.now());
+    const distressSignals = await getCountyDistressSignals(org.id, state, county, zoneToday(org.timezone));
 
     res.json({
       state,

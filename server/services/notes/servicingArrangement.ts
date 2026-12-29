@@ -18,6 +18,7 @@ import { acquiredNotes, noteFieldObservations } from "@shared/schema";
 import type { ServicingArrangement } from "@shared/notes/servicingArrangement";
 import { withTransaction } from "../../db";
 import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 
 export interface SetServicingArrangementInput {
   orgId: number;
@@ -57,7 +58,7 @@ export async function setAcquiredNoteServicingArrangement(
       value: next,
       source: "edit",
       sourceRef: { via, column: "servicingArrangement", previous: before.servicingArrangement },
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId, clock.now(), tx),
       confidence: "high",
       confidenceBasis,
       decayClass: "years",

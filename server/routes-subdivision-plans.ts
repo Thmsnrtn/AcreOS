@@ -28,6 +28,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { zoneTodayIso } from "./utils/orgToday";
 import { emitPlanStatusChange } from "./services/subdivisionEvents";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -310,6 +311,7 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
         // Fire-and-forget: emitPlanStatusChange never throws.
         emitPlanStatusChange(existing.status, updated, parentProperty, {
           parentParcelId: existing.parentParcelId,
+          today: zoneTodayIso(req.organization?.timezone),
         });
 
         return res.json({ plan: updated });

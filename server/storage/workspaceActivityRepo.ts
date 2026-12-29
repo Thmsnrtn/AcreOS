@@ -15,6 +15,7 @@ import {
 } from "@shared/schema/notes-vertical";
 import { summarizeAcquiredBook } from "../services/finance/acquiredBook";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { liveNote } from "./liveNotes";
 import { openNote } from "./openNotes";
 import { inLeadScope, type AssignedLeadScope } from "./leadScope";
@@ -69,7 +70,7 @@ export const workspaceActivityRepo = {
     // id type).
     const acquiredRows = await db.select().from(acquiredNotes).where(eq(acquiredNotes.organizationId, orgId));
     const acquiredPayments = await db.select().from(acquiredNotePayments).where(eq(acquiredNotePayments.organizationId, orgId));
-    const acquired = summarizeAcquiredBook(acquiredRows, acquiredPayments, clock.now());
+    const acquired = summarizeAcquiredBook(acquiredRows, acquiredPayments, clock.now(), await orgToday(orgId));
 
     return {
       totalLeads: leadCount?.count || 0,

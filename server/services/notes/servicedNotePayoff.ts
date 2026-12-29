@@ -49,6 +49,16 @@ export interface ServicedNotePayoffInputs {
 type PayoffLedgerRow = { status: string; paymentDate: Date; interestAmount: string };
 
 /**
+ * The day interest starts. A start day picked on a form is stored at UTC
+ * midnight and is that day everywhere: read as an instant it was the evening
+ * before in every US zone, and the first payoff charged a day too many.
+ */
+function noteStartDay(startDate: Date, lenderTimeZone: string): string {
+  const iso = startDate.toISOString();
+  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : dayInZone(startDate, lenderTimeZone) ?? iso.slice(0, 10);
+}
+
+/**
  * The engine input from a note and its ledger rows. The quote and the posting
  * both build it here, so what is quoted and what is posted cannot drift.
  */
@@ -64,7 +74,7 @@ function payoffInputFromLedger(args: {
     note: {
       currentBalance: note.currentBalance,
       interestRate: note.interestRate,
-      startDate: dayInZone(note.startDate, lenderTimeZone) ?? note.startDate,
+      startDate: noteStartDay(note.startDate, lenderTimeZone),
     },
     ledgerRows: args.ledger
       .filter((p) => p.status === "completed")

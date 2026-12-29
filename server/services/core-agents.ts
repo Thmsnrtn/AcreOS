@@ -7,6 +7,7 @@ import { routeAITask, TaskComplexity, classifyTaskComplexity, MODEL_SIMPLE } fro
 import { skillRegistry, type Skill, type SkillResult, type AgentContext as SkillAgentContext } from "./agent-skills";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { summarizeEnvironmentalRisk } from "./environmentalRiskSummary";
 
 export type CoreAgentType = "research" | "deals" | "communications" | "operations";
@@ -884,7 +885,7 @@ export class OperationsAgent extends CoreAgent {
     // one rule (founder ruling 2026-12-20, item 5): `classifyNote` calls it
     // late. A note stored "delinquent" is late even with no day count, and
     // reports `daysPastDue: null` rather than an invented number.
-    const today = clock.now();
+    const today = await orgToday(context.organizationId);
     const notes = await lateOpenNotes(context.organizationId, today);
     const delinquent: any[] = [];
 

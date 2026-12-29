@@ -32,7 +32,7 @@ import { isNoteScopeDeclaration } from "@shared/notes/noteScope";
 import type { NoteScopeDeclaration } from "@shared/notes/noteScope";
 import type { NoteTapeValidation, PreparedNote } from "./noteTapeImport";
 import { planNoteEvents } from "./noteEventsPlan";
-import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 import { resolveOwnedParcelRef, type ParcelRefResolution } from "../landData/resolveOwnedParcelRef";
 
 export type CollateralResolution = ParcelRefResolution;
@@ -101,7 +101,7 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
   for (const n of notes) collateral.set(n.fileRow, await resolveCollateral(n.collateral));
 
   const importId = randomUUID();
-  const importDate = clock.now().toISOString().slice(0, 10);
+  const importDate = await orgTodayIso(a.organizationId);
   const { withTransaction } = await import("../../db");
   return withTransaction(async (tx) => {
     const out: Extract<CommitNoteTapeResult, { status: "committed" }>["notes"] = [];

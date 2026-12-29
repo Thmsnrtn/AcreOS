@@ -41,6 +41,7 @@ import { realNote } from "./services/onboarding/sampleFilters";
 import { storage } from "./storage";
 import { getClerkAuth, getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
+import { orgTodayIso } from "./utils/orgToday";
 import { Errors } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
 
@@ -361,7 +362,7 @@ export function registerNoteOriginationRoutes(app: Express): void {
 
         // Counts at write time, by the counter: as of today in the current
         // year, else as of the year's last day.
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = await orgTodayIso(organizationId);
         const asOf = Number(today.slice(0, 4)) === calendarYear ? today : `${calendarYear}-12-31`;
         const counted = await countSellerFinance(db, { organizationId, sellerKey, consummationDate: asOf });
 

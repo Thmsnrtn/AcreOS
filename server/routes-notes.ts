@@ -35,7 +35,7 @@ import {
   notes as sellerFinanceNotes,
   organizations,
 } from "@shared/schema";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { formatCents } from "@shared/finance/cents";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
 import { ENDED_NOTE_STATUSES, NOTE_STATUSES, isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
@@ -103,6 +103,7 @@ import {
 } from "./services/notes/servicedNotePayoff";
 import { resolveOrgTimeZone } from "./services/form1098Batch";
 import { clock } from "./utils/clock";
+import { zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { setAcquiredNoteServicingArrangement } from "./services/notes/servicingArrangement";
 import { acquiredNoteAccrualStart } from "./services/notes/acquiredNoteHistory";
 import { endedNoteHasNoPayoff, readNoteEnding, updateLossMitCase } from "./services/notes/noteLifecycle";
@@ -1759,7 +1760,7 @@ export function registerNoteRoutes(app: Express): void {
         // `delinquencyStatus` ride along as real columns (written by the daily
         // aging sweep and by the payment path); `lateFeeAdvisory` is derived
         // per response and is ADVICE — nothing has been charged.
-        const asOfList = clock.now();
+        const asOfList = zoneToday(req.organization?.timezone);
         const safe = rows.map(({ payerEncryptedTin: _stripped, ...rest }) => ({
           ...rest,
           lateFeeAdvisory: noteLateFeeAdvisory(rest, asOfList),
@@ -1869,10 +1870,8 @@ export function registerNoteRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const today = clock.now();
-        const horizon = new Date(today.getTime() + 60 * 86_400_000);
-        const horizonIso = horizon.toISOString().slice(0, 10);
-        const todayIso = today.toISOString().slice(0, 10);
+        const todayIso = zoneTodayIso(req.organization?.timezone);
+        const horizonIso = addDaysIso(todayIso, 60);
 
         const rows = await db
           .select({
@@ -1913,9 +1912,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const withinDays = Math.min(365, Math.max(1, parseInt(String(req.query.withinDays ?? "60"), 10) || 60));
-        const today = clock.now();
-        const horizon = new Date(today.getTime() + withinDays * 86_400_000);
-        const horizonIso = horizon.toISOString().slice(0, 10);
+        const horizonIso = addDaysIso(zoneTodayIso(req.organization?.timezone), withinDays);
 
         const rows = await db
           .select({
@@ -1965,7 +1962,7 @@ export function registerNoteRoutes(app: Express): void {
           return Errors.notFound(res, "Note");
         }
         const { payerEncryptedTin: _stripped, ...safe } = row;
-        const asOfDetail = clock.now();
+        const asOfDetail = zoneToday(req.organization?.timezone);
         // Same discriminators + the same advisory shape as the list, so a
         // consumer never has to derive lateness itself (which is how the
         // browser came to invent a friendly "next payment" date in the first
@@ -2066,7 +2063,7 @@ export function registerNoteRoutes(app: Express): void {
             .set(update)
             .where(and(eq(acquiredNotes.id, id), eq(acquiredNotes.organizationId, orgId)))
             .returning();
-          const asOf = clock.now().toISOString().slice(0, 10);
+          const asOf = zoneTodayIso(req.organization?.timezone);
           const observations: Array<typeof noteFieldObservations.$inferInsert> = [];
           for (const [column, observedField] of Object.entries(EDIT_OBSERVED_COLUMNS)) {
             if (!(column in update)) continue;
@@ -2598,7 +2595,7 @@ export function registerNoteRoutes(app: Express): void {
           // and the status badge follows — inside the SAME transaction and the
           // SAME FOR UPDATE row as the balance write, so a concurrent payment
           // cannot advance from a stale paid-through.
-          const asOfPayment = clock.now();
+          const asOfPayment = zoneToday(req.organization?.timezone);
           const schedule: PaymentScheduleOutcome = !isReversal
             ? applyPaymentToSchedule({
                 paymentType: data.paymentType,
@@ -3622,7 +3619,7 @@ export function registerNoteRoutes(app: Express): void {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
         const dateParam =
-          (req.query.date as string | undefined) ?? clock.now().toISOString().slice(0, 10);
+          (req.query.date as string | undefined) ?? zoneTodayIso(req.organization?.timezone);
         let payoffDate: Date;
         try {
           payoffDate = parseIsoDateUtc(dateParam);
@@ -3690,7 +3687,7 @@ export function registerNoteRoutes(app: Express): void {
   // pattern would silently shadow each other by registration order.
 
   const createPayoffQuoteSchema = z.object({
-    /** Date the payoff funds are good. Defaults to today (UTC). */
+    /** Date the payoff funds are good. Defaults to today where the lender is. */
     payoffDate: z.string().min(1).optional(),
     /** Org-configured payoff/processing fee. Must be supplied, never assumed. */
     payoffFeeCents: z.number().int().nonnegative().optional(),
@@ -3717,7 +3714,7 @@ export function registerNoteRoutes(app: Express): void {
         let payoffDate: Date;
         try {
           payoffDate = parseIsoDateUtc(
-            parsed.data.payoffDate ?? clock.now().toISOString().slice(0, 10),
+            parsed.data.payoffDate ?? zoneTodayIso(req.organization?.timezone),
           );
         } catch {
           return Errors.badRequest(res, "payoffDate must be a valid ISO date (YYYY-MM-DD)");
@@ -3956,10 +3953,11 @@ export function registerNoteRoutes(app: Express): void {
         // minus months elapsed since origination. We clamp at 1..termMonths
         // to keep the schedule well-formed for paid-down notes.
         const origDate = new Date(note.originationDate as unknown as string);
+        const today = zoneToday(req.organization?.timezone);
         const monthsElapsed = Math.max(
           0,
-          (clock.now().getUTCFullYear() - origDate.getUTCFullYear()) * 12 +
-            (clock.now().getUTCMonth() - origDate.getUTCMonth()),
+          (today.getUTCFullYear() - origDate.getUTCFullYear()) * 12 +
+            (today.getUTCMonth() - origDate.getUTCMonth()),
         );
         const remaining = Math.max(1, note.termMonths - monthsElapsed);
 
@@ -3973,7 +3971,7 @@ export function registerNoteRoutes(app: Express): void {
           // disagreed with the due date shown everywhere else on the same note.
           startDate: note.nextPaymentDate
             ? new Date(`${note.nextPaymentDate}T00:00:00.000Z`)
-            : clock.now(),
+            : today,
           paymentDueDay: note.paymentDueDay,
         });
 
@@ -4028,7 +4026,7 @@ export function registerNoteRoutes(app: Express): void {
           );
         }
 
-        let computationYearStart = clock.now();
+        let computationYearStart = zoneToday(req.organization?.timezone);
         const rawStart = req.query.computationYearStart;
         if (typeof rawStart === "string" && rawStart.length > 0) {
           const parsedStart = new Date(`${rawStart}T00:00:00.000Z`);

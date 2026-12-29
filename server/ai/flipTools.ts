@@ -62,6 +62,7 @@ import { gradeRealized } from "@shared/rehab/realized";
 import type { ScenarioAssumption } from "@shared/economics/scenario";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 
 export type FlipToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -237,7 +238,7 @@ export async function paxGetRehabProjects(
           `this answer reads THIS account's rehab projects only (${shown.length} shown — ${filters.join(", ")}). ` +
             "An account with no rehab projects is reported as empty, never as on budget or on schedule.",
         ) + (capped ? ` The list is capped at ${LIST_CAP}, most recently updated first; more exist.` : ""),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       projects: shown.map(shapeRehab),
       capped,
     },
@@ -408,7 +409,7 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
           "recorded holding-cost entries, change orders, exit decisions and realized facts as recorded here. " +
           "It shows what is recorded, not costs paid outside RangeMeridian and never recorded.",
       ),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       rehab: shapeRehab(rehab),
       variance: {
         lines: varianceLines.map((l) => {
@@ -575,7 +576,7 @@ export async function paxAppendHoldingCostEntry(
       },
     };
   }
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   if (entryDate > today) {
     return {
       ok: false,

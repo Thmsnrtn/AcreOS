@@ -30,7 +30,6 @@
  *     record it as mailed.
  */
 
-import { clock } from "../utils/clock";
 export type BorrowerNoticeStage =
   | "upcoming"
   | "due"
@@ -303,9 +302,11 @@ export function buildBorrowerNotice(
 export function buildBorrowerLetter(
   stage: BorrowerNoticeStage,
   input: BorrowerNoticeInput,
+  /** The lender's calendar day (`orgToday`): the date the letter carries. */
+  letterDay: Date,
 ): BorrowerLetterDocument {
   const notice = buildBorrowerNotice(stage, input);
-  const today = longDate(clock.now()) ?? "";
+  const today = longDate(letterDay) ?? "";
   const header: string[] = [today, ""];
   const reference = (input.noteReference ?? "").trim();
   if (reference.length > 0) header.push(`Re: ${reference}`, "");

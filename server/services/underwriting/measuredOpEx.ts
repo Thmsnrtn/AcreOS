@@ -13,7 +13,7 @@ import { and, eq, gte } from "drizzle-orm";
 import { db } from "../../db";
 import { propertyExpenses } from "@shared/schema";
 import { summarizeMeasuredOpEx } from "@shared/rental/noi";
-import { clock } from "../../utils/clock";
+import { orgToday } from "../../utils/orgToday";
 
 export async function withMeasuredOpEx(
   organizationId: number,
@@ -24,8 +24,8 @@ export async function withMeasuredOpEx(
   // The trailing-12 window, declared the same way the analytics path
   // declares it: every expense row in the window, handed to the ONE
   // predicate that keeps only OPERATING rows and totals them.
-  const twelveAgo = clock.now();
-  twelveAgo.setMonth(twelveAgo.getMonth() - 12);
+  const twelveAgo = await orgToday(organizationId);
+  twelveAgo.setUTCMonth(twelveAgo.getUTCMonth() - 12);
   const twelveAgoDate = twelveAgo.toISOString().slice(0, 10);
   const expenseRows = await db
     .select({

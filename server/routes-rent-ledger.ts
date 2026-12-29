@@ -116,7 +116,7 @@ import { startDepositClock, resolveMoveOutDate } from "./services/rental/deposit
 import { leaseLabels, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { recordDepositReturn } from "./services/rental/depositReturn";
 import { STATEMENT_DELIVERY_METHODS } from "@shared/rental/depositReturn";
-import { orgToday } from "./utils/orgToday";
+import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import {
   buildDispositionLetter,
   DispositionLetterBlockedError,
@@ -1061,7 +1061,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       const parsed = scheduledPreviewSchema.safeParse(req.query);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const throughDate = parsed.data.throughDate ?? clock.now().toISOString().slice(0, 10);
+      const throughDate = parsed.data.throughDate ?? zoneTodayIso(req.organization?.timezone);
       const preview = await previewScheduledCharges({
         organizationId: orgId,
         throughDate,
@@ -1102,7 +1102,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       const parsed = generateScheduledSchema.safeParse(req.body ?? {});
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const throughDate = parsed.data.throughDate ?? clock.now().toISOString().slice(0, 10);
+      const throughDate = parsed.data.throughDate ?? zoneTodayIso(req.organization?.timezone);
       const result = await generateScheduledCharges({
         organizationId: orgId,
         throughDate,
@@ -1583,7 +1583,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         organizationId: orgId,
         charge,
         lease,
-        asOf: clock.now(),
+        asOf: zoneToday(req.organization?.timezone),
       });
 
       return res.json({
@@ -1614,7 +1614,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/rent/late-fee-proposals", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const asOf = clock.now();
+      const asOf = zoneToday(req.organization?.timezone);
 
       const rows = await db
         .select({ charge: rentCharges, lease: rentalLeases })
@@ -1732,7 +1732,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         organizationId: orgId,
         charge,
         lease,
-        asOf: clock.now(),
+        asOf: zoneToday(req.organization?.timezone),
       });
 
       // An operator can never confirm an amount they were not shown. When the
@@ -1883,13 +1883,13 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/rent/aging", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
       const rows = await db.execute(sql`
         SELECT
           rc.id, rc.lease_id, rc.charged_for_month, rc.due_date,
           rc.amount_cents, rc.balance_cents, rc.late_fee_cents,
           rc.legal_posture,
-          (CURRENT_DATE - rc.due_date) AS days_overdue
+          (${today}::date - rc.due_date) AS days_overdue
         FROM rent_charges rc
         WHERE rc.organization_id = ${orgId}
           AND rc.balance_cents > 0
@@ -1930,9 +1930,9 @@ export function registerRentLedgerRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const rawSince = typeof req.query.since === "string" ? req.query.since : null;
-      const todayIso = clock.now().toISOString().slice(0, 10);
+      const todayIso = zoneTodayIso(req.organization?.timezone);
       // Normalize "2026-05-26" or "2026-05-26T00:00:00.000Z" -> "2026-05-26".
-      // Anything unparseable falls back to today (start of day in server tz),
+      // Anything unparseable falls back to today (the organization's own day),
       // which matches the Today-tab intent without surfacing a 400.
       let sinceDate = todayIso;
       if (rawSince) {
@@ -2194,7 +2194,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           deductions,
           moveOutDate,
           deadline,
-          letterDate: parsed.data.letterDate ?? clock.now().toISOString().slice(0, 10),
+          letterDate: parsed.data.letterDate ?? zoneTodayIso(req.organization?.timezone),
           state: lease.state,
         });
       } catch (err) {
@@ -2850,7 +2850,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       // W-14: the contractual lane refuses by the LEASE's kind, not the org's.
       if (refuseContractualLateFeeForResidentialLease(res, lease)) return;
 
-      const asOf = parsed.data.asOf ? new Date(parsed.data.asOf) : clock.now();
+      const asOf = parsed.data.asOf ? new Date(parsed.data.asOf) : zoneToday(req.organization?.timezone);
       const daysLate = daysOverdue(charge.dueDate, asOf) ?? 0;
 
       const result = computeCommercialLateFee({
@@ -2929,7 +2929,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           floorPctBps: r.floorPctBps ?? null,
           ceilingPctBps: r.ceilingPctBps ?? null,
         })),
-        asOfMonth: clock.now().toISOString().slice(0, 7),
+        asOfMonth: zoneTodayIso(req.organization?.timezone).slice(0, 7),
         rentableSqft: lease.rentableSqft,
         camEstimateMonthlyCents: lease.camEstimateMonthlyCents,
         leaseType: lease.leaseType,
