@@ -336,6 +336,8 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
       // their end, and each lease's place and tenants (rentMonthTwo.realdb.test.ts).
       .mockReturnValueOnce(chain([{ timezone: "UTC" }]))
       .mockReturnValueOnce(chain([]))
+      // 2026-12-28: and the leases on a property marked sold (rentCorrections.realdb.test.ts).
+      .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([{ id: LEASE.id, address: "12 Oak St", unitLabel: "3B" }]))
       .mockReturnValueOnce(chain([]));
     const res = fakeRes();

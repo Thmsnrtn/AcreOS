@@ -264,16 +264,22 @@ export function proposeLateFee(args: {
  * charge (the dialog opened again next week) charged the whole total again and
  * stacked the tenant past the statutory cap — the exact over-cap fee this
  * module exists to prevent. The chargeable figure is what the rule allows in
- * total minus what is already charged, never below zero.
+ * total minus what is already charged, never below zero. A fee the operator
+ * waived counts as charged, or the queue would ask for it again the next day.
  */
 export function netOfLateFeesAlreadyCharged<T extends LateFeeProposal>(
   proposal: T,
-  alreadyChargedCents: number,
+  onChargeCents: number,
+  waivedCents = 0,
 ): T {
+  const alreadyChargedCents = onChargeCents + waivedCents;
   if (proposal.status !== "proposed" || !(alreadyChargedCents > 0)) return proposal;
   const ruleTotal = proposal.proposedFeeCents;
   const remaining = Math.max(0, ruleTotal - alreadyChargedCents);
-  const onCharge = `${fmtUsd(alreadyChargedCents)} in late fees is already on this charge`;
+  const onCharge = waivedCents === 0
+    ? `${fmtUsd(onChargeCents)} in late fees is already on this charge`
+    : `${fmtUsd(waivedCents)} in late fees was waived on this charge` +
+      (onChargeCents > 0 ? ` and ${fmtUsd(onChargeCents)} is already on it` : "");
   if (remaining > 0) {
     return {
       ...proposal,

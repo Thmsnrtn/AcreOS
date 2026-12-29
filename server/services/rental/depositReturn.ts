@@ -54,14 +54,21 @@ export async function recordDepositReturn(args: {
     });
     if (!decision.ok) return { kind: "refused", code: decision.code, reason: decision.reason };
 
+    // "Clear it" takes back the dates and what went back. Amounts worked out from
+    // a move-out inspection were not part of that mistake: they stay, and the
+    // refund goes back to the figure the inspection worked out.
+    const cleared = !record.returned && !record.statement && record.kept.length === 0;
+    const worked = cleared && existing?.moveOutInspectionId ? existing : null;
+    const kept = worked ? worked.deductions ?? [] : record.kept;
+    const keptTotalCents = kept.reduce((s, l) => s + l.amountCents, 0);
     const values = {
       refundedAt: record.returned?.on ?? null,
-      refundCents: record.returned?.amountCents ?? null,
+      refundCents: worked ? Math.max(0, worked.heldCents - keptTotalCents) : record.returned?.amountCents ?? null,
       // The operator's calendar day, stored at UTC midnight and read back the same way.
       dispositionLetterDeliveredAt: record.statement ? new Date(`${record.statement.on}T00:00:00.000Z`) : null,
       dispositionLetterDeliveryMethod: record.statement?.method ?? null,
-      deductions: record.kept,
-      deductionsTotalCents: record.kept.reduce((s, l) => s + l.amountCents, 0),
+      deductions: kept,
+      deductionsTotalCents: keptTotalCents,
       updatedAt: clock.now(),
     };
 

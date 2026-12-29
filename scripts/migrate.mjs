@@ -17059,6 +17059,22 @@ $mig0329$;`,
   // migrations/0331_subdivision_plans_road_feet_numeric.sql.
   `-- destructive-reviewed: widens integer to numeric; every stored whole number is kept exactly, no row is lost or altered | rollback: ALTER COLUMN "total_road_feet" TYPE integer USING round("total_road_feet")::integer (rounds any fractional total written since)
 ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USING "total_road_feet"::numeric`,
+  // 0334 — a rent charge can be voided and a rent late fee waived. Adds
+  // columns and widens one unique key; no row changes. Mirrors migrations/0334_rent_charge_corrections.sql.
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_at" timestamp with time zone`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_by" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "void_reason" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_amount_cents" bigint`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_late_fee_cents" bigint`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waived_at" timestamp with time zone`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waived_by" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waive_reason" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waived_cents" bigint NOT NULL DEFAULT 0`,
+  `ALTER TABLE "rent_payment_allocations" ADD COLUMN IF NOT EXISTS "released_cents" bigint NOT NULL DEFAULT 0`,
+  // Money freed from a voided charge can go to a charge the same payment
+  // already part-paid: a second line for that pair, told apart by its sequence.
+  `DROP INDEX IF EXISTS "rent_payment_allocations_payment_charge_uk"`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "rent_payment_allocations_payment_charge_uk" ON "rent_payment_allocations" ("payment_id", "rent_charge_id", "sequence")`,
 ];
 
 if (LIST_STATEMENTS) {
