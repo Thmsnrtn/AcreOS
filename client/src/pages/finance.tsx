@@ -19,6 +19,7 @@ import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
 import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
 import type { Note, Lead, Payment, Property } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { DoorHeading, doorDataState } from "@/components/door-heading";
@@ -1154,7 +1155,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
   const progress = totalPayments > 0 ? (paidPayments / totalPayments) * 100 : 0;
 
   const totalPaid = (payments || [])
-    .filter(p => p.status === 'completed')
+    .filter(paymentCounts)
     .reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
   const drawerTitleId = "note-detail-title";

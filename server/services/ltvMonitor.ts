@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { notes, payments, properties, parcelSnapshots, systemAlerts } from "@shared/schema";
+import { countedPayment } from "../storage/countedPayments";
 import { eq, and, desc, gte, lt } from "drizzle-orm";
 import { parcelSnapshotVisibleTo } from "../storage/gisRepo";
 import { liveNote } from "../storage/liveNotes";
@@ -36,7 +37,7 @@ export class LTVMonitorService {
       .where(and(
         eq(payments.noteId, noteId),
         eq(payments.organizationId, organizationId),
-        eq(payments.status, "completed"),
+        countedPayment(),
       ));
 
     // Simple balance calculation: original balance - total principal paid

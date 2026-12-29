@@ -60,7 +60,7 @@ import {
   lateFeesAfterPayoffDateCents,
   outstandingServicedLateFeesCents,
 } from "../notes/servicedLateFees";
-import { allocateExtraPrincipal, allocateServicedPayment, openInstallmentCredit } from "../notes/servicedPaymentAllocation";
+import { allocateExtraPrincipal, allocateServicedPayment, openInstallmentCredit, paidTowardInstallmentCents } from "../notes/servicedPaymentAllocation";
 import { splitDebitIntoParts } from "@shared/notes/installmentDue";
 import { clock } from "../../utils/clock";
 import { tellTeamNotePaidOff } from "../teamNotices";
@@ -77,6 +77,7 @@ import {
   isHandRecordedPayment,
   type HandReversalReason,
 } from "@shared/notes/handRecordedPayment";
+import { ACH_RETURN_METHOD } from "@shared/notes/countedPayment";
 import { liveNote } from "../../storage/liveNotes";
 
 // ─────────────────────────────────────────────────────────────────────
@@ -1088,6 +1089,8 @@ export interface ServicedNoteSettlementResult {
   escrowCents: number;
   unappliedCents: number;
   remainingBalanceCents: number;
+  /** With the payments before it, this debit covers the scheduled installment. */
+  installmentSettled: boolean;
   dueDate: Date | null;
   paymentDate: Date;
 }
@@ -1107,6 +1110,8 @@ export interface ServicedNoteReversalResult {
   reversalPaymentId: number | null;
   /** false = the reversal row already existed (nothing was double-posted). */
   created: boolean;
+  /** The installment the note asks for again; null when its date was left alone. */
+  dueAgainOn: Date | null;
 }
 
 /** One reversing row to append for a card refund (negative cents throughout), as derived by the caller's refund split. */
@@ -1293,19 +1298,21 @@ input: ServicedNoteSettlementInput,
     // The debit is the installment plus escrow plus the service fee, and its
     // amount was fixed when it was submitted. The escrow and the fee come out
     // first and are recorded as what they are; the rest is the installment.
-    const parts = splitDebitIntoParts(amountCents, terms);
     // Payments already on the ledger toward the installment this debit moves
-    // the note past: the month's interest is taken once.
+    // the note past: the debit asked only for the rest of it, and the month's
+    // interest is taken once.
     const ledger = await tx
       .select()
       .from(payments)
       .where(and(eq(payments.organizationId, note.organizationId), eq(payments.noteId, note.id)));
+    const open = openInstallmentCredit(ledger, locked?.nextPaymentDate ?? dueDate, scheduledCents);
+    const parts = splitDebitIntoParts(amountCents, terms, open);
     const split = allocateServicedPayment({
       amountCents: parts.installmentCents,
       balanceCents: Math.max(0, centsFromDecimal(terms.currentBalance)),
       annualRateBps,
       scheduledCents,
-      open: openInstallmentCredit(ledger, locked?.nextPaymentDate ?? dueDate, scheduledCents),
+      open,
       // This rail collects no late fee (above), and a scheduled debit is an
       // installment, never a payoff.
       lateFeesOwedCents: 0,
@@ -1358,6 +1365,8 @@ input: ServicedNoteSettlementInput,
         interestCents: centsFromDecimal(existing.interestAmount),
         ...(await bucketsOffThePaymentRow(tx, existing)),
         remainingBalanceCents: centsFromDecimal((locked ?? note).currentBalance),
+        // The ledger already holds this debit's row.
+        installmentSettled: paidTowardInstallmentCents(ledger, dueDate) >= scheduledCents,
         paidOff: false,
         locked: undefined,
         nextPaymentDate: null,
@@ -1439,6 +1448,7 @@ input: ServicedNoteSettlementInput,
       escrowCents: parts.escrowCents,
       unappliedCents: split.residueCents,
       remainingBalanceCents,
+      installmentSettled: paidTowardInstallmentCents(ledger, dueDate) + parts.installmentCents >= scheduledCents,
       paidOff: !!locked && locked.status !== "paid_off" && nextServicedStatus(locked.status, remainingBalanceCents) === "paid_off",
       locked,
       nextPaymentDate,
@@ -1482,6 +1492,7 @@ input: ServicedNoteSettlementInput,
     escrowCents: outcome.escrowCents,
     unappliedCents: outcome.unappliedCents,
     remainingBalanceCents: Math.max(0, outcome.remainingBalanceCents),
+    installmentSettled: outcome.installmentSettled,
     dueDate,
     paymentDate: settledAt,
   };
@@ -1518,6 +1529,17 @@ export async function postServicedNoteAchReversal(
   const { organizationId, paymentId, reversalTransactionId, returnCode, returnedAt } = input;
 
   return withTransaction(async (tx) => {
+    // The note's row lock first, as every posting on it takes.
+    const [note] = await tx
+      .select()
+      .from(notes)
+      .where(
+        and(
+          eq(notes.organizationId, organizationId),
+          inArray(notes.id, tx.select({ id: payments.noteId }).from(payments).where(and(eq(payments.id, paymentId ?? 0), eq(payments.organizationId, organizationId)))),
+        ),
+      )
+      .for("update");
     const [original] = paymentId
       ? await tx
           .select()
@@ -1526,21 +1548,60 @@ export async function postServicedNoteAchReversal(
       : [];
     if (!original) {
       // Nothing posted ⇒ nothing to reverse. Refusing to invent a row.
-      return { reversalPaymentId: null, created: false };
+      return { reversalPaymentId: null, created: false, dueAgainOn: null };
     }
     const reason = `ACH Return ${returnCode.code}: ${returnCode.description}`;
+    const goesBack = note ? await returnedInstallmentGoesBack(tx, note, original) : false;
     const { reversal, created } = await reverseWholePayment(tx, original, {
       transactionId: reversalTransactionId,
-      paymentMethod: "ach_return",
+      paymentMethod: ACH_RETURN_METHOD,
       reversalStatus: "completed",
       originalStatus: "failed",
       reversalReason: reason,
       originalReason: reason,
       datedAt: returnedAt,
       processedAt: returnedAt,
+      ...(goesBack
+        ? {
+            restore: {
+              nextPaymentDate: original.dueDate,
+              amortizationSchedule: unmarkInstallmentsPaid(note.amortizationSchedule ?? [], 1),
+            },
+          }
+        : {}),
     });
-    return { reversalPaymentId: reversal?.id ?? null, created };
+    return {
+      reversalPaymentId: reversal?.id ?? null,
+      created,
+      // Already reversed: the date says whether that pass moved it.
+      dueAgainOn: goesBack || (!created && note?.nextPaymentDate?.getTime() === original.dueDate.getTime()) ? original.dueDate : null,
+    };
   });
+}
+
+/**
+ * Is the installment a returned debit paid the one the note should ask for
+ * again? Only when the note stands exactly one step past it: then nothing
+ * later was paid and nobody has set the date since. A debit already on its way
+ * for the next installment counts as later, because it settles against that
+ * one. Otherwise the date stays and the lender is told an installment is owed.
+ */
+async function returnedInstallmentGoesBack(tx: PrimaryDb, note: Note, original: Payment): Promise<boolean> {
+  if (note.status !== "paid_off" && !servicedNoteTakesPayment(note.status)) return false;
+  const moved = installmentsPaidBetween({ before: original.dueDate, after: note.nextPaymentDate, paidAt: original.paymentDate });
+  if (moved?.installments !== 1) return false;
+  const [onItsWay] = await tx
+    .select({ id: achDebitAttempts.id })
+    .from(achDebitAttempts)
+    .where(
+      and(
+        eq(achDebitAttempts.organizationId, note.organizationId),
+        eq(achDebitAttempts.noteId, note.id),
+        inArray(achDebitAttempts.status, ACH_IN_FLIGHT_STATUSES),
+      ),
+    )
+    .limit(1);
+  return !onItsWay;
 }
 
 interface WholePaymentReversal {
@@ -1745,6 +1806,26 @@ export async function reverseHandRecordedPayment(
     if (earlier) return { outcome: "already_reversed", reversal: earlier } as const;
     if (original.status !== "completed") {
       return refuse("PAYMENT_NOT_POSTED", `This payment is ${original.status}, so there is nothing to reverse.`);
+    }
+    // A debit on its way to the bank was worked out from this payment: it asks
+    // for the rest of the installment only. Taking the payment back now would
+    // leave the installment short once that debit settles.
+    const [inFlight] = await tx
+      .select({ id: achDebitAttempts.id })
+      .from(achDebitAttempts)
+      .where(
+        and(
+          eq(achDebitAttempts.organizationId, organizationId),
+          eq(achDebitAttempts.noteId, note.id),
+          inArray(achDebitAttempts.status, ACH_IN_FLIGHT_STATUSES),
+        ),
+      )
+      .limit(1);
+    if (inFlight) {
+      return refuse(
+        "ACH_DEBIT_IN_FLIGHT",
+        "An autopay debit for this note is still processing, and its amount was worked out from this payment. Reverse the payment once the debit settles or is returned.",
+      );
     }
     // Later negative rows (a refund or return of an older payment) moved
     // principal only, which adds up in any order.

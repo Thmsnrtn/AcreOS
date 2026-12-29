@@ -25,7 +25,8 @@
  */
 import { feeFromExcessCents } from "./servicedLateFees";
 import { decimalDollarsToCents, splitPaymentCents } from "../notePaymentMath";
-import { monthlyInterestCents } from "@shared/notes/installmentDue";
+import { monthlyInterestCents, type InstallmentPaid } from "@shared/notes/installmentDue";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import { isExtraPrincipalPayment } from "@shared/notes/handRecordedPayment";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -130,12 +131,32 @@ export interface LedgerRow {
   transactionId?: string | null;
 }
 
-export interface OpenInstallmentCredit {
-  amountCents: number;
-  interestCents: number;
-}
+export type OpenInstallmentCredit = InstallmentPaid;
 
 const NOTHING_CREDITED: OpenInstallmentCredit = { amountCents: 0, interestCents: 0 };
+
+/** The payments posted against the installment due on `dueDate`, in posting order. */
+function paidTowardDueDate(rows: LedgerRow[], dueDate: Date): LedgerRow[] {
+  const dayStart = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate());
+  return rows
+    .filter(
+      (r) =>
+        paymentCounts(r) &&
+        !isExtraPrincipalPayment(r.transactionId) &&
+        r.dueDate.getTime() >= dayStart &&
+        r.dueDate.getTime() < dayStart + DAY_MS,
+    )
+    .sort((a, b) => a.id - b.id);
+}
+
+/**
+ * Everything posted against the installment due on `dueDate`, refunds taken
+ * out. Unlike the credit below it does not start again when the installment is
+ * complete, so it answers "has this one been paid?".
+ */
+export function paidTowardInstallmentCents(rows: LedgerRow[], dueDate: Date): number {
+  return paidTowardDueDate(rows, dueDate).reduce((sum, row) => sum + decimalDollarsToCents(row.amount), 0);
+}
 
 /**
  * What earlier payments already put toward the installment due on `dueDate`,
@@ -156,20 +177,9 @@ export function openInstallmentCredit(
   scheduledCents: number | null,
 ): OpenInstallmentCredit {
   if (!dueDate || scheduledCents === null || scheduledCents <= 0) return NOTHING_CREDITED;
-  const dayStart = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate());
   let amountCents = 0;
   let interestCents = 0;
-  const forThisInstallment = rows
-    .filter(
-      (r) =>
-        r.status === "completed" &&
-        r.paymentMethod !== "ach_return" &&
-        !isExtraPrincipalPayment(r.transactionId) &&
-        r.dueDate.getTime() >= dayStart &&
-        r.dueDate.getTime() < dayStart + DAY_MS,
-    )
-    .sort((a, b) => a.id - b.id);
-  for (const row of forThisInstallment) {
+  for (const row of paidTowardDueDate(rows, dueDate)) {
     amountCents = Math.max(0, amountCents + decimalDollarsToCents(row.amount));
     interestCents = Math.max(0, interestCents + decimalDollarsToCents(row.interestAmount));
     if (amountCents >= scheduledCents) {
