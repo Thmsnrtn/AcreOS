@@ -13,18 +13,28 @@ const h = vi.hoisted(() => ({
   doc: {} as Record<string, unknown>,
   writes: [] as Record<string, unknown>[],
   client: true,
+  asked: 0,
+  counted: 0,
+  allowance: true,
   reply: (() => "") as () => string,
 }));
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/middleware/usageLimitGate", () => ({
-  usageLimitGate: () => (_q: unknown, _s: unknown, n: () => void) => n(),
+  usageLimitGate: () => (_q: unknown, res: { status: (n: number) => { json: (b: unknown) => void } }, n: () => void) => {
+    h.counted += 1;
+    if (h.allowance) n();
+    else res.status(429).json({ error: "LIMIT" });
+  },
   aiByokThresholdGate: () => (_q: unknown, _s: unknown, n: () => void) => n(),
 }));
 vi.mock("../../server/storage", () => ({ storage: { trackUsage: vi.fn() } }));
 vi.mock("../../server/utils/openaiClient", () => ({ getOpenAIClient: () => (h.client ? {} : null) }));
 vi.mock("../../server/services/aiSpendGuard", () => ({
-  meteredChatCompletion: async () => ({ choices: [{ message: { content: h.reply() } }] }),
+  meteredChatCompletion: async () => {
+    h.asked += 1;
+    return { choices: [{ message: { content: h.reply() } }] };
+  },
 }));
 vi.mock("../../server/db", () => ({
   db: {
@@ -55,6 +65,9 @@ beforeEach(() => {
   h.doc = { id: 1, organizationId: 7, documentType: "contract", documentName: "PSA", fileUrl: "https://files.test/psa.png", rawText: "Buyer pays $5,000." };
   h.writes = [];
   h.client = true;
+  h.asked = 0;
+  h.counted = 0;
+  h.allowance = true;
   h.reply = () => JSON.stringify({ riskFlags: [], keyTerms: [] });
 });
 
@@ -117,5 +130,67 @@ describe("running the analysis", () => {
     const res = await request(app).post("/d/documents/1/process");
     expect(res.status, res.text).toBe(200);
     expect(h.doc.status).toBe("completed");
+  });
+});
+
+/**
+ * An analysis saves its risks, terms and summary. Opening the document again
+ * used to ask the AI for all three, up to three messages a visit.
+ */
+describe("opening an analyzed document again", () => {
+  const RISK = { issue: "No survey", severity: "high", recommendation: "Order one" };
+  const TERM = { term: "Purchase Price", value: "$5,000", importance: "high" };
+  const FIELD = { risks: "risks", "key-terms": "terms", summary: "summary" } as const;
+  const openAll = async () => {
+    const answers: Record<string, unknown> = {};
+    for (const read of READS) {
+      const res = await request(app).get(`/d/documents/1/${read}`);
+      expect(res.status, res.text).toBe(200);
+      answers[read] = res.body[FIELD[read]];
+    }
+    return answers;
+  };
+
+  it("reads back what the analysis saved, asks no AI and uses no message", async () => {
+    h.reply = () => JSON.stringify({ riskFlags: [RISK], keyTerms: [TERM] });
+    expect((await request(app).post("/d/documents/1/process")).status).toBe(200);
+    h.asked = 0;
+    h.counted = 0;
+    const first = await openAll();
+    expect(first).toEqual({ risks: [RISK], "key-terms": [TERM], summary: h.reply() });
+    expect([h.asked, h.counted]).toEqual([0, 0]);
+  });
+
+  it("still opens when the messages are used up or no AI is connected", async () => {
+    Object.assign(h.doc, { riskFlags: [RISK], keyTerms: [TERM], summary: "A sale for $5,000." });
+    h.allowance = false;
+    h.client = false;
+    expect(await openAll()).toEqual({ risks: [RISK], "key-terms": [TERM], summary: "A sale for $5,000." });
+  });
+
+  it("an answer nobody saved is asked for once, then kept", async () => {
+    h.reply = () => JSON.stringify({ riskFlags: [], keyTerms: [] });
+    await openAll();
+    expect([h.asked, h.counted]).toEqual([3, 3]);
+    await openAll();
+    expect([h.asked, h.counted]).toEqual([3, 3]);
+  });
+
+  it("an empty list from a run before failures were told apart is asked for again", async () => {
+    Object.assign(h.doc, { riskFlags: [], processedAt: new Date("2026-12-01T00:00:00Z") });
+    h.reply = () => JSON.stringify({ riskFlags: [RISK] });
+    expect((await request(app).get("/d/documents/1/risks")).body.risks).toEqual([RISK]);
+    expect(h.asked).toBe(1);
+  });
+
+  it("a saved list for a document nobody could read is not an answer", async () => {
+    Object.assign(h.doc, { riskFlags: [RISK], rawText: null });
+    expect((await request(app).get("/d/documents/1/risks")).status).toBe(422);
+  });
+
+  it("a summary that fails does not lose the analysis", async () => {
+    h.reply = () => (h.asked === 5 ? "" : JSON.stringify({ riskFlags: [RISK], keyTerms: [TERM] }));
+    expect((await request(app).post("/d/documents/1/process")).status).toBe(200);
+    expect(h.doc).toMatchObject({ status: "completed", riskFlags: [RISK], keyTerms: [TERM], summary: null });
   });
 });

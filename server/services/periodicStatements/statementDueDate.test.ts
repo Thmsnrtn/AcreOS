@@ -188,18 +188,19 @@ describe("§1026.41(d)(8) delinquency block — populated, but never synthesised
       buildAcquiredDelinquencyInfo({
         note: { daysDelinquent: 0, delinquencyStatus: "current", paymentDueDay: 15 },
         oldestUnpaidDueDate: oldest,
-        paymentAmountCents: 100_000,
+        owedForCents: (payments) => payments * 100_000,
         asOfDate: ASOF,
       }),
     ).toBeUndefined();
   });
 
+  // 2026-12-28: the total is worked out by the caller, so that it can stop at what is left.
   it("is undefined below the disclosure threshold — 12 days down is not a foreclosure warning", () => {
     expect(
       buildAcquiredDelinquencyInfo({
         note: { daysDelinquent: 12, delinquencyStatus: "delinquent", paymentDueDay: 15 },
         oldestUnpaidDueDate: oldest,
-        paymentAmountCents: 100_000,
+        owedForCents: (payments) => payments * 100_000,
         asOfDate: ASOF,
       }),
     ).toBeUndefined();
@@ -209,7 +210,7 @@ describe("§1026.41(d)(8) delinquency block — populated, but never synthesised
     const info = buildAcquiredDelinquencyInfo({
       note: { daysDelinquent: 137, delinquencyStatus: "default_candidate", paymentDueDay: 15 },
       oldestUnpaidDueDate: oldest,
-      paymentAmountCents: 100_000,
+      owedForCents: (payments) => payments * 100_000,
       asOfDate: ASOF,
     });
     expect(info?.delinquentSinceDate).toBe("2026-03-15");
@@ -222,7 +223,7 @@ describe("§1026.41(d)(8) delinquency block — populated, but never synthesised
     const info = buildAcquiredDelinquencyInfo({
       note: { daysDelinquent: 60, delinquencyStatus: "seriously_delinquent", paymentDueDay: 15 },
       oldestUnpaidDueDate: new Date(Date.UTC(2026, 4, 15)),
-      paymentAmountCents: 50_000,
+      owedForCents: (payments) => payments * 50_000,
       asOfDate: ASOF,
     });
     expect(info!.totalAmountDelinquentCents).toBeGreaterThan(50_000);

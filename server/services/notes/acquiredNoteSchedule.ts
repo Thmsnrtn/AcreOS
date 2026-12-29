@@ -560,6 +560,8 @@ export interface NoteLedgerEntry {
   originalPaymentId: string | null;
   /** The scheduled payment when this entry was posted. null = not known. */
   scheduledCents: number | null;
+  /** How much of `scheduledCents` was escrow then. null = the note did not say. */
+  scheduledEscrowCents?: number | null;
   /** What the posting recorded. null on entries older than the record. */
   posting: {
     periods: number;
@@ -592,9 +594,11 @@ const NOTHING_CARRIED: CarriedInstallment = { cents: 0, escrowCents: 0 };
  * The excess of a payment that covers a month by itself is not carried: that
  * is extra principal, not a start on the next month.
  *
- * Escrow can be part of a month (some notes' payment includes it) but never
- * earns one on top: once an entry covers its own month, only principal and
- * interest can complete another with what was carried.
+ * When the note says how much of its payment is escrow, a month is that much
+ * escrow and the rest in principal and interest, and `monthsCovered` counts
+ * both. When it does not say, escrow can be part of a month (some notes'
+ * payment includes it) but never earns one on top: once an entry covers its own
+ * month, only principal and interest can complete another with what was carried.
  */
 export function creditInstallment(input: {
   carried: CarriedInstallment;
@@ -603,9 +607,14 @@ export function creditInstallment(input: {
   /** The escrow inside `servicedCents`. */
   escrowCents: number;
   scheduledCents: number | null;
+  /** How much of `scheduledCents` is escrow. null or left out = the note does not say. */
+  scheduledEscrowCents?: number | null;
 }): { periods: number; carried: CarriedInstallment } {
   const { carried: before, servicedCents, scheduledCents } = input;
   if (servicedCents <= 0) return { periods: 0, carried: before };
+  if (scheduledCents && scheduledCents > 0 && input.scheduledEscrowCents != null) {
+    return creditStatedInstallment(before, input, { cents: scheduledCents, escrowCents: Math.min(input.scheduledEscrowCents, scheduledCents) });
+  }
   const alone = periodsAlone(servicedCents, scheduledCents);
   if (!scheduledCents || scheduledCents <= 0) return { periods: alone, carried: NOTHING_CARRIED };
   // The scheduled payment can have been lowered since the part payment.
@@ -620,6 +629,38 @@ export function creditInstallment(input: {
   const periods = Math.max(1, alone, Math.floor(loanCents / scheduledCents));
   if (periods === alone) return { periods, carried };
   return { periods, carried: { cents: Math.max(0, loanCents - periods * scheduledCents), escrowCents: 0 } };
+}
+
+/**
+ * Whole months this money pays when each one is `month.cents`, of which
+ * `month.escrowCents` is escrow. Principal and interest beyond a month's share
+ * can stand in for its escrow. Escrow beyond its share pays nothing else.
+ */
+function monthsCovered(paid: CarriedInstallment, month: CarriedInstallment): number {
+  const byTotal = Math.floor(paid.cents / month.cents);
+  const loanShare = month.cents - month.escrowCents;
+  return loanShare > 0 ? Math.min(byTotal, Math.floor((paid.cents - paid.escrowCents) / loanShare)) : byTotal;
+}
+
+/** `creditInstallment` for a note that says how much of its payment is escrow. */
+function creditStatedInstallment(
+  before: CarriedInstallment,
+  entry: { servicedCents: number; escrowCents: number },
+  month: CarriedInstallment,
+): { periods: number; carried: CarriedInstallment } {
+  const paid = { cents: entry.servicedCents, escrowCents: entry.escrowCents };
+  // The scheduled payment can have been lowered since the part payment.
+  const cents = monthsCovered(before, month) > 0 ? month.cents - 1 : before.cents;
+  const carried = { cents, escrowCents: Math.min(before.escrowCents, cents) };
+  const both = { cents: carried.cents + paid.cents, escrowCents: carried.escrowCents + paid.escrowCents };
+  const alone = monthsCovered(paid, month);
+  const periods = Math.max(alone, monthsCovered(both, month));
+  if (periods === 0) return { periods, carried: both };
+  if (periods === alone) return { periods, carried };
+  return {
+    periods,
+    carried: { cents: both.cents - periods * month.cents, escrowCents: Math.max(0, both.escrowCents - periods * month.escrowCents) },
+  };
 }
 
 /** Walk entries in posting order, skipping reversals and what they took back. */

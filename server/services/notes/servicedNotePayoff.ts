@@ -18,6 +18,7 @@
 import { db } from "../../storage";
 import type { PrimaryDb } from "../../db";
 import { notePayoffQuotes, type Note, type NotePayoffQuote, type PayoffQuoteChannel } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import {
   computePayoffQuote,
   decimalDollarsToCents,
@@ -139,9 +140,7 @@ export async function deriveServicedNotePayoffInput(args: {
   // posting that carried interest — never from a schedule guess. Pending
   // and failed rows settle nothing; refund reversals carry non-positive
   // interest and are ignored by the engine.
-  const ledger = (await readNotePayments(note.organizationId, note.id)).filter(
-    (p) => p.status === "completed",
-  );
+  const ledger = (await readNotePayments(note.organizationId, note.id)).filter(paymentCounts);
   // `payments.payment_date` is a TIMESTAMP; the engine counts whole days
   // between calendar dates. Handing it the instant floors a 09:30 posting
   // to one day fewer than the calendar says (measured: 11 days for

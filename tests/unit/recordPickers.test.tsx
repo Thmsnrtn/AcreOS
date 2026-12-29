@@ -298,7 +298,8 @@ describe("the note-payment reversal asks which payment bounced, from a list", ()
     expect(document.body.textContent).not.toMatch(/Original payment ID|UUID/);
     expect(urls.some((u) => u === "/api/notes/n1/payments")).toBe(true);
     const label = document.body.querySelector('label[for="orig-id"]')!;
-    expect(label.textContent).toBe("Payment that bounced");
+    // 2026-12-28: the list also holds "Apply held funds" entries, which didn't bounce.
+    expect(label.textContent).toBe("Entry to reverse");
     const select = [...document.body.querySelectorAll<HTMLSelectElement>("select")].find((el) => [...el.options].some((o) => o.value === "pay-aaa"))!;
     expect([...select.options].filter((o) => o.value).map((o) => o.textContent)).toEqual(["2026-09-01 · $1,000.00 · regular"]);
   });

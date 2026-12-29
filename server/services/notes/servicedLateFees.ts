@@ -32,8 +32,8 @@ import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { lateFeeAssessments } from "@shared/schema/reg-z";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { notes, payments, type Note } from "@shared/schema";
+import { countedPayment, paidTowardInstallments } from "../../storage/countedPayments";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
-import { EXTRA_PRINCIPAL_LIKE } from "@shared/notes/handRecordedPayment";
 import { db, type PrimaryDb } from "../../db";
 import { logger } from "../../utils/logger";
 import { shouldAssessLateFee } from "../lateFees";
@@ -64,10 +64,6 @@ const SWEPT_NOTE_STATUSES = ["active", "late", "delinquent"];
 const statusAccruesFees = (status: string | null | undefined) =>
   status == null || SWEPT_NOTE_STATUSES.includes(status);
 const SWEEP_LIMIT = 5000;
-
-/** Extra principal pays no installment, so it is never counted toward one. */
-export const paidTowardInstallments = () =>
-  sql`COALESCE(${payments.transactionId}, '') NOT LIKE ${EXTRA_PRINCIPAL_LIKE}`;
 
 export type ServicedNoteForFees = Pick<
   Note,
@@ -122,7 +118,7 @@ async function evaluateInstallment(
       and(
         eq(payments.organizationId, note.organizationId),
         eq(payments.noteId, note.id),
-        eq(payments.status, "completed"),
+        countedPayment(),
         paidTowardInstallments(),
         gte(payments.dueDate, dayStart),
         lt(payments.dueDate, dayEnd),
@@ -206,7 +202,7 @@ async function laterInstallmentRefusal(
       and(
         eq(payments.organizationId, note.organizationId),
         eq(payments.noteId, note.id),
-        eq(payments.status, "completed"),
+        countedPayment(),
         paidTowardInstallments(),
         gte(payments.paymentDate, periodOpens),
         lt(payments.paymentDate, graceEnds),
@@ -429,7 +425,7 @@ export async function outstandingServicedLateFeesCents(
       lateFeeAmount: payments.lateFeeAmount,
     })
     .from(payments)
-    .where(and(eq(payments.organizationId, organizationId), eq(payments.noteId, noteId), eq(payments.status, "completed")));
+    .where(and(eq(payments.organizationId, organizationId), eq(payments.noteId, noteId), countedPayment()));
   const collectedCents = rows.reduce(
     (sum, r) => sum + (lateFeeWasCarvedFromPayment(r) ? decimalDollarsToCents(r.lateFeeAmount) : 0),
     0,

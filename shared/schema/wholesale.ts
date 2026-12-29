@@ -253,7 +253,7 @@ export const buyerBlasts = pgTable(
   ],
 );
 
-export const BUYER_BLAST_RECIPIENT_STATUSES = [
+const BUYER_BLAST_RECIPIENT_STATUSES = [
   "queued",
   "sent",
   "delivered",

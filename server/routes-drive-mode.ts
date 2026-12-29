@@ -37,6 +37,7 @@ import { idempotencyMiddleware } from "./middleware/idempotency";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { emitLeadCreated } from "./services/leadEvents";
+import { newLeadAssignee } from "./utils/assignedLeadScope";
 
 /**
  * Reverse-geocode (lat, lng) via Regrid when configured. Returns null if
@@ -137,6 +138,7 @@ export function registerDriveModeRoutes(app: Express): void {
           state: geo?.state ?? null,
           status: "new",
           source: "driving_for_dollars",
+          assignedTo: await newLeadAssignee(req),
           notes: noteParts.join(" — "),
         }]);
         const [row] = await db.insert(leads).values(curbRow).returning();

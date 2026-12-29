@@ -33,6 +33,8 @@ import {
   type WorkoutRunResult,
 } from "@shared/notes/workoutEngine";
 import type { InputProvenance, WorkoutRunRecord } from "@shared/notes/workoutRunRecord";
+import { formatCents } from "@shared/finance/cents";
+import { principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { buildNoteRecord } from "./noteRecord";
 import { orgTodayIso } from "../../utils/orgToday";
 
@@ -105,6 +107,15 @@ export async function createWorkoutRun(params: {
     remaining.note = "The operator stated a different remaining term; the run uses the recorded one.";
   }
 
+  // The workout math splits the payment into interest and principal, so the
+  // escrow the note says is inside it comes off first.
+  const payment = recorded("paymentAmount");
+  const paymentEscrow = num(field("paymentEscrow")?.value);
+  if (payment.value !== null && paymentEscrow !== null && paymentEscrow > 0) {
+    payment.value = principalAndInterestCents({ paymentAmountCents: payment.value, paymentEscrowCents: paymentEscrow });
+    payment.note = `The recorded payment includes ${formatCents(paymentEscrow)} of escrow. The run uses the rest: principal and interest.`;
+  }
+
   const parcel = record.collateral.parcel;
   const warehouseValue = parcel && "marketValueCents" in parcel.value ? parcel.value.marketValueCents : null;
   const collateral: InputProvenance = {
@@ -139,7 +150,7 @@ export async function createWorkoutRun(params: {
     note: {
       upbCents: recorded("currentBalance").value,
       rateBps: recorded("interestRate").value,
-      paymentCents: recorded("paymentAmount").value,
+      paymentCents: payment.value,
       remainingTermMonths: remaining.value,
       arrearsCents: op.arrearsCents,
     },
@@ -154,7 +165,7 @@ export async function createWorkoutRun(params: {
   const provenance: Record<string, InputProvenance> = {
     upbCents: recorded("currentBalance"),
     rateBps: recorded("interestRate"),
-    paymentCents: recorded("paymentAmount"),
+    paymentCents: payment,
     remainingTermMonths: remaining,
     arrearsCents: { ...stated(op.arrearsCents, "operator_stated"), note: "RangeMeridian records no arrears amount; the operator states it. Delinquency context is shown beside it." },
     collateralValueCents: collateral,

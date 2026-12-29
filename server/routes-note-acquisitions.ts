@@ -19,6 +19,7 @@ import { z } from "zod";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "./db";
 import { acquiredNotes, noteAcquisitions, NOTE_ACQUISITION_STAGES, type NoteAcquisitionStage } from "@shared/schema";
+import { ESCROW_OVER_PAYMENT, escrowExceedsPayment } from "@shared/notes/paymentEscrow";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
 import { isAuthenticated } from "./auth";
@@ -87,6 +88,8 @@ const promoteSchema = z.object({
   interestRateBps: z.number().int().min(0).max(100_000),
   termMonths: z.number().int().min(1).max(1200),
   paymentAmountCents: z.number().int().nonnegative(),
+  // How much of the payment is escrow. Null or left out = not stated.
+  paymentEscrowCents: z.number().int().nonnegative().nullable().optional(),
   paymentDueDay: z.number().int().min(1).max(31),
   originationDate: z.string().min(1),
   maturityDate: z.string().min(1),
@@ -241,6 +244,8 @@ export function registerNoteAcquisitionRoutes(app: Express): void {
         const parsed = promoteSchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
         const data = parsed.data;
+        const paymentEscrowCents = data.paymentEscrowCents ?? null;
+        if (escrowExceedsPayment({ ...data, paymentEscrowCents })) return Errors.unprocessable(res, `${ESCROW_OVER_PAYMENT} Nothing was saved.`);
 
         const [acq] = await db
           .select()
@@ -262,6 +267,7 @@ export function registerNoteAcquisitionRoutes(app: Express): void {
             interestRateBps: data.interestRateBps,
             termMonths: data.termMonths,
             paymentAmountCents: data.paymentAmountCents,
+            paymentEscrowCents,
             paymentDueDay: data.paymentDueDay,
             originationDate: data.originationDate,
             maturityDate: data.maturityDate,

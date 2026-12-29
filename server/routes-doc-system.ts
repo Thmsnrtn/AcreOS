@@ -1132,7 +1132,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.unprocessable(res, statusChange.message);
       }
       // Filing a document that is out for signature as anything else also ends
-      // its links: a link reads only the expiry, so it would still be signable.
+      // its links, for good: filing it back would otherwise open them again.
       if (status !== undefined && status !== existingStatus) await withdrawFromSigning(db, org.id, id);
 
       const updated = await storage.updateGeneratedDocument(
@@ -1181,6 +1181,10 @@ export function registerDocSystemRoutes(app: Express): void {
         }
         if (targetDoc.type === SELLER_FOLLOW_UP_DRAFT_TYPE) {
           return Errors.unprocessable(res, "A follow-up draft is not a signable document.");
+        }
+        // A signature moves the document on, which would put a withdrawn one back out.
+        if (targetDoc.status === "cancelled" || targetDoc.status === "archived") {
+          return Errors.conflict(res, `This document is ${targetDoc.status}, so it can't be signed.`);
         }
       }
 

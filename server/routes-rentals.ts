@@ -37,7 +37,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc, asc, gt, gte, inArray, max, notExists, sql } from "drizzle-orm";
+import { and, eq, desc, asc, gt, gte, inArray, isNull, max, notExists, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   tenants,
@@ -91,7 +91,8 @@ import { addDaysIso } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { startDepositClock } from "./services/rental/depositClock";
-import { leaseDeposits, leaseLabels, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { notVoidedPayment } from "./services/rental/paymentPosting";
+import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
@@ -1081,9 +1082,11 @@ export function registerRentalRoutes(app: Express): void {
       if (status) conditions.push(eq(rentalLeases.status, status as any));
       const rows = await db.select().from(rentalLeases).where(and(...conditions)).orderBy(desc(rentalLeases.startDate));
       const ids = rows.map((l) => l.id);
-      const [labels, pastEnd, deposits] = await Promise.all([
+      const day = orgToday(orgId).then((today) => today.toISOString().slice(0, 10));
+      const [labels, pastEnd, sold, deposits] = await Promise.all([
         leaseLabels(orgId, ids),
-        orgToday(orgId).then((today) => leasesPastEnd(orgId, today.toISOString().slice(0, 10))),
+        day.then((today) => leasesPastEnd(orgId, today)),
+        day.then((today) => leasesOnSoldProperty(orgId, today)),
         leaseDeposits(orgId, rows),
       ]);
       return res.json({
@@ -1091,6 +1094,7 @@ export function registerRentalRoutes(app: Express): void {
           ...l,
           label: labels.get(l.id),
           pastEnd: pastEnd.get(l.id) ?? null,
+          soldProperty: sold.get(l.id) ?? null,
           deposit: deposits.get(l.id),
         })),
       });
@@ -1372,9 +1376,9 @@ export function registerRentalRoutes(app: Express): void {
   // clock, which runs only for an ended/terminated lease, never started.
   //
   //   - charges stop: the generator reads neither status, and rent already
-  //     posted for a month after the end date is REPORTED, never deleted. There
-  //     is no void path for a charge (only for a payment), and a ledger row is
-  //     not ours to remove silently;
+  //     posted for a month after the end date is REPORTED, never removed here:
+  //     whether the tenant owes it is the operator's call, and each charge can
+  //     be voided on the ledger (services/rental/chargeCorrections.ts);
   //   - the unit reads vacant: occupancy is derived from active leases;
   //   - the deposit clock starts from the amount already on the lease. No
   //     amount is assumed, and nothing is generated or sent to anyone.
@@ -1436,6 +1440,7 @@ export function registerRentalRoutes(app: Express): void {
             eq(rentCharges.organizationId, orgId),
             inArray(rentCharges.leaseId, leftBeforeRenewal ? [lease.id, renewedFrom.id] : [lease.id]),
             gte(rentCharges.chargedForMonth, monthKey(endDate)),
+            isNull(rentCharges.voidedAt),
           ))
           .orderBy(asc(rentCharges.chargedForMonth));
 
@@ -1719,12 +1724,14 @@ export function registerRentalRoutes(app: Express): void {
         if (!decision.ok) return decision;
         const { newStart, currentEndDate, firstChargedMonth } = decision;
 
-        // The two leases may not both charge for one month.
+        // The two leases may not both charge for one month. A voided month is
+        // not charged on the old one, so the new term may cover it.
         const [{ lastPostedMonth }] = await tx.select({ lastPostedMonth: max(rentCharges.chargedForMonth) }).from(rentCharges)
           .where(and(
             eq(rentCharges.organizationId, orgId),
             eq(rentCharges.leaseId, parent.id),
             eq(rentCharges.chargeType, "base_rent"),
+            isNull(rentCharges.voidedAt),
           ));
         if (lastPostedMonth && lastPostedMonth >= firstChargedMonth) {
           return {
@@ -1875,6 +1882,7 @@ export function registerRentalRoutes(app: Express): void {
             eq(rentPayments.organizationId, orgId),
             eq(rentPayments.leaseId, parent.id),
             gt(rentPayments.unappliedCents, 0),
+            notVoidedPayment(),
           ));
 
         return {

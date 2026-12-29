@@ -42,6 +42,7 @@ vi.mock("../../server/services/emailWarmup", () => ({ reserveSend: vi.fn().mockR
 vi.mock("../../server/services/unsubscribeTokens", () => ({
   issueToken: vi.fn().mockResolvedValue("tok"),
   buildUnsubscribeUrl: vi.fn().mockReturnValue("https://example.test/u/tok"),
+  buildUnsubscribeMailto: () => "unsubscribe@example.test",
 }));
 
 const V = vi.hoisted(() => ({ sigOk: true }));

@@ -232,7 +232,7 @@ export const achDebitAttempts = pgTable(
     /** 1 = first presentment. NACHA permits at most 2 re-presentments. */
     attemptNumber: integer("attempt_number").notNull().default(1),
     /**
-     * `ach:note:<noteId>:<periodKey>:a<attemptNumber>` — replayed to the
+     * `ach:note:<noteId>:<periodKey>:a<attemptNumber>:<cents>` — replayed to the
      * processor as its idempotency key so a crash between our INSERT and the
      * processor's response cannot mint a second debit.
      */

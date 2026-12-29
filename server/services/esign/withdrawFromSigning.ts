@@ -2,12 +2,11 @@
  * Takes a document back from signing: a cancelled assignment's contract, a lease
  * replaced by a corrected one, or any document its sender withdraws.
  *
- * A signing link has no expiry of its own; the document's `expiresAt` is what
- * ends it (server/services/signingTokens.ts), and all of the public signing
- * routes refuse an expired document. Marking a document `cancelled` alone does
- * not stop its links. So a document still out for signature is expired now,
- * which is the existing way a link ends, and one nobody has signed is also
- * filed as `cancelled`.
+ * A signing link has no expiry of its own; the document's `expiresAt` and
+ * status are what end it (signingLinkRefusal.ts). A document still out for
+ * signature is expired now, and one nobody has signed is also filed as
+ * `cancelled`. The expiry is what ends the links of one somebody did sign, and
+ * it keeps them ended if the status is ever changed again.
  *
  * A document that somebody signed keeps its status: what was signed stays on
  * the record, and this never claims to undo it. Nobody is contacted.

@@ -123,6 +123,20 @@ describe.runIf(realDbAvailable)("an assigned contract is not a purchase in the r
     expect(await reports(user)).toMatchObject({ cost: 80000, assigned: 1, acquired: 1, deals: { acquisitions: 1, assigned: 1 } });
   });
 
+  it("the profit by business line: an assigned contract's price is not a cost, this month or in all", async () => {
+    const { aggregateMultiVerticalPnL } = await import("../../server/services/multiVerticalPnL");
+    const land = async (orgId: number) => {
+      const pnl = await aggregateMultiVerticalPnL(orgId);
+      return pnl.verticals.find((v) => v.vertical === "land");
+    };
+    const { orgId } = await newOrg();
+    const a = await closedDeal(orgId);
+    await assign(orgId, a.dealId);
+    expect(await land(orgId)).toMatchObject({ costsCents: 0, netCents: 0, trailing30Days: { costsCents: 0 } });
+    await closedDeal(orgId);
+    expect(await land(orgId)).toMatchObject({ costsCents: 8_000_000, netCents: -8_000_000, trailing30Days: { costsCents: 8_000_000 } });
+  });
+
   it("another account's assignment on the same deal number changes nothing", async () => {
     const mine = await newOrg();
     const other = await newOrg();

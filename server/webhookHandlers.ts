@@ -2250,7 +2250,12 @@ export class WebhookHandlers {
       (s: Stripe.Checkout.Session) =>
         s.metadata?.type === 'borrower_portal_payment' || s.metadata?.paymentType === 'note_payment',
     );
-    if (!session) {
+    // An autopay debit has no Checkout session; its row is keyed on the
+    // PaymentIntent itself.
+    const { autopayPaymentBehind } = await import('./services/borrower/autopayTakenBack');
+    const debit = session ? null : await autopayPaymentBehind(paymentIntentId, connectedAccountId);
+    const postedAs = session?.id ?? (debit ? paymentIntentId : null);
+    if (!postedAs) {
       // Lenders refund their OWN unrelated charges on this account all the
       // time. Not ours, nothing to reverse.
       logger.info(`[webhook] Refund on charge ${charge.id} is not a borrower portal payment — no note ledger to reverse`);
@@ -2263,22 +2268,22 @@ export class WebhookHandlers {
     const [original] = await db
       .select()
       .from(payments)
-      .where(eqOp(payments.transactionId, session.id))
+      .where(eqOp(payments.transactionId, postedAs))
       .limit(1);
 
     if (!original) {
       logger.error(
         '[webhook] Refund of a borrower payment RangeMeridian never recorded — no ledger row to reverse',
-        new Error(`checkoutSession=${session.id} charge=${charge.id}`),
+        new Error(`postedAs=${postedAs} charge=${charge.id}`),
       );
       return;
     }
 
-    const sessionOrgId = Number(session.metadata?.organizationId ?? NaN);
+    const sessionOrgId = Number(debit?.organizationId ?? session?.metadata?.organizationId ?? NaN);
     if (Number.isFinite(sessionOrgId) && sessionOrgId !== original.organizationId) {
       logger.error(
         '[webhook] Refund org mismatch between the checkout session and the ledger row — refusing to write',
-        new Error(`checkoutSession=${session.id} sessionOrg=${sessionOrgId} ledgerOrg=${original.organizationId}`),
+        new Error(`postedAs=${postedAs} sessionOrg=${sessionOrgId} ledgerOrg=${original.organizationId}`),
       );
       return;
     }
@@ -2291,7 +2296,7 @@ export class WebhookHandlers {
     // Reversals already on the ledger for THIS payment. The link lives in the
     // unique transaction id (see form1098Batch's reversal-link helpers), which
     // is what makes redelivery idempotent without a schema column.
-    const reversalPrefix = refundReversalTransactionId(session.id, '');
+    const reversalPrefix = refundReversalTransactionId(postedAs, '');
     const existingReversals = (
       await db
         .select({ transactionId: payments.transactionId, amount: payments.amount })
@@ -2321,7 +2326,7 @@ export class WebhookHandlers {
       }));
 
     const alreadyReversedRefundIds = new Set<string>(
-      refundFacts.filter((f) => existingTxIds.has(refundReversalTransactionId(session.id, f.id))).map((f) => f.id),
+      refundFacts.filter((f) => existingTxIds.has(refundReversalTransactionId(postedAs, f.id))).map((f) => f.id),
     );
 
     if (refundFacts.length === 0) {
@@ -2372,7 +2377,7 @@ export class WebhookHandlers {
       original,
       chargeId: charge.id,
       reversals,
-      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(session.id, refundId),
+      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(postedAs, refundId),
     });
 
     logger.info('[webhook] Borrower card refund reversed on the note ledger', {

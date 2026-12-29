@@ -32,7 +32,9 @@ vi.mock("../../server/db", () => {
     }),
     select: () => ({
       from: () => ({
-        where: () => ({
+        // 2026-12-28: awaited without a lock this is the payments read, and
+        // nothing has been paid yet; with `.for()` it is the locked note.
+        where: () => Object.assign([], {
           for: async () => [{ id: 42, currentBalance: "10000.00", nextPaymentDate: new Date("2026-09-01T00:00:00Z"), amortizationSchedule: [], version: 3, status: S.lockedStatus }],
         }),
       }),

@@ -25,6 +25,8 @@ import {
   CashFlowNothingToForecastError,
 } from "./cashFlowRefusals";
 import { liveNote } from "../storage/liveNotes";
+import { countedPayment } from "../storage/countedPayments";
+import { isInstallmentReceived } from "@shared/notes/countedPayment";
 import { openNote } from "../storage/openNotes";
 // The refusals live in a db-free module so the routes can answer by class
 // without loading this service; re-exported so existing importers keep working.
@@ -517,11 +519,16 @@ class CashFlowForecasterService {
       throw new CashFlowNotInOrgError("Note", noteId);
     }
 
-    const paymentHistory = await db
+    const ledger = await db
       .select()
       .from(payments)
-      .where(eq(payments.noteId, noteId))
+      .where(and(eq(payments.noteId, noteId), eq(payments.organizationId, organizationId)))
       .orderBy(desc(payments.paymentDate));
+    // What says how this borrower pays: installments that arrived, and ones that
+    // failed. Extra principal is not an installment paid on time, a refund or a
+    // returned payment's negative row is not a payment, and a payment taken back
+    // by hand says nothing.
+    const paymentHistory = ledger.filter((p) => p.status === "failed" || isInstallmentReceived(p));
 
     let onTimePayments = 0;
     let latePayments = 0;
@@ -1070,7 +1077,7 @@ Return valid JSON array with objects containing: type (string), message (string)
             eq(payments.noteId, forecast.noteId),
             gte(payments.paymentDate, forecast.forecastDate),
             lte(payments.paymentDate, forecastEndDate),
-            eq(payments.status, "completed")
+            countedPayment()
           )
         );
 
