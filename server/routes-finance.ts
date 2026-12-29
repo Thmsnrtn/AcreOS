@@ -30,7 +30,6 @@ import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
-import { addMonths } from "./utils/dateUtils";
 import { ATR_CURE_REFUSAL_MESSAGE, AtrDeterminationRequired, calculateAmortizationSchedule } from "./storage/noteRepo";
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { markInstallmentsPaid } from "./services/notes/installmentAdvance";
@@ -39,6 +38,7 @@ import { receivedAtFor } from "./services/notes/paymentReceivedDate";
 import { noteAroundPayment } from "./services/notes/noteAroundPayment";
 import { HAND_REVERSAL_REASONS, handPaymentTransactionId } from "@shared/notes/handRecordedPayment";
 import { isCalendarDate, parseCalendarDate } from "@shared/dates/calendar";
+import { monthsUpTo, recordedDay } from "@shared/dates/periods";
 import {
   persistAtrDetermination,
   attestorUserIdToInt,
@@ -1120,13 +1120,12 @@ export function registerFinanceRoutes(app: Express): void {
       // shape, the new monthlyBreakdownByType field is additive.
       const monthlyCashFlow: { month: string; amount: number }[] = [];
       const monthlyBreakdownByType: { month: string; principal: number; interest: number; lateFees: number; total: number }[] = [];
-      for (let i = 11; i >= 0; i--) {
-        const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59);
-        const monthLabel = monthStart.toISOString().slice(0, 7); // YYYY-MM
+      // The lender's own months: a payment on the evening of the 31st is this one's.
+      const months = monthsUpTo(now, 12, org.timezone);
+      for (const { month: monthLabel, startsAt, endsBefore } of months) {
         const monthPayments = allPayments.filter(p => {
           const d = p.paymentDate ? new Date(p.paymentDate) : null;
-          return d && d >= monthStart && d <= monthEnd && p.status === 'completed';
+          return d && d >= startsAt && d < endsBefore && p.status === 'completed';
         });
         const amount = monthPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
         const principal = monthPayments.reduce((s, p) => s + Number(p.principalAmount || 0), 0);
@@ -1151,9 +1150,11 @@ export function registerFinanceRoutes(app: Express): void {
       const { delinquentCount, delinquencyRate } = portfolioDelinquency(allNotes, asOf);
 
       // Net inflow MTD — sum of completed payments this calendar month.
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const thisMonth = months[months.length - 1];
+      // A closing or sale date somebody picked is that day everywhere, the 1st included.
+      const isThisMonth = (at: Date | string) => recordedDay(at, org.timezone).slice(0, 7) >= thisMonth.month;
       const netInflowMtd = allPayments
-        .filter(p => p.status === 'completed' && p.paymentDate && new Date(p.paymentDate) >= monthStart)
+        .filter(p => p.status === 'completed' && p.paymentDate && new Date(p.paymentDate) >= thisMonth.startsAt)
         .reduce((s, p) => s + Number(p.amount || 0), 0);
 
       // Wholesaler: assignment fees. These were the deals' ACCEPTED AMOUNT —
@@ -1200,7 +1201,7 @@ export function registerFinanceRoutes(app: Express): void {
             closedCount += 1;
             closedFeesCents += fee;
             const closedAt = d.closingDate ?? d.updatedAt;
-            if (closedAt && new Date(closedAt) >= monthStart) closedMtdCents += fee;
+            if (closedAt && isThisMonth(closedAt)) closedMtdCents += fee;
           } else if (!["cancelled", "dead"].includes(d.status)) {
             pendingCount += 1;
             pendingCents += fee;
@@ -1256,7 +1257,7 @@ export function registerFinanceRoutes(app: Express): void {
               soldAt: p.soldDate || p.updatedAt,
             };
           });
-        const soldThisMonth = projectRows.filter(p => p.realized && p.status === 'sold' && p.soldAt && new Date(p.soldAt) >= monthStart);
+        const soldThisMonth = projectRows.filter(p => p.realized && p.status === 'sold' && p.soldAt && isThisMonth(p.soldAt));
         const netMtd = soldThisMonth.reduce((s, p) => s + p.net, 0);
         const realizedRows = projectRows.filter(p => p.realized);
         const totalBuy = realizedRows.reduce((s, p) => s + p.buy, 0);
@@ -1352,17 +1353,12 @@ export function registerFinanceRoutes(app: Express): void {
       const totalInterestCollected = completedPayments.reduce((sum, p) => sum + Number(p.interestAmount || 0), 0);
 
       const monthlyBreakdown: { month: string; principal: number; interest: number }[] = [];
-      const last12Months = Array.from({ length: 12 }, (_, i) => {
-        const d = addMonths(clock.now(), -(11 - i));
-        return { year: d.getFullYear(), month: d.getMonth() };
-      });
-
-      last12Months.forEach(({ year, month }) => {
+      monthsUpTo(clock.now(), 12, org.timezone).forEach(({ month, startsAt, endsBefore }) => {
         const monthPayments = completedPayments.filter(p => {
           const pd = new Date(p.paymentDate);
-          return pd.getFullYear() === year && pd.getMonth() === month;
+          return pd >= startsAt && pd < endsBefore;
         });
-        const monthName = new Date(year, month).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+        const monthName = new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
         monthlyBreakdown.push({
           month: monthName,
           principal: monthPayments.reduce((s, p) => s + Number(p.principalAmount || 0), 0),

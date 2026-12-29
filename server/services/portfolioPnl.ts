@@ -16,7 +16,7 @@
 
 import { db } from "../db";
 import { deals, notes, payments, properties } from "@shared/schema";
-import { and, count, eq, gte, inArray, lte, sql, sum } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, lte, sql, sum } from "drizzle-orm";
 import { centsFromDecimal } from "@shared/finance/cents";
 
 import { ACTIVE_DEAL_STATUSES, CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
@@ -24,6 +24,8 @@ import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
 import { dealsAssignedAway } from "../storage/assignedAway";
+import { dayIn, dayStartsAt, recordedDay } from "@shared/dates/periods";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 export interface PnlPeriod {
   label: string; // "2025-Q3" or "2025-09"
   acquisitionCost: number;
@@ -65,12 +67,9 @@ export interface PortfolioPnlReport {
   generatedAt: string;
 }
 
-function periodLabel(date: Date, granularity: "monthly" | "quarterly"): string {
-  if (granularity === "quarterly") {
-    const q = Math.floor(date.getMonth() / 3) + 1;
-    return `${date.getFullYear()}-Q${q}`;
-  }
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+/** `day` is the organization's own calendar day, `YYYY-MM-DD`. */
+function periodLabel(day: string, granularity: "monthly" | "quarterly"): string {
+  return granularity === "quarterly" ? `${day.slice(0, 4)}-Q${Math.ceil(Number(day.slice(5, 7)) / 3)}` : day.slice(0, 7);
 }
 
 /**
@@ -109,16 +108,22 @@ function xirr(flows: Array<{ amount: number; at: Date }>): number | null {
 
 export async function getPortfolioPnl(
   orgId: number,
-  fromDate: Date,
-  toDate: Date,
+  /** The first and last day counted, `YYYY-MM-DD`, on the organization's own calendar. */
+  fromDay: string,
+  toDay: string,
   granularity: "monthly" | "quarterly" = "quarterly"
 ): Promise<PortfolioPnlReport> {
+  const timeZone = await resolveOrgTimeZone(orgId);
+  const startsAt = dayStartsAt(fromDay, timeZone);
+  const dayAfter = new Date(Date.parse(toDay) + 86_400_000).toISOString().slice(0, 10);
+  const endsBefore = dayStartsAt(dayAfter, timeZone);
+
   // Closed deals. `deals.type` says which side of the trade each one is
   // (DEFECT-0108): an ACQUISITION is money out at its agreed price, a
   // DISPOSITION is money in. This used to read every closed deal as both —
   // `offerAmount` as the purchase and `acceptedAmount` as the sale of the SAME
   // deal — so an acquisition's agreed price was counted as sale proceeds.
-  const closedDeals = await db
+  const datedDeals = await db
     .select({
       id: deals.id,
       propertyId: deals.propertyId,
@@ -133,10 +138,17 @@ export async function getPortfolioPnl(
       and(
         eq(deals.organizationId, orgId),
         inArray(deals.status, [...CLOSED_DEAL_STATUSES]),
-        gte(deals.closingDate, fromDate),
-        lte(deals.closingDate, toDate)
+        // Wide by a day each side: a picked closing date is stored at UTC
+        // midnight, so the day it names is settled below.
+        gte(deals.closingDate, new Date(Date.parse(fromDay) - 86_400_000)),
+        lte(deals.closingDate, new Date(Date.parse(dayAfter) + 86_400_000))
       )
     );
+  const closedDeals = datedDeals.flatMap((d) => {
+    if (!d.closedAt) return [];
+    const day = recordedDay(d.closedAt, timeZone);
+    return day >= fromDay && day <= toDay ? [{ ...d, closedAt: d.closedAt, day }] : [];
+  });
 
   // A contract assigned to a buyer closes, but the organization never paid its
   // price: counting it charged a wholesaler for land they did not buy.
@@ -155,8 +167,8 @@ export async function getPortfolioPnl(
       and(
         eq(payments.organizationId, orgId),
         eq(payments.status, "completed"),
-        gte(payments.paymentDate, fromDate),
-        lte(payments.paymentDate, toDate)
+        gte(payments.paymentDate, startsAt),
+        lt(payments.paymentDate, endsBefore)
       )
     );
 
@@ -189,11 +201,9 @@ export async function getPortfolioPnl(
   let totalSaleCents = 0;
 
   for (const deal of closedDeals) {
-    // The date range filters on closingDate, so a row here has one; a null
-    // would be skipped rather than dated "today".
-    if (!deal.closedAt || assignedAway.has(deal.id)) continue;
+    if (assignedAway.has(deal.id)) continue;
     const date = new Date(deal.closedAt);
-    const label = periodLabel(date, granularity);
+    const label = periodLabel(deal.day, granularity);
     const period = ensurePeriod(label);
     // The agreed price is `acceptedAmount`; a closed deal without one falls
     // back to the recorded offer (both are figures on the deal record).
@@ -217,7 +227,7 @@ export async function getPortfolioPnl(
   for (const payment of notePayments) {
     if (!payment.paidAt) continue;
     const date = new Date(payment.paidAt);
-    const label = periodLabel(date, granularity);
+    const label = periodLabel(dayIn(date, timeZone), granularity);
     const period = ensurePeriod(label);
 
     // Interest is the INTEREST portion. `?? payment.amount` counted a whole
