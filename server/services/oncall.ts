@@ -136,7 +136,7 @@ export async function notifyOnCall(
       const r = await sendPushToUser(anchorOrgId, userId, {
         title: `🔴 ${severity}: ${title}`,
         body,
-        // `/founder/intelligence` has no <Route> — this woke a founder at 3am
+        // `/founder` has no <Route> — this woke a founder at 3am
         // and landed them on NotFound. `/founder` is The Letter, the canonical
         // founder home and the one destination guaranteed to exist. There is no
         // dedicated on-call page and inventing one would be a new top-level
@@ -165,7 +165,7 @@ export async function notifyOnCall(
   </div>
   <pre style="white-space:pre-wrap;font-family:-apple-system,sans-serif;color:#374151;font-size:14px;line-height:1.5;">${escapeHtml(body)}</pre>
   <div style="margin-top:20px;text-align:center;">
-    <a href="${appUrl}/founder/intelligence" style="background:#1e3a5f;color:white;padding:10px 24px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;">Open Founder Cockpit</a>
+    <a href="${appUrl}/founder" style="background:#1e3a5f;color:white;padding:10px 24px;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px;">Open The Letter</a>
   </div>
   <p style="color:#9ca3af;font-size:11px;margin-top:16px;text-align:center;">
     Sent by RangeMeridian On-Call. ${severity === "P0" ? "15-minute" : "60-minute"} ack deadline is running.
@@ -176,7 +176,7 @@ export async function notifyOnCall(
         to: founderEmails,
         subject: `🔴 [${severity}] RangeMeridian On-Call — ${title}`,
         html,
-        text: `${severity}: ${title}\n\n${body}\n\nOpen cockpit: ${appUrl}/founder/intelligence`,
+        text: `${severity}: ${title}\n\n${body}\n\nOpen The Letter: ${appUrl}/founder`,
         organizationId: orgId ?? undefined,
       });
       result.emailSent = r.success;

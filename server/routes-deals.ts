@@ -989,26 +989,6 @@ export function registerDealRoutes(app: Express): void {
         } catch { /* non-fatal */ }
       }
 
-      // Push notification when deal is accepted (T61)
-      if (validated.status === "accepted" && existingDeal.status !== "accepted") {
-        setImmediate(async () => {
-          try {
-            const { notifyDealAccepted } = await import("./services/pushNotificationService");
-            const user = req.user;
-            const userId = user?.id ?? user?.id;
-            if (userId) {
-              const property = await storage.getProperty(org.id, deal.propertyId);
-              await notifyDealAccepted(
-                org.id,
-                userId,
-                deal.id,
-                (property as any)?.address || `Property #${deal.propertyId}`
-              );
-            }
-          } catch (_) {}
-        });
-      }
-      
       res.json(deal);
     } catch (err) {
       // The deal moved on between this route's read and the write: the

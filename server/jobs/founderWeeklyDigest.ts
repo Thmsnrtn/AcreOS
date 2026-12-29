@@ -889,15 +889,15 @@ ${data.growth.highActivityOrgs.length > 0 ? `
 
 <!-- CTA -->
 <div style="text-align:center;margin:24px 0;">
-  <a href="${appUrl}/founder/intelligence" style="display:inline-block;background:#1e3a5f;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;margin-right:12px;">Open Founder Dashboard →</a>
-  <a href="${appUrl}/founder/inbox" style="display:inline-block;background:#f1f5f9;color:#374151;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Decisions Inbox (${data.operations.pendingDecisions})</a>
+  <a href="${appUrl}/founder" style="display:inline-block;background:#1e3a5f;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;margin-right:12px;">Open The Letter →</a>
+  <a href="${appUrl}/founder/decisions" style="display:inline-block;background:#f1f5f9;color:#374151;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Decisions (${data.operations.pendingDecisions})</a>
 </div>
 
 <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:20px;">
   RangeMeridian Founder Weekly Digest · Auto-generated ${format(data.generatedAt, "MMMM d, yyyy 'at' h:mm a 'CT'")}<br>
   This email is sent only to verified founder email addresses.<br>
-  <a href="${appUrl}/founder/intelligence" style="color:#9ca3af;">View live dashboard</a> ·
-  <a href="${appUrl}/settings/notifications" style="color:#9ca3af;">Manage preferences</a>
+  <a href="${appUrl}/founder" style="color:#9ca3af;">Open The Letter</a> ·
+  <a href="${appUrl}/settings?tab=notifications" style="color:#9ca3af;">Manage preferences</a>
 </p>
 </body>
 </html>`;
@@ -943,7 +943,7 @@ export async function sendFounderWeeklyDigest(): Promise<{ sent: number; failed:
           to: email,
           subject,
           html,
-          text: `RangeMeridian Weekly Digest (${data.weekOf})\n\nStatus: ${data.overallVibe.toUpperCase()} — ${data.vibeStatement}\n\nRevenue: ${data.revenue.mrrCents == null ? "MRR not measured" : `${fmtCents(data.revenue.mrrCents)} ${LIST_PRICE_MRR_LABEL}`} | AI Cost: ${fmtCents(data.aiCosts.totalCostCentsThisWeek)}/wk | ${data.automation.successRate.toFixed(0)}% job success rate\n\nFounder actions needed: ${data.founderActions.length}\n\nRan on its own this week: ${ranOnItsOwn.length} (undo in Decisions: ${appUrl}/founder/decisions)\n\nOpen dashboard: ${appUrl}/founder/intelligence`,
+          text: `RangeMeridian Weekly Digest (${data.weekOf})\n\nStatus: ${data.overallVibe.toUpperCase()} — ${data.vibeStatement}\n\nRevenue: ${data.revenue.mrrCents == null ? "MRR not measured" : `${fmtCents(data.revenue.mrrCents)} ${LIST_PRICE_MRR_LABEL}`} | AI Cost: ${fmtCents(data.aiCosts.totalCostCentsThisWeek)}/wk | ${data.automation.successRate.toFixed(0)}% job success rate\n\nFounder actions needed: ${data.founderActions.length}\n\nRan on its own this week: ${ranOnItsOwn.length} (undo in Decisions: ${appUrl}/founder/decisions)\n\nOpen The Letter: ${appUrl}/founder`,
         });
         sent++;
         logger.info(`[FounderDigest] Sent weekly digest to ${email}`);

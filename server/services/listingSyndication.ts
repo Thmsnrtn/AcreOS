@@ -12,7 +12,6 @@
  */
 
 import logger from "../utils/logger";
-import { appOrigin } from "../utils/appOrigin";
 import type { BusinessType } from "./onboarding";
 import { clock } from "../utils/clock";
 import type { PropertyListing } from "@shared/schema";
@@ -499,7 +498,8 @@ export interface NormalizedListing {
   contactName: string;
   contactPhone?: string;
   contactEmail?: string;
-  listingUrl: string;
+  /** A public page for the listing, when the seller has one. The app has none to offer. */
+  listingUrl?: string;
   apn?: string;
 }
 
@@ -704,9 +704,9 @@ Property Details:
 • Zoning: ${listing.zoning || "Check with county"}
 • APN: ${listing.apn || "See listing"}
 
-View more photos and details: ${listing.listingUrl}
+${listing.listingUrl ? `View more photos and details: ${listing.listingUrl}
 
-Contact: ${listing.contactName}
+` : ""}Contact: ${listing.contactName}
 ${listing.contactPhone ? `Phone: ${listing.contactPhone}` : ""}
 ${listing.contactEmail ? `Email: ${listing.contactEmail}` : ""}
   `.trim();
@@ -885,7 +885,6 @@ export async function buildNormalizedListing(
     contactName: org?.name || "Real Estate Professional",
     contactPhone: org?.phone,
     contactEmail: org?.email,
-    listingUrl: `${appOrigin()}/properties/${property.id}`,
     apn: property.apn,
     ...overrides,
   };

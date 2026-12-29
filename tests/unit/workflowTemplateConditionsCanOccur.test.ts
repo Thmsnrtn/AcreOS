@@ -52,6 +52,8 @@ import {
 } from "../../server/services/workflow-engine";
 import { emitDealStageChanged } from "../../server/services/dealEvents";
 import { emitLeadUpdated } from "../../server/services/leadEvents";
+import { emitRentPaymentReceived } from "../../server/services/rentalEvents";
+import { emitBorrowerPaymentReceived } from "../../server/services/borrower/portalPaymentPosting";
 
 type Condition = NonNullable<WorkflowTemplate["trigger"]["conditions"]>[number];
 type Emitted = WorkflowEventData;
@@ -79,6 +81,19 @@ const DRIVERS: Record<string, () => void> = {
         const row = { ...columns, id: ++id, firstName: "Ana", lastName: "Ruiz" };
         emitLeadUpdated(7, { ...row, status: from }, { ...row, status: to }, ["status"]);
       }
+  },
+  // Two books, one event: a loan payment and a month's rent.
+  "payment.received": () => {
+    const at = new Date("2026-12-01T12:00:00Z");
+    for (const source of ["operator_recorded", "ach_autopay"])
+      emitBorrowerPaymentReceived({
+        organizationId: 7, noteId: 3, paymentId: 9, source, amountCents: 50_000, principalCents: 40_000, interestCents: 10_000,
+        lateFeeCents: 0, scheduledPaymentCents: 50_000, paymentMethod: "check", paymentDate: at, dueDate: at, remainingBalanceCents: 900_000,
+      } as Parameters<typeof emitBorrowerPaymentReceived>[0]);
+    emitRentPaymentReceived({
+      organizationId: 7, leaseId: "lease", paymentId: "pay", rentChargeId: null, amountCents: 120_000, isPartial: false, payorType: "tenant",
+      method: "check", receivedAt: "2026-12-01", dueDate: "2026-12-01", chargeAmountCents: 120_000, chargeBalanceAfterCents: 0, legalPosture: null,
+    });
   },
 };
 
@@ -227,6 +242,21 @@ describe("rows installed with the old conditions run on the corrected ones", () 
     // Same name, same number of conditions, a different value: an edit.
     const edited = await run(byId("tpl_acquisition_closed").name, [{ field: "newStage", operator: "equals", value: "cancelled" }]);
     expect(new Set(edited.map((e) => e.data.newStage))).toEqual(new Set(["cancelled"]));
+  });
+});
+
+describe("a loan's receipt is for loan payments", () => {
+  const t = byId("tpl_note_payment_received_receipt");
+  const sources = (events: Emitted[]) => events.map((e) => e.data.source);
+
+  it("rent fires the same event and does not run it, installed before or after 2026-12-28", async () => {
+    const events = emittedFor("payment.received");
+    expect(sources(events)).toEqual(["operator_recorded", "ach_autopay", "rent_ledger"]);
+    const loans = ["operator_recorded", "ach_autopay"];
+    expect(sources(await eventsThatRun(t, events))).toEqual(loans);
+    expect(sources(await eventsThatRun({ name: t.name, trigger: { event: "payment.received" } }, events))).toEqual(loans);
+    // The customer's own rule on "Payment received" still hears both.
+    expect(await eventsThatRun({ name: "Mine", trigger: { event: "payment.received" } }, events)).toHaveLength(3);
   });
 });
 

@@ -1043,7 +1043,11 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     description:
       "On every payment received, email the borrower a payment receipt, log a Pax notification, and bump the on-time-payment streak (powers the reperforming threshold).",
     category: "notes",
-    trigger: { event: "payment.received" },
+    // Rent fires the same event, about a tenant and no note.
+    trigger: {
+      event: "payment.received",
+      conditions: [{ field: "source", operator: "not_equals", value: "rent_ledger" }],
+    },
     actions: [
       {
         id: "action_payment_receipt_email",
@@ -1987,7 +1991,8 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
 type TriggerCondition = NonNullable<WorkflowTemplate["trigger"]["conditions"]>[number];
 
 /**
- * The conditions four templates shipped with until 2026-12-22, which named
+ * The conditions four templates shipped with until 2026-12-22 (a fifth is
+ * dated below), which named
  * stages and types that do not exist (or, for the rehab kickoff, named none).
  * Installing copies the trigger onto the customer's workflow row, so rows
  * installed before then still hold them. A row that still carries its
@@ -2002,6 +2007,8 @@ const RETIRED_TEMPLATE_CONDITIONS: Readonly<Record<string, readonly TriggerCondi
     { field: "dealType", operator: "equals", value: "owner_finance" },
   ],
   tpl_fix_flip_rehab_kickoff: [],
+  // Until 2026-12-28: ran on rent payments as well.
+  tpl_note_payment_received_receipt: [],
 };
 
 function effectiveConditions(workflow: Workflow): readonly TriggerCondition[] {

@@ -59,7 +59,14 @@ function declaredRoutes(): Set<string> {
   // founder-routes.tsx (P1-9 / X-2). Server-emitted /founder/* links resolve
   // against the latter.
   const app = routeTreeSource();
-  return new Set([...app.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]));
+  const pages = new Set([...app.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]));
+  // And the pages the server answers itself: the unsubscribe page, a mailed
+  // letter's code. Read from their registrations, so removing one breaks its link.
+  for (const file of ["server/routes-deliverability.ts", "server/routes/public-qr-redirect.ts"]) {
+    const src = stripComments(fs.readFileSync(path.join(ROOT, file), "utf8"));
+    for (const m of src.matchAll(/\bapp\.get\("(\/(?!api\/)[^"]+)"/g)) pages.add(m[1]);
+  }
+  return pages;
 }
 
 /**
@@ -94,6 +101,26 @@ const DESTINATION_FIELDS = /\b(actionUrl|deeplink|deepLink|ctaHref|ctaUrl|linkUr
 const LOOSE_FIELDS = /\b(link|url|href)\s*:\s*"(\/[^"]*)"/g;
 const NOT_A_PAGE = /^\/(api|webhook|assets|static|uploads|public)\b/;
 
+/**
+ * FULL links: `${appUrl}/deals/${id}`. Added 2026-12-29. The two scans above
+ * read a bare path in a named field, so every link in every EMAIL was outside
+ * them, and the weekly digest's own button still opened a deleted page while
+ * this file was green.
+ *
+ * A host is ours when it names our origin, or is a name the same file gives
+ * our origin to. A `${…}` inside the path stands for one segment and matches
+ * only a `:param`, never a page that happens to have that many segments.
+ */
+const FULL_LINK = /\$\{((?:[^{}`]|\{[^{}]*\})*)\}(\/[a-zA-Z](?:\$\{[^{}]*\}|[^\s"'`<>)\\$])*)/g;
+const OUR_ORIGIN = /\b(?:appOrigin|APP_ORIGIN|APP_URL|PUBLIC_APP_URL|PUBLIC_BASE_URL|appUrl|appBaseUrl)\b/;
+const A_FILE = /\.[a-z0-9]{2,4}$/;
+
+function isOurs(host: string, src: string): boolean {
+  if (OUR_ORIGIN.test(host)) return true;
+  if (!/^\w+$/.test(host)) return false;
+  return new RegExp(`\\b${host}\\s*=\\s*(?:[^;\\n]*\\b)?(?:appOrigin|APP_ORIGIN|APP_URL|PUBLIC_APP_URL)\\b`).test(src);
+}
+
 function serverFiles(): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
@@ -106,6 +133,18 @@ function serverFiles(): string[] {
   walk(path.join(ROOT, "server"));
   return out;
 }
+
+/**
+ * Links to pages that were never built, each unreachable today. SHRINK ONLY:
+ * build the page or remove the link before anything offers it, then delete the
+ * row. `client` is what a screen offering it would have to contain; none may.
+ */
+const NO_PAGE_YET: Array<{ file: string; target: string; client: RegExp; why: string }> = [
+  { file: "server/routes-closing.ts", target: "/shared/deal/*", client: /\/api\/deals\/[^"'`\n]*\/share\b/, why: "sharing a deal with an attorney: the server half exists, no screen offers it" },
+  { file: "server/routes-deal-rooms.ts", target: "/deal-rooms/*", client: /["'`]\/api\/deal-rooms/, why: "deal rooms are part of the marketplace, which stays shut before about 25 customers" },
+  { file: "server/services/metaAdsService.ts", target: "/properties/*", client: /\/api\/founder\/meta-ads/, why: "our own ad account, founder only: an ad needs a public page for the parcel first" },
+];
+const notBuilt = (l: Emitted) => NO_PAGE_YET.some((r) => l.where.startsWith(`${r.file}:`) && r.target === l.target);
 
 interface Emitted {
   where: string;
@@ -126,6 +165,11 @@ function emittedLinks(): Emitted[] {
         const line = src.slice(0, m.index).split("\n").length;
         out.push({ where: `${rel}:${line}`, target });
       }
+    }
+    for (const m of src.matchAll(FULL_LINK)) {
+      const target = m[2].replace(/\$\{[^{}]*\}/g, "*").split(/[?#]/)[0].replace(/[.,;]$/, "");
+      if (!isOurs(m[1], src) || NOT_A_PAGE.test(target) || A_FILE.test(target) || /^\/images\//.test(target)) continue;
+      out.push({ where: `${rel}:${src.slice(0, m.index).split("\n").length}`, target });
     }
   }
   return out;
@@ -153,8 +197,18 @@ describe("every client path the server sends someone to actually resolves", () =
     expect(resolves("/nope", sample)).toBe(false);
   });
 
+  it("reads links written with our whole address, not only bare paths (vacuity guard)", () => {
+    const from = (file: string) => links.filter((l) => l.where.startsWith(file)).map((l) => l.target);
+    // A template, a name given the origin, the origin itself, and a config field.
+    expect(from("server/jobs/founderWeeklyDigest.ts")).toContain("/founder/decisions");
+    expect(from("server/services/oncall.ts").filter((t) => t === "/founder")).toHaveLength(3);
+    expect(from("server/services/alertPolicy.ts").length).toBeGreaterThan(2);
+    expect(from("server/services/unsubscribeTokens.ts"), "a page the server itself answers").toEqual(["/u/*"]);
+    expect(resolves("/properties/*", new Set(["/properties/compare"])), "an id is not the word compare").toBe(false);
+  });
+
   it("no server-emitted link points at a route that does not exist", () => {
-    const broken = links.filter((l) => !resolves(l.target, routes));
+    const broken = links.filter((l) => !resolves(l.target, routes) && !notBuilt(l));
     expect(
       broken.map((b) => `${b.where} -> ${b.target}`).join("\n"),
       "the server sends someone to a path App.tsx has no <Route> for, so they " +
@@ -165,6 +219,22 @@ describe("every client path the server sends someone to actually resolves", () =
         "gone, remove the card or re-point it at the surface that now owns the " +
         "content; do NOT point it at an approximation, which looks fixed.",
     ).toBe("");
+  });
+});
+
+describe("links to pages that were never built", () => {
+  const client = (function read(dir: string): string {
+    return fs.readdirSync(dir, { withFileTypes: true }).map((e) => {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) return read(p);
+      return /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? stripComments(fs.readFileSync(p, "utf8")) : "";
+    }).join("\n");
+  })(path.join(ROOT, "client/src"));
+
+  it.each(NO_PAGE_YET.map((r) => [r.target, r] as const))("%s is still sent from where the row says, and no screen offers it", (_target, row) => {
+    expect(emittedLinks().some((l) => l.where.startsWith(`${row.file}:`) && l.target === row.target), "stale row: delete it").toBe(true);
+    expect(client.length, "read no client source").toBeGreaterThan(1_000_000);
+    expect(client, `a screen now offers a link that opens nothing: ${row.why}`).not.toMatch(row.client);
   });
 });
 
@@ -231,7 +301,9 @@ describe("no server-emitted link points at a route a flag can hide", () => {
   });
 
   it("nothing the server emits lands on one", () => {
-    const gated = emittedLinks().filter((l) => flagged.has(l.target));
+    // The marketplace's own bid notice links to the marketplace. It can only be
+    // sent by a bid, and the routes that take one are refused behind the same flag.
+    const gated = emittedLinks().filter((l) => flagged.has(l.target) && !(l.where.startsWith("server/routes-marketplace.ts:") && l.target === "/marketplace"));
     expect(
       gated.map((g) => `${g.where} -> ${g.target}`).join("\n"),
       "the server sends someone to a flag-gated route. FlaggedRoute withholds " +
@@ -289,7 +361,7 @@ describe("the specific ones that were broken stay fixed", () => {
     expect(digest, "the digest links every anomaly to one page again").not.toContain(
       '"/admin/alerts"',
     );
-    expect(digest).not.toContain('"/founder/intelligence"');
+    expect(digest).not.toContain("/founder/intelligence");
     // The fallback must exist, or a new category silently emits `undefined`.
     expect(digest, "the category map lost its fallback").toMatch(
       /ANOMALY_SURFACE\[category\]\s*\?\?\s*"\/founder"/,
@@ -300,7 +372,9 @@ describe("the specific ones that were broken stay fixed", () => {
     // This is the one that wakes a human. It opened /founder/intelligence,
     // which has no route.
     const oncall = read("server/services/oncall.ts");
-    expect(oncall).not.toContain('"/founder/intelligence"');
+    // 2026-12-29: and so did the button and the text link in its email, which
+    // `"/founder/intelligence"` in quotes never matched.
+    expect(oncall).not.toContain("/founder/intelligence");
     expect(oncall).toContain('url: "/founder"');
   });
 
