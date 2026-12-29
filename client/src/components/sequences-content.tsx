@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
@@ -25,14 +26,14 @@ import { useUserPermissions } from "@/hooks/use-organization";
 
 type SequenceWithSteps = CampaignSequence & { steps: SequenceStep[] };
 /**
- * What a saved enrollment trigger is called on screen. Nothing reads the two
- * automatic ones, so they are no longer offered; a sequence already saved with
- * one stays readable and says it is not automatic. Whether they should ever
- * enroll leads is the founder's decision (hunt finding, 2026-12-21).
+ * What a saved enrollment trigger is called on screen. `new_lead` starts for
+ * leads added one at a time, never for an import (founder decision 2026-12-28;
+ * server/services/sequenceEnrollment.ts). Nothing reads `stage_change`, so it
+ * is not offered; a sequence already saved with it says it is not automatic.
  */
 const TRIGGER_LABELS: Record<string, string> = {
   manual: "You enroll leads",
-  new_lead: "When new lead is created (not automatic)",
+  new_lead: "Each new seller lead",
   stage_change: "When lead stage changes (not automatic)",
 };
 const triggerLabel = (trigger: string) => TRIGGER_LABELS[trigger] ?? `${trigger} (not automatic)`;
@@ -309,17 +310,33 @@ export function SequencesContent() {
                     data-testid="input-sequence-name"
                   />
                 </div>
-                <div className="space-y-2">
-                  <p className="text-sm font-medium">Who gets this sequence</p>
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">Who gets this sequence</legend>
+                  <RadioGroup
+                    value={formData.enrollmentTrigger}
+                    onValueChange={(v) => setFormData({ ...formData, enrollmentTrigger: v as typeof formData.enrollmentTrigger })}
+                    aria-label="Who gets this sequence"
+                  >
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem value="manual" id="trigger-manual" data-testid="radio-trigger-manual" />
+                      <Label htmlFor="trigger-manual">Leads you choose</Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem value="new_lead" id="trigger-new-lead" data-testid="radio-trigger-new-lead" />
+                      <Label htmlFor="trigger-new-lead">Each new seller lead too</Label>
+                    </div>
+                  </RadioGroup>
                   <p className="text-sm text-muted-foreground" data-testid="text-enrollment-how">
-                    You choose. After saving, use Enroll leads on the sequence. RangeMeridian does not add leads on its own.
+                    {formData.enrollmentTrigger === "new_lead"
+                      ? "Starts for each seller lead you or a teammate adds by hand, or asks Pax to add, once this sequence is on. These messages really go out. An imported list never starts it."
+                      : "After saving, use Enroll leads on the sequence."}
                   </p>
-                  {formData.enrollmentTrigger !== "manual" && (
+                  {formData.enrollmentTrigger === "stage_change" && (
                     <p className="text-sm text-acr-warn" data-testid="text-trigger-not-automatic">
                       Saved as: {triggerLabel(formData.enrollmentTrigger)}. No lead has been added by it.
                     </p>
                   )}
-                </div>
+                </fieldset>
               </div>
 
               <div className="space-y-2">

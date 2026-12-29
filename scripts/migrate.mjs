@@ -17059,6 +17059,10 @@ $mig0329$;`,
   // migrations/0331_subdivision_plans_road_feet_numeric.sql.
   `-- destructive-reviewed: widens integer to numeric; every stored whole number is kept exactly, no row is lost or altered | rollback: ALTER COLUMN "total_road_feet" TYPE integer USING round("total_road_feet")::integer (rounds any fractional total written since)
 ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USING "total_road_feet"::numeric`,
+  // 0332 — leads.mail_opt_out_date: a lead who asked for no more letters
+  // (founder decision 2026-12-28). Mirrors
+  // migrations/0332_leads_mail_opt_out_date.sql.
+  `ALTER TABLE "leads" ADD COLUMN IF NOT EXISTS "mail_opt_out_date" timestamp`,
   // 0334 — a rent charge can be voided and a rent late fee waived. Adds
   // columns and widens one unique key; no row changes. Mirrors migrations/0334_rent_charge_corrections.sql.
   `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_at" timestamp with time zone`,

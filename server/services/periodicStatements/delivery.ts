@@ -57,6 +57,7 @@
 
 import { db } from "../../db";
 import { appOrigin } from "../../utils/appOrigin";
+import { escapeHtml } from "../seo/serverHead";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import {
   periodicStatements,
@@ -128,6 +129,9 @@ export interface BuiltStatementEmail {
 }
 
 /**
+ * The borrower knows their lender, not us, so the subject, the heading and the
+ * first line carry the organization's name (founder decision 2026-12-28).
+ *
  * Pure builder — returns the subject + text + html + the PDF deep link.
  * Exposed for unit tests so we can assert the body composition without
  * touching SES.
@@ -141,6 +145,7 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
   const { borrowerFirstName, orgName, statement } = input;
   const appUrl = resolveAppUrl();
   const monthYear = cycleMonthYear(statement.cycleStart);
+  const htmlName = escapeHtml(orgName);
   // Deep link goes to the portal page (where the borrower is asked to
   // sign in if their session has expired). The portal page can then
   // resolve the statement and offer the PDF. Linking straight to the
@@ -150,14 +155,14 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
 
   const greeting = borrowerFirstName ? `Hi ${borrowerFirstName},` : "Hi,";
 
-  const subject = `Your RangeMeridian statement for ${monthYear} is ready`;
+  const subject = `Your ${monthYear} statement from ${orgName} is ready`;
 
   // Plain-text alternative — required for deliverability + accessibility.
   // No marketing language; factual, mechanism-describing, never advisory.
   const text = [
     greeting,
     "",
-    `Your ${monthYear} statement is ready in the RangeMeridian borrower portal.`,
+    `Your ${monthYear} statement from ${orgName} is ready in your borrower portal.`,
     "",
     `Amount due: ${fmtUsd(statement.amountDueCents)}`,
     `Due date: ${statement.dueDate}`,
@@ -178,10 +183,10 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
     <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
     <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1f2937; max-width: 560px; margin: 0 auto; padding: 24px; background: #ffffff;">
       <div style="padding: 16px 0; border-bottom: 1px solid #e5e7eb;">
-        <span style="font-weight: 700; font-size: 16px; color: #18181b;">RangeMeridian</span>
+        <span style="font-weight: 700; font-size: 16px; color: #18181b;">${htmlName}</span>
       </div>
       <h1 style="font-size: 20px; font-weight: 600; margin: 24px 0 8px;">Your ${monthYear} statement is ready</h1>
-      <p style="line-height: 1.6; margin: 0 0 16px;">${greeting}</p>
+      <p style="line-height: 1.6; margin: 0 0 16px;">${escapeHtml(greeting)}</p>
       <p style="line-height: 1.6; margin: 0 0 16px;">Your ${monthYear} statement is available in your borrower portal.</p>
       <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin: 16px 0; font-size: 14px;">
         <div style="margin-bottom: 4px;"><strong>Amount due:</strong> ${fmtUsd(statement.amountDueCents)}</div>
@@ -191,7 +196,7 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
         <a href="${pdfUrl}" style="background: #18181b; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">View statement</a>
       </div>
       <p style="color: #6b7280; font-size: 12px; line-height: 1.6; border-top: 1px solid #e5e7eb; padding-top: 16px; margin-top: 24px;">
-        Sent by ${orgName} via RangeMeridian.<br>
+        Sent by ${htmlName} via RangeMeridian.<br>
         RangeMeridian — physical address pending LLC formation (#154).
       </p>
     </body>
@@ -604,7 +609,7 @@ export async function notifyStatementGenerated(
 
   const built = buildStatementEmail({
     borrowerFirstName,
-    orgName: org?.name ?? "Your lender",
+    orgName: org?.name ?? "your lender",
     statement,
   });
 

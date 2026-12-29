@@ -211,6 +211,7 @@ const OPEN_PAYLOAD_LEAD_WRITERS: Record<string, { count: number; why: string }> 
   "server/storage/leadRepo.ts": { count: 4, why: "createLead/createLeadsBatch via leadInsertRow, updateLead/bulkUpdateLeads via leadUpdatePayload — both strip the language keys (asserted below)" },
   "server/api-v1/leads.ts": { count: 2, why: "mapCreateInput / mapUpdateInput copy a fixed list of snake_case fields; no language field" },
   "server/routes-bulk.ts": { count: 1, why: "allowedUpdates = status / assignedTo / tags only" },
+  "server/services/leads/fillBlanks.ts": { count: 1, why: "blanksToFill copies a fixed list: the owner's name, the mailing address, the parcel's facts and the parcel-state note" },
   "server/routes-leads.ts": { count: 1, why: "csv-import row: explicit fields plus a DNC-flag spread of fixed keys" },
   "server/services/leadEnrichment.ts": { count: 1, why: "parcelCols: propertyAddress / county / apn copied from the linked property" },
   "server/services/onboardingEnhancements.ts": { count: 1, why: "fixed sample fixtures" },

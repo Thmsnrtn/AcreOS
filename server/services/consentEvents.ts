@@ -30,6 +30,8 @@ export type ConsentSource =
   // Not written consent and not a double opt-in: it restores what the STOP
   // suspended. Only the inbound keyword handler records it.
   | "inbound_start"
+  // They wrote "stop calling me" in a reply to an email (services/channelStop.ts).
+  | "inbound_email_stop"
   | "admin_manual";
 
 /**
