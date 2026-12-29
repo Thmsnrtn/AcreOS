@@ -464,7 +464,7 @@ describe.runIf(realDbAvailable)("corrections on a carried note (real DB, real ro
       seasoning: await getNoteSeasoning(orgId),
       digest: await weeklyDigestFigures(orgId, new Date("2026-01-01T00:00:00Z")),
       pax: await readFinanceSummaryForPax(orgId),
-      pnl: await getPortfolioPnl(orgId, year.startDate, year.endDate),
+      pnl: await getPortfolioPnl(orgId, "2026-01-01", "2027-12-31"),
       executive: await storage.getExecutiveMetrics(orgId, year),
       revenue: await revenue(),
     });

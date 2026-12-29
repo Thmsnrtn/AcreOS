@@ -105,6 +105,8 @@ import {
 } from "./utils/borrowerSessionSecret";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
+import { isCalendarDate } from "@shared/dates/calendar";
+import { dayIn } from "@shared/dates/periods";
 
 // ─────────────────────────────────────────────────────────────────────
 // Borrower ACH autopay (Wave C — "money moves")
@@ -1811,14 +1813,14 @@ export function registerBorrowerRoutes(app: Express): void {
       
       // Filter payments by date range if provided
       let filteredPayments = allPayments.filter(paymentCounts);
-      if (startDate) {
-        const start = new Date(startDate as string);
-        filteredPayments = filteredPayments.filter(p => new Date(p.paymentDate) >= start);
+      // By calendar day where the lender is, both ends included: the last day
+      // was dropped whole, because "through December 31" stopped as it began.
+      const paidOn = (p: { paymentDate: Date }) => dayIn(new Date(p.paymentDate), org?.timezone);
+      for (const day of [startDate, endDate]) {
+        if (day && !(typeof day === "string" && isCalendarDate(day))) return Errors.badRequest(res, "startDate and endDate must be real dates (YYYY-MM-DD)");
       }
-      if (endDate) {
-        const end = new Date(endDate as string);
-        filteredPayments = filteredPayments.filter(p => new Date(p.paymentDate) <= end);
-      }
+      if (startDate) filteredPayments = filteredPayments.filter((p) => paidOn(p) >= String(startDate).slice(0, 10));
+      if (endDate) filteredPayments = filteredPayments.filter((p) => paidOn(p) <= String(endDate).slice(0, 10));
       
       // Calculate totals
       const sumDollars = (amounts: Array<string | number | null>) =>
@@ -1900,7 +1902,7 @@ export function registerBorrowerRoutes(app: Express): void {
           nextPaymentAmount: Number(note.monthlyPayment),
           autopayEnabled: note.autoPayEnabled || false,
           payments: filteredPayments.map(p => ({
-            date: p.paymentDate,
+            date: paidOn(p),
             amount: Number(p.amount),
             principal: Number(p.principalAmount),
             interest: Number(p.interestAmount),

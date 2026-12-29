@@ -275,7 +275,7 @@ export function renderBorrowerStatementPdf(data: BorrowerStatementData): Buffer 
           doc.addPage();
           y = 20;
         }
-        doc.text(format(new Date(p.date), "MM/dd/yy"), 14, y);
+        doc.text(format(typeof p.date === "string" ? parseISO(p.date) : p.date, "MM/dd/yy"), 14, y);
         doc.text(usd(p.amount), 50, y);
         doc.text(usd(p.principal), 80, y);
         doc.text(usd(p.interest), 110, y);

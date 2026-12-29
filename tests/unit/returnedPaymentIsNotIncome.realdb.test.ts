@@ -14,6 +14,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
+import { dayIn } from "../../shared/dates/periods";
 
 useRealDb("returnedPaymentIsNotIncome");
 
@@ -79,7 +80,8 @@ describeReal("money that came back was never received (real DB)", () => {
     const { readFinanceSummaryForPax } = await import("../../server/services/paxAccountReads");
     const report = await generateAnnualInterestReport(orgId, paidAt.getFullYear());
     expect(report.notes.find((n) => n.noteId === noteId)).toMatchObject({ interestCollected: 100, principalCollected: 200 });
-    expect((await getPortfolioPnl(orgId, from, to)).totals.interestIncome).toBe(100);
+    // 2026-12-29: the report takes the first and last DAY now, not two instants.
+    expect((await getPortfolioPnl(orgId, dayIn(from, null), dayIn(to, null))).totals.interestIncome).toBe(100);
     const pax = await readFinanceSummaryForPax(orgId, { now: paidAt });
     expect(pax.incomeRecorded).toMatchObject({ totalReceived: 300, interest: 100 });
   });

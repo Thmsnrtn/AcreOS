@@ -12,6 +12,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { getPortfolioPnl } from "./services/portfolioPnl";
 import { clock } from "./utils/clock";
+import { dayIn } from "@shared/dates/periods";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -21,8 +22,8 @@ const router = Router();
 router.get("/", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const year = clock.now().getFullYear();
-    const report = await getPortfolioPnl(org.id, new Date(year, 0, 1), new Date(year, 11, 31, 23, 59, 59));
+    const year = Number(dayIn(clock.now(), org.timezone).slice(0, 4));
+    const report = await getPortfolioPnl(org.id, `${year}-01-01`, `${year}-12-31`);
     res.json({ report });
   } catch (err) {
     Errors.internal(res, err);
@@ -32,7 +33,7 @@ router.get("/", isAuthenticated, getOrCreateOrg, async (req: Request, res: Respo
   // periods — registered BEFORE /:year so the literal path wins (2026-07-11 route-order sweep).
 // List available reporting years (current year minus 5)
 router.get("/periods", isAuthenticated, getOrCreateOrg, (req: Request, res: Response) => {
-  const currentYear = clock.now().getFullYear();
+  const currentYear = Number(dayIn(clock.now(), req.organization.timezone).slice(0, 4));
   const years = Array.from({ length: 6 }, (_, i) => currentYear - i);
   res.json({ years });
 });
@@ -45,7 +46,7 @@ router.get("/:year", isAuthenticated, getOrCreateOrg, async (req: Request, res: 
     if (isNaN(year) || year < 2000 || year > 2100) {
       return sendError(res, 400, "BAD_REQUEST", "Invalid year");
     }
-    const report = await getPortfolioPnl(org.id, new Date(year, 0, 1), new Date(year, 11, 31, 23, 59, 59));
+    const report = await getPortfolioPnl(org.id, `${year}-01-01`, `${year}-12-31`);
     res.json({ report });
   } catch (err) {
     Errors.internal(res, err);
