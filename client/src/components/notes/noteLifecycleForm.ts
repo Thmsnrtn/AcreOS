@@ -1,6 +1,9 @@
 /** Small shared pieces of the note page's "terms, paid-through and ending" forms. */
 import { queryClient } from "@/lib/queryClient";
 
+export const PAYMENT_ESCROW_HELP =
+  "Say how much of it goes to taxes and insurance. Enter 0 if none does, or leave it blank if you don't know.";
+
 /**
  * "$1,234.50" to 123450, "5.25%" to 525. Null when it is not a plain number
  * with at most two decimals: a rate or price is never rounded for the person.

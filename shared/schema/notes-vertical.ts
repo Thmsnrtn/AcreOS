@@ -77,6 +77,10 @@ export const acquiredNotes = pgTable(
     interestRateBps: integer("interest_rate_bps").notNull(),
     termMonths: integer("term_months").notNull(),
     paymentAmountCents: bigint("payment_amount_cents", { mode: "number" }).notNull(),
+    // How much of `payment_amount_cents` is escrow (migration 0333). 0 = none
+    // of it. Null = not stated, and nothing guesses it: see
+    // shared/notes/paymentEscrow.ts.
+    paymentEscrowCents: bigint("payment_escrow_cents", { mode: "number" }),
     paymentDueDay: integer("payment_due_day").notNull(), // 1-31 (clamped on render for short months)
     originationDate: date("origination_date").notNull(),
     maturityDate: date("maturity_date").notNull(),
@@ -316,8 +320,8 @@ export const notePayments = pgTable(
     //   'extra_principal' — earmarked principal-only curtailment; no interest
     //                       split, doesn't advance the next-payment date.
     //   'payoff'          — final settle. Zeroes balance, sets status='paid_off'.
-    //   'nsf_reversal'    — back out a bounced payment; references
-    //                       originalPaymentId. Negative values restore balance.
+    //   'nsf_reversal'    — back out a bounced payment, or an
+    //                       'unapplied_apply' entry; references originalPaymentId. Negative values restore balance.
     //   'unapplied_apply' — apply previously held unapplied funds to a
     //                       regular payment. unappliedCents is negative.
     paymentType: text("payment_type").notNull().default("regular"),

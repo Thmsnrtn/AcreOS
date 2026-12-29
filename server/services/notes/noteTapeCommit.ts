@@ -125,6 +125,7 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
             interestRateBps: n.interestRateBps,
             termMonths: n.termMonths,
             paymentAmountCents: n.paymentAmountCents,
+            paymentEscrowCents: n.paymentEscrowCents,
             paymentDueDay: n.paymentDueDay,
             originationDate: n.originationDate,
             maturityDate: n.maturityDate,
