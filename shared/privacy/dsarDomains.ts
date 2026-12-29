@@ -92,9 +92,9 @@ export const DSAR_DOMAINS: readonly DsarDomainDecision[] = [
     domain: "ai_conversations",
     decision: "export",
     subjectKind: "user",
-    tables: ["ai_conversations"],
-    scope: "userId = String(userId)",
-    erasure: { action: "delete" }, // anonymizeUser step 5a
+    tables: ["ai_conversations", "ai_messages"],
+    scope: "userId = String(userId); of the messages, only those the person wrote (role = user), not Pax's replies",
+    erasure: { action: "delete" }, // anonymizeUser step 5a; ai_messages go with their conversation (cascade)
   },
   {
     domain: "push_subscriptions",
