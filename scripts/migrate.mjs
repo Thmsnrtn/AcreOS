@@ -17067,6 +17067,9 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   // stated, and nothing fills it in. Mirrors
   // migrations/0333_acquired_notes_payment_escrow.sql.
   `ALTER TABLE "acquired_notes" ADD COLUMN IF NOT EXISTS "payment_escrow_cents" bigint`,
+  // 0335 — document_analysis.summary: saved once instead of written again on
+  // every visit. Mirrors migrations/0335_document_analysis_summary.sql.
+  `ALTER TABLE "document_analysis" ADD COLUMN IF NOT EXISTS "summary" text`,
 ];
 
 if (LIST_STATEMENTS) {

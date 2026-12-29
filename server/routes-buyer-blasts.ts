@@ -632,7 +632,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
         if (!hasWritableValues({ ...parsed.data })) {
           return Errors.badRequest(res, "No fields to update");
         }
-        // The write (and the parent blast's repliedCount bump) is the shared
+        // The write (and the parent blast's reply count) is the shared
         // service — the Pax record_buyer_blast_response tool calls the same one.
         const row = await recordBlastRecipientResponse(orgId, routeParam(req.params.id), parsed.data);
         if (!row) return Errors.notFound(res, "Recipient");
