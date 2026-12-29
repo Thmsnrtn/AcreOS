@@ -449,6 +449,14 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
     await ok("put", path, { returned: { on: "2027-03-08", amountCents: 100_000 }, statement: null, kept: lines });
     await ok("put", path, none);
     expect(await read(inspected.id)).toMatchObject({ refunded_at: null, sent: null, refund: 130_000, deductions: lines, total: 20_000 });
+    // Other amounts, even with the same total, are no longer the inspection's.
+    for (const kept of [[{ description: "Typed by hand", amountCents: 90_000 }], [{ ...lines[0], amountCents: 90_000 }], [{ ...lines[0], description: "Typed" }], [...lines, ...lines], []]) {
+      await q(`UPDATE security_deposits SET move_out_inspection_id='${insp.id}', deductions='${JSON.stringify(lines)}' WHERE lease_id='${inspected.id}'`);
+      const res = await ok("put", path, { returned: { on: "2027-03-08", amountCents: 60_000 }, statement: null, kept });
+      expect(res.deposit.fromInspection, "the page says it will clear these too").toBe(false);
+      await ok("put", path, none);
+      expect(await read(inspected.id), JSON.stringify(kept)).toMatchObject({ refunded_at: null, refund: null, deductions: [], total: 0 });
+    }
 
     const typed = await lease({ status: "ended", end_date: "2027-02-28", security_deposit_cents: 150_000 });
     await tenantOn(typed.id);

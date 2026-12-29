@@ -22,6 +22,10 @@ type DepositReturnOutcome =
   | { kind: "refused"; code: string; reason: string }
   | { kind: "recorded"; deposit: LeaseDepositView };
 
+type KeptAmounts = ReadonlyArray<{ description: string; amountCents: number }>;
+const sameAmounts = (a: KeptAmounts, b: KeptAmounts): boolean =>
+  a.length === b.length && a.every((line, i) => line.description === b[i].description && line.amountCents === b[i].amountCents);
+
 export async function recordDepositReturn(args: {
   organizationId: number;
   leaseId: string;
@@ -69,6 +73,8 @@ export async function recordDepositReturn(args: {
       dispositionLetterDeliveryMethod: record.statement?.method ?? null,
       deductions: kept,
       deductionsTotalCents: keptTotalCents,
+      // Amounts typed over the inspection's are no longer the inspection's.
+      ...(sameAmounts(kept, existing?.deductions ?? []) ? {} : { moveOutInspectionId: null }),
       updatedAt: clock.now(),
     };
 

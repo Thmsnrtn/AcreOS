@@ -1594,7 +1594,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   // (services/rental/chargeCorrections.ts). Owner or admin only, with a reason,
   // like voiding a payment: both change what a ledger says a tenant owes.
   const correctChargeSchema = z.object({ reason: z.string().trim().min(3, "Say why").max(500) });
-  const correctCharge = (kind: "void" | "waive_late_fee") => async (req: AuthenticatedRequest, res: Response) => {
+  const correctCharge = async (kind: "void" | "waive_late_fee", req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
       const userId = getUserId(req);
@@ -1625,8 +1625,8 @@ export function registerRentLedgerRoutes(app: Express): void {
       return Errors.internal(res, err);
     }
   };
-  app.post("/api/rent-charges/:id/void", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), correctCharge("void"));
-  app.post("/api/rent-charges/:id/waive-late-fee", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), correctCharge("waive_late_fee"));
+  app.post("/api/rent-charges/:id/void", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => correctCharge("void", req, res));
+  app.post("/api/rent-charges/:id/waive-late-fee", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => correctCharge("waive_late_fee", req, res));
 
   app.get("/api/rent-charges/:id/late-fee-proposal", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {

@@ -218,6 +218,44 @@ describe.runIf(realDbAvailable)("a wholesaler's buyer list — real database", (
     expect((await listed(org)).buyers[0]).toMatchObject({ leadId: null, name: null, email: null });
   });
 
+  it("a buyer's reply can be corrected or taken back, and the blast counts it once", async () => {
+    const buyers: number[] = [];
+    for (const name of ["Bea", "Cal"]) buyers.push(await addBuyer(org, await addLead(org, name)));
+    const matched = await as(org).post("/api/ai/buyer-matching/match").send({ propertyId: property });
+    expect(matched.status, JSON.stringify(matched.body)).toBe(200);
+    const sent = await blast();
+    expect(sent.body.blast.sentCount).toBe(2);
+    const read = async () => (await as(org).get(`/api/buyer-blasts/${sent.body.blast.id}`)).body as { blast: { repliedCount: number }; recipients: Array<{ id: string; status: string; respondedAt: string | null }> };
+    const [bea, cal] = (await read()).recipients.map((r) => r.id);
+    const say = (id: string, status: string, by = org) => as(by).patch(`/api/buyer-blasts/recipients/${id}`).send({ status });
+
+    // There is nothing to take back yet.
+    expect((await say(bea, "sent")).status).toBe(404);
+
+    expect((await say(bea, "replied_interested")).status).toBe(200);
+    expect((await say(cal, "replied_interested")).status).toBe(200);
+    expect((await say(bea, "replied_not_interested")).status).toBe(200);
+    let now = await read();
+    expect(now.blast.repliedCount, "two buyers replied; one was corrected").toBe(2);
+    expect(now.recipients.find((r) => r.id === bea)?.status).toBe("replied_not_interested");
+
+    expect((await say(bea, "sent")).status).toBe(200);
+    now = await read();
+    expect(now.blast.repliedCount).toBe(1);
+    expect(now.recipients.find((r) => r.id === bea)).toMatchObject({ status: "sent", respondedAt: null });
+
+    // Delivery is the mail system's to report, and another team's blast is not ours to mark.
+    expect((await say(bea, "bounced")).status).toBe(422);
+    expect((await say(cal, "replied_not_interested", other)).status).toBe(404);
+    expect((await read()).blast.repliedCount).toBe(1);
+
+    // Replies to a second blast belong to that one.
+    const second = (await blast({ subject: "New land again" })).body.blast.id;
+    for (const r of (await as(org).get(`/api/buyer-blasts/${second}`)).body.recipients) expect((await say(r.id, "replied_interested")).status).toBe(200);
+    expect((await say(cal, "replied_interested")).status).toBe(200);
+    expect((await read()).blast.repliedCount).toBe(1);
+  });
+
   it("a sent blast stamps last contact on the buyers it reached and leaves a failed one unknown", async () => {
     const reached = await addBuyer(org, await addLead(org, "Yes"));
     const bounced = await addBuyer(org, await addLead(org, "No"));
