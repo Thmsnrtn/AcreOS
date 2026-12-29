@@ -190,6 +190,14 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         defaultChannels: { email: false, sms: false, push: true, inApp: true },
       },
       {
+        // 2026-12-29: its own switch, not the borrower's. A landlord with no
+        // notes has no reason to look under a borrower's dispute.
+        id: "finance.rent_dispute",
+        label: "A tenant disputes a rent payment",
+        description: "When a tenant disputes a card rent payment with their bank, and how the dispute ended",
+        defaultChannels: { email: false, sms: false, push: true, inApp: true },
+      },
+      {
         // B-7 (founder autopilot, 2026-11-19): a lender's Stripe onboarding
         // can sit in `currentlyDue` for days with nobody told — P3-4's
         // settlement leg failed three times at that wall. This event is

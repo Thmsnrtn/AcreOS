@@ -27,7 +27,9 @@
  * Not voidable here:
  *  - a payment collected through the landlord's Stripe checkout: that money
  *    really moved on the processor, so the correction is a refund there, not
- *    a ledger edit;
+ *    a ledger edit. Once Stripe says it went back, rentMoneyBack.ts reverses
+ *    it here with `moneyWentBack`: dated the day it went back, because the
+ *    landlord did have the money until then;
  *  - a reversal itself.
  *
  * MONEY POSTURE: a ledger writer only. It moves no funds.
@@ -38,6 +40,12 @@ import { clock } from "../../utils/clock";
 import type { RentLedgerTx } from "./paymentPosting";
 
 const VOID_ORDER_RULE = "void_reversal";
+/** The order rule on a reversal written because the money went back to the tenant. */
+export const MONEY_BACK_RULE = "money_back";
+/** The same, where the total came from asking Stripe, so it can hold a lost dispute as well as refunds. */
+export const MONEY_BACK_ASKED_RULE = "money_back_asked";
+/** The order rule on the part of a payment that stayed when the rest went back. It is not a new payment. */
+export const MONEY_KEPT_RULE = "money_kept";
 
 /** The operation key of the reversal that voids `paymentId`. */
 export const voidOperationKey = (paymentId: string): string => `void:${paymentId}`;
@@ -45,6 +53,10 @@ export const voidOperationKey = (paymentId: string): string => `void:${paymentId
 /** True for a reversal row written by `voidRentPayment`. */
 export const isVoidReversal = (p: Pick<RentPayment, "operationKey">): boolean =>
   typeof p.operationKey === "string" && p.operationKey.startsWith("void:");
+
+/** True for a reversal written because the money went back, not because the payment was a mistake. */
+export const isMoneyBack = (p: Pick<RentPayment, "operationKey" | "allocationOrderRule">): boolean =>
+  isVoidReversal(p) && (p.allocationOrderRule === MONEY_BACK_RULE || p.allocationOrderRule === MONEY_BACK_ASKED_RULE);
 
 export type VoidRefusalCode = "NOT_FOUND" | "IS_REVERSAL" | "ALREADY_VOIDED" | "COLLECTED_ONLINE";
 
@@ -70,6 +82,8 @@ export interface VoidedRentPayment {
   original: RentPayment;
   reversal: RentPayment;
   charges: VoidedCharge[];
+  /** What the payment had on each charge until now, in the order it was applied. */
+  lines: Array<{ chargeId: string; rent: number; fee: number; applied: number }>;
 }
 
 /**
@@ -78,7 +92,13 @@ export interface VoidedRentPayment {
  */
 export async function voidRentPayment(
   tx: RentLedgerTx,
-  input: { organizationId: number; paymentId: string; reason: string },
+  input: {
+    organizationId: number;
+    paymentId: string;
+    reason: string;
+    /** The money itself went back to the tenant on this day (rentMoneyBack.ts). */
+    moneyWentBack?: { on: string; note: string; askedStripe: boolean };
+  },
 ): Promise<VoidedRentPayment> {
   const [original] = await tx
     .select()
@@ -89,10 +109,11 @@ export async function voidRentPayment(
   if (isVoidReversal(original) || original.amountCents < 0) {
     throw new RentPaymentVoidRefused("IS_REVERSAL", "This row is itself a void; it cannot be voided.");
   }
-  if (original.stripePaymentIntentId) {
+  const orderRule = input.moneyWentBack ? (input.moneyWentBack.askedStripe ? MONEY_BACK_ASKED_RULE : MONEY_BACK_RULE) : VOID_ORDER_RULE;
+  if (original.stripePaymentIntentId && !input.moneyWentBack) {
     throw new RentPaymentVoidRefused(
       "COLLECTED_ONLINE",
-      "This payment came in through your Stripe rent checkout, so the money really moved. Refund it in your Stripe account; RangeMeridian will not edit the ledger to say it didn't.",
+      "This payment came in through your Stripe rent checkout, so the money really moved. Refund it in your Stripe account and this ledger will follow.",
     );
   }
   const [already] = await tx
@@ -168,7 +189,7 @@ export async function voidRentPayment(
       appliedCents: -line.applied,
       balanceBeforeCents: balanceBefore,
       balanceAfterCents: balanceAfter,
-      orderRule: VOID_ORDER_RULE,
+      orderRule,
     });
   }
 
@@ -185,16 +206,17 @@ export async function voidRentPayment(
       payorTenantId: original.payorTenantId,
       amountCents: -original.amountCents,
       // The same day as the original, so a period total is corrected in the
-      // period the payment was recorded in.
-      receivedAt: original.receivedAt,
+      // period the payment was recorded in. Money that went back later counts
+      // on the day it went.
+      receivedAt: input.moneyWentBack?.on ?? original.receivedAt,
       method: original.method,
       referenceNumber: original.referenceNumber,
       isPartial: false,
       acceptedDespitePartial: null,
       allocatedCents: -original.allocatedCents,
       unappliedCents: -original.unappliedCents,
-      allocationOrderRule: VOID_ORDER_RULE,
-      notes: `Void of the ${(original.amountCents / 100).toFixed(2)} payment recorded for ${String(original.receivedAt).slice(0, 10)}: ${reason}`,
+      allocationOrderRule: orderRule,
+      notes: input.moneyWentBack?.note ?? `Void of the ${(original.amountCents / 100).toFixed(2)} payment recorded for ${String(original.receivedAt).slice(0, 10)}: ${reason}`,
       operationKey: voidOperationKey(original.id),
     })
     .returning();
@@ -210,5 +232,5 @@ export async function voidRentPayment(
       .where(and(eq(rentCharges.id, c.chargeId), eq(rentCharges.organizationId, input.organizationId)));
   }
 
-  return { original, reversal, charges };
+  return { original, reversal, charges, lines: effective };
 }
