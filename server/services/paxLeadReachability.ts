@@ -24,7 +24,7 @@ export interface LeadReachability {
 
 type ReachabilityLead = Pick<
   Lead,
-  "tcpaConsent" | "doNotContact" | "optOutDate" | "phone" | "email" | "address" | "city" | "state" | "zip"
+  "tcpaConsent" | "doNotContact" | "optOutDate" | "mailOptOutDate" | "phone" | "email" | "address" | "city" | "state" | "zip"
 > & Partial<Pick<Lead, "firstName" | "lastName" | "notes" | "consentSource">>;
 
 function verdict(

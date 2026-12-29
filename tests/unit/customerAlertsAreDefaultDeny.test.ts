@@ -51,7 +51,7 @@ const FOUNDER_ONLY_TYPES = [
   "public_parcel_reports", "ensemble_cap", "county_market_rollup", "reconciliation_divergent",
   "vendorCredentialExpiry", "lcs_calibrator", "credit_pool_refund_failed", "autoTopUp", "email_byo_identity",
   "connect_endpoint_assertion", "clerk_domain_probe", "ai_calibration_failing", "autopilot_funnel_health",
-  "ai_provider_credit",
+  "ai_provider_credit", "running_costs_over_income",
 ] as const;
 
 /**
@@ -298,6 +298,7 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   // Dedupe or bookkeeping reads that serve nobody
   "server/services/alerting.ts": "internal",
   "server/services/alertPolicy.ts": "internal",
+  "server/services/finance/costWarning.ts": "internal", // its own type: was the founder told in the last 30 days?
   "server/services/unitEconomics.ts": "internal",
   "server/services/usageLimits.ts": "internal",
   "server/services/churnEngine.ts": "internal",

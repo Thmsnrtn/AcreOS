@@ -50,12 +50,15 @@ const LEAD_INSERT_SERVER_OWNED = ["id", "updatedAt", "deletedAt", "deletedBy", "
  * merge, a bulk edit, an importer — so a language could otherwise be set
  * from a name or place by configuration rather than code. The repository
  * drops these keys from every insert and update it performs.
+ *
+ * So is `mailOptOutDate`, the date someone asked for no more letters
+ * (services/channelStop.ts, 2026-12-28): nothing else may set or clear it.
  */
-const LEAD_OUTREACH_LANGUAGE_KEYS = ["outreachLanguage", "outreachLanguageSource", "outreachLanguageSetAt"] as const;
+const LEAD_OWN_WRITER_KEYS = ["outreachLanguage", "outreachLanguageSource", "outreachLanguageSetAt", "mailOptOutDate"] as const;
 
-function withoutOutreachLanguage<T extends object>(payload: T): T {
+function withoutOwnWriterKeys<T extends object>(payload: T): T {
   const row: Record<string, unknown> = { ...(payload as Record<string, unknown>) };
-  for (const key of LEAD_OUTREACH_LANGUAGE_KEYS) delete row[key];
+  for (const key of LEAD_OWN_WRITER_KEYS) delete row[key];
   return row as T;
 }
 
@@ -73,15 +76,15 @@ function withSealedTaxId<T extends object>(payload: T): T {
 }
 
 function leadInsertRow<T extends InsertLead & { organizationId: number }>(lead: T): T {
-  const row: Record<string, unknown> = withSealedTaxId(withoutOutreachLanguage({ ...lead }));
+  const row: Record<string, unknown> = withSealedTaxId(withoutOwnWriterKeys({ ...lead }));
   for (const key of LEAD_INSERT_SERVER_OWNED) delete row[key];
   if ("createdAt" in row && !(row.createdAt instanceof Date)) delete row.createdAt;
   return row as T;
 }
 
-/** The update payload every repository update writes: identity, tenancy and the language columns stripped. */
+/** The update payload every repository update writes: identity, tenancy and the columns above stripped. */
 function leadUpdatePayload(updates: unknown): Partial<InsertLead> {
-  return withSealedTaxId(withoutOutreachLanguage(omitProtectedFields<Partial<InsertLead>>(updates)));
+  return withSealedTaxId(withoutOwnWriterKeys(omitProtectedFields<Partial<InsertLead>>(updates)));
 }
 
 export const leadRepo = {
@@ -651,6 +654,12 @@ export const leadRepo = {
     }
 
     const updated = await this.updateLead(primaryId, mergedData, orgId);
+    // Nor does a request for no more letters. Its own write: no lead edit may set it.
+    if (duplicate.mailOptOutDate && !primary.mailOptOutDate) {
+      await db.update(leads).set({ mailOptOutDate: duplicate.mailOptOutDate })
+        .where(and(eq(leads.id, primaryId), eq(leads.organizationId, orgId)));
+      updated.mailOptOutDate = duplicate.mailOptOutDate;
+    }
     await this.deleteLead(duplicateId, orgId);
 
     await this.logActivity({

@@ -157,7 +157,13 @@ vi.mock("../../server/storage", () => ({
       H.deal && H.deal.id === dealId && H.deal.organizationId === orgId ? { ...H.deal } : undefined,
     updateDeal: async (dealId: number, updates: Record<string, unknown>) => {
       H.dealUpdates.push(updates);
-      H.deal = { ...(H.deal as Record<string, unknown>), ...updates, id: dealId };
+      const before = H.deal as Record<string, unknown>;
+      H.deal = { ...before, ...updates, id: dealId };
+      // The real repository records the commission where the close is saved
+      // (since 2026-12-28; the routes used to). dealStageCloseCommission.realdb
+      // proves that half against a database; here the same real seam is called.
+      const { recordCommissionOnClose } = await import("../../server/services/dealCloseCommission");
+      if (before.status !== H.deal.status) await recordCommissionOnClose(ORG_ID, before.status as string, H.deal as never);
       return { ...H.deal };
     },
     createAuditLogEntry: async (entry: Record<string, unknown>) => ({ id: 1, ...entry }),

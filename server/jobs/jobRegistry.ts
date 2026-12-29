@@ -600,6 +600,7 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   { name: "archival_sweep", intervalMs: DAY, critical: false },
   { name: "redemption_clock_refresh", intervalMs: DAY, critical: true },
   { name: "redemption_push", intervalMs: DAY, critical: true },
+  { name: "running_costs_check", intervalMs: DAY, critical: false },
 
   // ── Quinn F2 — audit-chain integrity verifier (added in this change) ───────
   // Weekly walk of the global audit_events hash chain. Not a withJobLock job

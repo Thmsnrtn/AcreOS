@@ -204,7 +204,7 @@ export function registerPublicSignRoutes(app: Express): void {
           status: doc.status,
           expiresAt: doc.expiresAt,
         },
-        organization: { name: org?.name ?? "RangeMeridian" },
+        organization: { name: org?.name ?? "The sender" },
         signer: {
           id: signer.id,
           name: signer.name,

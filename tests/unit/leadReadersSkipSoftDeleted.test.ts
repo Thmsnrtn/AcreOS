@@ -171,6 +171,7 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/routes-notes.ts", owner: "resolveNotePaymentWorkflowFields", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record: servicing continues if the lead is deleted" },
   { file: "server/routes-organization.ts", owner: "POST /api/organization/invitations/accept", shape: "builder", n: 1, cls: "deliberate", why: "does the shadow org hold any data: a trashed (restorable) lead is still data" },
   { file: "server/routes-subdivisions.ts", owner: "PATCH /api/lots/:childId", shape: "builder", n: 1, cls: "by-id", why: "existence check of a named borrower id" },
+  { file: "server/services/channelStop.ts", owner: "recordChannelStops", shape: "builder", n: 1, cls: "compliance", why: "locks the lead that asked for no calls or letters; a deleted lead can be restored, and must stay stopped" },
   { file: "server/services/achAutopay.ts", owner: "resolveAchPaymentReceivedContext", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record" },
   { file: "server/services/analyticsEnhancements.ts", owner: "getSignupFunnel", shape: "raw", n: 1, cls: "deliberate", why: "founder signup funnel: 'created a first lead' is a milestone that happened" },
   { file: "server/services/autopilot/hands/counterpartyMatch.ts", owner: "counterpartyMatch", shape: "builder", n: 1, cls: "compliance", why: "refusal check (is this address any customer's counterparty): a deleted lead's address is still one, and the check fails closed" },

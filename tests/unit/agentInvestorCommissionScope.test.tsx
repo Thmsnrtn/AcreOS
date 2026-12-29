@@ -343,10 +343,13 @@ describe("the commission scope note", () => {
     expect(notYet).not.toMatch(/records no new commission/i);
     // The seam: the deals close path calls recordDealCommission and skips
     // own-book deals outright.
-    // (2026-12-21: one shared function, so the bulk close follows it too.)
+    // (2026-12-21: one shared function, so the bulk close follows it too.
+    // 2026-12-28: called where a close is written, both writers, so Pax,
+    // workflows and the title company follow it; the routes no longer call it.
+    // dealStageCloseCommission.realdb.test.ts closes a deal every way.)
     const deals = read("server/services/dealCloseCommission.ts");
-    expect(read("server/routes-deals.ts")).toContain("void recordCommissionOnClose(");
-    expect(read("server/storage/dealRepo.ts")).toContain("await recordCommissionOnClose(");
+    expect(read("server/storage/dealRepo.ts").match(/await recordCommissionOnClose\(/g)).toHaveLength(2);
+    expect(read("server/routes-deals.ts")).not.toContain("recordCommissionOnClose");
     expect(deals).toContain("recordDealCommission");
     expect(deals).toMatch(/dealBook === "own_investment"\) return;/);
     expect(read("server/services/commissionService.ts")).toContain("recordDealCommission");

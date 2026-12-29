@@ -13,9 +13,10 @@ interface ClosedDeal {
  * AI-DEF-1 — the ONE deal-close commission seam, shared by every close path.
  *
  * It lived in routes-deals.ts and served the three single-deal closes (PUT,
- * PATCH /stage, POST /advance-stage). A bulk close recorded nothing, so an
- * agent whose deal was closed from the list was never credited (2026-12-21).
- * `bulkUpdateDeals` now calls it for each deal it closed.
+ * PATCH /stage, POST /advance-stage), so a deal closed from the list, by Pax,
+ * by a workflow or by the title company credited nobody. It now runs in the
+ * deal repository, where every close is written: `updateDeal` and
+ * `bulkUpdateDeals` (2026-12-28).
  *
  * Every gate of the original PUT seam is preserved:
  *   - only on a genuine transition INTO "closed" (previous status not

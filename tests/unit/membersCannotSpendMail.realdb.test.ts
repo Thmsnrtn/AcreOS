@@ -20,6 +20,9 @@
  *     canDeleteCampaign, as deleting a campaign does; pausing and cancelling
  *     an enrollment stay open to every role (stopping a send is always
  *     allowed);
+ *   - a sequence set to start for each new seller lead starts for whoever adds
+ *     the lead (founder decision 2026-12-28): the owner or admin who set it
+ *     gave the go-ahead, and nobody else can set it;
  *   - a credit-pack purchase needs canManageBilling (owner), as
  *     POST /api/credits/purchase does;
  *   - quote and preview stay open to every role: they send and spend nothing.
@@ -41,6 +44,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+import { stripComments } from "../helpers/stripComments";
 
 useRealDb("membersCannotSpendMail.realdb.test.ts");
 
@@ -71,8 +75,10 @@ interface Registration {
   permissions: string[];
   insertsMailShipment: boolean;
   startsCreditPurchase: boolean;
-  /** storage.* sequence writes the handler calls. */
+  /** Sequence writes the handler calls: storage.*, or startEnrollment. */
   sequenceWrites: string[];
+  /** Adds one lead, and starts the sequences an owner or admin set to take it. */
+  startsNewLeadSequences: boolean;
 }
 
 /** Writes that make a sequence send, or change what it sends. */
@@ -83,7 +89,9 @@ const SEQUENCE_SEND_WRITES = new Set([
   "updateSequenceStep",
   "reorderSequenceSteps",
   "deleteSequenceStep",
-  "createSequenceEnrollment",
+  // Since 2026-12-28 the one caller of storage.createSequenceEnrollment
+  // (services/sequenceEnrollment.ts).
+  "startEnrollment",
   "resumeEnrollment",
 ]);
 
@@ -119,6 +127,7 @@ function registrationsIn(abs: string): Registration[] {
       let insertsMailShipment = false;
       let startsCreditPurchase = false;
       const sequenceWrites: string[] = [];
+      let startsNewLeadSequences = false;
       // The registration's own arguments are the unit: its middleware and
       // its handler, however the handler is written (inline, wrapped, sync).
       const inner = (m: ts.Node) => {
@@ -130,13 +139,13 @@ function registrationsIn(abs: string): Registration[] {
           const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : "";
           if (name === "createCreditPurchaseCheckout") startsCreditPurchase = true;
           if (
-            ts.isPropertyAccessExpression(callee) &&
-            ts.isIdentifier(callee.expression) &&
-            callee.expression.text === "storage" &&
+            (name === "startEnrollment" ||
+              (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === "storage")) &&
             (SEQUENCE_SEND_WRITES.has(name) || name === "deleteSequence")
           ) {
             sequenceWrites.push(name);
           }
+          if (name === "enrollNewLead") startsNewLeadSequences = true;
           if (name === "insert" && m.arguments[0] && ts.isIdentifier(m.arguments[0]) && m.arguments[0].text === "mailShipments") {
             insertsMailShipment = true;
           }
@@ -152,6 +161,7 @@ function registrationsIn(abs: string): Registration[] {
         insertsMailShipment,
         startsCreditPurchase,
         sequenceWrites,
+        startsNewLeadSequences,
       });
     }
     ts.forEachChild(n, visit);
@@ -192,6 +202,15 @@ describe("the population of mail-spending routes", () => {
       .filter((r) => r.sequenceWrites.some((w) => SEQUENCE_SEND_WRITES.has(w)) && !r.permissions.includes("canCreateCampaign"))
       .map(key);
     expect(open).toEqual([]);
+  });
+
+  it("one route starts the sequences set for new leads, and one place writes an enrollment", () => {
+    // POST /api/leads is open to every role; the sequence's own setting is not.
+    expect(all.filter((r) => r.startsNewLeadSequences).map(key)).toEqual(["POST /api/leads"]);
+    const writers = listTs(path.join(ROOT, "server"))
+      .filter((f) => /\bstorage\.createSequenceEnrollment\(/.test(stripComments(fs.readFileSync(f, "utf8"))))
+      .map((f) => path.relative(ROOT, f).split(path.sep).join("/"));
+    expect(writers).toEqual(["server/services/sequenceEnrollment.ts"]);
   });
 
   it("every route that deletes a sequence needs canDeleteCampaign", () => {

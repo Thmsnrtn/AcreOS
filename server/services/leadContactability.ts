@@ -49,6 +49,19 @@ export function leadNotOptedOutSql(): SQL {
   return sql`(${leads.doNotContact} IS NOT TRUE AND ${leads.optOutDate} IS NULL)`;
 }
 
+/**
+ * Letters and postcards to a lead read this instead: opted out of everything,
+ * or of mail alone (`mailOptOutDate`, founder decision 2026-12-28).
+ */
+export function leadHasStoppedMail(lead: OptOutFlags & { mailOptOutDate: Date | string | null }): boolean {
+  return leadHasOptedOut(lead) || (lead.mailOptOutDate !== null && lead.mailOptOutDate !== undefined);
+}
+
+/** The same rule as a WHERE fragment over `leads`. */
+export function leadMayBeMailedSql(): SQL {
+  return sql`(${leadNotOptedOutSql()} AND ${leads.mailOptOutDate} IS NULL)`;
+}
+
 // ── Written SMS consent (founder decision 2026-10-20 #1) ─────────────────────
 
 export interface WrittenConsentFlags {
