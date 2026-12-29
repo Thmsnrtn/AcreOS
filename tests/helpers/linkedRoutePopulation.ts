@@ -169,6 +169,7 @@ export const LINKED_REVIEWED: Record<string, { kind: "no_person" | "gate" | "own
   "server/routes-campaigns.ts POST /api/campaigns/:id/pre-send-check": { kind: "gate", why: BODY },
   "server/routes-team-messaging.ts POST /api/offer-letters/batch": { kind: "gate", why: `${BODY}; the property is each lead's own` },
   "server/routes-va-engine.ts POST /api/seller-communications": { kind: "gate", why: BODY },
+  "server/routes.ts POST /api/leads/merge": { kind: "gate", why: BODY },
   "server/routes-micro-features.ts POST /api/leads/quick-capture": { kind: "own", why: "reads the card or letter this request carries, stored by this request" },
   "server/routes-analytics.ts POST /api/offers/batch": { kind: "no_person", why: "prices properties the request names; stores ids and amounts" },
   "server/routes-analytics.ts GET /api/offers/batch/:id/status": { kind: "no_person", why: "a batch's state and counts" },

@@ -27,7 +27,7 @@ import { MailRouter, PartialMailSendError, type MailShipment, type MailPiece, ty
 import { qrRedirectUrl } from "./qrCodes";
 import { refundPoolDebit } from "../creditPool";
 import { logger } from "../../utils/logger";
-import { leadNotOptedOutSql } from "../leadContactability";
+import { leadMayBeMailedSql } from "../leadContactability";
 import { mergeMailCopy } from "@shared/parcel/ownerName";
 import { clock } from "../../utils/clock";
 
@@ -246,7 +246,7 @@ async function suppressedPieceIds(
         eq(leads.organizationId, ship.organizationId),
         inArray(leads.id, leadIds),
         sql`${leads.deletedAt} IS NULL`,
-        leadNotOptedOutSql(),
+        leadMayBeMailedSql(),
       ),
     );
   const mailable = new Set(live.map((l) => l.id));

@@ -122,7 +122,7 @@ describe("readers agree with the gate", () => {
       const lead = {
         ...c,
         doNotContact: false,
-        optOutDate: null,
+        optOutDate: null, mailOptOutDate: null,
         phone: "+15125550111",
         email: null,
         address: null,
@@ -154,7 +154,7 @@ describe("readers agree with the gate", () => {
 
   it("calls are NOT narrowed: a verbal TCPA grant still licenses a call", async () => {
     Object.assign(leadRow, { consentSource: "verbal" });
-    const lead = { tcpaConsent: true, consentSource: "verbal", doNotContact: false, optOutDate: null };
+    const lead = { tcpaConsent: true, consentSource: "verbal", doNotContact: false, optOutDate: null, mailOptOutDate: null };
     expect(checkTcpaConsentFromLead(lead).canCall).toBe(true);
     expect(canSendViaChannel(lead, "phone").allowed).toBe(true);
     expect((await checkTcpaBeforeSend(7, 1, "phone")).allowed).toBe(true);
@@ -163,7 +163,7 @@ describe("readers agree with the gate", () => {
   });
 
   it("the refusal says why, in words a customer can act on", () => {
-    const r = canSendViaChannel({ tcpaConsent: true, consentSource: "verbal", doNotContact: false, optOutDate: null }, "sms");
+    const r = canSendViaChannel({ tcpaConsent: true, consentSource: "verbal", doNotContact: false, optOutDate: null, mailOptOutDate: null }, "sms");
     expect(r.allowed).toBe(false);
     expect(r.reason).toMatch(/written consent/);
   });
@@ -199,6 +199,7 @@ const READERS: Record<string, { n: number; role: Role; why: string }> = {
   "server/services/tcpaCompliance.ts::applyOptKeywordToLead": { n: 2, role: "other", why: "STOP / START writes" },
   "server/services/paxLeadReachability.ts::<module>": { n: 1, role: "other", why: "ReachabilityLead type (decides via canSendViaChannel)" },
   "server/services/paxProductFacts.ts::sequenceFacts": { n: 2, role: "other", why: "fixtures handed to canSendViaChannel" },
+  "server/services/channelStop.ts::recordChannelStops": { n: 1, role: "other", why: "withdraws consent on an emailed request; never grants it" },
   "server/services/smsService.ts::handleIncomingSMS": { n: 1, role: "other", why: "STOP write" },
   "server/services/consentStamp.ts::<module>": { n: 1, role: "other", why: "type" },
   "server/services/consentStamp.ts::stampConsentForInsert": { n: 2, role: "other", why: "write stamp" },

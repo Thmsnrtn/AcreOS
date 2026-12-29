@@ -28,7 +28,7 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 describe("the consent check reads the whole opt-out rule", () => {
   it("a lead whose only opt-out is optOutDate is blocked on every channel", async () => {
     const { checkTcpaConsentFromLead, canSendViaChannel } = await import("../../server/services/tcpaCompliance");
-    const lead = { tcpaConsent: true, doNotContact: false, optOutDate: new Date("2026-09-01T00:00:00Z") };
+    const lead = { tcpaConsent: true, doNotContact: false, mailOptOutDate: null, optOutDate: new Date("2026-09-01T00:00:00Z") };
     expect(checkTcpaConsentFromLead(lead).blocked).toBe(true);
     for (const ch of ["email", "sms", "phone", "direct_mail"] as const) {
       expect(canSendViaChannel(lead, ch).allowed, ch).toBe(false);
@@ -49,9 +49,12 @@ const OUTREACH_PATHS: Array<[file: string, mustCall: RegExp]> = [
   // checkTcpaConsentFromLead → leadHasOptedOut) since the merge with the
   // cost-efficiency stack, whose email audience reports per-bucket skips.
   ["server/routes-campaigns.ts", /leadHasOptedOut\(|canSendViaChannel\(lead, "email"\)/],
-  ["server/routes-outreach-mail.ts", /leadNotOptedOutSql\(/],
-  ["server/services/mail/mailFlusher.ts", /leadNotOptedOutSql\(/],
-  ["server/services/preMailDedupe.ts", /leadHasOptedOut\(/],
+  // Letters read the mail rule: this opt-out, or a request for no more letters
+  // (founder decision 2026-12-28; channelStopIsRecorded.realdb.test.ts).
+  ["server/routes-outreach-mail.ts", /leadMayBeMailedSql\(/],
+  ["server/services/mail/mailFlusher.ts", /leadMayBeMailedSql\(/],
+  ["server/services/settlementRail/offerMailTransport.ts", /leadMayBeMailedSql\(/],
+  ["server/services/preMailDedupe.ts", /leadHasStoppedMail\(/],
   ["server/services/autonomyGuardrails.ts", /leadHasOptedOut\(/],
   ["server/services/smsService.ts", /leadHasOptedOut\(/],
   ["server/services/autopilot/hands/send-sms.ts", /leadHasOptedOut\(/],

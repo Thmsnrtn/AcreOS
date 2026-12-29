@@ -5,9 +5,11 @@
  * with an unsubscribe line in it. An automatic reply is never a request.
  *
  * Stricter than the rule for a text (tcpaCompliance.detectOptKeyword), because
- * an email is prose, and nobody at the organization can undo this. It counts
- * wording about EMAIL or about all contact. "Stop calling me", "take me off
- * your calling list" and "stop mailing me letters" are about other channels.
+ * an email is prose, and nobody at the organization can undo this.
+ * `emailStopRequest` counts wording about EMAIL or about all contact.
+ * `channelStopRequests` reads the same words for "stop calling me", "take me
+ * off your calling list" and "stop mailing me letters", which are about calls
+ * and texts, or letters.
  */
 import { hasStopClause } from "./tcpaCompliance";
 
@@ -100,6 +102,8 @@ const NOT_A_REQUEST = [
   // "I'll stop emailing", "we should take my name off the list".
   /\b(?:i|we|he|she|they)(?:'ll| will| would| should| can| could| might| must)\s+(?:\w+\s+)?(?:stop|quit|cease|remove|delete|drop|take|un-?subscribe|opt)\b/,
   /\b(?:by accident|by mistake|accidentally)\b/,
+  // "Why did you stop calling?"
+  /\b(?:did|have|has|had)\s+(?:you|they|he|she)\s+(?:\w+\s+)?(?:stop|quit|cease)\b/,
 ];
 
 /** After the request, a limit or a condition leaves the door open: a person has to read it. */
@@ -136,16 +140,85 @@ export function ownHtml(html: string): string {
   return (own.slice(0, lastClose) + own.slice(lastClose).replace(/</g, " ")).replace(/\s+/g, " ").replace(/<(?![a-z/!])/gi, " ");
 }
 
-/** The sentence in which they asked us to stop, or null when they did not. */
-export function emailStopRequest(email: { from: string; subject?: string; text: string }): string | null {
-  const subject = email.subject?.trim() ?? "";
-  if (AUTOMATIC_SENDER.test(email.from.trim()) || AUTOMATIC_SUBJECT.test(subject)) return null;
-  const lines = ownFirstLines(email.text);
-  if (AUTOMATIC_WORDS.test(lines.join(" "))) return null;
+export interface EmailToRead {
+  from: string;
+  subject?: string;
+  text: string;
+}
 
+/** What a person wrote, sentence by sentence. None for an automatic message. */
+function theirSentences(email: EmailToRead): string[] {
+  const subject = email.subject?.trim() ?? "";
+  if (AUTOMATIC_SENDER.test(email.from.trim()) || AUTOMATIC_SUBJECT.test(subject)) return [];
+  const lines = ownFirstLines(email.text);
+  if (AUTOMATIC_WORDS.test(lines.join(" "))) return [];
   const sentences = lines.flatMap((line) => line.split(/[.!?;]+/)).map((s) => s.trim()).filter(Boolean);
-  const asked = sentences.find((s) => asksToStop(s, sentences.length === 1));
-  if (asked) return asked;
+  if (sentences.length > 0) return sentences;
   // An empty email whose subject they typed themselves. "Re: ..." is ours.
-  return sentences.length === 0 && !/^(re|fwd?|aw|sv)\s*:/i.test(subject) && asksToStop(subject, true) ? subject : null;
+  return subject && !/^(re|fwd?|aw|sv)\s*:/i.test(subject) ? [subject] : [];
+}
+
+/** The sentence in which they asked us to stop, or null when they did not. */
+export function emailStopRequest(email: EmailToRead): string | null {
+  const sentences = theirSentences(email);
+  return sentences.find((s) => asksToStop(s, sentences.length === 1)) ?? null;
+}
+
+// ── Calls, texts and letters (founder decision 2026-12-28) ───────────────────
+
+const CALLING = "(?:calling|phoning|ringing|telephoning|texting)";
+const CALL = "(?:call|phone|ring|telephone|text)";
+const CALLS = "(?:(?:phone |cold |sales |robo ?)?calls?|text messages?|texts?|sms)";
+const LETTERS = "(?:letters|post ?cards|mailers|fl[iy]ers|(?:snail |postal |physical |paper |junk |direct |regular )?mail)";
+const OTHER_VERB = "(?:e-?mail|message|contact|write)(?:ing)?";
+const ANY_CHANNEL = `(?:${CALLS}|${LETTERS}|${MAIL})`;
+const OR = "(?:\\s*,)?(?:\\s+(?:and|or))?\\s+";
+/** "calling me and mailing" / "call, text or mail": the verbs of one request. "Don't call me, mail me" is two. */
+const verbs = (verb: string) => `((?:${verb}(?:\\s*,\\s+|(?:\\s+(?:me|us))?(?:\\s*,)?\\s+(?:and|or)\\s+)){0,4}${verb})`;
+const nouns = `((?:${ANY_CHANNEL}${OR}(?:(?:your|the|any|more)\\s+)?){0,4}${ANY_CHANNEL})`;
+const WHOM = "(?:me|us|(?:this|my|our) (?:(?:phone |cell |home |house |mobile )?number|address|phone|cell|mobile|home|house|property))";
+const FEW = "(?:\\s+(?:me|us|out|any|all|these|those|this|your|more|further|with|the|future|unsolicited|unwanted|marketing)){0,4}";
+/** After the thing to stop: nothing, or words that do not make it narrower ("the letter to my brother"). */
+const ENDS = `(?:${DONE}|\\s+(?:from|at|on|back|to\\s+${WHOM})\\b)`;
+
+/** The first group of each holds the channels they named. */
+const CHANNEL_REQUESTS = [
+  `\\b(?:stop|quit|cease)\\s+${verbs(`(?:${CALLING}|mailing|${OTHER_VERB})`)}(?:\\s+${WHOM}\\b|${ENDS})`,
+  `\\b(?:do not|don't|dont|never)\\s+(?:ever\\s+)?${verbs(`(?:${CALL}|mail|${OTHER_VERB})`)}\\s+${WHOM}${ENDS}`,
+  `\\b(?:stop|quit|cease)(?:\\s+(?:sending|making|receiving|getting))?${FEW}\\s+${nouns}${ENDS}`,
+  `\\b(?:do not|don't|dont|never)\\s+(?:ever\\s+)?send${FEW}\\s+${nouns}${ENDS}`,
+  `\\b(?:do not|don't|dont|no longer)\\s+(?:want|wish|care|need)(?:\\s+to\\s+(?:receive|get))?${FEW}\\s+${nouns}${ENDS}`,
+  `\\b(?:do not|don't|dont|no longer)\\s+(?:want|wish|care)\\s+(?:you\\s+)?to\\s+(?:be\\s+)?((?:called|phoned|texted|${CALL}\\s+${WHOM}))${ENDS}`,
+  `^(?:please\\s+)?no\\s+(?:more|further)\\s+${nouns}${ENDS}`,
+  `\\b(?:remove|delete|drop|take|get)\\s+(?:me|us|my name|${WHOM})(?:\\s+(?:from|off|of|your|the|this|that|all|any)){0,4}\\s+(call(?:ing)?|phone|text(?:ing)?|sms)\\s+(?:and\\s+\\w+\\s+)?lists?\\b`,
+  `\\b(?:remove|delete|lose)\\s+(?:my|this|our)\\s+((?:phone |cell |home |house |mobile )?number)\\b`,
+  `\\btake\\s+(?:my|this|our)\\s+((?:phone |cell |home |house |mobile )?number)\\s+(?:off|out of|from)\\b`,
+  `\\bon\\s+(?:the|your|a|that)\\s+(?:(?:national|federal|state)\\s+)?do[ -]not[ -](call|text)\\b`,
+].map((source) => new RegExp(source));
+
+/** They moved, and say where letters should go instead. */
+const NEW_ADDRESS = /\b(?:new address|old address|moved|forward(?:ed|ing)?|p ?o box|send (?:it|them) to)\b/;
+
+export interface ChannelStops {
+  /** The words in which they asked for no calls or no texts. */
+  phone?: string;
+  /** The words in which they asked for no letters. */
+  mail?: string;
+}
+
+/** Which channels besides email they asked us to stop, in the words they used. */
+export function channelStopRequests(email: EmailToRead): ChannelStops {
+  const stops: ChannelStops = {};
+  for (const sentence of theirSentences(email)) {
+    const words = plain(sentence);
+    if (NOT_A_REQUEST.some((re) => re.test(words))) continue;
+    for (const re of CHANNEL_REQUESTS) {
+      const found = re.exec(words);
+      if (!found || LIMITED.test(words.slice(found.index))) continue;
+      const named = found[1];
+      if (/\b(?:call|phon|ring|telephon|text|sms|number)/.test(named)) stops.phone ??= sentence;
+      if (/(?:^|[\s,])(?:mail(?:ing|ers)?|letters|post ?cards|fl[iy]ers)\b/.test(named) && !NEW_ADDRESS.test(words)) stops.mail ??= sentence;
+    }
+  }
+  return stops;
 }

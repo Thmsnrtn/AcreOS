@@ -354,6 +354,12 @@ export function LeadDetailContent({
                       </dd>
                     </div>
                   )}
+                  {lead.mailOptOutDate && (
+                    <div className="flex justify-between">
+                      <dt className="text-muted-foreground">Asked for no letters</dt>
+                      <dd className="tabular-nums">{format(new Date(lead.mailOptOutDate), "MMM d, yyyy")}</dd>
+                    </div>
+                  )}
                   {lead.optOutReason && (
                     <div className="flex justify-between">
                       <dt className="text-muted-foreground">Opt-out reason</dt>
