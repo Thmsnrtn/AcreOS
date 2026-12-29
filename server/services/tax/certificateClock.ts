@@ -10,7 +10,7 @@ import { and, eq } from "drizzle-orm";
 import type { OrgRole } from "../../middleware/roleGuard";
 import { noteQuietTitleCases, quietTitleSteps, taxCertificates, type TaxRuleCited } from "@shared/schema";
 import { redemptionClock, type Clock } from "@shared/tax/clock";
-import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 
 /**
  * Who may use the redemption clock — every /api/tax-certificates route is
@@ -35,7 +35,7 @@ export async function clockForCertificate(organizationId: number, row: typeof ta
   const { db } = await import("../../db");
   const { latestTaxEvents } = await import("./taxEvents");
   const { countyBidStanding } = await import("./taxProcedures");
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(organizationId);
   const events = await latestTaxEvents(organizationId, row.id);
   const deadlineBasis = deadlineBasisOf(events.redemption_expiry?.ruleCited ?? null);
   const standing = await countyBidStanding(organizationId, row.state, row.county, today);

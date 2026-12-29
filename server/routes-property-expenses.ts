@@ -53,6 +53,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 
 // ----------------------------------------------------------------------------
@@ -377,7 +378,7 @@ export function registerPropertyExpenseRoutes(app: Express): void {
             unitId: null,
             category: "repairs" as const,
             amountCents: t.invoiceCents as number,
-            incurredOn: when.toISOString().slice(0, 10),
+            incurredOn: zoneTodayIso(req.organization?.timezone, when),
             isOperating,
             source: "maintenance_invoice" as const,
             sourceRef: t.id,

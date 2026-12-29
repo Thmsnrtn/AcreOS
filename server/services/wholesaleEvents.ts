@@ -50,7 +50,6 @@
 
 import { emitWholesaleDealEvent } from "./workflow-engine";
 import { logger } from "../utils/logger";
-import { clock } from "../utils/clock";
 
 /** The slice of a deals row this emitter needs. Real columns only. */
 export interface WholesaleDealEventRow {
@@ -85,6 +84,8 @@ export interface ContractSignedContext {
   propertyAddress: string | null;
   /** Null = no evidence: the stage moves, the event does not fire. */
   evidence: ContractSignedEvidence | null;
+  /** The organization's own day, `YYYY-MM-DD`, the document was signed on; an attestation is made now. */
+  signedOn: string;
 }
 
 /** The slice of a contract_assignments row this emitter needs. Real columns only. */
@@ -124,8 +125,6 @@ const isoDayOf = (v: Date | string | null | undefined): string | null => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 };
 
-const isoDay = (): string => clock.now().toISOString().slice(0, 10);
-
 /**
  * Emit deal.contract_signed ONLY on a genuine transition of a deal INTO
  * "in_escrow" (pre-image status was NOT already "in_escrow", post-image status
@@ -144,8 +143,6 @@ export function emitContractSigned(
       logger.info(`[wholesaleEvents] deal ${deal.id} entered escrow with no signed document or attestation — deal.contract_signed not emitted`);
       return;
     }
-    const signedDay =
-      ctx.evidence.kind === "signed_document" && ctx.evidence.signedAt ? isoDayOf(ctx.evidence.signedAt) : isoDay();
     emitWholesaleDealEvent(
       "deal.contract_signed",
       deal.organizationId,
@@ -155,9 +152,7 @@ export function emitContractSigned(
         propertyAddress: ctx.propertyAddress,
         contractPrice: num(deal.acceptedAmount), // the accepted purchase price
         closingDate: isoDayOf(deal.closingDate),
-        // The signed document's date when there is one; an attestation is
-        // made now.
-        contractDate: signedDay,
+        contractDate: ctx.signedOn,
         evidence:
           ctx.evidence.kind === "signed_document"
             ? { kind: "signed_document", documentId: ctx.evidence.documentId }

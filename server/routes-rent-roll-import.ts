@@ -58,9 +58,9 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { normalizeUnitLabel } from "./routes-rentals";
-import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { IMPORTED_LEASE_NOTE, planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
 
 /**
@@ -458,7 +458,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           //   * A re-import onto a unit whose lease has ENDED therefore does
           //     create a new tenant + lease. That is correct — a new tenancy in
           //     the same unit is a new tenancy — and the summary reports it.
-          const today = clock.now().toISOString().slice(0, 10);
+          const today = zoneTodayIso(req.organization?.timezone);
           const ended = leaseHasEnded(u.leaseEnd, today);
           // A row with no stated start is a sitting tenancy the roll gives no
           // schedule for, and is recorded as starting today. An ENDED lease
@@ -556,9 +556,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           // count. A row with NO stated start is a sitting tenancy the roll
           // gives no schedule for; its current month is a full period of a
           // lease already running, so it is seeded as before.
-          const month = clock.now();
-          const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
-          const currentMonth = monthStart.toISOString().slice(0, 10);
+          const currentMonth = `${today.slice(0, 7)}-01`;
           let seed: PlannedRentCharge | null = {
             chargedForMonth: currentMonth,
             dueDate: currentMonth,
@@ -575,11 +573,9 @@ export function registerRentRollImportRoutes(app: Express): void {
               startDate,
               endDate: u.leaseEnd ?? null,
               monthlyRentCents: u.rentCents,
-              today: month.toISOString().slice(0, 10),
+              today,
               currentMonth,
-              previousMonth: new Date(month.getFullYear(), month.getMonth() - 1, 1)
-                .toISOString()
-                .slice(0, 10),
+              previousMonth: `${addDaysIso(currentMonth, -1).slice(0, 7)}-01`,
             });
             seed = planned.charge;
             if (planned.skip === "future") futureStartLeases++;

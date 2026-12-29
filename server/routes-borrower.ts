@@ -1725,6 +1725,7 @@ export function registerBorrowerRoutes(app: Express): void {
         propertyAddress: property
           ? [property.address, property.city, property.state, property.zip].filter((x) => x && String(x).trim()).join(", ") || null
           : null,
+        letterDate: todayIso,
         paymentInstructions: null,
       });
       res.setHeader("Content-Type", "application/pdf");

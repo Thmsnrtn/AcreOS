@@ -38,6 +38,7 @@ import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { checkUsury } from "./services/usury";
@@ -699,7 +700,7 @@ export function registerSubdivisionRoutes(app: Express): void {
         }
 
         // Stalled permit gates count.
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         const stalledRows = await db.execute(sql`
           SELECT COUNT(*) AS c
           FROM permit_gates

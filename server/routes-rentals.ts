@@ -87,13 +87,14 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { addDaysIso } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { startDepositClock } from "./services/rental/depositClock";
 import { notVoidedPayment } from "./services/rental/paymentPosting";
 import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
-import { orgToday } from "./utils/orgToday";
+import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
@@ -1388,7 +1389,7 @@ export function registerRentalRoutes(app: Express): void {
       const parsed = endLeaseSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { endDate, outcome } = parsed.data;
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
 
       const result = await db.transaction(async (tx) => {
         // Locked, so two clicks cannot both end it.
@@ -1594,12 +1595,9 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
 
-      const monthStart = clock.now();
-      monthStart.setDate(1);
-      const monthStartStr = monthStart.toISOString().slice(0, 10);
-      const today = clock.now().toISOString().slice(0, 10);
-      const in30Days = clock.now(); in30Days.setDate(in30Days.getDate() + 30);
-      const in30DaysStr = in30Days.toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
+      const monthStartStr = `${today.slice(0, 7)}-01`;
+      const in30DaysStr = addDaysIso(today, 30);
 
       // Active leases count.
       const leasesActive = await db.execute(sql`
@@ -1683,7 +1681,7 @@ export function registerRentalRoutes(app: Express): void {
       const parsed = renewSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
 
       // Read by the lead-paint gate below, whose refusal is this route's own
       // shape. Everything the renewal COPIES is re-read under the lock.
@@ -1926,14 +1924,13 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const within = Math.max(1, Math.min(365, parseInt(String(req.query.within ?? req.query.expiring_within ?? "60"), 10) || 60));
-      const today = clock.now();
-      const horizon = clock.now(); horizon.setDate(horizon.getDate() + within);
-      const todayStr = today.toISOString().slice(0, 10);
-      const horizonStr = horizon.toISOString().slice(0, 10);
+      const today = zoneToday(req.organization?.timezone);
+      const todayStr = zoneTodayIso(req.organization?.timezone);
+      const horizonStr = addDaysIso(todayStr, within);
 
       const rows = await db.execute(sql`
         SELECT id, property_id, unit_label, state, end_date, monthly_rent_cents,
-               (end_date - CURRENT_DATE) AS days_to_expiry
+               (end_date - ${todayStr}::date) AS days_to_expiry
         FROM rental_leases
         WHERE organization_id = ${orgId}
           AND status = 'active'
@@ -1973,8 +1970,8 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const within = Math.max(1, Math.min(365, parseInt(String(req.query.within ?? "60"), 10) || 60));
-      const horizon = clock.now(); horizon.setDate(horizon.getDate() + within);
-      const horizonStr = horizon.toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
+      const horizonStr = addDaysIso(today, within);
 
       // Annual recert anchor = the next future anniversary of start_date.
       // We compute it in SQL by adding N years until the result is in the
@@ -1987,10 +1984,9 @@ export function registerRentalRoutes(app: Express): void {
             (
               start_date
               + (
-                  GREATEST(
-                    1,
-                    CEIL(EXTRACT(EPOCH FROM (CURRENT_DATE - start_date)) / 31557600.0)::int
-                  )
+                  -- Whole years to the day before today, plus one: an
+                  -- anniversary that falls today is due today.
+                  GREATEST(0, EXTRACT(YEAR FROM AGE(${today}::date - 1, start_date))::int) + 1
                 ) * INTERVAL '1 year'
             )::date AS next_recert_date
           FROM rental_leases
@@ -2003,10 +1999,10 @@ export function registerRentalRoutes(app: Express): void {
           id, property_id, unit_label,
           hap_portion_cents, monthly_rent_cents,
           next_recert_date,
-          (next_recert_date - CURRENT_DATE) AS days_until_recert
+          (next_recert_date - ${today}::date) AS days_until_recert
         FROM rl
         WHERE next_recert_date <= ${horizonStr}::date
-          AND next_recert_date >= CURRENT_DATE
+          AND next_recert_date >= ${today}::date
         ORDER BY next_recert_date ASC
       `);
 

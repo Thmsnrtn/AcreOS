@@ -29,6 +29,8 @@ import {
 } from "@shared/schema";
 import { and, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
+import { addDaysIso } from "@shared/dates/calendar";
 import { realRentPayment } from "./onboarding/sampleFilters";
 import { liveNote } from "../storage/liveNotes";
 import { dealsAssignedAway } from "../storage/assignedAway";
@@ -154,7 +156,7 @@ export async function aggregateMultiVerticalPnL(orgId: number): Promise<MultiVer
         })
         .from(rentPayments)
         .innerJoin(rentalLeases, eq(rentalLeases.id, rentPayments.leaseId))
-        .where(and(eq(rentalLeases.organizationId, orgId), realRentPayment(), gte(rentPayments.receivedAt, thirtyDaysAgo.toISOString().slice(0, 10))));
+        .where(and(eq(rentalLeases.organizationId, orgId), realRentPayment(), gte(rentPayments.receivedAt, addDaysIso(await orgTodayIso(orgId), -30))));
       verticals.push({
         vertical: "buy_and_hold",
         revenueCents: Math.round(Number(bhAgg?.rev ?? 0)),

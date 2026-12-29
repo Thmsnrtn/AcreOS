@@ -20,7 +20,7 @@ import { taxCertificates, taxEvents, TAX_CERT_STATUSES } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { certificateStanding } from "../services/tax/certificateStanding";
 import { ledgerEntrySchema, happenedOnOf } from "../services/tax/ledgerEntryInput";
-import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 
 export type TaxToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
 
@@ -112,7 +112,7 @@ export async function paxGetTaxCertificates(
     .where(and(...conditions))
     .orderBy(asc(taxCertificates.redemptionDeadline))
     .limit(LIST_CAP + 1);
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   const shown = rows.slice(0, LIST_CAP);
   const capped = rows.length > LIST_CAP;
   return {
@@ -132,7 +132,7 @@ export async function paxGetTaxCertificate(orgId: number, certificateId: unknown
   const row = await loadCertificate(orgId, certificateId);
   if (row === "bad_id") return badId();
   if (!row) return noCertificate();
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   return {
     ok: true,
     data: {
@@ -257,7 +257,7 @@ export async function paxRecordTaxLedgerEntry(
     };
   }
   const e = parsed.data;
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   const happenedOn = happenedOnOf(e);
   if (happenedOn && happenedOn > today) {
     return {

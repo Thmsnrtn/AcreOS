@@ -21,7 +21,7 @@ import {
   emitAssignmentPending,
 } from "../../server/services/wholesaleEvents";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = "2026-03-14";
 
 const deal = {
   id: 501,
@@ -36,6 +36,8 @@ const deal = {
 // operator's attestation; these cases carry an attestation.
 const dealCtx = {
   propertyAddress: "1247 Cherokee Pl",
+  // 2026-12-28: the organization's own day comes from the caller; it was UTC's.
+  signedOn: TODAY,
   evidence: { kind: "operator_attested" as const, attestedBy: "user_1" },
 };
 
@@ -73,7 +75,7 @@ describe("emitContractSigned", () => {
   });
 
   it("entering escrow with NO signed document and no attestation does not emit", () => {
-    emitContractSigned("accepted", deal, { propertyAddress: "1247 Cherokee Pl", evidence: null });
+    emitContractSigned("accepted", deal, { propertyAddress: "1247 Cherokee Pl", evidence: null, signedOn: TODAY });
     expect(emitWholesaleDealEvent).not.toHaveBeenCalled();
   });
 
@@ -81,6 +83,7 @@ describe("emitContractSigned", () => {
     emitContractSigned("accepted", deal, {
       propertyAddress: "1247 Cherokee Pl",
       evidence: { kind: "signed_document", documentId: 77, signedAt: new Date("2026-08-28T15:00:00Z") },
+      signedOn: "2026-08-28",
     });
     const data = emitWholesaleDealEvent.mock.calls[0][3];
     expect(data.contractDate).toBe("2026-08-28");

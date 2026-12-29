@@ -76,6 +76,7 @@ import {
   type BorrowerNoticeStage,
 } from "./borrowerNotices";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 
 export type DelinquencyStatus =
   | "current"
@@ -302,7 +303,7 @@ export class FinanceAgentService {
     type: ReminderType,
     orgId: number,
   ): Promise<string> {
-    const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate) : 0;
+    const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate, await orgToday(orgId)) : 0;
     const lenderName = await this.lenderNameFor(orgId);
     const input = this.noticeInput(note, borrower, relativeDays, lenderName);
     return buildBorrowerNotice(type, input).text;
@@ -383,7 +384,7 @@ export class FinanceAgentService {
       channel === "sms"
         ? buildBorrowerSmsText(rung.stage, input).text
         : channel === "letter"
-          ? buildBorrowerLetter(rung.stage, input).letterText
+          ? buildBorrowerLetter(rung.stage, input, await orgToday(note.organizationId)).letterText
           : buildBorrowerNotice(rung.stage, input).text;
 
     const reminder: InsertPaymentReminder = {
@@ -1024,7 +1025,7 @@ export class FinanceAgentService {
         borrower = await storage.getLead(orgId, note.borrowerId) || null;
       }
 
-      const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate) : 0;
+      const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate, await orgToday(orgId)) : 0;
       const lenderName = await this.lenderNameFor(orgId);
       // Refused before every branch below — the letter, the parked row and a
       // fresh notice alike: a notice must name the creditor (bar (f) N-G9).
@@ -1040,7 +1041,7 @@ export class FinanceAgentService {
       // The letter rung produces a DOCUMENT. Physical mail is not wired, so we
       // hand back the artifact and record `document_ready` — never "sent".
       if (type === "demand_letter") {
-        const letter = buildBorrowerLetter(type, input);
+        const letter = buildBorrowerLetter(type, input, await orgToday(orgId));
         const created = await storage.createPaymentReminder({
           organizationId: orgId,
           noteId,
