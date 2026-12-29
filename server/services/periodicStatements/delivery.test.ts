@@ -175,13 +175,32 @@ afterEach(() => {
 // ── buildStatementEmail (pure) ──────────────────────────────────────────
 
 describe("buildStatementEmail — pure body composition", () => {
-  it("sets the subject to 'Your RangeMeridian statement for [Month Year] is ready'", () => {
+  // Until 2026-12-28 the subject, the first line and the heading said RangeMeridian,
+  // a name the borrower has never heard.
+  it("carries the lender's name where the borrower looks: subject, first line and heading", () => {
     const built = buildStatementEmail({
       borrowerFirstName: "Sam",
       orgName: "Acme Lender",
       statement: { id: "stmt-1", cycleStart: "2026-06-01", dueDate: "2026-07-01", amountDueCents: 50_000 },
     });
-    expect(built.subject).toBe("Your RangeMeridian statement for June 2026 is ready");
+    expect(built.subject).toBe("Your June 2026 statement from Acme Lender is ready");
+    expect(built.text).toContain("Your June 2026 statement from Acme Lender is ready in your borrower portal.");
+    const heading = built.html.split("</span>")[0].split(">").pop();
+    expect(heading).toBe("Acme Lender");
+    // Ours stays in the small print only.
+    const [letter] = built.html.split("Sent by");
+    expect(letter).not.toContain("RangeMeridian");
+  });
+
+  it("a name with HTML in it is shown as text", () => {
+    const built = buildStatementEmail({
+      borrowerFirstName: "<b>Sam</b>",
+      orgName: "Smith & <i>Sons</i>",
+      statement: { id: "stmt-1", cycleStart: "2026-06-01", dueDate: "2026-07-01", amountDueCents: 50_000 },
+    });
+    expect(built.html).toContain("Smith &amp; &lt;i&gt;Sons&lt;/i&gt;");
+    expect(built.html).not.toMatch(/<i>|<b>/);
+    expect(built.subject).toContain("Smith & <i>Sons</i>");
   });
 
   it("includes the borrower's first name in the greeting when provided", () => {

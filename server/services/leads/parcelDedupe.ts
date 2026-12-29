@@ -18,8 +18,10 @@ import { leads } from "@shared/schema";
 import { leadHasOptedOut, type OptOutFlags } from "../leadContactability";
 
 export interface ParcelDedupeIndex {
-  add(state: string | null | undefined, county: string | null | undefined, apn: string): void;
+  add(state: string | null | undefined, county: string | null | undefined, apn: string, leadId?: number): void;
   has(state: string | null | undefined, county: string | null | undefined, apn: string): boolean;
+  /** The leads added with an id under exactly this parcel. Never through the no-county fallback. */
+  leadsAt(state: string | null | undefined, county: string | null | undefined, apn: string): number[];
 }
 
 /** The columns `existingLeadBlocksImport` reads. Every existing-lead read an import makes selects them. */
@@ -48,7 +50,7 @@ const norm = (v: string | null | undefined): string => (v ?? "").trim().replace(
 export const apnMatchForm = (apn: string | null | undefined): string => norm(apn);
 
 export function createParcelDedupeIndex(): ParcelDedupeIndex {
-  const full = new Set<string>();
+  const full = new Map<string, number[]>();
   const countyless = new Set<string>();
   const anyCounty = new Set<string>();
   const stateApn = (state: string | null | undefined, apn: string) => `${norm(state)}|${norm(apn)}`;
@@ -62,10 +64,10 @@ export function createParcelDedupeIndex(): ParcelDedupeIndex {
     return r.ok ? parcelKey(r.ref).toUpperCase() : null;
   };
   return {
-    add(state, county, apn) {
+    add(state, county, apn, leadId) {
       anyCounty.add(stateApn(state, apn));
       const key = fullKey(state, county, apn);
-      if (key) full.add(key);
+      if (key) full.set(key, [...(full.get(key) ?? []), ...(leadId === undefined ? [] : [leadId])]);
       else countyless.add(stateApn(state, apn));
     },
     has(state, county, apn) {
@@ -73,6 +75,10 @@ export function createParcelDedupeIndex(): ParcelDedupeIndex {
       return key
         ? full.has(key) || countyless.has(stateApn(state, apn))
         : anyCounty.has(stateApn(state, apn));
+    },
+    leadsAt(state, county, apn) {
+      const key = fullKey(state, county, apn);
+      return (key && full.get(key)) || [];
     },
   };
 }

@@ -647,6 +647,9 @@ export const leads = pgTable("leads", {
   optOutDate: timestamp("opt_out_date"),
   optOutReason: text("opt_out_reason"),
   doNotContact: boolean("do_not_contact").default(false),
+  // When they asked for no more letters (migration 0332). Letters only: every
+  // other channel has its own rule. Written by services/channelStop.ts.
+  mailOptOutDate: timestamp("mail_opt_out_date"),
   // Roadmap W1.5 (2026-07): IANA timezone for TCPA quiet-hours (8am–9pm
   // RECIPIENT-local). Area-code inference is unreliable post-number-porting;
   // this column is the honest source — populated from the mailing address
@@ -2571,6 +2574,8 @@ export const insertLeadSchema = createInsertSchema(leads).omit({
   outreachLanguage: true,
   outreachLanguageSource: true,
   outreachLanguageSetAt: true,
+  // Their own request, so no lead form, import or bulk edit sets or clears it.
+  mailOptOutDate: true,
 }).extend({
   // F-D23: drizzle-zod treats text columns as bare z.string() — invalid
   // emails like "not-an-email" sailed through to the DB. Tighten to email

@@ -36,6 +36,8 @@ const LEAD_SERVER_OWNED_EXTRAS = [
   "outreachLanguage",
   "outreachLanguageSource",
   "outreachLanguageSetAt",
+  // Their own request for no more letters: services/channelStop.ts writes it.
+  "mailOptOutDate",
 ] as const;
 
 /** What the create handler receives: the lead fields plus transport extras. */

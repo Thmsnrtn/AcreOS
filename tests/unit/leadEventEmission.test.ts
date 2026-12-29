@@ -286,6 +286,10 @@ vi.mock("../../server/services/teamWebhookDispatcher", () => ({
   dispatchTeamEvent: async () => ({}),
 }));
 
+// A tax list's row for a lead already there; it needs a real transaction.
+const fillBlanks = vi.hoisted(() => vi.fn(async (_orgId: number, listed: Map<number, unknown>) => listed.size));
+vi.mock("../../server/services/leads/fillBlanks", () => ({ fillBlankLeadFields: fillBlanks }));
+
 // ── Pax tool chokepoint gates (server/ai/tools.ts) ────────────────────────
 // Both read the DB. getPaxPauseState fails CLOSED, so without this mock
 // every Pax tool call would be refused before reaching the handler.
@@ -543,7 +547,7 @@ describe("lead.created fires exactly once on every creation path", () => {
   });
 
   it("DEFECT-0153: the tax-delinquent import writes the parcel and skips one already present", async () => {
-    seedLead({ apn: "R-100", state: "TX", county: "Travis" });
+    const already = seedLead({ apn: "R-100", state: "TX", county: "Travis" });
     const res = await request(app)
       .post("/api/leads/import/tax-delinquent")
       .send({
@@ -558,6 +562,10 @@ describe("lead.created fires exactly once on every creation path", () => {
     expect(res.body.duplicatesSkipped).toBe(2);
     expect(created()).toHaveLength(1);
     expect(created()[0].data).toMatchObject({ apn: "R-200", county: "Travis" });
+    // Since 2026-12-28 the row for a lead already there is offered to fill its
+    // blanks; what that writes is taxListReuploadFillsBlanks.realdb.test.ts's.
+    expect(fillBlanks).toHaveBeenCalledTimes(1);
+    expect(Array.from(fillBlanks.mock.calls[0][1].keys())).toEqual([already.id]);
   });
 
   it("DEFECT-0140: the same county written two ways is one parcel", async () => {
