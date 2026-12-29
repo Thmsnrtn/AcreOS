@@ -49,7 +49,7 @@ describe.runIf(realDbAvailable)("lot numbers on a parcel (real database)", () =>
 
   it("refuses a number that is already there, however it is typed, and adds nothing", async () => {
     expect((await add("Lot 1", "02", "Block B Lot 3")).status).toBe(201);
-    for (const typed of ["1", "lot #1", "LOT  01", "Lot 2", "#2", "block b  lot 3"]) {
+    for (const typed of ["1", "lot #1", "LOT  01", "Lot1", "lot01", "Lot No. 1", "Lot number 2", "Lot no #2", "Lot 2", "#2", "block b  lot 3"]) {
       const res = await add("9", typed);
       expect(res.status, typed).toBe(409);
       expect(res.body.details).toEqual({ code: "LOT_NUMBER_REPEATED", lots: [typed.trim()] });
@@ -87,7 +87,7 @@ describe.runIf(realDbAvailable)("lot numbers on a parcel (real database)", () =>
   });
 
   it("numbers that differ are different lots, and another parcel has its own", async () => {
-    expect((await add("1", "10", "1A", "2-1", "Block A Lot 1", "Block B Lot 1", "Lot", "#", "Lot A", "0")).status).toBe(201);
+    expect((await add("1", "10", "1A", "2-1", "Block A Lot 1", "Block B Lot 1", "Lot", "#", "Lot A", "0", "Lot1A-2", "Lot North", "Lot No", "Lots 1", "rth", "s 1", "L1", "Unit 1")).status).toBe(201);
     parent = await newParent();
     expect((await add("1")).status).toBe(201);
   });
