@@ -1,6 +1,7 @@
 import type Stripe from 'stripe';
 import { getUncachableStripeClient } from './stripeClient';
 import crypto from 'crypto';
+import { openCheckoutOrTellFounder } from './services/checkoutRefusal';
 import { stripeCircuitBreaker } from './utils/circuitBreaker';
 import { clock } from "./utils/clock";
 
@@ -164,7 +165,7 @@ export class StripeService {
       sessionConfig.allow_promotion_codes = true;
     }
 
-    return await stripe.checkout.sessions.create(
+    return await openCheckoutOrTellFounder(() => stripe.checkout.sessions.create(
       sessionConfig,
       {
         idempotencyKey: subscriptionCheckoutIdempotencyKey({
@@ -174,7 +175,7 @@ export class StripeService {
           sessionParams: sessionConfig,
         }),
       }
-    );
+    ));
   }
 
   async createCreditPurchaseCheckout(
@@ -188,7 +189,7 @@ export class StripeService {
     purchaseIntent?: string | null,
   ) {
     const stripe = await getUncachableStripeClient();
-    return await stripe.checkout.sessions.create({
+    return await openCheckoutOrTellFounder(() => stripe.checkout.sessions.create({
       customer: customerId,
       payment_method_types: ['card'],
       line_items: [{
@@ -218,7 +219,7 @@ export class StripeService {
         organizationId: metadata?.organizationId || '',
         purchaseIntent,
       }),
-    });
+    }));
   }
 
   async createCustomerPortalSession(customerId: string, returnUrl: string) {
