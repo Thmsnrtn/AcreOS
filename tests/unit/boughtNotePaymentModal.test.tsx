@@ -109,6 +109,18 @@ describe("the record-payment dialog on a bought note", () => {
     expect(posts).toEqual([expect.objectContaining({ unappliedCents: -40_000, principalCents: 30_000, interestCents: 10_000 })]);
   });
 
+  it("says when a payment will close the note, and that it did", async () => {
+    const says = () => document.body.querySelector('[data-testid="record-payment-closes-note"]')?.textContent;
+    replies = [{ status: 201, body: { nextPaymentDate: null, status: "paid_off" } }];
+    await type("b-principal", "49999.99");
+    expect(says()).toBeUndefined();
+    await type("b-principal", "50000");
+    expect(says()).toBe("This clears the balance, so the note will be marked paid off.");
+    await press();
+    expect(posts).toEqual([expect.objectContaining({ paymentType: "regular", principalCents: 5_000_000 })]);
+    expect(toasts).toEqual([{ title: "Payment recorded", description: "Regular payment logged. The note is now paid off." }]);
+  });
+
   // 2026-12-28: "Apply held funds" (pay-2) used to be left out of this list, so
   // a part payment that bounced after it was applied could not be recorded.
   it("a bounce says which payment is due now, and names a held-funds entry by what it drew", async () => {

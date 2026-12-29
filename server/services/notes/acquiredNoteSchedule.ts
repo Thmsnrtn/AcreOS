@@ -681,6 +681,9 @@ function walkLedger(entries: NoteLedgerEntry[], without: ReadonlySet<string>): {
   return { periods, carried };
 }
 
+/** Did this entry close the note? Any payment can that clears the balance; before postings were recorded, only a payoff did. */
+const closedTheNote = (e: NoteLedgerEntry): boolean => (e.posting ? e.posting.closedNote : e.paymentType === "payoff");
+
 const reversedIds = (entries: NoteLedgerEntry[]): Set<string> =>
   new Set(entries.flatMap((e) => (e.paymentType === "nsf_reversal" && e.originalPaymentId ? [e.originalPaymentId] : [])));
 
@@ -708,10 +711,11 @@ export type ReversalRestoration =
  * Normally: back by the periods the note loses without that entry. For a part
  * payment that is the month a later entry completed with it.
  *
- * A payoff wrote maturity over paid-through, so when a payoff is (or was)
- * closing the note, the answer starts from what the payoff recorded as the
- * earlier value. A payoff older than that record is rebuilt by applying the
- * ledger from the note's first known paid-through (`startPaidThrough`).
+ * The payment that closed a note wrote maturity over paid-through, so for a
+ * note that is (or was) paid off the answer starts from what that payment
+ * recorded as the earlier value. A payoff older than that record is rebuilt by
+ * applying the ledger from the note's first known paid-through
+ * (`startPaidThrough`).
  *
  * `{ known: false }` when an amount the count depends on is not on record.
  */
@@ -744,9 +748,9 @@ export function restoreAfterReversal(input: {
     }),
   };
 
-  const livePayoffs = entries.filter((e) => e.paymentType === "payoff" && !goneBefore.has(e.id));
+  const livePayoffs = entries.filter((e) => closedTheNote(e) && !goneBefore.has(e.id));
   const payoff =
-    target.paymentType === "payoff" && (!target.posting || target.posting.closedNote)
+    closedTheNote(target)
       ? target
       : input.noteIsPaidOff
         ? livePayoffs[livePayoffs.length - 1]
@@ -762,7 +766,8 @@ export function restoreAfterReversal(input: {
   }
 
   if (payoff.posting) {
-    // Undo whatever bounced since the payoff, then count what was paid after it.
+    // Undo whatever bounced since the payoff, then count it and what was paid
+    // after it. A payoff counts no month; a last regular payment counts its own.
     const cut = entries.indexOf(payoff);
     const upTo = entries.slice(0, cut);
     const goneAtPayoff = reversedIds(upTo);
@@ -774,7 +779,7 @@ export function restoreAfterReversal(input: {
     }
     const base = { ...facts, paidThroughDate: payoff.posting.paidThroughBefore };
     const back = retreatPaidThrough(base, Math.max(0, lost));
-    const paidSince = entries.slice(cut + 1).reduce((sum, e) => sum + (now.get(e.id) ?? 0), 0);
+    const paidSince = entries.slice(cut).reduce((sum, e) => sum + (now.get(e.id) ?? 0), 0);
     return { known: true, paidThroughDate: advancePaidThrough({ ...facts, paidThroughDate: back }, paidSince) ?? back, ...rest };
   }
 
