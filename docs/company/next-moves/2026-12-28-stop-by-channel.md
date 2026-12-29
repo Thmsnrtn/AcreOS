@@ -12,16 +12,18 @@ Someone who answered an email with "stop emailing me" was opted out of email. So
 - Every lead in the organization with the same phone number, or the same street address and ZIP code, is marked too.
 - The lead's timeline quotes their words and says what stopped. The lead page shows "Asked for no letters" with the date.
 - No lead form, import, bulk edit or workflow can set or clear that date. Merging two leads keeps it.
-- A question ("why did you stop calling?"), a limited request ("please don't call before 5") and a new address are not taken as requests to stop.
+- A question ("why did you stop calling?"), a limited request ("please don't call before 5") and a new address are not taken as requests to stop. Nor is a complaint ("you never call me back"), a condition ("if you stop calling me I might sell"), "don't call me now", or a reply that gives another number to call. The email reader follows the first two as well.
+- "No calls please", "do not call" and "cease and desist calling me" are read as requests.
 
 **Proof.**
 
 Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
-`channelStopRequest.test.ts` checks the wording. `channelStopIsRecorded.realdb.test.ts` posts replies through the real signed webhook to a real database and then tries every path that addresses a letter to a lead: each one took the lead before the request and refuses it after. Each of the 23 deliberate breaks made one of these tests fail.
+`channelStopRequest.test.ts` checks the wording. `channelStopIsRecorded.realdb.test.ts` posts replies through the real signed webhook to a real database and then tries every path that addresses a letter to a lead: each one took the lead before the request and refuses it after. Each deliberate break of the rules made one of these tests fail.
 
 **Left open.**
 
+- The reader goes by wording, so some requests are missed ("I'd rather you didn't call", "do not mail"). The reply is still in the inbox for a person to read.
 - "Stop contacting me" still stops email only.
 - A lead added later at the same phone number or address is not covered.
 - Bills, statements and texts about an existing loan are not affected.

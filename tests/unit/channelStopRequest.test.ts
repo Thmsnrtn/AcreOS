@@ -42,6 +42,28 @@ describe("calls and texts", () => {
     "Lose my number",
     "Put me on your do not call list",
     "I am on the national do-not-call registry",
+    "No calls please",
+    "No calls.",
+    "No calls or texts please",
+    "No calls, no texts",
+    "Do not call, email only",
+    "No phone calls. Email only.",
+    "Please no calls, thanks",
+    "Do not call.",
+    "Please don't call anymore",
+    "Cease and desist calling me",
+    "Cease and desist from calling this number",
+    "Not interested, no more calls",
+    "Stop calling me right now",
+    "Do not call me now or ever again",
+    "I would like it if you stop calling me",
+    "Appreciate if you stop calling me",
+    "I told you stop calling me",
+    "I asked you people to stop calling me",
+    "Don't call me, text me",
+    // Asked about texts, so it counts even though they want a call.
+    "Don't text me, call me",
+    "Stop texting this number, my new number is 555-0100",
     "I have told your company three times now that this land is not for sale. Please stop\ncalling me.",
     "Not selling. Stop calling me.\n\nOn Mon, Dec 21, 2026 at 3:04 PM Acme Land <a@b.test> wrote:\n> Do you still own it?",
   ])("%j", (text) => {
@@ -64,6 +86,7 @@ describe("letters", () => {
     "I no longer want to receive your mailers",
     "No more letters please",
     "No more junk mail",
+    "Not interested, no more letters",
     "Don't mail me, call me.",
   ])("%j", (text) => expect(named(text)).toBe("mail"));
 });
@@ -101,9 +124,37 @@ describe("not a request about calls, texts or letters", () => {
     "Don't send the letter to my brother, he sold his half",
     "Don't send mail to my old address, I moved",
     "Stop sending letters to the old address, use PO Box 12",
+    // Only the new-address rule holds these back.
+    "No more letters, my new address is 9 Elm St",
+    "I have moved so please stop sending mail",
+    "Stop mailing me letters, I have a new address",
     "Don't call me until Monday",
     "Please don't call before 5",
     "Do not call me at work",
+    // The audit of the first version, 2026-12-28: each of these withdrew their consent.
+    "You never call me back",
+    "They never call me back",
+    "You never call me",
+    "you guys never call me, I have been waiting",
+    "If you never call me back I'll sell to someone else",
+    "You don't call me anymore",
+    "You never send me any letters",
+    "If you stop calling me I might sell",
+    "Maybe if you stop calling me I will think about it",
+    "Stop calling this number, my new number is 555-0100",
+    "Stop calling this number. My new cell number is 555-0100.",
+    "Don't call me at home, call my cell",
+    "Do not call this number. Please call me at 555-0100.",
+    "Don't call me now, I'm at the hospital",
+    "Please don't call me today",
+    "Do not call me this week",
+    "Do not call me yet",
+    "No calls yet",
+    "Do not call my husband",
+    "If you call me again I'll sue",
+    "No mail, no letters, nothing. Are you still interested?",
+    "No calls, no letters, nothing from you",
+    "Any mail from the county goes to my son",
     "Don't call it a swamp, it's dry land",
     "You can stop calling around, I'm ready to sell",
     "I'll stop calling you about it",
@@ -127,10 +178,20 @@ describe("not a request about calls, texts or letters", () => {
 });
 
 it("reads a hostile message quickly", () => {
-  for (const unit of ["stop calling me and ", "stop sending me letters and ", "do not call me or ", "no more calls , ", "remove me from your ", "stop "]) {
+  for (const unit of ["stop calling me and ", "stop sending me letters and ", "do not call me or ", "no more calls , ", "remove me from your ", "stop ", "no calls , ", "cease and desist from ", "you never call me ", "if you ", "new phone number , ", "call me and "]) {
     const text = unit.repeat(Math.ceil(20_000 / unit.length));
     const started = performance.now();
     channelStopRequests(email(text));
     expect(performance.now() - started, unit).toBeLessThan(500);
+  }
+});
+
+/** An email stop reaches every organization and nobody can undo it, so the same two misreadings matter more there. */
+it("a complaint that nobody wrote, or a condition, is not a request to stop email", () => {
+  for (const text of ["You never email me", "you guys never contact me", "If you stop emailing me I might sell"]) {
+    expect(emailStopRequest(email(text)), text).toBeNull();
+  }
+  for (const text of ["Never email me again", "I would like it if you stop emailing me", "I told you stop emailing me"]) {
+    expect(emailStopRequest(email(text)), text).toBe(text);
   }
 });

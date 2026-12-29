@@ -20,7 +20,7 @@ import type { ChannelStops } from "./emailStopRequest";
 
 const EVENT = "channel_opted_out";
 const KINDS = {
-  phone: "No more calls or texts go to this lead: one consent covers both. Email and letters are not affected.",
+  phone: "Their consent to calls and texts is withdrawn: one consent covers both. A text about a loan they already have, or a reply within 24 hours of their own text, can still go. Email and letters are not affected.",
   mail: "No more letters go to this lead. Email, texts and calls are not affected.",
 } as const;
 
