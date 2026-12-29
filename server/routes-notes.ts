@@ -38,6 +38,7 @@ import {
 import { isCalendarDate } from "@shared/dates/calendar";
 import { formatCents } from "@shared/finance/cents";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
+import { ESCROW_OVER_PAYMENT, escrowExceedsPayment, principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { ENDED_NOTE_STATUSES, NOTE_STATUSES, isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 import { SERVICING_ARRANGEMENTS } from "@shared/notes/servicingArrangement";
 import { renderAssignmentPdf } from "./services/noteAssignmentPdf";
@@ -137,6 +138,8 @@ const createNoteSchema = z.object({
   interestRateBps: z.number().int().min(0).max(100_000),
   termMonths: z.number().int().min(1).max(1200),
   paymentAmountCents: z.number().int().nonnegative(),
+  // How much of the payment is escrow. Null or left out = not stated.
+  paymentEscrowCents: z.number().int().nonnegative().nullable().optional(),
   paymentDueDay: z.number().int().min(1).max(31),
   originationDate: z.string().min(1), // ISO 8601 date
   maturityDate: z.string().min(1),
@@ -496,6 +499,8 @@ export interface PaymentScheduleInput {
   carried?: CarriedInstallment;
   /** acquired_notes.payment_amount_cents — the scheduled amount for a period. */
   scheduledPaymentAmountCents: number | null;
+  /** acquired_notes.payment_escrow_cents — the escrow in it; null = not stated. */
+  scheduledEscrowCents?: number | null;
   /** Balance AFTER this payment (payoff detection). */
   newCurrentBalanceCents: number;
   /** The note's stored schedule facts, pre-payment. */
@@ -539,6 +544,7 @@ export function periodsSatisfiedByPayment(input: {
   escrowCents: number;
   carried?: CarriedInstallment;
   scheduledPaymentAmountCents: number | null;
+  scheduledEscrowCents?: number | null;
 }): number {
   if (!SCHEDULE_ADVANCING_PAYMENT_TYPES.has(input.paymentType)) return 0;
   // No scheduled amount on file: we can tell money serviced the loan but not
@@ -548,6 +554,7 @@ export function periodsSatisfiedByPayment(input: {
     servicedCents: input.principalCents + input.interestCents + input.escrowCents,
     escrowCents: input.escrowCents,
     scheduledCents: input.scheduledPaymentAmountCents,
+    scheduledEscrowCents: input.scheduledEscrowCents,
   }).periods;
 }
 
@@ -736,6 +743,8 @@ interface SchedulePosting {
   /** Whole months this entry moved paid-through. Negative for a reversal. */
   periods: number;
   scheduledCents: number;
+  /** The escrow in `scheduledCents`. Null, or absent on older entries = the note did not say. */
+  scheduledEscrowCents?: number | null;
   paidThroughBefore: string | null;
   closedNote: boolean;
 }
@@ -820,6 +829,7 @@ async function readNoteScheduleLedger(
         escrowCents: Number(r.escrowCents),
         originalPaymentId: r.originalPaymentId,
         scheduledCents: posting ? posting.scheduledCents : scheduledOn(r.createdAt),
+        scheduledEscrowCents: posting?.scheduledEscrowCents ?? null,
         posting: posting ? { periods: posting.periods, paidThroughBefore: posting.paidThroughBefore, closedNote: posting.closedNote } : null,
       };
     }),
@@ -1642,6 +1652,7 @@ const EDIT_OBSERVED_COLUMNS: Record<string, string> = {
   interestRateBps: "interestRate",
   termMonths: "termMonths",
   paymentAmountCents: "paymentAmount",
+  paymentEscrowCents: "paymentEscrow",
   paymentDueDay: "paymentDueDay",
   originationDate: "originationDate",
   maturityDate: "maturityDate",
@@ -1806,6 +1817,8 @@ export function registerNoteRoutes(app: Express): void {
           return Errors.validationFailed(res, parsed.error.flatten());
         }
         const data = parsed.data;
+        const paymentEscrowCents = data.paymentEscrowCents ?? null;
+        if (escrowExceedsPayment({ ...data, paymentEscrowCents })) return Errors.unprocessable(res, `${ESCROW_OVER_PAYMENT} Nothing was saved.`);
 
         const encryptedTin = data.payerTin ? encryptField(data.payerTin) : null;
 
@@ -1821,6 +1834,7 @@ export function registerNoteRoutes(app: Express): void {
             interestRateBps: data.interestRateBps,
             termMonths: data.termMonths,
             paymentAmountCents: data.paymentAmountCents,
+            paymentEscrowCents,
             paymentDueDay: data.paymentDueDay,
             originationDate: data.originationDate,
             maturityDate: data.maturityDate,
@@ -2017,6 +2031,7 @@ export function registerNoteRoutes(app: Express): void {
         if (patch.interestRateBps !== undefined) update.interestRateBps = patch.interestRateBps;
         if (patch.termMonths !== undefined) update.termMonths = patch.termMonths;
         if (patch.paymentAmountCents !== undefined) update.paymentAmountCents = patch.paymentAmountCents;
+        if (patch.paymentEscrowCents !== undefined) update.paymentEscrowCents = patch.paymentEscrowCents;
         if (patch.paymentDueDay !== undefined) update.paymentDueDay = patch.paymentDueDay;
         if (patch.originationDate !== undefined) update.originationDate = patch.originationDate;
         if (patch.maturityDate !== undefined) update.maturityDate = patch.maturityDate;
@@ -2054,12 +2069,15 @@ export function registerNoteRoutes(app: Express): void {
             .select()
             .from(acquiredNotes)
             .where(and(eq(acquiredNotes.id, id), eq(acquiredNotes.organizationId, orgId)))
-            .limit(1);
+            .limit(1)
+            .for("update");
           if (!before) return undefined;
+          // Either figure can be sent alone, so check what the note would hold.
+          if (escrowExceedsPayment({ ...before, ...update })) return { refusal: ESCROW_OVER_PAYMENT };
           // Coming back from an ending is its own audited step, with the status
           // worked out from the paid-through date (POST /api/notes/:id/reopen).
           if (update.status !== undefined && isEndedNoteStatus(before.status) && update.status !== before.status) {
-            return { endedAs: before.status };
+            return { refusal: `This note is ${noteStatusLabel(before.status).toLowerCase()}. Reopen it to change its status.` };
           }
           const [after] = await tx
             .update(acquiredNotes)
@@ -2098,9 +2116,7 @@ export function registerNoteRoutes(app: Express): void {
         if (!row) {
           return Errors.notFound(res, "Note");
         }
-        if ("endedAs" in row) {
-          return Errors.unprocessable(res, `This note is ${noteStatusLabel(row.endedAs).toLowerCase()}. Reopen it to change its status. Nothing was changed.`);
-        }
+        if ("refusal" in row) return Errors.unprocessable(res, `${row.refusal} Nothing was changed.`);
         const { payerEncryptedTin: _stripped, ...safe } = row;
         return res.json({ note: safe });
       } catch (err) {
@@ -2236,6 +2252,8 @@ export function registerNoteRoutes(app: Express): void {
               kind: "posted";
               posted: PostedNotePayment;
               row: typeof notePayments.$inferSelect;
+              /** An "Apply held funds" entry was taken back: no cash moved. */
+              putsHeldFundsBack: boolean;
               /** Schedule + delinquency state AFTER the payment, for the response. */
               schedule: PaymentScheduleOutcome;
               lateFeeAdvisory: ReturnType<typeof noteLateFeeAdvisory>;
@@ -2260,6 +2278,7 @@ export function registerNoteRoutes(app: Express): void {
               payerName: acquiredNotes.payerName,
               borrowerId: acquiredNotes.borrowerId,
               paymentAmountCents: acquiredNotes.paymentAmountCents,
+              paymentEscrowCents: acquiredNotes.paymentEscrowCents,
               paymentDueDay: acquiredNotes.paymentDueDay,
               createdAt: acquiredNotes.createdAt,
               // Schedule facts — a payment must advance the note's clock, not
@@ -2322,6 +2341,7 @@ export function registerNoteRoutes(app: Express): void {
           // common cases.
           const isReversal = data.paymentType === "nsf_reversal";
           const isUnappliedApply = data.paymentType === "unapplied_apply";
+          let putsHeldFundsBack = false;
           const allowNegative = isReversal || isUnappliedApply;
           for (const [field, val] of [
             ["principalCents", data.principalCents],
@@ -2363,15 +2383,13 @@ export function registerNoteRoutes(app: Express): void {
             if (!original) {
               return { kind: "bad_request", message: "originalPaymentId does not name a payment on this note" };
             }
-            // Only a payment that brought cash in can bounce. An
-            // unapplied_apply moved held funds, not cash; a reversal is not
-            // itself reversible.
-            if (!["regular", "partial", "extra_principal", "payoff"].includes(original.paymentType)) {
-              return {
-                kind: "bad_request",
-                message: `A ${original.paymentType} entry did not bring cash in, so it cannot be reversed as a bounced payment`,
-              };
+            // Everything but a reversal can be taken back. An "Apply held
+            // funds" entry brought no cash in: taking it back puts the money it
+            // drew into held funds again, and off the loan (2026-12-28).
+            if (original.paymentType === "nsf_reversal") {
+              return { kind: "bad_request", message: "That entry is itself a reversal, so it can't be reversed. Nothing was recorded." };
             }
+            putsHeldFundsBack = original.paymentType === "unapplied_apply";
             const [priorReversal] = await tx
               .select({ id: notePayments.id })
               .from(notePayments)
@@ -2401,12 +2419,12 @@ export function registerNoteRoutes(app: Express): void {
             // A bounced partial whose held funds were already applied: taking
             // them back would drive the unapplied balance below zero, and the
             // balance write would clamp it — the ledger and the note would
-            // disagree. Reverse the application first (audit of 0e54c75).
+            // disagree. The application comes back first (audit of 0e54c75).
             if ((note.unappliedBalanceCents ?? 0) + expected.unappliedCents < 0) {
               return {
                 kind: "bad_request",
                 message:
-                  "That part payment was already applied to the note with \"Apply held funds\", and that entry can't be taken back here. Nothing was recorded.",
+                  "Money held from that payment was already applied to the note. Reverse the \"Apply held funds\" entry first, then this payment. Nothing was recorded.",
               };
             }
             const mismatch = bucketKeys.filter((k) => data[k] !== expected[k]);
@@ -2608,6 +2626,7 @@ export function registerNoteRoutes(app: Express): void {
                 escrowCents: data.escrowCents,
                 carried: carriedInstallment(ledger.entries),
                 scheduledPaymentAmountCents: note.paymentAmountCents ?? null,
+                scheduledEscrowCents: note.paymentEscrowCents,
                 newCurrentBalanceCents: newCurrentBalance,
                 facts,
                 storedNextPaymentDate: note.nextPaymentDate ?? null,
@@ -2651,6 +2670,7 @@ export function registerNoteRoutes(app: Express): void {
             paymentId: row.id,
             periods: isReversal || closedNote ? schedule.periodsPaid : periodsBetween(facts, schedule.paidThroughDate),
             scheduledCents: note.paymentAmountCents ?? 0,
+            scheduledEscrowCents: note.paymentEscrowCents,
             paidThroughBefore: facts.paidThroughDate,
             closedNote,
           };
@@ -2694,6 +2714,7 @@ export function registerNoteRoutes(app: Express): void {
           return {
             kind: "posted",
             row,
+            putsHeldFundsBack,
             schedule,
             lateFeeAdvisory: noteLateFeeAdvisory(
               {
@@ -2747,9 +2768,13 @@ export function registerNoteRoutes(app: Express): void {
         // The receipt fields (borrower email, org name, streak, next due
         // date) are resolved first — reads that live outside the posting
         // transaction by design.
-        emitNotePaymentWorkflowEvent(
-          await resolveNotePaymentWorkflowFields(outcome.posted, outcome.schedule),
-        );
+        // Held funds put back are no event: nothing bounced and nothing was
+        // received, so an automation must not write to the borrower about it.
+        if (!outcome.putsHeldFundsBack) {
+          emitNotePaymentWorkflowEvent(
+            await resolveNotePaymentWorkflowFields(outcome.posted, outcome.schedule),
+          );
+        }
         if (outcome.posted.paymentType === "payoff" && outcome.posted.noteStatus === "paid_off" && outcome.posted.principalCents > 0) {
           void tellTeamNotePaidOff({ orgId, noteId: id, paymentId: outcome.posted.paymentId });
         }
@@ -2997,7 +3022,7 @@ export function registerNoteRoutes(app: Express): void {
           acquisitionPriceCents: note.acquisitionPriceCents,
           currentBalanceCents: note.currentBalanceCents,
           interestRateBps: note.interestRateBps,
-          paymentAmountCents: note.paymentAmountCents,
+          paymentAmountCents: principalAndInterestCents(note),
           termMonths: note.termMonths,
           acquisitionDate: note.acquisitionDate as unknown as string,
           payments: payments.map((p) => ({
@@ -3966,7 +3991,7 @@ export function registerNoteRoutes(app: Express): void {
         const schedule = computeAmortization({
           currentBalanceCents: note.currentBalanceCents,
           interestRateBps: note.interestRateBps,
-          paymentAmountCents: note.paymentAmountCents,
+          paymentAmountCents: principalAndInterestCents(note),
           termMonthsRemaining: remaining,
           // Anchor on the note's real next due date when one is on file. Using
           // "today" ignored paidThroughDate entirely, so the projected schedule
@@ -3982,6 +4007,7 @@ export function registerNoteRoutes(app: Express): void {
           currentBalanceCents: note.currentBalanceCents,
           interestRateBps: note.interestRateBps,
           paymentAmountCents: note.paymentAmountCents,
+          paymentEscrowCents: note.paymentEscrowCents,
           termMonthsRemaining: remaining,
           schedule,
         });
