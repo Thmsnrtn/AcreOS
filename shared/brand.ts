@@ -55,7 +55,6 @@ export const BRAND_EMAIL = {
   alignment: `alignment@${MAIN_DOMAIN}`,
   api: `api@${MAIN_DOMAIN}`,
   alerts: `alerts@${MAIN_DOMAIN}`,
-  unsubscribe: `unsubscribe@${MAIN_DOMAIN}`,
   noReply: `noreply@${MAIN_DOMAIN}`,
   /** Contact given to public-data sources that ask for one. */
   data: `data@${MAIN_DOMAIN}`,

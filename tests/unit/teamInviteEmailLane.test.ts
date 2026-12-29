@@ -38,6 +38,7 @@ vi.mock("../../server/services/emailWarmup", () => ({ reserveSend: vi.fn().mockR
 vi.mock("../../server/services/unsubscribeTokens", () => ({
   issueToken: vi.fn().mockResolvedValue("tok"),
   buildUnsubscribeUrl: vi.fn().mockReturnValue("https://acreos.io/u/tok"),
+  buildUnsubscribeMailto: () => "unsubscribe@example.test",
 }));
 const specs = vi.hoisted(() => [] as Array<{ actionKind: string; idempotencyKey: string; organizationId: number }>);
 vi.mock("../../server/services/actions/outwardAction", () => ({
