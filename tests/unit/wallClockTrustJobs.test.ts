@@ -108,6 +108,7 @@ const svc = vi.hoisted(() => ({
   giving: vi.fn(async (_now: Date) => ({ month: "2026-11", payingMembers: 42, pledgeCents: 12345 })),
   collateral: vi.fn(async () => ({ checked: 7, parcels: 9, alerts: 1, notWatched: 2 })),
   push: vi.fn(async () => ({ due: 3, delivered: 2 })),
+  costs: vi.fn(async () => "told"),
 }));
 vi.mock("../../server/services/trust/ownerOptOut", () => ({
   runOwnerOptOutDeadlineCheck: svc.optOut,
@@ -116,6 +117,7 @@ vi.mock("../../server/services/trust/givingService", () => ({
   computeGivingMonth: svc.giving,
 }));
 vi.mock("../../server/jobs/redemptionPush", () => ({ runRedemptionPush: svc.push }));
+vi.mock("../../server/services/finance/costWarning", () => ({ checkRunningCosts: svc.costs }));
 vi.mock("../../server/services/trust/collateralWatchService", () => ({
   runCollateralWatch: svc.collateral,
 }));
@@ -125,6 +127,7 @@ import {
   startGivingMonthlyJob,
   startCollateralWatchJob,
   startRedemptionPushJob,
+  startRunningCostsCheckJob,
   startTrustWallClockJobs,
 } from "../../server/jobs/wallClockDailyJobs";
 
@@ -291,6 +294,22 @@ describe("redemption_push — sent while people are awake, no catch-up", () => {
   });
 });
 
+describe("running_costs_check — once a day, in the US morning", () => {
+  it("registers daily at 15:20 UTC, runs the check, and does not run at boot", async () => {
+    clockCtl.nowMs = Date.UTC(2027, 0, 15, 3, 0);
+    startRunningCostsCheckJob();
+    await flushImports();
+    const s = schedules.calls.find((c) => c.name === "running_costs_check")!;
+    expect(s.intervalMs).toBe(DAY_MS);
+    expect(new Date(clockCtl.nowMs + (s.initialDelayMs ?? 0)).toISOString()).toBe("2027-01-15T15:20:00.000Z");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(svc.costs).not.toHaveBeenCalled();
+    expect(await s.run()).toBe(1);
+    expect(svc.costs).toHaveBeenCalledTimes(1);
+    expect(lockCalls.calls).toEqual([{ name: "running_costs_check", ttl: 600 }]);
+  });
+});
+
 describe("startTrustWallClockJobs — the aggregator starts all of them", () => {
   it("invokes every starter (their registrations are pinned in the describes above)", () => {
     // Each starter logs its registration line synchronously on entry,
@@ -309,6 +328,7 @@ describe("startTrustWallClockJobs — the aggregator starts all of them", () => 
       expect.stringContaining("giving pledge"),
       expect.stringContaining("collateral watch"),
       expect.stringContaining("redemption deadline push"),
+      expect.stringContaining("running-costs check"),
     ]);
   });
 });

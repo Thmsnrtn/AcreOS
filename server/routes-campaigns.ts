@@ -7,7 +7,7 @@ import { z } from "zod";
 import crypto from "crypto";
 import {
   insertCampaignSchema, insertCampaignResponseSchema,
-  insertCampaignSequenceSchema, insertSequenceStepSchema, insertSequenceEnrollmentSchema,
+  insertCampaignSequenceSchema, insertSequenceStepSchema,
   insertAbTestSchema, insertAbTestVariantSchema,
   insertTargetCountySchema,
   insertCampaignVariantSchema, campaignVariants,
@@ -45,6 +45,7 @@ import { salutationName } from "@shared/parcel/ownerName";
 import { fillMergeTokens, unfillableMergeTokens, unfillableTokensMessage } from "@shared/outreach/campaignMergeTokens";
 import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
+import { startEnrollment } from "./services/sequenceEnrollment";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { aboutLeadInScope, rowsInLeadScope } from "./storage/leadScope";
@@ -678,33 +679,9 @@ export function registerCampaignRoutes(app: Express): void {
       if (alreadyEnrolled) {
         return Errors.badRequest(res, "Lead is already enrolled in this sequence");
       }
-      // The processor reads active sequences only, so an enrollment in one that
-      // is switched off would sit there and send nothing.
-      if (!sequence.isActive) {
-        return Errors.badRequest(res, "This sequence is switched off, so nothing would send. Edit it, turn it on, then enroll leads.");
-      }
-      
-      // Get first step delay to schedule
-      const steps = await storage.getSequenceSteps(org.id, sequence.id);
-      const firstStep = steps.find(s => s.stepNumber === 1);
-      if (!firstStep) {
-        return Errors.badRequest(res, "This sequence has no steps, so there is nothing to send. Add a step, then enroll leads.");
-      }
-      const delayDays = firstStep.delayDays;
-      
-      const nextStepScheduledAt = clock.now();
-      nextStepScheduledAt.setDate(nextStepScheduledAt.getDate() + delayDays);
-      
-      const input = insertSequenceEnrollmentSchema.parse({
-        sequenceId: sequence.id,
-        leadId,
-        status: "active",
-        currentStep: 0,
-        nextStepScheduledAt,
-      });
-      
-      const enrollment = await storage.createSequenceEnrollment(input);
-      res.status(201).json(enrollment);
+      const started = await startEnrollment(sequence, leadId);
+      if ("refused" in started) return Errors.badRequest(res, started.refused);
+      res.status(201).json(started.enrollment);
     } catch (err) {
       if (err instanceof z.ZodError) {
         return Errors.badRequest(res, err.issues[0].message);

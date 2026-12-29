@@ -18,7 +18,7 @@ import { leads, properties, mailingOrderPieces, mailingOrders, TEST_MAIL_PIECE_S
 import { and, eq, inArray, gte, isNotNull, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
-import { leadHasOptedOut } from "./leadContactability";
+import { leadHasStoppedMail } from "./leadContactability";
 
 /**
  * Pieces that never reached a mailbox, so they are not a recent mailing.
@@ -93,6 +93,7 @@ export async function runPreMailDedupe(
       zip: leads.zip,
       doNotContact: leads.doNotContact,
       optOutDate: leads.optOutDate,
+      mailOptOutDate: leads.mailOptOutDate,
     })
     .from(leads)
     .where(and(eq(leads.organizationId, organizationId), inArray(leads.id, leadIds), isNull(leads.deletedAt)));
@@ -111,7 +112,7 @@ export async function runPreMailDedupe(
       state: row.state,
       zip: row.zip,
     };
-    if (leadHasOptedOut(row)) {
+    if (leadHasStoppedMail(row)) {
       skippedDnc.push(dl);
       continue;
     }

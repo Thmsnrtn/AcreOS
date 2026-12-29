@@ -64,6 +64,7 @@ import { PAX_LEAD_RULES, paxToolReachesLeads, refuseLeadOutsideScope } from "./p
 // a status Pax moves is a status change like any other. Both fire the same
 // workflow events the human routes fire. Fire-and-forget: never throws.
 import { PLACE_TEXT } from "../services/paxPlaces";
+import { enrollNewLead } from "../services/sequenceEnrollment";
 import { emitLeadCreated, emitLeadUpdated } from "../services/leadEvents";
 // Same reasoning for deals + properties: a deal Pax creates (including the
 // offer-letter → pipeline bridge below) is a deal like any other, and a stage
@@ -2493,6 +2494,8 @@ export async function executeTool(
           status: "new"
         });
         emitLeadCreated(org.id, lead);
+        // Leads read off a web page can come many at a time; those start nothing.
+        if (!leadFence.webSourced) await enrollNewLead(lead);
         return { success: true, data: { message: "Lead created successfully", lead } };
       }
       
@@ -3860,7 +3863,7 @@ export async function executeTool(
           if (!lead) return toolRefusal({ what: "No lead with that number is in this account", why: "It may have been deleted, merged, or the number came from another list", unlock: "Search your leads by name or address to find the one you mean" });
           if (!lead.email) return toolRefusal({ what: "The email was not sent", why: "This lead has no email address on file", unlock: "Add their email on the lead's page, or reach them by mail or text instead" });
           toEmail = lead.email;
-          leadForCompliance = { tcpaConsent: lead.tcpaConsent, doNotContact: lead.doNotContact, optOutDate: lead.optOutDate, consentSource: lead.consentSource };
+          leadForCompliance = { tcpaConsent: lead.tcpaConsent, doNotContact: lead.doNotContact, optOutDate: lead.optOutDate, mailOptOutDate: lead.mailOptOutDate, consentSource: lead.consentSource };
         } else if (args.email) {
           toEmail = args.email;
         } else {
@@ -3946,7 +3949,7 @@ export async function executeTool(
           if (!lead) return toolRefusal({ what: "No lead with that number is in this account", why: "It may have been deleted, merged, or the number came from another list", unlock: "Search your leads by name or address to find the one you mean" });
           if (!lead.phone) return toolRefusal({ what: "The text was not sent", why: "This lead has no phone number on file", unlock: "Add their number on the lead's page, or reach them by mail instead" });
           toPhone = lead.phone;
-          leadForCompliance = { tcpaConsent: lead.tcpaConsent, doNotContact: lead.doNotContact, optOutDate: lead.optOutDate, consentSource: lead.consentSource };
+          leadForCompliance = { tcpaConsent: lead.tcpaConsent, doNotContact: lead.doNotContact, optOutDate: lead.optOutDate, mailOptOutDate: lead.mailOptOutDate, consentSource: lead.consentSource };
           // Lead-aware quiet hours (uses lead.timezone when present).
           const qh = isWithinQuietHoursForLead(lead as any);
           if (qh.blocked) {
