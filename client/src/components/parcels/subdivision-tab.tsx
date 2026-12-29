@@ -14,7 +14,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
-import { Layers, PlusCircle, AlertTriangle, ArrowRight, ClipboardList, CheckCircle2, Clock, Trash2 } from "lucide-react";
+import { Layers, PlusCircle, AlertTriangle, ArrowRight, ClipboardList, Clock, Trash2 } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
