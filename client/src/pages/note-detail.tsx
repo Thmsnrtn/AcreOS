@@ -44,6 +44,7 @@ import { BorrowerMessagesPanel } from "@/components/notes/BorrowerMessagesPanel"
 import { NoteWorkoutAnalysisPanel } from "@/components/notes/NoteWorkoutAnalysisPanel";
 import { NoteServicingArrangementCard } from "@/components/notes/NoteServicingArrangementCard";
 import { NoteScopeCard } from "@/components/notes/NoteScopeCard";
+import { PaymentEscrowEditor, paymentEscrowLine } from "@/components/notes/PaymentEscrowDialog";
 import { CORRECT_PAID_THROUGH, NoteLifecycleCard } from "@/components/notes/NoteLifecycleCard";
 import { NoteDelinquencyLadderPanel } from "@/components/notes/NoteDelinquencyLadderPanel";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -62,6 +63,8 @@ export interface AcquiredNote {
   interestRateBps: number;
   termMonths: number;
   paymentAmountCents: number;
+  /** How much of the payment is escrow; null = not stated. */
+  paymentEscrowCents: number | null;
   paymentDueDay: number;
   originationDate: string;
   maturityDate: string;
@@ -667,7 +670,10 @@ export default function NoteDetailPage() {
             {/* The bare `Due day 14` sub-label is gone: an integer is not a
                 date, cannot be late, and told the operator nothing the real
                 dates below don't say better. */}
-            <KV label="Monthly payment" value={fmtUsd(note.paymentAmountCents)} />
+            <div>
+              <KV label="Monthly payment" value={fmtUsd(note.paymentAmountCents)} sub={paymentEscrowLine(note)} testid="note-detail-monthly-payment" />
+              <PaymentEscrowEditor note={note} />
+            </div>
             {/* Server truth. A date in the past stays in the past — the old
                 list-page derivation rolled it forward and hid delinquency. */}
             <KV
@@ -962,7 +968,7 @@ const PAYMENT_TYPE_LABEL: Record<NotePaymentType, string> = {
   partial: "Partial",
   extra_principal: "Extra principal",
   payoff: "Payoff",
-  nsf_reversal: "NSF reversal",
+  nsf_reversal: "Reversal",
   unapplied_apply: "Apply held funds",
 };
 

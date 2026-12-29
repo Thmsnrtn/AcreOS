@@ -35,6 +35,7 @@ export type NoteTapeFieldKey =
   | "interestRate"
   | "termMonths"
   | "paymentAmount"
+  | "paymentEscrow"
   | "paymentDueDay"
   | "originationDate"
   | "maturityDate"
@@ -90,6 +91,9 @@ export const NOTE_TAPE_FIELDS: readonly NoteTapeFieldDef[] = [
   { key: "interestRate", label: "Interest rate (%)", group: "terms", kind: "rate", required: true, decay: "stable", aliases: ["rate", "interest rate", "note rate", "coupon", "int rate"], fix: "an annual percentage such as 8.5 or 8.5%" },
   { key: "termMonths", label: "Original term (months)", group: "terms", kind: "int", required: true, decay: "stable", aliases: ["term", "term months", "original term", "amort term", "amortization term"], fix: "a whole number of months such as 360" },
   { key: "paymentAmount", label: "Payment amount (P&I)", group: "terms", kind: "money", required: true, decay: "years", aliases: ["payment", "p&i", "pi payment", "monthly payment", "payment amount"], fix: MONEY_FIX },
+  // A column headed only "escrow" may be a balance, or an amount on top of the
+  // payment, so no such heading is matched for the investor: they map it.
+  { key: "paymentEscrow", label: "Escrow included in the payment", group: "terms", kind: "money", required: false, decay: "years", aliases: ["escrow in payment", "escrow included in payment", "escrow portion of payment"], fix: "how much of the payment amount is escrow, such as 200.00; 0 for none, blank when the tape does not say" },
   { key: "paymentDueDay", label: "Payment due day", group: "terms", kind: "day", required: true, decay: "stable", aliases: ["due day", "payment due day", "day due"], fix: "the day of the month the payment is due, 1 to 31" },
   { key: "originationDate", label: "Origination date", group: "terms", kind: "date", required: true, decay: "stable", aliases: ["origination date", "note date", "orig date", "funding date"], fix: DATE_FIX },
   { key: "maturityDate", label: "Maturity date", group: "terms", kind: "date", required: true, decay: "stable", aliases: ["maturity", "maturity date", "maturity dt"], fix: DATE_FIX },
