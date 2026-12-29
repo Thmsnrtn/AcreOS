@@ -114,7 +114,10 @@ vi.mock("../../server/services/paxReceipts", async (importOriginal) => {
 });
 vi.mock("../../server/storage", () => ({ storage: H.storage, db: {} }));
 // The caller here sees every lead; the assigned-only rule has its own suite (paxAssignedOnlyLeads.realdb).
-vi.mock("../../server/utils/assignedLeadScope", () => ({ assignedLeadScopeForUser: vi.fn(async () => undefined) }));
+vi.mock("../../server/utils/assignedLeadScope", () => ({
+  assignedLeadScopeForUser: vi.fn(async () => undefined),
+  newLeadAssigneeForUser: vi.fn(async () => undefined), // asked by create_lead since 2026-12-28
+}));
 vi.mock("../../server/services/paxControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/paxControls")>();
   return { ...actual, getPaxControls: H.getPaxControls };

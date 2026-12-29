@@ -20,6 +20,7 @@ const H = vi.hoisted(() => ({
   due: [] as Row[],
   activities: [] as Row[],
   enrollments: [] as Row[],
+  places: new Map<number, number>(),
   cursor: 0,
   nowMs: null as number | null,
   sendMs: 0,
@@ -47,6 +48,11 @@ vi.mock("../../server/storage", () => ({
     completeEnrollment: async (_o: number, id: number) => void H.completed.push(id),
   },
   db: { insert: () => ({ values: async () => undefined }) },
+}));
+// Since 2026-12-28 the processor reads where the enrollment stands together with
+// the steps, at the start and after the send (sequenceEditKeepsPlaces.realdb.test.ts).
+vi.mock("../../server/storage/sequenceEdits", () => ({
+  readEnrollmentPlace: async (_o: number, id: number) => ({ status: "active", currentStep: H.places.get(id) ?? 0, steps: H.steps }),
 }));
 vi.mock("../../server/services/paxControls", async (orig) => ({
   ...(await orig<typeof import("../../server/services/paxControls")>()),
@@ -78,8 +84,9 @@ const step = (stepNumber: number, extra: Row = {}): Row => ({
   id: stepNumber, sequenceId: 3, stepNumber, channel: "email", delayDays: 2,
   subject: `Step ${stepNumber}`, content: "Hello", conditionType: "always", conditionDays: null, ...extra,
 });
-const enrollment = (id = 1, extra: Row = {}, lead: Row = {}) =>
-  ({
+const enrollment = (id = 1, extra: Row = {}, lead: Row = {}) => (
+  H.places.set(id, (extra.currentStep as number) ?? 0),
+  {
     id, sequenceId: 3, leadId: 42, currentStep: 0, status: "active", enrolledAt: new Date(Date.now() - 10 * DAY),
     sequence: { id: 3, organizationId: 7, name: "drip" },
     lead: {
@@ -93,7 +100,7 @@ const reply = (daysAgo: number): Row => ({ type: "email_received", createdAt: ne
 beforeEach(() => {
   Object.assign(H, {
     steps: [step(1), step(2)], due: [], activities: [], enrollments: [], cursor: 0, nowMs: null, sendMs: 0,
-    updates: [], paused: [], completed: [], mail: [], sendResult: { success: true },
+    updates: [], paused: [], completed: [], mail: [], places: new Map(), sendResult: { success: true },
   });
 });
 
@@ -138,6 +145,7 @@ describe("an 'if responded' step", () => {
     await processor.processEnrollment(enrollment(1, { currentStep: 2 }));
     expect(H.mail).toEqual([]);
     expect(H.updates[0].patch.currentStep).toBe(3);
+    expect(H.updates[0].patch, "nothing was sent").not.toHaveProperty("lastStepSentAt");
     expect(H.paused).toEqual([]);
   });
 

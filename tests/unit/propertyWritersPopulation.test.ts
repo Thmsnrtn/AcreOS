@@ -48,7 +48,7 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/storage/parcelAtClose.ts": { kind: "direct", note: "status, purchase price and purchase date only, org-scoped, from the recorded close; never names a parent" },
   "server/routes-properties.ts": { kind: "via-repository", note: "POST, PUT, bulk-update, land-status, fetch-parcel" },
   "server/ai/tools.ts": { kind: "via-repository", note: "create_property / update_property / batch create" },
-  "server/storage/paxNotes.ts": { kind: "direct", note: "appends one dated note to dueDiligenceData.researchNotes, org-scoped; never names a parent" },
+  "server/storage/paxNotes.ts": { kind: "direct", note: "appends one dated note to dueDiligenceData.researchNotes, and saves the Research Notes box over the same key; org-scoped, never names a parent" },
   "server/services/importExport.ts": { kind: "via-repository", note: "CSV import builds an explicit field list" },
   "server/services/propertyEnrichment.ts": { kind: "via-repository", note: "enrichment fields only" },
   "server/services/parcelBoundaryBackfill.ts": { kind: "via-repository", note: "bulk parcel lookup (fetch-all-parcels): boundary, centroid, parcel data and lat/lng only; moved out of routes-properties (DEFECT-0171 slice 16)" },

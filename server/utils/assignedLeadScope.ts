@@ -64,3 +64,16 @@ export async function assignedLeadScopeForUser(
   const context = await getUserPermissionContext({ id: userId }, org);
   return context ? assignedLeadScopeOf(context) : NO_LEADS;
 }
+
+/**
+ * Who a new lead goes to when nobody chose and no rule did: the person adding
+ * it, if they see only the leads assigned to them (they could not open it
+ * afterwards); otherwise nobody. For a request, and for a person Pax acts for.
+ */
+export async function newLeadAssignee(req: AuthenticatedRequest): Promise<number | undefined> {
+  return (await assignedLeadScopeForRequest(req))?.assignedTo || undefined;
+}
+
+export async function newLeadAssigneeForUser(org: Organization, userId: string | null | undefined): Promise<number | undefined> {
+  return (await assignedLeadScopeForUser(org, userId))?.assignedTo || undefined;
+}
