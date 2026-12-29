@@ -503,6 +503,8 @@ export interface PaymentScheduleInput {
   scheduledEscrowCents?: number | null;
   /** Balance AFTER this payment (payoff detection). */
   newCurrentBalanceCents: number;
+  /** True when this payment cleared the balance of an open note, whatever it was called. */
+  closesNote?: boolean;
   /** The note's stored schedule facts, pre-payment. */
   facts: AcquiredNoteScheduleFacts;
   /** The stored due date this payment is being measured against. */
@@ -562,8 +564,10 @@ export function periodsSatisfiedByPayment(input: {
  * Apply a posted payment to the note's schedule + reperforming counters.
  *
  * Rules that carry weight:
- *  - A payoff that zeroes the balance is paid through MATURITY and has no next
- *    payment. Nothing further is contractually due on the monthly schedule.
+ *  - A payment that closes the note (a payoff, or any other that clears the
+ *    balance: `closesNote`) is paid through MATURITY and has no next payment.
+ *    Nothing further is contractually due on the monthly schedule. A last
+ *    installment still counts as the month it pays.
  *  - `onTime` is measured against the due date the payment was FOR (the stored
  *    `nextPaymentDate`), plus grace. When there is no stored due date we return
  *    `null` and leave the streak alone — "we could not tell" is not "late".
@@ -652,13 +656,12 @@ export function applyPaymentToSchedule(
     status = noteStatusForDelinquency(delinquencyStatus);
   }
 
+  const schedule = input.closesNote
+    ? { paidThroughDate: input.facts.maturityDate, nextPaymentDate: null, daysDelinquent: 0, delinquencyStatus: "current" as const, status: input.status }
+    : { paidThroughDate, nextPaymentDate, daysDelinquent, delinquencyStatus, status };
   return {
     periodsPaid,
-    paidThroughDate,
-    nextPaymentDate,
-    daysDelinquent,
-    delinquencyStatus,
-    status,
+    ...schedule,
     consecutiveOnTimePayments: streak,
     reperformingThresholdMet: thresholdMet,
     reperformingThresholdJustMet: thresholdMet && !input.reperformingThresholdMet,
@@ -2252,6 +2255,8 @@ export function registerNoteRoutes(app: Express): void {
               kind: "posted";
               posted: PostedNotePayment;
               row: typeof notePayments.$inferSelect;
+              /** This payment closed the note as paid off. */
+              closedNote: boolean;
               /** An "Apply held funds" entry was taken back: no cash moved. */
               putsHeldFundsBack: boolean;
               /** Schedule + delinquency state AFTER the payment, for the response. */
@@ -2591,7 +2596,10 @@ export function registerNoteRoutes(app: Express): void {
           //   reversal restores balance).
           // unappliedBalance: add unapplied delta (positive on partial,
           //   negative on unapplied_apply or unapplied-restoring reversal).
-          // status flips to 'paid_off' on a payoff that zeroes the balance.
+          // status flips to 'paid_off' when the balance is cleared, whatever
+          // the payment was called. Only a "Payoff" used to close the note: a
+          // last regular payment left it open at $0, and the nightly sweep
+          // reported the next month as missed.
           const newCurrentBalance = Math.max(
             0,
             (note.currentBalanceCents ?? 0) - data.principalCents,
@@ -2605,7 +2613,9 @@ export function registerNoteRoutes(app: Express): void {
             unappliedBalanceCents: newUnappliedBalance,
             updatedAt: clock.now(),
           };
-          if (data.paymentType === "payoff" && newCurrentBalance === 0) {
+          const clearsBalance =
+            !isReversal && newCurrentBalance === 0 && data.principalCents > 0 && !isEndedNoteStatus(note.status);
+          if (clearsBalance || (data.paymentType === "payoff" && newCurrentBalance === 0)) {
             updates.status = "paid_off";
           }
 
@@ -2628,6 +2638,7 @@ export function registerNoteRoutes(app: Express): void {
                 scheduledPaymentAmountCents: note.paymentAmountCents ?? null,
                 scheduledEscrowCents: note.paymentEscrowCents,
                 newCurrentBalanceCents: newCurrentBalance,
+                closesNote: clearsBalance,
                 facts,
                 storedNextPaymentDate: note.nextPaymentDate ?? null,
                 gracePeriodDays: note.gracePeriodDays ?? 0,
@@ -2715,6 +2726,7 @@ export function registerNoteRoutes(app: Express): void {
             kind: "posted",
             row,
             putsHeldFundsBack,
+            closedNote,
             schedule,
             lateFeeAdvisory: noteLateFeeAdvisory(
               {
@@ -2775,7 +2787,7 @@ export function registerNoteRoutes(app: Express): void {
             await resolveNotePaymentWorkflowFields(outcome.posted, outcome.schedule),
           );
         }
-        if (outcome.posted.paymentType === "payoff" && outcome.posted.noteStatus === "paid_off" && outcome.posted.principalCents > 0) {
+        if (outcome.closedNote && outcome.posted.principalCents > 0) {
           void tellTeamNotePaidOff({ orgId, noteId: id, paymentId: outcome.posted.paymentId });
         }
 

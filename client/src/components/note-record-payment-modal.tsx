@@ -321,7 +321,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
       );
       return res.json();
     },
-    onSuccess: (recorded: { nextPaymentDate?: string | null }) => {
+    onSuccess: (recorded: { nextPaymentDate?: string | null; status?: string }) => {
       operationKey.settle();
       if (paymentType === "nsf_reversal") {
         toast({
@@ -333,7 +333,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
           }`,
         });
       } else {
-        toast({ title: "Payment recorded", description: `${typeMeta.label} logged.` });
+        toast({ title: "Payment recorded", description: `${typeMeta.label} logged.${recorded.status === "paid_off" ? " The note is now paid off." : ""}` });
       }
       queryClient.invalidateQueries({ queryKey: ["/api/notes", note.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/notes", note.id, "payments"] });
@@ -610,6 +610,9 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
                     </span>
                   </span>
                 </div>
+              )}
+              {preview.newCurrentBalance === 0 && preview.principalApplied > 0 && !preview.noteAlreadyPaidOff && (
+                <p data-testid="record-payment-closes-note">This clears the balance, so the note will be marked paid off.</p>
               )}
             </div>
           )}

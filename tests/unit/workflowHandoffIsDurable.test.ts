@@ -99,6 +99,7 @@ function note(over: Partial<AgingNoteRow> = {}): AgingNoteRow {
     organizationId: 7,
     noteNumber: "N-001",
     status: "performing",
+    currentBalanceCents: 5_000_000,
     paymentDueDay: 15,
     originationDate: "2025-01-10",
     maturityDate: "2035-01-15",

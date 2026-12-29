@@ -131,6 +131,7 @@ describe("the aging sweep reports its own assumption", () => {
     organizationId: 9,
     noteNumber: "N-0001",
     status: "current",
+    currentBalanceCents: 5_000_000,
     paymentDueDay: 1,
     originationDate: "2026-01-01",
     maturityDate: "2031-01-01",

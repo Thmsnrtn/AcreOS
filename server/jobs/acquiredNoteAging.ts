@@ -133,6 +133,7 @@ export interface AgingNoteRow {
   organizationId: number;
   noteNumber: string | null;
   status: string;
+  currentBalanceCents: number;
   paymentDueDay: number | null;
   originationDate: string | null;
   maturityDate: string | null;
@@ -214,6 +215,27 @@ export function planNoteAging(note: AgingNoteRow, asOf: Date): AgingPlan {
   // RULE 1 — terminal states are terminal.
   if (isEndedNoteStatus(note.status)) {
     return { ...inert, skipReason: `terminal status '${note.status}'` };
+  }
+
+  // Nothing owed is nothing late. A payment that clears the balance closes the
+  // note, but one can still sit open at $0 (its balance typed to zero, or its
+  // last payment recorded before that rule), and it was marked late every month.
+  if (note.currentBalanceCents <= 0) {
+    const settled = { nextPaymentDate: null, daysDelinquent: 0, delinquencyStatus: "current" as const };
+    const status = (AGEABLE_NOTE_STATUSES as readonly string[]).includes(note.status) ? "performing" as const : null;
+    const changes: AgingWriteback = {};
+    if (stored.nextPaymentDate !== null) changes.nextPaymentDate = null;
+    if (stored.daysDelinquent !== 0) changes.daysDelinquent = 0;
+    if (stored.delinquencyStatus !== "current") changes.delinquencyStatus = "current";
+    if (status && status !== note.status) changes.status = status;
+    return {
+      ...inert,
+      ...settled,
+      changes,
+      changed: Object.keys(changes).length > 0,
+      status: status ?? note.status,
+      transition: changes.status ? { from: note.status, to: changes.status, worsening: false } : null,
+    };
   }
 
   // The schedule module needs coherent facts; a note missing origination,
@@ -428,6 +450,7 @@ export async function runAcquiredNoteAgingSweep(options?: {
       organizationId: acquiredNotes.organizationId,
       noteNumber: acquiredNotes.noteNumber,
       status: acquiredNotes.status,
+      currentBalanceCents: acquiredNotes.currentBalanceCents,
       paymentDueDay: acquiredNotes.paymentDueDay,
       originationDate: acquiredNotes.originationDate,
       maturityDate: acquiredNotes.maturityDate,
