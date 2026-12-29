@@ -20,6 +20,7 @@ import { BECOMES_OWNED_ON_CLOSE } from "@shared/lifecycle/property-statuses";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, dealReferences } from "./ownedReferences";
 import { contractWasAssignedAway } from "./assignedAway";
+import { recordParcelChange } from "./parcelAtClose";
 
 /**
  * A deal status write the state machine refuses. Thrown by the repository —
@@ -176,10 +177,15 @@ function dealStatusRefusal(current: string | null | undefined, next: string, opt
  * wholesaler had marked "listed" goes back as well, unless it has a purchase
  * date, which says the organization did buy it.
  *
+ * What it did is recorded (`parcelAtClose.ts`), moved or not, so an undo or an
+ * assignment signed later can put back exactly this and nothing else.
+ *
  * Returns the status the property moved to, or null when no row moved.
  */
 async function settlePropertyOnAcquisitionClose(organizationId: number, propertyId: number, dealId: number): Promise<"owned" | "prospect" | null> {
   const next = (await contractWasAssignedAway(organizationId, dealId, propertyId)) ? "prospect" : "owned";
+  const [was] = await db.select({ status: properties.status }).from(properties)
+    .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)));
   const preHeld = inArray(properties.status, [...BECOMES_OWNED_ON_CLOSE]);
   const rows = await db
     .update(properties)
@@ -192,6 +198,11 @@ async function settlePropertyOnAcquisitionClose(organizationId: number, property
       ),
     )
     .returning({ id: properties.id });
+  if (was) {
+    await recordParcelChange(organizationId, propertyId, {
+      event: "closed", dealId, before: { status: was.status }, after: { status: rows.length > 0 ? next : was.status },
+    });
+  }
   if (rows.length === 0) return null;
   // Every property-status writer passes through the listing-withdrawal hook
   // (the soldLandIsWithdrawn census): a status change that ends the holding
@@ -224,13 +235,21 @@ async function fillBlankPurchaseFromDeal(
   const boughtOn = deal.closingDate && deal.closingDate.getTime() <= clock.now().getTime() ? deal.closingDate : null;
   try {
     if ((price || boughtOn) && (await contractWasAssignedAway(organizationId, deal.id, deal.propertyId))) return;
+    const filled: { purchasePrice?: string; purchaseDate?: string } = {};
     if (price) {
-      await db.update(properties).set({ purchasePrice: price, updatedAt: clock.now() })
-        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchasePrice)));
+      const rows = await db.update(properties).set({ purchasePrice: price, updatedAt: clock.now() })
+        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchasePrice)))
+        .returning({ id: properties.id });
+      if (rows.length > 0) filled.purchasePrice = price;
     }
     if (boughtOn) {
-      await db.update(properties).set({ purchaseDate: boughtOn, updatedAt: clock.now() })
-        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchaseDate)));
+      const rows = await db.update(properties).set({ purchaseDate: boughtOn, updatedAt: clock.now() })
+        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchaseDate)))
+        .returning({ id: properties.id });
+      if (rows.length > 0) filled.purchaseDate = boughtOn.toISOString();
+    }
+    if (filled.purchasePrice || filled.purchaseDate) {
+      await recordParcelChange(organizationId, deal.propertyId, { event: "filled", dealId: deal.id, before: {}, after: filled });
     }
   } catch (err) {
     // The deal's own write already succeeded and must stand.

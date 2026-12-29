@@ -22,9 +22,14 @@ const updateCampaignSchema = insertCampaignSchema.partial().omit({ organizationI
 const updateTargetCountySchema = insertTargetCountySchema.partial();
 const updateCampaignSequenceSchema = insertCampaignSequenceSchema.partial();
 const updateSequenceStepSchema = insertSequenceStepSchema.partial();
+/** The whole list of steps, as the edit dialog saves it; `id` is there on a step that was already saved. */
+const sequenceStepDraftsSchema = z.array(
+  insertSequenceStepSchema.omit({ sequenceId: true, stepNumber: true }).extend({ id: z.number().int().positive().optional() }),
+).min(1, "A sequence needs at least one step");
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
+import { saveSequenceWithSteps, StepRemovalRefused } from "./storage/sequenceEdits";
 import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
 import { refuseCreditShortage } from "./utils/firstRunRefusals";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
@@ -513,7 +518,10 @@ export function registerCampaignRoutes(app: Express): void {
       const sequence = await storage.getSequence(org.id, Number(routeParam(req.params.id)));
       if (!sequence) return Errors.notFound(res, "Sequence");
       const validated = updateCampaignSequenceSchema.parse(req.body);
-      const updated = await storage.updateSequence(org.id, sequence.id, validated);
+      const updated = req.body.steps === undefined
+        ? await storage.updateSequence(org.id, sequence.id, validated)
+        : await saveSequenceWithSteps(org.id, sequence.id, validated, sequenceStepDraftsSchema.parse(req.body.steps));
+      if (!updated) return Errors.notFound(res, "Sequence");
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) return Errors.badRequest(res, err.issues[0].message);
@@ -613,7 +621,16 @@ export function registerCampaignRoutes(app: Express): void {
     if (!sequence) return Errors.notFound(res, "Sequence");
     
     // 2026-06-10 (T0-2 sweep): constrain to the org-checked sequence.
-    await storage.deleteSequenceStep(org.id, Number(routeParam(req.params.stepId)), sequence.id);
+    try {
+      await storage.deleteSequenceStep(org.id, Number(routeParam(req.params.stepId)), sequence.id);
+    } catch (err) {
+      if (!(err instanceof StepRemovalRefused)) throw err;
+      return Errors.conflict(
+        res,
+        "People are enrolled in this sequence, so its steps can only be changed together. Refresh the page, then make your change again.",
+        { code: "SEQUENCE_HAS_ENROLLMENTS" },
+      );
+    }
     res.status(204).send();
   });
 

@@ -63,6 +63,7 @@ export async function runAchAutopayJob(): Promise<AchAutopayJobResult> {
     settled: cycle.reconcile.settled,
     returned: cycle.reconcile.returned,
     stillPending: cycle.reconcile.stillPending,
+    released: cycle.reconcile.released,
     reconcileErrors: cycle.reconcile.errors,
     refusalsByReason,
   });

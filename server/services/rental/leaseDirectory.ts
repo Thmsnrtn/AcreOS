@@ -5,11 +5,11 @@
  * Every query carries the organization on BOTH sides of a join, so a link to a
  * row in another account names nobody rather than naming a stranger.
  */
-import { and, asc, desc, eq, inArray, isNotNull, lt, max } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or } from "drizzle-orm";
 import { db } from "../../db";
 import { leaseTenants, properties, rentCharges, rentalLeases, securityDeposits, tenants } from "@shared/schema";
 import { leaseLabel } from "@shared/rental/leaseLabel";
-import type { LeasePastEnd } from "@shared/rental/leasePastEnd";
+import type { LeaseOnSoldProperty, LeasePastEnd } from "@shared/rental/leasePastEnd";
 import { STATEMENT_DELIVERY_METHODS, type DepositReturnRecord, type StatementDeliveryMethod } from "@shared/rental/depositReturn";
 import type { TenantNameParts } from "@shared/rental/tenantName";
 import { leaseOnLiveProperty } from "./rentChargeGenerator";
@@ -55,6 +55,7 @@ export async function leasesPastEnd(organizationId: number, today: string): Prom
       eq(rentCharges.leaseId, rentalLeases.id),
       eq(rentCharges.organizationId, organizationId),
       eq(rentCharges.chargeType, "base_rent"),
+      isNull(rentCharges.voidedAt),
     ))
     .where(and(
       eq(rentalLeases.organizationId, organizationId),
@@ -69,6 +70,27 @@ export async function leasesPastEnd(organizationId: number, today: string): Prom
     r.endDate === null ? [] : [[r.id, { endDate: r.endDate, rentPostedThrough: r.rentPostedThrough }] as const]));
 }
 
+/**
+ * Leases still charging rent on a property the operator marked sold. Nothing
+ * stops them: whether a sale ends a tenancy, or the buyer takes it over, is the
+ * operator's to say. One past its end date charges nothing and is reported by
+ * `leasesPastEnd`.
+ */
+export async function leasesOnSoldProperty(organizationId: number, today: string): Promise<Map<string, LeaseOnSoldProperty>> {
+  const rows = await db
+    .select({ id: rentalLeases.id, endDate: rentalLeases.endDate, soldOn: properties.soldDate })
+    .from(rentalLeases)
+    .innerJoin(properties, and(eq(properties.id, rentalLeases.propertyId), eq(properties.organizationId, organizationId)))
+    .where(and(
+      eq(rentalLeases.organizationId, organizationId),
+      eq(rentalLeases.status, "active"),
+      eq(properties.status, "sold"),
+      or(isNull(rentalLeases.endDate), gte(rentalLeases.endDate, today)),
+    ))
+    .orderBy(asc(rentalLeases.startDate));
+  return new Map(rows.map((r) => [r.id, { soldOn: r.soldOn ? r.soldOn.toISOString().slice(0, 10) : null, endDate: r.endDate }]));
+}
+
 type DepositRow = typeof securityDeposits.$inferSelect;
 type LeaseAmounts = Pick<typeof rentalLeases.$inferSelect, "id" | "securityDepositCents" | "petDepositCents">;
 
@@ -76,6 +98,10 @@ export interface LeaseDepositView {
   /** Security plus pet deposit on record. 0: none recorded, so no clock runs. */
   totalCents: number;
   record: DepositReturnRecord;
+  /** True when no security deposit is recorded, so one can be added. */
+  securityMissing: boolean;
+  /** The amounts kept were worked out from a move-out inspection. */
+  fromInspection: boolean;
 }
 
 const deliveryMethod = (v: string | null): StatementDeliveryMethod | null =>
@@ -84,6 +110,8 @@ const deliveryMethod = (v: string | null): StatementDeliveryMethod | null =>
 export function depositView(lease: LeaseAmounts, row: DepositRow | undefined): LeaseDepositView {
   return {
     totalCents: (row?.heldCents ?? lease.securityDepositCents) + lease.petDepositCents,
+    securityMissing: (row?.heldCents ?? lease.securityDepositCents) === 0,
+    fromInspection: !!row?.moveOutInspectionId,
     record: {
       // refundCents alone is a figure somebody worked out; the date is what says it was paid.
       returned: row?.refundedAt ? { on: row.refundedAt, amountCents: row.refundCents ?? 0 } : null,

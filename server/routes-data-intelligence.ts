@@ -56,6 +56,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { db } from "./db";
 import { properties } from "../shared/schema";
+import { countedPayment } from "./storage/countedPayments";
 import { eq, and } from "drizzle-orm";
 import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatus";
 import { Errors, sendErrorWithFields } from "./utils/errors";
@@ -1165,7 +1166,7 @@ router.get("/freedom-number", async (req: Request, res: Response) => {
     const [incomeResult] = await db
       .select({ total: sum(payments.amount) })
       .from(payments)
-      .where(and(eq(payments.organizationId, org.id), gte(payments.paymentDate, windowStart)));
+      .where(and(eq(payments.organizationId, org.id), countedPayment(), gte(payments.paymentDate, windowStart)));
 
     const [notesResult] = await db
       .select({ noteCount: count() })

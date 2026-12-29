@@ -73,6 +73,7 @@ vi.mock("../../server/services/emailWarmup", () => ({
 vi.mock("../../server/services/unsubscribeTokens", () => ({
   issueToken: vi.fn().mockReturnValue("tok"),
   buildUnsubscribeUrl: vi.fn().mockReturnValue("https://x/u"),
+  buildUnsubscribeMailto: () => "unsubscribe@example.test",
 }));
 vi.mock("../../server/services/fieldEncryption", () => ({
   decryptJsonCredentials: vi.fn().mockReturnValue({}),

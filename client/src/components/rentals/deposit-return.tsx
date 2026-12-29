@@ -85,8 +85,10 @@ function readForm(f: {
   };
 }
 
-export function DepositReturnDialog({ leaseId, name, totalCents, record, answered, onClose }: {
-  leaseId: string; name: string; totalCents: number; record: DepositReturnRecord; answered: boolean; onClose: () => void;
+export function DepositReturnDialog({ leaseId, name, totalCents, record, answered, fromInspection = false, onClose }: {
+  leaseId: string; name: string; totalCents: number; record: DepositReturnRecord; answered: boolean;
+  /** The amounts kept were worked out from a move-out inspection. */
+  fromInspection?: boolean; onClose: () => void;
 }) {
   const [returnedOn, setReturnedOn] = useState(record.returned?.on ?? "");
   const [returnedAmount, setReturnedAmount] = useState(record.returned ? asDollars(record.returned.amountCents) : "");
@@ -182,7 +184,11 @@ export function DepositReturnDialog({ leaseId, name, totalCents, record, answere
           {alert && <p role="alert" className="text-destructive" data-testid="deposit-return-error">{alert}</p>}
           {answered && (removing ? (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-3">
-              <p className="flex-1">This clears the dates and amounts, and the deadline shows again.</p>
+              <p className="flex-1">
+                {fromInspection
+                  ? "This clears the dates and the amount returned, and the deadline shows again. The amounts kept stay, because they came from the move-out inspection."
+                  : "This clears the dates and amounts, and the deadline shows again."}
+              </p>
               <Button
                 type="button" size="sm" variant="destructive" disabled={save.isPending} data-testid="button-deposit-remove-confirm"
                 onClick={() => { setProblem(null); save.mutate({ returned: null, statement: null, kept: [] }); }}

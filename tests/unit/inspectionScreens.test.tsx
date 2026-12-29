@@ -49,7 +49,6 @@ async function click(el: Element | null | undefined) {
   await act(async () => { (el as HTMLElement).click(); });
   await flush();
 }
-const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label));
 const labelled = (name: string) =>
   document.querySelector<HTMLInputElement>(`[aria-label="${name}"]`)
   ?? document.getElementById([...document.querySelectorAll("label")].find((l) => l.textContent === name)?.htmlFor ?? "") as HTMLInputElement;

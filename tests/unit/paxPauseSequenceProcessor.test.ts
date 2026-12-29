@@ -42,6 +42,10 @@ vi.mock("../../server/services/paxControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/paxControls")>();
   return { ...actual, getPaxControls: H.getPaxControls };
 });
+// Where the enrollment stands, read with the steps (2026-12-28); these all start at 0.
+vi.mock("../../server/storage/sequenceEdits", () => ({
+  readEnrollmentPlace: async () => ({ status: "active", currentStep: 0, steps: await H.getSequenceSteps(0, 0) }),
+}));
 vi.mock("../../server/services/paxReceipts", () => ({ recordPaxEffect: H.recordPaxEffect }));
 vi.mock("../../server/storage", () => ({
   storage: {

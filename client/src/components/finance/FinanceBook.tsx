@@ -15,6 +15,7 @@ import { staggerContainer, staggerItem } from "@/lib/animations";
 import { usd } from "@/lib/format";
 import { useTerm } from "@/hooks/use-persona";
 import type { Note, Lead, Property, Payment } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 
 type NoteWithDetails = Note & {
   borrower?: Lead;
@@ -140,7 +141,7 @@ export function FinanceBook({ notes }: FinanceBookProps) {
     //    split is surfaced as the row detail. Pending/failed payments are
     //    excluded so the running balance reflects settled cash only.
     for (const p of payments || []) {
-      if (p.status !== "completed") continue;
+      if (!paymentCounts(p)) continue;
       const note = p.noteId != null ? noteById.get(p.noteId) : undefined;
       const borrowerName = note?.borrower
         ? `${note.borrower.firstName} ${note.borrower.lastName}`

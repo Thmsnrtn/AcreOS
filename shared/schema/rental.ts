@@ -715,6 +715,24 @@ export const rentCharges = pgTable(
     legalPosture: text("legal_posture").notNull().default("ok"),  // 'ok' | 'late' | 'notice_served' | 'eviction_filed'
     legalPostureAt: timestamp("legal_posture_at", { withTimezone: true }),
 
+    // ── Corrections (0334) ────────────────────────────────────────────────
+    // A charge posted in error is voided, never deleted: the row stays, so its
+    // month can't be posted again (rent_charges_lease_month_uk), its live
+    // amounts go to zero, so every SUM and every "open balance" read leaves it
+    // out without being taught about voids, and what it was is kept here.
+    // Written only by services/rental/chargeCorrections.ts.
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedBy: text("voided_by"),
+    voidReason: text("void_reason"),
+    voidedAmountCents: bigint("voided_amount_cents", { mode: "number" }),
+    voidedLateFeeCents: bigint("voided_late_fee_cents", { mode: "number" }),
+    // A waived late fee: late_fee_cents goes back to 0 and the total ever
+    // waived on this charge is kept here, so it is not proposed again.
+    lateFeeWaivedAt: timestamp("late_fee_waived_at", { withTimezone: true }),
+    lateFeeWaivedBy: text("late_fee_waived_by"),
+    lateFeeWaiveReason: text("late_fee_waive_reason"),
+    lateFeeWaivedCents: bigint("late_fee_waived_cents", { mode: "number" }).notNull().default(0),
+
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -797,7 +815,9 @@ export type InsertRentPayment = typeof rentPayments.$inferInsert;
 // rent_charges or rent_payments can reconstruct it after the fact.
 //
 // Rows are append-only history: they are written inside the payment
-// transaction and never mutated afterwards. The ORDER (oldest charge first,
+// transaction and what a line says was applied never changes. One figure is
+// added later: `released_cents` (0334), how much of the line came back off the
+// charge when the charge was voided or its late fee waived. The ORDER (oldest charge first,
 // rent before late fees) is stamped on every line so a ledger read can explain
 // itself even if the allocation rule is ever revised.
 export const rentPaymentAllocations = pgTable(
@@ -816,6 +836,8 @@ export const rentPaymentAllocations = pgTable(
     appliedCents: bigint("applied_cents", { mode: "number" }).notNull(),
     balanceBeforeCents: bigint("balance_before_cents", { mode: "number" }).notNull(),
     balanceAfterCents: bigint("balance_after_cents", { mode: "number" }).notNull(),
+    /** Cents of this line given back to the payment by a charge void or a fee waiver. */
+    releasedCents: bigint("released_cents", { mode: "number" }).notNull().default(0),
 
     /** Identifier of the ordering rule that produced this line. */
     orderRule: text("order_rule").notNull(),
@@ -828,8 +850,10 @@ export const rentPaymentAllocations = pgTable(
     // "every payment that touched this charge" — the ledger's explain view.
     index("rent_payment_allocations_org_charge_idx").on(table.organizationId, table.rentChargeId),
     index("rent_payment_allocations_lease_idx").on(table.leaseId),
-    // A payment may touch a charge at most once per allocation run.
-    uniqueIndex("rent_payment_allocations_payment_charge_uk").on(table.paymentId, table.rentChargeId),
+    // A payment may touch a charge at most once per allocation run. The
+    // sequence is part of the key (0334): money freed from a voided charge can
+    // go to a charge the same payment already part-paid, as a second line.
+    uniqueIndex("rent_payment_allocations_payment_charge_uk").on(table.paymentId, table.rentChargeId, table.sequence),
   ],
 );
 

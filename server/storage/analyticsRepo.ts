@@ -17,6 +17,7 @@ import {
   leads,
   payments,
 } from "@shared/schema";
+import { countedPayment } from "./countedPayments";
 import type { DatabaseStorage } from "../storage";
 
 const round1 = (rate: number | null): number | null => (rate === null ? null : Number(rate.toFixed(1)));
@@ -31,6 +32,7 @@ export const analyticsRepo = {
       .from(payments)
       .where(and(
         eq(payments.organizationId, orgId),
+        countedPayment(),
         gte(payments.paymentDate, startDate),
         lte(payments.paymentDate, endDate)
       ));
@@ -40,6 +42,7 @@ export const analyticsRepo = {
       .from(payments)
       .where(and(
         eq(payments.organizationId, orgId),
+        countedPayment(),
         gte(payments.paymentDate, prevStartDate),
         lte(payments.paymentDate, startDate)
       ));
@@ -152,6 +155,7 @@ export const analyticsRepo = {
       .from(payments)
       .where(and(
         eq(payments.organizationId, orgId),
+        countedPayment(),
         gte(payments.paymentDate, startDate),
         lte(payments.paymentDate, endDate)
       ))

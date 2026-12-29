@@ -5,6 +5,7 @@ import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 import { answerWriteFailure } from "./utils/writeFailure";
 import { ChecklistTargetNotFoundError, HandoffIncompleteError } from "./storage/checklistErrors";
 import { ForeignReferenceError } from "./storage/ownedReferences";
+import { settleParcelAfterAssignment } from "./storage/parcelAtClose";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawWireConfirmation } from "./services/closingEvidence";
@@ -664,6 +665,9 @@ export function registerDealRoutes(app: Express): void {
         .where(and(eq(contractAssignments.id, id), eq(contractAssignments.organizationId, org.id)))
         .returning();
       if (!updated) return Errors.notFound(res, "Assignment");
+
+      // Signed after the deal had closed: the parcel follows (never throws).
+      if (updated.status === "signed" && beforeAssignment?.status !== "signed") await settleParcelAfterAssignment(org.id, updated.dealId);
 
       // Audit Wave 1 (wholesaler beta→core) — deal.assignment_pending. An
       // assignment genuinely reaching "sent_for_signature" is the pending-signature

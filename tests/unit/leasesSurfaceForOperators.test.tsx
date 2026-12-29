@@ -378,6 +378,9 @@ describe("plain words on the Leases surface", () => {
     "client/src/components/rentals/commercial-form-kit.tsx": 1, // "Not recorded"
     "client/src/components/rentals/lease-inspections.tsx": 6, // a list and one button; its form is inspection-form.tsx
     "client/src/components/rentals/lease-past-end.tsx": 4, // its sentences live in shared/rental/leasePastEnd.ts
+    // Small dialogs (2026-12-28), measured at 9 each.
+    "client/src/components/rentals/add-deposit.tsx": 9,
+    "client/src/components/rentals/charge-corrections.tsx": 9,
     "client/src/components/rentals/lead-paint.tsx": 8, // the law itself is the server's refusal, shown as sent
   };
   const SURFACE_FLOOR = 15;

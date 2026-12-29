@@ -197,21 +197,20 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
   const completenessWithComps = compsData?.sampleSize ? Math.min(100, score + 25) : score;
   const finalGrade = completenessWithComps >= 85 ? "A" : completenessWithComps >= 70 ? "B" : completenessWithComps >= 55 ? "C" : completenessWithComps >= 40 ? "D" : "F";
 
-  // Save notes mutation
+  // The box saves its whole text, and Pax or a teammate can add to the same
+  // notes while someone types. So each save says which text it started from, and
+  // the answer is the notes as kept: what was added meanwhile stays in them.
   const saveNotesMutation = useMutation({
-    mutationFn: async (newNotes: string) => {
-      // PUT merges `dueDiligenceData`, so only the notes are sent and a note
-      // never puts back an older copy of the rest. (PATCH here has no route.)
-      const res = await apiRequest("PUT", `/api/properties/${property.id}`, {
-        dueDiligenceData: {
-          researchNotes: newNotes,
-          researchNotesUpdatedAt: new Date().toISOString(),
-        },
-      });
-      return res.json();
+    mutationFn: async (box: { text: string; basedOn: string }) => {
+      const res = await apiRequest("PUT", `/api/properties/${property.id}/research-notes`, box);
+      const saved = (await res.json()) as Property;
+      return String((saved.dueDiligenceData as { researchNotes?: string } | null)?.researchNotes ?? "");
     },
-    onSuccess: () => {
+    onSuccess: (kept, { text }) => {
       setLastSaved(new Date());
+      if (kept.trim() !== text.trim()) {
+        toast({ title: "Someone added to these notes while you were typing", description: "Their text and yours are both saved." });
+      }
       queryClient.invalidateQueries({ queryKey: ["/api/properties"], predicate: (q) => !isPaidCompsRead(q.queryKey) });
       queryClient.invalidateQueries({ queryKey: [`/api/properties/${property.id}`] });
     },
@@ -226,20 +225,45 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
     },
   });
 
+  /** The saved text the box was last level with. */
+  const basedOn = useRef(existingNotes);
+  const typed = useRef(notes);
+  typed.current = notes;
+  const show = (saved: string) => {
+    basedOn.current = saved;
+    setNotes(saved);
+  };
+
   // The dialog opens on the list's copy and then loads the current one. Show
   // the current notes unless the user has already started typing.
-  const shownNotes = useRef(existingNotes);
   useEffect(() => {
-    const before = shownNotes.current;
-    shownNotes.current = existingNotes;
-    setNotes((typed) => (typed === before ? existingNotes : typed));
+    if (typed.current === basedOn.current) show(existingNotes);
   }, [existingNotes]);
+
+  // One save at a time: the next one starts from what the last one saved.
+  const saves = useRef<Promise<void>>(Promise.resolve());
+  const save = (text: string) => {
+    saves.current = saves.current.then(async () => {
+      if (text === basedOn.current) return;
+      setIsSaving(true);
+      try {
+        const kept = await saveNotesMutation.mutateAsync({ text, basedOn: basedOn.current });
+        // Typing went on during the save: the box still starts from what it sent.
+        if (typed.current === text) show(kept);
+        else basedOn.current = text;
+      } catch {
+        unsavedNotes.current ??= text; // the toast above has said so
+      } finally {
+        setIsSaving(false);
+      }
+    });
+  };
 
   // Text typed but not yet saved. Closing the dialog or changing tab inside the
   // 1.5 second wait used to drop it.
   const unsavedNotes = useRef<string | null>(null);
-  const saveNow = useRef(saveNotesMutation.mutate);
-  saveNow.current = saveNotesMutation.mutate;
+  const saveNow = useRef(save);
+  saveNow.current = save;
   useEffect(
     () => () => {
       if (unsavedNotes.current !== null) saveNow.current(unsavedNotes.current);
@@ -249,7 +273,7 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
 
   // Auto-save debounce
   useEffect(() => {
-    if (notes === existingNotes) {
+    if (notes === basedOn.current) {
       unsavedNotes.current = null;
       return;
     }
@@ -257,11 +281,7 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
 
     const timer = setTimeout(() => {
       unsavedNotes.current = null;
-      setIsSaving(true);
-      saveNotesMutation.mutate(notes, {
-        onError: () => { unsavedNotes.current ??= notes; },
-        onSettled: () => setIsSaving(false),
-      });
+      saveNow.current(notes);
     }, 1500);
 
     return () => clearTimeout(timer);

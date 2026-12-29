@@ -310,6 +310,11 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
         balanceCents: c.balanceCents,
         legalPosture: c.legalPosture,
         legalPostureAt: c.legalPostureAt ?? null,
+        // A voided charge is owed by nobody: what it was, and why it went.
+        voided: c.voidedAt
+          ? { at: c.voidedAt, reason: c.voidReason, amountCents: c.voidedAmountCents, lateFeeCents: c.voidedLateFeeCents }
+          : null,
+        lateFeeWaivedCents: c.lateFeeWaivedCents,
       })),
       payments: payments.map((p) => ({
         id: p.id,
@@ -326,6 +331,8 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
         rentChargeId: a.rentChargeId,
         sequence: a.sequence,
         appliedCents: a.appliedCents,
+        // Given back to the payment when the charge was voided or its fee waived.
+        releasedCents: a.releasedCents,
         appliedToRentCents: a.appliedToRentCents,
         appliedToLateFeeCents: a.appliedToLateFeeCents,
         balanceAfterCents: a.balanceAfterCents,
