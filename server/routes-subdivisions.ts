@@ -64,10 +64,10 @@ const createLotsBatchSchema = z.object({
   subdivisionPlanId: z.string().uuid().optional(),
 });
 
-/** "Lot 3", "lot #3", "03" and "3" are one lot. "2-3" and "Block B Lot 3" are others. */
+/** "Lot 3", "Lot3", "Lot No. 3", "lot #3", "03" and "3" are one lot. "2-3" and "Block B Lot 3" are others. */
 function lotKey(lotNumber: string): string {
   const typed = lotNumber.trim().toLowerCase().replace(/\s+/g, " ");
-  return typed.replace(/^lot\b[ .:-]*/, "").replace(/^# ?/, "").replace(/^0+(?=\d)/, "") || typed;
+  return typed.replace(/^lot(?:\b[ .:-]*(?:(?:no|number)\b[ .:-]*)?|(?=\d))/, "").replace(/^# ?/, "").replace(/^0+(?=\d)/, "") || typed;
 }
 
 /** The lots asked for that are already there, or asked for twice, as they were typed. */
