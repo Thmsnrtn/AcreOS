@@ -687,6 +687,27 @@ const closedTheNote = (e: NoteLedgerEntry): boolean => (e.posting ? e.posting.cl
 const reversedIds = (entries: NoteLedgerEntry[]): Set<string> =>
   new Set(entries.flatMap((e) => (e.paymentType === "nsf_reversal" && e.originalPaymentId ? [e.originalPaymentId] : [])));
 
+/**
+ * How many of the months an entry covers still rest on the note. `months` is
+ * the count from a walk without the payments taken back so far.
+ *
+ * That count, not the one recorded at posting: when the first of two part
+ * payments bounced, the month they made together went back with it, and the
+ * second one's own bounce must not take it back again. The recorded count
+ * matters only where maturity stopped the note short of what the money covered.
+ */
+function monthsResting(entries: NoteLedgerEntry[], e: NoteLedgerEntry, months: number): number {
+  if (!e.posting || months <= e.posting.periods) return months;
+  const before = entries.slice(0, entries.indexOf(e));
+  const goneThen = reversedIds(before);
+  // Posted while the note was closed, and the payment that closed it has
+  // bounced since: its months were counted again from the reopened date.
+  const goneSince = reversedIds(entries);
+  if (before.some((c) => closedTheNote(c) && !goneThen.has(c.id) && goneSince.has(c.id))) return months;
+  const covered = walkLedger([...before, e], goneThen).periods.get(e.id) ?? 0;
+  return covered > e.posting.periods ? e.posting.periods : months;
+}
+
 /** Money applied toward the month now due that has not completed it. */
 export function carriedInstallment(entries: NoteLedgerEntry[]): CarriedInstallment {
   return walkLedger(entries, reversedIds(entries)).carried;
@@ -736,14 +757,13 @@ export function restoreAfterReversal(input: {
   const goneNow = new Set(goneBefore).add(reversedId);
   const was = walkLedger(entries, goneBefore).periods;
   const now = walkLedger(entries, goneNow).periods;
-  const lostBy = (e: NoteLedgerEntry): number =>
-    now.has(e.id) ? (was.get(e.id) ?? 0) - (now.get(e.id) ?? 0) : (e.posting?.periods ?? was.get(e.id) ?? 0);
-  const periodsLost = Math.max(0, entries.reduce((sum, e) => (was.has(e.id) ? sum + lostBy(e) : sum), 0));
+  const resting = (e: NoteLedgerEntry, walk: Map<string, number>): number => monthsResting(entries, e, walk.get(e.id) ?? 0);
+  const periodsLost = Math.max(0, entries.reduce((sum, e) => sum + resting(e, was) - resting(e, now), 0));
   const rest = {
     periodsLost,
-    countedSince: entries.slice(at).filter((e) => (e.posting?.periods ?? was.get(e.id) ?? 0) > 0 && was.has(e.id)).length,
+    countedSince: entries.slice(at).filter((e) => resting(e, was) > 0).length,
     later: entries.slice(at + 1).flatMap((e) => {
-      const periods = now.get(e.id) ?? 0;
+      const periods = resting(e, now);
       return periods > 0 ? [{ paymentDate: e.paymentDate, periods }] : [];
     }),
   };
@@ -772,11 +792,7 @@ export function restoreAfterReversal(input: {
     const upTo = entries.slice(0, cut);
     const goneAtPayoff = reversedIds(upTo);
     const then = walkLedger(upTo, goneAtPayoff).periods;
-    let lost = 0;
-    for (const e of upTo) {
-      if (!then.has(e.id)) continue;
-      lost += now.has(e.id) ? (then.get(e.id) ?? 0) - (now.get(e.id) ?? 0) : (e.posting?.periods ?? then.get(e.id) ?? 0);
-    }
+    const lost = upTo.reduce((sum, e) => sum + resting(e, then) - resting(e, now), 0);
     const base = { ...facts, paidThroughDate: payoff.posting.paidThroughBefore };
     const back = retreatPaidThrough(base, Math.max(0, lost));
     const paidSince = entries.slice(cut).reduce((sum, e) => sum + (now.get(e.id) ?? 0), 0);
