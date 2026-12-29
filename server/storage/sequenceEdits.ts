@@ -30,12 +30,21 @@ function placeAfter(place: number, saved: SequenceStep[], numberOf: ReadonlyMap<
   return Math.max(0, ...saved.filter((s) => s.stepNumber <= place).map((s) => numberOf.get(s.id) ?? 0));
 }
 
+/**
+ * One step can't be taken out on its own while people are enrolled. A page
+ * opened before the one-save dialog shipped still saves by deleting every step
+ * and adding them again: moving people's places with each delete left everyone
+ * at the start, so they were sent the sequence again from its first message.
+ */
+export class StepRemovalRefused extends Error {}
+
 /** Makes the sequence's steps exactly `next(saved)`, in that order, numbered from 1, in one transaction. */
 async function changeSteps(
   organizationId: number,
   sequenceId: number,
   next: (saved: SequenceStep[]) => Array<SequenceStepDraft | { id: number }>,
   fields: Partial<InsertCampaignSequence> = {},
+  onlyWhenNobodyIsEnrolled = false,
 ): Promise<CampaignSequence | undefined> {
   return db.transaction(async (tx) => {
     // Also puts two saves of one sequence in line.
@@ -44,6 +53,11 @@ async function changeSteps(
       .where(and(eq(campaignSequences.id, sequenceId), eq(campaignSequences.organizationId, organizationId)))
       .returning();
     if (!sequence) return undefined;
+    const live = and(eq(sequenceEnrollments.sequenceId, sequence.id), inArray(sequenceEnrollments.status, ["active", "paused"]));
+    if (onlyWhenNobodyIsEnrolled) {
+      const [enrolled] = await tx.select({ id: sequenceEnrollments.id }).from(sequenceEnrollments).where(live).limit(1);
+      if (enrolled) throw new StepRemovalRefused();
+    }
 
     const saved = await tx.select().from(sequenceSteps)
       .where(eq(sequenceSteps.sequenceId, sequence.id))
@@ -69,7 +83,6 @@ async function changeSteps(
       await tx.delete(sequenceSteps).where(and(eq(sequenceSteps.sequenceId, sequence.id), inArray(sequenceSteps.id, gone)));
     }
 
-    const live = and(eq(sequenceEnrollments.sequenceId, sequence.id), inArray(sequenceEnrollments.status, ["active", "paused"]));
     const places = await tx.selectDistinct({ place: sequenceEnrollments.currentStep }).from(sequenceEnrollments).where(live);
     const moved = places.map(({ place }) => [place, placeAfter(place, saved, numberOf)] as const).filter(([from, to]) => from !== to);
     if (moved.length > 0) {
@@ -98,7 +111,7 @@ export async function removeStep(organizationId: number, stepId: number, sequenc
     .innerJoin(campaignSequences, eq(sequenceSteps.sequenceId, campaignSequences.id))
     .where(and(eq(sequenceSteps.id, stepId), eq(campaignSequences.organizationId, organizationId)));
   if (!step || (sequenceId !== undefined && step.sequenceId !== sequenceId)) return;
-  await changeSteps(organizationId, step.sequenceId, (saved) => saved.filter((s) => s.id !== stepId).map((s) => ({ id: s.id })));
+  await changeSteps(organizationId, step.sequenceId, (saved) => saved.filter((s) => s.id !== stepId).map((s) => ({ id: s.id })), {}, true);
 }
 
 /** The named steps in the order given, then any step not named, as it was. */

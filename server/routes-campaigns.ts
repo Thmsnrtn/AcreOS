@@ -29,7 +29,7 @@ const sequenceStepDraftsSchema = z.array(
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
-import { saveSequenceWithSteps } from "./storage/sequenceEdits";
+import { saveSequenceWithSteps, StepRemovalRefused } from "./storage/sequenceEdits";
 import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
 import { refuseCreditShortage } from "./utils/firstRunRefusals";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
@@ -621,7 +621,16 @@ export function registerCampaignRoutes(app: Express): void {
     if (!sequence) return Errors.notFound(res, "Sequence");
     
     // 2026-06-10 (T0-2 sweep): constrain to the org-checked sequence.
-    await storage.deleteSequenceStep(org.id, Number(routeParam(req.params.stepId)), sequence.id);
+    try {
+      await storage.deleteSequenceStep(org.id, Number(routeParam(req.params.stepId)), sequence.id);
+    } catch (err) {
+      if (!(err instanceof StepRemovalRefused)) throw err;
+      return Errors.conflict(
+        res,
+        "People are enrolled in this sequence, so its steps can only be changed together. Refresh the page, then make your change again.",
+        { code: "SEQUENCE_HAS_ENROLLMENTS" },
+      );
+    }
     res.status(204).send();
   });
 

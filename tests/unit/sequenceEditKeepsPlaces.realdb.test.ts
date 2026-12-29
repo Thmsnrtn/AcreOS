@@ -50,9 +50,9 @@ async function sequence(...contents: string[]) {
     .values(contents.map((c, i) => ({ ...words(c), sequenceId: seq.id, stepNumber: i + 1 }))).returning();
   return { id: seq.id, steps: steps.sort((a, b) => a.stepNumber - b.stepNumber) as Step[] };
 }
-async function enroll(sequenceId: number, currentStep: number, status = "active") {
-  const [lead] = await db.insert(s.leads).values({ organizationId: h.org.id, firstName: "Dana", lastName: tag, email: `${tag}@example.test` } as never).returning();
-  const [row] = await db.insert(s.sequenceEnrollments)
+async function enroll(sequenceId: number, currentStep: number, status = "active", on: Pick<typeof db, "insert"> = db) {
+  const [lead] = await on.insert(s.leads).values({ organizationId: h.org.id, firstName: "Dana", lastName: tag, email: `${tag}@example.test` } as never).returning();
+  const [row] = await on.insert(s.sequenceEnrollments)
     .values({ sequenceId, leadId: lead.id, currentStep, status, nextStepScheduledAt: new Date(Date.now() - 60_000) }).returning();
   return row.id;
 }
@@ -143,20 +143,59 @@ describe.runIf(realDbAvailable)("editing a sequence people are enrolled in", () 
     expect(sent).toEqual(["three"]);
   });
 
-  it("the single-step delete and the reorder call keep places too, and leave no gap in the numbers", async () => {
+  // 2026-12-29: the single-step delete used to move places as well. A page
+  // opened before the one-save dialog deletes every step and adds them again,
+  // so each delete moved people back until everyone was at the start.
+  it.each(["active", "paused"])("a page opened before this shipped can't send anyone back to the start (%s)", async (status) => {
     const seq = await sequence("one", "two", "three");
-    const e = await enroll(seq.id, 1);
-    expect((await request(app).delete(`/api/sequences/${seq.id}/steps/${seq.steps[1].id}`)).status).toBe(204);
-    await run(e);
-    expect(sent, "the enrollment used to find no step 2 and complete").toEqual(["three"]);
+    const e = await enroll(seq.id, 2, status);
+    // What that page sends, in its order. It stops at the first refusal.
+    expect((await request(app).put(`/api/sequences/${seq.id}`).send({ name: "Renamed", isActive: true })).status).toBe(200);
+    const res = await request(app).delete(`/api/sequences/${seq.id}/steps/${seq.steps[0].id}`);
+    expect(res.status, res.text).toBe(409);
+    expect(res.body.message).toMatch(/Refresh the page/);
+    expect((await storage.getSequenceSteps(h.org.id, seq.id)).map((x) => x.content)).toEqual(["one", "two", "three"]);
+    expect(await row(e)).toMatchObject({ status, currentStep: 2 });
+    if (status === "active") {
+      await run(e);
+      expect(sent).toEqual(["three"]);
+    }
+  });
 
+  it("a step can be deleted on its own once nobody is enrolled, and leaves no gap in the numbers", async () => {
+    const seq = await sequence("one", "two", "three");
+    const done = await enroll(seq.id, 3, "completed");
+    await enroll((await sequence("elsewhere")).id, 0);
+    expect((await request(app).delete(`/api/sequences/${seq.id}/steps/${seq.steps[1].id}`)).status).toBe(204);
+    expect((await storage.getSequenceSteps(h.org.id, seq.id)).map((x) => [x.stepNumber, x.content])).toEqual([[1, "one"], [2, "three"]]);
+    expect((await row(done)).currentStep).toBe(3);
+  });
+
+  it("someone enrolled while the delete is under way still stops it", async () => {
+    const seq = await sequence("one", "two");
+    let deleting: Promise<request.Response>;
+    let settled = false;
+    await db.transaction(async (tx) => {
+      await tx.select().from(s.campaignSequences).where(eq(s.campaignSequences.id, seq.id)).for("update");
+      deleting = request(app).delete(`/api/sequences/${seq.id}/steps/${seq.steps[0].id}`).then((r) => { settled = true; return r; });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled, "waits its turn").toBe(false);
+      await enroll(seq.id, 1, "active", tx);
+    });
+    expect((await deleting!).status).toBe(409);
+    expect(await storage.getSequenceSteps(h.org.id, seq.id)).toHaveLength(2);
+  });
+
+  it("the reorder call keeps places, and keeps a step it does not name", async () => {
     const other = await sequence("a", "b", "c");
     const past = await enroll(other.id, 1);
     const [a, b, c] = other.steps.map((x) => x.id!);
     const res = await request(app).put(`/api/sequences/${other.id}/steps/reorder`).send({ stepIds: [a, c, b] });
     expect((res.body as Step[]).map((x) => x.id)).toEqual([a, c, b]);
     await run(past);
-    expect(sent).toEqual(["three", "c"]);
+    expect(sent).toEqual(["c"]);
+    const partial = await request(app).put(`/api/sequences/${other.id}/steps/reorder`).send({ stepIds: [b] });
+    expect((partial.body as Step[]).map((x) => x.id)).toEqual([b, a, c]);
   });
 
   it("a save landing after the due list was read, or while the message goes out, leaves the right place", async () => {
@@ -215,6 +254,7 @@ describe.runIf(realDbAvailable)("editing a sequence people are enrolled in", () 
     const theirs = await sequence("theirs");
     // Naming the other account's step makes a new step here and leaves that one alone.
     expect((await save(theirs.id, [{ id: mine.steps[0].id, ...words("taken") }])).status).toBe(200);
+    expect((await storage.getSequenceSteps(h.org.id, theirs.id)).map((x) => x.content), "its words are kept").toEqual(["taken"]);
     h.org = { id: orgIds[0] };
     expect((await storage.getSequenceSteps(h.org.id, mine.id)).map((x) => x.content)).toEqual(["one", "two"]);
     expect((await row(e)).currentStep).toBe(1);

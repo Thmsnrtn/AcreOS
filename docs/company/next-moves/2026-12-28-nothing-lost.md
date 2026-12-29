@@ -10,14 +10,14 @@
 
 **What changed.**
 
-- One save changes the sequence and its steps in one write (`server/storage/sequenceEdits.ts`). A step that was already there keeps its id, and everyone enrolled is moved with the step they last got, so nothing is sent twice and nothing after their place is skipped. The single-step delete and reorder calls use the same write.
+- One save changes the sequence and its steps in one write (`server/storage/sequenceEdits.ts`). A step that was already there keeps its id, and everyone enrolled is moved with the step they last got, so nothing is sent twice and nothing after their place is skipped. The reorder call uses the same write. One step can no longer be deleted by itself while people are enrolled: a page opened before this deploys saves that way, and would have sent everyone the sequence again from its first message. It is told to refresh, and nothing changes.
 - Before sending, the processor reads again where the enrollment stands, so an edit, a pause or a cancel made after the due list was read counts. It reads the steps again after sending.
 - The step buttons only change the list.
 - The box saves through `PUT /api/properties/:id/research-notes` and says which text it started from. What was added meanwhile stays, and the box shows it with a message. If two people rewrote the same words, both versions are kept. It merges rather than refuses because the box also saves when the page closes, when nobody could answer a refusal.
 - A lead a limited person adds is assigned to them when no rule assigned it: the Add lead form, a photo, a capture from the road, or Pax. Nothing changes for anyone else.
 - Import history follows the assigned-leads rule.
 
-**Proof.** Four new test files, three of them on a real database through the real routes and the real sequence processor. With main's code put back, 30 of the 54 tests in them and the property page's file fail. 36 deliberate breaks each fail a test; four needed a stronger test first. The 384 test files that touch what changed pass; eleven older ones were updated to say what is true now, with dated notes. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** Four new test files, three of them on a real database through the real routes and the real sequence processor. With main's code put back, 30 of the 54 tests in them and the property page's file fail. 44 deliberate breaks each fail a test; four needed a stronger test first. The 384 test files that touch what changed pass; eleven older ones were updated to say what is true now, with dated notes. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
 
