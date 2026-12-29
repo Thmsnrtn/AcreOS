@@ -120,7 +120,7 @@ export default function DocumentIntelligencePage() {
   const { data: termsData, isLoading: termsLoading, isFetching: termsFetching, error: termsError, refetch: refetchTerms } = useQuery({
     queryKey: ["/api/document-intelligence/key-terms", selectedDocId],
     enabled: !!selectedDocId,
-    retry: false, // each read is a paid AI call; the person decides when to try again
+    retry: false, // a result not saved yet is a paid AI call; the person decides when to try again
     queryFn: async () => {
       const res = await fetch(`/api/document-intelligence/documents/${selectedDocId}/key-terms`, { credentials: "include" });
       await throwIfResNotOk(res, { read: true });
@@ -131,7 +131,7 @@ export default function DocumentIntelligencePage() {
   const { data: risksData, isLoading: risksLoading, isFetching: risksFetching, error: risksError, refetch: refetchRisks } = useQuery({
     queryKey: ["/api/document-intelligence/risks", selectedDocId],
     enabled: !!selectedDocId,
-    retry: false, // each read is a paid AI call; the person decides when to try again
+    retry: false, // a result not saved yet is a paid AI call; the person decides when to try again
     queryFn: async () => {
       const res = await fetch(`/api/document-intelligence/documents/${selectedDocId}/risks`, { credentials: "include" });
       await throwIfResNotOk(res, { read: true });
@@ -142,7 +142,7 @@ export default function DocumentIntelligencePage() {
   const { data: summaryData, isLoading: summaryLoading, isFetching: summaryFetching, error: summaryError, refetch: refetchSummary } = useQuery({
     queryKey: ["/api/document-intelligence/summary", selectedDocId],
     enabled: !!selectedDocId,
-    retry: false, // each read is a paid AI call; the person decides when to try again
+    retry: false, // a result not saved yet is a paid AI call; the person decides when to try again
     queryFn: async () => {
       const res = await fetch(`/api/document-intelligence/documents/${selectedDocId}/summary`, { credentials: "include" });
       await throwIfResNotOk(res, { read: true });
@@ -412,7 +412,7 @@ export default function DocumentIntelligencePage() {
                         <p className="text-sm font-medium">{term.name ?? term.term}</p>
                         {term.value && <p className="text-xs text-muted-foreground">{term.value}</p>}
                       </div>
-                      <Badge variant="outline" className="text-xs shrink-0">{term.category ?? "clause"}</Badge>
+                      {term.importance && <Badge variant="outline" className="text-xs shrink-0">{term.importance} importance</Badge>}
                     </li>
                   ))}
                 </ul>
