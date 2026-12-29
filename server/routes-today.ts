@@ -43,6 +43,7 @@ import {
 import { Router, type Response } from "express";
 import { and, desc, eq, gt, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { paxObservations, leads as leadsTable, deals as dealsTable, properties as propertiesTable, payments as paymentsTable, todayQueueState, paxSends, scheduledTasks, scheduledTaskRuns, paxMorningBriefs, type Property } from "@shared/schema";
+import { countedPayment } from "./storage/countedPayments";
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
 import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
 import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
@@ -1417,7 +1418,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
           .from(paymentsTable)
           .where(and(
             eq(paymentsTable.organizationId, orgId),
-            eq(paymentsTable.status, "completed"),
+            countedPayment(),
             gte(paymentsTable.processedAt, receiptsSince),
             // A receipt is money that arrived; the sample book's is not.
             realPayment(),
@@ -1540,7 +1541,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
         .where(
           and(
             eq(paymentsTable.organizationId, orgId),
-            eq(paymentsTable.status, "completed"),
+            countedPayment(),
             gte(paymentsTable.paymentDate, since),
             realPayment(),
           ),

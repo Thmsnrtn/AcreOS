@@ -392,7 +392,9 @@ describe("GET /api/borrower/payoff-quote — engine, session, recorded", () => {
     // included; borrowerPortalAmountDue.test.tsx renders it and clicks Pay.
     expect(res.body.amountDue.paymentCents).toBe(installmentDueCents(res.body.note) + 2500);
     expect(portal).toContain("const amountDueDollars = data.amountDue.paymentCents / 100;");
-    expect(portal).toContain("JSON.stringify({ amount: dollars })");
+    // 2026-12-28: it also names which amount it is paying, so the server can
+    // refuse one that is no longer the amount due.
+    expect(portal).toContain("JSON.stringify({ amount: dollars, paying })");
     expect(portal).not.toContain("JSON.stringify({ amount: Number(note.monthlyPayment) })");
   });
 
