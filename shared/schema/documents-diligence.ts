@@ -501,6 +501,9 @@ export const documentAnalysis = pgTable("document_analysis", {
     severity: string;
     recommendation: string;
   }>>(),
+
+  // The AI's summary of the document. Null until an analysis has written one.
+  summary: text("summary"),
   
   // Version tracking
   version: integer("version").default(1),

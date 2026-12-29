@@ -100,6 +100,12 @@ function requireAi() {
   return openai;
 }
 
+/** The parts of an analysis a page reads back. */
+export type SavedAnswer = "keyTerms" | "riskFlags" | "summary";
+
+/** The day after a failed AI call stopped being saved as an empty list. */
+const EMPTY_LISTS_ARE_REAL_SINCE = new Date("2026-12-22T00:00:00Z");
+
 /** Written into `rawText` before 2026-12-21 when the text could not be read. It is not the document's text. */
 const UNREAD_PLACEHOLDER = "[Placeholder: Text extraction from ";
 
@@ -242,6 +248,24 @@ export class DocumentIntelligenceService {
     return doc;
   }
 
+  /**
+   * What an analysis has already written about this document, or undefined when
+   * the AI still has to be asked. Reading it back costs nothing.
+   *
+   * A document nobody has read has no answer, whatever its row says: runs before
+   * 2026-12-21 saved an empty list when the AI had failed. For the same reason
+   * an empty list a run before then finished with is not taken.
+   */
+  async savedAnswer<K extends SavedAnswer>(documentId: number, organizationId: number, kind: K): Promise<DocumentAnalysis[K] | undefined> {
+    const doc = await this.requireDoc(documentId, organizationId);
+    const saved = doc[kind];
+    if (!saved || !readText(doc)) return undefined;
+    if (Array.isArray(saved) && saved.length === 0) {
+      if (doc.processedAt && doc.processedAt < EMPTY_LISTS_ARE_REAL_SINCE) return undefined;
+    }
+    return saved;
+  }
+
   /** The WHERE for any write. Scoping the reads alone would leave the writes open. */
   private ownedBy(documentId: number, organizationId: number) {
     return and(
@@ -277,9 +301,19 @@ export class DocumentIntelligenceService {
 
       const riskFlags = await this.analyzeRisks(documentId, organizationId);
 
+      // Written with the results it sums up, so opening the document reads it
+      // back. A summary that fails does not lose the analysis: it is asked for
+      // again when somebody opens the document.
+      const summary = await this.askForSummary({ ...doc, rawText, extractedData, keyTerms, riskFlags }, organizationId)
+        .catch((err: unknown) => {
+          logger.warn("[document-intelligence] summary not written with the analysis", { documentId, err });
+          return null;
+        });
+
       const [updatedDoc] = await db
         .update(documentAnalysis)
         .set({
+          summary,
           extractedData,
           keyTerms,
           riskFlags,
@@ -470,7 +504,9 @@ Return a JSON object with a "keyTerms" array containing objects with:
       max_tokens: 1500,
     }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
-    return listFromReply<KeyTerm>(response.choices[0]?.message?.content, "keyTerms");
+    const keyTerms = listFromReply<KeyTerm>(response.choices[0]?.message?.content, "keyTerms");
+    await this.save(documentId, organizationId, { keyTerms });
+    return keyTerms;
   }
 
   async analyzeRisks(documentId: number, organizationId: number): Promise<RiskFlag[]> {
@@ -505,7 +541,9 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
       max_tokens: 1500,
     }, { taskType: "document_intelligence", orgId: organizationId, origin: "customer" });
 
-    return listFromReply<RiskFlag>(response.choices[0]?.message?.content, "riskFlags");
+    const riskFlags = listFromReply<RiskFlag>(response.choices[0]?.message?.content, "riskFlags");
+    await this.save(documentId, organizationId, { riskFlags });
+    return riskFlags;
   }
 
   async getDocumentsByProperty(
@@ -641,9 +679,22 @@ Look for: missing signatures, unclear terms, unusual clauses, title issues, lien
     return "low";
   }
 
+  /** Writes the document's summary and saves it. */
   async generateDocumentSummary(documentId: number, organizationId: number): Promise<string> {
-    const doc = await this.requireDoc(documentId, organizationId);
+    const summary = await this.askForSummary(await this.requireDoc(documentId, organizationId), organizationId);
+    await this.save(documentId, organizationId, { summary });
+    return summary;
+  }
 
+  /** Keeps an answer the AI gave, so the next visit does not ask again. */
+  private async save(documentId: number, organizationId: number, answer: Partial<Pick<DocumentAnalysis, SavedAnswer>>): Promise<void> {
+    await db
+      .update(documentAnalysis)
+      .set({ ...answer, updatedAt: clock.now() })
+      .where(this.ownedBy(documentId, organizationId));
+  }
+
+  private async askForSummary(doc: DocumentAnalysis, organizationId: number): Promise<string> {
     const rawText = readText(doc);
     if (!rawText) throw new DocumentNotReadError();
     const openai = requireAi();

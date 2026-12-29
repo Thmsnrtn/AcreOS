@@ -5,6 +5,7 @@ import {
   DocumentNotReadError,
   DocumentAnalysisFailedError,
   DOCUMENT_ANALYSIS_COPY,
+  type SavedAnswer,
 } from './services/documentIntelligence';
 import { Errors } from './utils/errors';
 import { getOrganizationId } from './types/request';
@@ -65,6 +66,24 @@ async function visibleDocument(req: Request, res: Response, next: NextFunction):
   } catch (err) {
     refuse(res, err);
   }
+}
+
+/**
+ * An analysis saves what it found, so opening the document again reads it back.
+ * Before the meter: no AI is asked and no message is used, and a team that has
+ * used its messages can still read what it already paid for. Only an answer
+ * nobody has saved goes on to the AI.
+ */
+function savedFirst(kind: SavedAnswer, field: string) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const saved = await documentIntelligenceService.savedAnswer(parseInt(routeParam(req.params.id)), getOrganizationId(req), kind);
+      if (saved === undefined || saved === null) return next();
+      res.json({ [field]: saved });
+    } catch (err) {
+      refuse(res, err);
+    }
+  };
 }
 
 /**
@@ -141,7 +160,7 @@ router.get('/documents/:id/text', visibleDocument, ...aiMeter, countAiTurn(async
 }));
 
 // GET /documents/:id/key-terms — extracted contract key terms
-router.get('/documents/:id/key-terms', visibleDocument, ...aiMeter, countAiTurn(async (req) => {
+router.get('/documents/:id/key-terms', visibleDocument, savedFirst('keyTerms', 'terms'), ...aiMeter, countAiTurn(async (req) => {
   const terms = await documentIntelligenceService.extractKeyTerms(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
@@ -150,7 +169,7 @@ router.get('/documents/:id/key-terms', visibleDocument, ...aiMeter, countAiTurn(
 }));
 
 // GET /documents/:id/risks — risk flags and red flags
-router.get('/documents/:id/risks', visibleDocument, ...aiMeter, countAiTurn(async (req) => {
+router.get('/documents/:id/risks', visibleDocument, savedFirst('riskFlags', 'risks'), ...aiMeter, countAiTurn(async (req) => {
   const risks = await documentIntelligenceService.analyzeRisks(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
@@ -159,7 +178,7 @@ router.get('/documents/:id/risks', visibleDocument, ...aiMeter, countAiTurn(asyn
 }));
 
 // GET /documents/:id/summary — AI-generated document summary
-router.get('/documents/:id/summary', visibleDocument, ...aiMeter, countAiTurn(async (req) => {
+router.get('/documents/:id/summary', visibleDocument, savedFirst('summary', 'summary'), ...aiMeter, countAiTurn(async (req) => {
   const summary = await documentIntelligenceService.generateDocumentSummary(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
