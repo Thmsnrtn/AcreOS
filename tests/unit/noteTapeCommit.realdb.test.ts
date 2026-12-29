@@ -129,6 +129,31 @@ describe.runIf(realDbAvailable)("note-tape commit — real database", () => {
     expect(await codeOf(db.execute(sql`TRUNCATE note_field_observations`))).toBe("23001");
   });
 
+  it("the escrow in the payment is stored when the tape's column is mapped, and never taken from one headed only 'Escrow' (2026-12-28)", async () => {
+    const { readNoteTape, suggestNoteTapeMapping, validateNoteTape } = await import("../../server/services/notes/noteTapeImport");
+    const { commitNoteTape } = await import("../../server/services/notes/noteTapeCommit");
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    const lines = tape.trimEnd().split("\n");
+    const withColumn = (header: string, cells: string[]) => lines.map((l, i) => `${l},${i === 0 ? header : (cells[i - 1] ?? "")}`).join("\n");
+    const commit = async (suffix: string, text: string) => {
+      const { sheet, sha256 } = readNoteTape(text);
+      const validation = validateNoteTape({ sheet, mapping: suggestNoteTapeMapping(sheet.headers).mapping });
+      const organizationId = await newOrg(suffix);
+      const r = await commitNoteTape({ servicingArrangement: "passive_holder", scope: { isConsumerPurpose: false, collateralIsDwelling: false }, organizationId, actorUserId: `${tag}-u`, fileName: "t.csv", fileSha256: sha256, asOf: null, validation, excludeRows: validation.rejected.map((x) => x.fileRow) });
+      if (r.status !== "committed") throw new Error(JSON.stringify(r));
+      const stored = await db.execute(sql`SELECT payment_escrow_cents::int AS escrow FROM acquired_notes WHERE organization_id = ${organizationId} ORDER BY note_number`);
+      return { validation, escrow: (stored as unknown as { rows: Array<{ escrow: number | null }> }).rows.map((x) => x.escrow) };
+    };
+    // Said, said to be none, and left blank; the last row's is more than its payment.
+    const said = await commit("escrow", withColumn("Escrow included in the payment", ["$100.00", "0", "", "", "$999999.00"]));
+    expect(said.escrow).toEqual([10_000, 0]);
+    const over = said.validation.rejected.flatMap((x) => x.errors).find((e) => e.field === "paymentEscrow");
+    expect(over).toMatchObject({ column: "Escrow included in the payment", message: "The escrow in the payment can't be more than the monthly payment." });
+    const guessed = await commit("escrow-bare", withColumn("Escrow", ["$100.00", "$100.00", "$100.00", "$100.00", "$100.00"]));
+    expect(guessed.escrow.every((e) => e === null)).toBe(true);
+  });
+
   it("another org importing the same loan numbers gets its own notes — the import has no cross-org path", async () => {
     const a = orgIds[1];
     const b = await newOrg("other");

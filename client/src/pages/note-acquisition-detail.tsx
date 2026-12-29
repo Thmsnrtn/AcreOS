@@ -40,6 +40,7 @@ import type { NoteAcquisitionStage } from "@/pages/notes-pipeline";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { todayForInput } from "@/lib/calendar-date";
+import { PAYMENT_ESCROW_HELP, parseHundredths } from "@/components/notes/noteLifecycleForm";
 
 interface ChecklistItem {
   done?: boolean;
@@ -472,6 +473,9 @@ function PromoteDialog({ open, onOpenChange, acquisition, onPromoted }: {
     acquisition.termMonths ? String(acquisition.termMonths) : "360",
   );
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentEscrow, setPaymentEscrow] = useState("");
+  const paymentEscrowCents = paymentEscrow.trim() ? parseHundredths(paymentEscrow) : null;
+  const badEscrow = paymentEscrow.trim() !== "" && paymentEscrowCents === null;
   const [paymentDueDay, setPaymentDueDay] = useState("1");
   const [originationDate, setOriginationDate] = useState("");
   const [maturityDate, setMaturityDate] = useState("");
@@ -497,6 +501,7 @@ function PromoteDialog({ open, onOpenChange, acquisition, onPromoted }: {
           interestRateBps: Math.round(parseFloat(interestRate) * 100),
           termMonths: parseInt(termMonths, 10),
           paymentAmountCents: Math.round(parseFloat(paymentAmount || "0") * 100),
+          paymentEscrowCents,
           paymentDueDay: parseInt(paymentDueDay, 10),
           originationDate,
           maturityDate,
@@ -543,9 +548,13 @@ function PromoteDialog({ open, onOpenChange, acquisition, onPromoted }: {
             <Field id="int-rate" label="Interest rate %" value={interestRate} onChange={setInterestRate} />
             <Field id="term" label="Term (months) *" value={termMonths} onChange={setTermMonths} />
             <Field id="pmt-amt" label="Monthly payment" value={paymentAmount} onChange={setPaymentAmount} />
+            <Field id="pmt-escrow" label="Escrow in that payment" value={paymentEscrow} onChange={setPaymentEscrow} />
             <Field id="due-day" label="Due day (1-31)" value={paymentDueDay} onChange={setPaymentDueDay} />
             <Field id="lender" label="Original lender" value={originalLender} onChange={setOriginalLender} />
           </div>
+          <p className={`text-xs ${badEscrow ? "text-destructive" : "text-muted-foreground"}`} role={badEscrow ? "alert" : undefined}>
+            {badEscrow ? "Enter the escrow as a dollar amount, such as 200.00." : PAYMENT_ESCROW_HELP}
+          </p>
           <div className="grid grid-cols-3 gap-3">
             <DateField id="orig-date" label="Origination *" value={originationDate} onChange={setOriginationDate} />
             <DateField id="mat-date" label="Maturity *" value={maturityDate} onChange={setMaturityDate} />
@@ -556,7 +565,7 @@ function PromoteDialog({ open, onOpenChange, acquisition, onPromoted }: {
           <Button variant="outline" onClick={() => onOpenChange(false)}>{Verbs.CANCEL}</Button>
           <Button
             onClick={() => promoteMutation.mutate()}
-            disabled={!noteNumber || !originalPrincipal || !acquisitionPrice || !currentBalance || !termMonths || !originationDate || !maturityDate || !acquisitionDate || promoteMutation.isPending}
+            disabled={!noteNumber || !originalPrincipal || !acquisitionPrice || !currentBalance || !termMonths || !originationDate || !maturityDate || !acquisitionDate || badEscrow || promoteMutation.isPending}
           >
             {promoteMutation.isPending ? "Promoting…" : "Promote to book"}
           </Button>

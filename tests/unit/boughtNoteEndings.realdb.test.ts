@@ -213,6 +213,22 @@ describe.runIf(realDbAvailable)("how a bought note changes and ends — real dat
       const mine = (await collectAcquiredCandidates(orgId)).find((c) => c.loanId === id);
       expect(mine?.installments).toMatchObject({ firstDue: "2026-03-01", amountCents: 60_000, earlierAmounts: [{ through: "2026-11-01", amountCents: 81_250 }] });
     });
+
+    it("keeps the escrow stated in the payment, and the 1098 leaves it out of both amounts (2026-12-28)", async () => {
+      setDay("2026-12-01");
+      const id = await makeNote({ paymentEscrowCents: 20_000 });
+      const caseId = await openCase(id);
+      const tooSmall = await patchCase(caseId, { status: "closed_modified", terms: { paymentAmountCents: 19_999 } });
+      expect(tooSmall.status).toBe(422);
+      expect(tooSmall.body.message).toContain("This note says $200.00 of its payment is escrow, which is more than the new payment. Correct the escrow on the note first.");
+      expect(await note(id)).toMatchObject({ paymentAmountCents: 81_250, paymentEscrowCents: 20_000 });
+
+      expect((await patchCase(caseId, { status: "closed_modified", terms: { paymentAmountCents: 60_000, nextPaymentDate: "2027-02-01" } })).status).toBe(200);
+      expect(await note(id)).toMatchObject({ paymentAmountCents: 60_000, paymentEscrowCents: 20_000 });
+      const { collectAcquiredCandidates } = await import("../../server/services/form1098Batch");
+      const mine = (await collectAcquiredCandidates(orgId)).find((c) => c.loanId === id);
+      expect(mine?.installments).toMatchObject({ amountCents: 40_000, earlierAmounts: [{ through: "2026-11-01", amountCents: 61_250 }] });
+    });
   });
 
   describe("closing a case that ends the note", () => {

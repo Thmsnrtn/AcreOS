@@ -74,6 +74,7 @@ import {
 } from "./orgTaxIdentity";
 import { maskTaxId } from "@shared/taxIdentity";
 import { monthlyInterestCents } from "@shared/notes/installmentDue";
+import { principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { schedulesBeforeModification } from "./notes/acquiredNoteHistory";
 import { clock } from "../utils/clock";
 import { onSampleParcel, realNote, samplePropertyIds } from "./onboarding/sampleFilters";
@@ -1645,9 +1646,10 @@ export async function collectAcquiredCandidates(
       firstDue: toIsoDay(modified.get(r.id)?.firstPaymentDate === undefined ? r.firstPaymentDate : modified.get(r.id)?.firstPaymentDate) ?? toIsoDay(r.originationDate),
       dueDay: r.paymentDueDay,
       nextDue: toIsoDay(r.nextPaymentDate),
-      amountCents: r.paymentAmountCents,
+      // The ledger compared with this counts principal and interest only.
+      amountCents: principalAndInterestCents(r),
       earlierAmounts: modified.get(r.id)?.earlierAmounts,
-      interestOnly: r.paymentAmountCents <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
+      interestOnly: principalAndInterestCents(r) <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
     },
     ledger: ledgerByNote.get(r.id) ?? [],
   }));

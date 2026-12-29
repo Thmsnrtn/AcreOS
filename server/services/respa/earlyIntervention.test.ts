@@ -86,6 +86,7 @@ function acquiredNote(overrides: Partial<AcquiredNote> = {}): AcquiredNote {
     interestRateBps: 800,
     termMonths: 360,
     paymentAmountCents: 50_000,
+    paymentEscrowCents: null,
     paymentDueDay: 1,
     originationDate: "2020-01-01",
     maturityDate: "2050-01-01",
