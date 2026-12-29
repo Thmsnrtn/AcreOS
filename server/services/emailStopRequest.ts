@@ -106,13 +106,13 @@ const NOT_A_REQUEST = [
   /\b(?:did|have|has|had)\s+(?:you|they|he|she)\s+(?:\w+\s+)?(?:stop|quit|cease)\b/,
 ];
 
-/** "You never call me back" complains that nobody did. "I told you stop calling" does not. */
+/** "You never call me back" complains that nobody did. "I told you stop calling" and "you never call me again" do not. */
 const COMPLAINT = /\b(?:you|they|he|she)(?: (?:guys|people|all|folks|still|just|really|always))? $/;
 /** "If you stop calling me I might sell". "I'd like it if you stop calling" is a request. */
 const CONDITION = /^(?:(?:and|but|so|or|ok|okay|well|maybe|perhaps) )?(?:if|once) you $/;
 function saysSomethingElse(words: string, at: number): boolean {
   const before = words.slice(0, at);
-  return CONDITION.test(before) || (/^(?:never|do not|don't|dont)\b/.test(words.slice(at)) && COMPLAINT.test(before));
+  return CONDITION.test(before) || (/^(?:never\b(?!.*\bagain\b)|do not\b|don't\b|dont\b)/.test(words.slice(at)) && COMPLAINT.test(before));
 }
 
 /** After the request, a limit or a condition leaves the door open: a person has to read it. */
@@ -211,10 +211,24 @@ const CHANNEL_REQUESTS = [
   `\\bon\\s+(?:the|your|a|that)\\s+(?:(?:national|federal|state)\\s+)?do[ -]not[ -](call|text)\\b`,
 ].map((source) => new RegExp(source));
 
-/** "Don't call me now, I'm at the hospital", but not "stop calling me right now". */
-const NOT_TODAY = /\b(?:today|tonight|tomorrow|yet|this (?:week|month|morning|afternoon|evening)|during|while)\b|^(?:do not|don't|dont)\b.*\bnow\b(?!\s+(?:or|and)\s+(?:ever|again))/;
-/** They want a call, on another number. Never read against a request about texts. */
-const CALL_ELSEWHERE = /\b(?:new|other|different) (?:(?:phone|cell|home|mobile) )?number\s*(?:,\s*)?(?:is\b|\d)|(?:^|,|\b(?:and|but|instead|just|please|rather)\b) ?(?:just |please )?(?:call|phone|ring) (?:me|us|my (?:cell|mobile|home|phone|house|new|other))\b/;
+// A request is set aside only by words that belong to it. "Stop calling me, you
+// have called five times today" and "you text and call me all day, stop calling
+// me" are plain requests: words elsewhere in the message do not undo them. When
+// in doubt it is recorded, since the cost of a miss is a call they asked not to get.
+
+/** Where the reason they give begins: "stop calling me , I am at work". */
+const THEIR_REASON = / , (?:(?:and|but|so|because|since) )?(?:you|i|i'm|we|they|it|it's|this|that|my)\b| (?:because|since|or i|before i (?:call|sue|report|file|block|contact)) /;
+/** "Don't call me now, I'm at the hospital", but not a bare "don't call me now", "stop calling me right now" or "don't call me now or ever". */
+const NOT_NOW = new RegExp(`^(?:do not|don't|dont) ${CALL} ${WHOM} now (?=\\S)(?!,? ?(?:or|and)\\b)(?!.*\\b(?:ever|again|any ?more)\\b)`);
+
+const A_NUMBER = "(?:\\d[ ,-]{0,3}){7}";
+/** "You call my cell every day" and "call me one more time and I will sue" ask for nothing. */
+const OFTEN = "(?!.*\\b(?:again|(?:one|1) more time|once more|another time|every|constantly|all (?:day|night|the time))\\b)";
+/** They want a call, and say on which other number. Never read against a request about texts. */
+const CALL_ELSEWHERE = new RegExp(
+  `\\b(?:new|other|different) (?:(?:phone|cell|home|mobile) )?number(?: , | )(?:is(?: ,)? ?(?:$|${A_NUMBER})|${A_NUMBER})` +
+    `|(?:^|, |\\b(?:but|instead|just|please|rather) )(?:just |please )?(?:call|phone|ring) (?:(?:me|us) (?:at|on) (?:(?:, )?${A_NUMBER}|(?:my|the|this) )|my (?:cell|mobile|home|phone|house|new|other)\\b)${OFTEN}`,
+);
 
 /** They moved, and say where letters should go instead. */
 const NEW_ADDRESS = /\b(?:new address|old address|moved|forward(?:ed|ing)?|p ?o box|send (?:it|them) to)\b/;
@@ -238,7 +252,7 @@ export function channelStopRequests(email: EmailToRead): ChannelStops {
       const found = re.exec(words);
       if (!found || saysSomethingElse(words, found.index)) continue;
       const from = words.slice(found.index);
-      if (LIMITED.test(from) || NOT_TODAY.test(from)) continue;
+      if (LIMITED.test(from.split(THEIR_REASON)[0]) || NOT_NOW.test(from)) continue;
       const named = found[1];
       const texts = /\b(?:text|sms)/.test(named);
       if (texts || (/\b(?:call|phon|ring|telephon|number)/.test(named) && !callElsewhere)) stops.phone ??= sentence;

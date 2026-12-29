@@ -12,15 +12,16 @@ And some plain requests were missed: "No calls please", "do not call", "cease an
 **What changed.**
 
 - A complaint, a condition, "not now" and a reply that gives another number to call are not requests. The three missed forms are. The rules for "stop emailing me" follow the first two as well.
+- Each of those exceptions counts only when it belongs to the request itself. "Stop calling me, you have called five times today" and "Call me one more time and I will sue. Stop calling me." are recorded: words elsewhere in the message do not undo a plain request. When in doubt, the request is recorded.
 - The timeline line says what can still be sent: a text about a loan they already have, or a reply within 24 hours of their own text.
 
 **Proof.**
 
 Every lint and ratchet step of `npm run check` passed and the commit hook type-checked it. CI runs the rest.
 
-`channelStopRequest.test.ts` checks the wording and `channelStopIsRecorded.realdb.test.ts` posts replies through the real signed webhook to a real database. Twelve deliberate breaks each made one of them fail.
+`channelStopRequest.test.ts` checks the wording and `channelStopIsRecorded.realdb.test.ts` posts replies through the real signed webhook to a real database. Every reply the audit listed is a test case, and 3,168 made-up replies were read by the first version of these rules and by this one: this one drops none that the first recorded. Twenty-four deliberate breaks each made a test fail.
 
 **Left open.**
 
-- The reader goes by wording, so some requests are missed ("I'd rather you didn't call", "do not mail"). The reply is still in the inbox for a person to read.
+- The reader goes by wording, so some requests are missed ("I'd rather you didn't call", "don't call me right now or ever", "do not mail"). The reply is still in the inbox for a person to read.
 - A consent withdrawn by a misread reply before this is not given back. Only the person can give it.

@@ -64,6 +64,29 @@ describe("calls and texts", () => {
     // Asked about texts, so it counts even though they want a call.
     "Don't text me, call me",
     "Stop texting this number, my new number is 555-0100",
+    // The audit of the second version, 2026-12-29: words elsewhere in the message undid a plain request.
+    "Stop calling me, you have called five times today",
+    "Stop calling me while I'm at dinner",
+    "You text and call me all day, stop calling me",
+    "Call me one more time and I will sue. Stop calling me.",
+    "Stop calling me. My new number is not for you.",
+    "Stop calling me, you called twice this week",
+    "Stop calling me today",
+    "You email and call me every day. Stop calling me.",
+    "Don't call me now or in the future",
+    "Don't call me now, or ever",
+    "Don't call me now",
+    "Don't call me now, don't bother calling ever again",
+    "I said you never call me again",
+    "Stop calling me, you called before",
+    "Stop calling me, I am at work",
+    "Stop calling me before I call my lawyer",
+    "Stop calling me. You keep calling until 9 at night",
+    "Stop calling me, you called until 9 at night",
+    "Stop calling me. Please call me on my cell again and see what happens.",
+    "You call my cell every day, call my house every night. Stop calling me.",
+    "I have a new number 2 months old and you found it. Stop calling me.",
+    "No calls. Not today, not tomorrow.",
     "I have told your company three times now that this land is not for sale. Please stop\ncalling me.",
     "Not selling. Stop calling me.\n\nOn Mon, Dec 21, 2026 at 3:04 PM Acme Land <a@b.test> wrote:\n> Do you still own it?",
   ])("%j", (text) => {
@@ -144,6 +167,14 @@ describe("not a request about calls, texts or letters", () => {
     "Stop calling this number, my new number is 555-0100",
     "Stop calling this number. My new cell number is 555-0100.",
     "Don't call me at home, call my cell",
+    "Stop calling this number, my new number is ...",
+    "Stop calling me at home. Please call me on my cell.",
+    "Stop calling my house, just call me at (555) 555-0100",
+    "Don't call me right now, I'm driving",
+    "Stop calling me at work",
+    "Stop calling me until Monday",
+    "Stop calling me unless you have a real offer",
+    "Stop calling me before 9",
     "Do not call this number. Please call me at 555-0100.",
     "Don't call me now, I'm at the hospital",
     "Please don't call me today",
@@ -178,7 +209,7 @@ describe("not a request about calls, texts or letters", () => {
 });
 
 it("reads a hostile message quickly", () => {
-  for (const unit of ["stop calling me and ", "stop sending me letters and ", "do not call me or ", "no more calls , ", "remove me from your ", "stop ", "no calls , ", "cease and desist from ", "you never call me ", "if you ", "new phone number , ", "call me and "]) {
+  for (const unit of ["stop calling me and ", "stop sending me letters and ", "do not call me or ", "no more calls , ", "remove me from your ", "stop ", "no calls , ", "cease and desist from ", "you never call me ", "if you ", "new phone number , ", "call me and ", "new number 5, 5, ", "call my cell ", "do not call me now ", "stop calling me , and "]) {
     const text = unit.repeat(Math.ceil(20_000 / unit.length));
     const started = performance.now();
     channelStopRequests(email(text));
@@ -191,7 +222,7 @@ it("a complaint that nobody wrote, or a condition, is not a request to stop emai
   for (const text of ["You never email me", "you guys never contact me", "If you stop emailing me I might sell"]) {
     expect(emailStopRequest(email(text)), text).toBeNull();
   }
-  for (const text of ["Never email me again", "I would like it if you stop emailing me", "I told you stop emailing me"]) {
+  for (const text of ["Never email me again", "I said you never email me again", "I would like it if you stop emailing me", "I told you stop emailing me"]) {
     expect(emailStopRequest(email(text)), text).toBe(text);
   }
 });
