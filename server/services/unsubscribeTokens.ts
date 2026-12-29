@@ -120,7 +120,10 @@ export function buildUnsubscribeUrl(token: string): string {
  * The mailto: half of the List-Unsubscribe header. Some mail programs send an
  * email there instead of opening the link. The code goes in the subject: with
  * it, the part before the @ would be longer than an address allows.
+ *
+ * "inbox+" is how the address for replies begins (inboundEmailService), so a
+ * mail provider that delivers replies to the app delivers this too.
  */
 export function buildUnsubscribeMailto(token: string): string {
-  return `unsubscribe@${inboundMailDomain()}?subject=unsubscribe%20${token}`;
+  return `inbox+unsubscribe@${inboundMailDomain()}?subject=unsubscribe%20${token}`;
 }

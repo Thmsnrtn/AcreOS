@@ -190,7 +190,10 @@ describe.runIf(realDbAvailable)("an emailed request to stop (real DB)", () => {
     const mailto = /List-Unsubscribe: <mailto:([^>]+)>/.exec(H.raw[0])![1];
     const to = mailto.split("?")[0];
     const subject = new URL(`mailto:${mailto}`).searchParams.get("subject")!;
-    expect(to).toBe("unsubscribe@replies.acreos.io");
+    // The mail provider's rule may name only the "inbox+" addresses that replies go to.
+    expect(to).toBe("inbox+unsubscribe@replies.acreos.io");
+    const { generateReplyToAddress } = await import("../../server/services/inboundEmailService");
+    expect(generateReplyToAddress(lead.id, orgId).split("+")[0]).toBe(to.split("+")[0]);
     const messageId = `<${randomUUID()}@x.test>`;
 
     H.suppressFails = true;
@@ -210,9 +213,24 @@ describe.runIf(realDbAvailable)("an emailed request to stop (real DB)", () => {
     ]);
   });
 
+  it.each([
+    ["the space still encoded", "inbox+unsubscribe@replies.acreos.io", "unsubscribe%20"],
+    ["two addresses run together", "someone@x.test,inbox+unsubscribe@replies.acreos.io", "unsubscribe "],
+    ["mailto: left on the address", "mailto:inbox+unsubscribe@replies.acreos.io", "unsubscribe "],
+    ["the address without inbox+", "unsubscribe@replies.acreos.io", "unsubscribe "],
+    ["only the code", "Unsub <inbox+unsubscribe@replies.acreos.io>", ""],
+  ])("an odd but clear request counts: %s", async (what, to, before) => {
+    const email = at(`odd-${what.replace(/\W/g, "")}`);
+    const lead = await newLead(email);
+    const { issueToken } = await import("../../server/services/unsubscribeTokens");
+    const token = await issueToken({ email, organizationId: orgId });
+    expect((await reply(lead, email, { to, subject: before + token, textBody: "" })).status).toBe(200);
+    expect(await listed(email)).toMatchObject({ reason: "unsubscribe_by_email" });
+  });
+
   it("without a code we issued nobody is opted out: a sender line can be forged", async () => {
     const lead = await newLead(at("nia"));
-    for (const subject of ["unsubscribe", `unsubscribe ${"ab".repeat(32)}`, ""]) {
+    for (const subject of ["unsubscribe", `unsubscribe ${"ab".repeat(32)}`, `unsubscribe ${"ab".repeat(33)}`, ""]) {
       expect((await reply(lead, at("nia"), { to: "Unsub <unsubscribe@replies.acreos.io>", subject, textBody: "unsubscribe" })).status, subject).toBe(400);
     }
     expect(await listed(at("nia"))).toBeUndefined();
