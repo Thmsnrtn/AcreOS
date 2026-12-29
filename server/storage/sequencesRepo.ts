@@ -29,6 +29,7 @@ import {
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
+import { removeStep, reorderSteps } from "./sequenceEdits";
 
 // sequence_steps, sequence_enrollments and ab_test_variants carry no
 // organization column: the owner is the parent sequence / A/B test. The reads
@@ -122,21 +123,11 @@ export const sequencesRepo = {
   },
 
   async deleteSequenceStep(this: DatabaseStorage, organizationId: number, id: number, sequenceId?: number): Promise<void> {
-    const conditions = [eq(sequenceSteps.id, id), inArray(sequenceSteps.sequenceId, orgSequenceIds(organizationId))];
-    if (sequenceId !== undefined) conditions.push(eq(sequenceSteps.sequenceId, sequenceId));
-    await db.delete(sequenceSteps).where(and(...conditions));
+    await removeStep(organizationId, id, sequenceId);
   },
 
   async reorderSequenceSteps(this: DatabaseStorage, organizationId: number, sequenceId: number, stepIds: number[]): Promise<void> {
-    for (let i = 0; i < stepIds.length; i++) {
-      await db.update(sequenceSteps)
-        .set({ stepNumber: i + 1, updatedAt: clock.now() })
-        .where(and(
-          eq(sequenceSteps.id, stepIds[i]),
-          eq(sequenceSteps.sequenceId, sequenceId),
-          inArray(sequenceSteps.sequenceId, orgSequenceIds(organizationId, sequenceId)),
-        ));
-    }
+    await reorderSteps(organizationId, sequenceId, stepIds);
   },
 
   // Sequence Enrollments

@@ -229,6 +229,8 @@ vi.mock("../../server/middleware/roleScope", () => ({
 }));
 vi.mock("../../server/utils/permissions", () => ({
   attachPermissionContext: () => (_req: any, _res: any, next: any) => next(),
+  // Adding a lead asks whether the person is limited to their assigned leads (2026-12-28). Nobody here is.
+  getUserPermissionContext: async () => null,
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock("../../server/utils/orgScope", () => ({

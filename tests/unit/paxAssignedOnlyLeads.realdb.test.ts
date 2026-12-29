@@ -218,6 +218,11 @@ describeReal("Pax, for a person limited to their assigned leads (real DB)", () =
     expect(asks.filter((a) => JSON.stringify(a.args).includes(`:${secretLead}`) && a.toolName.startsWith("send_"))).toEqual([]);
     const tasks = await db.select().from(schema.tasks).where(orm.and(orm.eq(schema.tasks.organizationId, org.id), orm.eq(schema.tasks.entityType, "lead")));
     expect(tasks.filter((t) => t.entityId === secretLead)).toEqual([]);
+    // Since 2026-12-28 a lead they had Pax add is theirs. Put away, so the next case counts the one they started with.
+    const { assignedTo } = await leadRow(mine[person]);
+    const added = await db.update(schema.leads).set({ deletedAt: new Date() })
+      .where(orm.and(orm.eq(schema.leads.assignedTo, assignedTo!), orm.ne(schema.leads.id, mine[person]))).returning();
+    expect(added).toHaveLength(1);
   }, 180_000);
 
   it.each(PEOPLE)("a restricted %s still works with their own leads, and is told what a count covers", async (person) => {

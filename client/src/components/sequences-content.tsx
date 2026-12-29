@@ -109,22 +109,20 @@ export function SequencesContent() {
 
   const updateMutation = useMutation({
     mutationFn: async (data: { id: number; sequence: typeof formData; steps: SequenceStepData[] }) => {
-      await apiRequest("PUT", `/api/sequences/${data.id}`, data.sequence);
-      const stepsRes = await apiRequest("GET", `/api/sequences/${data.id}/steps`);
-      const existingSteps: any[] = await stepsRes.json();
-      for (const step of existingSteps) {
-        await apiRequest("DELETE", `/api/sequences/${data.id}/steps/${step.id}`);
-      }
-      for (const step of data.steps) {
-        await apiRequest("POST", `/api/sequences/${data.id}/steps`, {
-            delayDays: step.delayDays,
-            channel: step.channel,
-            subject: step.subject,
-            content: step.content,
-            conditionType: step.conditionType,
-            conditionDays: step.conditionDays,
-        });
-      }
+      // One request: the steps change together, a step that was already there
+      // stays the same step, and people part-way through keep their place.
+      await apiRequest("PUT", `/api/sequences/${data.id}`, {
+        ...data.sequence,
+        steps: data.steps.map((step) => ({
+          id: step.id,
+          delayDays: step.delayDays,
+          channel: step.channel,
+          subject: step.subject ?? null,
+          content: step.content,
+          conditionType: step.conditionType,
+          conditionDays: step.conditionDays ?? null,
+        })),
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });

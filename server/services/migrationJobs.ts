@@ -349,11 +349,12 @@ export async function createExportJob(input: {
 export type ImportJobSummary = Omit<ImportJob, "payloadBytes">;
 const { payloadBytes: _payloadBytes, ...IMPORT_JOB_SUMMARY_COLUMNS } = getTableColumns(importJobs);
 
-export async function getImportJob(orgId: number, jobId: number): Promise<ImportJobSummary | null> {
+/** `startedBy`: only a job that person started. */
+export async function getImportJob(orgId: number, jobId: number, startedBy?: string): Promise<ImportJobSummary | null> {
   const [job] = await db
     .select(IMPORT_JOB_SUMMARY_COLUMNS)
     .from(importJobs)
-    .where(and(eq(importJobs.id, jobId), eq(importJobs.organizationId, orgId)))
+    .where(and(eq(importJobs.id, jobId), eq(importJobs.organizationId, orgId), startedBy === undefined ? undefined : eq(importJobs.userId, startedBy)))
     .limit(1);
   return job ?? null;
 }
@@ -370,11 +371,11 @@ export async function getExportJob(orgId: number, jobId: number): Promise<Export
   return job ?? null;
 }
 
-export async function listImportJobs(orgId: number, limit = 25): Promise<ImportJobSummary[]> {
+export async function listImportJobs(orgId: number, limit = 25, startedBy?: string): Promise<ImportJobSummary[]> {
   return db
     .select(IMPORT_JOB_SUMMARY_COLUMNS)
     .from(importJobs)
-    .where(eq(importJobs.organizationId, orgId))
+    .where(and(eq(importJobs.organizationId, orgId), startedBy === undefined ? undefined : eq(importJobs.userId, startedBy)))
     .orderBy(sql`${importJobs.createdAt} DESC`)
     .limit(limit);
 }

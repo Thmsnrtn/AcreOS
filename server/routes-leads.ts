@@ -63,7 +63,7 @@ import { leadParcelFactsFromRow } from "@shared/leads/parcelFacts";
 import { parcelStateOfLead, propertyStateNote, stateAtEndOfAddress, stateCodeOf } from "@shared/leads/parcelState";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
-import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest, newLeadAssignee } from "./utils/assignedLeadScope";
 import { activityVisibleTo } from "./services/activityForViewer";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
 import { teamMemberIdOf } from "./services/teamMemberId";
@@ -534,6 +534,7 @@ export function registerLeadRoutes(app: Express): void {
             (input as any).assignedTo = autoAssignee;
           }
         } catch { /* non-fatal */ }
+        input.assignedTo ??= await newLeadAssignee(req);
       }
 
       // insertLeadSchema strips organizationId; the repo write requires it.

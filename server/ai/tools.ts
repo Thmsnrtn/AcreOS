@@ -57,7 +57,7 @@ import type { PaxSearchRefusalReason, PaxSearchStep } from "../services/paxBrows
 // `appIntents/catalog` would be (catalog imports executeTool from this file).
 import { userHasScope } from "../middleware/roleScope";
 import { scopeForIntent, PII_SCOPES } from "../services/appIntents/intentScopes";
-import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
+import { assignedLeadScopeForUser, newLeadAssigneeForUser } from "../utils/assignedLeadScope";
 import type { LeadViewer } from "../services/noticeLeadScope";
 import { PAX_LEAD_RULES, paxToolReachesLeads, refuseLeadOutsideScope } from "./paxLeadScope";
 // Wave B "Wire the engine" — a lead Pax creates is a lead like any other, and
@@ -2490,6 +2490,7 @@ export async function executeTool(
           type: args.type || "buyer",
           source: leadFence.webSourced ? leadFence.tag : (args.source || "AI Assistant"),
           notes: args.notes || null,
+          assignedTo: await newLeadAssigneeForUser(org, options?.userId),
           status: "new"
         });
         emitLeadCreated(org.id, lead);
