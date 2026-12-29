@@ -64,11 +64,10 @@ describe.runIf(realDbAvailable)("the land journey — harness rehearsal on a rea
   });
 
   it("walks every rehearsable leg through the harness, and never sends", async () => {
-    // audit_log is hash-chained and refuses DELETE, so a walk org that wrote
-    // audit rows could never be cleaned up (the precedent:
-    // serverOwnedTimestampsStayServerOwned.realdb.test.ts). The write is
-    // stubbed and its calls are kept, so the rehearsal still proves the
-    // land-status verification ATTEMPTED its regulated audit entry.
+    // Stubbed so its calls are kept: the rehearsal proves the land-status
+    // verification ATTEMPTED its regulated audit entry. Closing the sale writes
+    // its own entry inside the close, so the walk org stays with it
+    // (cleanupTables in specs/land.ts).
     const { storage } = await import("../../server/storage");
     const audit = vi.spyOn(storage, "createAuditLogEntry").mockResolvedValue(undefined as never);
 
