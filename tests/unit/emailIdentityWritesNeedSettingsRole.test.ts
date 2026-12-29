@@ -22,7 +22,7 @@ vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock("../../server/services/orgEmailIdentity", () => ({ provisionIdentity, verifyIdentity }));
-vi.mock("../../server/services/unsubscribeTokens", () => ({ resolveToken: vi.fn(), markTokenUsed: vi.fn() }));
+vi.mock("../../server/services/unsubscribeTokens", () => ({ resolveToken: vi.fn(), markTokenUsed: vi.fn(), issueToken: vi.fn(), buildUnsubscribeUrl: vi.fn(), buildUnsubscribeMailto: vi.fn() }));
 vi.mock("../../server/services/emailSuppressions", () => ({ suppress: vi.fn() }));
 vi.mock("../../server/db", () => ({
   db: {

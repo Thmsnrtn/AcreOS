@@ -18,6 +18,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { sql, eq, desc } from "drizzle-orm";
 import { countyReviews } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import { z } from "zod";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -115,7 +116,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
         const grossDue = inForce.reduce((sum, n) => sum + Number(n.monthlyPayment || 0), 0);
         const paid = payments.filter((p) => {
           const d = p.paymentDate ? new Date(p.paymentDate) : null;
-          return p.status === "completed" && d !== null && d >= startsAt && d < endsBefore;
+          return paymentCounts(p) && d !== null && d >= startsAt && d < endsBefore;
         });
         const collected = paid.reduce((sum, p) => sum + Number(p.amount || 0), 0);
         const lateFees = paid.reduce((sum, p) => sum + Number(p.lateFeeAmount || 0), 0);

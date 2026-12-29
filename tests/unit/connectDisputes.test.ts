@@ -66,6 +66,7 @@ function makeHarness(overrides: Partial<ConnectDisputeDeps> = {}): Harness {
   const notices: Harness["notices"] = [];
   const deps: ConnectDisputeDeps = {
     findBorrowerSession: async () => ({ id: "cs_test_123", organizationId: 102 }),
+    autopayDebitDisputed: async () => null,
     // The production seam is org-scoped: the row only exists inside its org.
     findPaymentBySessionId: async (_sessionId, organizationId) =>
       organizationId === 102 ? { id: 41, organizationId: 102, noteId: 53 } : null,

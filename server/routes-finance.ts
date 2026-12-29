@@ -7,6 +7,7 @@ import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNot
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
 import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as notesTable, contractAssignments, deals as dealsTable, properties as propertiesTable } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import { eq, and, sql, count, inArray } from "drizzle-orm";
 import { acquiredNotes as acquiredNotesTable, notePayments as acquiredNotePaymentsTable, SELLER_FINANCE_BOOK_ID } from "@shared/schema/notes-vertical";
 import { summarizeAcquiredBook, acquiredDelinquency } from "./services/finance/acquiredBook";
@@ -1125,7 +1126,7 @@ export function registerFinanceRoutes(app: Express): void {
       for (const { month: monthLabel, startsAt, endsBefore } of months) {
         const monthPayments = allPayments.filter(p => {
           const d = p.paymentDate ? new Date(p.paymentDate) : null;
-          return d && d >= startsAt && d < endsBefore && p.status === 'completed';
+          return d && d >= startsAt && d < endsBefore && paymentCounts(p);
         });
         const amount = monthPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
         const principal = monthPayments.reduce((s, p) => s + Number(p.principalAmount || 0), 0);
@@ -1154,7 +1155,7 @@ export function registerFinanceRoutes(app: Express): void {
       // A closing or sale date somebody picked is that day everywhere, the 1st included.
       const isThisMonth = (at: Date | string) => recordedDay(at, org.timezone).slice(0, 7) >= thisMonth.month;
       const netInflowMtd = allPayments
-        .filter(p => p.status === 'completed' && p.paymentDate && new Date(p.paymentDate) >= thisMonth.startsAt)
+        .filter(p => paymentCounts(p) && p.paymentDate && new Date(p.paymentDate) >= thisMonth.startsAt)
         .reduce((s, p) => s + Number(p.amount || 0), 0);
 
       // Wholesaler: assignment fees. These were the deals' ACCEPTED AMOUNT —
@@ -1348,7 +1349,7 @@ export function registerFinanceRoutes(app: Express): void {
       const atRiskAmount = aging.atRiskAmount;
 
       const allPayments = await readAllPayments(org.id, { realOnly: true });
-      const completedPayments = allPayments.filter(p => p.status === 'completed');
+      const completedPayments = allPayments.filter(paymentCounts);
       const totalPrincipalCollected = completedPayments.reduce((sum, p) => sum + Number(p.principalAmount || 0), 0);
       const totalInterestCollected = completedPayments.reduce((sum, p) => sum + Number(p.interestAmount || 0), 0);
 
@@ -1419,7 +1420,7 @@ export function registerFinanceRoutes(app: Express): void {
 
       // Founder ruling 2026-12-20, item 5: the open notes, as portfolio-summary.
       const activeNotes = openNotes(allNotes, clock.now());
-      const completedPayments = allPayments.filter(p => p.status === 'completed');
+      const completedPayments = allPayments.filter(paymentCounts);
 
       const totalInvested = allNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
       const totalCollected = completedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);

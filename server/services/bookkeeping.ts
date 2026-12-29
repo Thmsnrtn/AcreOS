@@ -12,7 +12,8 @@
 
 import { db } from "../db";
 import { notes, payments, properties, leads, organizations, trustLedger } from "@shared/schema";
-import { eq, and, gte, lt, sql, desc, sum, asc } from "drizzle-orm";
+import { countedPayment } from "../storage/countedPayments";
+import { eq, and, gte, lt } from "drizzle-orm";
 import { format } from "date-fns";
 import { decryptValue } from "./configManager";
 import { centsFromDecimal, sumCents } from "@shared/finance/cents";
@@ -213,7 +214,7 @@ export async function generateAnnualInterestReport(
         eq(payments.organizationId, orgId),
         gte(payments.paymentDate, startsAt),
         lt(payments.paymentDate, endsBefore),
-        eq(payments.status, "completed")
+        countedPayment()
       )
     );
   const yearPayments = await linkedVisibleTo(orgId, viewer, allPayments.map((r) => ({ ...r, noteId: r.note.id })));
@@ -615,7 +616,7 @@ export async function syncPaymentsToQbo(
       and(
         eq(payments.organizationId, orgId),
         gte(payments.paymentDate, fromDate),
-        eq(payments.status, "completed")
+        countedPayment()
       )
     );
 

@@ -16,6 +16,7 @@
 
 import { db } from "../db";
 import { deals, notes, payments, properties } from "@shared/schema";
+import { countedPayment } from "../storage/countedPayments";
 import { and, count, eq, gte, inArray, lt, lte, sql, sum } from "drizzle-orm";
 import { centsFromDecimal } from "@shared/finance/cents";
 
@@ -166,7 +167,7 @@ export async function getPortfolioPnl(
     .where(
       and(
         eq(payments.organizationId, orgId),
-        eq(payments.status, "completed"),
+        countedPayment(),
         gte(payments.paymentDate, startsAt),
         lt(payments.paymentDate, endsBefore)
       )

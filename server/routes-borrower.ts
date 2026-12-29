@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { storage, db } from "./storage";
 import { eq, and } from "drizzle-orm";
 import { notes, notePayoffQuotes, organizations, properties, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import { borrowerLegend } from "@shared/notes/borrowerLegend";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -86,8 +87,8 @@ import {
   swapCardCheckoutSlot,
   type CheckoutSessionsClient,
 } from "./services/borrower/cardCheckoutGuard";
-import { buildBorrowerPortalLoan, portalMessage, portalPayment } from "./services/borrower/portalView";
-import { BORROWER_LINK_HEADER, type BorrowerPortalServicing } from "@shared/notes/borrowerPortalView";
+import { borrowerAmountDueNow, buildBorrowerPortalLoan, portalMessage, portalPayment } from "./services/borrower/portalView";
+import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, type BorrowerPortalServicing } from "@shared/notes/borrowerPortalView";
 import { lenderServicingPhase, servicingEndedBorrowerMessage } from "./services/borrower/servicingPhase";
 import {
   renderBorrowerStatementPdf,
@@ -755,7 +756,7 @@ export function registerBorrowerRoutes(app: Express): void {
   api.post("/api/borrower/payment", validateBorrowerSession, portalPaymentRateLimiter, async (req, res) => {
     try {
       const session = requireBorrowerSession(req);
-      const { amount } = req.body;
+      const { amount, paying } = req.body;
       
       // Get note by session's noteId
       const noteResults = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
@@ -782,6 +783,20 @@ export function registerBorrowerRoutes(app: Express): void {
       const paymentAmount = amount ? Number(amount) : Number(note.monthlyPayment || 0);
       if (paymentAmount <= 0) {
         return Errors.badRequest(res, "Invalid payment amount");
+      }
+
+      // The amount is the one the page showed, and the page may have been open
+      // for a while. A late fee recorded since then would come out of this
+      // money first, and a payment meant to bring the loan up to date would
+      // leave its last installment unpaid. So the amount is worked out again,
+      // and one that no longer matches charges nothing: the borrower is shown
+      // the new one and decides.
+      if (paying === "payment" || paying === "catch_up") {
+        const { amountDue } = await borrowerAmountDueNow(note);
+        const dueCents = paying === "catch_up" ? amountDue.catchUp?.amountCents : amountDue.paymentCents;
+        if (dueCents !== Math.round(paymentAmount * 100)) {
+          return sendError(res, 409, AMOUNT_DUE_CHANGED, "The amount due has changed since this page was opened.");
+        }
       }
       
       // WHOSE ACCOUNT THIS LANDS IN — the lender's own, or nobody's.
@@ -1797,7 +1812,7 @@ export function registerBorrowerRoutes(app: Express): void {
       const org = await storage.getOrganization(note.organizationId);
       
       // Filter payments by date range if provided
-      let filteredPayments = allPayments.filter(p => p.status === 'completed');
+      let filteredPayments = allPayments.filter(paymentCounts);
       // By calendar day where the lender is, both ends included: the last day
       // was dropped whole, because "through December 31" stopped as it began.
       const paidOn = (p: { paymentDate: Date }) => dayIn(new Date(p.paymentDate), org?.timezone);

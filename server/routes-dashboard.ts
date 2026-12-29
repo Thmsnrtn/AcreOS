@@ -3,6 +3,7 @@ import { storage, db } from "./storage";
 import { z } from "zod";
 import { and, eq, notInArray, sql, isNull } from "drizzle-orm";
 import { leads, deals, properties, payments, notes, activityLog, goals, insertGoalSchema } from "@shared/schema";
+import { countedPayment } from "./storage/countedPayments";
 import { gte, lt, count as sqlCount } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -60,7 +61,7 @@ export function registerDashboardRoutes(app: Express): void {
           .from(payments)
           .where(and(
             eq(payments.organizationId, org.id),
-            eq(payments.status, "completed"),
+            countedPayment(),
             gte(payments.paymentDate, windowStart),
             lt(payments.paymentDate, windowEnd),
           )),
@@ -190,7 +191,7 @@ export function registerDashboardRoutes(app: Express): void {
         db.select({ count: sqlCount() }).from(notes)
           .where(and(eq(notes.organizationId, org.id), openNote(), liveNote())),
         db.select({ total: sql<number>`coalesce(sum(amount::numeric), 0)` }).from(payments)
-          .where(eq(payments.organizationId, org.id)),
+          .where(and(eq(payments.organizationId, org.id), countedPayment())),
         db.select({ count: sqlCount() }).from(activityLog)
           .where(and(eq(activityLog.organizationId, org.id), eq(activityLog.action, "contact_logged"))),
       ]);
