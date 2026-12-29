@@ -249,6 +249,9 @@ export const landWalk: WalkSpec = defineWalkSpec({
     { kind: "router", module: "./realdbRehearsalHooks", mount: "/__rehearsal" },
   ],
   cleanupTables: [
+    // Closing the sale writes the parcel's change to audit_log, which is
+    // append-only (hash-chained): the driver keeps the walk org with it.
+    "audit_log",
     "team_members",
     "borrower_sessions",
     "notes",

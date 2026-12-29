@@ -1801,6 +1801,8 @@ export async function registerRoutes(
           if (deal.status === "closed") {
             const { withdrawCommissionOnUndo } = await import("./services/dealCloseCommission");
             await withdrawCommissionOnUndo(org.id, deal.id);
+            const { restoreParcelAfterUndo } = await import("./storage/parcelAtClose");
+            await restoreParcelAfterUndo(org.id, deal.id, deal.propertyId);
           }
           restoredCount++;
         } catch (err: any) {

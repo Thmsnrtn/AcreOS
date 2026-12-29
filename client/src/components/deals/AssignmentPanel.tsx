@@ -294,6 +294,8 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/deals/${dealId}/assignments`] });
       queryClient.invalidateQueries({ queryKey: ["/api/finance/portfolio-summary"] });
+      // Signing one on a closed deal moves its parcel.
+      queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
     },
     onError: (err: Error) => toast({ title: "Couldn't update the assignment", description: err.message, variant: "destructive" }),
   });
