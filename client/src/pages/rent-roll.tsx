@@ -106,6 +106,7 @@ import {
   useDepositReturnRules,
   type DepositReturnRulesData,
 } from "@/lib/deposit-return-rules";
+import { todayForInput } from "@/lib/calendar-date";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -282,10 +283,6 @@ async function apiPost<T>(url: string, body: unknown, extraHeaders?: Record<stri
     throw new Error(msg);
   }
   return parsed as T;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function postureTone(p: string): "default" | "secondary" | "outline" | "destructive" {
@@ -1540,7 +1537,7 @@ function RecordPaymentForm({
 }) {
   const { toast } = useToast();
   const [amount, setAmount] = useState("");
-  const [receivedAt, setReceivedAt] = useState(todayIso());
+  const [receivedAt, setReceivedAt] = useState(todayForInput());
   const [method, setMethod] = useState("");
   const [payorType, setPayorType] = useState<"tenant" | "hap">("tenant");
   const [acceptPartial, setAcceptPartial] = useState(false);

@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface PayoffResponse {
   asOf: string;
@@ -33,7 +34,7 @@ function fmtUsd(cents: number): string {
 }
 
 export function NotePayoffCalculator({ noteId }: { noteId: string }) {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => todayForInput());
 
   const { data, isFetching, isError } = useQuery<PayoffResponse>({
     queryKey: ["/api/notes", noteId, "payoff", date],

@@ -34,6 +34,7 @@ import { SubdivisionPlanEditor } from "@/components/parcels/subdivision-plan-edi
 import { BuildabilityScreenSection } from "@/components/parcels/buildability-screen";
 import { SubdivisionDecisionDeskSection } from "@/components/parcels/subdivision-decision-desk";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface ChildLot {
   id: number;
@@ -632,10 +633,10 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                                 onValueChange={(next) => {
                                   const updates: any = { status: next };
                                   if (next === "submitted" && !g.submittedAt) {
-                                    updates.submittedAt = new Date().toISOString().slice(0, 10);
+                                    updates.submittedAt = todayForInput();
                                   }
                                   if (next === "approved" && !g.completedAt) {
-                                    updates.completedAt = new Date().toISOString().slice(0, 10);
+                                    updates.completedAt = todayForInput();
                                   }
                                   updateGate.mutate({ gateId: g.id, updates });
                                 }}

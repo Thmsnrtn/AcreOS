@@ -66,6 +66,7 @@ import {
   type PropertyExpenseCategory,
   type PropertyExpenseSource,
 } from "@shared/rental/propertyExpense";
+import { todayForInput } from "@/lib/calendar-date";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -129,10 +130,6 @@ function dollarsToCents(raw: string): number | undefined {
 function propertyName(p: PropertySummary): string {
   const line = [p.address, p.city, p.state].filter(Boolean).join(", ");
   return line !== "" ? `#${p.id} · ${line}` : `#${p.id} · APN ${p.apn ?? "—"}`;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -442,7 +439,7 @@ function RecordExpenseDialog({
   const { toast } = useToast();
   const [category, setCategory] = useState<PropertyExpenseCategory>("repairs");
   const [amount, setAmount] = useState("");
-  const [incurredOn, setIncurredOn] = useState(todayIso());
+  const [incurredOn, setIncurredOn] = useState(todayForInput());
   const [vendor, setVendor] = useState("");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");

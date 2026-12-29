@@ -27,7 +27,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { propertyFormSchema } from "@shared/forms/entity-forms";
 import { PROPERTY_STATUSES, PROPERTY_STATUS_LABELS, canPursueOrPass, statusAfterDecision, type PursueOrPass } from "@shared/lifecycle/property-statuses";
 import { EditPropertyButton } from "@/components/properties/property-edit-dialog";
-import { formatCalendarDate } from "@/lib/calendar-date";
+import { formatCalendarDate, todayForInput } from "@/lib/calendar-date";
 import { isPaidCompsRead } from "@/lib/propertyReads";
 import type { Property } from "@shared/schema";
 import { z } from "zod";
@@ -307,7 +307,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `properties-export-${new Date().toISOString().split("T")[0]}.csv`;
+    a.download = `properties-export-${todayForInput()}.csv`;
     document.body.appendChild(a);
     a.click();
     window.URL.revokeObjectURL(url);
