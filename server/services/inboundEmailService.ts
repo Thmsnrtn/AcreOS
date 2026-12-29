@@ -6,6 +6,8 @@ import { logger } from "../utils/logger";
 import { activityLogger } from "./activityLogger";
 import { wsServer } from "../websocket";
 import { clock } from "../utils/clock";
+import { inboundMailDomain } from "../utils/inboundMailDomain";
+import { unsubscribeByEmail } from "./unsubscribeByEmail";
 import { pauseSequencesOnResponse } from "./leadResponse";
 import { tellTeamSellerReplied } from "./teamNotices";
 import { emailStopRequest, ownHtml } from "./emailStopRequest";
@@ -25,8 +27,7 @@ const HMAC_SECRET = process.env.INBOUND_EMAIL_HMAC_SECRET
  */
 export function generateReplyToAddress(leadId: number, orgId: number): string {
   const hash = generateHash(leadId, orgId);
-  const domain = process.env.INBOUND_EMAIL_DOMAIN || "replies.acreos.io";
-  return `inbox+${leadId}-${hash}@${domain}`;
+  return `inbox+${leadId}-${hash}@${inboundMailDomain()}`;
 }
 
 /**
@@ -90,6 +91,9 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
   error?: string;
 }> {
   const toAddresses = Array.isArray(payload.to) ? payload.to : [payload.to];
+
+  const unsubscribed = await unsubscribeByEmail(toAddresses, payload);
+  if (unsubscribed) return unsubscribed;
 
   for (const toAddr of toAddresses) {
     const parsed = parseReplyToAddress(toAddr);

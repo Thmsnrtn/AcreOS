@@ -39,6 +39,7 @@ vi.mock("../../server/services/emailSuppressions", () => ({
 vi.mock("../../server/services/unsubscribeTokens", () => ({
   issueToken: vi.fn(async () => "test-token"),
   buildUnsubscribeUrl: () => "https://app.acreos.io/u/test-token",
+  buildUnsubscribeMailto: () => "unsubscribe@example.test",
 }));
 
 vi.mock("../../server/services/emailWarmup", () => ({

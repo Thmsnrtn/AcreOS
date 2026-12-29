@@ -1,5 +1,5 @@
 import { SESClient, SendEmailCommand, SendRawEmailCommand, GetSendQuotaCommand } from '@aws-sdk/client-ses';
-import { MAIN_DOMAIN, BRAND_EMAIL, PRODUCT_NAME, EMAIL_SENDER_NAME } from "@shared/brand";
+import { MAIN_DOMAIN, PRODUCT_NAME, EMAIL_SENDER_NAME } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
 import { subjectForThisApp } from "../utils/deployEnvironment";
 import { storage } from '../storage';
@@ -9,7 +9,7 @@ import { logger } from "../utils/logger";
 import { filterSuppressed } from "./emailSuppressions";
 import { ownerContactRefusal } from "./trust/ownerSuppression";
 import { plainRefusal } from "@shared/refusal/plainRefusal";
-import { issueToken, buildUnsubscribeUrl } from "./unsubscribeTokens";
+import { issueToken, buildUnsubscribeMailto, buildUnsubscribeUrl } from "./unsubscribeTokens";
 import { reserveSend } from "./emailWarmup";
 
 import { getIdentityForSend } from "./orgEmailIdentity";
@@ -39,7 +39,8 @@ import { emailLogoHtml } from "../utils/emailLogo";
  * Per-org DKIM/SPF/DMARC identity (orgEmailIdentity) overrides the default
  * platform from-address when a verified identity exists for the org.
  */
-const UNSUBSCRIBE_MAILTO = process.env.UNSUBSCRIBE_MAILTO || BRAND_EMAIL.unsubscribe;
+/** Set this only when somebody reads that mailbox: mail sent there does not reach the app. */
+const UNSUBSCRIBE_MAILTO = process.env.UNSUBSCRIBE_MAILTO;
 
 // CAN-SPAM §5(a)(5) requires a valid physical postal address in every
 // commercial email. We read CAN_SPAM_MAILING_ADDRESS at module load. If it is
@@ -1433,7 +1434,7 @@ export class EmailService {
           html: htmlBody,
           text: textBody,
           replyTo: options.replyTo,
-          listUnsubscribeMailto: UNSUBSCRIBE_MAILTO,
+          listUnsubscribeMailto: UNSUBSCRIBE_MAILTO || buildUnsubscribeMailto(unsubToken),
           listUnsubscribeUrl: unsubUrl,
         });
 

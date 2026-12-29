@@ -102,6 +102,7 @@ vi.mock("../../server/services/emailWarmup", () => ({
 vi.mock("../../server/services/unsubscribeTokens", () => ({
   issueToken: vi.fn().mockResolvedValue("tok"),
   buildUnsubscribeUrl: vi.fn().mockReturnValue("https://example.test/u/tok"),
+  buildUnsubscribeMailto: () => "unsubscribe@example.test",
 }));
 vi.mock("../../server/utils/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },

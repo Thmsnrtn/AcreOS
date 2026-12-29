@@ -36,7 +36,7 @@ const UA = "user-agent sent to public-data sources, which key their allow-lists 
 /** file → exact host or mailbox → why it does not follow MAIN_DOMAIN. */
 const ALLOWED: Record<string, Record<string, string>> = {
   "server/middleware/clerkProxy.ts": { "clerk.acreos.io": "the sign-in service's own host; it moves with the sign-in instance, not with this file" },
-  "server/services/inboundEmailService.ts": { "replies.acreos.io": "the host whose mail is received today; replies to letters already sent arrive there" },
+  "server/utils/inboundMailDomain.ts": { "replies.acreos.io": "the host whose mail is received today; replies to letters already sent arrive there" },
   "server/services/directMailService.ts": { "sim.acreos.io": SIM },
   "server/stripeClient.ts": { "sim.acreos.io": SIM },
   "server/mcp/index.ts": { "contact@acreos.io": UA },

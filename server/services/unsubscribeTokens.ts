@@ -17,10 +17,10 @@
 
 import crypto from "node:crypto";
 import { appOrigin } from "../utils/appOrigin";
+import { inboundMailDomain } from "../utils/inboundMailDomain";
 import { db } from "../db";
 import { unsubscribeTokens } from "@shared/schema";
 import { eq, and, isNull } from "drizzle-orm";
-import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
 function mintTokenString(): string {
@@ -75,7 +75,8 @@ export async function issueToken(options: IssueOptions): Promise<string> {
 
 /**
  * Resolve a token to (email, org). Returns null if the token doesn't
- * exist. Caller is responsible for marking it `usedAt` after acting on
+ * exist, and throws when it could not be looked up: "this link is invalid"
+ * would be untrue, and an emailed request would be dropped. Caller is responsible for marking it `usedAt` after acting on
  * the unsubscribe — we don't do it here so resolving is read-only.
  */
 export async function resolveToken(token: string): Promise<{
@@ -84,27 +85,17 @@ export async function resolveToken(token: string): Promise<{
   alreadyUsed: boolean;
 } | null> {
   if (!token || token.length < 16) return null;
-  try {
-    const rows = await db
-      .select()
-      .from(unsubscribeTokens)
-      .where(eq(unsubscribeTokens.token, token))
-      .limit(1);
-    if (rows.length === 0) return null;
-    const row = rows[0];
-    return {
-      email: row.email,
-      organizationId: row.organizationId ?? null,
-      alreadyUsed: row.usedAt != null,
-    };
-  } catch (err) {
-    logger.error(
-      "[unsubscribeTokens] resolveToken failed",
-      err instanceof Error ? err : undefined,
-      { metadata: { token: token.slice(0, 8) + "…" } },
-    );
-    return null;
-  }
+  const [row] = await db
+    .select()
+    .from(unsubscribeTokens)
+    .where(eq(unsubscribeTokens.token, token))
+    .limit(1);
+  if (!row) return null;
+  return {
+    email: row.email,
+    organizationId: row.organizationId ?? null,
+    alreadyUsed: row.usedAt != null,
+  };
 }
 
 export async function markTokenUsed(token: string): Promise<void> {
@@ -123,4 +114,13 @@ export async function markTokenUsed(token: string): Promise<void> {
 export function buildUnsubscribeUrl(token: string): string {
   const base = appOrigin();
   return `${base}/u/${token}`;
+}
+
+/**
+ * The mailto: half of the List-Unsubscribe header. Some mail programs send an
+ * email there instead of opening the link. The code goes in the subject: with
+ * it, the part before the @ would be longer than an address allows.
+ */
+export function buildUnsubscribeMailto(token: string): string {
+  return `unsubscribe@${inboundMailDomain()}?subject=unsubscribe%20${token}`;
 }
