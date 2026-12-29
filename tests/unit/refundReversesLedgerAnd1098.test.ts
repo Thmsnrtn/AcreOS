@@ -268,6 +268,9 @@ vi.mock("../../server/storage", () => ({
   storage: {
     getOrganization: vi.fn(async () => ({ id: 5, name: "Cedar Ridge Land Holdings LLC" })),
     getOrganizationIntegration: vi.fn(async () => null),
+    // 2026-12-28: a refund is offered to the rent ledger first. This account has
+    // no rent on it, so every refund here is the borrower's.
+    findOrganizationIntegrationByCredential: vi.fn(async () => null),
     getLead: vi.fn(async () => null),
     createSystemAlert: vi.fn(async () => undefined),
   },

@@ -193,6 +193,8 @@ interface LedgerCharge extends CorrectedChargeFacts {
     voided?: boolean;
     /** This row IS a void — the negative reversal of another payment. */
     isVoidReversal?: boolean;
+    /** Either half of a payment whose money went back to the tenant (a refund or a lost dispute). */
+    moneyWentBack?: boolean;
     /** The line on this charge; `releasedCents` came back off it (a void or a fee waiver). */
     allocation?: { releasedCents?: number } | null;
   }>;
@@ -1282,7 +1284,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                   <span className={p.voided ? "text-muted-foreground line-through" : "text-muted-foreground"}>
                     {String(p.receivedAt).slice(0, 10)} ·{" "}
                     <span className="text-foreground font-mono">{centsExact(p.amountCents)}</span>{" "}
-                    {p.isVoidReversal ? "void, reversed from" : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
+                    {p.isVoidReversal ? (p.moneyWentBack ? "went back, taken off" : "void, reversed from") : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
                     {p.payorType === "hap" ? " (housing authority)" : ""}
                     {p.isPartial ? " · partial" : ""}
                     {!p.voided && !p.isVoidReversal && (p.allocation?.releasedCents ?? 0) > 0
@@ -1291,7 +1293,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                   </span>
                   {p.voided ? (
                     <Badge variant="outline" className="shrink-0 text-muted-foreground" data-testid={`badge-payment-voided-${p.id}`}>
-                      Voided
+                      {p.moneyWentBack ? "Money returned" : "Voided"}
                     </Badge>
                   ) : null}
                   {p.isVoidReversal && p.notes ? (
@@ -1303,8 +1305,8 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                     {String(c.chargedForMonth).slice(0, 7)} balance now{" "}
                     <span className="font-mono">{centsExact(c.balanceCents)}</span>
                   </span>
-                  {canVoid && !p.voided && !p.isVoidReversal && !p.stripePaymentIntentId && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
-                    <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} />
+                  {canVoid && !p.voided && !p.isVoidReversal && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
+                    <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} byCard={!!p.stripePaymentIntentId} />
                   ) : null}
                 </motion.li>
               )),
@@ -1343,7 +1345,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
  * payment and writes a reversal beside it, reopening what it had cleared; the
  * reason is required and kept on the ledger.
  */
-function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: string; amountCents: number; receivedAt: string }) {
+function VoidPaymentButton({ paymentId, amountCents, receivedAt, byCard = false }: { paymentId: string; amountCents: number; receivedAt: string; byCard?: boolean }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -1353,7 +1355,7 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
       for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
       setOpen(false);
       setReason("");
-      toast({ title: "Payment voided", description: res.note });
+      toast({ title: byCard ? "Rent record updated" : "Payment voided", description: res.note });
     },
     onError: (err: any) => {
       toast({ title: "Couldn't void the payment", description: err?.message || "Try again — the ledger is unchanged.", variant: "destructive" });
@@ -1376,9 +1378,9 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
           <DialogHeader>
             <DialogTitle>Void the {centsExact(amountCents)} payment of {receivedAt}?</DialogTitle>
             <DialogDescription>
-              Use this for a payment recorded by mistake. It stays on the ledger, marked void, with a
-              reversal beside it, and every month it paid is open again. A payment that came in through
-              your Stripe rent checkout is refunded in Stripe instead.
+              {byCard
+                ? "This payment came in by card, so the money really moved. We ask Stripe first and take off only what went back to the tenant: a refund you made there, or a dispute you lost. If nothing went back, refund it in Stripe and the ledger follows."
+                : "Use this for a payment recorded by mistake. It stays on the ledger, marked void, with a reversal beside it, and every month it paid is open again."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
@@ -1387,7 +1389,7 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
               id={inputId}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. typed $14,000 instead of $1,400"
+              placeholder={byCard ? "e.g. refunded after a double payment" : "e.g. typed $14,000 instead of $1,400"}
               data-testid={`input-void-reason-${paymentId}`}
             />
           </div>

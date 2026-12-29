@@ -223,6 +223,48 @@ describe("a rent charge on the ledger", () => {
   });
 });
 
+describe("a card payment on the ledger", () => {
+  const paid = (over: Record<string, unknown>) => ({
+    id: "p1", amountCents: 140_000, receivedAt: "2026-11-03", payorType: "tenant", method: "stripe", notes: null, isPartial: false,
+    stripePaymentIntentId: "pi_1", appliedToThisChargeCents: 140_000, allocation: { releasedCents: 0 }, ...over,
+  });
+
+  it("can be voided: the dialog says Stripe is asked first, and a refusal is shown", async () => {
+    charges = [charge({ balanceCents: 0, paidCents: 140_000, payments: [paid({})] })];
+    await openLedger();
+    await click(byId("button-void-payment-p1"));
+    expect(dialog()).toContain("We ask Stripe first and take off only what went back to the tenant");
+    await type("input-void-reason-p1", "lost the dispute");
+    answers["POST /api/rent-payments/p1/void"] = { status: 409, body: { error: "COLLECTED_ONLINE", message: "Refund it in your Stripe account." } };
+    await click(byId("button-confirm-void-p1"));
+    expect(sent("POST", "/api/rent-payments/p1/void")).toEqual([{ reason: "lost the dispute" }]);
+    expect(dialog(), "still open after a refusal").toContain("We ask Stripe first");
+  });
+
+  it("a payment typed by hand keeps its own words", async () => {
+    charges = [charge({ balanceCents: 0, paidCents: 140_000, payments: [paid({ stripePaymentIntentId: null, method: "check" })] })];
+    await openLedger();
+    await click(byId("button-void-payment-p1"));
+    expect(dialog()).toContain("Use this for a payment recorded by mistake");
+    expect(dialog()).not.toContain("Stripe");
+  });
+
+  it("money that went back is not called a void", async () => {
+    charges = [charge({
+      payments: [
+        paid({ voided: true, moneyWentBack: true }),
+        paid({ id: "p2", amountCents: -140_000, receivedAt: "2026-12-10", isVoidReversal: true, moneyWentBack: true, notes: "went back to the tenant" }),
+        paid({ id: "p3", amountCents: 1_000, voided: true, stripePaymentIntentId: null }),
+      ],
+    })];
+    await openLedger();
+    expect(byId("badge-payment-voided-p1")?.textContent).toBe("Money returned");
+    expect(byId("badge-payment-voided-p3")?.textContent).toBe("Voided");
+    expect(byId("payment-line-p2")?.textContent).toContain("went back, taken off 2026-11");
+    expect(byId("button-void-payment-p1")).toBeNull();
+  });
+});
+
 describe("a deposit left off the lease", () => {
   it("is added from the ended lease's line on the deposit card", async () => {
     await mount();

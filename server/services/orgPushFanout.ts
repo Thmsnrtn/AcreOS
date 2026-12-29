@@ -36,7 +36,7 @@ import { sendPushToOrg, type PushPayload } from "./pushNotificationService";
 import { notificationPrefsService } from "./notificationPreferences";
 import type { NoticeSubject } from "./noticeLeadScope";
 
-export type OrgPushFamily = "pax_nudge" | "redemption_alert" | "ladder_ready" | "borrower_message" | "borrower_dispute" | "onboarding_stall";
+export type OrgPushFamily = "pax_nudge" | "redemption_alert" | "ladder_ready" | "borrower_message" | "borrower_dispute" | "rent_dispute" | "onboarding_stall";
 
 /**
  * The fan-out family for an event, mapped to the `notificationPreferences`
@@ -56,6 +56,8 @@ export type OrgPushFamily = "pax_nudge" | "redemption_alert" | "ladder_ready" | 
  *  - `borrower_dispute` → `finance.borrower_dispute`: the schema event added
  *    deliberately with the B-2 wire — a borrower chargeback (and its
  *    response-deadline escalations) is its own preference too.
+ *  - `rent_dispute` → `finance.rent_dispute`: a tenant's dispute over a card
+ *    rent payment is its own preference too.
  *  - `onboarding_stall` → `finance.onboarding_stall`: the schema event added
  *    deliberately with the B-7 wire — a lender's 7-day onboarding stall is
  *    its own preference too.
@@ -79,6 +81,7 @@ export const ORG_PUSH_FAMILY_EVENT_ID: Record<OrgPushFamily, string> = {
   // event, added with this wire — muting payment alerts or borrower
   // messages must not silently mute a dispute deadline.
   borrower_dispute: "finance.borrower_dispute",
+  rent_dispute: "finance.rent_dispute",
   // B-7 (founder autopilot): a stalled lender onboarding maps to its OWN
   // schema event, added with this wire — muting payment alerts, borrower
   // messages or dispute deadlines must not silently mute the stall notice

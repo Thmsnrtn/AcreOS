@@ -152,6 +152,12 @@ const NO_LEAD_DETAIL: Array<{ at: string; payload: string; why: string }> = [
     why: "a signal to read the inbox again; it says only that the message was an email",
   },
   {
+    at: 'server/services/rental/rentMoneyBack.ts > tellLandlordOfRentDispute > push family: "rent_dispute"',
+    payload:
+      '{ family: "rent_dispute", about, title: notice.title, body: notice.body, url: "/rent-roll", tag: `rent-dispute-${notice.disputeId}` }',
+    why: "a dispute over a rent payment: its amount and deadline, and no person's name",
+  },
+  {
     at: 'server/services/smsService.ts > handleIncomingSMS > "inbox.unread"',
     payload: '{ channel: "sms" }',
     why: "a signal to read the inbox again; it says only that the message was a text",

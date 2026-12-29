@@ -98,7 +98,8 @@ import {
   recordRentPayment,
   PartialPaymentUnderNoticeError,
 } from "./services/rental/paymentPosting";
-import { voidRentPayment, RentPaymentVoidRefused, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
+import { voidRentPayment, RentPaymentVoidRefused, isMoneyBack, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
+import { askStripeWhatWentBack, bookRentMoneyBack } from "./services/rental/rentMoneyBack";
 import { requireAdminOrAbove } from "./utils/permissions";
 import {
   previewScheduledCharges,
@@ -1217,9 +1218,12 @@ export function registerRentLedgerRoutes(app: Express): void {
       );
       const totalUnappliedCreditCents = payments.reduce((s, p) => s + (p.unappliedCents ?? 0), 0);
 
-      const mark = <T extends { id: string; operationKey: string | null }>(p: T) => ({
+      const moneyBackIds = new Set(payments.filter(isMoneyBack).map((p) => (p.operationKey ?? "").slice("void:".length)));
+      const mark = <T extends { id: string; operationKey: string | null; allocationOrderRule: string | null }>(p: T) => ({
         ...p,
         voided: voidedIds.has(p.id),
+        // Voided because the money went back to the tenant, not because it was a mistake.
+        moneyWentBack: moneyBackIds.has(p.id) || isMoneyBack(p),
         isVoidReversal: isVoidReversal(p),
       });
       return res.json({
@@ -1559,6 +1563,34 @@ export function registerRentLedgerRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const paymentId = routeParam(req.params.id);
       try {
+        // Collected by card: the ledger goes by what Stripe says went back.
+        const [byCard] = await db
+          .select({ paymentIntentId: rentPayments.stripePaymentIntentId })
+          .from(rentPayments)
+          .where(and(eq(rentPayments.id, paymentId), eq(rentPayments.organizationId, orgId)));
+        if (byCard?.paymentIntentId) {
+          const paymentIntentId = byCard.paymentIntentId;
+          let goneBackCents = 0;
+          try {
+            goneBackCents = await askStripeWhatWentBack(orgId, paymentIntentId);
+          } catch (err) {
+            logger.warn("[rent] could not ask Stripe what went back", { metadata: { orgId, error: err instanceof Error ? err.message : String(err) } });
+            return Errors.badGateway(res, "Stripe didn't answer, so we couldn't check whether this money went back. Nothing was changed. Try again.");
+          }
+          const on = (await orgToday(orgId)).toISOString().slice(0, 10);
+          const booked =
+            goneBackCents > 0
+              ? await db.transaction((tx) => bookRentMoneyBack(tx, { organizationId: orgId, paymentIntentId, goneBackCents, on, why: parsed.data.reason }))
+              : null;
+          if (booked) {
+            return res.json({
+              voidedPaymentId: booked.original.id,
+              reversal: booked.reversal,
+              charges: booked.charges,
+              note: `Stripe confirms $${(booked.returnedCents / 100).toFixed(2)} went back to the tenant. It is off the ledger, and the rent it had paid is owed again.`,
+            });
+          }
+        }
         const voided = await db.transaction((tx) => voidRentPayment(tx, { organizationId: orgId, paymentId, reason: parsed.data.reason }));
         return res.json({
           voidedPaymentId: voided.original.id,
