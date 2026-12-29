@@ -59,7 +59,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   h.posts.length = 0;
-  h.importReply = { totalRows: 6, successCount: 4, errorCount: 0, duplicatesSkipped: 1, suppressedSkipped: 1, withoutMailingAddress: 1, errors: [] };
+  h.importReply = { totalRows: 6, successCount: 4, errorCount: 0, duplicatesSkipped: 1, blanksFilled: 0, suppressedSkipped: 1, withoutMailingAddress: 1, errors: [] };
   h.list = { status: 200, body: { leads: [], total: 0, summary: { total: 0, critical: 0, avgEquityPercent: null, withEquity: 0 } } };
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -119,14 +119,16 @@ describe("the import dialog", () => {
     expect(document.body.textContent).toMatch(/parcel already in your leads/);
     expect(document.body.textContent).toMatch(/owner asked not to be contacted/);
     expect(byId("text-import-not-mailable")?.textContent).toMatch(/^1 imported lead has no\s+complete mailing address/);
+    expect(byId("text-import-blanks-filled")).toBeNull();
   });
 
   it("a second import of the same list says why it added nothing", async () => {
-    h.importReply = { totalRows: 6, successCount: 0, errorCount: 0, duplicatesSkipped: 5, suppressedSkipped: 1, withoutMailingAddress: 0, errors: [] };
+    h.importReply = { totalRows: 6, successCount: 0, errorCount: 0, duplicatesSkipped: 5, blanksFilled: 2, suppressedSkipped: 1, withoutMailingAddress: 0, errors: [] };
     await upload(COUNTY_CSV);
     await importIt();
     expect(byId("text-import-success-count")?.textContent?.trim()).toBe("0");
     expect(byId("text-import-duplicate-count")?.textContent?.trim()).toBe("5");
+    expect(byId("text-import-blanks-filled")?.textContent).toMatch(/^2 leads you already\s+had got blank details filled in from this file\. Nothing already entered was changed\.$/);
     expect(byId("text-import-not-mailable")).toBeNull();
   });
 

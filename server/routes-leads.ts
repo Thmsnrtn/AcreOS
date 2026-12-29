@@ -44,6 +44,8 @@ import {
 } from "./utils/assignedLeadGate";
 import { isAssignableLeadMember } from "./utils/orgScope";
 import { createLeadContract } from "@shared/contracts";
+import { enrollNewLead } from "./services/sequenceEnrollment";
+import { fillBlankLeadFields, type ListedLead } from "./services/leads/fillBlanks";
 // Wave B "Wire the engine" — lead.* workflow events. Fire-and-forget: these
 // helpers never throw, so an automation failure can never fail a lead write.
 import { emitLeadCreated, emitLeadUpdated, safeEmitLeadEvent } from "./services/leadEvents";
@@ -543,6 +545,7 @@ export function registerLeadRoutes(app: Express): void {
       // the persisted row (never the request body) so workflow conditions
       // match on what was actually stored.
       emitLeadCreated(org.id, lead);
+      await enrollNewLead(lead);
 
       const user = req.user;
       const userId = user?.id || user?.id;
@@ -2141,21 +2144,22 @@ export function registerLeadRoutes(app: Express): void {
         }
       }
 
-      const results = { successCount: 0, errorCount: 0, duplicatesSkipped: 0, suppressedSkipped: 0, withoutMailingAddress: 0, errors: [] as any[] };
+      const results = { successCount: 0, errorCount: 0, duplicatesSkipped: 0, blanksFilled: 0, suppressedSkipped: 0, withoutMailingAddress: 0, errors: [] as any[] };
 
       // Parcel identity (DEFECT-0153). This path wrote the parcel id and the
       // county only into notes and tags, and deduped nothing: re-importing a
       // county list duplicated every row, and these leads were invisible to
       // every parcel-keyed dedupe and to the parcel-change detector. The APN
       // and county now land on the lead, and a parcel already present — in
-      // the org or earlier in this file — is skipped.
+      // the org or earlier in this file — adds no lead. One already in the org
+      // has its blanks filled from the row (services/leads/fillBlanks.ts).
       const incomingApns = Array.from(new Set(
         mappedData.map((r: { parcel_id?: unknown }) => String(r?.parcel_id ?? "").trim()).filter((a: string) => a.length > 0),
       ));
       const existingParcels = createParcelDedupeIndex();
       if (incomingApns.length > 0) {
         const existing = await db
-          .select({ apn: leads.apn, state: leads.state, county: leads.county, propertyAddress: leads.propertyAddress, notes: leads.notes, ...IMPORT_BLOCK_COLUMNS })
+          .select({ id: leads.id, apn: leads.apn, state: leads.state, county: leads.county, propertyAddress: leads.propertyAddress, notes: leads.notes, ...IMPORT_BLOCK_COLUMNS })
           .from(leads)
           .where(and(
             eq(leads.organizationId, org.id),
@@ -2163,26 +2167,18 @@ export function registerLeadRoutes(app: Express): void {
           ));
         // The PARCEL's state on both sides: `leads.state` is the owner's mailing
         // state, and an owner who moved is still the owner of the same parcel.
-        for (const r of existing) if ((r.apn ?? "").trim() && existingLeadBlocksImport(r)) existingParcels.add(parcelStateOfLead(r) ?? r.state, r.county, r.apn ?? "");
+        for (const r of existing) if ((r.apn ?? "").trim() && existingLeadBlocksImport(r)) existingParcels.add(parcelStateOfLead(r) ?? r.state, r.county, r.apn ?? "", r.id);
       }
       const seenParcels = createParcelDedupeIndex();
 
       // Build all lead data upfront, collecting any parse errors per row
       const validLeads: { index: number; data: any }[] = [];
+      const alreadyLeads = new Map<number, ListedLead & { county?: string | null; apn?: string | null }>();
       for (let i = 0; i < mappedData.length; i++) {
         try {
           const row = mappedData[i];
           const apn = String(row.parcel_id ?? "").trim();
           const { parcelState, stateNote, block } = taxDelinquentListPlaces(row);
-          if (apn) {
-            const dedupeState = parcelState ?? block.state;
-            if (existingParcels.has(dedupeState, row.county, apn) || seenParcels.has(dedupeState, row.county, apn)) {
-              results.duplicatesSkipped++;
-              continue;
-            }
-            seenParcels.add(dedupeState, row.county, apn);
-          }
-
           // One owner column, so the one shared rule: "SMITH JOHN" is not a
           // person called Smith (shared/parcel/ownerName.ts).
           let firstName = "Unknown";
@@ -2191,33 +2187,43 @@ export function registerLeadRoutes(app: Express): void {
             ({ firstName, lastName } = ownerNameFromSingleColumn(String(row.owner_name)));
           }
 
-          validLeads.push({
-            index: i,
-            data: {
-              organizationId: org.id,
-              type: "seller" as const,
-              firstName,
-              lastName,
-              ...block,
-              apn: apn || null,
-              county: typeof row.county === "string" && row.county.trim() ? row.county.trim() : null,
-              // The parcel facts, on the lead's own columns — they used to be
-              // written only into the notes text, where nothing can price,
-              // filter or sort on them.
-              ...taxDelinquentListFacts(row),
-              source: "tax_delinquent",
-              status: "new" as const,
-              notes: [
-                row.parcel_id ? `Parcel ID: ${row.parcel_id}` : "",
-                row.assessed_value ? `Assessed Value: $${row.assessed_value}` : "",
-                row.taxes_owed ? `Taxes Owed: $${row.taxes_owed}` : "",
-                row.tax_year ? `Tax Year: ${row.tax_year}` : "",
-                row.county ? `County: ${row.county}` : "",
-                stateNote,
-              ].filter(Boolean).join("\n"),
-              tags: ["tax_delinquent", row.county || "unknown"].filter(Boolean) as string[],
-            },
-          });
+          const data = {
+            organizationId: org.id,
+            type: "seller" as const,
+            firstName,
+            lastName,
+            ...block,
+            apn: apn || null,
+            county: typeof row.county === "string" && row.county.trim() ? row.county.trim() : null,
+            // The parcel facts, on the lead's own columns — they used to be
+            // written only into the notes text, where nothing can price,
+            // filter or sort on them.
+            ...taxDelinquentListFacts(row),
+            source: "tax_delinquent",
+            status: "new" as const,
+            notes: [
+              row.parcel_id ? `Parcel ID: ${row.parcel_id}` : "",
+              row.assessed_value ? `Assessed Value: $${row.assessed_value}` : "",
+              row.taxes_owed ? `Taxes Owed: $${row.taxes_owed}` : "",
+              row.tax_year ? `Tax Year: ${row.tax_year}` : "",
+              row.county ? `County: ${row.county}` : "",
+              stateNote,
+            ].filter(Boolean).join("\n"),
+            tags: ["tax_delinquent", row.county || "unknown"].filter(Boolean) as string[],
+          };
+          if (apn) {
+            const dedupeState = parcelState ?? block.state;
+            if (seenParcels.has(dedupeState, row.county, apn) || existingParcels.has(dedupeState, row.county, apn)) {
+              results.duplicatesSkipped++;
+              // Two leads on one parcel: whose blanks these are is not known.
+              const [leadId, another] = seenParcels.has(dedupeState, row.county, apn) ? [] : existingParcels.leadsAt(dedupeState, row.county, apn);
+              if (leadId !== undefined && another === undefined) alreadyLeads.set(leadId, data);
+              seenParcels.add(dedupeState, row.county, apn);
+              continue;
+            }
+            seenParcels.add(dedupeState, row.county, apn);
+          }
+          validLeads.push({ index: i, data });
         } catch (err) {
           results.errorCount++;
           results.errors.push({
@@ -2240,6 +2246,10 @@ export function registerLeadRoutes(app: Express): void {
           results.suppressedSkipped++;
         }
       }
+      for (const [leadId, d] of alreadyLeads) {
+        if (isSuppressed({ address: d.address, zip: d.zip, apn: d.apn, state: d.state, county: d.county }).suppressed) alreadyLeads.delete(leadId);
+      }
+      results.blanksFilled = await fillBlankLeadFields(org.id, alreadyLeads);
 
       const { hasCompleteMailingAddress } = await import("./services/tcpaCompliance");
 
