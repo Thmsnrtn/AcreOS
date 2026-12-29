@@ -39,6 +39,7 @@ import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { useOperationKey } from "@/hooks/use-operation-key";
 import { isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface Props {
   open: boolean;
@@ -106,7 +107,7 @@ function asksForPaidThrough(err: unknown): boolean {
 export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
   const { toast } = useToast();
   const [paymentType, setPaymentType] = useState<NotePaymentType>("regular");
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => todayForInput());
   const [paymentMethod, setPaymentMethod] = useState<"ach" | "check" | "wire" | "cash" | "other">("ach");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
@@ -137,7 +138,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
 
   const reset = () => {
     setPaymentType("regular");
-    setPaymentDate(new Date().toISOString().slice(0, 10));
+    setPaymentDate(todayForInput());
     setPaymentMethod("ach");
     setReferenceNumber("");
     setPaymentNotes("");

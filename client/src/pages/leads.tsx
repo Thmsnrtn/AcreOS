@@ -78,6 +78,7 @@ import { LeadDetailContent } from "@/components/lead-detail-content";
 import { format } from "date-fns";
 import type { SavedView } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 type LeadWithScore = Lead & {
   score: number;
@@ -923,7 +924,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
       selectedLeads.forEach(lead => {
         csvRows.push([lead.firstName, lead.lastName, lead.email, lead.phone, lead.status].map(escapeCell).join(","));
       });
-      const filename = `leads-export-${new Date().toISOString().split("T")[0]}.csv`;
+      const filename = `leads-export-${todayForInput()}.csv`;
       const blob = new Blob([csvRows.join("\n")], { type: "text/csv" });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");

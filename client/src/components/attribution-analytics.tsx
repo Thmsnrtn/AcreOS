@@ -17,6 +17,7 @@ import { CartesianChart, PieChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
 import { CHART_MUTED } from "@/lib/chart-colors";
 import { TrendingUp, DollarSign, Target, Mail } from "lucide-react";
+import { dayForInput, todayForInput } from "@/lib/calendar-date";
 
 interface AttributionRow {
   campaignId: number | null;
@@ -78,8 +79,8 @@ function roiColor(roi: number) {
 export function AttributionAnalytics() {
   const [rangeDays, setRangeDays] = useState(90);
 
-  const from = new Date(Date.now() - rangeDays * 86400000).toISOString().split("T")[0];
-  const to = new Date().toISOString().split("T")[0];
+  const from = dayForInput(-rangeDays);
+  const to = todayForInput();
 
   const { data, isLoading, error } = useQuery<AttributionReport>({
     queryKey: ["/api/analytics/attribution", from, to],

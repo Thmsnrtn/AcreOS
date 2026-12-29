@@ -29,6 +29,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Deal } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface CarryNoteDialogProps {
   deal: Pick<
@@ -67,7 +68,7 @@ export function CarryNoteDialog({ deal, open, onOpenChange }: CarryNoteDialogPro
     const termMonths = analysis?.holdingPeriodMonths ?? 120;
     const closing = deal.closingDate
       ? new Date(deal.closingDate).toISOString().slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      : todayForInput();
     return {
       salePrice: String(salePrice),
       downPayment: String(downPayment),

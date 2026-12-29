@@ -39,6 +39,7 @@ import {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 type MapStyle = MapStyleName;
 
@@ -2131,7 +2132,7 @@ export function PropertyMap({
       const dataUrl = canvas.toDataURL("image/png");
       
       const link = document.createElement("a");
-      link.download = `map-export-${new Date().toISOString().slice(0, 10)}.png`;
+      link.download = `map-export-${todayForInput()}.png`;
       link.href = dataUrl;
       link.click();
       

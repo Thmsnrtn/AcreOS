@@ -56,7 +56,7 @@ import { SavedViewsSelector } from "@/components/saved-views-selector";
 import type { SavedView } from "@shared/schema";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { differenceInDays } from "date-fns";
-import { calendarDateToInput } from "@/lib/calendar-date";
+import { calendarDateToInput, todayForInput } from "@/lib/calendar-date";
 import { parseCalendarDate } from "@shared/dates/calendar";
 import { DEAL_STATUS_TRANSITIONS, isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
 import { StageDetailsDialog, stageAsksForDetails, type StageDetails } from "@/components/deals/StageDetailsDialog";
@@ -515,7 +515,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
           .map(escapeCell)
           .join(",")
       )];
-      const filename = `deals-export-${new Date().toISOString().split("T")[0]}.csv`;
+      const filename = `deals-export-${todayForInput()}.csv`;
       const blob = new Blob([rows.join("\n")], { type: "text/csv" });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");

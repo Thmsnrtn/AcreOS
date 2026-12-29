@@ -39,6 +39,7 @@ import { queryClient } from "@/lib/queryClient";
 import type { NoteAcquisitionStage } from "@/pages/notes-pipeline";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface ChecklistItem {
   done?: boolean;
@@ -474,7 +475,7 @@ function PromoteDialog({ open, onOpenChange, acquisition, onPromoted }: {
   const [paymentDueDay, setPaymentDueDay] = useState("1");
   const [originationDate, setOriginationDate] = useState("");
   const [maturityDate, setMaturityDate] = useState("");
-  const [acquisitionDate, setAcquisitionDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [acquisitionDate, setAcquisitionDate] = useState(() => todayForInput());
   const [originalLender, setOriginalLender] = useState(acquisition.sourcedFrom ?? "");
 
   // allow-no-invalidation: onSuccess hands off via onPromoted(noteId) — the parent navigates and refreshes

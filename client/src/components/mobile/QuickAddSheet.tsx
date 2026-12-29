@@ -60,6 +60,7 @@ import { createLeadContract, listPropertiesContract } from "@shared/contracts";
 import { useToast } from "@/hooks/use-toast";
 import { useOperationKey } from "@/hooks/use-operation-key";
 import type { Persona } from "@shared/models/auth";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface QuickAddSheetProps {
   open: boolean;
@@ -329,7 +330,7 @@ function PaymentForm({ onDone }: { onDone: () => void }) {
 
   const [noteId, setNoteId] = useState<string>("");
   const [amount, setAmount] = useState("");
-  const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paidOn, setPaidOn] = useState(() => todayForInput());
   const [notesText, setNotesText] = useState("");
 
   // Auto-fill amount from the note's monthly payment when a note is picked.
