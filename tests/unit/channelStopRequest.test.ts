@@ -59,6 +59,18 @@ describe("calls and texts", () => {
     "I would like it if you stop calling me",
     "Appreciate if you stop calling me",
     "I told you stop calling me",
+    "I told you do not call me again.",
+    "I told you don't call me.",
+    "I told you do not text me anymore.",
+    "I told you don't call me back",
+    "I said you do not call me",
+    "I told you, you do not call me",
+    "You don't call me again",
+    "You do not call me, please",
+    "You don't call me or I will sue",
+    "Don't call me now, I am serious",
+    "Don't call me now, I'm on the list",
+    "Don't call me now, I'm at work and don't call again",
     "I asked you people to stop calling me",
     "Don't call me, text me",
     // Asked about texts, so it counts even though they want a call.
@@ -162,6 +174,19 @@ describe("not a request about calls, texts or letters", () => {
     "If you never call me back I'll sell to someone else",
     "You don't call me anymore",
     "You never send me any letters",
+    "Why do you never call me back?",
+    "I know you never call me back",
+    "I guess you don't call me because I said no",
+    "I left a message but you never call me back",
+    "How come you guys never call me",
+    "I told you I would sell but you never call me back",
+    "You never call me back, please call",
+    "They told me to wait and you still never call me",
+    "Don't call me now, call me tomorrow",
+    "Don't call me now, call back later",
+    "Don't call me now, I'm driving",
+    "Please don't call me now because I am in a meeting",
+    "Don't call me now, I'll call you later",
     "If you stop calling me I might sell",
     "Maybe if you stop calling me I will think about it",
     "Stop calling this number, my new number is 555-0100",
@@ -209,7 +234,7 @@ describe("not a request about calls, texts or letters", () => {
 });
 
 it("reads a hostile message quickly", () => {
-  for (const unit of ["stop calling me and ", "stop sending me letters and ", "do not call me or ", "no more calls , ", "remove me from your ", "stop ", "no calls , ", "cease and desist from ", "you never call me ", "if you ", "new phone number , ", "call me and ", "new number 5, 5, ", "call my cell ", "do not call me now ", "stop calling me , and "]) {
+  for (const unit of ["stop calling me and ", "stop sending me letters and ", "do not call me or ", "no more calls , ", "remove me from your ", "stop ", "no calls , ", "cease and desist from ", "you never call me ", "if you ", "new phone number , ", "call me and ", "new number 5, 5, ", "call my cell ", "i told you do not ", "you never ", "do not call me now , i am still ", "do not call me now ", "stop calling me , and "]) {
     const text = unit.repeat(Math.ceil(20_000 / unit.length));
     const started = performance.now();
     channelStopRequests(email(text));
@@ -217,12 +242,38 @@ it("reads a hostile message quickly", () => {
   }
 });
 
+/** The audit of the third version, 2026-12-29: "you" before the request was read as whoever had not called. */
+it("a plain request stays one however it is introduced", () => {
+  const openings = [
+    "", "Please ", "I told you ", "I told you people ", "I already told you guys ", "I've told you before ", "I told you, ", "I told you to ", "I'm telling you ",
+    "I asked you nicely ", "I said to you ", "My wife told you ", "Thank you ", "No thank you ", "Hey you ", "Listen, ", "To all of you ", "I hate you ", "I don't know you ", "I warned you, ", "So ", "Again, ",
+  ];
+  const endings = ["", " please", " again", " ever", " now", " now, I am serious", " now, I'm on the list", " now, I mean it", " now, I am not interested", ", you called five times", ", I am at work", " or I will sue", " about my land"];
+  const missed: string[] = [];
+  let read = 0;
+  for (const [request, channel] of [
+    ["do not call me", "phone"], ["don't call me", "phone"], ["never call me", "phone"], ["stop calling me", "phone"], ["do not text me", "phone"],
+    ["do not mail me", "mail"], ["stop mailing me letters", "mail"], ["do not email me", "email"], ["don't contact me", "email"], ["stop emailing me", "email"],
+  ] as const) {
+    for (const opening of openings) for (const ending of endings) {
+      // "At work" is still a limit in the email rule, as it was before these exceptions.
+      if (channel === "email" && ending.endsWith("at work")) continue;
+      const text = opening + request + ending;
+      read += 1;
+      const heard = channel === "email" ? emailStopRequest(email(text)) : channelStopRequests(email(text))[channel];
+      if (!heard) missed.push(text);
+    }
+  }
+  expect(read).toBe(2_794);
+  expect(missed).toEqual([]);
+});
+
 /** An email stop reaches every organization and nobody can undo it, so the same two misreadings matter more there. */
 it("a complaint that nobody wrote, or a condition, is not a request to stop email", () => {
-  for (const text of ["You never email me", "you guys never contact me", "If you stop emailing me I might sell"]) {
+  for (const text of ["You never email me", "you guys never contact me", "Why do you never email me back?", "If you stop emailing me I might sell"]) {
     expect(emailStopRequest(email(text)), text).toBeNull();
   }
-  for (const text of ["Never email me again", "I said you never email me again", "I would like it if you stop emailing me", "I told you stop emailing me"]) {
+  for (const text of ["Never email me again", "I said you never email me again", "I would like it if you stop emailing me", "I told you stop emailing me", "I told you do not email me", "I told you don't contact me again"]) {
     expect(emailStopRequest(email(text)), text).toBe(text);
   }
 });

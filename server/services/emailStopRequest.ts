@@ -106,13 +106,24 @@ const NOT_A_REQUEST = [
   /\b(?:did|have|has|had)\s+(?:you|they|he|she)\s+(?:\w+\s+)?(?:stop|quit|cease)\b/,
 ];
 
-/** "You never call me back" complains that nobody did. "I told you stop calling" and "you never call me again" do not. */
-const COMPLAINT = /\b(?:you|they|he|she)(?: (?:guys|people|all|folks|still|just|really|always))? $/;
+/**
+ * "You never call me back" complains that nobody did: "you" is who did not call. In "I told you do not call me"
+ * and "thank you, don't call me" it is who is being asked, so "you" counts only where a clause can begin.
+ */
+const COMPLAINT =
+  /(?:\b(?:they|he|she)|(?:^|, |\b(?:and|but|so|or|because|since|if|when|that|why|do|come|guess|see|(?<!don't |do not )know|think|thought|well|though|although|while|as|yet) )you)(?: (?:guys|people|all|folks|still|just|really|always))? $/;
+/** "I told you, you do not call me" repeats the request. "I told you I would sell but you never call me back" complains. */
+const REPEATED = /\b(?:(?:told|tell|telling|asked|asking|warned|warning) you|said|saying)\b/;
+/** Words that tell somebody what to do: "you do not call me, please", "you don't call me or I will sue". */
+const AN_ORDER = /\bagain\b|\b(?:me|us)(?: ,)? (?:please|pls|ever|thanks|thank you|or (?:i|i'll|my|any\w*|else))\b/;
 /** "If you stop calling me I might sell". "I'd like it if you stop calling" is a request. */
 const CONDITION = /^(?:(?:and|but|so|or|ok|okay|well|maybe|perhaps) )?(?:if|once) you $/;
 function saysSomethingElse(words: string, at: number): boolean {
   const before = words.slice(0, at);
-  return CONDITION.test(before) || (/^(?:never\b(?!.*\bagain\b)|do not\b|don't\b|dont\b)/.test(words.slice(at)) && COMPLAINT.test(before));
+  const from = words.slice(at);
+  if (CONDITION.test(before)) return true;
+  if (!/^(?:never|do not|don't|dont)\b/.test(from) || AN_ORDER.test(from) || !COMPLAINT.test(before)) return false;
+  return !REPEATED.test(before) || /\bback\b/.test(from);
 }
 
 /** After the request, a limit or a condition leaves the door open: a person has to read it. */
@@ -218,8 +229,10 @@ const CHANNEL_REQUESTS = [
 
 /** Where the reason they give begins: "stop calling me , I am at work". */
 const THEIR_REASON = / , (?:(?:and|but|so|because|since) )?(?:you|i|i'm|we|they|it|it's|this|that|my)\b| (?:because|since|or i|before i (?:call|sue|report|file|block|contact)) /;
+/** What they are busy with, or when to call instead. "I am serious" and "I'm on the list" are neither. */
+const BUSY = "(?:(?:i'm|i am|im|we're|we are) (?:(?:still|just|currently|really|very|a bit|about to be) )*(?:at|in|driving|busy|working|sleeping|asleep|eating|sick|away|out|traveling|travelling|on (?:the (?:road|phone|other line|bus|train|plane)|a (?:call|plane|train|break|trip)|vacation|holiday|my way))|(?:call|try|phone|ring|text)(?: me)?(?: back)? (?:later|tomorrow|tonight|next|after|in)|it's (?:late|early|the middle|not a good time)|(?:i'll|i will) call)\\b";
 /** "Don't call me now, I'm at the hospital", but not a bare "don't call me now", "stop calling me right now" or "don't call me now or ever". */
-const NOT_NOW = new RegExp(`^(?:do not|don't|dont) ${CALL} ${WHOM} now (?=\\S)(?!,? ?(?:or|and)\\b)(?!.*\\b(?:ever|again|any ?more)\\b)`);
+const NOT_NOW = new RegExp(`^(?:do not|don't|dont) ${CALL} ${WHOM} now (?:, )?(?:(?:because|since|as|but|and|while|please) )?${BUSY}(?!.*\\b(?:ever|again|any ?more)\\b)`);
 
 const A_NUMBER = "(?:\\d[ ,-]{0,3}){7}";
 /** "You call my cell every day" and "call me one more time and I will sue" ask for nothing. */
