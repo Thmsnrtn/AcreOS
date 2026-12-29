@@ -290,6 +290,10 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
 
     await storage.deleteSequenceStep(B, step2.id);
     expect(await stepNumber(step2.id), "B's delete must leave A's step").toBe(1);
+    // 2026-12-29: a step is not taken out on its own while someone is enrolled.
+    await expect(storage.deleteSequenceStep(A, step2.id)).rejects.toThrow();
+    expect(await stepNumber(step2.id)).toBe(1);
+    await db.update(s.sequenceEnrollments).set({ status: "completed" }).where(eq(s.sequenceEnrollments.sequenceId, ids.sequence));
     await storage.deleteSequenceStep(A, step2.id);
     expect(await stepNumber(step2.id)).toBeUndefined();
 

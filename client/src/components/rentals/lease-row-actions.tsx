@@ -201,8 +201,8 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               {chargesAfterEnd.length > 0 && (
                 <>
                   <p>
-                    These charges are for months after the lease ended. They stay on the ledger and still count as owed,
-                    because RangeMeridian has no way to void a rent charge yet. Leave them out if the tenant does not owe them.
+                    These charges are for months after the lease ended, and they still count as owed. If the tenant does not owe
+                    one, an owner or admin can void it on the Rent roll, in this lease's ledger.
                   </p>
                   <ul className="list-disc pl-5">
                     {chargesAfterEnd.map((c) => <li key={c.id}>{chargeLine(c)}</li>)}

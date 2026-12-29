@@ -29,6 +29,7 @@ import {
   subscriptionEvents,
   supportTickets,
 } from "@shared/schema";
+import { countedPayment } from "../../storage/countedPayments";
 import { CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import {
   FOUNDER_WEEK_DAYS,
@@ -171,7 +172,7 @@ async function gatherFounderWeekFacts(nowMs: number): Promise<FounderWeekFacts> 
           .innerJoin(organizations, and(eq(organizations.id, payments.organizationId), customerOrg()))
           .where(
             and(
-              eq(payments.status, "completed"),
+              countedPayment(),
               realPayment(),
               gte(payments.paymentDate, since),
               lte(payments.paymentDate, until),

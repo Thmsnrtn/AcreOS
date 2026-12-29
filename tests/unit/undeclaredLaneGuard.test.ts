@@ -111,6 +111,7 @@ vi.mock("../../server/services/emailWarmup", () => ({
 vi.mock("../../server/services/unsubscribeTokens", () => ({
   issueToken: vi.fn().mockResolvedValue("tok"),
   buildUnsubscribeUrl: vi.fn().mockReturnValue("https://acreos.io/u/tok"),
+  buildUnsubscribeMailto: () => "unsubscribe@example.test",
 }));
 
 const loggerMock = vi.hoisted(() => ({

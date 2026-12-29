@@ -1,5 +1,7 @@
 /**
- * Pax adds a note to a record; it never replaces what a person wrote.
+ * Notes that several hands write. Pax adds a note to a record; it never
+ * replaces what a person wrote. A person saving the Research Notes box never
+ * drops what was added while they typed (`saveResearchNotes`).
  *
  * The append is computed by Postgres inside one UPDATE, from the row as it is
  * at that moment. Reading the notes, joining them in JS and writing the result
@@ -34,6 +36,8 @@ export async function appendLeadNote(
   return updated;
 }
 
+const savedData = sql`(case when jsonb_typeof(${properties.dueDiligenceData}) = 'object' then ${properties.dueDiligenceData} else '{}'::jsonb end)`;
+
 /**
  * Appends to `dueDiligenceData.researchNotes`, the Research Notes box on the
  * property page (client/src/components/research-summary-panel.tsx). Properties
@@ -46,12 +50,11 @@ export async function appendPropertyResearchNote(
   timeZone?: string | null,
 ): Promise<Property | undefined> {
   const entry = datedNote(text, timeZone);
-  const data = sql`(case when jsonb_typeof(${properties.dueDiligenceData}) = 'object' then ${properties.dueDiligenceData} else '{}'::jsonb end)`;
   const existing = sql`coalesce(${properties.dueDiligenceData} ->> 'researchNotes', '')`;
   const [updated] = await db
     .update(properties)
     .set({
-      dueDiligenceData: sql`${data} || jsonb_build_object(
+      dueDiligenceData: sql`${savedData} || jsonb_build_object(
         'researchNotes', case when btrim(${existing}) = '' then ${entry}::text else ${existing} || E'\n\n' || ${entry}::text end,
         'researchNotesUpdatedAt', ${clock.now().toISOString()}::text
       )`,
@@ -60,4 +63,50 @@ export async function appendPropertyResearchNote(
     .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId), ne(properties.status, "deleted")))
     .returning();
   return updated;
+}
+
+/** Where `part` stands in `whole` as whole lines, or -1. */
+function wholeLinesAt(whole: string, part: string): number {
+  for (let at = whole.indexOf(part); at !== -1; at = whole.indexOf(part, at + 1)) {
+    const end = at + part.length;
+    if ((at === 0 || whole[at - 1] === "\n") && (end === whole.length || whole[end] === "\n")) return at;
+  }
+  return -1;
+}
+
+/**
+ * The notes to keep when a box that started from `basedOn` is saved as `text`
+ * over `saved`. What was added around `basedOn` meanwhile stays where it is.
+ * If those words are no longer there, someone else rewrote them, so both
+ * versions are kept, theirs first.
+ */
+function mergeNotes(saved: string, basedOn: string, text: string): string {
+  if (saved === basedOn || saved === text || saved.trim() === "") return text;
+  const at = basedOn.trim() === "" ? -1 : wholeLinesAt(saved, basedOn);
+  if (at !== -1) return (saved.slice(0, at) + text + saved.slice(at + basedOn.length)).trim();
+  return text.trim() === "" ? saved : `${saved}\n\n${text}`;
+}
+
+/** Saves the Research Notes box. The answer's `researchNotes` is what is kept, which may be more than was sent. */
+export async function saveResearchNotes(
+  organizationId: number,
+  propertyId: number,
+  box: { text: string; basedOn: string },
+): Promise<{ before: Property; after: Property } | undefined> {
+  const here = and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId), ne(properties.status, "deleted"));
+  return db.transaction(async (tx) => {
+    const [before] = await tx.select().from(properties).where(here).for("update");
+    if (!before) return undefined;
+    const { researchNotes } = (before.dueDiligenceData ?? {}) as { researchNotes?: unknown };
+    const kept = {
+      researchNotes: mergeNotes(typeof researchNotes === "string" ? researchNotes : "", box.basedOn, box.text),
+      researchNotesUpdatedAt: clock.now().toISOString(),
+    };
+    const [after] = await tx
+      .update(properties)
+      .set({ dueDiligenceData: sql`${savedData} || ${JSON.stringify(kept)}::jsonb`, updatedAt: clock.now() })
+      .where(here)
+      .returning();
+    return { before, after };
+  });
 }

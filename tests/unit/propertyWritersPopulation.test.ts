@@ -44,9 +44,11 @@ type Kind = "repository" | "via-repository" | "direct";
 const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/storage/propertyRepo.ts": { kind: "repository", note: "createProperty / updateProperty / bulkUpdateProperties resolve the parent in the organization" },
   "server/storage/dealRepo.ts": { kind: "direct", note: "deal close marks the parcel owned — status only, org-scoped conditional update; never names a parent (writer landed via #625, after #500's base; classified at bring-current)" },
+  // Added 2026-12-29: puts back what a deal's close wrote, when the close is undone or proves to be an assignment.
+  "server/storage/parcelAtClose.ts": { kind: "direct", note: "status, purchase price and purchase date only, org-scoped, from the recorded close; never names a parent" },
   "server/routes-properties.ts": { kind: "via-repository", note: "POST, PUT, bulk-update, land-status, fetch-parcel" },
   "server/ai/tools.ts": { kind: "via-repository", note: "create_property / update_property / batch create" },
-  "server/storage/paxNotes.ts": { kind: "direct", note: "appends one dated note to dueDiligenceData.researchNotes, org-scoped; never names a parent" },
+  "server/storage/paxNotes.ts": { kind: "direct", note: "appends one dated note to dueDiligenceData.researchNotes, and saves the Research Notes box over the same key; org-scoped, never names a parent" },
   "server/services/importExport.ts": { kind: "via-repository", note: "CSV import builds an explicit field list" },
   "server/services/propertyEnrichment.ts": { kind: "via-repository", note: "enrichment fields only" },
   "server/services/parcelBoundaryBackfill.ts": { kind: "via-repository", note: "bulk parcel lookup (fetch-all-parcels): boundary, centroid, parcel data and lat/lng only; moved out of routes-properties (DEFECT-0171 slice 16)" },

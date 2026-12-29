@@ -110,9 +110,19 @@ export async function voidRentPayment(
 
   // A payment recorded before allocations existed credited its one
   // `rentChargeId` with the whole amount it allocated.
+  //
+  // A line the charge gave back (the charge was voided or its late fee waived,
+  // chargeCorrections.ts) reopens only what is still on the charge; the rest is
+  // in the payment's own unapplied credit, reversed below.
   const effective =
     lines.length > 0
-      ? lines.map((l) => ({ chargeId: l.rentChargeId, sequence: l.sequence, rent: l.appliedToRentCents, fee: l.appliedToLateFeeCents, applied: l.appliedCents }))
+      ? lines
+          .map((l) => {
+            const applied = l.appliedCents - l.releasedCents;
+            const fee = Math.min(applied, Math.max(0, l.appliedToLateFeeCents - l.releasedCents));
+            return { chargeId: l.rentChargeId, sequence: l.sequence, rent: applied - fee, fee, applied };
+          })
+          .filter((l) => l.applied > 0)
       : original.rentChargeId && original.allocatedCents > 0
         ? [{ chargeId: original.rentChargeId, sequence: 1, rent: original.allocatedCents, fee: 0, applied: original.allocatedCents }]
         : [];
@@ -128,16 +138,19 @@ export async function voidRentPayment(
   const chargeById = new Map(chargeRows.map((c) => [c.id, c]));
 
   const now = clock.now();
-  const charges: VoidedCharge[] = [];
+  // By charge: a payment can have two lines on one (chargeCorrections.ts), and
+  // the second reopens what the first one left.
+  const reopened = new Map<string, VoidedCharge>();
   const reversalLines: Array<typeof rentPaymentAllocations.$inferInsert> = [];
   for (const line of effective) {
     const charge = chargeById.get(line.chargeId);
     if (!charge) continue; // the charge was removed since; nothing to reopen
     const owed = charge.amountCents + charge.lateFeeCents;
-    const balanceBefore = Math.max(0, owed - charge.paidCents);
-    const paidAfter = Math.max(0, charge.paidCents - line.applied);
+    const paidBefore = reopened.get(charge.id)?.paidCents ?? charge.paidCents;
+    const balanceBefore = Math.max(0, owed - paidBefore);
+    const paidAfter = Math.max(0, paidBefore - line.applied);
     const balanceAfter = Math.max(0, owed - paidAfter);
-    charges.push({
+    reopened.set(charge.id, {
       chargeId: charge.id,
       chargedForMonth: String(charge.chargedForMonth).slice(0, 10),
       reopenedByCents: charge.paidCents - paidAfter,
@@ -158,6 +171,8 @@ export async function voidRentPayment(
       orderRule: VOID_ORDER_RULE,
     });
   }
+
+  const charges = [...reopened.values()];
 
   const reason = input.reason.trim();
   const [reversal] = await tx

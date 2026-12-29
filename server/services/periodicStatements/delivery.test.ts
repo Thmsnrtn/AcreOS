@@ -334,6 +334,8 @@ describe("notifyStatementGenerated — send + persist", () => {
     expect(call.subject).toContain("June 2026");
     expect(call.organizationId).toBe(7);
     expect(call.text).toContain("June 2026");
+    // The lender's saved name, in the mail that is really sent.
+    for (const part of [call.subject, call.text, call.html]) expect(part).toContain("Acme Lender");
     expect(call.html).toContain("June 2026");
     // Per Beatrice: no PDF attachment — link only.
     expect(call.html.toLowerCase()).not.toContain("base64,");

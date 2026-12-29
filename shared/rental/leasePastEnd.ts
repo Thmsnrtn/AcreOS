@@ -29,3 +29,16 @@ export function pastEndFact({ endDate, rentPostedThrough }: LeasePastEnd): strin
 
 export const PAST_END_CHOICES =
   "If the tenant stayed, renew it (month to month is fine). If they moved out, end it.";
+
+/** An active lease still charging rent on a property the operator marked sold. */
+export interface LeaseOnSoldProperty {
+  /** YYYY-MM-DD, when a sale date is on the property. */
+  soldOn: string | null;
+  endDate: string | null;
+}
+
+/** What is happening, and what ending the lease would do. The choice is the operator's. */
+export function soldPropertyFact({ soldOn }: LeaseOnSoldProperty): string {
+  return `This property is marked sold${soldOn ? ` (${soldOn})` : ""}, and this lease is still active, so its rent keeps being posted here. ` +
+    "If the rent is no longer yours, end the lease. That also starts the deposit deadline, as for a move-out: if the deposit went to the buyer, record that yourself.";
+}

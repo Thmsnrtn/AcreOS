@@ -17063,6 +17063,25 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   // (founder decision 2026-12-28). Mirrors
   // migrations/0332_leads_mail_opt_out_date.sql.
   `ALTER TABLE "leads" ADD COLUMN IF NOT EXISTS "mail_opt_out_date" timestamp`,
+  // 0335 — document_analysis.summary: saved once instead of written again on
+  // every visit. Mirrors migrations/0335_document_analysis_summary.sql.
+  `ALTER TABLE "document_analysis" ADD COLUMN IF NOT EXISTS "summary" text`,
+  // 0334 — a rent charge can be voided and a rent late fee waived. Adds
+  // columns and widens one unique key; no row changes. Mirrors migrations/0334_rent_charge_corrections.sql.
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_at" timestamp with time zone`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_by" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "void_reason" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_amount_cents" bigint`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "voided_late_fee_cents" bigint`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waived_at" timestamp with time zone`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waived_by" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waive_reason" text`,
+  `ALTER TABLE "rent_charges" ADD COLUMN IF NOT EXISTS "late_fee_waived_cents" bigint NOT NULL DEFAULT 0`,
+  `ALTER TABLE "rent_payment_allocations" ADD COLUMN IF NOT EXISTS "released_cents" bigint NOT NULL DEFAULT 0`,
+  // Money freed from a voided charge can go to a charge the same payment
+  // already part-paid: a second line for that pair, told apart by its sequence.
+  `DROP INDEX IF EXISTS "rent_payment_allocations_payment_charge_uk"`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "rent_payment_allocations_payment_charge_uk" ON "rent_payment_allocations" ("payment_id", "rent_charge_id", "sequence")`,
 ];
 
 if (LIST_STATEMENTS) {

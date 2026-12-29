@@ -45,7 +45,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { PAST_END_CHOICES, pastEndFact, type LeasePastEnd } from "@shared/rental/leasePastEnd";
+import { PAST_END_CHOICES, pastEndFact, soldPropertyFact, type LeaseOnSoldProperty, type LeasePastEnd } from "@shared/rental/leasePastEnd";
 import { Link, useSearch } from "wouter";
 import { Building2, FileText, PlusCircle } from "lucide-react";
 
@@ -97,6 +97,8 @@ interface Lease {
   label?: string;
   /** Set while the lease is active past its end date. */
   pastEnd?: LeasePastEnd | null;
+  /** Set while the lease is still charging on a property marked sold. */
+  soldProperty?: LeaseOnSoldProperty | null;
 }
 
 /** What the server says about a lease it just created or activated. */
@@ -581,6 +583,11 @@ export default function LeasesPage() {
                       {l.pastEnd && (
                         <p className="mt-1 max-w-xs text-xs text-acr-warning" data-testid={`lease-past-end-${l.id}`}>
                           {pastEndFact(l.pastEnd)} {PAST_END_CHOICES}
+                        </p>
+                      )}
+                      {l.soldProperty && (
+                        <p className="mt-1 max-w-xs text-xs text-acr-warning" data-testid={`lease-sold-${l.id}`}>
+                          {soldPropertyFact(l.soldProperty)}
                         </p>
                       )}
                     </td>
