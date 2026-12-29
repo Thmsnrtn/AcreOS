@@ -114,7 +114,9 @@ const COMPLAINT =
   /(?:\b(?:they|he|she)|(?:^|, |\b(?:and|but|so|or|because|since|if|when|that|why|do|come|guess|see|(?<!don't |do not )know|think|thought|well|though|although|while|as|yet) )you)(?: (?:guys|people|all|folks|still|just|really|always))? $/;
 /** "I told you, you do not call me" repeats the request. "I told you I would sell but you never call me back" complains. */
 const REPEATED = /\b(?:(?:told|tell|telling|asked|asking|warned|warning) you|said|saying)\b/;
-/** Words that tell somebody what to do: "you do not call me, please", "you don't call me or I will sue". */
+/** "You do not call me" can be a request or a complaint, so it is recorded. "Because you don't call me", "you still don't call me" and "you don't call me back" cannot. */
+const COULD_BE_AN_ORDER = /(?:^|, |\band )you(?: (?:guys|people|all|folks|just))? $/;
+/** Words that tell somebody what to do: "you never call me, please", "you never call me or I will sue". */
 const AN_ORDER = /\bagain\b|\b(?:me|us)(?: ,)? (?:please|pls|ever|thanks|thank you|or (?:i|i'll|my|any\w*|else))\b/;
 /** "If you stop calling me I might sell". "I'd like it if you stop calling" is a request. */
 const CONDITION = /^(?:(?:and|but|so|or|ok|okay|well|maybe|perhaps) )?(?:if|once) you $/;
@@ -123,7 +125,8 @@ function saysSomethingElse(words: string, at: number): boolean {
   const from = words.slice(at);
   if (CONDITION.test(before)) return true;
   if (!/^(?:never|do not|don't|dont)\b/.test(from) || AN_ORDER.test(from) || !COMPLAINT.test(before)) return false;
-  return !REPEATED.test(before) || /\bback\b/.test(from);
+  if (/\b(?:me|us) back\b(?! off)/.test(from)) return true;
+  return !REPEATED.test(before) && (from.startsWith("never") || !COULD_BE_AN_ORDER.test(before));
 }
 
 /** After the request, a limit or a condition leaves the door open: a person has to read it. */
@@ -229,10 +232,23 @@ const CHANNEL_REQUESTS = [
 
 /** Where the reason they give begins: "stop calling me , I am at work". */
 const THEIR_REASON = / , (?:(?:and|but|so|because|since) )?(?:you|i|i'm|we|they|it|it's|this|that|my)\b| (?:because|since|or i|before i (?:call|sue|report|file|block|contact)) /;
-/** What they are busy with, or when to call instead. "I am serious" and "I'm on the list" are neither. */
-const BUSY = "(?:(?:i'm|i am|im|we're|we are) (?:(?:still|just|currently|really|very|a bit|about to be) )*(?:at|in|driving|busy|working|sleeping|asleep|eating|sick|away|out|traveling|travelling|on (?:the (?:road|phone|other line|bus|train|plane)|a (?:call|plane|train|break|trip)|vacation|holiday|my way))|(?:call|try|phone|ring|text)(?: me)?(?: back)? (?:later|tomorrow|tonight|next|after|in)|it's (?:late|early|the middle|not a good time)|(?:i'll|i will) call)\\b";
-/** "Don't call me now, I'm at the hospital", but not a bare "don't call me now", "stop calling me right now" or "don't call me now or ever". */
-const NOT_NOW = new RegExp(`^(?:do not|don't|dont) ${CALL} ${WHOM} now (?:, )?(?:(?:because|since|as|but|and|while|please) )?${BUSY}(?!.*\\b(?:ever|again|any ?more)\\b)`);
+const PART_OF_DAY = "(?:day|morning|afternoon|evening|night|week|weekend|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)";
+/** Phrases that say when, and nothing else. Whole phrases: from loose words, "I'm sick of this" would pass as "a couple of" and "this week". */
+const WHEN =
+  "(?: (?:back|later|tomorrow|today|tonight|right now|now|at the moment|instead|please|thanks|thank you" +
+  "|(?:(?:until|till|at|after|around|about|by) )?(?:\\d{1,2}(?: \\d\\d)?(?: ?(?:am|pm)| o'clock)?|noon|lunch|dinner|work)" +
+  "|in (?:a|an|a few|a couple of|\\d{1,3}) (?:minutes?|hours?|days?|weeks?)" +
+  `|(?:(?:until|till|on|this|next|all|in the|for the|for the rest of the) )?${PART_OF_DAY}))*`;
+const BUSY_AT =
+  "(?:(?:at|in|on) )?(?:(?:the|a|an|my) )?(?:work|home|school|church|class|court|bed|traffic|office|hospital|doctor's?|dentist's?|airport|store|gym|bank|meeting|car|shower|movies?|road|phone|other line|bus|train|plane|call|break|trip|vacation|holiday|way(?: home)?|middle of (?:something|a meeting|dinner|work))";
+/** What they are busy with, or when to call instead. Every word is listed, so "I'm sick of you" and "I will call the police" are neither. */
+const BUSY =
+  `(?:(?:i'm|i am|im|we're|we are) (?:(?:still|just|currently|really|very|a bit) )*(?:driving|busy|working|sleeping|asleep|eating|sick|away|traveling|travelling|out of town|${BUSY_AT})${WHEN}` +
+  `|(?:please )?(?:call|try|phone|ring|text)(?: me)?(?: back)?(?= (?:later|tomorrow|tonight|next|after|in|on|at|this)\\b)${WHEN}` +
+  `|(?:i'll|i will) call (?:you|back|later|tomorrow|tonight)${WHEN}` +
+  `|it's (?:late|early|the middle of the night|not a good time)${WHEN})`;
+/** "Don't call me now, I'm at the hospital", but only when that is all it says: "I'm at work and don't call again" is a request. */
+const NOT_NOW = new RegExp(`^(?:do not|don't|dont) ${CALL} ${WHOM} now(?:(?: ,)? (?:(?:because|since|as|but|and|while|so) )?${BUSY}){1,3}$`);
 
 const A_NUMBER = "(?:\\d[ ,-]{0,3}){7}";
 /** "You call my cell every day" and "call me one more time and I will sue" ask for nothing. */

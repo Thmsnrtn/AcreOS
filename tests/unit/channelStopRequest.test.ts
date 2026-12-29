@@ -71,6 +71,27 @@ describe("calls and texts", () => {
     "Don't call me now, I am serious",
     "Don't call me now, I'm on the list",
     "Don't call me now, I'm at work and don't call again",
+    // The audit of the fourth version, 2026-12-29: "I will call", "I'm in" and "I'm sick" were all read as being busy.
+    "Don't call me now, I will call the police.",
+    "Don't call me now, I will call my lawyer.",
+    "Don't call me now, I'll call the attorney general.",
+    "Do not call me now, I'm in the no call registry.",
+    "Don't call me now, I'm sick of you people.",
+    "Don't call me now, I'm at the end of my rope",
+    "Don't call me now, I'm working with a lawyer",
+    "Don't call me now, I'm away from you people for good",
+    "Don't call me now, I'm busy and not interested",
+    "Don't call me now, call me later and I will sue",
+    "Don't call me now, it's late and I am calling the police",
+    // It can be read either way, and a missed request means a call they asked not to get.
+    "You do not call me.",
+    "You don't call me!",
+    "You guys do not call me",
+    "Hey, you do not call me",
+    "You don't call me, back off",
+    "You don't call me back off already",
+    "I'm done, you don't call me",
+    "You don't call me anymore",
     "I asked you people to stop calling me",
     "Don't call me, text me",
     // Asked about texts, so it counts even though they want a call.
@@ -172,7 +193,9 @@ describe("not a request about calls, texts or letters", () => {
     "You never call me",
     "you guys never call me, I have been waiting",
     "If you never call me back I'll sell to someone else",
-    "You don't call me anymore",
+    "You don't call me back",
+    "You still don't call me",
+    "But you don't call me",
     "You never send me any letters",
     "Why do you never call me back?",
     "I know you never call me back",
@@ -187,6 +210,11 @@ describe("not a request about calls, texts or letters", () => {
     "Don't call me now, I'm driving",
     "Please don't call me now because I am in a meeting",
     "Don't call me now, I'll call you later",
+    "Don't call me now, I'll call you",
+    "Don't call me now, I'm busy, call me tomorrow",
+    "Don't call me now, I'm sick",
+    "Don't call me now, I'm in a meeting until 3",
+    "Don't call me now, I'm still at work. Thanks",
     "If you stop calling me I might sell",
     "Maybe if you stop calling me I will think about it",
     "Stop calling this number, my new number is 555-0100",
@@ -248,7 +276,7 @@ it("a plain request stays one however it is introduced", () => {
     "", "Please ", "I told you ", "I told you people ", "I already told you guys ", "I've told you before ", "I told you, ", "I told you to ", "I'm telling you ",
     "I asked you nicely ", "I said to you ", "My wife told you ", "Thank you ", "No thank you ", "Hey you ", "Listen, ", "To all of you ", "I hate you ", "I don't know you ", "I warned you, ", "So ", "Again, ",
   ];
-  const endings = ["", " please", " again", " ever", " now", " now, I am serious", " now, I'm on the list", " now, I mean it", " now, I am not interested", ", you called five times", ", I am at work", " or I will sue", " about my land"];
+  const endings = ["", " please", " again", " ever", " now", " now, I am serious", " now, I'm on the list", " now, I mean it", " now, I am not interested", " now, I will call the police", " now, I'm sick of this", " now, I'm in no mood", ", you called five times", ", I am at work", " or I will sue", " about my land"];
   const missed: string[] = [];
   let read = 0;
   for (const [request, channel] of [
@@ -264,13 +292,13 @@ it("a plain request stays one however it is introduced", () => {
       if (!heard) missed.push(text);
     }
   }
-  expect(read).toBe(2_794);
+  expect(read).toBe(3_454);
   expect(missed).toEqual([]);
 });
 
 /** An email stop reaches every organization and nobody can undo it, so the same two misreadings matter more there. */
 it("a complaint that nobody wrote, or a condition, is not a request to stop email", () => {
-  for (const text of ["You never email me", "you guys never contact me", "Why do you never email me back?", "If you stop emailing me I might sell"]) {
+  for (const text of ["You never email me", "you guys never contact me", "You don't email me back", "Why do you never email me back?", "If you stop emailing me I might sell"]) {
     expect(emailStopRequest(email(text)), text).toBeNull();
   }
   for (const text of ["Never email me again", "I said you never email me again", "I would like it if you stop emailing me", "I told you stop emailing me", "I told you do not email me", "I told you don't contact me again"]) {
