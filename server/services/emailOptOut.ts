@@ -14,8 +14,9 @@ import { db } from "../db";
 import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
 import { suppress } from "./emailSuppressions";
+import { markTokenUsed, resolveToken } from "./unsubscribeTokens";
 
-export interface EmailOptOut {
+interface EmailOptOut {
   /** The addresses to stop writing to. */
   emails: string[];
   organizationId: number | null;
@@ -33,7 +34,7 @@ export interface EmailOptOut {
  * Throws when an address could not be put on the list, so the caller fails its
  * request and it is sent again. The timeline line is best-effort.
  */
-export async function recordEmailOptOut(optOut: EmailOptOut): Promise<void> {
+async function recordEmailOptOut(optOut: EmailOptOut): Promise<void> {
   const { organizationId, messageId } = optOut;
   const emails = Array.from(new Set(optOut.emails.map((e) => e.trim().toLowerCase()).filter(Boolean)));
   for (const email of emails) {
@@ -120,4 +121,24 @@ export async function recordEmailedStop(reply: {
     how: `They replied by email: "${words}".`,
     messageId: reply.messageId,
   });
+}
+
+/**
+ * They used the unsubscribe code in one of our emails: the link, the mail
+ * program's own button, or an email to the unsubscribe address. Null when there
+ * is no such code. A failed write throws and leaves the code unused, so the next
+ * try records it.
+ */
+export async function honourUnsubscribeToken(
+  token: string,
+  request: Pick<EmailOptOut, "reason" | "how" | "messageId">,
+): Promise<{ email: string; organizationId: number | null } | null> {
+  const resolved = await resolveToken(token);
+  if (!resolved) return null;
+  const { email, organizationId, alreadyUsed } = resolved;
+  if (!alreadyUsed) {
+    await recordEmailOptOut({ ...request, emails: [email], organizationId });
+    await markTokenUsed(token);
+  }
+  return { email, organizationId };
 }

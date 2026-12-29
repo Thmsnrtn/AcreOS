@@ -449,12 +449,14 @@ describeReal("serviced-note payoff, part payments and autopay (real DB)", () => 
         isSimulated: () => false,
         now: () => NOW,
         emitPaymentReceived: async () => undefined,
+        tellLender: async () => undefined,
         processor: {
           submitDebit: async (i: { amountCents: number }) => {
             debits.push(i.amountCents);
             return { ok: true as const, paymentIntentId: pi, state: { state: "pending" as const } };
           },
           getDebitState: async () => ({ state: "succeeded" as const, chargeId: null }),
+          findDebit: async () => null,
           getCardCheckoutState: async () => "absent" as const,
         },
       } satisfies import("../../server/services/achAutopay").AchAutopayDeps;

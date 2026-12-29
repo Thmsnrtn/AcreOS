@@ -621,6 +621,34 @@ export function registerPropertyRoutes(app: Express): void {
     }
   });
 
+  // The Research Notes box. It saves the whole text a person has in front of
+  // them, and Pax or a teammate can add to the same notes while they type, so
+  // it also says which text it started from.
+  const researchNotesSchema = z.object({ text: z.string().max(100_000), basedOn: z.string().max(100_000) });
+  api.put("/api/properties/:id/research-notes", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const parsed = researchNotesSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const { saveResearchNotes } = await import("./storage/paxNotes");
+      const saved = await saveResearchNotes(org.id, Number(routeParam(req.params.id)), parsed.data);
+      if (!saved) return Errors.notFound(res, "Property");
+      await storage.createAuditLogEntry({
+        organizationId: org.id,
+        userId: req.user?.id,
+        action: "update",
+        entityType: "property",
+        entityId: saved.after.id,
+        changes: { before: saved.before, after: saved.after, fields: ["dueDiligenceData"] },
+        ipAddress: req.ip || req.socket?.remoteAddress,
+        userAgent: req.headers["user-agent"],
+      });
+      res.json(saved.after);
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   // ──────────────────────────────────────────────────────────────────────────
   // PATCH /api/properties/:id/land-status (Aniyah §2)
   //

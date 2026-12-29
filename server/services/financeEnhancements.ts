@@ -5,6 +5,7 @@
 
 import { db } from "../db";
 import { leads, notes, payments } from "@shared/schema";
+import { countedPayment, installmentReceived } from "../storage/countedPayments";
 import { eq, and, sql, gte, lte } from "drizzle-orm";
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
@@ -71,6 +72,7 @@ export async function getCollectionRate(orgId: number, months: number = 6): Prom
       .from(payments)
       .where(and(
         eq(payments.organizationId, orgId),
+        countedPayment(),
         gte(payments.paymentDate, monthStart),
         lte(payments.paymentDate, monthEnd),
       ));
@@ -123,7 +125,7 @@ export async function getNoteSeasoning(orgId: number): Promise<Array<{ noteId: n
       .where(and(
         eq(payments.organizationId, orgId),
         eq(payments.noteId, note.id),
-        sql`${payments.status} = 'completed'`,
+        installmentReceived(),
       ));
 
     return {

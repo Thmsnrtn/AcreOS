@@ -26,6 +26,7 @@
 import { and, count, eq, gt, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { campaigns, leads, notes, payments, properties } from "@shared/schema";
+import { countedPayment } from "./countedPayments";
 import { liveNote } from "./liveNotes";
 import { summarizeNoteBook } from "@shared/notes/noteBook";
 import { openNote } from "./openNotes";
@@ -86,7 +87,7 @@ export async function vaBriefingFigures(orgId: number, now: Date) {
   const [paymentRow] = await db
     .select({ n: count() })
     .from(payments)
-    .where(and(eq(payments.organizationId, orgId), eq(payments.status, "completed"), gt(payments.paymentDate, dayAgo)));
+    .where(and(eq(payments.organizationId, orgId), countedPayment(), gt(payments.paymentDate, dayAgo)));
   const [campaignRow] = await db
     .select({ n: count() })
     .from(campaigns)

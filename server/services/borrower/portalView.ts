@@ -8,6 +8,7 @@
  */
 import type { Note, Payment, Property, BorrowerMessage } from "@shared/schema";
 import type {
+  BorrowerPortalAmountDue,
   BorrowerPortalLoan,
   BorrowerPortalMessage,
   BorrowerPortalNote,
@@ -85,20 +86,15 @@ export function portalMessage(message: BorrowerMessage): BorrowerPortalMessage {
   };
 }
 
-/** Everything the portal shows for one loan. Sign-in and the session read share it. */
-export async function buildBorrowerPortalLoan(
+/**
+ * What this loan owes now: the figures the page shows, and the ones a Pay
+ * button is checked against before a card page opens.
+ */
+export async function borrowerAmountDueNow(
   note: Note,
-  signedInEmail: string,
-  servicing: BorrowerPortalServicing,
-): Promise<BorrowerPortalLoan> {
+): Promise<{ payments: Payment[]; lateFeesOwedCents: number; amountDue: BorrowerPortalAmountDue }> {
   const org = note.organizationId;
   const payments = await readNotePayments(org, note.id);
-  const property = note.propertyId ? await storage.getProperty(org, note.propertyId) : undefined;
-  const borrower = note.borrowerId ? await storage.getLead(org, note.borrowerId) : undefined;
-  // The portal is AcreOS-branded but AcreOS collects nothing here: the lender
-  // does, on the lender's own processor (founder ruling 2026-07-29). The
-  // borrower is entitled to know whose money this is before they pay.
-  const lender = await storage.getOrganization(org);
   const today = await lenderCalendarDay(org);
   if (installmentsDueBy(note.nextPaymentDate, today) > 0) {
     // The payoff quote's step, for its reason: the posting records a fee whose
@@ -110,6 +106,23 @@ export async function buildBorrowerPortalLoan(
     await assessRecentlyMissedInstallments(note, now);
   }
   const lateFeesOwedCents = await outstandingServicedLateFeesCents(org, note.id);
+  return { payments, lateFeesOwedCents, amountDue: portalAmountDue(note, payments, lateFeesOwedCents, today) };
+}
+
+/** Everything the portal shows for one loan. Sign-in and the session read share it. */
+export async function buildBorrowerPortalLoan(
+  note: Note,
+  signedInEmail: string,
+  servicing: BorrowerPortalServicing,
+): Promise<BorrowerPortalLoan> {
+  const org = note.organizationId;
+  const property = note.propertyId ? await storage.getProperty(org, note.propertyId) : undefined;
+  const borrower = note.borrowerId ? await storage.getLead(org, note.borrowerId) : undefined;
+  // The portal is AcreOS-branded but AcreOS collects nothing here: the lender
+  // does, on the lender's own processor (founder ruling 2026-07-29). The
+  // borrower is entitled to know whose money this is before they pay.
+  const lender = await storage.getOrganization(org);
+  const { payments, lateFeesOwedCents, amountDue } = await borrowerAmountDueNow(note);
   return {
     note: portalNote(note, property ?? null),
     payments: payments.map(portalPayment),
@@ -117,7 +130,7 @@ export async function buildBorrowerPortalLoan(
     lenderName: lender?.name || null,
     servicing,
     lateFeesOwedCents,
-    amountDue: portalAmountDue(note, payments, lateFeesOwedCents, today),
+    amountDue,
     signedInEmail,
     form1098Years: await issued1098Years(org, note.id),
   };

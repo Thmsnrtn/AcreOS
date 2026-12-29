@@ -14,10 +14,10 @@
  *   notes    — the org's, any status (getNotes);
  *   payments — the org's, any status (getPayments).
  */
-import { and, count, desc, eq, gt, gte, isNull, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { leads, notes, payments } from "@shared/schema";
-import { REVERSED_PAYMENT_STATUS } from "@shared/notes/handRecordedPayment";
+import { countedPayment } from "./countedPayments";
 import { liveNote } from "./liveNotes";
 import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
@@ -78,7 +78,7 @@ export async function weeklyDigestFigures(orgId: number, since: Date, leadScope?
   const [paymentRow] = await db
     .select({ n: count(), total: sql<string>`coalesce(sum(${payments.amount}), 0)` })
     .from(payments)
-    .where(and(eq(payments.organizationId, orgId), gte(payments.paymentDate, since), ne(payments.status, REVERSED_PAYMENT_STATUS)));
+    .where(and(eq(payments.organizationId, orgId), gte(payments.paymentDate, since), countedPayment()));
 
   const bySegment: Record<string, number> = {};
   for (const r of segmentRows) bySegment[r.stage] = Number(r.n);

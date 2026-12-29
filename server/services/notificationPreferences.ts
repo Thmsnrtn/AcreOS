@@ -185,8 +185,8 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         // a stored refusal (global mute or this event's push/inApp off) is
         // honoured, exactly as for borrower messages.
         id: "finance.borrower_dispute",
-        label: "A borrower disputes a payment",
-        description: "When a borrower opens a chargeback on a payment for a note you hold, and as its response deadline approaches",
+        label: "A borrower's payment is disputed or returned",
+        description: "When a borrower opens a chargeback on a payment for a note you hold, as its response deadline approaches, and when the bank declines or takes back an autopay payment",
         defaultChannels: { email: false, sms: false, push: true, inApp: true },
       },
       {

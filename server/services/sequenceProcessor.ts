@@ -20,6 +20,7 @@ import { recordPaxEffect } from "./paxReceipts";
 import { clock } from "../utils/clock";
 import { isResponseActivityType } from "./leadResponse";
 import { leadReplyToAddress } from "./leadReplyTo";
+import { readEnrollmentPlace } from "../storage/sequenceEdits";
 
 type EnrollmentWithDetails = SequenceEnrollment & { sequence: CampaignSequence; lead: Lead };
 
@@ -176,6 +177,11 @@ export class SequenceProcessorService {
       // The enrollment's own sequence (joined by getEnrollmentsDueForProcessing)
       // names the organization every step below runs within.
       const orgId = enrollment.sequence.organizationId;
+      // The due list can be most of a minute old by now. Where the enrollment
+      // stands is read again with the steps: an edit may have moved both, and a
+      // person or a reply may have stopped it.
+      const place = await readEnrollmentPlace(orgId, enrollment.id);
+      if (place?.status !== "active") return;
       const tcpaCheck = checkTcpaConsentFromLead(enrollment.lead);
       if (tcpaCheck.blocked) {
         await storage.pauseEnrollment(orgId, enrollment.id, `TCPA blocked: ${tcpaCheck.reason}`);
@@ -183,9 +189,7 @@ export class SequenceProcessorService {
         return;
       }
 
-      const steps = await storage.getSequenceSteps(orgId, enrollment.sequenceId);
-      const nextStepNumber = enrollment.currentStep + 1;
-      const nextStep = steps.find(s => s.stepNumber === nextStepNumber);
+      const nextStep = place.steps.find(s => s.stepNumber > place.currentStep);
 
       if (!nextStep) {
         await storage.completeEnrollment(orgId, enrollment.id);
@@ -197,18 +201,7 @@ export class SequenceProcessorService {
       if (!channelCheck.allowed) {
         logger.info("[sequence-processor] Skipping step", { metadata: { stepNumber: nextStep.stepNumber, enrollmentId: enrollment.id, reason: channelCheck.reason } });
         
-        const furtherStep = steps.find(s => s.stepNumber === nextStepNumber + 1);
-        if (furtherStep) {
-          const nextScheduledAt = clock.now();
-          nextScheduledAt.setDate(nextScheduledAt.getDate() + furtherStep.delayDays);
-          
-          await storage.updateSequenceEnrollment(orgId, enrollment.id, {
-            currentStep: nextStepNumber,
-            nextStepScheduledAt: nextScheduledAt,
-          });
-        } else {
-          await storage.completeEnrollment(orgId, enrollment.id);
-        }
+        await this.advancePast(orgId, enrollment, nextStep);
         return;
       }
 
@@ -261,43 +254,45 @@ export class SequenceProcessorService {
           return;
         }
 
-        const furtherStep = steps.find(s => s.stepNumber === nextStepNumber + 1);
-        if (furtherStep) {
-          const nextScheduledAt = clock.now();
-          nextScheduledAt.setDate(nextScheduledAt.getDate() + furtherStep.delayDays);
-
-          await storage.updateSequenceEnrollment(orgId, enrollment.id, {
-            currentStep: nextStepNumber,
-            // Only stamp lastStepSentAt when something was ACTUALLY sent.
-            // A skipped/failed step must not look like a delivered one.
-            ...(outcome.status === "sent" ? { lastStepSentAt: clock.now() } : {}),
-            nextStepScheduledAt: nextScheduledAt,
-          });
-          // An "if responded" step only runs for a lead who has replied, so
-          // what follows it is subject to stop-on-reply again.
-          if (nextStep.conditionType === "responded") {
-            await this.settleAfterReply(orgId, { ...enrollment, currentStep: nextStepNumber }, steps);
-          }
-        } else {
-          await storage.completeEnrollment(orgId, enrollment.id);
-          logger.info("[sequence-processor] Enrollment completed", { metadata: { enrollmentId: enrollment.id } });
-        }
+        await this.advancePast(orgId, enrollment, nextStep, outcome);
       } else {
-        const furtherStep = steps.find(s => s.stepNumber === nextStepNumber + 1);
-        if (furtherStep) {
-          const nextScheduledAt = clock.now();
-          nextScheduledAt.setDate(nextScheduledAt.getDate() + furtherStep.delayDays);
-          
-          await storage.updateSequenceEnrollment(orgId, enrollment.id, {
-            currentStep: nextStepNumber,
-            nextStepScheduledAt: nextScheduledAt,
-          });
-        } else {
-          await storage.completeEnrollment(orgId, enrollment.id);
-        }
+        await this.advancePast(orgId, enrollment, nextStep);
       }
     } catch (error) {
       logger.error("[sequence-processor] Error processing enrollment", error, { metadata: { enrollmentId: enrollment.id } });
+    }
+  }
+
+  /**
+   * The step is dealt with: on to the one after it, or done. The steps are read
+   * again, because sending takes seconds and a save in that time may have
+   * renumbered them; the step just handled is found by its id. If that step was
+   * removed, the save has already put the enrollment in its new place.
+   */
+  private async advancePast(orgId: number, enrollment: EnrollmentWithDetails, step: SequenceStep, outcome?: StepSendResult): Promise<void> {
+    const place = await readEnrollmentPlace(orgId, enrollment.id);
+    if (!place) return;
+    const currentStep = place.steps.find((s) => s.id === step.id)?.stepNumber ?? place.currentStep;
+    const furtherStep = place.steps.find((s) => s.stepNumber > currentStep);
+    if (!furtherStep) {
+      await storage.completeEnrollment(orgId, enrollment.id);
+      logger.info("[sequence-processor] Enrollment completed", { metadata: { enrollmentId: enrollment.id } });
+      return;
+    }
+    const nextStepScheduledAt = clock.now();
+    nextStepScheduledAt.setDate(nextStepScheduledAt.getDate() + furtherStep.delayDays);
+    await storage.updateSequenceEnrollment(orgId, enrollment.id, {
+      currentStep,
+      // Only stamp lastStepSentAt when something was ACTUALLY sent.
+      // A skipped/failed step must not look like a delivered one.
+      ...(outcome?.status === "sent" ? { lastStepSentAt: clock.now() } : {}),
+      nextStepScheduledAt,
+    });
+    // An "if responded" step only runs for a lead who has replied, so what
+    // follows it is subject to stop-on-reply again. (No outcome: it was passed
+    // over, because there was no reply or the lead cannot be reached that way.)
+    if (step.conditionType === "responded" && outcome) {
+      await this.settleAfterReply(orgId, { ...enrollment, currentStep }, place.steps);
     }
   }
 

@@ -43,8 +43,8 @@ import {
   payments,
   activityLog,
 } from "@shared/schema";
-import { and, desc, eq, gte, lt, ne, sql } from "drizzle-orm";
-import { REVERSED_PAYMENT_STATUS } from "@shared/notes/handRecordedPayment";
+import { countedPayment } from "../storage/countedPayments";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -234,7 +234,7 @@ async function scoreOrg(org: {
       sum: sql<number>`coalesce(sum(amount), 0)::numeric`,
     })
     .from(payments)
-    .where(and(eq(payments.organizationId, org.id), gte(payments.createdAt, sixtyDaysAgo), ne(payments.status, REVERSED_PAYMENT_STATUS)));
+    .where(and(eq(payments.organizationId, org.id), gte(payments.createdAt, sixtyDaysAgo), countedPayment()));
   const paymentCount = Number(payRow?.count ?? 0);
   const revenueScore = Math.min(20, Math.round((paymentCount / 2) * 4)); // 2+ payments = 4, 5+ = 10, 10+ = 20
 

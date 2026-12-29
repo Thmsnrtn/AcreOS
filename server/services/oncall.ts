@@ -136,9 +136,9 @@ export async function notifyOnCall(
       const r = await sendPushToUser(anchorOrgId, userId, {
         title: `🔴 ${severity}: ${title}`,
         body,
-        // `/founder` has no <Route> — this woke a founder at 3am
-        // and landed them on NotFound. `/founder` is The Letter, the canonical
-        // founder home and the one destination guaranteed to exist. There is no
+        // `/founder` is The Letter, the canonical founder home and the one
+        // destination guaranteed to exist. An earlier address here had no
+        // <Route>: it woke a founder at 3am and landed them on NotFound. There is no
         // dedicated on-call page and inventing one would be a new top-level
         // founder route, which the four-doors rule forbids.
         url: "/founder",

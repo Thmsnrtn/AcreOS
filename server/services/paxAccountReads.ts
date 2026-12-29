@@ -39,6 +39,7 @@ import {
   messages,
   teamMembers,
 } from "@shared/schema";
+import { countedPayment } from "../storage/countedPayments";
 import { creditsToDollars, type SendRails } from "./sendPricing";
 import { creditService } from "./credits";
 import { getAllUsageLimits, getSeatInfo } from "./usageLimits";
@@ -608,7 +609,7 @@ export async function readFinanceSummaryForPax(
     .where(
       and(
         eq(payments.organizationId, organizationId),
-        eq(payments.status, "completed"),
+        countedPayment(),
         gte(payments.paymentDate, start),
         lt(payments.paymentDate, end),
       ),
