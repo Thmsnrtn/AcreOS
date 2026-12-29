@@ -521,7 +521,6 @@ const BASELINE_FUNCTION_OFFENDERS = new Set([
   "server/services/evolutionPipeline.ts::stage6RegressionCheck",
   "server/services/expansionRadar.ts::resolveExpansionCandidate",
   "server/services/finance/runwayModel.ts::bucketBalanceAsOf",
-  "server/services/finance/runwayModel.ts::monthlyOpexUsd",
   "server/services/financial-ledger-invariant.ts::assertFinancialLedgerInvariant",
   "server/services/financial-ledger.ts::getBucketBalance",
   "server/services/form1098Batch.ts::loadBorrowers",

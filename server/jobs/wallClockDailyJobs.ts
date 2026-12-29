@@ -434,6 +434,36 @@ export function startRedemptionPushJob() {
     });
 }
 
+// ── Running costs against subscription income (daily 15:20 UTC) ───────────
+// A US-morning hour, because it can email the founder. NO boot catch-up: the
+// answer moves slowly, so a missed day costs nothing.
+export function startRunningCostsCheckJob() {
+  const ONE_DAY = 24 * 60 * 60 * 1000;
+  const TTL_SECONDS = 10 * 60;
+  log('Registering running-costs check (daily 15:20 UTC, self-rescheduling)', 'running-costs');
+
+  import('./scheduler')
+    .then(({ scheduleSelfRescheduling, nextDailyUtcDelayMs }) => {
+      scheduleSelfRescheduling({
+        name: 'running_costs_check',
+        intervalMs: ONE_DAY,
+        initialDelayMs: nextDailyUtcDelayMs(15, 20, clock.nowMs()),
+        run: async () => {
+          const told = await withJobLock('running_costs_check', TTL_SECONDS, async () => {
+            const { checkRunningCosts } = await import('../services/finance/costWarning');
+            const outcome = await checkRunningCosts();
+            log(`[running-costs] ${outcome}`, 'running-costs');
+            return outcome === 'told' ? 1 : 0;
+          });
+          return told ?? 0;
+        },
+      });
+    })
+    .catch((err) => {
+      log(`[running-costs] scheduler import failed: ${err}`, 'running-costs');
+    });
+}
+
 // One call site for the three W5a starters: runScheduledJobs.ts is under
 // a strictly-down linecount ratchet, and three separate call lines there
 // would net +1 against its baseline even after the trustJobs import is
@@ -444,4 +474,5 @@ export function startTrustWallClockJobs() {
   startGivingMonthlyJob();
   startCollateralWatchJob();
   startRedemptionPushJob();
+  startRunningCostsCheckJob();
 }

@@ -76,6 +76,7 @@ import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/system
 import { logger } from "../utils/logger";
 import { storage } from "../storage";
 import { clock } from "../utils/clock";
+import { poolCostOfRows } from "./finance/platformCosts";
 
 const DEFAULT_WINDOW_DAYS = 30;
 
@@ -202,23 +203,7 @@ export async function poolProviderCostFor(orgId: number, since: Date): Promise<{
       ),
     )
     .groupBy(financialLedger.category, financialLedger.feature, financialLedger.postedBy);
-  const byFeature: Record<string, number> = {};
-  let cents = 0;
-  for (const r of rows) {
-    // Re-check in code: a grouped row from any other category is not pool cost.
-    if (r.category !== "opex_spent") continue;
-    if (r.feature === "ai_tokens") continue;
-    if (typeof r.postedBy === "string" && r.postedBy.includes("purchased-overflow")) continue;
-    if (typeof r.postedBy === "string" && r.postedBy.includes(":refund")) {
-      cents -= Math.abs(toNumber(r.totalCents));
-      continue;
-    }
-    const c = Math.abs(toNumber(r.totalCents));
-    cents += c;
-    const key = r.feature ?? "unknown";
-    byFeature[key] = round6((byFeature[key] ?? 0) + c / 100);
-  }
-  return { usd: round6(Math.max(0, cents) / 100), byFeature };
+  return poolCostOfRows(rows);
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
