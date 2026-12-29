@@ -222,6 +222,22 @@ describe.runIf(realDbAvailable)("the running-costs warning", () => {
     expect(finding.title).toContain("$75.00 against $49.00 a month");
   });
 
+  it("only this month's alert opens again, not one from months ago", async () => {
+    await db.insert(s.systemAlerts).values({
+      type: TYPE, alertType: TYPE, severity: "warning", title: "An earlier warning", message: "An earlier warning",
+      status: "resolved", createdAt: new Date(NOW - 90 * DAY), metadata: { closedByIncome: true },
+    });
+    await ai(6000);
+    expect(await check()).toBe("told");
+    await db.update(s.systemAlerts).set({ createdAt: new Date(NOW) }).where(eq(s.systemAlerts.status, "new"));
+    income.cents = 9900;
+    await check();
+    income.cents = 4900;
+    expect(await check()).toBe("already_told");
+    const rows = (await alerts()).sort((x, y) => Number(x.createdAt) - Number(y.createdAt));
+    expect(rows.map((r) => r.status)).toEqual(["resolved", "new"]);
+  });
+
   it("an alert the founder closed stays closed for the month", async () => {
     await ai(6000);
     await check();

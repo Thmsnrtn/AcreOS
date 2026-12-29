@@ -7,7 +7,7 @@
  * "yes", so a message would say nothing. The AI daily ceiling still guards
  * against runaway spending in that time.
  */
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { systemAlerts } from "@shared/schema";
 import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { appOrigin } from "../../utils/appOrigin";
@@ -74,7 +74,7 @@ export async function checkRunningCosts(): Promise<CostWarningOutcome> {
   }
 
   const [last] = await unscopedForPlatformOps(REASON)
-    .select({ id: systemAlerts.id, createdAt: systemAlerts.createdAt })
+    .select({ createdAt: systemAlerts.createdAt })
     .from(systemAlerts)
     .where(eq(systemAlerts.type, COST_WARNING_TYPE))
     .orderBy(desc(systemAlerts.createdAt))
@@ -85,12 +85,14 @@ export async function checkRunningCosts(): Promise<CostWarningOutcome> {
     // No second email this month, but what the founder can open must still say
     // it: an alert this check closed while income was ahead opens again (one
     // the founder closed does not), and the finding takes today's figures
-    // (unseen for a week, it would go stale).
+    // (unseen for a week, it would go stale). Two of these alerts are never
+    // less than REMIND_AFTER_MS apart, so the date picks out the latest one.
     await unscopedForPlatformOps(REASON)
       .update(systemAlerts)
       .set({ status: "new", resolvedAt: null, metadata: sql`${systemAlerts.metadata} - 'closedByIncome'` })
       .where(and(
-        eq(systemAlerts.id, last.id),
+        eq(systemAlerts.type, COST_WARNING_TYPE),
+        gt(systemAlerts.createdAt, new Date(now.getTime() - REMIND_AFTER_MS)),
         eq(systemAlerts.status, "resolved"),
         sql`${systemAlerts.metadata} ->> 'closedByIncome' = 'true'`,
       ));
