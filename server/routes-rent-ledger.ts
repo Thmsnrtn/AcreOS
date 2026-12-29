@@ -98,7 +98,7 @@ import {
   recordRentPayment,
   PartialPaymentUnderNoticeError,
 } from "./services/rental/paymentPosting";
-import { voidRentPayment, RentPaymentVoidRefused, isMoneyBack, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
+import { voidRentPayment, RentPaymentVoidRefused, MONEY_BACK_ASKED_RULE, MONEY_BACK_RULE, MONEY_KEPT_RULE, isMoneyBack, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
 import { askStripeWhatWentBack, bookRentMoneyBack } from "./services/rental/rentMoneyBack";
 import { requireAdminOrAbove } from "./utils/permissions";
 import {
@@ -1580,7 +1580,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           const on = (await orgToday(orgId)).toISOString().slice(0, 10);
           const booked =
             goneBackCents > 0
-              ? await db.transaction((tx) => bookRentMoneyBack(tx, { organizationId: orgId, paymentIntentId, goneBackCents, on, why: parsed.data.reason }))
+              ? await db.transaction((tx) => bookRentMoneyBack(tx, { organizationId: orgId, paymentIntentId, goneBackCents, on, why: parsed.data.reason, askedStripe: true }))
               : null;
           if (booked) {
             return res.json({
@@ -2055,13 +2055,18 @@ export function registerRentLedgerRoutes(app: Express): void {
       const totalsRow = await db.execute(sql`
         SELECT
           -- A voided payment and its reversal (M9) net to zero in every SUM
-          -- below; neither counts as a payment.
+          -- below; neither counts as a payment. One that was received and went
+          -- back later was still a payment, and counts once: the part that
+          -- stayed (rentMoneyBack.ts) is the same money, not another one.
           COUNT(*) FILTER (
             WHERE amount_cents > 0
+              AND allocation_order_rule IS DISTINCT FROM ${MONEY_KEPT_RULE}
               AND NOT EXISTS (
                 SELECT 1 FROM rent_payments v
                 WHERE v.organization_id = rent_payments.organization_id
                   AND v.operation_key = 'void:' || rent_payments.id
+                  AND v.allocation_order_rule IS DISTINCT FROM ${MONEY_BACK_RULE}
+                  AND v.allocation_order_rule IS DISTINCT FROM ${MONEY_BACK_ASKED_RULE}
               )
           )::int AS payments_count,
           COALESCE(SUM(amount_cents), 0)::bigint AS total_cents,

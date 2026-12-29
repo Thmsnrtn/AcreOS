@@ -8,7 +8,8 @@
  *
  *  - A REFUND is booked when Stripe reports it. The payment is reversed on the
  *    day the money went back, and what the tenant did not get back is recorded
- *    again beside it, so a part refund reopens only what was refunded.
+ *    again beside it, on the months it had paid. A part refund reopens only
+ *    what was refunded, and never moves paid rent to another month.
  *  - A DISPUTE is told to the landlord when it opens and when it closes. A lost
  *    one is not booked by itself: whether it changes the books is the
  *    landlord's call, as it is for a note payment (connectDisputes.ts). Voiding
@@ -20,14 +21,14 @@
  * MONEY POSTURE: a ledger writer only. It moves no funds.
  */
 import type Stripe from "stripe";
-import { and, asc, eq } from "drizzle-orm";
-import { rentPayments, type RentPayment } from "@shared/schema";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { rentCharges, rentPaymentAllocations, rentPayments, type RentPayment } from "@shared/schema";
 import { db } from "../../db";
 import { clock } from "../../utils/clock";
 import { logger } from "../../utils/logger";
 import { orgToday } from "../../utils/orgToday";
-import { recordRentPayment, type RentLedgerTx } from "./paymentPosting";
-import { voidOperationKey, voidRentPayment, type VoidedRentPayment } from "./paymentVoid";
+import type { RentLedgerTx } from "./paymentPosting";
+import { MONEY_BACK_ASKED_RULE, MONEY_KEPT_RULE, voidOperationKey, voidRentPayment, type VoidedRentPayment } from "./paymentVoid";
 
 const RENT_DISPUTE_EVENT_ID = "finance.rent_dispute";
 
@@ -47,7 +48,7 @@ interface BookedMoneyBack extends VoidedRentPayment {
  */
 export async function bookRentMoneyBack(
   tx: RentLedgerTx,
-  input: { organizationId: number; paymentIntentId: string; goneBackCents: number; on: string; why: string },
+  input: { organizationId: number; paymentIntentId: string; goneBackCents: number; on: string; why: string; askedStripe: boolean },
 ): Promise<BookedMoneyBack | null> {
   const mine = and(eq(rentPayments.organizationId, input.organizationId), eq(rentPayments.stripePaymentIntentId, input.paymentIntentId));
   // Lock first, read second: a refund that waited here must see the rows the
@@ -74,27 +75,101 @@ export async function bookRentMoneyBack(
     organizationId: input.organizationId,
     paymentId: standing.id,
     reason: input.why,
-    moneyWentBack: { on: input.on, note: `${dollars(returnedCents)} of ${from} went back to the tenant: ${input.why}` },
+    moneyWentBack: { on: input.on, note: `${dollars(returnedCents)} of ${from} went back to the tenant: ${input.why}`, askedStripe: input.askedStripe },
   });
   const keptCents = standing.amountCents - returnedCents;
   if (keptCents === 0) return { ...reversed, returnedCents, kept: null };
 
-  const { payment: kept } = await recordRentPayment(tx, {
-    organizationId: input.organizationId,
-    leaseId: standing.leaseId,
-    amountCents: keptCents,
-    receivedAt: input.on,
-    method: standing.method,
-    referenceNumber: standing.referenceNumber,
-    payorType: standing.payorType,
-    payorTenantId: standing.payorTenantId,
-    // The landlord took this money when it was paid; this only says how much of it stayed.
-    acceptedDespitePartial: true,
+  const kept = await recordWhatStayed(tx, {
+    reversed,
+    keptCents,
+    on: input.on,
+    paymentIntentId: input.paymentIntentId,
     notes: `What is left of ${from} after ${dollars(returnedCents)} went back to the tenant.`,
-    operationKey: `kept:${standing.id}`,
-    stripePaymentIntentId: input.paymentIntentId,
   });
   return { ...reversed, returnedCents, kept };
+}
+
+/**
+ * The part of a payment the landlord still has, on the same charges it had paid
+ * and for no more than it had put on each. What went back comes off credit the
+ * tenant never used first, then the last charge the payment reached.
+ *
+ * Not `recordRentPayment`: that is for new money, and pays the oldest open month
+ * first. An older month left unpaid took the money off the month it had paid,
+ * even a month under a notice to vacate, where taking part of the rent can undo
+ * the notice. Nothing new was received here, so no notice is touched.
+ */
+async function recordWhatStayed(
+  tx: RentLedgerTx,
+  input: { reversed: VoidedRentPayment; keptCents: number; on: string; paymentIntentId: string; notes: string },
+): Promise<RentPayment> {
+  const { original, lines } = input.reversed;
+  const org = original.organizationId;
+  const ids = lines.map((l) => l.chargeId);
+  // The reversal just locked and updated these rows in this transaction.
+  const rows = ids.length > 0 ? await tx.select().from(rentCharges).where(and(eq(rentCharges.organizationId, org), inArray(rentCharges.id, ids))) : [];
+  const charges = new Map(rows.map((c) => [c.id, { owed: c.amountCents + c.lateFeeCents, paid: c.paidCents }]));
+
+  let left = input.keptCents;
+  const stays: Array<Omit<typeof rentPaymentAllocations.$inferInsert, "paymentId">> = [];
+  for (const line of lines) {
+    const charge = charges.get(line.chargeId);
+    const applied = Math.min(left, line.applied);
+    if (!charge || applied <= 0) continue;
+    const rent = Math.min(applied, line.rent);
+    const balanceBeforeCents = Math.max(0, charge.owed - charge.paid);
+    charge.paid += applied;
+    left -= applied;
+    stays.push({
+      organizationId: org,
+      rentChargeId: line.chargeId,
+      leaseId: original.leaseId,
+      sequence: stays.length + 1,
+      appliedToRentCents: rent,
+      appliedToLateFeeCents: applied - rent,
+      appliedCents: applied,
+      balanceBeforeCents,
+      balanceAfterCents: Math.max(0, charge.owed - charge.paid),
+      orderRule: MONEY_KEPT_RULE,
+    });
+  }
+
+  const isPartial = (stays[0]?.balanceAfterCents ?? 0) > 0;
+  const [kept] = await tx
+    .insert(rentPayments)
+    .values({
+      organizationId: org,
+      leaseId: original.leaseId,
+      rentChargeId: stays[0]?.rentChargeId ?? null,
+      payorType: original.payorType,
+      payorTenantId: original.payorTenantId,
+      amountCents: input.keptCents,
+      receivedAt: input.on,
+      method: original.method,
+      referenceNumber: original.referenceNumber,
+      stripePaymentIntentId: input.paymentIntentId,
+      isPartial,
+      // The landlord decided this when the money came in. A refund decides nothing.
+      acceptedDespitePartial: isPartial ? original.acceptedDespitePartial : null,
+      allocatedCents: input.keptCents - left,
+      unappliedCents: left,
+      allocationOrderRule: MONEY_KEPT_RULE,
+      notes: input.notes,
+      operationKey: `kept:${original.id}`,
+    })
+    .returning();
+  if (!kept) throw new Error("rent payment insert returned no row");
+
+  if (stays.length > 0) await tx.insert(rentPaymentAllocations).values(stays.map((l) => ({ ...l, paymentId: kept.id })));
+  const now = clock.now();
+  for (const [id, charge] of charges) {
+    await tx
+      .update(rentCharges)
+      .set({ paidCents: charge.paid, balanceCents: Math.max(0, charge.owed - charge.paid), updatedAt: now })
+      .where(and(eq(rentCharges.id, id), eq(rentCharges.organizationId, org)));
+  }
+  return kept;
 }
 
 /** The rent payment behind a charge on a landlord's own Stripe account; null when it is not one. */
@@ -112,6 +187,27 @@ async function rentPaymentBehind(paymentIntentId: string | null, connectedAccoun
   return row ?? null;
 }
 
+/** True once a booking on this payment went by Stripe's full total, which can hold a lost dispute. */
+async function tookBackMoreThanRefunds(organizationId: number, paymentIntentId: string): Promise<boolean> {
+  const paid = await db
+    .select({ id: rentPayments.id })
+    .from(rentPayments)
+    .where(and(eq(rentPayments.organizationId, organizationId), eq(rentPayments.stripePaymentIntentId, paymentIntentId)));
+  if (paid.length === 0) return false;
+  const [asked] = await db
+    .select({ id: rentPayments.id })
+    .from(rentPayments)
+    .where(
+      and(
+        eq(rentPayments.organizationId, organizationId),
+        inArray(rentPayments.operationKey, paid.map((p) => voidOperationKey(p.id))),
+        eq(rentPayments.allocationOrderRule, MONEY_BACK_ASKED_RULE),
+      ),
+    )
+    .limit(1);
+  return asked !== undefined;
+}
+
 const dayFor = async (organizationId: number, at?: Date) => (await orgToday(organizationId, at)).toISOString().slice(0, 10);
 
 /** `charge.refunded` on a landlord's account. False when the charge was not rent, so another ledger may own it. */
@@ -121,13 +217,20 @@ export async function processRentRefund(charge: Stripe.Charge, connectedAccountI
   if (!payment || !paymentIntentId) return false;
   const latest = Math.max(0, ...(charge.refunds?.data ?? []).map((r) => r.created ?? 0));
   const on = await dayFor(payment.organizationId, latest > 0 ? new Date(latest * 1000) : clock.now());
+  // This event counts refunds only. Once the landlord has booked a lost dispute
+  // on the payment, only Stripe can say what refunds and disputes come to
+  // together. If it doesn't answer, this throws and Stripe sends the event again.
+  const askedStripe = await tookBackMoreThanRefunds(payment.organizationId, paymentIntentId);
+  const refundedCents = charge.amount_refunded ?? 0;
+  const goneBackCents = askedStripe ? Math.max(refundedCents, await askStripeWhatWentBack(payment.organizationId, paymentIntentId)) : refundedCents;
   const booked = await db.transaction((tx) =>
     bookRentMoneyBack(tx, {
       organizationId: payment.organizationId,
       paymentIntentId,
-      goneBackCents: charge.amount_refunded ?? 0,
+      goneBackCents,
       on,
       why: "refunded in Stripe",
+      askedStripe,
     }),
   );
   logger.info(booked ? "[rent] card refund booked on the rent ledger" : "[rent] card refund already on the rent ledger", {

@@ -41,7 +41,11 @@ import type { RentLedgerTx } from "./paymentPosting";
 
 const VOID_ORDER_RULE = "void_reversal";
 /** The order rule on a reversal written because the money went back to the tenant. */
-const MONEY_BACK_RULE = "money_back";
+export const MONEY_BACK_RULE = "money_back";
+/** The same, where the total came from asking Stripe, so it can hold a lost dispute as well as refunds. */
+export const MONEY_BACK_ASKED_RULE = "money_back_asked";
+/** The order rule on the part of a payment that stayed when the rest went back. It is not a new payment. */
+export const MONEY_KEPT_RULE = "money_kept";
 
 /** The operation key of the reversal that voids `paymentId`. */
 export const voidOperationKey = (paymentId: string): string => `void:${paymentId}`;
@@ -52,7 +56,7 @@ export const isVoidReversal = (p: Pick<RentPayment, "operationKey">): boolean =>
 
 /** True for a reversal written because the money went back, not because the payment was a mistake. */
 export const isMoneyBack = (p: Pick<RentPayment, "operationKey" | "allocationOrderRule">): boolean =>
-  isVoidReversal(p) && p.allocationOrderRule === MONEY_BACK_RULE;
+  isVoidReversal(p) && (p.allocationOrderRule === MONEY_BACK_RULE || p.allocationOrderRule === MONEY_BACK_ASKED_RULE);
 
 export type VoidRefusalCode = "NOT_FOUND" | "IS_REVERSAL" | "ALREADY_VOIDED" | "COLLECTED_ONLINE";
 
@@ -78,6 +82,8 @@ export interface VoidedRentPayment {
   original: RentPayment;
   reversal: RentPayment;
   charges: VoidedCharge[];
+  /** What the payment had on each charge until now, in the order it was applied. */
+  lines: Array<{ chargeId: string; rent: number; fee: number; applied: number }>;
 }
 
 /**
@@ -91,7 +97,7 @@ export async function voidRentPayment(
     paymentId: string;
     reason: string;
     /** The money itself went back to the tenant on this day (rentMoneyBack.ts). */
-    moneyWentBack?: { on: string; note: string };
+    moneyWentBack?: { on: string; note: string; askedStripe: boolean };
   },
 ): Promise<VoidedRentPayment> {
   const [original] = await tx
@@ -103,7 +109,7 @@ export async function voidRentPayment(
   if (isVoidReversal(original) || original.amountCents < 0) {
     throw new RentPaymentVoidRefused("IS_REVERSAL", "This row is itself a void; it cannot be voided.");
   }
-  const orderRule = input.moneyWentBack ? MONEY_BACK_RULE : VOID_ORDER_RULE;
+  const orderRule = input.moneyWentBack ? (input.moneyWentBack.askedStripe ? MONEY_BACK_ASKED_RULE : MONEY_BACK_RULE) : VOID_ORDER_RULE;
   if (original.stripePaymentIntentId && !input.moneyWentBack) {
     throw new RentPaymentVoidRefused(
       "COLLECTED_ONLINE",
@@ -226,5 +232,5 @@ export async function voidRentPayment(
       .where(and(eq(rentCharges.id, c.chargeId), eq(rentCharges.organizationId, input.organizationId)));
   }
 
-  return { original, reversal, charges };
+  return { original, reversal, charges, lines: effective };
 }

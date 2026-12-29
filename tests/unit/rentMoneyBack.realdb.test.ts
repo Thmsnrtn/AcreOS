@@ -196,6 +196,115 @@ describe.runIf(realDbAvailable)("rent money that went back", () => {
     expect((await ledger(leaseId)).totals.totalUnappliedCreditCents).toBe(0);
   });
 
+  const addCharge = (leaseId: string, month: string, over: Record<string, unknown> = {}) =>
+    db.insert(schema.rentCharges).values({ organizationId: orgId, leaseId, chargedForMonth: month, dueDate: month, amountCents: 100_000, balanceCents: 100_000, ...over } as never);
+  const kept = async (leaseId: string) =>
+    (await db.select().from(schema.rentPayments).where(orm.eq(schema.rentPayments.leaseId, leaseId)).orderBy(schema.rentPayments.createdAt)).at(-1)!;
+
+  // 2026-12-29, from the audit: the part that stayed used to be recorded as new
+  // money, so it paid the oldest open month instead of the one it had paid.
+  it("a part refund never moves paid rent to an older month, or touches a month under notice", async () => {
+    const { pi, leaseId } = await paidLease(100_000, ["2026-02-01"]);
+    await addCharge(leaseId, "2026-01-01", { legalPosture: "notice_served" });
+    expect(await balances(leaseId)).toEqual([100_000, 0]);
+    await refunded(pi, 5_000);
+    expect(await balances(leaseId)).toEqual([100_000, 5_000]);
+    const [january] = await db.select().from(schema.rentCharges).where(orm.and(orm.eq(schema.rentCharges.leaseId, leaseId), orm.eq(schema.rentCharges.chargedForMonth, "2026-01-01")));
+    expect(january).toMatchObject({ paidCents: 0, legalPosture: "notice_served" });
+    expect(await kept(leaseId)).toMatchObject({ amountCents: 95_000, allocatedCents: 95_000, unappliedCents: 0, isPartial: true, acceptedDespitePartial: null });
+    await refunded(pi, 40_000);
+    expect(await balances(leaseId)).toEqual([100_000, 40_000]);
+    await refunded(pi, 100_000);
+    expect(await balances(leaseId)).toEqual([100_000, 100_000]);
+  });
+
+  it("what stays puts no more on a month than the payment had there, and no credit onto a new month", async () => {
+    const { pi, leaseId } = await paidLease(150_000, ["2026-01-01"]);
+    await addCharge(leaseId, "2026-02-01");
+    // A late fee added since: the payment never paid it.
+    await db.update(schema.rentCharges).set({ lateFeeCents: 5_000, balanceCents: 5_000 }).where(orm.and(orm.eq(schema.rentCharges.leaseId, leaseId), orm.eq(schema.rentCharges.chargedForMonth, "2026-01-01")));
+    await refunded(pi, 20_000);
+    expect(await balances(leaseId)).toEqual([5_000, 100_000]);
+    expect(await kept(leaseId)).toMatchObject({ amountCents: 130_000, allocatedCents: 100_000, unappliedCents: 30_000 });
+    const lines = await db.select().from(schema.rentPaymentAllocations).where(orm.eq(schema.rentPaymentAllocations.paymentId, (await kept(leaseId)).id));
+    expect(lines).toEqual([expect.objectContaining({ sequence: 1, appliedToRentCents: 100_000, appliedToLateFeeCents: 0, appliedCents: 100_000, balanceBeforeCents: 105_000, balanceAfterCents: 5_000 })]);
+  });
+
+  it("another payment on the same month keeps its share", async () => {
+    const { leaseId } = await paidLease(30_000, ["2026-01-01"]);
+    const { recordRentPayment } = await import("../../server/services/rental/paymentPosting");
+    const second = `pi_${tag}_${++n}_second`;
+    await db.transaction((tx) =>
+      recordRentPayment(tx, { organizationId: orgId, leaseId, amountCents: 70_000, receivedAt: "2026-01-05", method: "card", referenceNumber: null, payorType: "tenant", payorTenantId: null, acceptedDespitePartial: false, notes: null, stripePaymentIntentId: second }),
+    );
+    expect(await balances(leaseId)).toEqual([0]);
+    await refunded(second, 10_000);
+    expect(await balances(leaseId)).toEqual([10_000]);
+    const [january] = await db.select().from(schema.rentCharges).where(orm.eq(schema.rentCharges.leaseId, leaseId));
+    expect(january.paidCents).toBe(90_000);
+  });
+
+  it("a refund takes back the late fee before the rent it was paid with", async () => {
+    const { pi, leaseId } = await paidLease(1_000, []);
+    await addCharge(leaseId, "2026-01-01", { lateFeeCents: 5_000, balanceCents: 105_000 });
+    const { recordRentPayment } = await import("../../server/services/rental/paymentPosting");
+    const pi2 = `${pi}_fee`;
+    await db.transaction((tx) =>
+      recordRentPayment(tx, { organizationId: orgId, leaseId, amountCents: 105_000, receivedAt: "2026-01-04", method: "card", referenceNumber: null, payorType: "tenant", payorTenantId: null, acceptedDespitePartial: false, notes: null, stripePaymentIntentId: pi2 }),
+    );
+    await refunded(pi2, 3_000);
+    const lines = await db.select().from(schema.rentPaymentAllocations).where(orm.eq(schema.rentPaymentAllocations.paymentId, (await kept(leaseId)).id));
+    expect(lines).toEqual([expect.objectContaining({ appliedToRentCents: 100_000, appliedToLateFeeCents: 2_000, balanceAfterCents: 3_000 })]);
+  });
+
+  it("a payment that went back, in part or in full, still counts as the one payment it was", async () => {
+    const count = async (since: string) => (await request(app).get(`/api/rent-ledger/summary?since=${since}`).set("x-test-user", ownerId)).body;
+    const before = await count("2026-01-01");
+    const { pi, leaseId } = await paidLease(100_000);
+    const paid = await count("2026-01-01");
+    expect(paid.paymentsCount).toBe(before.paymentsCount + 1);
+    const march = await count("2026-03-01");
+    await refunded(pi, 5_000);
+    await refunded(pi, 9_000);
+    expect(await count("2026-01-01")).toMatchObject({ paymentsCount: paid.paymentsCount, totalCents: paid.totalCents - 9_000 });
+    expect(await count("2026-03-01")).toMatchObject({ paymentsCount: march.paymentsCount, totalCents: march.totalCents - 9_000 });
+    await refunded(pi, 100_000);
+    expect((await count("2026-01-01")).paymentsCount).toBe(paid.paymentsCount);
+    expect(await total(leaseId)).toBe(0);
+  });
+
+  it("a refund after a lost dispute the landlord booked is added to it, not swallowed by it", async () => {
+    const { pi, leaseId, paymentId } = await paidLease(100_000);
+    seam.disputes = [{ status: "lost", amount: 60_000 }];
+    const count = async () => (await request(app).get("/api/rent-ledger/summary?since=2026-01-01").set("x-test-user", ownerId)).body.paymentsCount;
+    const paid = await count();
+    expect((await voidIt(paymentId)).status).toBe(200);
+    expect(await total(leaseId)).toBe(40_000);
+    // The money came in and was lost later: marked as returned, and still the one payment it was.
+    expect(await count()).toBe(paid);
+    const lines = (await ledger(leaseId)).charges[0].payments as Array<Record<string, unknown>>;
+    expect(lines.filter((p) => p.id === paymentId || p.isVoidReversal).map((p) => p.moneyWentBack)).toEqual([true, true]);
+
+    seam.stripeDown = true;
+    await expect(refunded(pi, 30_000)).rejects.toThrow("stripe is down");
+    expect(await total(leaseId)).toBe(40_000);
+    seam.stripeDown = false;
+    seam.charges = [{ amount_refunded: 30_000 }];
+    await refunded(pi, 30_000);
+    expect(await total(leaseId)).toBe(10_000);
+    await refunded(pi, 30_000);
+    expect(await total(leaseId)).toBe(10_000);
+  });
+
+  it("a lost dispute the landlord has not booked stays theirs to book when a refund arrives", async () => {
+    const { pi, leaseId } = await paidLease(100_000);
+    seam.disputes = [{ status: "lost", amount: 60_000 }];
+    await refunded(pi, 10_000);
+    await refunded(pi, 20_000);
+    expect(await total(leaseId)).toBe(80_000);
+    expect(seam.asked).toEqual([]);
+  });
+
   it("a charge that is not rent, or arrives on another organization's account, is left to the note ledger", async () => {
     const { pi, leaseId } = await paidLease(100_000);
     await refunded("pi_somebody_else", 5_000);

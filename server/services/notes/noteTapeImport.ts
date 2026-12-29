@@ -29,6 +29,7 @@ import {
   type NoteTapeFieldKey,
 } from "@shared/notes/noteTapeFields";
 import { noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
+import { ESCROW_OVER_PAYMENT, escrowExceedsPayment } from "@shared/notes/paymentEscrow";
 
 export type NoteTapeMapping = Partial<Record<NoteTapeFieldKey, number | null>>;
 /** fileRow → field → replacement raw text (the operator's correction). */
@@ -68,6 +69,8 @@ export interface PreparedNote {
   interestRateBps: number;
   termMonths: number;
   paymentAmountCents: number;
+  /** How much of the payment is escrow; null when the tape does not say. */
+  paymentEscrowCents: number | null;
   paymentDueDay: number;
   originationDate: string;
   maturityDate: string;
@@ -265,6 +268,11 @@ export function validateNoteTape(opts: { sheet: ParsedSheet; mapping: NoteTapeMa
       const d = v<string>(k);
       if (d && mat && d > mat) errors.push({ field: k, column: stated[k]?.source.column ?? null, value: d, message: `${NOTE_TAPE_FIELD[k].label} ${d} is after maturity ${mat}`, fix: `check the ${NOTE_TAPE_FIELD[k].label.toLowerCase()} and maturity date against the note` });
     }
+    const payment = v<number>("paymentAmount");
+    const paymentEscrow = v<number>("paymentEscrow");
+    if (payment !== null && escrowExceedsPayment({ paymentAmountCents: payment, paymentEscrowCents: paymentEscrow })) {
+      errors.push({ field: "paymentEscrow", column: stated.paymentEscrow?.source.column ?? null, value: stated.paymentEscrow?.source.raw ?? "", message: ESCROW_OVER_PAYMENT, fix: `map the escrow that is counted inside "${NOTE_TAPE_FIELD.paymentAmount.label}", or leave it blank` });
+    }
     const docs: PreparedNote["documents"] = {};
     for (const k of ["docNote", "docSecurityInstrument", "docAssignmentChain", "docAllonges", "docPaymentHistory"] as const) {
       const s = v<DocumentState>(k);
@@ -297,6 +305,7 @@ export function validateNoteTape(opts: { sheet: ParsedSheet; mapping: NoteTapeMa
       interestRateBps: v<number>("interestRate") as number,
       termMonths: v<number>("termMonths") as number,
       paymentAmountCents: v<number>("paymentAmount") as number,
+      paymentEscrowCents: v<number>("paymentEscrow"),
       paymentDueDay: v<number>("paymentDueDay") as number,
       originationDate: orig as string,
       maturityDate: mat as string,

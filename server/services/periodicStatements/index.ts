@@ -47,6 +47,7 @@ import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
 import { installmentDueCents, installmentsDueCents } from "@shared/notes/installmentDue";
 import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
+import { boughtPaymentsDueCents } from "@shared/notes/paymentEscrow";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
@@ -1008,15 +1009,17 @@ function transactionLine(p: PaymentApplication, cycleStart: Date) {
   const received = receivedCents(p);
   // Held money put toward the loan: worth a line, at what was applied, though none of it is new.
   const released = received === 0 && p.appliedToSuspenseCents < 0;
+  // The same money taken back off the loan and held again.
+  const heldAgain = received === 0 && p.appliedToSuspenseCents > 0;
   const label = released ? "Held money applied"
-    : received < 0 ? "Payment reversed"
+    : received < 0 || heldAgain ? "Payment reversed"
       : p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
   const heldOnly = appliedToLoanCents(p) === 0 && p.appliedToSuspenseCents !== 0;
   return {
     date: new Date(p.appliedAt).toISOString().slice(0, 10),
     label: p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label,
-    amountCents: released ? appliedToLoanCents(p) : received,
-    appliedTo: heldOnly || p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
+    amountCents: released || heldAgain ? appliedToLoanCents(p) : received,
+    appliedTo: heldOnly || (p.appliedToSuspenseCents > 0 && !heldAgain) ? "suspense" : "principal/interest",
   };
 }
 
@@ -1284,10 +1287,11 @@ export function buildAcquiredDelinquencyInfo(input: {
     "daysDelinquent" | "delinquencyStatus" | "paymentDueDay"
   >;
   oldestUnpaidDueDate: Date;
-  paymentAmountCents: number;
+  /** What this many monthly payments ask for, never more than is left. */
+  owedForCents: (payments: number) => number;
   asOfDate: Date;
 }): ComputedFields["delinquencyInfo"] {
-  const { note, oldestUnpaidDueDate, paymentAmountCents, asOfDate } = input;
+  const { note, oldestUnpaidDueDate, owedForCents, asOfDate } = input;
 
   const daysDelinquent = note.daysDelinquent;
   const status = note.delinquencyStatus;
@@ -1307,7 +1311,7 @@ export function buildAcquiredDelinquencyInfo(input: {
   return {
     daysDelinquent,
     delinquentSinceDate: oldestUnpaidDueDate.toISOString().slice(0, 10),
-    totalAmountDelinquentCents: periodsUnpaid * paymentAmountCents,
+    totalAmountDelinquentCents: owedForCents(periodsUnpaid),
     housingCounselorPhone: HUD_HOUSING_COUNSELOR_PHONE,
     housingCounselorUrl: HUD_HOUSING_COUNSELOR_URL,
     riskOfForeclosureNotice: daysDelinquent >= 90,
@@ -1392,13 +1396,15 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
       ),
     );
 
-  const amountDueCents = note.paymentAmountCents;
+  // The last payment asks for what is left, not a full month's payment.
+  const amountDueCents = boughtPaymentsDueCents(note, 1);
+  const escrowDueCents = Math.min(note.paymentEscrowCents ?? 0, amountDueCents);
   const principalBalanceCents = note.currentBalanceCents;
   const interestRateBps = note.interestRateBps;
   const upcomingInterest = Math.round(
     (principalBalanceCents * interestRateBps) / (10_000 * 12),
   );
-  const upcomingPrincipal = Math.max(0, amountDueCents - upcomingInterest);
+  const upcomingPrincipal = Math.max(0, amountDueCents - escrowDueCents - upcomingInterest);
   const payoffCents = principalBalanceCents + upcomingInterest;
 
   // §1026.41(d)(8) delinquency block.
@@ -1416,7 +1422,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
   const delinquencyInfo = buildAcquiredDelinquencyInfo({
     note,
     oldestUnpaidDueDate: nextDueDate,
-    paymentAmountCents: amountDueCents,
+    owedForCents: (payments) => boughtPaymentsDueCents(note, payments),
     asOfDate,
   });
 
@@ -1433,7 +1439,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     paymentApplicationExplanation: {
       principalCents: upcomingPrincipal,
       interestCents: upcomingInterest,
-      escrowCents: 0,
+      escrowCents: escrowDueCents,
       feesCents: 0,
     },
     principalBalanceCents,
