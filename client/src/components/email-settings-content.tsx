@@ -413,7 +413,7 @@ export function EmailSettingsContent() {
           <div className="flex items-center justify-between gap-4 flex-wrap p-4 border rounded-md bg-muted/30">
             <div className="space-y-1">
               <Label className="text-sm text-muted-foreground">Your Platform Email</Label>
-              <p className="font-mono text-sm" data-testid="text-platform-email">
+              <p className="break-all font-mono text-sm" data-testid="text-platform-email">
                 {existingPlatformIdentity?.fromEmail || platformEmail}
               </p>
             </div>

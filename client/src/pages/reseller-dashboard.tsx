@@ -782,7 +782,7 @@ export default function ResellerDashboardPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap lg:flex-nowrap items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Building2 className="w-7 h-7 text-primary" aria-hidden="true" /> Reseller dashboard
@@ -791,7 +791,7 @@ export default function ResellerDashboardPage() {
             Tenant management, usage analytics, and white-label configuration
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => {
             queryClient.invalidateQueries({ queryKey: ["/api/white-label/tenants"] });
             queryClient.invalidateQueries({ queryKey: ["/api/white-label/analytics"] });

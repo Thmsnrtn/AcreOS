@@ -215,7 +215,7 @@ export default function RedemptionClockPage() {
 
   return (
     <PageShell label="Redemption clock">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Redemption clock</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">

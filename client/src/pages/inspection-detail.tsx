@@ -29,6 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
 import { formatDate } from "@/lib/format";
+import { TableScroll } from "@/components/ui/table";
 
 interface ChecklistItem {
   area: string;
@@ -194,6 +195,7 @@ export default function InspectionDetailPage() {
           {inspection.checklist.length === 0 ? (
             <p className="px-4 py-3 text-sm text-muted-foreground">No checklist data.</p>
           ) : (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -214,6 +216,7 @@ export default function InspectionDetailPage() {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           )}
         </CardContent>
       </Card>

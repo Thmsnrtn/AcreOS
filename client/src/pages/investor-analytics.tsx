@@ -26,6 +26,7 @@ import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { isMeasuredCoverageComplete, TRAILING_12_WINDOW_MONTHS } from "@shared/rental/noi";
+import { TableScroll } from "@/components/ui/table";
 
 /**
  * Per-building occupancy, mirrored from the server's OccupancySnapshot
@@ -370,6 +371,7 @@ export default function InvestorAnalyticsPage() {
 
               {/* Desktop: full table. Hidden on mobile. */}
               <div className="hidden md:block">
+                <TableScroll>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -425,6 +427,7 @@ export default function InvestorAnalyticsPage() {
                     ))}
                   </tbody>
                 </table>
+                </TableScroll>
               </div>
             </CardContent>
           </Card>

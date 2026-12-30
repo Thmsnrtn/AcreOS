@@ -81,6 +81,7 @@ import { CommercialPanel } from "@/components/rentals/commercial-panel";
 import { useOrganization } from "@/hooks/use-organization";
 import { UNIT_KIND_OPTIONS, unitVocabulary } from "@shared/rental/unitInventory";
 import type { RentalUnitKind } from "@shared/schema";
+import { TableScroll } from "@/components/ui/table";
 
 interface Lease {
   id: string;
@@ -329,7 +330,7 @@ export default function LeasesPage() {
 
   return (
     <PageShell label="Leases">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <FileText className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -557,6 +558,7 @@ export default function LeasesPage() {
                 </button>
               </p>
             )}
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -660,6 +662,7 @@ export default function LeasesPage() {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
             </>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
