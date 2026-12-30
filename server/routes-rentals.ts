@@ -95,6 +95,7 @@ import { notVoidedPayment } from "./services/rental/paymentPosting";
 import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
+import { yearIn } from "@shared/dates/periods";
 import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
@@ -2407,9 +2408,12 @@ export function registerRentalRoutes(app: Express): void {
   app.get("/api/portfolio/landlord-stats", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const now = clock.now();
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-      const yearStart = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
+      // The month and year it is where the landlord is. Rent is stored as a
+      // plain day; a finished repair is stored as a moment.
+      const timeZone = req.organization?.timezone;
+      const today = zoneTodayIso(timeZone);
+      const monthStart = `${today.slice(0, 7)}-01`;
+      const yearStartsAt = yearIn(Number(today.slice(0, 4)), timeZone).startsAt;
 
       const mtdRow = await db.execute(sql`
         SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total
@@ -2424,7 +2428,7 @@ export function registerRentalRoutes(app: Express): void {
         FROM maintenance_tickets
         WHERE organization_id = ${orgId}
           AND status = 'completed'
-          AND completed_at >= ${yearStart}::date
+          AND completed_at >= ${yearStartsAt.toISOString()}::timestamptz
       `);
       const ytdMaintenanceInvoiceCents = Number((ytdMaintRow.rows?.[0]?.total) ?? 0);
 

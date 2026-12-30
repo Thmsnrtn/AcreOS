@@ -14,6 +14,7 @@
  * default, and a net is reported only for agents whose records carried a split.
  */
 import type { RefusalParts } from "@shared/refusal/plainRefusal";
+import { recordedDay } from "@shared/dates/periods";
 
 export type CommissionToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -28,8 +29,11 @@ const usd = (cents: number) =>
   `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export async function paxGetCommissionSummary(orgId: number, args: { year?: unknown }): Promise<CommissionToolOutcome> {
-  const { clock } = await import("../utils/clock");
-  const currentYear = clock.now().getFullYear();
+  const { zoneToday } = await import("../utils/orgToday");
+  const { resolveOrgTimeZone } = await import("../utils/orgTimeZone");
+  // The year it is where the account is, not where the server is.
+  const timeZone = await resolveOrgTimeZone(orgId);
+  const currentYear = zoneToday(timeZone).getUTCFullYear();
   let year = currentYear;
   if (args.year !== undefined && args.year !== null && args.year !== "") {
     const y = Number(args.year);
@@ -96,7 +100,7 @@ export async function paxGetCommissionSummary(orgId: number, args: { year?: unkn
       records: shown.map(({ agent, r }) => ({
         dealId: r.dealId,
         agent,
-        closedAt: r.dealClosedAt.toISOString().slice(0, 10),
+        closedAt: recordedDay(r.dealClosedAt, timeZone),
         salePrice: usd(r.salePrice),
         ratePercent: r.commissionRatePercent,
         totalOwed: usd(r.totalOwedCents),
