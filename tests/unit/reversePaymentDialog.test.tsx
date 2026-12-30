@@ -20,18 +20,18 @@ let root: Root;
 let client: QueryClient;
 let fetchMock: ReturnType<typeof vi.fn>;
 
-function Harness({ payment, may }: { payment: Payment; may: boolean }) {
+function Harness({ payment, may, ledger }: { payment: Payment; may: boolean; ledger: Payment[] }) {
   const [open, setOpen] = useState(false);
   const reversePayment = useReversePayment();
   return (
     <>
-      <PaymentStatusCell payment={payment} onReverse={may ? () => setOpen(true) : undefined} />
+      <PaymentStatusCell payment={payment} ledger={ledger} onReverse={may ? () => setOpen(true) : undefined} />
       {open && <ReversePaymentDialog payment={payment} reversePayment={reversePayment} onClose={() => setOpen(false)} />}
     </>
   );
 }
-const show = (payment: Payment, may = true) =>
-  act(async () => root.render(<QueryClientProvider client={client}><Harness payment={payment} may={may} /></QueryClientProvider>));
+const show = (payment: Payment, may = true, ledger: Payment[] = [payment]) =>
+  act(async () => root.render(<QueryClientProvider client={client}><Harness payment={payment} may={may} ledger={ledger} /></QueryClientProvider>));
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.body.querySelector<T>(`[data-testid="${id}"]`);
 const click = (id: string) => act(async () => { $(id)!.click(); await new Promise((r) => setTimeout(r, 0)); });
 
@@ -101,9 +101,36 @@ describe("reversing a payment from the list", () => {
     expect($("text-reverse-refused")!.getAttribute("role")).toBe("alert");
   });
 
+  it("a card payment whose dispute was lost can be taken off, once, and nothing is asked about why", async () => {
+    const lost = row({ transactionId: "cs_live_1", disputeId: "dp_1", disputeStatus: "lost", disputeAmountCents: 20_000, disputeClosedAt: "2020-12-08T18:00:00.000Z" as unknown as Date });
+    for (const disputeStatus of ["needs_response", "won"]) {
+      await show(row({ ...lost, disputeStatus }));
+      expect($("button-reverse-payment-42"), disputeStatus).toBeNull();
+    }
+    await show(lost, false);
+    expect($("button-reverse-payment-42")).toBeNull();
+    await show(lost, true, [lost, row({ id: 43, amount: "-200.00", transactionId: "cs_live_1::refund::dp_1" })]);
+    expect($("button-reverse-payment-42")).toBeNull();
+    expect(container.textContent).toContain("Dispute lost, taken off");
+
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 43 }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await show(lost, true, [lost, row({ id: 44, amount: "-300.00", transactionId: "cs_live_1::refund::re_1" })]);
+    expect($("button-reverse-payment-42")!.textContent).toBe("Take it off");
+    await click("button-reverse-payment-42");
+    const dialog = $("dialog-reverse-payment")!.textContent!;
+    expect(dialog).toContain("their bank took $200.00 back from your Stripe account");
+    expect(dialog).toContain("due date stays where it is");
+    expect($("radio-reverse-bounced")).toBeNull();
+    expect($("text-reverse-prior-year")!.textContent).toContain("Form 1098 for 2020");
+    expect($("button-confirm-reverse-payment")!.textContent).toBe("Take off $200.00");
+    await click("button-confirm-reverse-payment");
+    expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toEqual({ reason: "dispute_lost" });
+    expect($("dialog-reverse-payment")).toBeNull();
+  });
+
   it("the note's phone list and table both offer it, to the roles that may record a payment", () => {
     const page = readFileSync("client/src/pages/finance.tsx", "utf8");
-    expect(page.match(/<PaymentStatusCell\s+payment=\{payment\}\s+onReverse=\{mayRecordPayment \? \(\) => setReversingPayment\(payment\) : undefined\}/g)).toHaveLength(2);
+    expect(page.match(/<PaymentStatusCell\s+payment=\{payment\}\s+ledger=\{payments \?\? \[\]\}\s+onReverse=\{mayRecordPayment \? \(\) => setReversingPayment\(payment\) : undefined\}/g)).toHaveLength(2);
     expect(page).toMatch(/\{reversingPayment && \(\s*<ReversePaymentDialog/);
   });
 });
