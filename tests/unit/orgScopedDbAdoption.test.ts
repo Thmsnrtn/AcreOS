@@ -196,7 +196,9 @@ describe("OrgScopedDb — canonical requires adoption, not just semantics", () =
     // The header says route handlers are the caller. They are not: every one
     // is a storage repo. Pinned so that if the migration the header describes
     // ever actually happens, this assertion is what makes someone update it.
-    expect(calls, "findById call sites").toBeGreaterThanOrEqual(13);
+    // 13 until 2026-12-30: reading one email sending identity had no caller of
+    // its own once the unreachable email setup page and its routes were removed.
+    expect(calls, "findById call sites").toBeGreaterThanOrEqual(12);
     expect(callerFiles.length, "files holding them").toBeGreaterThanOrEqual(8);
     const nonRepo = callerFiles.filter((f) => !/^server\/storage\//.test(f));
     expect(
