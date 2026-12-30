@@ -74,6 +74,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient, fetchJsonArray } from "@/lib/queryClient";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { todayForInput } from "@/lib/calendar-date";
 import { Verbs } from "@/lib/labels";
 
 import {
@@ -1064,8 +1065,16 @@ interface RentRollImportSummary {
   createdTenants?: number;
   createdCharges?: number;
   monthAlreadyPaidLeases?: number;
+  endedLeases?: number;
+  futureStartLeases?: number;
+  partialPeriodLeases?: number;
   skippedRows?: unknown[];
   leadPaint?: Parameters<typeof ImportedLeadPaint>[0]["notice"] | null;
+}
+
+/** The import adds such a row as a past lease and a former tenant, and never charges it. */
+function leaseIsOver(r: RentRollPasteRow): boolean {
+  return !r.isVacant && !!r.leaseEnd && r.leaseEnd < todayForInput();
 }
 
 /** One pasted row, as it was read, so a column in the wrong place is seen before it is sent. */
@@ -1076,7 +1085,7 @@ function pastedRowText(r: RentRollPasteRow): string {
     r.isVacant && r.rentCents === 0 ? null : `${formatCents(r.rentCents)}${r.isVacant ? " asking" : " a month"}`,
     r.securityDepositCents === undefined ? null : `${formatCents(r.securityDepositCents)} deposit`,
     r.leaseStart ? `from ${r.leaseStart}` : null,
-    r.leaseEnd ? `to ${r.leaseEnd}` : null,
+    r.leaseEnd ? `to ${r.leaseEnd}${leaseIsOver(r) ? " (already ended, no rent)" : ""}` : null,
     r.email ?? null,
     r.phone ?? null,
   ].filter(Boolean).join(", ");
@@ -1106,6 +1115,7 @@ function RentRollImportDialog({
   const vocab = unitVocabulary(kind);
   const parsed = useMemo(() => parseRentRollPaste(text), [text]);
   const hasTenants = parsed.rows.some((r) => !r.isVacant);
+  const over = parsed.rows.filter(leaseIsOver).length;
 
   // onDone() invalidates the unit list and the occupancy snapshot; the leases
   // it created are on the Leases tab beside this one.
@@ -1192,6 +1202,12 @@ function RentRollImportDialog({
                 {parsed.rows.map((r) => <li key={r.unit}>{pastedRowText(r)}</li>)}
               </ul>
             )}
+            {over > 0 && (
+              <p className="text-acr-warning" data-testid="import-leases-over">
+                {over === 1 ? "1 lease has" : `${over} leases have`} already ended. Each comes in as a past tenant and is
+                never charged rent. If the tenant stayed on, write MTM as the lease end.
+              </p>
+            )}
           </div>
 
           {hasTenants && (
@@ -1223,6 +1239,13 @@ function RentRollImportDialog({
                 {`This month's rent was charged on ${summary.createdCharges ?? 0} of the new leases`}
                 {summary.monthAlreadyPaidLeases ? ` and recorded as already paid on ${summary.monthAlreadyPaidLeases}` : ""}.
               </p>
+              {([
+                [summary.endedLeases, "already ended, so the tenant is a past tenant and pays no rent"],
+                [summary.futureStartLeases, "not started yet, so this month was not charged"],
+                [summary.partialPeriodLeases, "starting or ending partway through this month, so this month was not charged"],
+              ] as const).filter(([n]) => !!n).map(([n, why]) => (
+                <p key={why} className="mt-1" data-testid="import-result-uncharged">{`${n} of the leases: ${why}.`}</p>
+              ))}
               {Array.isArray(summary.skippedRows) && summary.skippedRows.length > 0 && (
                 <p className="text-muted-foreground mt-1">
                   {summary.skippedRows.length} rows were skipped, so no tenancy was created for them.

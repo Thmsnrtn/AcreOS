@@ -64,7 +64,7 @@ import { routeParam } from "./utils/routeParams";
 import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { IMPORTED_LEASE_NOTE, planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
-import { RENT_ROLL_MAX_ROWS } from "@shared/rental/unitInventory";
+import { RENT_ROLL_LABEL_MAX, RENT_ROLL_MAX_ROWS } from "@shared/rental/unitInventory";
 import { clock } from "./utils/clock";
 
 /**
@@ -91,7 +91,7 @@ const unitSchema = z.object({
   // waves it through and the building ends up with two 3Bs — both of which sit
   // in the occupancy denominator. Every write site trims through
   // `normalizeUnitLabel` (server/routes-rentals.ts).
-  unit: z.string().trim().min(1).max(64),
+  unit: z.string().trim().min(1).max(RENT_ROLL_LABEL_MAX),
   tenantFirst: z.string().optional(),
   tenantLast: z.string().optional(),
   email: z.string().email().optional().or(z.literal("")),

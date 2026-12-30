@@ -389,6 +389,8 @@ export const RENT_ROLL_COLUMNS = [
   "deposit", "lease start", "lease end", "email", "phone",
 ] as const;
 const SHORT_COLUMNS = 4;
+/** The longest unit label the import takes. */
+export const RENT_ROLL_LABEL_MAX = 64;
 
 export interface RentRollPasteRow {
   unit: string;
@@ -442,6 +444,7 @@ export function parseRentRollPaste(text: string): RentRollPasteResult {
     while (tabbed && cols.length > SHORT_COLUMNS && cols[cols.length - 1] === "") cols.pop();
     const [label, first = "", last = "", rentText = "", depositText = "", startText = "", endText = "", email = "", phone = ""] = cols;
     if (label === "") return refuse("no label in the first column.");
+    if (label.length > RENT_ROLL_LABEL_MAX) return refuse(`the label is ${label.length} characters long. Shorten it to ${RENT_ROLL_LABEL_MAX} or fewer.`);
     // Five columns almost always mean a thousands separator inside the rent
     // ("$1,400"), which would otherwise be read as a rent of $1 — silently, and
     // onto a real tenancy. REFUSE and name the cause rather than repair it: a

@@ -13,9 +13,10 @@
 - The screen asks whether this month's rent has already been paid, and does not import until that is answered. "Yes" keeps the month on each ledger as a voided charge: nothing is owed, no job posts it, and one tenant's can be charged again on the Rent roll.
 - Rows can carry nine columns, copied from a spreadsheet or typed with commas. The last five can be left off. Dates can be written 8/31/2027, and "MTM" means no end date.
 - Each row is shown as it was read before anything is sent. A row that does not fit is refused by line, with the reason.
-- The result says how many leases were charged this month's rent.
+- A lease whose end date has passed is marked before the roll is sent, with what to write if the tenant stayed on. It comes in as a past lease and is never charged.
+- The result says how many leases were charged this month's rent, and why any others were not.
 
-**Proof.** `padInventory.test.ts` covers the columns, `rentRollImportDates.realdb.test.ts` drives the real route on a real database, and `rentalLeadPaintAndStays.test.tsx` runs the real screen. Fourteen deliberate breaks each fail a test. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `padInventory.test.ts` covers the columns, `rentRollImportDates.realdb.test.ts` drives the real route on a real database, and `rentalLeadPaintAndStays.test.tsx` runs the real screen. Eighteen deliberate breaks each fail a test. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
 

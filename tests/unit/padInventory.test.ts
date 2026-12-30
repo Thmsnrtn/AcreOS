@@ -486,6 +486,7 @@ describe("the rent-roll paste — the importer's first driver", () => {
     ["1A, Ann, Ito, 1,400, 1400, 2026-02-01, 2027-08-31, a@example.test", /"1400" is not a lease start date/],
     ["1A, Ann, Ito, ", /no rent\. Type 0/],
     ["1A, Ann, Ito, 1400 weekly", /not a rent amount/],
+    [`${"1".repeat(65)}, Ann, Ito, 1400`, /the label is 65 characters long\. Shorten it to 64/],
     ["1A\tAnn\tIto\t1,40", /not a rent amount/],
     ["1A, Ann, Ito, 1400, one month, , , , ", /not a deposit amount/],
     ["1A, Ann, Ito, 1400, , 2027-02-30, , , ", /"2027-02-30" is not a lease start date/],

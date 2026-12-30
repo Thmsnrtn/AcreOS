@@ -324,6 +324,34 @@ describe("the rent-roll import's result", () => {
     expect(result.textContent).toContain("charged on 0 of the new leases and recorded as already paid on 2.");
   });
 
+  it("warns before it is sent that a lease already over is never charged, and says so in the result", async () => {
+    const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
+    answers.import = { status: 201, body: { createdUnits: 3, createdLeases: 2, createdTenants: 2, createdCharges: 0, endedLeases: 1, partialPeriodLeases: 1, futureStartLeases: 0 } };
+    await mount(React.createElement(UnitsPanel, { initialPropertyId: 42, businessType: "buy_and_hold" }));
+    await click(byId("button-import-rent-roll"));
+    const paste = async (text: string) => {
+      const rows = document.getElementById("import-rows") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, text);
+        rows.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    // No end date, one ahead, and an empty unit: nothing to warn about.
+    await paste("1A, Ann, Ito, 1400, , 2024-09-01, MTM, , \n2B, Lee, Fox, 1350, , , 2099-08-31, , \n3C, , , 900, , , 2025-08-31, , ");
+    expect(byId("import-leases-over")).toBeNull();
+    await paste("1A, Ann, Ito, 1400, , 2024-09-01, 2025-08-31, , \n2B, Lee, Fox, 1350, , , 2099-08-31, , ");
+    expect(byId("import-leases-over")!.textContent).toContain("1 lease has already ended.");
+    expect(byId("import-leases-over")!.textContent).toContain("If the tenant stayed on, write MTM");
+    expect(byId("import-rows-read")!.textContent).toBe("1A: Ann Ito, $1,400.00 a month, from 2024-09-01, to 2025-08-31 (already ended, no rent)2B: Lee Fox, $1,350.00 a month, to 2099-08-31");
+    await click(byId("radio-import-month-owed"));
+    await click(byId("button-import-rent-roll-submit"));
+    const lines = [...document.querySelectorAll('[data-testid="import-result-uncharged"]')].map((p) => p.textContent);
+    expect(lines).toEqual([
+      "1 of the leases: already ended, so the tenant is a past tenant and pays no rent.",
+      "1 of the leases: starting or ending partway through this month, so this month was not charged.",
+    ]);
+  });
+
   it("asks for the state when the property has none", async () => {
     property = { ...property, state: null };
     const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
