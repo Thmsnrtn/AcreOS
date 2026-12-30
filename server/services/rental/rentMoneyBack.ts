@@ -9,7 +9,8 @@
  *  - A REFUND is booked when Stripe reports it. The payment is reversed on the
  *    day the money went back, and what the tenant did not get back is recorded
  *    again beside it, on the months it had paid. A part refund reopens only
- *    what was refunded, and never moves paid rent to another month.
+ *    what was refunded, and never moves paid rent to another month. Credit the
+ *    tenant has from another payment is then used on what is open.
  *  - A DISPUTE is told to the landlord when it opens and when it closes. A lost
  *    one is not booked by itself: whether it changes the books is the
  *    landlord's call, as it is for a note payment (connectDisputes.ts). Voiding
@@ -27,8 +28,8 @@ import { db } from "../../db";
 import { clock } from "../../utils/clock";
 import { logger } from "../../utils/logger";
 import { orgToday } from "../../utils/orgToday";
-import type { RentLedgerTx } from "./paymentPosting";
-import { MONEY_BACK_ASKED_RULE, MONEY_KEPT_RULE, voidOperationKey, voidRentPayment, type VoidedRentPayment } from "./paymentVoid";
+import { applyHeldRentCredit, lockRentLedger, type AppliedHeldCredit, type RentLedgerTx } from "./paymentPosting";
+import { chargesAfterCredit, MONEY_BACK_ASKED_RULE, MONEY_KEPT_RULE, reverseRentPayment, voidOperationKey, type VoidedRentPayment } from "./paymentVoid";
 
 const RENT_DISPUTE_EVENT_ID = "finance.rent_dispute";
 
@@ -40,6 +41,8 @@ interface BookedMoneyBack extends VoidedRentPayment {
   returnedCents: number;
   /** The part of the payment the landlord still has, recorded again. Null when all of it went back. */
   kept: RentPayment | null;
+  /** What the tenant's other credit did about the rent this reopened. */
+  credit: AppliedHeldCredit;
 }
 
 /**
@@ -51,9 +54,11 @@ export async function bookRentMoneyBack(
   input: { organizationId: number; paymentIntentId: string; goneBackCents: number; on: string; why: string; askedStripe: boolean },
 ): Promise<BookedMoneyBack | null> {
   const mine = and(eq(rentPayments.organizationId, input.organizationId), eq(rentPayments.stripePaymentIntentId, input.paymentIntentId));
+  const [first] = await tx.select({ leaseId: rentPayments.leaseId }).from(rentPayments).where(mine).limit(1);
+  if (!first) return null;
   // Lock first, read second: a refund that waited here must see the rows the
   // one before it wrote.
-  await tx.select({ id: rentPayments.id }).from(rentPayments).where(mine).orderBy(asc(rentPayments.createdAt), asc(rentPayments.id)).for("update");
+  await lockRentLedger(tx, { organizationId: input.organizationId, leaseId: first.leaseId });
   const rows = await tx.select().from(rentPayments).where(mine).orderBy(asc(rentPayments.createdAt), asc(rentPayments.id));
   const paid = Math.max(0, ...rows.map((r) => r.amountCents));
 
@@ -71,23 +76,25 @@ export async function bookRentMoneyBack(
   if (returnedCents <= 0) return null;
 
   const from = `the ${dollars(standing.amountCents)} payment of ${String(standing.receivedAt).slice(0, 10)}`;
-  const reversed = await voidRentPayment(tx, {
+  const reversed = await reverseRentPayment(tx, {
     organizationId: input.organizationId,
     paymentId: standing.id,
     reason: input.why,
     moneyWentBack: { on: input.on, note: `${dollars(returnedCents)} of ${from} went back to the tenant: ${input.why}`, askedStripe: input.askedStripe },
   });
   const keptCents = standing.amountCents - returnedCents;
-  if (keptCents === 0) return { ...reversed, returnedCents, kept: null };
-
-  const kept = await recordWhatStayed(tx, {
-    reversed,
-    keptCents,
-    on: input.on,
-    paymentIntentId: input.paymentIntentId,
-    notes: `What is left of ${from} after ${dollars(returnedCents)} went back to the tenant.`,
-  });
-  return { ...reversed, returnedCents, kept };
+  const kept =
+    keptCents === 0
+      ? null
+      : await recordWhatStayed(tx, {
+          reversed,
+          keptCents,
+          on: input.on,
+          paymentIntentId: input.paymentIntentId,
+          notes: `What is left of ${from} after ${dollars(returnedCents)} went back to the tenant.`,
+        });
+  const credit = await applyHeldRentCredit(tx, { organizationId: input.organizationId, leaseId: reversed.original.leaseId });
+  return { ...reversed, charges: chargesAfterCredit(reversed.charges, credit), returnedCents, kept, credit };
 }
 
 /**

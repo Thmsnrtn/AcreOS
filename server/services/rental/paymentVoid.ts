@@ -21,8 +21,14 @@
  *
  * The reversal's `operation_key` is `void:<paymentId>`. The existing unique
  * index on (organization_id, operation_key) makes a second void of the same
- * payment impossible, and the original row is locked FOR UPDATE first, so two
- * voids at once serialize.
+ * payment impossible, and the lease's ledger is locked first, so two voids at
+ * once serialize.
+ *
+ * The months it reopens may be months the tenant has other money for: credit
+ * held from a different payment. `voidRentPayment` puts that credit on them,
+ * by the rule every correction uses (`applyHeldRentCredit`). It used to wait
+ * for the next month's rent to be posted, and the reopened month was called
+ * late, and offered a late fee, with the tenant's money already in hand.
  *
  * Not voidable here:
  *  - a payment collected through the landlord's Stripe checkout: that money
@@ -37,7 +43,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { rentCharges, rentPaymentAllocations, rentPayments, type RentPayment } from "@shared/schema";
 import { clock } from "../../utils/clock";
-import type { RentLedgerTx } from "./paymentPosting";
+import { applyHeldRentCredit, lockRentLedger, type AppliedHeldCredit, type RentLedgerTx } from "./paymentPosting";
 
 const VOID_ORDER_RULE = "void_reversal";
 /** The order rule on a reversal written because the money went back to the tenant. */
@@ -50,7 +56,7 @@ export const MONEY_KEPT_RULE = "money_kept";
 /** The operation key of the reversal that voids `paymentId`. */
 export const voidOperationKey = (paymentId: string): string => `void:${paymentId}`;
 
-/** True for a reversal row written by `voidRentPayment`. */
+/** True for a reversal row written by `reverseRentPayment`. */
 export const isVoidReversal = (p: Pick<RentPayment, "operationKey">): boolean =>
   typeof p.operationKey === "string" && p.operationKey.startsWith("void:");
 
@@ -86,25 +92,45 @@ export interface VoidedRentPayment {
   lines: Array<{ chargeId: string; rent: number; fee: number; applied: number }>;
 }
 
-/**
- * MUST run inside `db.transaction(...)`: the payment and charge row locks, the
- * reversal rows and the charge updates land together or not at all.
- */
+interface ReverseRentPaymentInput {
+  organizationId: number;
+  paymentId: string;
+  reason: string;
+  /** The money itself went back to the tenant on this day (rentMoneyBack.ts). */
+  moneyWentBack?: { on: string; note: string; askedStripe: boolean };
+}
+
+/** The reopened charges as they stand once the lease's other credit has been used on them. */
+export function chargesAfterCredit(charges: VoidedCharge[], credit: AppliedHeldCredit): VoidedCharge[] {
+  const now = new Map(credit.charges.map((c) => [c.chargeId, c]));
+  return charges.map((c) => {
+    const after = now.get(c.chargeId);
+    return after ? { ...c, paidCents: after.paidCents, balanceCents: after.balanceCents } : c;
+  });
+}
+
+/** Void a mis-recorded payment. MUST run inside `db.transaction(...)`. */
 export async function voidRentPayment(
   tx: RentLedgerTx,
-  input: {
-    organizationId: number;
-    paymentId: string;
-    reason: string;
-    /** The money itself went back to the tenant on this day (rentMoneyBack.ts). */
-    moneyWentBack?: { on: string; note: string; askedStripe: boolean };
-  },
-): Promise<VoidedRentPayment> {
-  const [original] = await tx
-    .select()
-    .from(rentPayments)
-    .where(and(eq(rentPayments.id, input.paymentId), eq(rentPayments.organizationId, input.organizationId)))
-    .for("update");
+  input: Omit<ReverseRentPaymentInput, "moneyWentBack">,
+): Promise<VoidedRentPayment & { credit: AppliedHeldCredit }> {
+  const reversed = await reverseRentPayment(tx, input);
+  const credit = await applyHeldRentCredit(tx, { organizationId: input.organizationId, leaseId: reversed.original.leaseId });
+  return { ...reversed, charges: chargesAfterCredit(reversed.charges, credit), credit };
+}
+
+/**
+ * Take one payment off the charges it had paid, and nothing more. The caller
+ * settles what the tenant's other credit does next. MUST run inside
+ * `db.transaction(...)`: the locks, the reversal rows and the charge updates
+ * land together or not at all.
+ */
+export async function reverseRentPayment(tx: RentLedgerTx, input: ReverseRentPaymentInput): Promise<VoidedRentPayment> {
+  const mine = and(eq(rentPayments.id, input.paymentId), eq(rentPayments.organizationId, input.organizationId));
+  const [found] = await tx.select({ leaseId: rentPayments.leaseId }).from(rentPayments).where(mine);
+  if (!found) throw new RentPaymentVoidRefused("NOT_FOUND", "Payment not found");
+  await lockRentLedger(tx, { organizationId: input.organizationId, leaseId: found.leaseId });
+  const [original] = await tx.select().from(rentPayments).where(mine).for("update");
   if (!original) throw new RentPaymentVoidRefused("NOT_FOUND", "Payment not found");
   if (isVoidReversal(original) || original.amountCents < 0) {
     throw new RentPaymentVoidRefused("IS_REVERSAL", "This row is itself a void; it cannot be voided.");
