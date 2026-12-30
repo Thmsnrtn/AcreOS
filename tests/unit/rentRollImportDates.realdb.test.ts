@@ -224,4 +224,42 @@ describe.runIf(realDbAvailable)("rent-roll import: lease dates are days, in orde
     expect(res.body).toMatchObject({ createdLeases: 1, createdCharges: 1, partialPeriodLeases: 0 });
     expect(await chargesOn(parcel)).toBe(1);
   });
+
+  it("a month the seller already collected is kept as nothing owed: not charged, not posted by the daily job, and chargeable again for one tenant", async () => {
+    const { db } = await import("../../server/db");
+    const { rentCharges, rentalLeases } = await import("@shared/schema");
+    const { and, eq } = await import("drizzle-orm");
+    const { previewScheduledCharges } = await import("../../server/services/rental/rentChargeGenerator");
+    const { chargeVoidedMonthAgain } = await import("../../server/services/rental/chargeCorrections");
+    const parcel = await newParcel("already-paid");
+    const res = await post(`/api/parcels/${parcel}/rent-roll/import`, {
+      ...roll([
+        row({ unit: "P", leaseStart: "2025-03-01", leaseEnd: "2099-02-28", securityDepositCents: 150000 }),
+        row({ unit: "Q", tenantFirst: "Lee" }),
+        row({ unit: "R", tenantFirst: "Kim", leaseStart: monthStartAhead(2) }),
+      ]),
+      currentMonthRent: "already_paid",
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ createdLeases: 3, createdCharges: 0, monthAlreadyPaidLeases: 2, futureStartLeases: 1 });
+
+    const rows = await db.select({ unit: rentalLeases.unitLabel, leaseId: rentalLeases.id, charge: rentCharges })
+      .from(rentCharges).innerJoin(rentalLeases, eq(rentalLeases.id, rentCharges.leaseId))
+      .where(and(eq(rentalLeases.propertyId, parcel), eq(rentCharges.organizationId, orgId))).orderBy(rentalLeases.unitLabel);
+    expect(rows.map((r) => r.unit)).toEqual(["P", "Q"]);
+    for (const { charge } of rows) {
+      expect(charge).toMatchObject({
+        chargedForMonth: monthStartAhead(0), amountCents: 0, balanceCents: 0, paidCents: 0, legalPosture: "ok",
+        voidedBy: "test-operator", voidReason: "Already paid when this rent roll was imported.", voidedAmountCents: 120000,
+      });
+      expect(charge.voidedAt).toBeInstanceOf(Date);
+    }
+    const due = async (throughDate: string) =>
+      (await previewScheduledCharges({ organizationId: orgId, throughDate, leaseId: rows[0].leaseId, fromTrackedMonth: true })).leases.flatMap((l) => l.create.map((c) => c.chargedForMonth));
+    expect(await due(monthDayAhead(28, 0))).toEqual([]);
+    expect(await due(monthStartAhead(1))).toEqual([monthStartAhead(1)]);
+
+    const again = await db.transaction((tx) => chargeVoidedMonthAgain(tx, { organizationId: orgId, chargeId: rows[1].charge.id, amountCents: 120000, timeZone: null }));
+    expect(again.charge).toMatchObject({ amountCents: 120000, balanceCents: 120000, voidedAt: null });
+  });
 });
