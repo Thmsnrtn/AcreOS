@@ -169,7 +169,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/routes-lifecycle.ts", owner: "POST /api/founder/pre-churn/sweep", shape: "builder", n: 1, cls: "deliberate", why: "founder pre-churn: most recent lead CREATED is an activity signal" },
   { file: "server/routes-notes.ts", owner: "loadServicedNoteForPayoff", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record: servicing continues if the lead is deleted" },
   { file: "server/routes-notes.ts", owner: "resolveNotePaymentWorkflowFields", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record: servicing continues if the lead is deleted" },
-  { file: "server/routes-organization.ts", owner: "POST /api/organization/invitations/accept", shape: "builder", n: 1, cls: "deliberate", why: "does the shadow org hold any data: a trashed (restorable) lead is still data" },
   { file: "server/routes-subdivisions.ts", owner: "PATCH /api/lots/:childId", shape: "builder", n: 1, cls: "by-id", why: "existence check of a named borrower id" },
   { file: "server/services/channelStop.ts", owner: "recordChannelStops", shape: "builder", n: 1, cls: "compliance", why: "locks the lead that asked for no calls or letters; a deleted lead can be restored, and must stay stopped" },
   { file: "server/services/achAutopay.ts", owner: "resolveAchPaymentReceivedContext", shape: "builder", n: 1, cls: "by-id", why: "a note's borrower of record" },

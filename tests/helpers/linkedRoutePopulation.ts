@@ -210,7 +210,6 @@ export const LINKED_REVIEWED: Record<string, { kind: "no_person" | "gate" | "own
   "server/routes-leads.ts POST /api/leads": { kind: "own", why: "returns the lead this request adds" },
   "server/routes-onboarding.ts POST /complete": { kind: "no_person", why: "writes the organization's own settings; names no lead" },
   "server/routes-onboarding.ts GET /checklist-status": { kind: "no_person", why: "whether each setup step has been done" },
-  "server/routes-organization.ts POST /api/organization/invitations/accept": { kind: "own", why: "the invitation whose token the request carries" },
   "server/routes-pax-insights.ts GET /greeting": { kind: "no_person", why: "names a state the organization works in; names no person" },
   "server/routes-platform-features.ts GET /api/pipeline/throughput": { kind: "no_person", why: FIGURES },
   "server/routes-tax-researcher.ts GET /county-summary": { kind: "no_person", why: FIGURES },
