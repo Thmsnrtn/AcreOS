@@ -88,7 +88,7 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
     app.use(express.json());
     (await import("../../server/routes-billing")).registerBillingRoutes(app);
     (await import("../../server/routes-finance")).registerFinanceRoutes(app);
-    const [org] = await db.insert(schema.organizations).values({ name: `${tag}-org`, slug: `${tag}-org`, ownerId, timezone: "America/Denver" } as never).returning();
+    const [org] = await db.insert(schema.organizations).values({ name: `${tag}-org`, slug: `${tag}-org`, ownerId, timezone: "America/Denver", subscriptionTier: "scale" } as never).returning();
     orgId = org.id;
     await db.insert(schema.teamMembers).values({ organizationId: orgId, userId: ownerId, role: "owner", isActive: true } as never);
     await db.insert(schema.organizationIntegrations).values({ organizationId: orgId, provider: "stripe_connect", isEnabled: true, credentials: { stripeConnectAccountId: account } } as never);
@@ -131,6 +131,24 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
     expect(res.body.message).toMatch(/isn't taking payments/);
     expect((await asks(id)).body.refusal).toEqual({ reason: "note_not_taking_payments", message: res.body.message });
     expect(stripe.links.size).toBe(0);
+  });
+
+  // The staging smoke pays a note through its link. It made the note and asked
+  // for the link without originating it, which works on no lender's note.
+  it("the staging smoke's own note takes a link for one monthly payment once it is originated", async () => {
+    // @ts-expect-error — plain ESM script module with no type declarations
+    const { fixtureNoteCreateBody, fixtureOriginateBody } = await import("../../scripts/lib/stripe-land-smoke-cleanup.mjs");
+    const created = await as(request(app).post("/api/notes").send(fixtureNoteCreateBody()));
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    expect((await link(id)).status).toBe(400);
+    const originated = await as(request(app).post(`/api/notes/${id}/originate`).send(fixtureOriginateBody()));
+    expect(originated.status).toBe(200);
+    const res = await link(id);
+    expect(res.status).toBe(200);
+    expect(res.body.paymentLink).toMatch(/^https:/);
+    expect(res.body.amountCents).toBe(Math.round(Number((await noteRow(id)).monthlyPayment) * 100));
+    expect(charge(res.body.paymentLinkId)).toBe(68_710);
   });
 
   it("makes no link while an autopay debit is clearing", async () => {

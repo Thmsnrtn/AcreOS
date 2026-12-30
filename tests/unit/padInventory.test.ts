@@ -458,6 +458,56 @@ describe("the rent-roll paste — the importer's first driver", () => {
     expect(errors[0]).toMatch(/5 columns, expected 4/);
     expect(errors[0]).toMatch(/thousands separator/i);
   });
+
+  it("reads all nine columns, from a spreadsheet (tabs) or typed with commas", () => {
+    const want = {
+      unit: "Lot 1", tenantFirst: "Maria", tenantLast: "Lopez", rentCents: 140000, isVacant: false,
+      securityDepositCents: 1250050, leaseStart: "2026-02-01", leaseEnd: "2027-08-31", email: "maria@example.test", phone: "555 0100",
+    };
+    const cells = ["Lot 1", "Maria", "Lopez", "$1,400.00", "$12,500.50", "2/1/2026", "8/31/2027", "maria@example.test", "555 0100"];
+    expect(parseRentRollPaste(cells.join("\t"))).toEqual({ rows: [want], errors: [] });
+    expect(parseRentRollPaste("Lot 1, Maria, Lopez, 1400, 12500.50, 2026-02-01, 2027-08-31, maria@example.test, 555 0100")).toEqual({ rows: [want], errors: [] });
+  });
+
+  it("keeps a spreadsheet's empty cells in place, and a month-to-month lease has no end", () => {
+    const { rows, errors } = parseRentRollPaste("1A\tAnn\tIto\t900\t\t\tMTM\n1B\t\t\t950\t\t\t\t\t\t\t");
+    expect(errors).toEqual([]);
+    expect(rows).toEqual([
+      { unit: "1A", tenantFirst: "Ann", tenantLast: "Ito", rentCents: 90000, isVacant: false },
+      { unit: "1B", rentCents: 95000, isVacant: true },
+    ]);
+    // An empty label is the first cell, not a reason to read the next one as the label.
+    expect(parseRentRollPaste("\tAnn\tIto\t900").errors[0]).toMatch(/no label/);
+  });
+
+  it.each([
+    ["1A, Ann Ito, 1400", /3 columns, expected 4 or 9/],
+    ["1A, Ann, Ito, 1,400, 1400, 2026-02-01, 2027-08-31, a@example.test, 1", /10 columns/],
+    ["1A, Ann, Ito, 1,400, 1400, 2026-02-01, 2027-08-31, a@example.test", /"1400" is not a lease start date/],
+    ["1A, Ann, Ito, ", /no rent\. Type 0/],
+    ["1A, Ann, Ito, 1400 weekly", /not a rent amount/],
+    [`${"1".repeat(65)}, Ann, Ito, 1400`, /the label is 65 characters long\. Shorten it to 64/],
+    ["1A\tAnn\tIto\t1,40", /not a rent amount/],
+    ["1A, Ann, Ito, 1400, one month, , , , ", /not a deposit amount/],
+    ["1A, Ann, Ito, 1400, , 2027-02-30, , , ", /"2027-02-30" is not a lease start date/],
+    ["1A, Ann, Ito, 1400, , , 8\/31\/27, , ".replace(/\\/g, ""), /"8\/31\/27" is not a lease end date/],
+    ["1A, Ann, Ito, 1400, , 2027-02-01, 2026-02-01, , ", /ends before it starts/],
+    ["1A, Ann, Ito, 1400, , , , not an email, ", /is not an email address/],
+  ])("names what is wrong with %j and reads nothing from it", (line, why) => {
+    const { rows, errors } = parseRentRollPaste(line);
+    expect(rows).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(why);
+  });
+
+  it("refuses a second line for one unit, whose tenant the import would leave out, and more rows than one import takes", () => {
+    expect(parseRentRollPaste("1A, Ann, Ito, 1400\n1B, , , 900\n1A, Lee, Fox, 1400").errors).toEqual([
+      'Line 3: "1A" is already on line 1. Use one line each, and add a second tenant to the lease afterwards.',
+    ]);
+    const many = (n: number) => parseRentRollPaste(Array.from({ length: n }, (_, i) => `${i}, , , 900`).join("\n")).errors;
+    expect(many(200)).toEqual([]);
+    expect(many(201)).toEqual(["201 rows. One import takes 200, so bring in the rest in a second one."]);
+  });
 });
 
 // ---------------------------------------------------------------------------

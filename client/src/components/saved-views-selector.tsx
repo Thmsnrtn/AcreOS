@@ -31,6 +31,9 @@ import { ChevronDown, Plus, Star, Trash2, Settings, Eye, EyeOff, Check } from "l
 import type { SavedView, CustomFieldEntityType } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
 
+/** `mayChange`: the server lets only a view's maker delete it, so only they are offered it. */
+type ListedView = SavedView & { mayChange?: boolean };
+
 interface SavedViewsSelectorProps {
   entityType: CustomFieldEntityType;
   currentFilters?: Record<string, any>;
@@ -94,7 +97,7 @@ export function SavedViewsSelector({
     }
   });
 
-  const { data: views = [], isSuccess: viewsLoaded } = useQuery<SavedView[]>({
+  const { data: views = [], isSuccess: viewsLoaded } = useQuery<ListedView[]>({
     queryKey: ["/api/saved-views", entityType],
     queryFn: async () => {
       const res = await fetch(`/api/saved-views?entityType=${entityType}`);
@@ -286,14 +289,16 @@ export function SavedViewsSelector({
               <Star className="w-4 h-4 mr-2" aria-hidden="true" />
               Set “{selectedView.name}” as default
             </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-destructive"
-              onClick={() => deleteMutation.mutate(selectedView.id)}
-              data-testid="button-delete-view"
-            >
-              <Trash2 className="w-4 h-4 mr-2" aria-hidden="true" />
-              Delete “{selectedView.name}”
-            </DropdownMenuItem>
+            {selectedView.mayChange && (
+              <DropdownMenuItem
+                className="text-destructive"
+                onClick={() => deleteMutation.mutate(selectedView.id)}
+                data-testid="button-delete-view"
+              >
+                <Trash2 className="w-4 h-4 mr-2" aria-hidden="true" />
+                Delete “{selectedView.name}”
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

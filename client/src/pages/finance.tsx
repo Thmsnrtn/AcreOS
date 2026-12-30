@@ -62,6 +62,7 @@ import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
 import { financeShowsNoteLedger } from "@/lib/personaFit";
 import { AtrGate } from "@/components/AtrGate";
 import { OriginationFactsPanel } from "@/components/OriginationFactsPanel";
+import { BorrowerMessagesPanel } from "@/components/notes/BorrowerMessagesPanel";
 import { useAuth } from "@/hooks/use-auth";
 import { Verbs } from "@/lib/labels";
 
@@ -1236,6 +1237,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
               facts and RMLO engagement records behind the gate. Same
               owner/admin rule as the server routes and mayRecordPayment. */}
           {mayRecordPayment ? <OriginationFactsPanel noteId={note.id} /> : null}
+          <BorrowerMessagesPanel noteId={note.id} />
           <div className="grid grid-cols-2 gap-4">
             <Card className="glass-panel">
               <CardContent className="p-4">

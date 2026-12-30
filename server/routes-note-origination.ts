@@ -44,6 +44,7 @@ import { clock } from "./utils/clock";
 import { orgTodayIso } from "./utils/orgToday";
 import { Errors } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
+import { originatedNoteId } from "./utils/originatedNoteId";
 
 /** The seller-key limitation on every counter read is the counter's own
  * SELLER_KEY_LIMITATION (ruling R3) — one sentence, stated by the service
@@ -52,14 +53,6 @@ import { routeParam } from "./utils/routeParams";
 /** The standing sentence on every RMLO engagement response. The licence itself is never checked. */
 const RMLO_COMPLETENESS_STATEMENT =
   "RangeMeridian checks only that the stated fields are complete: the originator's name, the licence identifier as the originator stated it, and the engagement date. The licence is not looked up in NMLS or any other registry, and this record says nothing about whether it exists or is current.";
-
-/** A positive integer note id on the originated book, else null (→ 404). */
-function originatedNoteId(raw: unknown): number | null {
-  const s = String(raw ?? "");
-  if (!/^[1-9][0-9]{0,9}$/.test(s)) return null;
-  const n = Number(s);
-  return Number.isSafeInteger(n) && n <= 2_147_483_647 ? n : null;
-}
 
 /**
  * Request bodies: the record's detail fields — the SAME validators as the

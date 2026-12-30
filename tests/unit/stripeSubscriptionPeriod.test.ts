@@ -163,13 +163,12 @@ describe("an invoice's subscription comes from its parent", () => {
     expect(got, "'' asserts there is a subscription and it is blank").not.toBe("");
   });
 
-  it("neither payment_failed handler reads the removed field", () => {
-    for (const rel of ["server/webhookHandlers.ts", "server/services/stripeConnect.ts"]) {
-      const code = stripComments(read(rel));
-      expect(code, `${rel} still casts an invoice to read .subscription`).not.toMatch(
-        /invoice as any\s*\)\s*\.subscription/,
-      );
-      expect(code).toMatch(/invoiceSubscriptionId\s*\(/);
-    }
+  it("no payment_failed handler reads the removed field", () => {
+    const code = stripComments(read("server/webhookHandlers.ts"));
+    expect(code, "webhookHandlers still casts an invoice to read .subscription").not.toMatch(/invoice as any\s*\)\s*\.subscription/);
+    expect(code).toMatch(/invoiceSubscriptionId\s*\(/);
+    // 2026-12-30: the endpoint for lenders' own accounts had the second one. It
+    // takes no invoice events now, so it may read no invoice at all.
+    expect(stripComments(read("server/services/stripeConnect.ts"))).not.toMatch(/invoiceSubscriptionId|Stripe\.Invoice/);
   });
 });

@@ -95,7 +95,7 @@ export default function FinancePageShell() {
           door shell does not import; the global `.acr-cc-greeting` H1 below already
           carries the Fraunces editorial identity (index.css). Visible copy and the
           activeTab-gated Import button are unchanged. */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between gap-4">
         <div>
           {/* Title only. The one explanatory sentence lives in the Notes tab's
               DoorHeading and shows only while the org has no notes — this

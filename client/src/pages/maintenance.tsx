@@ -26,6 +26,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { TableScroll } from "@/components/ui/table";
 
 interface Ticket {
   id: string;
@@ -150,7 +151,7 @@ export default function MaintenancePage() {
 
   return (
     <PageShell label="Maintenance">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Wrench className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -160,7 +161,7 @@ export default function MaintenancePage() {
             Tenant request → triage → dispatch → vendor → invoice. Vendors come from your contractor bench.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="h-9 w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -206,6 +207,7 @@ export default function MaintenancePage() {
           ) : tickets.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : tickets.data && tickets.data.tickets.length > 0 ? (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -262,6 +264,7 @@ export default function MaintenancePage() {
                 })}
               </tbody>
             </table>
+            </TableScroll>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No maintenance tickets yet.

@@ -24,7 +24,6 @@ import { shouldSimulate, recordSimulatedAction } from "./utils/simulationMode";
 import * as listingSyndication from "./services/listingSyndication";
 import { inArray } from "drizzle-orm";
 import { wsServer } from "./websocket";
-import { isLimitedMember } from "./services/noticeLeadScope";
 import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 import { clock } from "./utils/clock";
 import { effectiveTierFor } from "./services/effectiveTier";
@@ -310,10 +309,10 @@ export function registerTeamMessagingRoutes(app: Express): void {
         const allMembers = await db
           .select()
           .from(teamMembers)
-          .where(eq(teamMembers.organizationId, org.id));
+          .where(and(eq(teamMembers.organizationId, org.id), eq(teamMembers.isActive, true)));
         const convName = conversation.name ?? (conversation.isDirect ? "direct message" : "group");
-        // Someone limited to their assigned leads is not sent words from a conversation they are not in.
-        const isKeptFrom = (m: (typeof allMembers)[number]) => !participants.has(m.userId) && isLimitedMember(m);
+        // Nobody is sent words from a conversation they are not in, whatever their role (2026-12-28).
+        const isKeptFrom = (m: (typeof allMembers)[number]) => !participants.has(m.userId);
         const mentioned = allMembers.filter(m =>
           m.userId !== userId &&
           mentionedUsernames.some(u =>

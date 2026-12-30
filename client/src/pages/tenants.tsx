@@ -28,6 +28,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
 import { tenantDisplayName } from "@shared/rental/tenantName";
+import { TableScroll } from "@/components/ui/table";
 
 interface Tenant {
   id: string;
@@ -119,7 +120,7 @@ export default function TenantsPage() {
 
   return (
     <PageShell label="Tenants">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Users className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -130,7 +131,7 @@ export default function TenantsPage() {
             FCRA-discoverable fields use structured outcomes only.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="h-9 w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -199,6 +200,7 @@ export default function TenantsPage() {
           ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.tenants.length > 0 ? (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -230,6 +232,7 @@ export default function TenantsPage() {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No tenants yet. Add applicants from prospect inquiries; they convert to active when a lease starts.
