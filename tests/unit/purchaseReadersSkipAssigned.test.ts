@@ -30,6 +30,7 @@ const ASKS_THE_RULE: string[] = [
   "server/services/growth/customerOutcome.ts",
   "server/services/multiVerticalPnL.ts",
   "server/services/portfolioPnl.ts",
+  "server/storage/assignmentFees.ts",
   "server/storage/dealRepo.ts",
   "server/storage/parcelAtClose.ts",
 ];
@@ -46,7 +47,8 @@ const NOT_A_PURCHASE: Record<string, string> = {
   "shared/outcomes/customerOutcome.ts": "Folds rows its server reader loaded; `assignedAway` is a required field of each, and it leaves those out.",
 };
 
-const RULE = /^(dealsAssignedAway|contractWasAssignedAway)$/;
+// 2026-12-28: `readAssignmentFees` asks the rule and answers `priceNotCounted`.
+const RULE = /^(dealsAssignedAway|contractWasAssignedAway|readAssignmentFees)$/;
 
 /** Does this source test a deal type against "acquisition"? Parsed, so a comment never counts. */
 function readsAcquisitions(sf: ts.SourceFile): boolean {

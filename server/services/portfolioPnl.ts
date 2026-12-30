@@ -7,6 +7,7 @@
  *   - Total acquisition costs (closed deals)
  *   - Total sales proceeds (wholesale exits)
  *   - Total interest income (seller-financed notes)
+ *   - Assignment fees (contracts assigned to a buyer)
  *   - Net profit by year and month
  *   - Cash-on-cash return and annualized IRR
  *   - Pipeline value at each stage
@@ -24,7 +25,7 @@ import { ACTIVE_DEAL_STATUSES, CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pi
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
-import { dealsAssignedAway } from "../storage/assignedAway";
+import { readAssignmentFees } from "../storage/assignmentFees";
 import { dayIn, dayStartsAt, recordedDay } from "@shared/dates/periods";
 import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 export interface PnlPeriod {
@@ -32,6 +33,7 @@ export interface PnlPeriod {
   acquisitionCost: number;
   saleProceeds: number;
   interestIncome: number;
+  assignmentFees: number;
   otherIncome: number;
   totalRevenue: number;
   grossProfit: number;
@@ -47,13 +49,19 @@ export interface PortfolioPnlReport {
     acquisitionCost: number;
     saleProceeds: number;
     interestIncome: number;
+    /** Fees on contracts assigned to a buyer, in the period the deal closed. In revenue and net profit. */
+    assignmentFees: number;
     totalRevenue: number;
     netProfit: number;
-    cocReturn: number; // (netProfit / acquisitionCost)
+    // Both returns measure money put into land. An assigned contract took none,
+    // so its fee is in neither.
+    cocReturn: number; // ((netProfit - assignmentFees) / acquisitionCost)
     irr: number | null; // annualized IRR estimate
   };
-  /** Closed deals whose contract was assigned to a buyer: no purchase, and the fee is not in these totals. */
+  /** Closed deals whose contract was assigned to a buyer: each one a fee, not a purchase or a sale. */
   dealsAssigned: number;
+  /** Closed deals left out as the other half of an assigned trade, so its money is counted once. */
+  dealsCountedAsFee: number;
   pipeline: {
     stage: string;
     count: number;
@@ -152,8 +160,10 @@ export async function getPortfolioPnl(
   });
 
   // A contract assigned to a buyer closes, but the organization never paid its
-  // price: counting it charged a wholesaler for land they did not buy.
-  const assignedAway = await dealsAssignedAway(orgId, closedDeals.filter((d) => d.type === "acquisition"));
+  // price: counting it charged a wholesaler for land they did not buy. What it
+  // earned is the fee.
+  const { earned, otherHalves, priceNotCounted } = await readAssignmentFees(orgId, timeZone);
+  const feesInPeriod = earned.flatMap((f) => (f.day !== null && f.day >= fromDay && f.day <= toDay ? [{ ...f, day: f.day }] : []));
 
   // Interest income from note payments
   const notePayments = await db
@@ -183,6 +193,7 @@ export async function getPortfolioPnl(
         acquisitionCost: 0,
         saleProceeds: 0,
         interestIncome: 0,
+        assignmentFees: 0,
         otherIncome: 0,
         totalRevenue: 0,
         grossProfit: 0,
@@ -202,7 +213,7 @@ export async function getPortfolioPnl(
   let totalSaleCents = 0;
 
   for (const deal of closedDeals) {
-    if (assignedAway.has(deal.id)) continue;
+    if (priceNotCounted.has(deal.id)) continue;
     const date = new Date(deal.closedAt);
     const label = periodLabel(deal.day, granularity);
     const period = ensurePeriod(label);
@@ -222,6 +233,12 @@ export async function getPortfolioPnl(
       totalSaleCents += priceCents;
       cashFlows.push({ amount: priceCents / 100, at: date });
     }
+  }
+
+  let totalFeeCents = 0;
+  for (const fee of feesInPeriod) {
+    ensurePeriod(periodLabel(fee.day, granularity)).assignmentFees += fee.feeCents;
+    totalFeeCents += fee.feeCents;
   }
 
   let totalInterestCents = 0;
@@ -244,12 +261,13 @@ export async function getPortfolioPnl(
 
   // Compute period totals — converting the accumulated cents to dollars.
   for (const period of periodMap.values()) {
-    const revenueCents = period.saleProceeds + period.interestIncome + period.otherIncome;
+    const revenueCents = period.saleProceeds + period.interestIncome + period.assignmentFees + period.otherIncome;
     const profitCents = revenueCents - period.acquisitionCost;
     period.grossMargin = revenueCents > 0 ? profitCents / revenueCents : 0;
     period.acquisitionCost = period.acquisitionCost / 100;
     period.saleProceeds = period.saleProceeds / 100;
     period.interestIncome = period.interestIncome / 100;
+    period.assignmentFees = period.assignmentFees / 100;
     period.otherIncome = period.otherIncome / 100;
     period.totalRevenue = revenueCents / 100;
     period.grossProfit = profitCents / 100;
@@ -257,6 +275,8 @@ export async function getPortfolioPnl(
   const totalAcquisition = totalAcquisitionCents / 100;
   const totalSale = totalSaleCents / 100;
   const totalInterest = totalInterestCents / 100;
+  const totalFees = totalFeeCents / 100;
+  const totalRevenue = (totalSaleCents + totalInterestCents + totalFeeCents) / 100;
 
   // Notes receivable summary
   const [noteSummary] = await db
@@ -288,8 +308,8 @@ export async function getPortfolioPnl(
     )
     .groupBy(deals.status);
 
-  const netProfit = totalSale + totalInterest - totalAcquisition;
-  const cocReturn = totalAcquisition > 0 ? netProfit / totalAcquisition : 0;
+  const netProfit = (totalSaleCents + totalInterestCents + totalFeeCents - totalAcquisitionCents) / 100;
+  const cocReturn = totalAcquisition > 0 ? (netProfit - totalFees) / totalAcquisition : 0;
   const irr = xirr(cashFlows);
 
   return {
@@ -299,12 +319,14 @@ export async function getPortfolioPnl(
       acquisitionCost: totalAcquisition,
       saleProceeds: totalSale,
       interestIncome: totalInterest,
-      totalRevenue: totalSale + totalInterest,
+      assignmentFees: totalFees,
+      totalRevenue,
       netProfit,
       cocReturn,
       irr,
     },
-    dealsAssigned: assignedAway.size,
+    dealsAssigned: feesInPeriod.length,
+    dealsCountedAsFee: closedDeals.filter((d) => otherHalves.has(d.id)).length,
     pipeline: pipelineRows.map(r => ({
       stage: r.stage ?? "unknown",
       count: Number(r.dealCount),

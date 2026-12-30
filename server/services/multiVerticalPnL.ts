@@ -27,18 +27,22 @@ import {
   rentalLeases,
   rentPayments,
 } from "@shared/schema";
-import { and, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { clock } from "../utils/clock";
 import { orgTodayIso } from "../utils/orgToday";
 import { addDaysIso } from "@shared/dates/calendar";
 import { realRentPayment } from "./onboarding/sampleFilters";
 import { liveNote } from "../storage/liveNotes";
-import { dealsAssignedAway } from "../storage/assignedAway";
+import { readAssignmentFees } from "../storage/assignmentFees";
+import { centsFromDecimal } from "@shared/finance/cents";
+import { recordedDay } from "@shared/dates/periods";
 import { CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 
 export interface VerticalPnL {
   vertical: string;
   revenueCents: number;
+  /** Assignment fees, already inside revenueCents. Only on the land line, where assigned contracts are. */
+  assignmentFeesCents?: number;
   costsCents: number;
   netCents: number;
   trailing30Days: { revenueCents: number; costsCents: number };
@@ -57,7 +61,7 @@ export interface MultiVerticalPnL {
  * Aggregate P&L per vertical for a single org.
  *
  * Vertical-specific revenue + costs come from existing tables:
- *   - Land (deals + properties): deals.cashOffer / deals.assignmentFee
+ *   - Land: the agreed price of closed deals, plus fees on assigned contracts
  *   - Notes: notes.amountFinanced + rent_payments / amortization-derived
  *   - BH (rentalLeases): rent_payments
  *
@@ -67,8 +71,6 @@ export interface MultiVerticalPnL {
 export async function aggregateMultiVerticalPnL(orgId: number): Promise<MultiVerticalPnL> {
   const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
   if (!org) throw new Error(`Organization ${orgId} not found`);
-
-  const thirtyDaysAgo = new Date(clock.nowMs() - 30 * 24 * 60 * 60 * 1000);
 
   const activePacks = await db
     .select()
@@ -81,40 +83,47 @@ export async function aggregateMultiVerticalPnL(orgId: number): Promise<MultiVer
   const verticals: VerticalPnL[] = [];
 
   // Land vertical (always-on per current product shape).
-  // TODO(tsc): deals has no assignmentFee or cashOffer columns (cashOffer
-  // lives on the `offers` table; there is no assignmentFee column anywhere).
-  // The accepted deal amount is the closest available figure: dispositions
-  // are revenue, acquisitions are cost. A contract assigned to a buyer was
-  // never bought, so its price is not a cost.
+  // Closed deals only: a purchase still open or cancelled cost nothing, and a
+  // sale still open brought nothing in. Dispositions are revenue at the agreed
+  // price and acquisitions are cost. A contract assigned to a buyer is neither:
+  // it earned its fee, which is revenue on its own line. The last 30 days go by
+  // the day each deal closed, as the fee does.
   try {
-    const closedPurchases = await db
-      .select({ id: deals.id, propertyId: deals.propertyId })
+    const fees = await readAssignmentFees(orgId, org.timezone);
+    const closed = await db
+      .select({ id: deals.id, type: deals.type, acceptedAmount: deals.acceptedAmount, closingDate: deals.closingDate, updatedAt: deals.updatedAt })
       .from(deals)
-      .where(and(eq(deals.organizationId, orgId), eq(deals.type, "acquisition"), inArray(deals.status, [...CLOSED_DEAL_STATUSES])));
-    const assignedAway = [...await dealsAssignedAway(orgId, closedPurchases)];
-    const isCost = and(eq(deals.type, "acquisition"), assignedAway.length > 0 ? notInArray(deals.id, assignedAway) : undefined);
-    const [landAgg] = await db
-      .select({
-        rev: sql<string>`COALESCE(SUM(CASE WHEN ${deals.type} = 'disposition' AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
-        cost: sql<string>`COALESCE(SUM(CASE WHEN ${isCost} AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
-      })
-      .from(deals)
-      .where(eq(deals.organizationId, orgId));
-    const [landRecent] = await db
-      .select({
-        rev: sql<string>`COALESCE(SUM(CASE WHEN ${deals.type} = 'disposition' AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
-        cost: sql<string>`COALESCE(SUM(CASE WHEN ${isCost} AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
-      })
-      .from(deals)
-      .where(and(eq(deals.organizationId, orgId), gte(deals.createdAt, thirtyDaysAgo)));
+      .where(and(
+        eq(deals.organizationId, orgId),
+        inArray(deals.status, [...CLOSED_DEAL_STATUSES]),
+        inArray(deals.type, ["acquisition", "disposition"]),
+      ));
+    const money = [
+      ...closed.filter((d) => !fees.priceNotCounted.has(d.id)).map((d) => {
+        const closedAt = d.closingDate ?? d.updatedAt;
+        return {
+          kind: d.type === "acquisition" ? "purchase" : "sale",
+          cents: centsFromDecimal(d.acceptedAmount),
+          day: closedAt ? recordedDay(closedAt, org.timezone) : null,
+        };
+      }),
+      ...fees.earned.map((f) => ({ kind: "fee", cents: f.feeCents, day: f.day })),
+    ];
+    const since = addDaysIso(await orgTodayIso(orgId), -30);
+    const recent = money.filter((m) => m.day !== null && m.day >= since);
+    const total = (rows: typeof money, kind: string) => rows.reduce((sum, m) => (m.kind === kind ? sum + m.cents : sum), 0);
+    const assignmentFeesCents = total(money, "fee");
+    const revenueCents = total(money, "sale") + assignmentFeesCents;
+    const costsCents = total(money, "purchase");
     verticals.push({
       vertical: "land",
-      revenueCents: Math.round(Number(landAgg?.rev ?? 0)),
-      costsCents: Math.round(Number(landAgg?.cost ?? 0)),
-      netCents: Math.round(Number(landAgg?.rev ?? 0) - Number(landAgg?.cost ?? 0)),
+      revenueCents,
+      assignmentFeesCents,
+      costsCents,
+      netCents: revenueCents - costsCents,
       trailing30Days: {
-        revenueCents: Math.round(Number(landRecent?.rev ?? 0)),
-        costsCents: Math.round(Number(landRecent?.cost ?? 0)),
+        revenueCents: total(recent, "sale") + total(recent, "fee"),
+        costsCents: total(recent, "purchase"),
       },
     });
   } catch {/* table-shape variations are tolerated */}

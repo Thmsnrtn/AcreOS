@@ -11,7 +11,7 @@
  *
  * A route reaches a table through its own text, a function in its file, a
  * function another route file exports, a `storage` method, or one function of a
- * service it imports. Deeper than one service function is not followed.
+ * service or storage file it imports. Deeper than one service function is not followed.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -86,7 +86,8 @@ export function linkedRoutesIn(files: Map<string, string>): { scanned: number; r
   const viaService = new Map<string, Fn[]>();
   const isRoutes = (f: string) => /^server\/routes/.test(f);
   for (const [f, list] of fns) {
-    if (!f.startsWith("server/storage")) viaService.set(f, list.filter((fn) => !COMMON.has(fn.name) && (isRoutes(f) || tablesOf(f, fn.text).length > 0)));
+    // Updated 2026-12-28: files under server/storage export plain functions as well, and a route calls those by name.
+    viaService.set(f, list.filter((fn) => !COMMON.has(fn.name) && (isRoutes(f) || tablesOf(f, fn.text).length > 0)));
   }
   const resolve = (from: string, spec: string): string | undefined => {
     if (!spec.startsWith(".")) return undefined;

@@ -40,6 +40,7 @@ import {
   teamMembers,
 } from "@shared/schema";
 import { countedPayment } from "../storage/countedPayments";
+import { readAssignmentFees } from "../storage/assignmentFees";
 import { creditsToDollars, type SendRails } from "./sendPricing";
 import { creditService } from "./credits";
 import { getAllUsageLimits, getSeatInfo } from "./usageLimits";
@@ -588,7 +589,8 @@ function financeWindow(period: FinancePeriod, today: Date): { start: Date; end: 
  * the acquired-note ledger the 1099-INT aggregation reads). A note investor's
  * whole income lives in the second book; reading only the first told them they
  * had received nothing. Escrow collected on a bought note is held for taxes and
- * insurance, not income, so it is reported apart. Costs = the
+ * insurance, not income, so it is reported apart. A wholesaler's assignment fees
+ * are the figure Finance and the P&L show, by the same rule. Costs = the
  * acquisition and improvement costs recorded on the org's properties bought in
  * the period. There is no operating-expense ledger in Finance (mailing spend,
  * software), so profit is deliberately not computed: the result says so.
@@ -646,6 +648,11 @@ export async function readFinanceSummaryForPax(
       ),
     );
 
+  const firstDay = start.toISOString().slice(0, 10);
+  const dayAfter = end.toISOString().slice(0, 10);
+  const fees = (await readAssignmentFees(organizationId, timeZone)).earned
+    .filter((f) => f.day !== null && f.day >= firstDay && f.day < dayAfter);
+
   const [costs] = await db
     .select({
       properties: sql<number>`count(*)::int`,
@@ -689,6 +696,12 @@ export async function readFinanceSummaryForPax(
       lateFees: boughtLateFees,
       escrowHeld: dollars(bought?.escrowCents),
       escrowNote: "Escrow is held for the borrower's taxes and insurance; it is not income and is not in totalReceived.",
+    },
+    assignmentFeesRecorded: {
+      source: "signed assignments on deals that closed in the period, by the day each deal closed",
+      dealsClosed: fees.length,
+      total: fees.reduce((sum, f) => sum + f.feeCents, 0) / 100,
+      note: "This is the fee in each signed assignment. Finance does not record when the money arrived, so do not say it was received.",
     },
     booksNote:
       "The two income books are separate: notes you carry and notes you bought. Report each one; do not add them into a single income figure unless the customer asks for the combined total.",

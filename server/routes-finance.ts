@@ -3,10 +3,11 @@ import type { Express, Response } from "express";
 // (DEFECT-0170): old notes are the ones most likely to be late.
 import { agingReport, lateNotes, mostLateNote, openNotes, portfolioDelinquency } from "@shared/notes/noteBookReports";
 import { dashboardNoteFigures, type DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
-import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
+import { readAssignmentFees } from "./storage/assignmentFees";
+import { readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
-import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as notesTable, contractAssignments, deals as dealsTable, properties as propertiesTable } from "@shared/schema";
+import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as notesTable, deals as dealsTable, properties as propertiesTable } from "@shared/schema";
 import { paymentCounts } from "@shared/notes/countedPayment";
 import { eq, and, sql, count, inArray } from "drizzle-orm";
 import { acquiredNotes as acquiredNotesTable, notePayments as acquiredNotePaymentsTable, SELLER_FINANCE_BOOK_ID } from "@shared/schema/notes-vertical";
@@ -1181,13 +1182,9 @@ export function registerFinanceRoutes(app: Express): void {
         .filter(p => paymentCounts(p) && p.paymentDate && new Date(p.paymentDate) >= thisMonth.startsAt)
         .reduce((s, p) => s + Number(p.amount || 0), 0);
 
-      // Wholesaler: assignment fees. These were the deals' ACCEPTED AMOUNT —
-      // the contract price — labelled "Collected MTD": a $60,000 contract
-      // read as a $60,000 fee. The fee is the recorded assignment fee on a
-      // SIGNED contract_assignments row — one per deal, the latest — the
-      // same rule the wholesaler dashboard uses; a draft is not a fee, and a
-      // closed deal with no signed assignment contributes no fee rather than
-      // its price.
+      // Wholesaler: assignment fees, by the rule the profit reports share
+      // (server/storage/assignmentFees.ts). A closed deal with no signed
+      // assignment contributes no fee rather than its price.
       // avgFeePerClose is null until a deal has closed: an average over no
       // closes is not $0, it does not exist (the hero renders "—"). The whole
       // block is null when the read FAILED — failed is not empty, so a broken
@@ -1200,49 +1197,16 @@ export function registerFinanceRoutes(app: Express): void {
         closedCount: number;
       } | null = null;
       try {
-        const deals = await readAllDeals(org.id, { realOnly: true });
-        const dealById = new Map(deals.map((d) => [d.id, d]));
-        const assignments = await db
-          .select({ id: contractAssignments.id, dealId: contractAssignments.dealId, feeCents: contractAssignments.assignmentFeeCents })
-          .from(contractAssignments)
-          .where(and(eq(contractAssignments.organizationId, org.id), eq(contractAssignments.status, "signed")));
-        // One signed assignment per deal: the latest (highest id).
-        const latestByDeal = new Map<number, (typeof assignments)[number]>();
-        for (const a of assignments) {
-          const prev = latestByDeal.get(a.dealId);
-          if (!prev || a.id > prev.id) latestByDeal.set(a.dealId, a);
-        }
-        let closedFeesCents = 0;
-        let closedMtdCents = 0;
-        let closedCount = 0;
-        let pendingCents = 0;
-        let pendingCount = 0;
-        for (const a of Array.from(latestByDeal.values())) {
-          const d = dealById.get(a.dealId);
-          if (!d) continue; // a sample deal, or a deal no longer on the book
-          const fee = Number(a.feeCents ?? 0);
-          if (d.status === "closed") {
-            closedCount += 1;
-            closedFeesCents += fee;
-            const closedAt = d.closingDate ?? d.updatedAt;
-            if (closedAt && isThisMonth(closedAt)) closedMtdCents += fee;
-          } else if (!["cancelled", "dead"].includes(d.status)) {
-            pendingCount += 1;
-            pendingCents += fee;
-          }
-        }
+        const { earned, pending } = await readAssignmentFees(org.id, org.timezone);
+        const total = (fees: Array<{ feeCents: number }>) => fees.reduce((sum, fee) => sum + fee.feeCents, 0);
         assignmentFees = {
-          mtdClosedFees: closedMtdCents / 100,
-          pendingCount,
-          pendingFees: pendingCents / 100,
-          avgFeePerClose: closedCount > 0 ? Math.round(closedFeesCents / closedCount) / 100 : null,
-          closedCount,
+          mtdClosedFees: total(earned.filter((f) => f.day !== null && f.day.slice(0, 7) >= thisMonth.month)) / 100,
+          pendingCount: pending.length,
+          pendingFees: total(pending) / 100,
+          avgFeePerClose: earned.length > 0 ? Math.round(total(earned) / earned.length) / 100 : null,
+          closedCount: earned.length,
         };
       } catch (err) {
-        // A whole-book refusal (413) is not "no fees" (DEFECT-0170 audit):
-        // re-throw it rather than return zeros that look real. Any other
-        // failure leaves the block null (unavailable), never zeros.
-        if ((err as { statusCode?: number } | null)?.statusCode === 413) throw err;
         logger.warn("portfolio-summary: assignment fees unavailable", { organizationId: org.id, error: err instanceof Error ? err.message : String(err) });
         assignmentFees = null;
       }
