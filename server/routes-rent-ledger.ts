@@ -54,6 +54,7 @@
 import type { Express, Response } from "express";
 import { appOrigin } from "./utils/appOrigin";
 import { z } from "zod";
+import { formatCents } from "@shared/finance/cents";
 import { and, eq, ne, asc, desc, sql, gt, gte, lte, inArray, isNull, isNotNull } from "drizzle-orm";
 import { db } from "./db";
 import {
@@ -1558,6 +1559,8 @@ export function registerRentLedgerRoutes(app: Express): void {
   // payment is not deleted — a reversal row nets it out (services/rental/
   // paymentVoid.ts), and the reason is kept on that row.
   const voidPaymentSchema = z.object({ reason: z.string().trim().min(3, "Say why the payment is being voided").max(500) });
+  const creditUsed = (credit: { appliedCents: number }) =>
+    credit.appliedCents > 0 ? ` ${formatCents(credit.appliedCents)} of credit the tenant already had on this lease was then used on what is owed.` : "";
   app.post("/api/rent-payments/:id/void", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
@@ -1589,7 +1592,7 @@ export function registerRentLedgerRoutes(app: Express): void {
               voidedPaymentId: booked.original.id,
               reversal: booked.reversal,
               charges: booked.charges,
-              note: `Stripe confirms $${(booked.returnedCents / 100).toFixed(2)} went back to the tenant. It is off the ledger, and the rent it had paid is owed again.`,
+              note: `Stripe confirms $${(booked.returnedCents / 100).toFixed(2)} went back to the tenant. It is off the ledger, and the rent it had paid is owed again.${creditUsed(booked.credit)}`,
             });
           }
         }
@@ -1599,7 +1602,8 @@ export function registerRentLedgerRoutes(app: Express): void {
           reversal: voided.reversal,
           charges: voided.charges,
           note:
-            "The payment stays on the ledger, marked void, with a reversal beside it. Any charge it had cleared is open again; a notice-to-vacate posture the payment had cleared is not restored — set it again if it still applies.",
+            "The payment stays on the ledger, marked void, with a reversal beside it. Any charge it had cleared is open again; a notice-to-vacate posture the payment had cleared is not restored — set it again if it still applies." +
+            creditUsed(voided.credit),
         });
       } catch (err) {
         if (err instanceof RentPaymentVoidRefused) {

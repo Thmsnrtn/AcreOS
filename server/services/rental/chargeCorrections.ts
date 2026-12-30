@@ -30,7 +30,7 @@ import { formatCents } from "@shared/finance/cents";
 import { dayIn } from "@shared/dates/periods";
 import { rentalLeases, rentCharges, rentPaymentAllocations, rentPayments, type RentCharge } from "@shared/schema";
 import { clock } from "../../utils/clock";
-import { applyHeldRentCredit, notVoidedPayment, type AppliedHeldCredit, type RentLedgerTx } from "./paymentPosting";
+import { applyHeldRentCredit, lockRentLedger, notVoidedPayment, type AppliedHeldCredit, type RentLedgerTx } from "./paymentPosting";
 
 /** Every way a correction is refused, in the words the route answers with. */
 export const CHARGE_CORRECTION_REFUSALS = {
@@ -83,14 +83,14 @@ interface Holding {
 }
 
 /**
- * Lock the charge and the payments that hold money on it. Payments first, in
- * the order `applyHeldRentCredit` takes them, then the charge: the same order
- * a payment void uses, so a void and a correction at once cannot deadlock.
+ * Lock the lease's ledger, then the payments that hold money on the charge, in
+ * the order `applyHeldRentCredit` takes them, then the charge.
  */
 async function lockCharge(tx: RentLedgerTx, input: Pick<CorrectChargeInput, "organizationId" | "chargeId">): Promise<RentCharge> {
   const mine = and(eq(rentCharges.id, input.chargeId), eq(rentCharges.organizationId, input.organizationId));
   const [found] = await tx.select({ leaseId: rentCharges.leaseId }).from(rentCharges).where(mine);
   if (!found) throw new ChargeCorrectionRefused("NOT_FOUND");
+  await lockRentLedger(tx, { organizationId: input.organizationId, leaseId: found.leaseId });
   await tx
     .select({ id: rentPayments.id })
     .from(rentPayments)

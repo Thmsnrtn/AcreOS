@@ -428,6 +428,105 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
     });
   });
 
+  // 2026-12-30: a void left another payment's credit unused beside the rent it
+  // reopened, and two people on one lease at once could strand credit or fail.
+  describe("credit the tenant already has, when a payment comes off", () => {
+    const voidPayment = (id: string) => ok("post", `/api/rent-payments/${id}/void`, { reason: "typed twice" });
+
+    it("goes on the rent the void reopens, from the payment that held it, and the answer says so", async () => {
+      await today("2027-01-20");
+      const l = await lease();
+      const jan = await charge(l.id, "2027-01");
+      const first = await pay(l.id, 100_000, "2027-01-03");
+      const second = await pay(l.id, 40_000, "2027-01-05");
+      expect(await credit(l.id)).toBe(40_000);
+      const res = await voidPayment(first.payment.id);
+      expect(res.charges).toEqual([expect.objectContaining({ chargeId: jan, reopenedByCents: 100_000, paidCents: 40_000, balanceCents: 60_000 })]);
+      expect(res.note).toContain("$400.00 of credit the tenant already had on this lease was then used");
+      expect(await row(jan)).toMatchObject({ paid: 40_000, balance: 60_000 });
+      expect(await credit(l.id)).toBe(0);
+      expect(await q(`SELECT applied_cents::int AS applied FROM rent_payment_allocations WHERE payment_id='${second.payment.id}' AND rent_charge_id='${jan}'`)).toEqual([{ applied: 40_000 }]);
+      await paymentsAddUp(l.id);
+      // The voided payment's own money never counts as credit, and a void with no other credit says nothing about any.
+      const last = await voidPayment(second.payment.id);
+      expect(last.note).not.toContain("credit the tenant");
+      expect(await row(jan)).toMatchObject({ paid: 0, balance: 100_000 });
+      expect(await credit(l.id)).toBe(0);
+    });
+
+    it("stays held when the reopened month is under a notice to vacate", async () => {
+      await today("2027-01-20");
+      const l = await lease();
+      const jan = await charge(l.id, "2027-01");
+      const first = await pay(l.id, 60_000, "2027-01-03");
+      const second = await pay(l.id, 40_000, "2027-01-04");
+      await pay(l.id, 10_000, "2027-01-05");
+      await voidPayment(second.payment.id);
+      expect(await row(jan)).toMatchObject({ paid: 70_000, balance: 30_000 });
+      const more = await pay(l.id, 35_000, "2027-01-06");
+      expect(await credit(l.id)).toBe(5_000);
+      await q(`UPDATE rent_charges SET legal_posture='notice_served' WHERE id='${jan}'`);
+      const res = await voidPayment(first.payment.id);
+      expect(res.note).not.toContain("credit the tenant");
+      expect(await row(jan)).toMatchObject({ paid: 40_000, balance: 60_000 });
+      expect(await credit(l.id)).toBe(5_000);
+      expect(more.payment.id).toBeTruthy();
+    });
+
+    /** Hold the lease, start both at once, check both are waiting, then let go. */
+    async function together(leaseId: string, acts: Array<() => Promise<request.Response>>): Promise<request.Response[]> {
+      const { db } = await import("../../server/db");
+      const { sql } = await import("drizzle-orm");
+      let running: Promise<request.Response>[] = [];
+      await db.transaction(async (tx) => {
+        await tx.execute(sql.raw(`SELECT id FROM rental_leases WHERE id='${leaseId}' FOR UPDATE`));
+        let done = 0;
+        running = acts.map((act) => act().finally(() => { done += 1; }));
+        await new Promise((r) => setTimeout(r, 400));
+        expect(done, "both wait for the lease").toBe(0);
+      });
+      return Promise.all(running);
+    }
+
+    it("a payment recorded while a month is charged again lands on that month, whichever goes first", async () => {
+      await today("2027-02-10");
+      for (const flip of [false, true]) {
+        const l = await lease();
+        const jan = await charge(l.id, "2027-01");
+        await ok("post", `/api/rent-charges/${jan}/void`, reason);
+        const acts = [
+          () => send("post", `/api/rent-charges/${jan}/charge-again`, { amountCents: 100_000 }),
+          () => send("post", `/api/leases/${l.id}/payments`, { amountCents: 100_000, receivedAt: "2027-02-09", method: "check", payorType: "tenant" }),
+        ];
+        const res = await together(l.id, flip ? acts.reverse() : acts);
+        expect(res.map((r) => r.status < 300)).toEqual([true, true]);
+        expect(await row(jan)).toEqual({ amount: 100_000, fee: 0, paid: 100_000, balance: 0 });
+        expect(await credit(l.id)).toBe(0);
+        await paymentsAddUp(l.id);
+      }
+    });
+
+    it("charging one month again while another is voided, and voiding a payment beside a charge, all finish", async () => {
+      await today("2027-02-10");
+      for (let i = 0; i < 6; i++) {
+        const l = await lease();
+        const jan = await charge(l.id, "2027-01");
+        const feb = await charge(l.id, "2027-02");
+        const { payment } = await pay(l.id, 150_000, "2027-01-05");
+        await ok("post", `/api/rent-charges/${jan}/void`, reason);
+        const res = await Promise.all([
+          send("post", `/api/rent-charges/${jan}/charge-again`, { amountCents: 100_000 }),
+          send("post", `/api/rent-charges/${feb}/void`, reason),
+          send("post", `/api/rent-payments/${payment.id}/void`, { reason: "bounced" }),
+        ]);
+        expect(res.map((r) => r.status), JSON.stringify(res.map((r) => r.body))).toEqual([200, 200, 200]);
+        expect(await row(jan)).toMatchObject({ paid: 0, balance: 100_000 });
+        expect(await row(feb)).toMatchObject({ amount: 0, balance: 0 });
+        await paymentsAddUp(l.id);
+      }
+    });
+  });
+
   it("a voided payment's credit is not applied to the next charge", async () => {
     await today("2027-02-10");
     const l = await lease();
