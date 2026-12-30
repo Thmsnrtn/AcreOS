@@ -1133,6 +1133,8 @@ export interface ServicedNoteCardRefundInput {
   reversals: ServicedNoteRefundReversal[];
   /** The reversal transaction id for a refund id — the encoder stays with its reader in form1098Batch; the caller passes it in so this writer cannot drift from that reader. */
   reversalTransactionIdFor: (refundId: string) => string;
+  /** Why the money went back, when it was not a refund the lender made. */
+  reasonFor?: (refundId: string) => string;
 }
 
 /**
@@ -1146,6 +1148,7 @@ export async function postServicedNoteCardRefundReversals(
   input: ServicedNoteCardRefundInput,
 ): Promise<{ restoredPrincipalCents: number }> {
   const { original, chargeId, reversals, reversalTransactionIdFor } = input;
+  const reasonFor = input.reasonFor ?? ((refundId: string) => `Refunded on the lender's Stripe account (refund ${refundId})`);
   const restored = await withTransaction(async (tx) => {
     let restored = 0;
     for (const rev of reversals) {
@@ -1169,7 +1172,7 @@ export async function postServicedNoteCardRefundReversals(
           // marked completed would never reach Form 1098 and Box 1 would go
           // on reporting interest that was handed back.
           status: 'completed',
-          failureReason: `Refunded on the lender's Stripe account (refund ${rev.refundId})`,
+          failureReason: reasonFor(rev.refundId),
           processedAt: rev.postedAt,
         })
         // No conflict TARGET on purpose — a deliberate choice, not a
