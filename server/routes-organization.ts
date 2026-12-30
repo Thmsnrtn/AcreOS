@@ -7,7 +7,7 @@ import { eq, ne, and, sql, desc, inArray, isNull, notInArray } from "drizzle-orm
 import { insertOrganizationSchema, leads, deals, properties, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
-import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { ACTIVE_ORG_COOKIE, ACTIVE_ORG_COOKIE_OPTS, getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireAdminOrAbove, requireOwner, requirePermission, attachPermissionContext } from "./utils/permissions";
 import { requireScope } from "./middleware/roleScope";
 import { checkUsageLimit } from "./services/usageLimits";
@@ -59,6 +59,7 @@ import {
   type TaxIdType,
 } from "@shared/taxIdentity";
 import { clock } from "./utils/clock";
+import { zoneToday } from "./utils/orgToday";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { inLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
@@ -2341,42 +2342,9 @@ export function registerOrganizationRoutes(app: Express): void {
         });
       }
 
-      // Cycle 14: if the invitee still has the auto-created shadow org
-      // that `getOrCreateOrg` spun up on their very first sign-in, and
-      // that org is completely empty, make them switch to the inviting
-      // org by default. Without this, a seat user lands on their own
-      // zero-data org after signing in via an invite link and has no
-      // way to "enter" the company they were invited to.
-      try {
-        const { organizations: orgsTable, leads, properties, deals, notes } = await import("@shared/schema");
-        const shadow = await db
-          .select()
-          .from(orgsTable)
-          .where(eq(orgsTable.ownerId, userId))
-          .limit(1);
-        if (shadow[0] && shadow[0].id !== invite.organizationId) {
-          const shadowId = shadow[0].id;
-          const counts = await Promise.all([
-            db.select().from(leads).where(eq(leads.organizationId, shadowId)).limit(1),
-            db.select().from(properties).where(eq(properties.organizationId, shadowId)).limit(1),
-            db.select().from(deals).where(eq(deals.organizationId, shadowId)).limit(1),
-            db.select().from(notes).where(eq(notes.organizationId, shadowId)).limit(1),
-          ]);
-          const isEmpty = counts.every((c) => c.length === 0);
-          if (isEmpty) {
-            // Delete the shadow org (cascades to team_members). The user
-            // becomes only a member of the inviting org; getOrCreateOrg
-            // will now fall through to their team membership on next
-            // request instead of resurrecting the shadow.
-            await db.delete(orgsTable).where(eq(orgsTable.id, shadowId));
-          }
-        }
-      } catch (err) {
-        logger.warn("shadow-org cleanup failed on invite accept", {
-          userId,
-          error: (err as Error).message,
-        });
-      }
+      // Open the team they just joined. A company of their own is never
+      // touched here: it stays theirs, under the company switcher.
+      res.cookie(ACTIVE_ORG_COOKIE, String(invite.organizationId), ACTIVE_ORG_COOKIE_OPTS);
 
       await db
         .update(organizationInvitations)
@@ -2526,7 +2494,7 @@ export function registerOrganizationRoutes(app: Express): void {
   // `config` is null and `configured` is false — never an assumed split.
   api.get("/api/commissions/split", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const summary = await getSplitConfigSummary(req.organization.id, year);
       res.json(summary);
     } catch (err) {
@@ -2572,7 +2540,7 @@ export function registerOrganizationRoutes(app: Express): void {
   // saved — no assumed rate, no invented deals.
   api.get("/api/commissions/forecast", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const forecast = await getGciForecast(req.organization.id, year);
       res.json(forecast);
     } catch (err) {
@@ -2583,7 +2551,7 @@ export function registerOrganizationRoutes(app: Express): void {
   // GET /api/commissions/summaries — YTD summary per agent
   api.get("/api/commissions/summaries", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const summaries = await getAgentCommissionSummaries(req.organization.id, year);
       res.json(summaries);
     } catch (err: any) {
@@ -2625,13 +2593,13 @@ export function registerOrganizationRoutes(app: Express): void {
   // GET /api/commissions/statement/:teamMemberId — download plain-text statement
   api.get("/api/commissions/statement/:teamMemberId", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const summaries = await getAgentCommissionSummaries(req.organization.id, year);
       const summary = summaries.find(s => s.teamMemberId === parseInt(routeParam(req.params.teamMemberId)));
       if (!summary) return Errors.notFound(res, "Team member");
 
       const org = req.organization;
-      const statement = generateCommissionStatement(summary, org.name || "Organization", year);
+      const statement = generateCommissionStatement(summary, org.name || "Organization", year, org.timezone);
 
       res.setHeader("Content-Type", "text/plain");
       res.setHeader(

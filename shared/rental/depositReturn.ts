@@ -41,6 +41,31 @@ export function depositUnaccountedCents(depositCents: number, r: DepositReturnRe
   return Math.max(0, depositCents - (r.returned?.amountCents ?? 0) - sum(r.kept));
 }
 
+/**
+ * Why the deposit's amount may no longer be corrected, or null while it may.
+ * Once something was kept, returned, itemized or worked out against it, those
+ * figures were worked out from the old amount.
+ */
+export function depositAmountLocked(d: { record: DepositReturnRecord; fromInspection?: boolean }): { code: string; reason: string } | null {
+  const clearFirst = "Clear that record first, then correct the amount.";
+  if (d.record.returned) {
+    return { code: "DEPOSIT_ALREADY_RECORDED", reason: `This deposit is recorded as returned, so its amount can't be changed. ${clearFirst}` };
+  }
+  if (d.record.statement) {
+    return { code: "DEPOSIT_ALREADY_RECORDED", reason: `An itemized statement of this deposit is recorded as delivered, so its amount can't be changed. ${clearFirst}` };
+  }
+  if (d.fromInspection) {
+    return {
+      code: "DEPOSIT_RECONCILED",
+      reason: "The move-out inspection was already worked out against this deposit, so its amount can't be changed.",
+    };
+  }
+  if (d.record.kept.length > 0) {
+    return { code: "DEPOSIT_ALREADY_RECORDED", reason: `Amounts are recorded as kept from this deposit, so its amount can't be changed. ${clearFirst}` };
+  }
+  return null;
+}
+
 type DepositReturnRefusal =
   | "DEPOSIT_NONE_RECORDED"
   | "DEPOSIT_TENANCY_NOT_OVER"

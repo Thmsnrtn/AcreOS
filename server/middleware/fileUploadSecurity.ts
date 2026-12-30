@@ -18,7 +18,7 @@
  *   await validateUrl(urlFromUser);  // throws if URL is internal/private
  */
 
-import type { Request, Response, NextFunction } from "express";
+import type { Request, RequestHandler, Response, NextFunction } from "express";
 import multer from "multer";
 import path from "path";
 import crypto from "crypto";
@@ -44,7 +44,7 @@ export function detectMimeFromBuffer(buffer: Buffer): { mime: string; category: 
       return { mime: sig.mime, category: sig.category };
     }
   }
-  if (looksLikeUtf8Text(buffer)) {
+  if (looksLikeText(buffer)) {
     return { mime: "text/plain", category: "text" };
   }
   return null;
@@ -59,12 +59,18 @@ export function detectMimeFromBuffer(buffer: Buffer): { mime: string; category: 
  * Both were answered "Unable to determine file type" — so the customer's own
  * spreadsheet export could not be imported at all. Text now means: valid UTF-8
  * (a BOM allowed) with no control characters other than tab, LF and CR.
- * Binary content still fails — it is neither valid UTF-8 nor free of controls.
+ * Binary content still fails, because it is not free of controls.
+ *
+ * Excel on Windows also saves "CSV (Comma delimited)" in windows-1252 and
+ * "Unicode Text" in UTF-16. Both were refused when an accent came early in the
+ * file. They are text by the same rule, and decodeCsvText reads all three.
  */
 const SNIFF_BYTES = 512;
 const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true });
-function looksLikeUtf8Text(buffer: Buffer): boolean {
+const PRINTABLE = /^[\t\n\r\x20-\x7e\u00a0-\u{10ffff}]*$/u;
+function looksLikeText(buffer: Buffer): boolean {
   let head = buffer.subarray(0, SNIFF_BYTES);
+  if (head[0] === 0xff && head[1] === 0xfe) return PRINTABLE.test(new TextDecoder("utf-16le").decode(head));
   if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) head = head.subarray(3);
   // The sniff window can end mid-character; a truncated sequence at the very
   // end is the window's fault, not the file's. Try dropping up to 3 bytes.
@@ -76,9 +82,9 @@ function looksLikeUtf8Text(buffer: Buffer): boolean {
     } catch {
       continue;
     }
-    return /^[\t\n\r\x20-\x7e\u00a0-\u{10ffff}]*$/u.test(text);
+    return PRINTABLE.test(text);
   }
-  return false;
+  return PRINTABLE.test(new TextDecoder("windows-1252").decode(head));
 }
 
 // ─── Allowed categories by use case ──────────────────────────────────────────
@@ -92,22 +98,44 @@ export type AllowedCategory =
   | "any";
 
 const DEFAULT_MAX_SIZE_MB = 10;
+const DEFAULT_MAX_FILES = 5;
 
 // ─── Multer configuration ─────────────────────────────────────────────────────
 
 interface UploadOptions {
   maxSizeMB?: number;
+  /** Most files in one upload. */
+  maxFiles?: number;
   allowedTypes?: AllowedCategory[];
 }
 
-export function createUploadMiddleware(options: UploadOptions = {}) {
-  const maxSize = (options.maxSizeMB ?? DEFAULT_MAX_SIZE_MB) * 1024 * 1024;
+/**
+ * Multer reports a file over a limit as an error with no status, which the last
+ * error handler can only answer as a 500: a photo that was too big read as a
+ * fault of ours. This says what the limit is, with the status it deserves.
+ */
+function sayTheLimit(handler: RequestHandler, maxSizeMB: number, maxFiles: number): RequestHandler {
+  return (req, res, next) =>
+    handler(req, res, (err?: unknown) => {
+      if (!(err instanceof multer.MulterError)) return next(err);
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return next(Object.assign(new Error(`Each file can be up to ${maxSizeMB} MB. Nothing was uploaded.`), { status: 413, code: "FILE_TOO_LARGE" }));
+      }
+      const tooMany = err.code === "LIMIT_FILE_COUNT" || (err.code === "LIMIT_UNEXPECTED_FILE" && maxFiles > 1);
+      const message = tooMany ? `Upload up to ${maxFiles} files at a time. Nothing was uploaded.` : "The upload wasn't in the form this page expects.";
+      return next(Object.assign(new Error(message), { status: 400, code: tooMany ? "TOO_MANY_FILES" : "BAD_UPLOAD" }));
+    });
+}
 
-  return multer({
+export function createUploadMiddleware(options: UploadOptions = {}) {
+  const maxSizeMB = options.maxSizeMB ?? DEFAULT_MAX_SIZE_MB;
+  const maxFiles = options.maxFiles ?? DEFAULT_MAX_FILES;
+
+  const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
-      fileSize: maxSize,
-      files: 5, // max 5 files per request
+      fileSize: maxSizeMB * 1024 * 1024,
+      files: maxFiles,
     },
     fileFilter: (_req, file, cb) => {
       // Sanitize filename
@@ -134,11 +162,16 @@ export function createUploadMiddleware(options: UploadOptions = {}) {
       ];
       const ext = path.extname(file.originalname).toLowerCase();
       if (dangerousExtensions.includes(ext)) {
-        return cb(new Error(`Disallowed file type: ${ext}`));
+        return cb(Object.assign(new Error(`Disallowed file type: ${ext}`), { status: 400, code: "BAD_UPLOAD" }));
       }
       cb(null, true);
     },
   });
+  return {
+    single: (field: string) => sayTheLimit(upload.single(field), maxSizeMB, 1),
+    /** Up to `maxFiles` files under one field name. */
+    array: (field: string) => sayTheLimit(upload.array(field, maxFiles), maxSizeMB, maxFiles),
+  };
 }
 
 /**
@@ -193,14 +226,59 @@ export function validateFileMiddleware(
 
 // ─── EXIF / metadata stripping ───────────────────────────────────────────────
 
+const startsWith = (body: Buffer, label: string | null): boolean =>
+  label !== null && body.subarray(0, label.length).toString("latin1") === label;
+
+const ORIENTATION_TAG = 0x0112;
+
+/** The turn an EXIF segment asks for (2–8), or null for none, "as is", or anything malformed. */
+function exifOrientation(body: Buffer): number | null {
+  if (!startsWith(body, "Exif\0\0")) return null;
+  const tiff = body.subarray(6);
+  if (tiff.length < 8) return null;
+  const little = tiff.toString("latin1", 0, 2) === "II";
+  const u16 = (at: number) => (little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at));
+  const ifd = little ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4);
+  if (ifd + 2 > tiff.length) return null;
+  const entries = u16(ifd);
+  for (let i = 0, at = ifd + 2; i < entries && at + 12 <= tiff.length; i++, at += 12) {
+    if (u16(at) !== ORIENTATION_TAG) continue;
+    const value = u16(at + 8);
+    return value >= 2 && value <= 8 ? value : null;
+  }
+  return null;
+}
+
+/** An EXIF segment that says which way up the picture goes, and nothing else. */
+function orientationSegment(orientation: number): Buffer {
+  const segment = Buffer.alloc(36);
+  segment.writeUInt16BE(0xffe1, 0);
+  segment.writeUInt16BE(34, 2); // length: everything after the marker
+  segment.write("Exif\0\0MM", 4, "latin1");
+  segment.writeUInt16BE(42, 12);
+  segment.writeUInt32BE(8, 14); // the one directory starts right after this header
+  segment.writeUInt16BE(1, 18); // one entry
+  segment.writeUInt16BE(ORIENTATION_TAG, 20);
+  segment.writeUInt16BE(3, 22); // a 16-bit number
+  segment.writeUInt32BE(1, 24);
+  segment.writeUInt16BE(orientation, 28);
+  return segment;
+}
+
 /**
  * Strip EXIF and other metadata segments from a JPEG buffer.
  *
  * JPEG files are a sequence of markers: 0xFF <marker-byte> [0x00 | length...].
  * We preserve SOI (0xD8), EOI (0xD9), and all markers except APP1–APP15
- * (0xE1–0xEF) which carry EXIF, XMP, ICC profiles, and other metadata.
+ * (0xE1–0xEF), which carry EXIF (location, camera, date), XMP and the like.
  * APP0 (0xE0 = JFIF) is intentionally retained — it is required for valid
  * JFIF and carries no personally-identifying information.
+ *
+ * Three things in APP1–APP15 say how to draw the picture and nothing about
+ * who took it or where, so they stay: which way up it goes (rewritten alone,
+ * without the rest of the EXIF), its color profile (APP2) and Adobe's color
+ * transform (APP14). A phone stores a portrait photo on its side and relies on
+ * the first; without it the photo is shown sideways.
  *
  * Returns the original buffer unchanged if it is not a valid JPEG.
  */
@@ -212,6 +290,7 @@ function stripJpegExif(input: Buffer): Buffer {
 
   const chunks: Buffer[] = [];
   let offset = 0;
+  let turned = false;
 
   // Write the SOI marker
   chunks.push(input.slice(0, 2));
@@ -256,8 +335,17 @@ function stripJpegExif(input: Buffer): Buffer {
     // APP1–APP15 (0xE1–0xEF): skip — these carry EXIF, XMP, ICC, etc.
     // APP0 (0xE0) is kept because JFIF headers live there.
     const isMetadataApp = marker >= 0xe1 && marker <= 0xef;
+    const body = input.subarray(offset + 2, segmentEnd);
 
-    if (!isMetadataApp) {
+    if (marker === 0xe1 && !turned) {
+      const orientation = exifOrientation(body);
+      if (orientation !== null) {
+        turned = true;
+        chunks.push(orientationSegment(orientation));
+      }
+    }
+
+    if (!isMetadataApp || startsWith(body, marker === 0xe2 ? "ICC_PROFILE\0" : marker === 0xee ? "Adobe" : null)) {
       // Write marker + segment (including length bytes)
       chunks.push(Buffer.from([0xff, marker]));
       chunks.push(input.slice(offset, segmentEnd));
@@ -277,7 +365,7 @@ function stripJpegExif(input: Buffer): Buffer {
 
 /**
  * Strip metadata from an image buffer based on its detected MIME type.
- * Currently handles JPEG (strips EXIF/XMP/ICC APP segments).
+ * Currently handles JPEG (strips EXIF and XMP; keeps which way up it goes).
  * PNG, GIF, WebP are returned unchanged — they do not embed EXIF by default
  * and stripping requires format-specific parsing beyond scope here.
  */

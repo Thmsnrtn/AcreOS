@@ -82,6 +82,33 @@ describe.runIf(realDbAvailable)("Field Scout photos save — real database", () 
     expect(inside.visitId).toBe(visit.id);
   });
 
+  it("a lead's photos are its own, inside its organization, and a repeat finds this lead's record first", async () => {
+    const { storage } = await import("../../server/storage");
+    const lead = async (name: string) =>
+      Number((await rows(`INSERT INTO leads (organization_id, first_name, last_name) VALUES (${orgId}, '${name}', '${tag}') RETURNING id`))[0].id);
+    const [a, b] = [await lead("A"), await lead("B")];
+    const add = (leadId: number) => storage.createFieldScoutPhoto({
+      organizationId: orgId, visitId: null, leadId, url: `s3://synthetic/org/${orgId}/field-scout/${tag}-same`, imageHash: `${tag}-same`,
+    } as never);
+    const onA = await add(a);
+    const onB = await add(b);
+
+    expect((await storage.getFieldScoutPhotosByLead(orgId, a)).map((p) => p.id)).toEqual([onA.id]);
+    expect(await storage.getFieldScoutPhotosByLead(orgId + 1_000_000, a)).toEqual([]);
+
+    // The route asks this before it answers: another organization's lead, or a deleted one, is not there.
+    const { liveLeadExists } = await import("../../server/storage/leadScope");
+    expect(await liveLeadExists(orgId, a)).toBe(true);
+    expect(await liveLeadExists(orgId + 1_000_000, a)).toBe(false);
+    const gone = await lead("Gone");
+    await rows(`UPDATE leads SET deleted_at = now() WHERE id = ${gone}`);
+    expect(await liveLeadExists(orgId, gone)).toBe(false);
+    expect((await storage.findFieldScoutPhotoByHash(orgId, `${tag}-same`, a))?.id).toBe(onA.id);
+    expect((await storage.findFieldScoutPhotoByHash(orgId, `${tag}-same`, b))?.id).toBe(onB.id);
+    // A third lead has none of its own: any record of the same picture will do, for its stored file.
+    expect([onA.id, onB.id]).toContain((await storage.findFieldScoutPhotoByHash(orgId, `${tag}-same`, a + b))?.id);
+  });
+
   it("every NOT NULL column the database enforces on these tables is one the schema declares", async () => {
     const { fieldScoutPhotos, fieldScoutVisits } = await import("@shared/schema");
     for (const table of [fieldScoutPhotos, fieldScoutVisits]) {

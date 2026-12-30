@@ -351,7 +351,7 @@ const amountOf = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-const NOTE_FORM_MESSAGES = {
+export const NOTE_FORM_MESSAGES = {
   borrowerId: "Choose who is borrowing.",
   propertyId: "Choose the collateral for this note.",
   originalPrincipal: "Enter the amount financed — it must be more than $0.",

@@ -44,6 +44,9 @@ export const CUSTOMER_ALERT_TYPES = [
   "external_outage",
   "legal_hold_placed", // the same fact the in-app legal-hold banner shows
   "periodic_statement_blocked_no_org_identity",
+  // Their own Stripe account and their book came apart (services/lenderStripeNotices.ts)
+  "stripe_payment_not_recorded",
+  "autopay_stopped_stripe_disconnected",
   "marketplace_bid",
   "marketplace_bid_response",
   // Posted by the customer's own support chat (ai/supportAgent.ts)

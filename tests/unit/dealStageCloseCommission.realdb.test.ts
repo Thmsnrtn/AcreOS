@@ -101,7 +101,9 @@ describe.runIf(realDbAvailable)("AI-DEF-1 — every close path records the commi
   const expectOneFor = async (id: number) => {
     expect(await statusOf(id)).toBe("closed");
     expect(H.recorded).toEqual([[org.id, agent, id, 32_000_000]]);
-    const credited = (await commissions.getAgentCommissionSummaries(org.id)).find((a) => a.teamMemberId === agent)!;
+    const { zoneToday } = await import("../../server/utils/orgToday");
+    const year = zoneToday(org.timezone ?? "UTC").getUTCFullYear();
+    const credited = (await commissions.getAgentCommissionSummaries(org.id, year)).find((a) => a.teamMemberId === agent)!;
     expect(credited.records.filter((r) => r.dealId === id).map((r) => r.commissionAmountCents)).toEqual([960_000]);
   };
   const drag = (id: number) => request(app).patch(`/api/deals/${id}/stage`).send({ stage: "closed" });

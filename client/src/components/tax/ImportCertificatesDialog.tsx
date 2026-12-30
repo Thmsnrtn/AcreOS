@@ -31,6 +31,7 @@ import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { parseCsv } from "@shared/leads/csvImportMapping";
 import { formatCents } from "@shared/finance/cents";
+import { readCsvFile } from "@shared/csv/decodeCsvText";
 
 /** Mirrors TAX_CERT_IMPORT_MAX_ROWS on the server, which refuses above it. */
 const MAX_ROWS = 2_000;
@@ -182,7 +183,7 @@ export function ImportCertificatesDialog({ open, onOpenChange }: { open: boolean
     reset();
     setFileName(file.name);
     try {
-      const parsed = parseCsv(await file.text());
+      const parsed = parseCsv(await readCsvFile(file));
       const body = parsed.rows.filter((r) => r.some((c) => c.trim() !== ""));
       if (parsed.headers.length === 0 || body.length === 0) {
         setFileError("This file has no certificate rows under its header row.");

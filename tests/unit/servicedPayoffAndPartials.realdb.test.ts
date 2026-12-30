@@ -78,6 +78,8 @@ describeReal("serviced-note payoff, part payments and autopay (real DB)", () => 
       .values({ name: `Payoff ${suffix}`, slug: `payoff-${suffix}`, ownerId: `payoff-owner-${suffix}`, timezone: "America/Chicago" })
       .returning();
     orgId = org.id;
+    // 2026-12-28: a debit needs the authorized account to be the one connected now.
+    await db.insert(schema.organizationIntegrations).values({ organizationId: orgId, provider: "stripe_connect", credentials: { stripeConnectAccountId: "acct_t" } });
     const [lead] = await db
       .insert(schema.leads)
       .values({ organizationId: orgId, firstName: "Bo", lastName: "Rrower", email: "bo@example.test" })
@@ -106,6 +108,7 @@ describeReal("serviced-note payoff, part payments and autopay (real DB)", () => 
     await db.delete(schema.payments).where(eq(schema.payments.organizationId, orgId));
     await db.delete(schema.notes).where(eq(schema.notes.organizationId, orgId));
     await db.delete(schema.leads).where(eq(schema.leads.organizationId, orgId));
+    await db.delete(schema.organizationIntegrations).where(eq(schema.organizationIntegrations.organizationId, orgId));
     await db.delete(schema.organizations).where(eq(schema.organizations.id, orgId));
   });
 
@@ -458,6 +461,7 @@ describeReal("serviced-note payoff, part payments and autopay (real DB)", () => 
           getDebitState: async () => ({ state: "succeeded" as const, chargeId: null }),
           findDebit: async () => null,
           getCardCheckoutState: async () => "absent" as const,
+          closePaymentLink: async () => "off" as const,
         },
       } satisfies import("../../server/services/achAutopay").AchAutopayDeps;
       const live = (await autopay.dbAchAutopayStore.getNote(note.id))!;

@@ -31,6 +31,8 @@ vi.mock("../../server/utils/clock", async (importOriginal) => {
   const now = () => new Date("2026-12-04T12:00:00Z");
   return { ...actual, clock: { ...actual.clock, now, nowMs: () => now().getTime() } };
 });
+// Added 2026-12-28: the year and the closing days follow the account's own time zone.
+vi.mock("../../server/utils/orgTimeZone", () => ({ resolveOrgTimeZone: vi.fn(async () => "America/Chicago") }));
 vi.mock("../../server/services/paxControls", async (importOriginal) => ({
   ...(await importOriginal<any>()),
   getPaxControls: vi.fn(async () => ({

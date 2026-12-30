@@ -23,6 +23,7 @@ vi.mock("../../server/stripeClient", () => ({
           h.keys.push(opts.idempotencyKey);
           return { id: `cs_${h.keys.length}`, url: "https://checkout.stripe.test/s" };
         },
+        list: async () => ({ data: [], has_more: false }),
       },
     },
   }),

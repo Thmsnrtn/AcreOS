@@ -20,6 +20,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 
+// The fake database holds no lead; that a sign-in ends with the borrower is
+// proved on a real one in carriedNoteGetsItsBorrower.realdb.test.ts.
+vi.mock("../../server/services/borrower/signedInBorrower", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/borrower/signedInBorrower")>()),
+  isStillTheBorrower: async () => true,
+}));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -53,6 +59,7 @@ vi.mock("../../server/storage", () => {
     updateBorrowerSessionAccess: async () => {},
     getOrganization: async (id: number) => ({ id, name: "Acme Lender", settings: {} }),
     getLead: async () => null,
+    getStripeAccountsEverConnected: async () => ["acct_lender"],
     updateNote: vi.fn(async () => NOTE_ROW),
   };
   const makeStep: () => any = () => ({
@@ -113,7 +120,6 @@ vi.mock("../../server/stripeClient", () => ({
 vi.mock("../../server/services/customerMoneyRouting", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../server/services/customerMoneyRouting")>()),
   resolveOrgCardProcessor: async () => ({ ok: true, processor: { stripeAccount: "acct_lender" } }),
-  customerMoneyReadOptions: () => ({}),
 }));
 
 import { registerBorrowerRoutes } from "../../server/routes-borrower";

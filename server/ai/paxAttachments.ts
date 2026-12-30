@@ -16,6 +16,7 @@ import {
 } from "@shared/pax/attachments";
 import { logger } from "../utils/logger";
 import type { PaxGuardInput } from "../services/paxHallucinationGuard";
+import { decodeCsvText } from "@shared/csv/decodeCsvText";
 
 export interface PaxAttachmentInput {
   name: string;
@@ -57,18 +58,7 @@ function pictureMime(b: Buffer): string | null {
 
 /** The text of a plain-text file, or null when the bytes are not text. */
 function decodeText(b: Buffer): string | null {
-  let text: string;
-  if (b[0] === 0xff && b[1] === 0xfe) {
-    // Excel's "Unicode Text" export.
-    text = new TextDecoder("utf-16le").decode(b);
-  } else {
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(b);
-    } catch {
-      // Excel on Windows saves "CSV (Comma delimited)" in this encoding.
-      text = new TextDecoder("windows-1252").decode(b);
-    }
-  }
+  const text = decodeCsvText(b);
   // eslint-disable-next-line no-control-regex
   return /[\u0000-\u0008\u000e-\u001a\u001c-\u001f]/.test(text) ? null : text;
 }

@@ -122,6 +122,15 @@ function stillClearing(session: Session): boolean {
   return session.status === "complete" && session.payment_status !== "paid" && typeof intent === "object" && intent?.status === "processing";
 }
 
+/** What was found on a link as it was turned off, for an autopay debit about to be made. */
+export type PaymentLinkClosed =
+  /** Nothing on it, or only what the ledger already has. */
+  | "off"
+  /** Paid, and recorded just now. */
+  | "paid"
+  /** Paid by bank through an older link, and not settled yet. */
+  | "clearing";
+
 /** The card page the borrower opened from the portal: close it, or wait for what was paid on it. */
 async function settlePortalPage(stripe: Client, note: Note, processor: ConnectedProcessor): Promise<void> {
   const id = note.pendingCheckoutSessionId;
@@ -281,6 +290,47 @@ async function linkOrNull(stripe: Client, id: string, processor: ConnectedProces
     if (isResourceMissing(err)) return null;
     throw err;
   }
+}
+
+/**
+ * Turn off the note's link because autopay is about to take the payment it asks
+ * for. Unlike `withdrawNotePaymentLink` this throws when Stripe cannot be
+ * asked: the debit then waits, because a link left on could be paid as well.
+ */
+export async function closeLinkForAutopay(input: {
+  organizationId: number;
+  noteId: number;
+  mandateAccountId: string;
+  paymentLinkId: string;
+}): Promise<PaymentLinkClosed> {
+  const { organizationId, noteId, paymentLinkId } = input;
+  const accountId = (await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(organizationId)) ?? input.mandateAccountId;
+  const { getUncachableStripeClient } = await import("../../stripeClient");
+  const stripe: Client = await getUncachableStripeClient();
+  let ended: Session[] = [];
+  try {
+    ended = await turnOff(stripe, paymentLinkId, { accountId });
+  } catch (err) {
+    // Made on a Stripe account the lender has since replaced.
+    if (!isResourceMissing(err)) throw err;
+  }
+  if (ended.some(stillClearing)) return "clearing";
+  const note = await storage.getNote(organizationId, noteId);
+  if (!note) throw new Error("Note not found");
+  let closed: PaymentLinkClosed = "off";
+  for (const s of ended) {
+    try {
+      await stopIfPaidAndUnrecorded(note, s, "payment_link");
+    } catch (err) {
+      if (!(err instanceof NotePaymentLinkRefused)) throw err;
+      closed = "paid";
+    }
+    if (s.payment_status === "paid" && !(await recordedAlready(note, s))) {
+      throw new Error(`a paid page on note ${noteId}'s payment link could not be recorded`);
+    }
+  }
+  await movePaymentLinkSlot(noteId, organizationId, paymentLinkId, null);
+  return closed;
 }
 
 /**

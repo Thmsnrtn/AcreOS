@@ -157,32 +157,34 @@ export function PrivacyDataRights({
       }),
   });
 
-  // Chrome only. `Frame` is PageShell on the standalone route and a plain
+  // Chrome only: PageShell on the standalone route and a plain
   // wrapper inside Settings, which already has its own shell — nesting a second
   // one would double the page padding and put a second landmark on the page.
-  const Frame = ({ children }: { children: React.ReactNode }) =>
+  // A function that returns markup, not a component. A component made during a
+  // render is a new one each time, so React threw the page away and built it
+  // again on every keystroke, and the box that asks for "DELETE MY DATA" lost
+  // the cursor after each letter.
+  const inFrame = (children: React.ReactNode) =>
     isPage ? <PageShell>{children}</PageShell> : <div className="space-y-6">{children}</div>;
 
   // Already-deleted (fulfilled erasure) → show completion banner.
   if (status?.deleted) {
-    return (
-      <Frame>
-        <div
-          className="flex flex-col items-center gap-4 py-16 text-center"
-          role="status"
-          aria-live="polite"
-        >
-          <CheckCircle2 className="w-12 h-12 text-acr-pos" aria-hidden="true" />
-          {isPage ? (
-            <h1 className="text-xl font-semibold">Data deletion complete</h1>
-          ) : (
-            <h2 className="text-section-h2">Data deletion complete</h2>
-          )}
-          <p className="text-muted-foreground text-sm">
-            Your personal data has already been anonymized.
-          </p>
-        </div>
-      </Frame>
+    return inFrame(
+      <div
+        className="flex flex-col items-center gap-4 py-16 text-center"
+        role="status"
+        aria-live="polite"
+      >
+        <CheckCircle2 className="w-12 h-12 text-acr-pos" aria-hidden="true" />
+        {isPage ? (
+          <h1 className="text-xl font-semibold">Data deletion complete</h1>
+        ) : (
+          <h2 className="text-section-h2">Data deletion complete</h2>
+        )}
+        <p className="text-muted-foreground text-sm">
+          Your personal data has already been anonymized.
+        </p>
+      </div>,
     );
   }
 
@@ -193,8 +195,8 @@ export function PrivacyDataRights({
     (r) => r.type === "access" || r.type === "portability",
   );
 
-  return (
-    <Frame>
+  return inFrame(
+    <>
       <div>
         {isPage ? (
           <h1
@@ -557,7 +559,7 @@ export function PrivacyDataRights({
           </ul>
         </CardContent>
       </Card>
-    </Frame>
+    </>,
   );
 }
 

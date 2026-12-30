@@ -95,6 +95,7 @@ import { notVoidedPayment } from "./services/rental/paymentPosting";
 import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
+import { yearIn } from "@shared/dates/periods";
 import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
@@ -104,6 +105,8 @@ import {
   legalHoldRefusalDetails,
 } from "./services/legalHoldError";
 import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
+import { correctDepositAmounts, DEPOSIT_ROLE_REFUSAL, logDepositCorrected } from "./services/rental/depositAmount";
+import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -1281,11 +1284,45 @@ export function registerRentalRoutes(app: Express): void {
       if (parsed.data.leadPaintDisclosureConfirmed === true) {
         updates.leadPaintDisclosureAttachedAt = clock.now();
       }
-      const [updated] = await db.update(rentalLeases).set(updates)
-        .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)))
-        .returning();
-      if (!updated) return Errors.notFound(res, "Lease");
-      return res.json({ lease: updated });
+      const { securityDepositCents: securityCents, petDepositCents: petCents } = parsed.data;
+      const namesDeposit = securityCents !== undefined || petCents !== undefined;
+      // Changing a deposit needs the role its own routes need, once the lease is
+      // past a draft (anyone who can write the draft can still fix it). So does
+      // turning a lease back into a draft, which would lift that limit.
+      const toDraft = parsed.data.status === "draft";
+      const mayCorrectDeposit = (namesDeposit || toDraft) && req.organization
+        ? isAdminOrAbove((await getUserPermissionContext(req.user, req.organization))?.role ?? "")
+        : false;
+      const result = await db.transaction(async (tx) => {
+        const mine = and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId));
+        let wasCents: number | null = null;
+        if (namesDeposit || toDraft) {
+          // Locked, so a deposit recorded as returned at the same moment is seen.
+          const [lease] = await tx.select().from(rentalLeases).where(mine).for("update");
+          if (!lease) return { kind: "not_found" as const };
+          if (toDraft && lease.status !== "draft" && !mayCorrectDeposit) {
+            return { kind: "refused" as const, code: DEPOSIT_ROLE_REFUSAL, reason: "Only the account owner or an admin can turn a lease back into a draft." };
+          }
+          const corrected = await correctDepositAmounts(tx, { lease, securityCents, petCents, allowed: mayCorrectDeposit || lease.status === "draft" });
+          if (corrected.kind !== "ok") return corrected;
+          if (corrected.changed) wasCents = corrected.wasCents;
+        }
+        const [updated] = await tx.update(rentalLeases).set(updates).where(mine).returning();
+        return updated ? { kind: "updated" as const, updated, wasCents } : { kind: "not_found" as const };
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") {
+        return result.code === DEPOSIT_ROLE_REFUSAL
+          ? Errors.forbidden(res, result.reason)
+          : Errors.conflict(res, result.reason, { code: result.code });
+      }
+      if (result.wasCents !== null) {
+        logDepositCorrected({
+          organizationId: orgId, userId: getUserId(req), leaseId: result.updated.id,
+          wasCents: result.wasCents, amountCents: result.updated.securityDepositCents,
+        });
+      }
+      return res.json({ lease: result.updated });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -2407,9 +2444,12 @@ export function registerRentalRoutes(app: Express): void {
   app.get("/api/portfolio/landlord-stats", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const now = clock.now();
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-      const yearStart = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
+      // The month and year it is where the landlord is. Rent is stored as a
+      // plain day; a finished repair is stored as a moment.
+      const timeZone = req.organization?.timezone;
+      const today = zoneTodayIso(timeZone);
+      const monthStart = `${today.slice(0, 7)}-01`;
+      const yearStartsAt = yearIn(Number(today.slice(0, 4)), timeZone).startsAt;
 
       const mtdRow = await db.execute(sql`
         SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total
@@ -2424,7 +2464,7 @@ export function registerRentalRoutes(app: Express): void {
         FROM maintenance_tickets
         WHERE organization_id = ${orgId}
           AND status = 'completed'
-          AND completed_at >= ${yearStart}::date
+          AND completed_at >= ${yearStartsAt.toISOString()}::timestamptz
       `);
       const ytdMaintenanceInvoiceCents = Number((ytdMaintRow.rows?.[0]?.total) ?? 0);
 

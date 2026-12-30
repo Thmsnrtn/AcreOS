@@ -13,8 +13,8 @@ import { isTranscriptionConfigured, transcribeAudio } from "./services/audioTran
 import { createHash } from "node:crypto";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
-import { leadIdsInScope } from "./storage/leadScope";
-import type { AuthenticatedRequest } from "./types/request";
+import { leadIdsInScope, liveLeadExists } from "./storage/leadScope";
+import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
 import { routeParam } from "./utils/routeParams";
 
 const fieldScoutRouter = Router();
@@ -48,7 +48,7 @@ function getUser(req: Request) {
 const voiceUpload = createUploadMiddleware({ maxSizeMB: 25 });
 
 // Secure multer for photo uploads (up to 10 files, 10MB each)
-const photoUpload = createUploadMiddleware({ maxSizeMB: 10, allowedTypes: ["image"] });
+const photoUpload = createUploadMiddleware({ maxSizeMB: 10, maxFiles: 10, allowedTypes: ["image"] });
 const validatePhotos = validateFileMiddleware(["image"]);
 
 // ============================================================
@@ -152,10 +152,39 @@ fieldScoutRouter.post('/voice/transcribe', voiceUpload.single('audio'), async (r
 });
 
 // ============================================================
+// GET /leads/:id/photos — The photos on a lead
+// ============================================================
+
+fieldScoutRouter.get('/leads/:id/photos', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const organizationId = getOrganizationId(req);
+    const leadId = Number(routeParam(req.params.id));
+    if (!Number.isSafeInteger(leadId) || leadId <= 0) return Errors.badRequest(res, 'Invalid lead ID');
+    if (!(await liveLeadExists(organizationId, leadId))) return Errors.notFound(res, 'Lead');
+
+    const storageAvailable = photoStorageAvailable();
+    const rows = await storage.getFieldScoutPhotosByLead(organizationId, leadId);
+    const photos = await Promise.all(rows.map(async (row) => ({
+      id: row.id,
+      caption: row.caption,
+      createdAt: row.createdAt,
+      // Signed for a short time, and only for bytes inside this org's own
+      // prefix. Null when there is no file to show.
+      imageUrl: storageAvailable && row.url.startsWith("s3://")
+        ? await signedOrgObjectUrl(organizationId, row.url).catch(() => null)
+        : null,
+    })));
+    return res.json({ photos });
+  } catch (err) {
+    return Errors.internal(res, err);
+  }
+});
+
+// ============================================================
 // POST /leads/:id/photos — Upload geotagged photos to a lead
 // ============================================================
 
-fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), validatePhotos, async (req: Request, res: Response) => {
+fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos'), validatePhotos, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
     const leadId = parseInt(routeParam(req.params.id));
@@ -258,16 +287,23 @@ fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), vali
       const imageHash = processed?.hash ?? null;
 
       // Reverse-image dedup — if this org has uploaded the exact same image
-      // before, return the existing record's URLs instead of re-storing.
+      // before, return the existing record's URLs instead of re-storing. A
+      // copy on ANOTHER lead shares its stored file and gets a record of its
+      // own: answering with the other lead's record said "saved to the lead"
+      // about a photo this lead did not have.
+      let ref: string | null = null;
       if (imageHash) {
-        const existing = await storage.findFieldScoutPhotoByHash(org.id, imageHash);
+        const existing = await storage.findFieldScoutPhotoByHash(org.id, imageHash, leadId);
         // Only a record whose bytes are actually in the store counts as a
         // duplicate. A pre-storage row pointing at /uploads/… holds no image,
         // and deduping against it made that photo un-uploadable forever.
         if (existing && existing.url.startsWith("s3://")) {
-          dedupedHashes.push(imageHash);
-          results.push(existing);
-          continue;
+          if (existing.leadId === leadId) {
+            dedupedHashes.push(imageHash);
+            results.push(existing);
+            continue;
+          }
+          ref = existing.url;
         }
       }
 
@@ -286,9 +322,8 @@ fieldScoutRouter.post('/leads/:id/photos', photoUpload.array('photos', 10), vali
       // (DEFECT-0164). The write throws when storage isn't configured, so
       // the refusal above can never be bypassed into a row for a URL that
       // nothing serves.
-      let ref: string;
       try {
-        ref = await persistPhotoBytes(org.id, `field-scout/${objectKey}`, bytes, file.mimetype ?? undefined);
+        ref ??= await persistPhotoBytes(org.id, `field-scout/${objectKey}`, bytes, file.mimetype ?? undefined);
       } catch (err) {
         if (results.length === 0) throw err;
         // Earlier photos in this batch ARE saved. Say exactly which, so a

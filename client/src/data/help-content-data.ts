@@ -75,7 +75,7 @@ export const HELP_FEATURE_GUIDES: HelpFeatureGuide[] = [
     description: "Run multi-channel marketing campaigns to reach motivated sellers.",
     details: [
       "Create email campaigns with templates and personalization",
-      "Text leads from your own connected Twilio or Telnyx number, with consent and opt-out handling",
+      "Text leads from your own connected Twilio number, with consent and opt-out handling",
       "Send letters and postcards through your own Lob or PostGrid key, or through RangeMeridian house mail paid for with purchased credits",
       "Set a planned send date as a reminder, then send when you're ready (campaigns are not sent automatically)",
       "Track responses and the deals they lead to (opens and clicks are not tracked)"
@@ -128,7 +128,7 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   },
   {
     question: "What's the difference between Platform and Custom credentials?",
-    answer: "Email, texts and calls to a seller, buyer or borrower always go out from your own identity: an email domain or AWS SES account you connect, and your own Twilio or Telnyx number, under Settings → Your provider keys. RangeMeridian never sends them from a shared address or a shared number. Letters and postcards can go through your own Lob or PostGrid key, or through RangeMeridian house mail, which is paid for with purchased credits and still goes out under your verified sender name. RangeMeridian's own address is used only for mail to you, like receipts and trial notices."
+    answer: "Email, texts and calls to a seller, buyer or borrower always go out from your own identity: an email domain or AWS SES account you connect, and your own Twilio number, under Settings → Your provider keys. RangeMeridian never sends them from a shared address or a shared number. Letters and postcards can go through your own Lob or PostGrid key, or through RangeMeridian house mail, which is paid for with purchased credits and still goes out under your verified sender name. RangeMeridian's own address is used only for mail to you, like receipts and trial notices."
   },
   {
     question: "How does the credit system work?",

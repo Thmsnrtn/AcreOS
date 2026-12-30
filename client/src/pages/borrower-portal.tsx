@@ -29,7 +29,7 @@ import { calendarDaysUntil, formatCalendarDate, formatCalendarDateLong } from "@
 // Statement PDFs are rendered on the server (BD-1): the portal asks
 // /api/borrower/statements/generate?format=pdf and downloads the result.
 // jsPDF no longer ships to the browser at all.
-import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, type BorrowerPortalLoan, type BorrowerPortalMessage, type BorrowerPortalPaying } from "@shared/notes/borrowerPortalView";
+import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, PAYMENT_UNCONFIRMED, type BorrowerPortalLoan, type BorrowerPortalMessage, type BorrowerPortalPaying } from "@shared/notes/borrowerPortalView";
 import { LegalDocReadAloud } from "@/components/LegalDocReadAloud";
 import { StatementsPanel } from "@/components/borrower/StatementsPanel";
 // The S-1 borrower letter (P2-6 S2) loads only when its tab is opened: a
@@ -50,6 +50,7 @@ type AutopayStatus = {
   nextPaymentDate: string | null;
   mandate: {
     armed: boolean;
+    accountDisconnected: boolean;
     status: "none" | "pending" | "active" | "revoked" | "invalid" | "superseded";
     bankName: string | null;
     accountLast4: string | null;
@@ -702,7 +703,7 @@ function BorrowerDashboard({
         const data = await res.json();
         setPaymentStatusMessage({
           type: 'error',
-          message: (data.message || "We couldn't verify your payment yet.") + " If you were charged, your lender will reconcile it within 24 hours — you don't need to pay again.",
+          message: data.error === PAYMENT_UNCONFIRMED ? data.message : (data.message || "We couldn't verify your payment yet.") + " If you were charged, your lender will reconcile it within 24 hours — you don't need to pay again.",
         });
       }
     } catch (err) {
@@ -1366,7 +1367,9 @@ function BorrowerDashboard({
                       <Skeleton className="h-5 w-24 mt-1" />
                     ) : (
                       <p className="text-sm font-medium" data-testid="text-autopay-status">
-                        {autopayEnabled && autopayArmed
+                        {autopayStatus?.mandate.accountDisconnected
+                          ? 'Stopped'
+                          : autopayEnabled && autopayArmed
                           ? 'Enabled'
                           : autopayEnabled
                             ? 'On — not yet collecting'
@@ -1416,6 +1419,18 @@ function BorrowerDashboard({
                     </>
                   )}
                 </p>
+              )}
+              {autopayStatus?.mandate.accountDisconnected && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mt-2 px-0"
+                  onClick={() => submitAutopayToggle(false)}
+                  disabled={isTogglingAutopay}
+                  data-testid="button-withdraw-autopay"
+                >
+                  Withdraw my old bank authorization
+                </Button>
               )}
             </CardContent>
           </Card>

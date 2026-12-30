@@ -20,6 +20,15 @@ export function inLeadScope(scope: AssignedLeadScope | undefined): SQL | undefin
   return scope ? eq(leads.assignedTo, scope.assignedTo) : undefined;
 }
 
+/** Whether this organization has this lead, not deleted. Reads no contact field: for pages that need only to know it is there. */
+export async function liveLeadExists(organizationId: number, leadId: number): Promise<boolean> {
+  const rows = await db
+    .select({ id: leads.id })
+    .from(leads)
+    .where(and(eq(leads.organizationId, organizationId), eq(leads.id, leadId), isNull(leads.deletedAt)));
+  return rows.length > 0;
+}
+
 /** Of these lead ids, the live ones in scope. Unrestricted: all of them, with no read. */
 export async function leadIdsInScope(
   organizationId: number,

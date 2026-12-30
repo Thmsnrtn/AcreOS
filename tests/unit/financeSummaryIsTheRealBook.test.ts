@@ -12,7 +12,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { contractAssignments } from "@shared/schema";
+import { contractAssignments, deals } from "@shared/schema";
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
@@ -36,16 +36,26 @@ vi.mock("../../server/storage/wholeBookReads", () => ({
     return W.properties;
   },
 }));
+// (2026-12-28) The fees come from the reader the profit reports share, which has its own connection.
+vi.mock("../../server/db", () => ({
+  db: {
+    select: () => ({
+      from: (t: unknown) => ({
+        where: async () => {
+          if (t === contractAssignments && W.failAssignments) throw new Error("assignments read failed");
+          return t === contractAssignments ? W.assignments : t === deals ? W.deals : [];
+        },
+      }),
+    }),
+  },
+}));
 vi.mock("../../server/storage", () => ({
   storage: {},
   calculateMonthlyPayment: () => 0,
   db: {
     select: () => ({
       from: (t: unknown) => ({
-        where: async () => {
-          if (t === contractAssignments && W.failAssignments) throw new Error("assignments read failed");
-          return t === contractAssignments ? W.assignments : [{ c: 2 }];
-        },
+        where: async () => (t === contractAssignments ? [] : [{ c: 2 }]),
       }),
     }),
   },
@@ -95,9 +105,10 @@ beforeEach(() => {
 });
 
 describe("the summary reads the real book", () => {
+  // (2026-12-28) Fees leave the sample book out in assignmentFeesAreIncome.realdb.test.ts.
   it("every whole-book read it makes asks for the real book only, and it says what it left out", async () => {
     const r = await run();
-    expect(W.calls.map((c) => c.fn).sort()).toEqual(["deals", "notes", "payments", "properties"]);
+    expect(W.calls.map((c) => c.fn).sort()).toEqual(["notes", "payments", "properties"]);
     for (const c of W.calls) expect(c.opts, c.fn).toEqual({ realOnly: true });
     expect(r.body?.sampleExcluded).toEqual({ notes: 2, deals: 2, properties: 2 });
   });
@@ -106,11 +117,11 @@ describe("the summary reads the real book", () => {
 
 describe("a fee is a fee", () => {
   it("a closed $60,000 deal with a $5,000 recorded assignment fee is $5,000 of fees — not $60,000", async () => {
-    W.deals = [{ id: 1, status: "closed", acceptedAmount: "60000", closingDate: new Date(), updatedAt: new Date() }];
+    W.deals = [{ id: 1, propertyId: 7, type: "acquisition", status: "closed", acceptedAmount: "60000", closingDate: new Date(), updatedAt: new Date() }];
     // The route asks for SIGNED rows only; two signed rows for one deal count once (the latest).
     W.assignments = [
-      { id: 1, dealId: 1, feeCents: 300_000 },
-      { id: 2, dealId: 1, feeCents: 500_000 },
+      { id: 1, dealId: 1, feeCents: 300_000, createdAt: new Date() },
+      { id: 2, dealId: 1, feeCents: 500_000, createdAt: new Date() },
     ];
     const r = await run();
     expect(r.body?.assignmentFees).toMatchObject({ mtdClosedFees: 5000, closedCount: 1, avgFeePerClose: 5000 });
@@ -162,6 +173,36 @@ describe("a figure that does not exist is null, and a failed read is not zeros",
     W.properties = [{ id: 4, county: "Llano", state: "TX", purchasePrice: "10000", listPrice: "30000", soldPrice: "15000", soldDate: new Date(), status: "sold" }];
     const r = await run();
     expect(r.body?.projects.grossMarginPct).toBe(33.3);
+    expect(r.body?.projects.salesWithoutPurchasePrice).toBe(0);
+  });
+
+  const sale = (id: number, purchasePrice: string | null, soldPrice = "15000", extra: object = {}) =>
+    ({ id, county: "Llano", state: "TX", purchasePrice, listPrice: null, soldPrice, soldDate: new Date(), status: "sold", ...extra });
+
+  it("a sale with no purchase price recorded is left out of net and margin, and counted as left out", async () => {
+    W.properties = [sale(4, "10000"), sale(5, null, "90000"), sale(6, null, "80000", { soldDate: new Date("2020-01-05") })];
+    const r = await run();
+    expect(r.body?.projects).toMatchObject({ netMtd: 5000, grossMarginPct: 33.3, salesWithoutPurchasePrice: 2 });
+  });
+
+  it("a purchase price of a real $0 counts: inherited land is all gain", async () => {
+    W.properties = [sale(4, "0")];
+    const r = await run();
+    expect(r.body?.projects).toMatchObject({ netMtd: 15000, grossMarginPct: 100, salesWithoutPurchasePrice: 0 });
+  });
+
+  it("this month's only sale has no purchase price: the net is not known, not $0", async () => {
+    W.properties = [sale(5, null)];
+    const r = await run();
+    expect(r.body?.projects).toMatchObject({ netMtd: null, grossMarginPct: null, salesWithoutPurchasePrice: 1 });
+    // One sold in an earlier month leaves this month's net a true $0.
+    W.properties = [sale(5, null, "15000", { soldDate: new Date("2020-01-05") })];
+    expect((await run()).body?.projects).toMatchObject({ netMtd: 0, salesWithoutPurchasePrice: 1 });
+  });
+
+  it("an unsold property with no purchase price shows no net at its asking price", async () => {
+    W.properties = [sale(7, null, "", { soldPrice: null, soldDate: null, listPrice: "30000", status: "listed" })];
+    expect((await run()).body?.projects).toMatchObject({ top: [], salesWithoutPurchasePrice: 0 });
   });
 });
 

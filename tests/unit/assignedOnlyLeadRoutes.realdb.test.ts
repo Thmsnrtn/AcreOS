@@ -567,7 +567,6 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     const reports: Array<[string, (b: any) => unknown[], ((b: any) => number)?]> = [
       ["/api/payment-reminders", (b) => b],
       ["/api/compliance/usury-audit", (b) => b.results, (b) => b.compliant + b.warnings + b.violations + b.indeterminate],
-      [`/api/enhancements/payment-calendar/${year}/${new Date().getMonth() + 1}`, (b) => b],
       [`/api/bookkeeping/annual-report?year=${year - 1}`, (b) => b.notes, (b) => b.totalInterestIncome / 70],
       [`/api/bookkeeping/annual-interest-report?year=${year - 1}`, (b) => b.notes, (b) => b.totalInterestIncome / 70],
       ["/api/property-tax/portfolio", (b) => b.notes, (b) => b.totalAnnualTaxExposure / 120],

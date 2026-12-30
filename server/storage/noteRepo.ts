@@ -16,6 +16,7 @@ import {
 import { markRowsPaidBefore, scheduledDueDate } from "../services/notes/scheduleAnchor";
 import type { DatabaseStorage } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
+import { calculateMonthlyPayment } from "@shared/notes/monthlyPayment";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, noteReferences } from "./ownedReferences";
 import { liveNote } from "./liveNotes";
@@ -57,16 +58,8 @@ export function calculateAmortizationSchedule(
   return schedule;
 }
 
-export function calculateMonthlyPayment(principal: number, annualRate: number, termMonths: number): number {
-  const monthlyRate = annualRate / 100 / 12;
-  // Both branches round to cents: a stored payment is money, and the
-  // zero-rate branch previously returned the raw quotient (40000/120 =
-  // 333.3333333333333), which Close & Carry then wrote verbatim as the
-  // note's monthlyPayment (H-DEF-2).
-  if (monthlyRate === 0) return Number((principal / termMonths).toFixed(2));
-  const payment = principal * (monthlyRate * Math.pow(1 + monthlyRate, termMonths)) / (Math.pow(1 + monthlyRate, termMonths) - 1);
-  return Number(payment.toFixed(2));
-}
+// Defined in shared/ so the screens show the payment this repo stores.
+export { calculateMonthlyPayment };
 
 /** The would-be row, as the activation gate reads it. A draft has no id yet. */
 function gateNoteFromDraft(noteData: InsertNote): import("../services/notes/originationGate").GateNote {

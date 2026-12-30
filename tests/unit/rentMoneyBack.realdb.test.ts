@@ -47,10 +47,6 @@ vi.mock("../../server/stripeClient", async (importOriginal) => ({
     return { charges: { list: list(() => seam.charges) }, disputes: { list: list(() => seam.disputes) } };
   },
 }));
-vi.mock("../../server/services/customerMoneyRouting", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../server/services/customerMoneyRouting")>()),
-  resolveOrgCardProcessor: async () => ({ ok: true, processor: { accountId: "acct_landlord" } }),
-}));
 // The note ledger's handlers: reached only when the charge is not rent.
 vi.mock("../../server/webhookHandlers", () => ({
   WebhookHandlers: { processBorrowerPaymentRefund: async (c: { id: string }) => void seam.notes.push(`refund:${c.id}`) },
@@ -218,16 +214,38 @@ describe.runIf(realDbAvailable)("rent money that went back", () => {
     expect(await balances(leaseId)).toEqual([100_000, 100_000]);
   });
 
-  it("what stays puts no more on a month than the payment had there, and no credit onto a new month", async () => {
+  // 2026-12-30: credit used to stay held beside the rent still owed. What stays
+  // of the payment still puts no more on its own month; the credit is then used
+  // by the rule every other correction follows.
+  it("what stays puts no more on a month than the payment had there, and credit left is used on what is owed", async () => {
     const { pi, leaseId } = await paidLease(150_000, ["2026-01-01"]);
     await addCharge(leaseId, "2026-02-01");
     // A late fee added since: the payment never paid it.
     await db.update(schema.rentCharges).set({ lateFeeCents: 5_000, balanceCents: 5_000 }).where(orm.and(orm.eq(schema.rentCharges.leaseId, leaseId), orm.eq(schema.rentCharges.chargedForMonth, "2026-01-01")));
     await refunded(pi, 20_000);
-    expect(await balances(leaseId)).toEqual([5_000, 100_000]);
-    expect(await kept(leaseId)).toMatchObject({ amountCents: 130_000, allocatedCents: 100_000, unappliedCents: 30_000 });
-    const lines = await db.select().from(schema.rentPaymentAllocations).where(orm.eq(schema.rentPaymentAllocations.paymentId, (await kept(leaseId)).id));
-    expect(lines).toEqual([expect.objectContaining({ sequence: 1, appliedToRentCents: 100_000, appliedToLateFeeCents: 0, appliedCents: 100_000, balanceBeforeCents: 105_000, balanceAfterCents: 5_000 })]);
+    expect(await balances(leaseId)).toEqual([0, 75_000]);
+    expect(await kept(leaseId)).toMatchObject({ amountCents: 130_000, allocatedCents: 130_000, unappliedCents: 0 });
+    const lines = await db.select().from(schema.rentPaymentAllocations).where(orm.eq(schema.rentPaymentAllocations.paymentId, (await kept(leaseId)).id)).orderBy(schema.rentPaymentAllocations.sequence);
+    expect(lines).toEqual([
+      expect.objectContaining({ sequence: 1, appliedToRentCents: 100_000, appliedToLateFeeCents: 0, appliedCents: 100_000, balanceBeforeCents: 105_000, balanceAfterCents: 5_000 }),
+      expect.objectContaining({ sequence: 2, appliedToRentCents: 0, appliedToLateFeeCents: 5_000, appliedCents: 5_000 }),
+      expect.objectContaining({ sequence: 3, appliedToRentCents: 25_000, appliedToLateFeeCents: 0, appliedCents: 25_000, balanceAfterCents: 75_000 }),
+    ]);
+  });
+
+  it("another payment's credit goes on the month a refund reopens", async () => {
+    const { pi, leaseId } = await paidLease(100_000, ["2026-01-01"]);
+    const { recordRentPayment } = await import("../../server/services/rental/paymentPosting");
+    await db.transaction((tx) =>
+      recordRentPayment(tx, { organizationId: orgId, leaseId, amountCents: 40_000, receivedAt: "2026-01-05", method: "check", referenceNumber: null, payorType: "tenant", payorTenantId: null, acceptedDespitePartial: false, notes: null }),
+    );
+    await refunded(pi, 100_000);
+    expect(await balances(leaseId)).toEqual([60_000]);
+    expect((await ledger(leaseId)).totals.totalUnappliedCreditCents).toBe(0);
+    expect(await total(leaseId)).toBe(40_000);
+    // The same event again changes nothing.
+    await refunded(pi, 100_000);
+    expect(await balances(leaseId)).toEqual([60_000]);
   });
 
   it("another payment on the same month keeps its share", async () => {
@@ -356,8 +374,9 @@ describe.runIf(realDbAvailable)("rent money that went back", () => {
     expect(done.body.note).toContain("$700.00 went back to the tenant");
     expect(await total(leaseId)).toBe(30_000);
     expect(await balances(leaseId)).toEqual([70_000, 100_000]);
-    // Asked about this payment, on the landlord's own account.
-    expect(seam.asked).toEqual([0, 1].map(() => ({ params: { payment_intent: pi, limit: 100 }, options: { stripeAccount: "acct_landlord" } })));
+    // Asked about this payment, on the landlord's own account. (2026-12-28: the
+    // account on file, not one cleared to take a new charge.)
+    expect(seam.asked).toEqual([0, 1].map(() => ({ params: { payment_intent: pi, limit: 100 }, options: { stripeAccount: account } })));
 
     const kept = (await db.select().from(schema.rentPayments).where(orm.eq(schema.rentPayments.operationKey, `kept:${paymentId}`)))[0];
     expect((await voidIt(kept.id)).status).toBe(409);

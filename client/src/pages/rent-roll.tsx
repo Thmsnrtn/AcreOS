@@ -82,7 +82,7 @@ import { useOperationKey } from "@/hooks/use-operation-key";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Verbs } from "@/lib/labels";
 import { DepositReturnDialog, DepositReturnFacts, depositAnsweredLabel } from "@/components/rentals/deposit-return";
-import { AddDepositButton } from "@/components/rentals/add-deposit";
+import { AddDepositButton, CorrectDepositAmount } from "@/components/rentals/add-deposit";
 import { ChargeCorrectionActions, ChargeCorrectionNote, type CorrectedChargeFacts } from "@/components/rentals/charge-corrections";
 import { LeasePastEndNotice, LeaseSoldNotice } from "@/components/rentals/lease-past-end";
 import { RENT_LEDGER_KEYS } from "@/lib/rent-ledger-keys";
@@ -94,7 +94,7 @@ import {
   type OpenChargeForAllocation,
 } from "@shared/rental/paymentAllocation";
 import type { LateFeeProposal } from "@shared/rental/lateFeeProposal";
-import { depositIsAnswered, type DepositReturnRecord } from "@shared/rental/depositReturn";
+import { depositAmountLocked, depositIsAnswered, type DepositReturnRecord } from "@shared/rental/depositReturn";
 import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
 import type { LeaseOnSoldProperty, LeasePastEnd } from "@shared/rental/leasePastEnd";
 import {
@@ -161,7 +161,7 @@ interface Lease {
   /** Set while the lease is still charging on a property marked sold. */
   soldProperty?: LeaseOnSoldProperty | null;
   /** Security plus pet deposit, and what was done with it. */
-  deposit?: { totalCents: number; record: DepositReturnRecord; securityMissing?: boolean; fromInspection?: boolean };
+  deposit?: { totalCents: number; securityCents?: number; record: DepositReturnRecord; securityMissing?: boolean; fromInspection?: boolean };
 }
 
 /** A lease the operator chose to end or renew from this page. */
@@ -1119,6 +1119,18 @@ function LeaseLedgerSection({
           </div>
         )}
 
+        {(selected?.deposit?.securityCents ?? 0) > 0 && selected?.deposit && selected.status !== "renewed" && canCorrect && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="ledger-deposit">
+            <p className="text-muted-foreground">Security deposit on record: {centsExact(selected.deposit.securityCents)}.</p>
+            <CorrectDepositAmount
+              leaseId={selected.id}
+              name={selected.label ?? LEASE_NAME_MISSING}
+              securityCents={selected.deposit.securityCents ?? 0}
+              deposit={selected.deposit}
+            />
+          </div>
+        )}
+
         {selectedLeaseId === null ? (
           <p className="text-sm text-muted-foreground">
             Pick a lease to see its ledger and record a payment.
@@ -1285,7 +1297,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                     {p.payorType === "hap" ? " (housing authority)" : ""}
                     {p.isPartial ? " · partial" : ""}
                     {!p.voided && !p.isVoidReversal && (p.allocation?.releasedCents ?? 0) > 0
-                      ? ` · ${centsExact(p.allocation?.releasedCents)} of it freed when ${c.voidedAt ? "this charge was voided" : "the late fee was waived"}`
+                      ? ` · ${centsExact(p.allocation?.releasedCents)} of it freed when ${c.voidedAt || c.voidedAmountCents != null ? "this charge was voided" : "the late fee was waived"}`
                       : ""}
                   </span>
                   {p.voided ? (
@@ -1921,7 +1933,8 @@ function DepositClockSection({ leases, leasesQuery }: { leases: Lease[]; leasesQ
 
 function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnRulesData }) {
   const [recording, setRecording] = useState(false);
-  const { totalCents, record, fromInspection = false } = depositOf(lease);
+  const canCorrect = useCanCorrectLedger();
+  const { totalCents, securityCents = 0, record, fromInspection = false } = depositOf(lease);
   const answered = depositIsAnswered(record);
   const moveOutDate = lease.endDate ? String(lease.endDate).slice(0, 10) : null;
 
@@ -2044,9 +2057,20 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
           {binding.unknownReason}
         </p>
       )}
-      <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid={`button-deposit-return-${lease.id}`}>
-        {answered ? "Correct this record" : "Record the return or statement"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid={`button-deposit-return-${lease.id}`}>
+          {answered ? "Correct this record" : "Record the return or statement"}
+        </Button>
+        {/* Said on the lease's ledger when it can't be corrected; here the button is just not offered. */}
+        {canCorrect && securityCents > 0 && !depositAmountLocked({ record, fromInspection }) && (
+          <CorrectDepositAmount
+            leaseId={lease.id}
+            name={lease.label ?? LEASE_NAME_MISSING}
+            securityCents={securityCents}
+            deposit={{ record, fromInspection }}
+          />
+        )}
+      </div>
       {recording && (
         <DepositReturnDialog
           leaseId={lease.id}

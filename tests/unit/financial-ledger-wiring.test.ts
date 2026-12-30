@@ -165,7 +165,7 @@ const mockStripe: any = {
   webhooks: { constructEvent: vi.fn() },
   prices: { retrieve: vi.fn() },
   balanceTransactions: { retrieve: vi.fn() },
-  checkout: { sessions: { create: vi.fn() } },
+  checkout: { sessions: { create: vi.fn(), list: vi.fn(async () => ({ data: [], has_more: false })) } },
   customers: { create: vi.fn() },
 };
 

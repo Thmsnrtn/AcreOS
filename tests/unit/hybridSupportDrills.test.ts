@@ -272,10 +272,12 @@ describe("HYB drill 2 — stuck moment: Close & carry refuses to invent terms, n
   }
   const CARRY = "POST /api/notes/from-deal/:dealId";
 
-  it("a closed deal with a down payment but no rate or term is refused, naming interestRate and termMonths, and no note is created", async () => {
-    H.deal = closedDeal({ downPayment: 5000 });
+  // 2026-12-28: the down payment used to come from the deal's analysisResults,
+  // the operator's own purchase analysis. It is the operator's to give now.
+  it("a carry with a down payment but no rate or term is refused, naming interestRate and termMonths, and no note is created", async () => {
+    H.deal = closedDeal({ downPayment: 900, interestRate: 4, holdingPeriodMonths: 6 });
     H.property = { id: PARCEL_ID, organizationId: ORG_ID, state: "TX" };
-    const out = await call(CARRY, { dealId: String(DEAL_ID) }, {});
+    const out = await call(CARRY, { dealId: String(DEAL_ID) }, { downPayment: 5000 });
     expect(out.status).toBe(400);
     expect(JSON.stringify(out.body)).toContain("interestRate and termMonths are required to carry this deal into a note");
     expect(JSON.stringify(out.body)).toContain("instead of originating on platform defaults");
@@ -284,10 +286,10 @@ describe("HYB drill 2 — stuck moment: Close & carry refuses to invent terms, n
     expect(H.retracted).toEqual([]);
   });
 
-  it("given the operator's rate and term, the same deal carries into one pending note linked to the deal", async () => {
-    H.deal = closedDeal({ downPayment: 5000 });
+  it("given the operator's down payment, rate and term, the same deal carries into one pending note linked to the deal", async () => {
+    H.deal = closedDeal({ downPayment: 900, interestRate: 4, holdingPeriodMonths: 6 });
     H.property = { id: PARCEL_ID, organizationId: ORG_ID, state: "TX" };
-    const out = await call(CARRY, { dealId: String(DEAL_ID) }, { interestRate: 9, termMonths: 60 });
+    const out = await call(CARRY, { dealId: String(DEAL_ID) }, { downPayment: 5000, interestRate: 9, termMonths: 60 });
     expect(out.status).toBe(201);
     expect(out.body.originatingDealId).toBe(DEAL_ID);
     expect(H.createdNotes).toHaveLength(1);

@@ -555,6 +555,8 @@ describe("ratchet — every customer-money Stripe call is org-scoped", () => {
     // Wave C's ACH lane already complied; included so it can't regress.
     "server/services/achMandateSetup.ts",
     "server/services/achAutopay.ts",
+    // 2026-12-28: reading back a payment already made, on an account the org has or had.
+    "server/services/connectedAccountReads.ts",
   ];
 
   const MONEY_RESOURCES =
@@ -611,7 +613,8 @@ describe("ratchet — every customer-money Stripe call is org-scoped", () => {
       const src = fs.readFileSync(rel, "utf8");
       found += src.match(MONEY_RESOURCES)?.length ?? 0;
     }
-    // routes-borrower: 2 Checkout creates + 1 Checkout retrieve (the
+    // routes-borrower: 2 Checkout creates; connectedAccountReads: 1 Checkout
+    // retrieve, moved out of routes-borrower 2026-12-28 (the
     // second retrieve lived in the legacy-token verify-payment route,
     // deleted by Q8 Money Ledger P1 — the serviced-note book's writers
     // now live in the posting kernel, and the sunset route went with
@@ -650,7 +653,7 @@ describe("RangeMeridian-as-vendor subscription billing is untouched", () => {
     vi.doMock("../../server/stripeClient", () => ({
       STRIPE_API_VERSION: "2026-02-25.clover",
       getUncachableStripeClient: async () => ({
-        checkout: { sessions: { create: record("subscription_checkout") } },
+        checkout: { sessions: { create: record("subscription_checkout"), list: async () => ({ data: [], has_more: false }) } },
       }),
     }));
     stripeCalls.list.length = 0;

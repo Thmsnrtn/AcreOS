@@ -29,6 +29,7 @@ interface PnlPeriod {
   acquisitionCost: number;
   saleProceeds: number;
   interestIncome: number;
+  assignmentFees: number;
   otherIncome: number;
   totalRevenue: number;
   grossProfit: number;
@@ -44,13 +45,16 @@ interface PnLReport {
     acquisitionCost: number;
     saleProceeds: number;
     interestIncome: number;
+    assignmentFees: number;
     totalRevenue: number;
     netProfit: number;
-    cocReturn: number; // netProfit / acquisitionCost, as a 0–1 ratio
+    cocReturn: number; // return on land bought (no assignment fees), as a 0–1 ratio
     irr: number | null;
   };
   /** Closed deals whose contract was assigned to a buyer. */
   dealsAssigned: number;
+  /** Closed deals that are the other half of an assigned trade. */
+  dealsCountedAsFee: number;
 }
 
 /** Derive the page's view fields from the real report — no fabrication:
@@ -60,6 +64,7 @@ function toView(report: PnLReport) {
   const dealsSold = report.periods.reduce((s, p) => s + (p.dealsSold || 0), 0);
   return {
     totalRevenue: t.totalRevenue,
+    assignmentFees: t.assignmentFees,
     totalCost: t.acquisitionCost,
     grossProfit: t.totalRevenue - t.acquisitionCost,
     netProfit: t.netProfit,
@@ -67,6 +72,7 @@ function toView(report: PnLReport) {
     irr: t.irr,
     dealsSold,
     dealsAssigned: report.dealsAssigned,
+    dealsCountedAsFee: report.dealsCountedAsFee,
     avgSalePrice: dealsSold > 0 ? t.saleProceeds / dealsSold : null,
     byQuarter: report.periods
       .filter((p) => /-Q\d$/.test(p.label))
@@ -146,6 +152,7 @@ export default function PortfolioPnLPage() {
   const years = periodsData?.years ?? [currentYear];
 
   const roiIsPositive = view ? view.roi >= 0 : true;
+  const netIsPositive = view ? view.netProfit >= 0 : true;
 
   return (
     <PageShell>
@@ -203,8 +210,8 @@ export default function PortfolioPnLPage() {
             <StatCard
               label="Net profit"
               value={usd(view.netProfit)}
-              icon={roiIsPositive ? TrendingUp : TrendingDown}
-              trend={roiIsPositive ? "up" : "down"}
+              icon={netIsPositive ? TrendingUp : TrendingDown}
+              trend={netIsPositive ? "up" : "down"}
             />
             <StatCard
               label="Cash-on-cash return"
@@ -223,7 +230,15 @@ export default function PortfolioPnLPage() {
           {view.dealsAssigned > 0 && (
             <p className="text-sm text-muted-foreground" data-testid="pnl-assigned-note">
               {view.dealsAssigned} closed deal{view.dealsAssigned === 1 ? " was" : "s were"} assigned to a buyer. You did not
-              buy {view.dealsAssigned === 1 ? "that land" : "those parcels"}, so no purchase cost is counted. Assignment fees are not in these totals.
+              buy {view.dealsAssigned === 1 ? "that land" : "those parcels"}, so no purchase cost is counted. The fee
+              in each signed assignment is counted as revenue on the day its deal closed; this page can't tell whether the money
+              has arrived. Fees are not part of cash-on-cash return or IRR.
+            </p>
+          )}
+          {view.dealsCountedAsFee > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="pnl-counted-as-fee-note">
+              {view.dealsCountedAsFee} other closed deal{view.dealsCountedAsFee === 1 ? " is" : "s are"} on land whose contract was
+              assigned. The assignment fee is counted instead of {view.dealsCountedAsFee === 1 ? "its price" : "their prices"}, so the same money is not counted twice.
             </p>
           )}
 
@@ -235,7 +250,13 @@ export default function PortfolioPnLPage() {
               <CardContent>
                 <dl className="space-y-2">
                   {[
-                    { label: "Total revenue (sales + interest)", value: view.totalRevenue, type: "income" },
+                    ...(view.dealsAssigned > 0
+                      ? [
+                          { label: "Sales and interest", value: view.totalRevenue - view.assignmentFees, type: "income" },
+                          { label: "Assignment fees", value: view.assignmentFees, type: "income" },
+                          { label: "Total revenue", value: view.totalRevenue, type: "income" },
+                        ]
+                      : [{ label: "Total revenue (sales + interest)", value: view.totalRevenue, type: "income" }]),
                     { label: "Acquisition cost", value: -view.totalCost, type: "expense" },
                     { label: "Gross profit", value: view.grossProfit, type: "result", bold: true },
                     { label: "Net profit", value: view.netProfit, type: "result", bold: true },

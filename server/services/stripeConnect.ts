@@ -328,8 +328,15 @@ export class StripeConnectService {
     }
   }
 
+  /** Stops new charges and autopay on the account. The account is remembered, so money already on its way is still recorded. */
   async disconnectAccount(organizationId: number): Promise<void> {
+    const connected = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
     await storage.deleteOrganizationIntegration(organizationId, "stripe_connect");
+    const accountId = connected?.credentials?.stripeConnectAccountId;
+    if (accountId) {
+      const { tellLenderAutopayStopped } = await import("./lenderStripeNotices");
+      await tellLenderAutopayStopped(organizationId, accountId);
+    }
   }
 
   async createSetupIntent(

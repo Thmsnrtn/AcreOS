@@ -196,6 +196,12 @@ class FakeStore implements AchAutopayStore {
     return this.mandates.find((m) => m.noteId === noteId && m.status === "active") ?? null;
   }
 
+  /** The lender's connected Stripe account now; null after a disconnect. */
+  connectedAccountId: string | null = "acct_test";
+  async getConnectedAccountId(): Promise<string | null> {
+    return this.connectedAccountId;
+  }
+
   async getMandateById(mandateId: number): Promise<AchMandate | null> {
     return this.mandates.find((m) => m.id === mandateId) ?? null;
   }
@@ -387,6 +393,11 @@ class FakeProcessor implements AchProcessor {
     if (answer instanceof Error) throw answer;
     return answer ?? "absent";
   }
+
+  // The link itself is exercised in notePaymentLink.realdb.test.ts.
+  async closePaymentLink(): Promise<"off"> {
+    return "off";
+  }
 }
 
 function makeDeps(store: FakeStore, processor: FakeProcessor, simulated = false): AchAutopayDeps & {
@@ -409,6 +420,7 @@ function makeDeps(store: FakeStore, processor: FakeProcessor, simulated = false)
       emitted.push({ paymentId: event.paymentId });
     },
     tellLender: async () => undefined,
+    tellLenderAutopayStopped: async () => undefined,
     isSimulated: () => simulated,
     now: () => NOW,
     emitted,
@@ -506,6 +518,7 @@ describe("ACH autopay — a debit requires a stored authorization", () => {
     const result = evaluateDebitEligibility({
       note: makeNote(),
       mandate: makeMandate({ status: "revoked" }),
+      connectedAccountId: "acct_test",
       amountCents: 102_500,
       now: NOW,
       priorAttempts: 0,
@@ -517,6 +530,7 @@ describe("ACH autopay — a debit requires a stored authorization", () => {
     const result = evaluateDebitEligibility({
       note: makeNote({ id: 42 }),
       mandate: makeMandate({ noteId: 43 }),
+      connectedAccountId: "acct_test",
       amountCents: 102_500,
       now: NOW,
       priorAttempts: 0,
@@ -787,6 +801,7 @@ describe("ACH autopay — IDEMPOTENCY: exactly one debit per (note, period)", ()
     const result = evaluateDebitEligibility({
       note: makeNote(),
       mandate: makeMandate(),
+      connectedAccountId: "acct_test",
       amountCents: 102_500,
       now: NOW,
       priorAttempts: MAX_ATTEMPTS_PER_PERIOD,

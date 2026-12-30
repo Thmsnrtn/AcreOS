@@ -15,6 +15,12 @@ import { describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 
+// The fake database holds no lead; that a sign-in ends with the borrower is
+// proved on a real one in carriedNoteGetsItsBorrower.realdb.test.ts.
+vi.mock("../../server/services/borrower/signedInBorrower", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/borrower/signedInBorrower")>()),
+  isStillTheBorrower: async () => true,
+}));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -92,6 +98,11 @@ vi.mock("../../server/storage/wholeBookReads", async (orig) => ({
 vi.mock("../../server/db", () => ({
   db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) },
   withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
+}));
+// 2026-12-28: "Autopay: Enabled" is printed only when a payment would really be taken.
+vi.mock("../../server/services/achMandateSetup", async (orig) => ({
+  ...(await orig<typeof import("../../server/services/achMandateSetup")>()),
+  getAchMandateSummary: async () => ({ armed: true }),
 }));
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (_req: unknown, _res: unknown, next: () => void) => next(),

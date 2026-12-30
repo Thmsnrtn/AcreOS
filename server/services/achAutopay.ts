@@ -131,6 +131,7 @@ import { emitDurablePaymentEvent } from "./workflow-engine";
 import { isCategorySimulated } from "../utils/simulationMode";
 import { lenderServicingPhase, type ServicingPhase } from "./borrower/servicingPhase";
 import { checkoutSessionStateOn, type CardCheckoutState } from "./borrower/cardCheckoutGuard";
+import type { PaymentLinkClosed } from "./borrower/notePaymentLink";
 import {
   // `classifyAchReturn` is deliberately NOT imported: the two helpers below
   // already carry every decision this file makes about a return — which R-code
@@ -290,6 +291,12 @@ export type AchRefusalReason =
   | "below_processor_minimum"
   | "amount_exceeds_mandate"
   | "processor_account_missing"
+  /**
+   * The Stripe account the borrower authorized is not the one the lender has
+   * connected now: disconnected, or changed to another. Nothing new is
+   * debited into it. Debits already sent still reconcile.
+   */
+  | "mandate_account_not_connected"
   | "max_attempts_exhausted"
   | "retry_not_due"
   | "already_attempted"
@@ -298,6 +305,10 @@ export type AchRefusalReason =
   | "card_checkout_in_progress"
   /** The note names a card Checkout the processor could not be asked about. */
   | "card_checkout_unverified"
+  /** The borrower has just paid, or is paying, on the link the lender sent. */
+  | "payment_link_in_progress"
+  /** The link the lender sent could not be turned off, so it may still be paid. */
+  | "payment_link_unverified"
   /**
    * The installment this debit was claimed for was paid by another rail (a
    * payment the lender recorded by hand) between the eligibility read and the
@@ -313,6 +324,8 @@ export type AchRefusalReason =
 export interface EligibilityInput {
   note: AutopayNote;
   mandate: AchMandate | null;
+  /** The Stripe account the lender has connected now; null when none is. */
+  connectedAccountId: string | null;
   amountCents: number;
   /** The ledger already covers the installment that is due (`dueDebitFor`). */
   installmentPaid?: boolean;
@@ -326,6 +339,10 @@ export interface EligibilityInput {
 export type EligibilityResult =
   | { eligible: true }
   | { eligible: false; reason: AchRefusalReason; message: string };
+
+function accountNotConnectedMessage(noteId: number): string {
+  return `The borrower on note ${noteId} authorized debits into a Stripe account the lender no longer has connected. Refusing to debit until the borrower authorizes the connected account.`;
+}
 
 /**
  * Pure gate. Ordered so the cheapest/most-fundamental refusals come first and
@@ -383,6 +400,9 @@ export function evaluateDebitEligibility(input: EligibilityInput): EligibilityRe
       reason: "processor_account_missing",
       message: `Mandate ${mandate.id} has no confirmed processor instrument.`,
     };
+  }
+  if (mandate.processorAccountId !== input.connectedAccountId) {
+    return { eligible: false, reason: "mandate_account_not_connected", message: accountNotConnectedMessage(note.id) };
   }
   if (priorAttempts >= MAX_ATTEMPTS_PER_PERIOD) {
     return {
@@ -500,6 +520,8 @@ export interface AutopayNote {
    * card page and cleared when that payment posts (DEFECT-0265).
    */
   pendingCheckoutSessionId: string | null;
+  /** The payment link the lender has out for this note (borrower/notePaymentLink.ts). */
+  paymentLinkId?: string | null;
 }
 
 export interface ClaimAttemptInput {
@@ -561,6 +583,8 @@ export interface AchAutopayStore {
   lenderServicingPhase(organizationId: number, now: Date): Promise<ServicingPhase>;
   getNote(noteId: number): Promise<AutopayNote | null>;
   getActiveMandateForNote(noteId: number): Promise<AchMandate | null>;
+  /** The Stripe account the lender has connected now, read fresh; null when none is. */
+  getConnectedAccountId(organizationId: number): Promise<string | null>;
   getMandateById(mandateId: number): Promise<AchMandate | null>;
   /** All attempts recorded for (note, period), ascending by attemptNumber. */
   listAttemptsForPeriod(noteId: number, periodKey: string): Promise<AchDebitAttempt[]>;
@@ -593,7 +617,7 @@ export interface AchAutopayStore {
   /** The note's payments: what has already been paid toward the installment due. */
   readNoteLedger(noteId: number, organizationId: number): Promise<LedgerRow[]>;
   /**
-   * The note as it stands NOW, re-read after a claim: its card Checkout slot,
+   * The note as it stands NOW, re-read after a claim: its card Checkout slot, its payment link,
    * its next due date and its terms. The read takes a share lock on the note row, so a
    * payment being posted under the row's update lock (the posting rule locks
    * it) is waited for, and its advanced due date is what this returns. (The
@@ -604,7 +628,7 @@ export interface AchAutopayStore {
   readNoteAfterClaim(
     noteId: number,
     organizationId: number,
-  ): Promise<(ScheduledDebitTerms & { pendingCheckoutSessionId: string | null; nextPaymentDate: Date | null }) | null>;
+  ): Promise<(ScheduledDebitTerms & { pendingCheckoutSessionId: string | null; paymentLinkId?: string | null; nextPaymentDate: Date | null }) | null>;
   /**
    * Clear the slot only while it still names `sessionId` — a session the
    * borrower opened since is never wiped. Returns whether it cleared.
@@ -684,6 +708,16 @@ export interface AchProcessor {
     mandateAccountId: string;
     sessionId: string;
   }): Promise<CardCheckoutState>;
+  /**
+   * Turn off the payment link a note names, and say whether the borrower had
+   * already paid on it. Throws when the processor cannot be asked.
+   */
+  closePaymentLink(input: {
+    organizationId: number;
+    noteId: number;
+    mandateAccountId: string;
+    paymentLinkId: string;
+  }): Promise<PaymentLinkClosed>;
 }
 
 /** Fire-and-forget `payment.received` emit, injectable so tests can order it. */
@@ -723,6 +757,8 @@ export interface AchAutopayDeps {
   emitPaymentReceived: PaymentReceivedEmitter;
   /** Best effort: never throws. */
   tellLender: (notice: FailedDebitNotice) => Promise<void>;
+  /** The lender is told once per account, not per run. Best effort: never throws. */
+  tellLenderAutopayStopped: (organizationId: number, accountId: string) => Promise<void>;
   /** True when real money must not move (SIMULATION_MODE / per-category). */
   isSimulated: () => boolean;
   now: () => Date;
@@ -866,6 +902,45 @@ async function deferToCardCheckout(
 }
 
 /**
+ * Turn off the payment link a note names before debiting it. Null to go ahead.
+ * Not being able to turn it off is not permission to take the money twice.
+ */
+async function closeLinkFirst(
+  deps: AchAutopayDeps,
+  note: AutopayNote,
+  paymentLinkId: string,
+  mandateAccountId: string,
+  periodKey: string,
+): Promise<DebitOutcome | null> {
+  const refused = { noteId: note.id, periodKey, attemptNumber: null, status: "refused" } as const;
+  let closed: PaymentLinkClosed;
+  try {
+    closed = await deps.processor.closePaymentLink({ organizationId: note.organizationId, noteId: note.id, mandateAccountId, paymentLinkId });
+  } catch (err) {
+    logger.warn("[achAutopay] could not turn off the note's payment link — debit deferred", {
+      noteId: note.id,
+      periodKey,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return {
+      ...refused,
+      reason: "payment_link_unverified",
+      message: `Note ${note.id} has a payment link out and the processor could not confirm it is off. The debit waits for the next cycle rather than risk charging the installment twice.`,
+    };
+  }
+  if (closed === "off") return null;
+  logger.info("[achAutopay] the borrower is paying on the note's payment link — debit deferred", { noteId: note.id, periodKey, closed });
+  return {
+    ...refused,
+    reason: "payment_link_in_progress",
+    message:
+      closed === "paid"
+        ? `The borrower has just paid note ${note.id} on its payment link. The next cycle works out what is still owed.`
+        : `The borrower's payment on note ${note.id}'s payment link is still clearing. The debit waits so the installment is not charged twice.`,
+  };
+}
+
+/**
  * One note, one period. Exported so the portal's "collect now" path and the
  * job share EXACTLY this sequence — there is no second code path that can
  * move a borrower's money.
@@ -901,6 +976,7 @@ export async function submitDebitForNote(
   const periodKey = periodKeyForDueDate(dueDate);
   const { amountCents, installmentPaid } = dueDebitFor(note, await deps.store.readNoteLedger(note.id, note.organizationId));
   const mandate = await deps.store.getActiveMandateForNote(note.id);
+  const connectedAccountId = await deps.store.getConnectedAccountId(note.organizationId);
   const priorAttempts = await deps.store.listAttemptsForPeriod(note.id, periodKey);
 
   // An already-succeeded or in-flight attempt for this period means the money
@@ -923,6 +999,7 @@ export async function submitDebitForNote(
   const eligibility = evaluateDebitEligibility({
     note,
     mandate,
+    connectedAccountId,
     amountCents,
     installmentPaid,
     now,
@@ -935,6 +1012,9 @@ export async function submitDebitForNote(
       periodKey,
       reason: eligibility.reason,
     });
+    if (eligibility.reason === "mandate_account_not_connected" && mandate?.processorAccountId) {
+      await deps.tellLenderAutopayStopped(note.organizationId, mandate.processorAccountId);
+    }
     return { noteId: note.id, periodKey, attemptNumber: null, status: "refused", reason: eligibility.reason, message: eligibility.message };
   }
 
@@ -987,7 +1067,7 @@ export async function submitDebitForNote(
   // AFTER claiming. Whichever writes second sees the other, so the two rails
   // cannot both go ahead. Any session named now is one this cycle did not
   // just clear, so it is treated as open without asking the processor.
-  const afterClaim = await deps.store.readNoteAfterClaim(note.id, note.organizationId);
+  let afterClaim = await deps.store.readNoteAfterClaim(note.id, note.organizationId);
   if (afterClaim?.pendingCheckoutSessionId) {
     await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
     logger.info("[achAutopay] card checkout opened during the claim — debit withdrawn before submission", {
@@ -1003,6 +1083,19 @@ export async function submitDebitForNote(
       reason: "card_checkout_in_progress",
       message: `The borrower opened a card payment for note ${note.id} while the period ${periodKey} debit was being prepared; the debit was withdrawn before it reached the bank.`,
     };
+  }
+
+  // ── The link the lender sent stops taking money before the bank is asked ──
+  // Making a link reads the in-flight attempts AFTER naming it on the note, so
+  // it sees this claim, as the card page does. A link already out is turned off
+  // here, and the note is read again: a payment on it may just have posted.
+  if (afterClaim?.paymentLinkId) {
+    const deferred = await closeLinkFirst(deps, note, afterClaim.paymentLinkId, mandate.processorAccountId, periodKey);
+    if (deferred) {
+      await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
+      return deferred;
+    }
+    afterClaim = await deps.store.readNoteAfterClaim(note.id, note.organizationId);
   }
 
   // ── …and the installment it was claimed for must still be the one due ──
@@ -1049,6 +1142,26 @@ export async function submitDebitForNote(
       status: "refused",
       reason: "amount_changed_meanwhile",
       message: `What is owed for the period ${periodKey} installment on note ${note.id} changed while its debit was being prepared; the debit was withdrawn before it reached the bank and the next run asks for the new amount.`,
+    };
+  }
+
+  // ── …into the account the lender still has connected ───────────────────
+  // Last, so a disconnect that lands while the debit is being prepared is seen.
+  if ((await deps.store.getConnectedAccountId(note.organizationId)) !== mandate.processorAccountId) {
+    await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
+    logger.info("[achAutopay] the lender disconnected Stripe while the debit was being prepared — debit withdrawn before submission", {
+      noteId: note.id,
+      periodKey,
+      attemptNumber,
+    });
+    await deps.tellLenderAutopayStopped(note.organizationId, mandate.processorAccountId);
+    return {
+      noteId: note.id,
+      periodKey,
+      attemptNumber: null,
+      status: "refused",
+      reason: "mandate_account_not_connected",
+      message: accountNotConnectedMessage(note.id),
     };
   }
 
@@ -1461,6 +1574,7 @@ const AUTOPAY_NOTE_COLUMNS = {
   gracePeriodDays: notes.gracePeriodDays,
   nextPaymentDate: notes.nextPaymentDate,
   pendingCheckoutSessionId: notes.pendingCheckoutSessionId,
+  paymentLinkId: notes.paymentLinkId,
 } as const;
 
 /** Stripe's event names a connected account, not an organization: the debit is found by that account. */
@@ -1501,6 +1615,11 @@ export const dbAchAutopayStore: AchAutopayStore = {
       .orderBy(sql`${achMandates.confirmedAt} DESC NULLS LAST`)
       .limit(1);
     return row ?? null;
+  },
+
+  async getConnectedAccountId(organizationId: number): Promise<string | null> {
+    const { defaultCustomerMoneyRoutingDeps } = await import("./customerMoneyRouting");
+    return defaultCustomerMoneyRoutingDeps.getConnectedAccountId(organizationId);
   },
 
   async getMandateById(mandateId: number): Promise<AchMandate | null> {
@@ -1780,6 +1899,11 @@ export const stripeAchProcessor: AchProcessor = {
     const currentAccountId = await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(input.organizationId);
     return checkoutSessionStateOn(stripe, input.sessionId, [currentAccountId, input.mandateAccountId]);
   },
+
+  async closePaymentLink(input) {
+    const { closeLinkForAutopay } = await import("./borrower/notePaymentLink");
+    return closeLinkForAutopay(input);
+  },
 };
 
 /** Minimal shape we read off a Stripe PaymentIntent. Structurally typed. */
@@ -2005,6 +2129,10 @@ export function liveAchAutopayDeps(): AchAutopayDeps {
     tellLender: async (notice) => {
       const { notifyLenderOfFailedDebit } = await import("./connectDisputes");
       await notifyLenderOfFailedDebit(notice);
+    },
+    tellLenderAutopayStopped: async (organizationId, accountId) => {
+      const { tellLenderAutopayStopped } = await import("./lenderStripeNotices");
+      await tellLenderAutopayStopped(organizationId, accountId);
     },
     isSimulated: () => isCategorySimulated("stripe"),
     now: () => clock.now(),

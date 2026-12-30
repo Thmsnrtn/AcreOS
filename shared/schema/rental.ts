@@ -721,9 +721,11 @@ export const rentCharges = pgTable(
 
     // ── Corrections (0334) ────────────────────────────────────────────────
     // A charge posted in error is voided, never deleted: the row stays, so its
-    // month can't be posted again (rent_charges_lease_month_uk), its live
+    // month isn't posted again by itself (rent_charges_lease_month_uk), its live
     // amounts go to zero, so every SUM and every "open balance" read leaves it
     // out without being taught about voids, and what it was is kept here.
+    // Only `voided_at` says a charge IS void: a month the landlord charged
+    // again has it cleared and keeps the rest as the record of the last void.
     // Written only by services/rental/chargeCorrections.ts.
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidedBy: text("voided_by"),

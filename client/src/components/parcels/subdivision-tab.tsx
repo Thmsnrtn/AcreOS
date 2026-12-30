@@ -49,6 +49,8 @@ interface ChildLot {
   daysOnMarket: number | null;
   allocatedBasisCents: number | null;
   allocationMethod: string | null;
+  /** null while unsold. A null figure inside it was not recorded. */
+  sale?: { priceCents: number | null; costCents: number | null; gainCents: number | null } | null;
 }
 
 interface SubdivisionResponse {
@@ -715,9 +717,6 @@ interface AllocationRow {
   denominator: string;
   sharePct: string;
   allocatedBasisCents: number;
-  realizedAt: string | null;
-  realizedSalePriceCents: number | null;
-  realizedCogsCents: number | null;
 }
 
 function BasisAllocationSection({
@@ -939,15 +938,13 @@ function BasisAllocationSection({
                   <tbody>
                     {children.map((c) => {
                       const a = allocByChild.get(c.id);
-                      const gain = a?.realizedSalePriceCents != null && a.realizedCogsCents != null
-                        ? a.realizedSalePriceCents - a.realizedCogsCents
-                        : null;
+                      const gain = c.sale?.gainCents ?? null;
                       return (
                         <tr key={c.id} className="border-b border-border/40">
                           <td className="px-2 py-1 font-medium">{c.childLotNumber ?? c.apn}</td>
                           <td className="px-2 py-1 text-right">{a ? `${(parseFloat(a.sharePct) * 100).toFixed(2)}%` : "—"}</td>
                           <td className="px-2 py-1 text-right">{fmtUsdCents(a?.allocatedBasisCents ?? null)}</td>
-                          <td className="px-2 py-1 text-right">{fmtUsdCents(a?.realizedSalePriceCents ?? null)}</td>
+                          <td className="px-2 py-1 text-right">{c.sale && c.sale.priceCents === null ? "Not recorded" : fmtUsdCents(c.sale?.priceCents ?? null)}</td>
                           <td className={`px-2 py-1 text-right ${gain != null && gain > 0 ? "text-acr-pos" : gain != null && gain < 0 ? "text-acr-neg" : ""}`}>
                             {gain != null ? fmtUsdCents(gain) : "—"}
                           </td>
@@ -956,6 +953,11 @@ function BasisAllocationSection({
                     })}
                   </tbody>
                 </table>
+                {children.some((c) => c.sale && c.sale.gainCents === null) && (
+                  <p className="text-xs text-muted-foreground mt-2">
+                    A sold lot shows a gain once it has both a sold price and allocated basis.
+                  </p>
+                )}
               </div>
             )}
           </>

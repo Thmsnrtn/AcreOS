@@ -57,6 +57,26 @@ it("every sale priced reads as before", async () => {
   expect(text).not.toMatch(/not recorded/i);
 });
 
+it("the cost table shows each lot's sale and gain, and claims neither where a figure is missing", async () => {
+  const sold = (id: number, sale: object | null) => ({ ...lot(id, sale ? "sold" : "owned", null), sale });
+  const data = body([
+    sold(1, { priceCents: 3_000_000, costCents: 1_000_000, gainCents: 2_000_000 }),
+    sold(2, { priceCents: null, costCents: 1_000_000, gainCents: null }),
+    sold(3, { priceCents: 700_000, costCents: null, gainCents: null }),
+    sold(4, null),
+  ], { soldChildCount: 3, soldWithoutPriceCount: 1 });
+  const allocations = [1, 2, 4].map((id) => ({ id: String(id), childParcelId: id, method: "acreage", numerator: "1", denominator: "3", sharePct: "0.33", allocatedBasisCents: 1_000_000 }));
+  vi.stubGlobal("fetch", async (url: string) => String(url).endsWith("/subdivision") ? new Response(JSON.stringify(data)) : String(url).endsWith("/basis-allocation") ? new Response(JSON.stringify({ allocations })) : new Response("{}", { status: 500 }));
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SubdivisionTab parentParcelId={9} /></QueryClientProvider>));
+  // The allocations load after the lots do.
+  const costTable = () => [...container.querySelectorAll("table")].find((t) => t.textContent?.includes("Gain"));
+  for (let i = 0; i < 100 && !costTable(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  const table = costTable();
+  const cells = [...(table?.querySelectorAll("tbody tr") ?? [])].map((r) => [r.children[3].textContent, r.children[4].textContent]);
+  expect(cells).toEqual([["$30,000", "$20,000"], ["Not recorded", "—"], ["$7,000", "—"], ["—", "—"]]);
+  expect(container.textContent).toContain("A sold lot shows a gain once it has both a sold price and allocated basis.");
+});
+
 it.each([
   ["the Today card", <TypeSpecificWidgets businessType="subdivider" organizationId={1} />, "Sold price not recorded on 1 lot, so the real figure may be higher"],
   ["the map strip", <PersonaMapStrip properties={[]} hasAnyProperties />, "(sold price not recorded on 1 lot)"],

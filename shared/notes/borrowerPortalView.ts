@@ -83,6 +83,13 @@ export type BorrowerPortalPaying = "payment" | "catch_up";
 /** The refusal when what is due is no longer the amount the page showed. */
 export const AMOUNT_DUE_CHANGED = "AMOUNT_DUE_CHANGED";
 
+/**
+ * `POST /api/borrower/verify-payment` could not learn from Stripe whether the
+ * borrower paid. Its message is the whole answer: nothing may be added to it
+ * that says a card was, or was not, charged.
+ */
+export const PAYMENT_UNCONFIRMED = "PAYMENT_UNCONFIRMED";
+
 /** The one loan payload. Sign-in and the session read both send exactly this. */
 export interface BorrowerPortalLoan {
   note: BorrowerPortalNote;

@@ -230,6 +230,107 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
     expect(stripe.payable()).toEqual([]);
   });
 
+  describe("when autopay is about to take the same payment", () => {
+    /** A note due today with autopay set up, and a stand-in for the bank that keeps what it was asked for. */
+    async function autopayNote() {
+      const id = await makeNote({ autoPayEnabled: true, nextPaymentDate: new Date(), lateFee: "0" });
+      await db.insert(schema.achMandates).values({
+        organizationId: orgId, noteId: id, borrowerLeadId: leadId, authorizationText: "Test", authorizationTextVersion: "test", agreedAt: new Date(),
+        agreedByEmail: "bo@example.test", maxAmountCents: 60_000, scheduleDescription: "monthly", status: "active", processorAccountId: account,
+        processorCustomerId: "cus_1", processorPaymentMethodId: "pm_1", processorMandateId: "mandate_1", accountLast4: "6789",
+      } as never);
+      return id;
+    }
+    async function runAutopay(id: number, beforeBank: () => void = () => undefined) {
+      const autopay = await import("../../server/services/achAutopay");
+      const taken: number[] = [];
+      const deps: import("../../server/services/achAutopay").AchAutopayDeps = {
+        ...autopay.liveAchAutopayDeps(),
+        processor: {
+          ...autopay.stripeAchProcessor,
+          submitDebit: async (i) => {
+            beforeBank();
+            taken.push(i.amountCents);
+            return { ok: true, paymentIntentId: `pi_ach_${tag}_${++n}`, state: { state: "pending" } };
+          },
+        },
+        tellLender: async () => undefined,
+        isSimulated: () => false,
+        now: () => new Date(),
+      };
+      const outcome = await autopay.submitDebitForNote(deps, (await deps.store.getNote(id))!, new Date());
+      return { outcome, taken };
+    }
+    const attempts = (id: number) => db.select().from(schema.achDebitAttempts).where(orm.eq(schema.achDebitAttempts.noteId, id));
+
+    it("the link and the page opened from it are off before the bank is asked", async () => {
+      const id = await autopayNote();
+      const res = await link(id);
+      const page = stripe.open(res.body.paymentLinkId)!;
+      let payable: string[] | null = null;
+      const { outcome, taken } = await runAutopay(id, () => (payable = stripe.payable()));
+      expect(outcome).toMatchObject({ status: "submitted" });
+      expect(payable).toEqual([]);
+      expect(taken).toEqual([50_000]);
+      expect(stripe.pay(page.id), "the borrower can't pay it a second time").toBe(false);
+      expect((await noteRow(id)).paymentLinkId).toBeNull();
+      expect((await link(id)).status, "and no new one is made while the debit clears").toBe(409);
+    });
+
+    it.each(["paid a moment ago", "paid as it is turned off"])("a link %s is recorded, and nothing is debited", async (when) => {
+      const id = await autopayNote();
+      const page = stripe.open((await link(id)).body.paymentLinkId)!;
+      if (when === "paid a moment ago") stripe.pay(page.id);
+      else stripe.beforeExpire = (s) => void stripe.pay(s);
+      const { outcome, taken } = await runAutopay(id);
+      expect(outcome).toMatchObject({ status: "refused", reason: "payment_link_in_progress" });
+      expect(taken).toEqual([]);
+      expect((await paymentRows(id)).map((p) => Number(p.amount))).toEqual([500]);
+      expect(await attempts(id)).toEqual([]);
+      // The month is paid: the next run has nothing to take.
+      expect((await runAutopay(id)).taken).toEqual([]);
+    });
+
+    it("a payment its webhook records while the link is being turned off is seen, and not taken again", async () => {
+      const id = await autopayNote();
+      const page = stripe.open((await link(id)).body.paymentLinkId)!;
+      const { postBorrowerPortalCheckoutPayment } = await import("../../server/services/borrower/portalPaymentPosting");
+      const live = stripe.client();
+      const recorded = vi.fn();
+      const client = live as unknown as { paymentLinks: { update: (...a: unknown[]) => Promise<unknown> } };
+      const update = client.paymentLinks.update;
+      client.paymentLinks.update = async (...a) => {
+        stripe.pay(page.id);
+        const done = await postBorrowerPortalCheckoutPayment({ note: await noteRow(id), stripeSession: stripe.sessions.get(page.id) as never, source: "payment_link" });
+        recorded(done.outcome);
+        return update(...a);
+      };
+      seam.stripe = { client: () => live };
+      const { outcome, taken } = await runAutopay(id);
+      expect(recorded).toHaveBeenCalledWith("posted");
+      expect(outcome).toMatchObject({ status: "refused", reason: "installment_paid_meanwhile" });
+      expect(taken).toEqual([]);
+      expect(await paymentRows(id)).toHaveLength(1);
+      expect(await attempts(id)).toEqual([]);
+    });
+
+    it("waits for a bank payment on an older link, and when Stripe doesn't answer", async () => {
+      const id = await autopayNote();
+      const page = stripe.open((await link(id)).body.paymentLinkId)!;
+      Object.assign(page, { status: "complete", payment_intent: { id: "pi_bank", status: "processing" } });
+      const clearing = await runAutopay(id);
+      expect(clearing).toMatchObject({ outcome: { status: "refused", reason: "payment_link_in_progress" }, taken: [] });
+      expect((await noteRow(id)).paymentLinkId, "still named, so the next run asks again").not.toBeNull();
+      stripe.down = true;
+      expect(await runAutopay(id)).toMatchObject({ outcome: { status: "refused", reason: "payment_link_unverified" }, taken: [] });
+      expect(await attempts(id)).toEqual([]);
+      // The bank payment failed: the installment is still owed, and autopay takes it.
+      stripe.down = false;
+      Object.assign(page, { payment_intent: { id: "pi_bank", status: "requires_payment_method" } });
+      expect((await runAutopay(id)).taken).toEqual([50_000]);
+    });
+  });
+
   it("closes a card page left open in the portal, and waits for one that is paid", async () => {
     const id = await makeNote();
     const metadata = { type: "borrower_portal_payment", noteId: String(id), organizationId: String(orgId) };

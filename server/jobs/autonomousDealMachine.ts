@@ -779,7 +779,7 @@ ${overnightTiles
 
   <p style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 16px;">
     RangeMeridian Autonomous Briefing for ${data.orgName}<br>
-    <a href="${appUrl}/settings/notifications" style="color: #9ca3af;">Manage preferences</a> · <a href="${appUrl}/today" style="color: #9ca3af;">View full briefing online</a>
+    <a href="${appUrl}/settings?tab=notifications" style="color: #9ca3af;">Manage preferences</a> · <a href="${appUrl}/today" style="color: #9ca3af;">View full briefing online</a>
   </p>
 </body>
 </html>`;

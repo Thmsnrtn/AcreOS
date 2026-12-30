@@ -243,6 +243,107 @@ describe("taking a payment back", () => {
   });
 });
 
+describe("payments that made up one month, taken back one after another", () => {
+  const undo = (e: NoteLedgerEntry, periods: number) => entry({ paymentType: "nsf_reversal", servicedCents: -e.servicedCents, originalPaymentId: e.id, periods });
+
+  it("the month goes back once, whichever bounces first", () => {
+    const pair = () => [entry({ periods: 0, servicedCents: 50_000 }), entry({ periods: 1, servicedCents: 50_000 })];
+    for (const order of [[0, 1], [1, 0]]) {
+      const two = pair();
+      const [first, second] = order.map((i) => two[i]);
+      expect(takeBack(two, first.id, "2026-11-01")).toMatchObject({ paidThroughDate: "2026-10-01", periodsLost: 1, countedSince: 1 });
+      expect(takeBack([...two, undo(first, -1)], second.id, "2026-10-01")).toMatchObject({ paidThroughDate: "2026-10-01", periodsLost: 0, countedSince: 0 });
+    }
+  });
+
+  it("a later payment that took over the month takes it back when it bounces too", () => {
+    const [a, b, c] = [entry({ periods: 0, servicedCents: 50_000 }), entry({ periods: 1, servicedCents: 31_250 }), entry({ periods: 0, servicedCents: 50_000 })];
+    // a + b paid November and c waited. Without a, it is b + c that pay it.
+    expect(takeBack([a, b, c], a.id, "2026-11-01")).toMatchObject({ paidThroughDate: "2026-11-01", periodsLost: 0 });
+    expect(takeBack([a, b, c, undo(a, 0)], c.id, "2026-11-01")).toMatchObject({ paidThroughDate: "2026-10-01", periodsLost: 1, countedSince: 1 });
+  });
+
+  it("one before the payoff and one after it", () => {
+    const [a, b] = [entry({ periods: 0, servicedCents: 50_000 }), entry({ periods: 1, servicedCents: 50_000 })];
+    const payoff = { ...entry({ paymentType: "payoff", servicedCents: 5_900_000 }), posting: { periods: 0, paidThroughBefore: "2026-10-01", closedNote: true } };
+    expect(takeBack([a, b, undo(a, -1), payoff], b.id, "2036-02-01", { paidOff: true })).toMatchObject({ paidThroughDate: "2026-10-01" });
+  });
+
+  it("a payment entered while the note was closed counts its month once the closing payment bounces, and gives it back", () => {
+    const payoff = { ...entry({ paymentType: "payoff", servicedCents: 6_000_000 }), posting: { periods: 0, paidThroughBefore: "2026-10-01", closedNote: true } };
+    const after = entry({ periods: 0, before: "2036-02-01" });
+    expect(takeBack([payoff, after], payoff.id, "2036-02-01", { paidOff: true })).toMatchObject({ paidThroughDate: "2026-11-01" });
+    expect(takeBack([payoff, after, undo(payoff, 0)], after.id, "2026-11-01")).toMatchObject({ paidThroughDate: "2026-10-01", periodsLost: 1 });
+  });
+
+  it("maturity stopped the first payment short: both halves back is still only what it moved", () => {
+    const f = facts({ maturityDate: "2026-12-20", paidThroughDate: "2026-12-20" });
+    const [a, b] = [entry({ periods: 0, before: "2026-11-01", servicedCents: 50_000 }), entry({ periods: 1, before: "2026-11-01", servicedCents: 3 * MONTH })];
+    const back = (entries: NoteLedgerEntry[], id: string, paidThroughDate: string | null) =>
+      restoreAfterReversal({ facts: { ...f, paidThroughDate }, noteIsPaidOff: false, entries, reversedId: id, startPaidThrough: null });
+    expect(back([a, b], a.id, "2026-12-20")).toMatchObject({ paidThroughDate: "2026-12-20", periodsLost: 0 });
+    expect(back([a, b, undo(a, 0)], b.id, "2026-12-20")).toMatchObject({ paidThroughDate: "2026-11-01" });
+  });
+
+  // The date after any run of payments and bounces is the date the payments
+  // that held would have given on their own. One exception, rare and only with
+  // escrow: fewer pieces can group into one month more. A bounce never moves
+  // the note forward, so there it stays put, and that history ends.
+  it.each([
+    ["no escrow in the payment", 0],
+    ["escrow in the payment", 10_000],
+    ["the note does not say", null],
+  ])("any order of payments and bounces lands where the payments that held would: %s", (_what, scheduledEscrowCents) => {
+    let seed = 20_261_229;
+    const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    const start = "2026-10-01";
+    let bounces = 0;
+    let stayedPut = 0;
+    for (let history = 0; history < 400; history++) {
+      const entries: NoteLedgerEntry[] = [];
+      const gone = new Set<string>();
+      let paidThroughDate: string | null = start;
+      let monthsBefore = 0;
+      for (let step = 0; step < 9; step++) {
+        const held = entries.filter((e) => e.paymentType === "regular" && !gone.has(e.id));
+        if (held.length > 0 && next(10) < 4) {
+          const back = held[next(held.length)];
+          const r = takeBack(entries, back.id, paidThroughDate!);
+          if (!r.known) throw new Error("every amount is on record");
+          paidThroughDate = r.paidThroughDate;
+          gone.add(back.id);
+          entries.push(undo(back, -r.periodsLost));
+          bounces++;
+        } else {
+          const servicedCents = [20_000, 40_000, 41_250, 50_000, 60_000, MONTH, 90_000, 2 * MONTH][next(8)];
+          const money = { servicedCents, escrowCents: scheduledEscrowCents === 0 ? 0 : Math.floor((servicedCents * next(4)) / 10), scheduledEscrowCents };
+          const { periods } = creditInstallment({ ...money, carried: carriedInstallment(entries), scheduledCents: MONTH });
+          entries.push(entry({ ...money, periods, before: paidThroughDate }));
+          paidThroughDate = advancePaidThrough(facts({ paidThroughDate }), periods);
+        }
+        let carried = { cents: 0, escrowCents: 0 };
+        let months = 0;
+        for (const e of entries) {
+          if (e.paymentType !== "regular" || gone.has(e.id)) continue;
+          const c = creditInstallment({ ...e, carried });
+          carried = c.carried;
+          months += c.periods;
+        }
+        const bounced = entries[entries.length - 1].paymentType === "nsf_reversal";
+        if (bounced && months > monthsBefore) {
+          months = monthsBefore;
+          step = 9;
+          stayedPut++;
+        }
+        monthsBefore = months;
+        expect(paidThroughDate, `history ${history}, step ${step}`).toBe(advancePaidThrough(facts({ paidThroughDate: start }), months));
+      }
+    }
+    expect(bounces).toBeGreaterThan(500);
+    expect(stayedPut).toBeLessThan(5);
+  });
+});
+
 describe("taking a payoff back", () => {
   const payoff = (paidThroughBefore: string | null) => ({
     ...entry({ paymentType: "payoff", servicedCents: 6_000_000 }),

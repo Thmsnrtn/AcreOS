@@ -132,6 +132,16 @@ describe.runIf(realDbAvailable)("a rent payment link", () => {
     expect(stripe.payable()).toEqual([part.body.sessionId]);
   });
 
+  it("never asks for more than the lease owes, and leaves the open page as it was", async () => {
+    const id = await makeLease();
+    const open = await getLink(id);
+    const tooMuch = await getLink(id, { amountCents: 100_001 });
+    expect(tooMuch.status).toBe(400);
+    expect(tooMuch.body.details).toMatchObject({ reason: "amount_exceeds_outstanding" });
+    expect(stripe.sessions.size).toBe(1);
+    expect(stripe.payable()).toEqual([open.body.sessionId]);
+  });
+
   it("replaces a page that is about to run out", async () => {
     const id = await makeLease();
     const first = await getLink(id);

@@ -71,6 +71,42 @@ function chunkGraphPlugin(graphFile: string): Plugin {
   };
 }
 
+// MapLibre ships its engine as three files: the page half, the worker half, and
+// a shared half both import. A plain `?worker&url` import builds the worker as
+// a bundle of its own, so the shared half (about 465 KB) was emitted twice and
+// downloaded twice by everyone who opened a map. Emitting the worker as a chunk
+// of THIS build lets it import the same shared file the page uses.
+//
+// Build only: the dev server and the tests keep Vite's own `?worker&url`
+// handling. MapLibre already starts its worker with `{ type: "module" }`, which
+// is what allows the worker file to have an import.
+const MAP_WORKER_IMPORT = "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+const MAP_WORKER_URL_MODULE = "\0acreos-map-worker-url";
+export function mapWorkerSharesEnginePlugin(): Plugin {
+  let workerFile = "";
+  return {
+    name: "acreos-map-worker-shares-engine",
+    apply: "build",
+    enforce: "pre",
+    async resolveId(source, importer) {
+      if (source !== MAP_WORKER_IMPORT) return null;
+      const resolved = await this.resolve(source.split("?")[0], importer, { skipSelf: true });
+      if (!resolved) return null;
+      workerFile = resolved.id;
+      return MAP_WORKER_URL_MODULE;
+    },
+    load(id) {
+      if (id !== MAP_WORKER_URL_MODULE) return null;
+      const ref = this.emitFile({
+        type: "chunk",
+        id: workerFile,
+        name: "maplibre-gl-worker",
+      });
+      return `export default import.meta.ROLLUP_FILE_URL_${ref};`;
+    },
+  };
+}
+
 // jsPDF lazy-loads html2canvas (for doc.html()) and canvg, which carries its
 // own core-js (for doc.addSvgAsImage()). RangeMeridian draws its one PDF (the
 // borrower statement) with text and lines only, so those two chunks — about
@@ -784,6 +820,7 @@ export function buildConfig(output: BuildOutput): UserConfig {
   ...(isFounder ? { base: "/founder-app/", publicDir: false as const } : {}),
   plugins: [
     react(),
+    mapWorkerSharesEnginePlugin(),
     jspdfUnusedOptionalDepsPlugin(),
     zodJsonSchemaUnusedPlugin(),
     zodJsonSchemaProcessorsPlugin(),
@@ -924,9 +961,17 @@ export function buildConfig(output: BuildOutput): UserConfig {
           if (/\/framer-motion\//.test(id)) return 'vendor-motion';
           if (/\/date-fns\//.test(id)) return 'vendor-date';
 
+          // MapLibre's shared half gets its own chunk because the map worker
+          // imports it too, and a worker must not load page code. The worker
+          // itself is an entry point (mapWorkerSharesEnginePlugin), so it is
+          // left for Rollup to place.
+          if (/\/maplibre-gl\/dist\/maplibre-gl-worker/.test(id)) return undefined;
+          if (/\/maplibre-gl\/dist\/maplibre-gl-shared/.test(id)) return 'vendor-map-shared';
           // Heavy libs used across many pages — keep grouped so 30+ pages
           // share one cached chunk instead of each carrying their own copy.
-          if (/\/(maplibre-gl|@maplibre|maplibre-contour|pmtiles)\//.test(id)) return 'vendor-map';
+          // maplibre-contour is left out: the engine import()s it only when
+          // someone turns contours on, so it stays in a chunk of its own.
+          if (/\/(maplibre-gl|@maplibre|pmtiles)\//.test(id)) return 'vendor-map';
 
           // Heavy libs with a single consumer — DO NOT name them. Returning
           // undefined lets Vite co-locate the lib with its sole importer's
