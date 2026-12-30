@@ -141,7 +141,7 @@ describe("W8 drill 1 — 'where's my money': the signed fee is a record; only si
     seedAssignments();
     const r = await executeTool("get_wholesale_assignments", { deal_id: 11 }, org);
     expect(r.data.coverage).toContain("An assignment fee is a RECORD of the fee in the contract — RangeMeridian holds and moves no money.");
-    expect(r.data.coverage).toContain("Only a signed assignment counts toward the fee total.");
+    expect(r.data.coverage).toContain("Only a signed assignment counts, and when more than one is signed the deal's fee is the latest one's.");
   });
 
   it("no signed assignment → the tool says so plainly instead of quoting the draft as money", async () => {
@@ -158,9 +158,23 @@ describe("W8 drill 1 — 'where's my money': the signed fee is a record; only si
 describe("W8 drill 1 — the dashboard route reproduces the same figure by the same rule (no proxy)", () => {
   const src = read("server/routes-wholesaler-dashboard.ts");
 
-  it("the dashboard sums contract_assignments filtered to status 'signed' — the tool's population", () => {
-    expect(src).toContain('eq(contractAssignments.status, "signed")');
-    expect(src).toContain("SUM(${contractAssignments.assignmentFeeCents})");
+  // 2026-12-30 founder decision: one fee per deal, the latest signed assignment.
+  // The dashboard no longer has a sum of its own; it reads Finance's function.
+  it("the dashboard reads the signed fees through Finance's one function and runs no query of its own", () => {
+    expect(src).toContain("await readAssignmentFees(orgId, req.organization?.timezone)");
+    expect(src).not.toMatch(/contractAssignments|contract_assignments/);
+    const fees = read("server/storage/assignmentFees.ts");
+    expect(fees).toContain('eq(contractAssignments.status, "signed")');
+    expect(fees).toContain("eq(contractAssignments.organizationId, organizationId)");
+  });
+
+  it("two signed on one deal: the tool gives the latest one's fee, not the sum", async () => {
+    seedAssignments();
+    H.rows.contract_assignments.push({ id: 3, status: "signed", assignmentFeeCents: 1_500_000, endBuyerName: "SYNTHETIC Cy", endBuyerProfileId: null, originalContractDate: null, notes: null });
+    const r = await executeTool("get_wholesale_assignments", { deal_id: 11 }, org);
+    expect(r.data.signedCount).toBe(2);
+    expect(r.data.signedFeeCents).toBe(1_500_000);
+    expect(r.data.signedFeeAssignmentId).toBe(3);
   });
 
   it("the wire carries the source, and the fee is null — not zero, not an estimate — when none is signed", () => {
