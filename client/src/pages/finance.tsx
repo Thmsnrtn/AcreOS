@@ -1386,6 +1386,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                             <div className="flex items-center justify-between gap-3 mt-1.5">
                               <PaymentStatusCell
                                 payment={payment}
+                                ledger={payments ?? []}
                                 onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
                               />
                               <span className="text-xs text-muted-foreground tabular-nums">
@@ -1444,6 +1445,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                             <TableCell>
                               <PaymentStatusCell
                                 payment={payment}
+                                ledger={payments ?? []}
                                 onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
                               />
                             </TableCell>

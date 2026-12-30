@@ -7,7 +7,7 @@
  * "yes", so a message would say nothing. The AI daily ceiling still guards
  * against runaway spending in that time.
  */
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { systemAlerts } from "@shared/schema";
 import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { appOrigin } from "../../utils/appOrigin";
@@ -15,12 +15,15 @@ import { clock } from "../../utils/clock";
 import { logger } from "../../utils/logger";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { raiseAlert } from "../alertSpine";
+import { recordFinding, resolveFindingFor } from "../audit/domainAudit";
 import { emailService } from "../emailService";
 import { getFounderEmails } from "../founder";
 import { platformCostsBetween, type PlatformCosts } from "./platformCosts";
 import { liveMrrDetail } from "./runwayModel";
 
 const COST_WARNING_TYPE = "running_costs_over_income";
+const DEDUPE_KEY = "platform";
+const CITED_REASON = "Subscriptions should pay for running the platform (founder decision 2026-12-28).";
 const REASON = "founder finance: the platform's own running-costs alert, which belongs to no organization";
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 /** While costs stay ahead, say so again at most this often. */
@@ -56,11 +59,17 @@ export async function checkRunningCosts(): Promise<CostWarningOutcome> {
   if (costs.totalUsd <= cents / 100) {
     await unscopedForPlatformOps(REASON)
       .update(systemAlerts)
-      .set({ status: "resolved", resolvedAt: now })
+      .set({
+        status: "resolved",
+        resolvedAt: now,
+        // Marks it as closed here, not by the founder: only then may it open again below.
+        metadata: sql`coalesce(${systemAlerts.metadata}, '{}'::jsonb) || '{"closedByIncome": true}'::jsonb`,
+      })
       .where(and(
         eq(systemAlerts.type, COST_WARNING_TYPE),
         inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
       ));
+    await resolveFindingFor(COST_WARNING_TYPE, DEDUPE_KEY);
     return "covered";
   }
 
@@ -70,9 +79,36 @@ export async function checkRunningCosts(): Promise<CostWarningOutcome> {
     .where(eq(systemAlerts.type, COST_WARNING_TYPE))
     .orderBy(desc(systemAlerts.createdAt))
     .limit(1);
-  if (last?.createdAt && now.getTime() - last.createdAt.getTime() < REMIND_AFTER_MS) return "already_told";
-
   const { title, lines } = warningText(costs, cents / 100, payingOrgs);
+  const metadata = { costs, incomeUsd: cents / 100, payingOrgs };
+  if (last?.createdAt && now.getTime() - last.createdAt.getTime() < REMIND_AFTER_MS) {
+    // No second email this month, but what the founder can open must still say
+    // it: an alert this check closed while income was ahead opens again (one
+    // the founder closed does not), and the finding takes today's figures
+    // (unseen for a week, it would go stale). Two of these alerts are never
+    // less than REMIND_AFTER_MS apart, so the date picks out the latest one.
+    await unscopedForPlatformOps(REASON)
+      .update(systemAlerts)
+      .set({ status: "new", resolvedAt: null, metadata: sql`${systemAlerts.metadata} - 'closedByIncome'` })
+      .where(and(
+        eq(systemAlerts.type, COST_WARNING_TYPE),
+        gt(systemAlerts.createdAt, new Date(now.getTime() - REMIND_AFTER_MS)),
+        eq(systemAlerts.status, "resolved"),
+        sql`${systemAlerts.metadata} ->> 'closedByIncome' = 'true'`,
+      ));
+    await recordFinding({
+      domain: "finance",
+      detector: COST_WARNING_TYPE,
+      severity: "warn",
+      title,
+      detail: lines.join("\n"),
+      citedReason: CITED_REASON,
+      dedupeKey: DEDUPE_KEY,
+      metadata,
+    });
+    return "already_told";
+  }
+
   const costsPage = `${appOrigin()}/founder/admin/costs`;
   const recipients = getFounderEmails();
   if (recipients.length === 0) logger.warn("[costWarning] no founder email is set, so the warning is only in the alerts list");
@@ -92,12 +128,12 @@ export async function checkRunningCosts(): Promise<CostWarningOutcome> {
   await raiseAlert({
     severity: "warning",
     source: COST_WARNING_TYPE,
-    dedupeKey: "platform",
+    dedupeKey: DEDUPE_KEY,
     domain: "finance",
     title,
     detail: lines.join("\n"),
-    citedReason: "Subscriptions should pay for running the platform (founder decision 2026-12-28).",
-    metadata: { costs, incomeUsd: cents / 100, payingOrgs },
+    citedReason: CITED_REASON,
+    metadata,
   });
   return "told";
 }
