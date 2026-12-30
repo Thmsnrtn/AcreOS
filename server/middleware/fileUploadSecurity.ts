@@ -44,7 +44,7 @@ export function detectMimeFromBuffer(buffer: Buffer): { mime: string; category: 
       return { mime: sig.mime, category: sig.category };
     }
   }
-  if (looksLikeUtf8Text(buffer)) {
+  if (looksLikeText(buffer)) {
     return { mime: "text/plain", category: "text" };
   }
   return null;
@@ -59,12 +59,18 @@ export function detectMimeFromBuffer(buffer: Buffer): { mime: string; category: 
  * Both were answered "Unable to determine file type" — so the customer's own
  * spreadsheet export could not be imported at all. Text now means: valid UTF-8
  * (a BOM allowed) with no control characters other than tab, LF and CR.
- * Binary content still fails — it is neither valid UTF-8 nor free of controls.
+ * Binary content still fails, because it is not free of controls.
+ *
+ * Excel on Windows also saves "CSV (Comma delimited)" in windows-1252 and
+ * "Unicode Text" in UTF-16. Both were refused when an accent came early in the
+ * file. They are text by the same rule, and decodeCsvText reads all three.
  */
 const SNIFF_BYTES = 512;
 const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true });
-function looksLikeUtf8Text(buffer: Buffer): boolean {
+const PRINTABLE = /^[\t\n\r\x20-\x7e\u00a0-\u{10ffff}]*$/u;
+function looksLikeText(buffer: Buffer): boolean {
   let head = buffer.subarray(0, SNIFF_BYTES);
+  if (head[0] === 0xff && head[1] === 0xfe) return PRINTABLE.test(new TextDecoder("utf-16le").decode(head));
   if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) head = head.subarray(3);
   // The sniff window can end mid-character; a truncated sequence at the very
   // end is the window's fault, not the file's. Try dropping up to 3 bytes.
@@ -76,9 +82,9 @@ function looksLikeUtf8Text(buffer: Buffer): boolean {
     } catch {
       continue;
     }
-    return /^[\t\n\r\x20-\x7e\u00a0-\u{10ffff}]*$/u.test(text);
+    return PRINTABLE.test(text);
   }
-  return false;
+  return PRINTABLE.test(new TextDecoder("windows-1252").decode(head));
 }
 
 // ─── Allowed categories by use case ──────────────────────────────────────────

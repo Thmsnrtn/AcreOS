@@ -21,6 +21,7 @@ import {
   ArrowRight,
   Download
 } from "lucide-react";
+import { readCsvFile } from "@shared/csv/decodeCsvText";
 
 const TAX_DELINQUENT_COLUMNS = [
   { key: 'parcel_id', label: 'Parcel ID', required: false },
@@ -166,9 +167,7 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
+    readCsvFile(file).then((text) => {
       const data = parseCSV(text);
 
       if (data.length === 0) {
@@ -207,8 +206,9 @@ export function TaxDelinquentImporter({ open, onOpenChange }: TaxDelinquentImpor
       });
       setColumnMapping(autoMapping);
       setStep('mapping');
-    };
-    reader.readAsText(file);
+    }).catch(() => {
+      toast({ title: "The file could not be read", description: "Nothing was imported. Save it as CSV and choose it again.", variant: "destructive" });
+    });
   }, [toast]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {

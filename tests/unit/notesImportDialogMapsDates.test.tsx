@@ -47,7 +47,7 @@ afterEach(async () => {
 });
 
 const q = <T extends Element>(sel: string) => document.body.querySelector<T>(sel);
-async function upload(csv: string) {
+async function upload(csv: string | Uint8Array<ArrayBuffer>) {
   await act(async () => q<HTMLButtonElement>('[data-testid="notes-import-intent-originated"]')!.click());
   const input = q<HTMLInputElement>("#notes-csv-input")!;
   Object.defineProperty(input, "files", { value: [new File([csv], "book.csv", { type: "text/csv" })] });
@@ -104,6 +104,16 @@ describe("Import notes — I originated these notes", () => {
     expect(q('[role="alert"]')?.textContent).toContain("No notes were imported");
     expect(document.body.textContent).toContain("Start Date is required");
     expect(document.body.textContent).not.toContain("Import complete");
+  });
+
+  // Added 2026-12-28: Excel's "CSV (Comma delimited)" is windows-1252, and the
+  // preview cut a quoted name at its comma, which moved every later column.
+  it("previews an Excel file with an accented, quoted name as it was typed", async () => {
+    const text = 'Borrower Name,Original Principal\n"Peña, José",20000';
+    await upload(Uint8Array.from(text, (c) => c.charCodeAt(0)));
+    expect(chosen("Borrower Name")).toBe("Borrower Full Name (one column)");
+    expect(document.body.textContent).toContain("Peña, José");
+    expect(document.body.textContent).toContain("20000");
   });
 
   it("still says the import is complete when notes came in", async () => {

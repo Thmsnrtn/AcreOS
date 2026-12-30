@@ -30,6 +30,7 @@ import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
+import { decodeCsvText } from "@shared/csv/decodeCsvText";
 
 // Write schemas for POST / PUT / bulk-update. `land_status` is a free-text
 // column, so drizzle-zod's insert schema accepts ANY string for it; the
@@ -919,7 +920,7 @@ export function registerPropertyRoutes(app: Express): void {
         return Errors.badRequest(res, "No file uploaded");
       }
 
-      const csvString = file.buffer.toString("utf-8");
+      const csvString = decodeCsvText(file.buffer);
       const csvData = parseCSV(csvString);
 
       if (csvData.length === 0) {
@@ -965,7 +966,7 @@ export function registerPropertyRoutes(app: Express): void {
         return Errors.badRequest(res, "No file uploaded");
       }
 
-      const csvString = file.buffer.toString("utf-8");
+      const csvString = decodeCsvText(file.buffer);
       const csvData = parseCSV(csvString);
 
       if (csvData.length === 0) {

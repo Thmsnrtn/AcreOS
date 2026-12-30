@@ -84,6 +84,7 @@ import { tellTeamLeadsImported } from "./teamNotices";
 import { DATA_IMPORT_JOB_MAX_ROWS } from "@shared/product-limits";
 import { clock } from "../utils/clock";
 import { liveProperty } from "../storage/liveBook";
+import { decodeCsvText } from "@shared/csv/decodeCsvText";
 
 const deflateRaw = promisify(zlib.deflateRaw);
 
@@ -296,7 +297,7 @@ export async function createImportJob(input: {
   // Pre-scan CSV for total rows and reject too-large uploads early.
   let totalRows = 0;
   if (input.kind !== "documents") {
-    const csvString = input.payload.toString("utf8");
+    const csvString = decodeCsvText(input.payload);
     const parsed = parseCSV(csvString);
     if (parsed.length > MAX_IMPORT_ROWS) throw new ImportTooLargeError(parsed.length);
     totalRows = parsed.length;
@@ -579,7 +580,7 @@ export async function runImportJob(job: ImportJob): Promise<void> {
     }
 
     // CSV-shaped imports: leads / properties / deals / notes
-    const csvData = parseCSV(payload.toString("utf8"));
+    const csvData = parseCSV(decodeCsvText(payload));
     const total = csvData.length;
     let success = 0;
     let errorCount = 0;
@@ -732,7 +733,7 @@ async function processCommunicationsImport(
   duplicatesSkipped: number;
   errors: Array<{ row: number; error: string }>;
 }> {
-  const rows = parseCSV(payload.toString("utf8"));
+  const rows = parseCSV(decodeCsvText(payload));
   let success = 0;
   let errorCount = 0;
   const errorSamples: Array<{ row: number; error: string }> = [];
