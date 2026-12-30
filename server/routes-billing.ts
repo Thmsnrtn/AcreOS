@@ -1275,11 +1275,29 @@ export function registerBillingRoutes(app: Express): void {
         );
       }
 
+      // What cancelling would do. A customer who is behind on payment is told
+      // that the plan ends today and what is written off, before they confirm.
+      // "unknown" when Stripe can't say: the dialog then says both.
+      let ending: { when: "now" | "period_end" | "unknown"; unpaidCents: number | null } = { when: "period_end", unpaidCents: null };
+      if (org.stripeSubscriptionId) {
+        try {
+          const { cancellationOutlook } = await import("./services/planEndWriteOff");
+          ending = await cancellationOutlook(org.stripeSubscriptionId);
+        } catch (stripeErr) {
+          ending = { when: "unknown", unpaidCents: null };
+          logger.warn(
+            `[cancellation-context] Stripe could not say how org ${org.id}'s plan would end`,
+            stripeErr instanceof Error ? stripeErr : undefined,
+          );
+        }
+      }
+
       res.json({
         currentTier: org.subscriptionTier,
         usage: limits,
         memberSince: org.createdAt,
         dataNetwork,
+        ending,
       });
     } catch (err) {
       Errors.internal(res, err);
@@ -1377,6 +1395,23 @@ export function registerBillingRoutes(app: Express): void {
       if (org.stripeSubscriptionId) {
         const { stripeService } = await import("./stripeService");
         const sub: any = await stripeService.cancelAtPeriodEnd(org.stripeSubscriptionId);
+        // Behind on payment: the period they are in was never paid for, so
+        // there is nothing to keep until its end. The plan ends now and the
+        // unpaid bill is written off (founder decision 2026-12-30).
+        const { subscriptionIsBehind } = await import("./services/stripeSubscriptionState");
+        if (subscriptionIsBehind(sub?.status)) {
+          const { endUnpaidPlanNow } = await import("./services/planEndWriteOff");
+          const ended = await endUnpaidPlanNow(org.id, sub);
+          if (ended) {
+            return res.json({
+              cancelled: true,
+              endsAt: null,
+              endedNow: true,
+              writtenOffCents: ended.writtenOffCents,
+              paidAtTheLastMoment: ended.collectedCents !== 0 && ended.settled,
+            });
+          }
+        }
         const endsAtSec = sub?.current_period_end ?? sub?.items?.data?.[0]?.current_period_end ?? null;
         return res.json({ cancelled: true, endsAt: endsAtSec ? new Date(endsAtSec * 1000).toISOString() : null });
       }

@@ -58,6 +58,11 @@ export function subscriptionIsPaidUp(stripeStatus: string): boolean {
   return stripeStatus === "active" || stripeStatus === "trialing";
 }
 
+/** Running, with its last invoice unpaid. */
+export function subscriptionIsBehind(stripeStatus: string | null | undefined): boolean {
+  return stripeStatus === "past_due" || stripeStatus === "unpaid";
+}
+
 /**
  * The subscription a customer runs on, from Stripe's newest-first list. An
  * unfinished second checkout must not stand in for the plan already running

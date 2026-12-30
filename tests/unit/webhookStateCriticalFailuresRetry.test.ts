@@ -31,6 +31,10 @@ const h = vi.hoisted(() => ({
   updateOrganization: vi.fn(async (..._a: unknown[]) => undefined),
   logSubscriptionEvent: vi.fn(async (..._a: unknown[]) => undefined),
 }));
+// 2026-12-30: a paid invoice is also checked against plans that have ended,
+// which reads the database. Tested in planEndWriteOff.realdb.test.ts.
+vi.mock("../../server/services/planEndWriteOff", () => ({ notePaymentAfterPlanEnd: vi.fn(async () => {}) }));
+
 vi.mock("../../server/services/dunning", () => ({
   dunningService: { handlePaymentFailed: h.handlePaymentFailed, handlePaymentSucceeded: h.handlePaymentSucceeded },
 }));

@@ -137,6 +137,7 @@ vi.mock("../../server/db", () => {
       c.from = () => c;
       c.where = () => c;
       c.for = () => c;
+      c.limit = async () => []; // the audit trail holds no earlier end of this plan
       c.then = (ok: any, no: any) =>
         Promise.resolve([{ id: 42, organizationId: 1, currentBalance: "10000", version: 1, ...txState.lockedNote }]).then(ok, no);
       return c;
@@ -169,6 +170,15 @@ vi.mock("../../server/services/credits", () => ({
   creditService: {
     applyCreditPackPurchase: vi.fn(() => ({ amountCents: 5000 })),
   },
+}));
+
+// 2026-12-30: a plan that ends also has its unpaid bills written off, which
+// needs a real database. Tested in planEndWriteOff.realdb.test.ts.
+vi.mock("../../server/services/planEndWriteOff", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/planEndWriteOff")>()),
+  recordBillsOfEndedPlan: vi.fn(async () => {}),
+  writeOffUnpaidBills: vi.fn(async () => ({ settled: true, writtenOffCents: 0, collectedCents: 0 })),
+  notePaymentAfterPlanEnd: vi.fn(async () => {}),
 }));
 
 vi.mock("../../server/services/dunning", () => ({

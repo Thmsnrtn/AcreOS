@@ -18,7 +18,7 @@ import { realDbAvailable, useRealDb } from "../helpers/realDb";
 useRealDb("planEndsForGood.realdb.test.ts");
 
 interface Sub { id: string; customer: string; status: string; items: { data: unknown[] } }
-interface Invoice { id: string; status: string; amount_paid: number }
+interface Invoice { id: string; status: string; amount_paid: number; subscription: string; billing_reason: string; created: number; amount_due: number; amount_remaining: number; currency: string }
 interface Session { id: string; customer: string; status: string; mode: string; created: number }
 const f = vi.hoisted(() => ({
   subs: [] as Sub[],
@@ -63,6 +63,7 @@ vi.mock("../../server/stripeClient", async (importOriginal) => {
     if (!x) throw missing(what);
     return x;
   };
+  const withParent = (i: Invoice) => ({ ...i, parent: { type: "subscription_details", subscription_details: { subscription: i.subscription } } });
   const stripe = {
     subscriptions: {
       retrieve: call("subscriptions.retrieve", (id: string) => ({ ...find(f.subs, id, "subscription") })),
@@ -76,9 +77,10 @@ vi.mock("../../server/stripeClient", async (importOriginal) => {
       }),
     },
     invoices: {
-      retrieve: call("invoices.retrieve", (id: string) => ({ ...find(f.invoices, id, "invoice") })),
-      list: call("invoices.list", () => ({
-        data: f.charge ? [{ id: "in_first", created: f.charge.created, status: "paid", amount_paid: f.charge.amount, subscription: f.charge.subscription }] : [],
+      retrieve: call("invoices.retrieve", (id: string) => withParent(find(f.invoices, id, "invoice"))),
+      update: call("invoices.update", (id: string) => withParent(find(f.invoices, id, "invoice"))),
+      list: call("invoices.list", (p: { subscription?: string }) => ({
+        data: p.subscription ? f.invoices.filter((i) => i.subscription === p.subscription).map(withParent) : f.charge ? [{ id: "in_first", created: f.charge.created, status: "paid", amount_paid: f.charge.amount, subscription: f.charge.subscription }] : [],
         has_more: false,
       })),
       pay: call("invoices.pay", (id: string) => {
@@ -89,7 +91,12 @@ vi.mock("../../server/stripeClient", async (importOriginal) => {
         return { ...i };
       }),
       voidInvoice: call("invoices.voidInvoice", () => ({})),
-      markUncollectible: call("invoices.markUncollectible", () => ({})),
+      markUncollectible: call("invoices.markUncollectible", (id: string) => {
+        const i = find(f.invoices, id, "invoice");
+        if (i.status !== "open") throw new Error(`This invoice is ${i.status}`);
+        i.status = "uncollectible";
+        return withParent(i);
+      }),
     },
     prices: { retrieve: call("prices.retrieve", () => ({ product: { metadata: { tier: "pro" } } })) },
     checkout: {
@@ -176,7 +183,10 @@ const subscription = (id: string, customer: string, status: string): Sub => {
   return s;
 };
 const invoice = (id: string, status = "open") => {
-  const i = { id, status, amount_paid: status === "paid" ? 4900 : 0 };
+  const i = {
+    id, status, amount_paid: status === "paid" ? 4900 : 0, subscription: id.replace(/^in_/, "sub_"), billing_reason: "subscription_cycle",
+    created: 1, amount_due: 4900, amount_remaining: status === "paid" ? 0 : 4900, currency: "usd",
+  };
   f.invoices.push(i);
   return i;
 };
@@ -196,7 +206,7 @@ const platformAlerts = async (type: string, id: number) => {
     .where(sql`${schema.systemAlerts.type} = ${type} AND ${schema.systemAlerts.organizationId} IS NULL AND ${schema.systemAlerts.metadata}->>'organizationId' = ${String(id)}`);
 };
 /**
- * The sweep, `days` after now. The two lists it works from are the real
+ * The sweep, `days` after now. The lists it works from are the real
  * queries, cut down to this file's organizations: test files share the
  * database, and a sweep against this fake Stripe would settle theirs too.
  */
@@ -206,9 +216,11 @@ const sweepAt = async (days: number) => {
   const mine = <T extends { id: number }>(all: T[]) => all.filter((o) => orgIds.includes(o.id));
   const inDunning = storage.getOrganizationsInDunning.bind(storage);
   const toSettle = dunningService.getEndedPlansToSettle.bind(dunningService);
+  const toWriteOff = dunningService.getPendingWriteOffs.bind(dunningService);
   const spies = [
     vi.spyOn(storage, "getOrganizationsInDunning").mockImplementation(async () => mine(await inDunning())),
     vi.spyOn(dunningService, "getEndedPlansToSettle").mockImplementation(async () => mine(await toSettle())),
+    vi.spyOn(dunningService, "getPendingWriteOffs").mockImplementation(async () => (await toWriteOff()).filter((w) => orgIds.includes(w.organizationId))),
   ];
   try {
     await dunningService.processScheduledTasks();
@@ -285,7 +297,10 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
       const end = (await row(o.id)).subscriptionEndedAt;
       expect(end).toBeInstanceOf(Date);
       expect(await row(o.id)).toMatchObject({ subscriptionTier: "free", subscriptionStatus: "cancelled", dunningStage: "cancelled", dunningStartedAt: null });
-      expect((await events(o.id)).map((e) => [e.status, e.resolutionType, e.nextRetryAt])).toEqual([["resolved", "subscription_cancelled", null]]);
+      expect((await events(o.id)).map((e) => [e.eventType, e.status, e.resolutionType, e.nextRetryAt]).sort()).toEqual([
+        ["payment_failed", "resolved", "subscription_cancelled", null],
+        ["plan_end_write_off", "resolved", "written_off", null],
+      ]);
       const mailBefore = mail(o).length;
       f.cardWorks = true; // a retry would take the money
 
@@ -297,9 +312,9 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
       expect(mail(o)).toHaveLength(mailBefore);
       expect(f.texts).toBe(0);
       expect(stripeCalls(o, "invoices.pay")).toEqual([]);
-      // Whether the old invoice is voided, written off or collected is the founder's decision.
-      expect(f.invoices.find((i) => i.id === o.invoice)?.status).toBe("open");
-      expect(f.calls.filter((c) => /void|markUncollectible/.test(c))).toEqual([]);
+      // Founder decision 2026-12-30: the old bill is written off, once. It is not voided.
+      expect(f.invoices.find((i) => i.id === o.invoice)?.status).toBe("uncollectible");
+      expect(f.calls.filter((c) => /void|markUncollectible/.test(c))).toEqual([`invoices.markUncollectible ${o.invoice}`]);
     });
 
     it.each([
@@ -352,7 +367,7 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
       s.status = "canceled";
       await updated(s);
       expect(await row(o.id)).toMatchObject({ subscriptionStatus: "cancelled", dunningStage: "cancelled", dunningStartedAt: null });
-      expect((await events(o.id)).map((e) => e.status)).toEqual(["resolved"]);
+      expect((await events(o.id)).map((e) => e.status)).toEqual(["resolved", "resolved"]);
     });
 
     it("a payment failure that arrives after the end starts nothing", async () => {
@@ -443,6 +458,22 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
       }
     });
 
+    // Founder decision 2026-12-30: the bill that is still unpaid is written off.
+    it("a later bill still unpaid is written off, at once or once Stripe confirms the end", async () => {
+      for (const confirmed of [true, false]) {
+        const o = await makeOrg();
+        subscription(o.sub, o.customer, "past_due");
+        const later = invoice(o.invoice);
+        if (!confirmed) f.fails["subscriptions.cancel"] = timeout();
+        await refund(o);
+        expect(later.status).toBe(confirmed ? "uncollectible" : "open");
+        f.fails = {};
+        await sweepAt(0.25);
+        expect(later.status).toBe("uncollectible");
+        expect((await row(o.id)).subscriptionTier).toBe("free");
+      }
+    });
+
     it("a refund after the plan had ended does not move the end date, and ends the dunning", async () => {
       const end = new Date(Date.now() - 3 * DAY);
       const o = await makeOrg({ subscriptionStatus: "cancelled", subscriptionEndedAt: end, dunningStage: "restricted", dunningStartedAt: new Date(Date.now() - 9 * DAY) });
@@ -467,16 +498,17 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
       return (await db.select().from(schema.systemAlerts).where(eq(schema.systemAlerts.organizationId, id))).filter((a) => /cancelled due to non-payment/i.test(a.message));
     };
 
-    it("cancels at Stripe, then says so; the invoice is left alone", async () => {
+    // 2026-12-30: the invoice used to be left open; the founder decided it is written off.
+    it("cancels at Stripe, then says so, and writes the invoice off", async () => {
       const { o, s, i } = await overdue();
       await sweepAt(0);
       expect(s.status).toBe("canceled");
       const after = await row(o.id);
       expect(after).toMatchObject({ subscriptionTier: "free", subscriptionStatus: "cancelled", stripeSubscriptionId: null, dunningStage: "cancelled", dunningStartedAt: null });
       expect(after.subscriptionEndedAt).toBeInstanceOf(Date);
-      expect((await events(o.id)).map((e) => e.status)).toEqual(["resolved"]);
+      expect((await events(o.id)).map((e) => e.status)).toEqual(["resolved", "resolved"]);
       expect(await saidCancelled(o.id)).toHaveLength(1);
-      expect(i.status).toBe("open");
+      expect(i.status).toBe("uncollectible");
 
       // Stripe's own deletion event, later: same end date.
       const { setSimulatedClockOffset } = await deps();

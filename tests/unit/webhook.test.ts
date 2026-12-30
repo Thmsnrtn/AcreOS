@@ -80,6 +80,8 @@ vi.mock("../../server/db", () => {
         return Promise.resolve([]);
       },
     }),
+    // The org row is locked, and the audit trail holds no earlier end of this plan.
+    select: () => ({ from: () => ({ where: () => ({ for: async () => [{ id: 1 }], limit: async () => [] }) }) }),
   };
   return {
     db: dbStub,
@@ -98,6 +100,15 @@ vi.mock("../../server/services/credits", () => ({
   creditService: {
     applyCreditPackPurchase: vi.fn(() => ({ amountCents: 1000 })),
   },
+}));
+
+// 2026-12-30: a plan that ends also has its unpaid bills written off, which
+// needs a real database. Tested in planEndWriteOff.realdb.test.ts.
+vi.mock("../../server/services/planEndWriteOff", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/planEndWriteOff")>()),
+  recordBillsOfEndedPlan: vi.fn(async () => {}),
+  writeOffUnpaidBills: vi.fn(async () => ({ settled: true, writtenOffCents: 0, collectedCents: 0 })),
+  notePaymentAfterPlanEnd: vi.fn(async () => {}),
 }));
 
 vi.mock("../../server/services/dunning", () => ({

@@ -29,7 +29,7 @@ vi.mock("../../server/utils/logger", () => ({
 
 const payMock = vi.fn();
 vi.mock("../../server/stripeClient", () => ({
-  getUncachableStripeClient: vi.fn(async () => ({ invoices: { pay: payMock } })),
+  getUncachableStripeClient: vi.fn(async () => ({ invoices: { pay: payMock, retrieve: vi.fn(async (id: string) => ({ id, status: "open" })) } })),
 }));
 
 import { dunningService } from "../../server/services/dunning";
