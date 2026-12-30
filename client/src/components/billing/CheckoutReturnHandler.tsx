@@ -3,7 +3,8 @@
  * every Stripe Checkout return URL the server issues:
  *
  *   - /settings?subscription=success|cancelled  (plan checkout)
- *   - /settings?credits=success|cancelled        (credit-pack purchase)
+ *   - /settings?credits=success|cancelled        (credit-pack purchase;
+ *     success carries checkout=<the Stripe session>)
  *
  * Before this component existed, those query params were written by the
  * server and read by nobody: a customer who just paid landed on Settings
@@ -14,7 +15,8 @@
  * Coming back from a plan checkout does not mean the plan is on yet: Stripe
  * tells the server separately, usually seconds later. So the first words are
  * "checkout complete", the account is re-read until it carries a paid plan,
- * and only then does it say the plan is active.
+ * and only then does it say the plan is active. A credit pack works the same
+ * way: it is "added" once the purchase is in the account's credit history.
  *
  * Runs once on mount. Uses history.replaceState for cleanup (no navigation,
  * no tab reset — the user's tab state is untouched).
@@ -27,9 +29,12 @@ import { useToast } from "@/hooks/use-toast";
 import { useOrganization } from "@/hooks/use-organization";
 import { BRAND_EMAIL } from "@shared/brand";
 
-/** How often, and how many times, the account is re-read after a plan checkout. */
+/** How often, and how many times, the account is re-read after a checkout. */
 const PLAN_POLL_MS = 3_000;
 const PLAN_POLL_TRIES = 20;
+
+/** The credit history as the usage page reads it, newest first. */
+const CREDIT_HISTORY_KEY = ["/api/credits/transactions?limit=20"];
 
 /** The stored plan, not `effectiveTier`: an open trial already lends Pro. */
 function carriesPaidPlan(org: { subscriptionTier?: string | null; subscriptionStatus?: string | null } | undefined): boolean {
@@ -42,6 +47,7 @@ export function CheckoutReturnHandler() {
   const { toast } = useToast();
   const handled = useRef(false);
   const [awaitingPlan, setAwaitingPlan] = useState(false);
+  const [awaitingCredits, setAwaitingCredits] = useState<string | null>(null);
   const { refetch: readOrganization } = useOrganization();
 
   useEffect(() => {
@@ -66,13 +72,10 @@ export function CheckoutReturnHandler() {
     }
 
     if (credits === "success") {
-      // Balance + recent transactions go stale the moment the webhook
-      // grants the pack; refetch so the user sees the new balance.
-      queryClient.invalidateQueries({ queryKey: ["/api/credits/balance"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/credits/transactions"] });
+      setAwaitingCredits(params.get("checkout"));
       toast({
-        title: "Credits added",
-        description: "Your new balance is reflected below. Credits never expire.",
+        title: "Checkout complete",
+        description: "Your credits usually arrive within a few seconds.",
       });
     } else if (credits === "cancelled") {
       toast({
@@ -85,6 +88,7 @@ export function CheckoutReturnHandler() {
     // other params (e.g. ?tab=billing) and the hash intact.
     params.delete("subscription");
     params.delete("credits");
+    params.delete("checkout");
     const rest = params.toString();
     const url =
       window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash;
@@ -127,6 +131,41 @@ export function CheckoutReturnHandler() {
       if (timer) clearTimeout(timer);
     };
   }, [awaitingPlan, readOrganization, toast]);
+
+  useEffect(() => {
+    if (!awaitingCredits) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const look = async (triesLeft: number) => {
+      const history = await queryClient
+        .fetchQuery<Array<{ stripeCheckoutSessionId?: string | null }>>({ queryKey: CREDIT_HISTORY_KEY, staleTime: 0 })
+        .catch(() => []);
+      if (stopped) return;
+      if (history.some((t) => t.stripeCheckoutSessionId === awaitingCredits)) {
+        setAwaitingCredits(null);
+        queryClient.invalidateQueries({ queryKey: ["/api/credits/balance"] });
+        toast({
+          title: "Credits added",
+          description: "They're in your balance now. Credits never expire.",
+        });
+      } else if (triesLeft > 1) {
+        timer = setTimeout(() => void look(triesLeft - 1), PLAN_POLL_MS);
+      } else {
+        setAwaitingCredits(null);
+        toast({
+          title: "Your credits aren't here yet",
+          description: `Checkout went through, but the credits haven't arrived. Look again in a few minutes. If they still aren't there, write to ${BRAND_EMAIL.support} and we'll put it right.`,
+        });
+      }
+    };
+    void look(PLAN_POLL_TRIES);
+
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [awaitingCredits, toast]);
 
   return null;
 }

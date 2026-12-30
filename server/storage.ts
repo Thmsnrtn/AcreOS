@@ -417,7 +417,6 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // System Alerts
   createSystemAlert(alert: InsertSystemAlert): Promise<SystemAlert>;
   getSystemAlerts(orgId?: number, status?: string): Promise<SystemAlert[]>;
-  updateSystemAlert(organizationId: number, id: number, updates: Partial<InsertSystemAlert>): Promise<SystemAlert>;
 
   // Payment Reminders (Finance Agent)
   getDelinquentNotes(orgId: number): Promise<Note[]>;

@@ -3,12 +3,13 @@ import { MAIN_DOMAIN } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
 import { storage } from "../storage";
 import { db, withTransaction } from "../db";
-import { eq, and, or, desc, sql, count, isNotNull, notInArray } from "drizzle-orm";
+import { eq, and, or, desc, sql, count, inArray, isNotNull, notInArray } from "drizzle-orm";
 import {
   DUNNING_CONFIG,
   DUNNING_STAGES,
   dunningEvents,
   organizations,
+  systemAlerts,
   type DunningStage,
   type DunningEvent,
   type InsertDunningEvent,
@@ -16,6 +17,7 @@ import {
   type Organization
 } from "@shared/schema";
 import { users } from "@shared/models/auth";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { logActivity } from "./systemActivityLogger";
 import { logger } from "../utils/logger";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
@@ -301,15 +303,7 @@ class DunningService {
         lastPaymentFailedAt: null,
       });
 
-      const existingAlerts = await storage.getSystemAlerts(organizationId, "new");
-      for (const alert of existingAlerts) {
-        if (alert.alertType === "revenue_at_risk") {
-          await storage.updateSystemAlert(organizationId, alert.id, {
-            status: "resolved",
-            resolvedAt: clock.now(),
-          });
-        }
-      }
+      await this.closePaymentAlerts(organizationId);
 
       // "Your account is fully active" is not true of a plan that has ended,
       // and the old overdue invoice can still be paid after it did.
@@ -328,32 +322,6 @@ class DunningService {
     } catch (error) {
       logger.error(`[Dunning] Error handling payment success for org ${organizationId}`, error);
       throw error;
-    }
-  }
-
-  async handlePaymentRecovered(organizationId: number): Promise<void> {
-    try {
-      const org = await storage.getOrganization(organizationId);
-      if (!org || !org.dunningStage || org.dunningStage === "none") return;
-
-      logger.info(`[Dunning] Payment recovered for org ${organizationId} — clearing dunning stage`);
-      await storage.updateOrganization(organizationId, {
-        dunningStage: "none",
-        dunningStartedAt: null,
-        // Paying an old invoice does not bring an ended plan back.
-        ...(planHasEnded(org) ? {} : { subscriptionStatus: "active" }),
-      } as any);
-
-      try {
-        await logActivity({
-          organizationId,
-          type: "dunning_recovered",
-          description: "Payment recovered — dunning stage cleared",
-          metadata: { previousStage: org.dunningStage },
-        } as any);
-      } catch {}
-    } catch (err: any) {
-      logger.error(`[Dunning] handlePaymentRecovered error for org ${organizationId}`, err);
     }
   }
 
@@ -635,6 +603,7 @@ class DunningService {
             dunningStartedAt: null,
             lastPaymentFailedAt: null,
           });
+          await this.closePaymentAlerts(org.id);
 
           logger.info(`[Dunning] Auto-retry day ${dueDay} SUCCEEDED for org ${org.id} (invoice ${latestEvent.stripeInvoiceId}, ${paid})`);
           logActivity({
@@ -746,6 +715,7 @@ class DunningService {
         .where(eq(organizations.id, organizationId));
       await closeOpenDunningEvents(tx, organizationId, "auto_recovered");
     });
+    await this.closePaymentAlerts(organizationId);
   }
 
   /**
@@ -1079,6 +1049,7 @@ class DunningService {
           dunningStartedAt: null,
           lastPaymentFailedAt: null,
         });
+        await this.closePaymentAlerts(event.organizationId);
       }
 
       return { success: true, message: paid === "already_paid" ? "This invoice was already paid" : "Payment retry successful" };
@@ -1106,6 +1077,7 @@ class DunningService {
         dunningStartedAt: null,
         lastPaymentFailedAt: null,
       });
+      await this.closePaymentAlerts(event.organizationId);
     }
 
     return { success: true, message: "Dunning case cancelled" };
@@ -1135,6 +1107,7 @@ class DunningService {
         dunningStartedAt: null,
         lastPaymentFailedAt: null,
       });
+      await this.closePaymentAlerts(event.organizationId);
     }
 
     return { success: true, message: "Dunning case resolved manually" };
@@ -1192,6 +1165,33 @@ class DunningService {
       logger.info(`[Dunning] Created revenue at risk alert for org ${organizationId}: $${formattedAmount}`);
     } catch (error) {
       logger.error(`[Dunning] Error creating revenue at risk alert for org ${organizationId}`, error);
+    }
+  }
+
+  /**
+   * The payment trouble is over: close the alerts `createRevenueAtRiskAlert`
+   * raised about it. Only those. Other alerts on the organization share the
+   * "revenue_at_risk" label (its own borrowers' loans, its stuck deals), and
+   * its paying us says nothing about them.
+   *
+   * Never throws: the callers have just taken money, and a failure here must
+   * not be read as a failed charge.
+   */
+  private async closePaymentAlerts(organizationId: number): Promise<void> {
+    try {
+      await db
+        .update(systemAlerts)
+        .set({ status: "resolved", resolvedAt: clock.now() })
+        .where(
+          and(
+            eq(systemAlerts.organizationId, organizationId),
+            eq(systemAlerts.type, "revenue_at_risk"),
+            eq(systemAlerts.autoResolveAction, "payment_received"),
+            inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
+          ),
+        );
+    } catch (error) {
+      logger.error(`[Dunning] The payment alerts of org ${organizationId} could not be closed`, error);
     }
   }
 
