@@ -193,14 +193,59 @@ export function validateFileMiddleware(
 
 // ─── EXIF / metadata stripping ───────────────────────────────────────────────
 
+const startsWith = (body: Buffer, label: string | null): boolean =>
+  label !== null && body.subarray(0, label.length).toString("latin1") === label;
+
+const ORIENTATION_TAG = 0x0112;
+
+/** The turn an EXIF segment asks for (2–8), or null for none, "as is", or anything malformed. */
+function exifOrientation(body: Buffer): number | null {
+  if (!startsWith(body, "Exif\0\0")) return null;
+  const tiff = body.subarray(6);
+  if (tiff.length < 8) return null;
+  const little = tiff.toString("latin1", 0, 2) === "II";
+  const u16 = (at: number) => (little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at));
+  const ifd = little ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4);
+  if (ifd + 2 > tiff.length) return null;
+  const entries = u16(ifd);
+  for (let i = 0, at = ifd + 2; i < entries && at + 12 <= tiff.length; i++, at += 12) {
+    if (u16(at) !== ORIENTATION_TAG) continue;
+    const value = u16(at + 8);
+    return value >= 2 && value <= 8 ? value : null;
+  }
+  return null;
+}
+
+/** An EXIF segment that says which way up the picture goes, and nothing else. */
+function orientationSegment(orientation: number): Buffer {
+  const segment = Buffer.alloc(36);
+  segment.writeUInt16BE(0xffe1, 0);
+  segment.writeUInt16BE(34, 2); // length: everything after the marker
+  segment.write("Exif\0\0MM", 4, "latin1");
+  segment.writeUInt16BE(42, 12);
+  segment.writeUInt32BE(8, 14); // the one directory starts right after this header
+  segment.writeUInt16BE(1, 18); // one entry
+  segment.writeUInt16BE(ORIENTATION_TAG, 20);
+  segment.writeUInt16BE(3, 22); // a 16-bit number
+  segment.writeUInt32BE(1, 24);
+  segment.writeUInt16BE(orientation, 28);
+  return segment;
+}
+
 /**
  * Strip EXIF and other metadata segments from a JPEG buffer.
  *
  * JPEG files are a sequence of markers: 0xFF <marker-byte> [0x00 | length...].
  * We preserve SOI (0xD8), EOI (0xD9), and all markers except APP1–APP15
- * (0xE1–0xEF) which carry EXIF, XMP, ICC profiles, and other metadata.
+ * (0xE1–0xEF), which carry EXIF (location, camera, date), XMP and the like.
  * APP0 (0xE0 = JFIF) is intentionally retained — it is required for valid
  * JFIF and carries no personally-identifying information.
+ *
+ * Three things in APP1–APP15 say how to draw the picture and nothing about
+ * who took it or where, so they stay: which way up it goes (rewritten alone,
+ * without the rest of the EXIF), its color profile (APP2) and Adobe's color
+ * transform (APP14). A phone stores a portrait photo on its side and relies on
+ * the first; without it the photo is shown sideways.
  *
  * Returns the original buffer unchanged if it is not a valid JPEG.
  */
@@ -212,6 +257,7 @@ function stripJpegExif(input: Buffer): Buffer {
 
   const chunks: Buffer[] = [];
   let offset = 0;
+  let turned = false;
 
   // Write the SOI marker
   chunks.push(input.slice(0, 2));
@@ -256,8 +302,17 @@ function stripJpegExif(input: Buffer): Buffer {
     // APP1–APP15 (0xE1–0xEF): skip — these carry EXIF, XMP, ICC, etc.
     // APP0 (0xE0) is kept because JFIF headers live there.
     const isMetadataApp = marker >= 0xe1 && marker <= 0xef;
+    const body = input.subarray(offset + 2, segmentEnd);
 
-    if (!isMetadataApp) {
+    if (marker === 0xe1 && !turned) {
+      const orientation = exifOrientation(body);
+      if (orientation !== null) {
+        turned = true;
+        chunks.push(orientationSegment(orientation));
+      }
+    }
+
+    if (!isMetadataApp || startsWith(body, marker === 0xe2 ? "ICC_PROFILE\0" : marker === 0xee ? "Adobe" : null)) {
       // Write marker + segment (including length bytes)
       chunks.push(Buffer.from([0xff, marker]));
       chunks.push(input.slice(offset, segmentEnd));
@@ -277,7 +332,7 @@ function stripJpegExif(input: Buffer): Buffer {
 
 /**
  * Strip metadata from an image buffer based on its detected MIME type.
- * Currently handles JPEG (strips EXIF/XMP/ICC APP segments).
+ * Currently handles JPEG (strips EXIF and XMP; keeps which way up it goes).
  * PNG, GIF, WebP are returned unchanged — they do not embed EXIF by default
  * and stripping requires format-specific parsing beyond scope here.
  */
