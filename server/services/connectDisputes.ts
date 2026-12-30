@@ -104,7 +104,8 @@ export interface ConnectDisputeDeps {
   /** The autopay debit behind a payment intent, booked as returned when the bank has taken it back; null when it is not one. */
   autopayDebitDisputed: (input: AutopayDebitDisputed) => Promise<DisputedDebit | null>;
   findPaymentBySessionId: (sessionId: string, organizationId: number) => Promise<DisputedPaymentRow | null>;
-  findOrgIdByConnectedAccount: (connectedAccountId: string) => Promise<number | null>;
+  /** `namedOrgId` is what the session says; it wins when that organization has had the account connected. */
+  findOrgIdByConnectedAccount: (connectedAccountId: string, namedOrgId: number | null) => Promise<number | null>;
   updatePaymentDispute: (paymentId: number, organizationId: number, patch: DisputeFlagPatch) => Promise<void>;
   createSystemAlert: (alert: {
     organizationId: number | null;
@@ -160,14 +161,12 @@ async function defaultFindPaymentBySessionId(sessionId: string, organizationId: 
   return row ?? null;
 }
 
-async function defaultFindOrgIdByConnectedAccount(connectedAccountId: string): Promise<number | null> {
+async function defaultFindOrgIdByConnectedAccount(connectedAccountId: string, namedOrgId: number | null): Promise<number | null> {
   const { storage } = await import("../storage");
-  const integration = await storage.findOrganizationIntegrationByCredential(
-    "stripe_connect",
-    "stripeConnectAccountId",
-    connectedAccountId,
-  );
-  return integration?.organizationId ?? null;
+  const orgIds = await storage.findOrgIdsThatConnectedStripeAccount(connectedAccountId);
+  // An account can have been one lender's and be another's now.
+  if (namedOrgId !== null && orgIds.includes(namedOrgId)) return namedOrgId;
+  return orgIds[0] ?? null;
 }
 
 async function defaultUpdatePaymentDispute(paymentId: number, organizationId: number, patch: DisputeFlagPatch): Promise<void> {
@@ -450,7 +449,7 @@ export async function processBorrowerChargeDispute(
   // The org is proved BEFORE the ledger is touched: the connected
   // account's own integration mapping is authoritative, the session's
   // metadata is the fallback. The ledger read itself is org-scoped.
-  const orgId = (await deps.findOrgIdByConnectedAccount(connectedAccountId)) ?? session.organizationId;
+  const orgId = (await deps.findOrgIdByConnectedAccount(connectedAccountId, session.organizationId ?? null)) ?? session.organizationId;
   const payment = orgId != null ? await deps.findPaymentBySessionId(session.id, orgId) : null;
   if (!payment) {
     // A borrower paid through RangeMeridian and disputed, but the ledger row the

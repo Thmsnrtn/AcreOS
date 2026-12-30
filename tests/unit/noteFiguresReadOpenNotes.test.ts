@@ -112,6 +112,10 @@ const ACTIVE_ONLY_ON_PURPOSE: Record<string, { count: number; reason: string }> 
     count: 5,
     reason: "The reminder scheduler's work-sets (upcoming, due, overdue reminders). Same split as the due detector: delinquent notes are dunned by the ladder.",
   },
+  "server/services/lenderStripeNotices.ts": {
+    count: 1,
+    reason: "Names the notes autopay stopped drawing on. The same notes the autopay draw below reads: one it was not drawing on has not stopped.",
+  },
   "server/services/achAutopay.ts": {
     count: 1,
     reason: "Autopay draws. Drawing a delinquent borrower's account automatically is a servicing decision the lender makes, not a default.",

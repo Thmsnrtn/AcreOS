@@ -270,7 +270,7 @@ vi.mock("../../server/storage", () => ({
     getOrganizationIntegration: vi.fn(async () => null),
     // 2026-12-28: a refund is offered to the rent ledger first. This account has
     // no rent on it, so every refund here is the borrower's.
-    findOrganizationIntegrationByCredential: vi.fn(async () => null),
+    findOrgIdsThatConnectedStripeAccount: vi.fn(async () => []),
     getLead: vi.fn(async () => null),
     createSystemAlert: vi.fn(async () => undefined),
   },

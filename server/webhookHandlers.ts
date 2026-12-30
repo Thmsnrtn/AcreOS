@@ -1894,8 +1894,11 @@ export class WebhookHandlers {
 
   /**
    * TENANCY, org-scoped. The Connect account an event arrived on belongs to
-   * `organizationId` iff THAT ORG'S OWN stripe_connect integration row names
-   * the account. This must never be resolved with the cross-org credential
+   * `organizationId` iff THAT ORG'S OWN integration rows name the account: the
+   * one it has connected now, or one it had connected and has since
+   * disconnected or replaced. A payment made on a page opened before that
+   * still arrives from the old account, and it is this org's money.
+   * This must never be resolved with the cross-org credential
    * lookup (`findOrganizationIntegrationByCredential`): it returns the first
    * row in scan order naming the account, so when two orgs' rows name the
    * same account (a shared test account, re-onboarding, support-seeded
@@ -1909,8 +1912,21 @@ export class WebhookHandlers {
     organizationId: number,
     connectedAccountId: string,
   ): Promise<boolean> {
-    const own = await storage.getOrganizationIntegration(organizationId, 'stripe_connect');
-    return own?.credentials?.stripeConnectAccountId === connectedAccountId;
+    return (await storage.getStripeAccountsEverConnected(organizationId)).includes(connectedAccountId);
+  }
+
+  /**
+   * A paid session that could not go on the ledger. Told to the lender, and
+   * only after `connectedAccountBelongsToOrg` said the account is theirs:
+   * anyone can write another organization's id into their own session.
+   */
+  private static async reportUnrecordedPayment(
+    session: Stripe.Checkout.Session,
+    payment: { organizationId: number; accountId: string; paidFor: { kind: "note"; noteId: number } | { kind: "lease"; leaseId: string }; reason: string },
+  ): Promise<void> {
+    if (session.payment_status !== 'paid') return;
+    const { tellLenderPaymentNotRecorded } = await import('./services/lenderStripeNotices');
+    await tellLenderPaymentNotRecorded({ ...payment, sessionId: session.id, amountCents: session.amount_total ?? null });
   }
 
   /**
@@ -1959,6 +1975,7 @@ export class WebhookHandlers {
     const note = await storage.getNote(organizationId, noteId);
     if (!note) {
       logger.error(`[webhook] payment-link session ${session.id} names note ${noteId} which organization ${organizationId} does not have — refusing`);
+      await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId }, reason: 'note_not_found' });
       return;
     }
 
@@ -1973,6 +1990,7 @@ export class WebhookHandlers {
         logger.warn(`[webhook] payment-link payment ${session.id} not posted: ${result.reason}`, {
           metadata: { noteId, organizationId, reason: result.reason },
         });
+        await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId }, reason: result.reason });
         return;
       case 'already_recorded':
         logger.info(`Payment already recorded for payment-link session: ${session.id}`);
@@ -2036,6 +2054,7 @@ export class WebhookHandlers {
         logger.warn(`[webhook] rent payment ${session.id} not posted: ${result.reason}`, {
           metadata: { leaseId, organizationId, reason: result.reason },
         });
+        await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'lease', leaseId }, reason: result.reason });
         return;
       case 'already_recorded':
         logger.info(`Rent payment already recorded for session: ${session.id}`);
@@ -2078,6 +2097,15 @@ export class WebhookHandlers {
       const note = await storage.getNoteByAccessToken(accessToken);
       if (!note) {
         logger.error('Note not found for the session access token', { metadata: { noteId } });
+        const organizationId = Number(session.metadata?.organizationId);
+        if (
+          connectedAccountId &&
+          Number.isInteger(organizationId) &&
+          Number.isInteger(Number(noteId)) &&
+          (await WebhookHandlers.connectedAccountBelongsToOrg(organizationId, connectedAccountId))
+        ) {
+          await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId: Number(noteId) }, reason: 'note_not_found' });
+        }
         return;
       }
 
@@ -2147,6 +2175,7 @@ export class WebhookHandlers {
           logger.warn(`[webhook] borrower payment ${session.id} not posted: ${result.reason}`, {
             metadata: { noteId: note.id, organizationId: note.organizationId, reason: result.reason },
           });
+          await WebhookHandlers.reportUnrecordedPayment(session, { organizationId: note.organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId: note.id }, reason: result.reason });
           return;
         case "already_recorded":
           // The browser return won the race. Its row is the record; nothing

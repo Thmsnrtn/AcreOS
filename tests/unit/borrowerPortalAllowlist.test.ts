@@ -35,6 +35,7 @@ vi.mock("../../server/storage", () => {
     createBorrowerSession: async () => {},
     deleteBorrowerSession: async () => { rows.session = null; },
     updateBorrowerSessionAccess: async () => {},
+    getStripeAccountsEverConnected: async () => ["acct_x"],
     getOrganization: async () => rows.org,
     getLead: async () => rows.lead,
     getProperty: async () => rows.property,

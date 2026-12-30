@@ -45,6 +45,8 @@ vi.mock("../../server/storage", () => ({
         ? { credentials: { stripeConnectAccountId: "acct_lender_org1" } }
         : undefined,
     ),
+    // 2026-12-28: accounts the org has disconnected count too; org 1 never had another.
+    getStripeAccountsEverConnected: vi.fn(async (organizationId: number) => (organizationId === 1 ? ["acct_lender_org1"] : [])),
   },
   db: {
     select: vi.fn(() => ({
