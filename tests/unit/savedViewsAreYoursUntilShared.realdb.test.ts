@@ -110,6 +110,34 @@ describe.runIf(realDbAvailable)("who sees a saved view", () => {
     expect((await makeDefault(ana, id)).body).toMatchObject({ isDefault: true });
   });
 
+  // Until 2026-12-28 any member could rename or delete a view shared with them.
+  it("a shared view is changed or deleted only by the person who made it", async () => {
+    const id = await save(ben, "Ben shared", true);
+    const mayChange = async (who: string) => ((await list(who)) as Array<View & { mayChange: boolean }>).find((v) => v.id === id)?.mayChange;
+    const as = (who: string, r: request.Test) => r.set("x-test-user", who);
+    // Not even the owner of the organization, while Ben is on the team.
+    expect([await mayChange(ana), await mayChange(ben)]).toEqual([false, true]);
+    const refused = await as(ana, request(app).patch(`/api/saved-views/${id}`)).send({ name: "taken" });
+    expect([refused.status, refused.body.message]).toEqual([403, "Only the person who made this view can change or delete it."]);
+    expect((await as(ana, request(app).delete(`/api/saved-views/${id}`))).status).toBe(403);
+    expect(await names(ana)).toEqual(["Ben shared"]);
+
+    expect((await as(ben, request(app).patch(`/api/saved-views/${id}`)).send({ name: "Renamed" })).body.name).toBe("Renamed");
+    expect((await as(ben, request(app).delete(`/api/saved-views/${id}`))).status).toBe(200);
+    expect(await names(ana)).toEqual([]);
+  });
+
+  it("a view nobody on the team made is an owner's or admin's to remove", async () => {
+    await db.insert(schema.teamMembers).values({ organizationId: orgId, userId: `${tag}-off`, displayName: "Switched Off", role: "member", isActive: false } as never);
+    const [noMaker, leavers, switchedOff] = await db.insert(schema.savedViews).values([
+      { organizationId: orgId, entityType: "lead", name: "No creator on record", isShared: true },
+      { organizationId: orgId, entityType: "lead", name: "Made by a leaver", isShared: true, createdBy: `${tag}-left` },
+      { organizationId: orgId, entityType: "lead", name: "Made by someone switched off", isShared: true, createdBy: `${tag}-off` },
+    ] as never).returning();
+    const remove = async (who: string, id: number) => (await request(app).delete(`/api/saved-views/${id}`).set("x-test-user", who)).status;
+    for (const v of [noMaker, leavers, switchedOff]) expect([await remove(ben, v.id), await remove(ana, v.id)], v.name).toEqual([403, 200]);
+  });
+
   it("choosing your own default leaves the team's default, and other members' own, alone", async () => {
     const team = await save(ana, "Team", true);
     const anas = await save(ana, "Ana private", false);
