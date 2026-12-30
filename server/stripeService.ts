@@ -1,6 +1,7 @@
 import type Stripe from 'stripe';
 import { getUncachableStripeClient } from './stripeClient';
 import crypto from 'crypto';
+import { openCheckoutOrTellFounder } from './services/checkoutRefusal';
 import { stripeCircuitBreaker } from './utils/circuitBreaker';
 import { clock } from "./utils/clock";
 import { expireOlderPlanCheckouts } from './services/platformBilling';
@@ -165,7 +166,7 @@ export class StripeService {
       sessionConfig.allow_promotion_codes = true;
     }
 
-    const session = await stripe.checkout.sessions.create(
+    const session = await openCheckoutOrTellFounder(() => stripe.checkout.sessions.create(
       sessionConfig,
       {
         idempotencyKey: subscriptionCheckoutIdempotencyKey({
@@ -175,7 +176,7 @@ export class StripeService {
           sessionParams: sessionConfig,
         }),
       }
-    );
+    ));
     // A page left open in another tab could be paid as well. If it cannot be
     // closed this fails, rather than leaving two that both bill.
     // (A simulated session is not at Stripe, so it has no siblings there.)
@@ -194,7 +195,7 @@ export class StripeService {
     purchaseIntent?: string | null,
   ) {
     const stripe = await getUncachableStripeClient();
-    return await stripe.checkout.sessions.create({
+    return await openCheckoutOrTellFounder(() => stripe.checkout.sessions.create({
       customer: customerId,
       payment_method_types: ['card'],
       line_items: [{
@@ -224,7 +225,7 @@ export class StripeService {
         organizationId: metadata?.organizationId || '',
         purchaseIntent,
       }),
-    });
+    }));
   }
 
   async createCustomerPortalSession(customerId: string, returnUrl: string) {
