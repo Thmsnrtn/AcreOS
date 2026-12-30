@@ -18,7 +18,7 @@
  *   await validateUrl(urlFromUser);  // throws if URL is internal/private
  */
 
-import type { Request, Response, NextFunction } from "express";
+import type { Request, RequestHandler, Response, NextFunction } from "express";
 import multer from "multer";
 import path from "path";
 import crypto from "crypto";
@@ -92,22 +92,44 @@ export type AllowedCategory =
   | "any";
 
 const DEFAULT_MAX_SIZE_MB = 10;
+const DEFAULT_MAX_FILES = 5;
 
 // ─── Multer configuration ─────────────────────────────────────────────────────
 
 interface UploadOptions {
   maxSizeMB?: number;
+  /** Most files in one upload. */
+  maxFiles?: number;
   allowedTypes?: AllowedCategory[];
 }
 
-export function createUploadMiddleware(options: UploadOptions = {}) {
-  const maxSize = (options.maxSizeMB ?? DEFAULT_MAX_SIZE_MB) * 1024 * 1024;
+/**
+ * Multer reports a file over a limit as an error with no status, which the last
+ * error handler can only answer as a 500: a photo that was too big read as a
+ * fault of ours. This says what the limit is, with the status it deserves.
+ */
+function sayTheLimit(handler: RequestHandler, maxSizeMB: number, maxFiles: number): RequestHandler {
+  return (req, res, next) =>
+    handler(req, res, (err?: unknown) => {
+      if (!(err instanceof multer.MulterError)) return next(err);
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return next(Object.assign(new Error(`Each file can be up to ${maxSizeMB} MB. Nothing was uploaded.`), { status: 413, code: "FILE_TOO_LARGE" }));
+      }
+      const tooMany = err.code === "LIMIT_FILE_COUNT" || (err.code === "LIMIT_UNEXPECTED_FILE" && maxFiles > 1);
+      const message = tooMany ? `Upload up to ${maxFiles} files at a time. Nothing was uploaded.` : "The upload wasn't in the form this page expects.";
+      return next(Object.assign(new Error(message), { status: 400, code: tooMany ? "TOO_MANY_FILES" : "BAD_UPLOAD" }));
+    });
+}
 
-  return multer({
+export function createUploadMiddleware(options: UploadOptions = {}) {
+  const maxSizeMB = options.maxSizeMB ?? DEFAULT_MAX_SIZE_MB;
+  const maxFiles = options.maxFiles ?? DEFAULT_MAX_FILES;
+
+  const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
-      fileSize: maxSize,
-      files: 5, // max 5 files per request
+      fileSize: maxSizeMB * 1024 * 1024,
+      files: maxFiles,
     },
     fileFilter: (_req, file, cb) => {
       // Sanitize filename
@@ -134,11 +156,16 @@ export function createUploadMiddleware(options: UploadOptions = {}) {
       ];
       const ext = path.extname(file.originalname).toLowerCase();
       if (dangerousExtensions.includes(ext)) {
-        return cb(new Error(`Disallowed file type: ${ext}`));
+        return cb(Object.assign(new Error(`Disallowed file type: ${ext}`), { status: 400, code: "BAD_UPLOAD" }));
       }
       cb(null, true);
     },
   });
+  return {
+    single: (field: string) => sayTheLimit(upload.single(field), maxSizeMB, 1),
+    /** Up to `maxFiles` files under one field name. */
+    array: (field: string) => sayTheLimit(upload.array(field, maxFiles), maxSizeMB, maxFiles),
+  };
 }
 
 /**

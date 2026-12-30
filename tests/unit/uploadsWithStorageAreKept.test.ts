@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   findFieldScoutPhotoByHash: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
   createFieldScoutVisit: vi.fn(async (v: Record<string, unknown>) => ({ id: 3, ...v })),
   visitPhotos: [] as Array<Record<string, unknown>>,
+  leadPhotos: [] as Array<Record<string, unknown>>,
   /** Logged visits by id, as getFieldScoutVisit returns them. */
   visits: {} as Record<number, { id: number; organizationId: number; leadId: number | null }>,
   files: [] as Array<Record<string, unknown>>,
@@ -126,6 +127,7 @@ vi.mock("../../server/storage", () => ({
     getFieldScoutVisit: async (id: number) => h.visits[id],
     countFieldScoutVisits: async () => 1,
     getFieldScoutPhotosByVisit: async () => h.visitPhotos,
+    getFieldScoutPhotosByLead: async () => h.leadPhotos,
   },
 }));
 vi.mock("../../server/services/imagePipeline", () => ({
@@ -158,6 +160,7 @@ beforeEach(() => {
   h.puts.length = 0;
   h.rehabRows = [];
   h.visitPhotos = [];
+  h.leadPhotos = [];
   h.visits = {};
   h.files = [FILE];
   h.failPutAt = 0;
@@ -227,12 +230,39 @@ describe("DriveMode field photos with the store configured", () => {
   });
 
   it("a stored photo with the same hash is deduplicated — nothing re-written", async () => {
-    h.findFieldScoutPhotoByHash.mockResolvedValue({ id: 1, url: "s3://acre-docs/org/7/field-scout/abc" });
+    // Updated 2026-12-28: the record found has to be THIS lead's to stand in for the upload.
+    h.findFieldScoutPhotoByHash.mockResolvedValue({ id: 1, leadId: 5, url: "s3://acre-docs/org/7/field-scout/abc" });
     const res = await request(app).post("/api/leads/5/photos");
     expect(res.status).toBe(200);
     expect(res.body.deduped).toEqual(["abc"]);
     expect(h.puts).toHaveLength(0);
     expect(h.createFieldScoutPhoto).not.toHaveBeenCalled();
+  });
+
+  it("the same photo already on another lead gets a record on this one, over the file already stored", async () => {
+    h.findFieldScoutPhotoByHash.mockResolvedValue({ id: 1, leadId: 4, url: "s3://acre-docs/org/7/field-scout/abc" });
+    const res = await request(app).post("/api/leads/5/photos");
+    expect(res.status).toBe(200);
+    expect(res.body.deduped).toEqual([]);
+    expect(h.puts).toHaveLength(0);
+    expect(h.createFieldScoutPhoto).toHaveBeenCalledTimes(1);
+    expect(h.createFieldScoutPhoto.mock.calls[0][0]).toMatchObject({ leadId: 5, url: "s3://acre-docs/org/7/field-scout/abc" });
+  });
+
+  it("the lead's photos are listed with a signed link, and none for a row with no file or another org's reference", async () => {
+    const row = (id: number, url: string) => ({ id, url, caption: null, createdAt: "2026-12-28T12:00:00.000Z", latitude: 30, longitude: -97 });
+    h.leadPhotos = [
+      row(1, "s3://acre-docs/org/7/field-scout/abc"),
+      row(2, "/uploads/field-scout/old"),
+      row(3, "s3://acre-docs/org/8/field-scout/theirs"),
+    ];
+    const res = await request(app).get("/api/leads/5/photos");
+    expect(res.status).toBe(200);
+    expect(res.body.photos).toEqual([
+      { id: 1, caption: null, createdAt: "2026-12-28T12:00:00.000Z", imageUrl: "https://signed.example/org/7/field-scout/abc" },
+      { id: 2, caption: null, createdAt: "2026-12-28T12:00:00.000Z", imageUrl: null },
+      { id: 3, caption: null, createdAt: "2026-12-28T12:00:00.000Z", imageUrl: null },
+    ]);
   });
 
   it("a failed store records no row", async () => {

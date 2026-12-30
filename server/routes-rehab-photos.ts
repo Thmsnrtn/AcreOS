@@ -44,7 +44,7 @@ import { persistPhotoBytes, photoStorageAvailable, PHOTO_STORAGE_UNAVAILABLE_MES
 import { signedOrgObjectUrl } from "./services/documentStore";
 import { routeParam } from "./utils/routeParams";
 
-const photoUpload = createUploadMiddleware({ maxSizeMB: 10, allowedTypes: ["image"] });
+const photoUpload = createUploadMiddleware({ maxSizeMB: 10, maxFiles: 10, allowedTypes: ["image"] });
 const validatePhotos = validateFileMiddleware(["image"]);
 
 function extensionFromMime(mime: string | undefined): string {
@@ -72,7 +72,7 @@ export function registerRehabPhotoRoutes(app: Express): void {
     "/api/rehabs/:rehabId/photos",
     isAuthenticated,
     getOrCreateOrg,
-    photoUpload.array("photos", 10),
+    photoUpload.array("photos"),
     validatePhotos,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
