@@ -46,6 +46,7 @@
  */
 
 import { and, desc, eq } from "drizzle-orm";
+import { CONNECT_EMAIL_HOW } from "./connectEmailWords";
 import { storage, db } from "../storage";
 import { usageMeteringService } from "./credits";
 import {
@@ -676,7 +677,7 @@ export class FinanceAgentService {
     if (channel === "email" && !(await this.hasConnectedSendingIdentity(orgId))) {
       return finish(
         REMINDER_STATUS.queued,
-        "No connected email identity for this organization. Borrower mail must come from your own address — connect your email or verify your sending domain (Settings → Connections). The notice stays queued and will send once you do.",
+        `No connected email identity for this organization. Borrower mail must come from your own address. ${CONNECT_EMAIL_HOW} The notice stays queued and will send once you do.`,
       );
     }
 

@@ -488,7 +488,7 @@ export async function readSendingIdentityForPax(organizationId: number, subscrip
       viaOwnEmailAccount: rails.ownEmailAccount,
       status: rails.emailCanSend
         ? "ready — campaign email goes out under your own identity"
-        : "not connected — campaign email cannot send until a sending domain is verified or your own email account is connected",
+        : `not connected — campaign email cannot send until your own Amazon SES account is connected (${PLACE_TEXT.byok})`,
     },
     sms: {
       ownTwilioConnected: rails.smsConnected,

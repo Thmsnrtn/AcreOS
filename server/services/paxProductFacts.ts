@@ -226,7 +226,7 @@ export async function getPaxProductFacts(topic?: string | null): Promise<Record<
     facts.sending = {
       texts: `Texts go out only on your own Twilio number. Connect it in ${PLACES.byok.steps} with your Account SID, Auth Token and number; that needs the ${tierList(smsTiers)}. US numbers also need A2P 10DLC registration with your carrier.`,
       textsPlanRequirement: smsTiers,
-      email: "Campaign email goes out only under your own identity: a verified sending domain or your own connected email account. RangeMeridian does not email your leads from its own address.",
+      email: `Email to leads, buyers and borrowers goes out only from your own Amazon SES account. Connect it in ${PLACES.byok.steps}; that needs the ${tierList(tiersAllowing("ses"))}. RangeMeridian does not email them from its own address.`,
       mail: `Direct mail needs a return address (${PLACE_TEXT.returnAddress}).`,
       consent: "Texts reach only leads with recorded consent who are not on do-not-contact; quiet hours are 8am–9pm in the lead's time zone.",
       pricesPerRecipientCredits: {

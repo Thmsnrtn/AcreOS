@@ -7,6 +7,7 @@
  * cannot act on an alert they cannot see.
  */
 import { inArray, or, sql, type SQL } from "drizzle-orm";
+import { CONNECT_EMAIL_HOW } from "./connectEmailWords";
 import { systemAlerts, type SystemAlert } from "@shared/schema";
 import {
   CUSTOMER_ALERT_TYPES,
@@ -46,7 +47,7 @@ export function toCustomerAlert(row: SystemAlert): SystemAlert {
     served.message =
       `${n === null ? "Some borrower statements" : `${n} borrower statement${n === 1 ? "" : "s"}`} could not be emailed ` +
       `because your account has no email connected. Borrowers can still read them in the borrower portal. ` +
-      `Connect your email in Settings → Connections so statements can be emailed.`;
+      CONNECT_EMAIL_HOW;
   }
   return served;
 }

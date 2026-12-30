@@ -16,6 +16,7 @@
  * (CLAUDE.md). This module only gives the numbers one home.
  */
 
+import { CONNECT_EMAIL_HOW } from "./connectEmailWords";
 import { PLACE_TEXT } from "./paxPlaces";
 
 /**
@@ -134,7 +135,7 @@ export function quoteOutboundSend(input: {
       if (!input.rails.emailCanSend) {
         blocked = true;
         notes.push(
-          "Campaign email goes out only under your own sending identity (a verified domain or your own email account). None is connected yet, so nothing would send.",
+          `Campaign email goes out only from your own address, and none is connected yet, so nothing would send. ${CONNECT_EMAIL_HOW}`,
         );
       }
       break;

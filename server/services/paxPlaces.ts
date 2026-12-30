@@ -71,11 +71,6 @@ const SETTINGS_SECTIONS = {
     section: "Mail Settings",
     evidence: [{ file: SETTINGS_PAGE, marker: "Mail Settings", withinSettingsTab: "notifications" }],
   },
-  emailIdentity: {
-    tab: "notifications",
-    section: "Email Settings",
-    evidence: [{ file: SETTINGS_PAGE, marker: "Email Settings", withinSettingsTab: "notifications" }],
-  },
   creditsAndUsage: {
     tab: "account",
     section: "Usage & Credits",

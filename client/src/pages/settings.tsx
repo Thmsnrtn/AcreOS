@@ -44,7 +44,6 @@ import { UsageDashboard } from "@/components/usage-dashboard";
 import { PricingGuide } from "@/components/pricing-guide";
 import { EmailDomainsSettings } from "@/components/email-domains-settings";
 import { PhoneNumbersSettings } from "@/components/phone-numbers-settings";
-import { EmailSettingsContent } from "@/components/email-settings-content";
 import { MailSettingsContent } from "@/components/mail-settings-content";
 import { CustomFieldsManager } from "@/components/custom-fields";
 import { NotificationPreferences } from "@/components/notification-preferences";
@@ -1541,19 +1540,6 @@ export default function Settings() {
             </TabsContent>
 
             <TabsContent value="notifications" className="space-y-8 mt-6" data-testid="tab-content-notifications-comms">
-              <div className="space-y-4" data-testid="section-email-settings">
-                <div>
-                  <h2 className="text-section-h2 flex items-center gap-2">
-                    <Mail className="w-5 h-5" />
-                    Email Settings
-                  </h2>
-                  <p className="text-muted-foreground text-sm">
-                    Configure email sender identities and reply routing.
-                  </p>
-                </div>
-                <EmailSettingsContent />
-              </div>
-
               <div className="space-y-4" data-testid="section-mail-settings">
                 <div>
                   <h2 className="text-section-h2 flex items-center gap-2">

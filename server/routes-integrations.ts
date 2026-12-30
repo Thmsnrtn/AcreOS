@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { PLACE_TEXT } from "./services/paxPlaces";
 import { storage, db } from "./storage";
 import { z } from "zod";
 import { eq, and, desc, sql } from "drizzle-orm";
@@ -698,9 +699,6 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.badRequest(res, "Domain already exists");
       }
       
-      let dnsRecords: any[] = [];
-      let sendgridDomainId: string | undefined;
-
       // P9-2c: the SendGrid key resolves vault-first (vault, then legacy
       // fallback) — a vault-only key has no legacy row to read here.
       const { resolveProviderCredential } = await import('./services/providers/resolveProviderCredential');
@@ -709,48 +707,42 @@ export function registerIntegrationRoutes(app: Express): void {
         legacyProvider: 'sendgrid',
         legacyField: 'apiKey',
       });
-      const credentials = sendgridApiKey ? { apiKey: sendgridApiKey } : null;
-      if (credentials?.apiKey) {
-        
-        try {
-          const sgResponse = await fetch('https://api.sendgrid.com/v3/whitelabel/domains', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${credentials.apiKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              domain: domain.toLowerCase(),
-              automatic_security: true,
-              custom_dkim_selector: 'sg',
-            }),
-          });
-          
-          if (sgResponse.ok) {
-            const sgData = await sgResponse.json();
-            sendgridDomainId = String(sgData.id);
-            dnsRecords = [];
-            
-            if (sgData.dns) {
-              for (const [key, record] of Object.entries(sgData.dns)) {
-                const rec = record as any;
-                dnsRecords.push({
-                  type: rec.type || 'CNAME',
-                  host: rec.host,
-                  data: rec.data,
-                  valid: rec.valid || false,
-                });
-              }
-            }
-          } else {
-            const errText = await sgResponse.text();
-            logger.error("[SendGrid] Domain creation failed", { detail: errText });
-          }
-        } catch (sgErr) {
-          logger.error("[SendGrid] Domain API error", sgErr instanceof Error ? sgErr : undefined);
-        }
+      // Only SendGrid checks a domain. One saved without it would say "Pending"
+      // forever, with no records to publish and nothing to verify it.
+      if (!sendgridApiKey) {
+        return Errors.badRequest(res, `Connect your SendGrid account first, in ${PLACE_TEXT.byok}.`);
       }
-      
+      const sgResponse = await fetch('https://api.sendgrid.com/v3/whitelabel/domains', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${sendgridApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          domain: domain.toLowerCase(),
+          automatic_security: true,
+          custom_dkim_selector: 'sg',
+        }),
+      }).catch((sgErr: unknown) => {
+        logger.error("[SendGrid] Domain API error", sgErr instanceof Error ? sgErr : undefined);
+        return null;
+      });
+      if (!sgResponse?.ok) {
+        if (sgResponse) logger.error("[SendGrid] Domain creation failed", { detail: await sgResponse.text() });
+        return Errors.badGateway(res, "SendGrid did not accept this domain, so nothing was saved. Check the domain and your SendGrid key, then try again.");
+      }
+      const sgData = (await sgResponse.json()) as {
+        id: number | string;
+        dns?: Record<string, { type?: string; host: string; data: string; valid?: boolean }>;
+      };
+      const sendgridDomainId = String(sgData.id);
+      const dnsRecords = Object.values(sgData.dns ?? {}).map((rec) => ({
+        type: rec.type || 'CNAME',
+        host: rec.host,
+        data: rec.data,
+        valid: rec.valid || false,
+      }));
+
       const newDomain = await storage.createVerifiedEmailDomain({
         organizationId: org.id,
         domain: domain.toLowerCase(),

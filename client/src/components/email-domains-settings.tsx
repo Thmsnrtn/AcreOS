@@ -162,7 +162,7 @@ export function EmailDomainsSettings() {
               Email Domains
             </CardTitle>
             <CardDescription>
-              Verify your email domains to send from your own addresses
+              Check your domain's DNS records in your own SendGrid account. Your email goes out through Amazon SES, so verify the address you send from there.
             </CardDescription>
           </div>
           <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
@@ -257,7 +257,7 @@ export function EmailDomainsSettings() {
           <div role="status" aria-busy="true" aria-live="polite" className="text-sm text-muted-foreground">Loading domains…</div>
         ) : domains.length === 0 ? (
           <div className="text-sm text-muted-foreground py-4 text-center">
-            No domains added yet. Add a domain to send emails from your own address.
+            No domains added. You only need this if you use SendGrid.
           </div>
         ) : (
           <div className="space-y-3">
@@ -365,7 +365,7 @@ export function EmailDomainsSettings() {
                       </div>
                     ) : (
                       <div className="text-sm text-muted-foreground">
-                        No DNS records available. Make sure your SendGrid API key is configured.
+                        SendGrid gave no DNS records for this domain. Check your SendGrid key, then remove the domain and add it again.
                       </div>
                     )}
                   </CollapsibleContent>

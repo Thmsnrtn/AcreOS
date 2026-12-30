@@ -296,7 +296,7 @@ describe("email campaign", () => {
     S.emailIdentity = false;
     await open("email");
     await sendToAll();
-    expect(text("text-send-stopped")).toContain("no verified sending domain or connected email account yet");
+    expect(text("text-send-stopped")).toContain("no email connected yet. Connect your email first: add your own Amazon SES account");
     expect(text("text-send-stopped")).toContain("11 leads not tried.");
     expect(text("text-send-sent")).toBe("0 emails sent.");
     expect(text("text-send-charged")).toBe("No RangeMeridian credits charged.");

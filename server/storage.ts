@@ -97,7 +97,6 @@ import {
   type ActivityLogEntry,
   type JobCursor,
   type JobLock, type InsertJobLock,
-  type EmailSenderIdentity, type InsertEmailSenderIdentity,
   type InboxMessage, type InsertInboxMessage,
   type MailSenderIdentity, type InsertMailSenderIdentity,
   type MailingOrder, type InsertMailingOrder,

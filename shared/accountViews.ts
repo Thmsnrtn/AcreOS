@@ -37,8 +37,8 @@ export type ViewerRole = "owner" | "admin" | "member" | "va" | "viewer";
  * Columns of `users` served to the signed-in user about themselves.
  *
  *   id                          App.tsx (Sentry/analytics identity), notification-center, pax, finance (attestation), team-chat-panel
- *   email                       App.tsx, dev-banner, email-settings-content, finance, welcome-back
- *   firstName / lastName        today, email-settings-content, finance, welcome-back
+ *   email                       App.tsx, dev-banner, finance, welcome-back
+ *   firstName / lastName        today, finance, welcome-back
  *   persona                     App.tsx, use-persona, MobileBottomNav
  *   paxDisclosureAcknowledgedAt pax (first-interaction banner)
  */

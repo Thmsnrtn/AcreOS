@@ -1,4 +1,6 @@
 import { SESClient, SendEmailCommand, SendRawEmailCommand, GetSendQuotaCommand } from '@aws-sdk/client-ses';
+import { CONNECT_EMAIL_HOW } from "./connectEmailWords";
+import { PLACE_TEXT } from "./paxPlaces";
 import { MAIN_DOMAIN, PRODUCT_NAME, EMAIL_SENDER_NAME } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
 import { subjectForThisApp } from "../utils/deployEnvironment";
@@ -1045,8 +1047,7 @@ export class EmailService {
             `never the platform sender). Two of the lanes behind this guard are REGULATED ` +
             `correspondence — Reg Z §1026.41 periodic statements and statutory disclosures — so ` +
             `while this org has no identity connected, that mail is not going out. Resolve by ` +
-            `having them connect an email account or verify a sending domain ` +
-            `(Settings → Connections).`,
+            `having them connect their own email. ${CONNECT_EMAIL_HOW}`,
           dedupeKey: `byo-identity-missing:org:${options.organizationId}`,
           domain: 'compliance',
           citedReason:
@@ -1065,7 +1066,7 @@ export class EmailService {
         return {
           success: false,
           error:
-            'No connected email identity for this organization. Connect your email account or verify your sending domain (Settings → Connections) to email sellers and buyers — platform email is reserved for system notices.',
+            `No connected email identity for this organization. ${CONNECT_EMAIL_HOW} Once it is connected, email to your sellers and buyers goes out from your own address, never from ours.`,
           errorType: 'configuration_error',
           attempts: 0,
           retryable: false,
@@ -1264,7 +1265,7 @@ export class EmailService {
               `Omitting \`purpose\` silently selects the platform @${MAIN_DOMAIN} sender, which is reserved for system ` +
               `mail (founder decision, 2026-07-17), so an undeclared counterparty send refuses instead of ` +
               `defaulting (founder ruling, 2026-08-16). Fix the CALL SITE: set \`purpose: 'counterparty'\` if this ` +
-              `is deal mail — and connect the org's own email identity (Settings → Connections) so it can go out ` +
+              `is deal mail — and connect the org's own email identity (${PLACE_TEXT.byok}) so it can go out ` +
               `on their sender — or set \`purpose: 'system'\` if the match is wrong and this really is RangeMeridian ` +
               `talking to its own user. Nothing was sent.`,
             errorType: 'configuration_error',
@@ -2037,54 +2038,6 @@ export async function getEmailServiceStatus(): Promise<{
     };
   }
 }
-
-export class AWSSESDomainService {
-  async verifyEmailIdentity(email: string, orgId?: number): Promise<{ success: boolean; error?: string }> {
-    try {
-      const { client } = await getSESClient(orgId);
-      const { VerifyEmailIdentityCommand } = await import('@aws-sdk/client-ses');
-      const command = new VerifyEmailIdentityCommand({ EmailAddress: email });
-      await client.send(command);
-      return { success: true };
-    } catch (error: any) {
-      return { success: false, error: error.message };
-    }
-  }
-
-  async verifyDomainIdentity(domain: string, orgId?: number): Promise<{ 
-    success: boolean; 
-    verificationToken?: string; 
-    error?: string 
-  }> {
-    try {
-      const { client } = await getSESClient(orgId);
-      const { VerifyDomainIdentityCommand } = await import('@aws-sdk/client-ses');
-      const command = new VerifyDomainIdentityCommand({ Domain: domain });
-      const response = await client.send(command);
-      return { 
-        success: true, 
-        verificationToken: response.VerificationToken 
-      };
-    } catch (error: any) {
-      return { success: false, error: error.message };
-    }
-  }
-
-  async listIdentities(orgId?: number): Promise<string[]> {
-    try {
-      const { client } = await getSESClient(orgId);
-      const { ListIdentitiesCommand } = await import('@aws-sdk/client-ses');
-      const command = new ListIdentitiesCommand({ IdentityType: 'EmailAddress' });
-      const response = await client.send(command);
-      return response.Identities || [];
-    } catch (error) {
-      logger.error('[AWSSESDomainService] Failed to list identities', error);
-      return [];
-    }
-  }
-}
-
-export const awsSesDomainService = new AWSSESDomainService();
 
 /**
  * CAN-SPAM §5 safe-default predicate. The visible postal-address + opt-out

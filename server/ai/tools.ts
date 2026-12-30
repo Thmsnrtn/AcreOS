@@ -1686,7 +1686,7 @@ export const toolDefinitions = {
   },
   get_sending_identity_status: {
     name: "get_sending_identity_status",
-    description: "Check whether the organization can send campaign email (verified sending domain or its own email account), texts (its own connected Twilio number, and whether its plan allows connecting one) and direct mail (return address). Use before explaining why emails or texts did not go out.",
+    description: "Check whether the organization can send campaign email (its own Amazon SES account), texts (its own connected Twilio number, and whether its plan allows connecting one) and direct mail (return address). Use before explaining why emails or texts did not go out.",
     parameters: { type: "object", properties: {} },
   },
   get_product_facts: {

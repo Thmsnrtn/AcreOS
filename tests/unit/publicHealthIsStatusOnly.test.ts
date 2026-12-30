@@ -144,7 +144,9 @@ describe("every GET /api/health* registration is classified", () => {
   it("the signed-in detail view requires a session, and the client reads it there", () => {
     const integ = stripComments(readFileSync(join(root, "routes-integrations.ts"), "utf8"));
     expect(integ).toMatch(/api\.get\("\/api\/system\/health",\s*isAuthenticated,/);
-    for (const f of ["components/system-health.tsx", "pages/pax.tsx", "components/campaigns-content.tsx"]) {
+    // campaigns-content.tsx left this list 2026-12-30: it asks about the org's own
+    // accounts now (connectEmailIsOneAnswer.test.tsx), not about the platform's.
+    for (const f of ["components/system-health.tsx", "pages/pax.tsx"]) {
       const src = stripComments(readFileSync(resolve(__dirname, "../../client/src", f), "utf8"));
       expect(src, f).not.toMatch(/\/api\/health\/cached/);
       expect(src, f).toMatch(/\/api\/system\/health/);

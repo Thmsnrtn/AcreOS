@@ -160,14 +160,6 @@ export function __directMailChainClaimCountForTests(): number {
 }
 
 export class CommunicationsService {
-  async getChannelStatus(): Promise<{ email: boolean; sms: boolean; directMail: boolean }> {
-    return {
-      email: await emailService.isConfigured(),
-      sms: smsService.isConfigured(),
-      directMail: !!process.env.LOB_API_KEY || !!process.env.LOB_TEST_API_KEY || !!process.env.LOB_LIVE_API_KEY,
-    };
-  }
-
   async sendToLead(options: CommunicationOptions): Promise<CommunicationResult> {
     const lead = await storage.getLead(options.organizationId, options.leadId);
     if (!lead) {

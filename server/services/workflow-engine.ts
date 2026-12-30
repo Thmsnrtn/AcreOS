@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { CONNECT_EMAIL_HOW } from "./connectEmailWords";
 import { isDealStatus, isLeadStatus, validateDealTransition, validateLeadTransition } from "@shared/lifecycle/pipeline-status";
 import {
   type Workflow,
@@ -2767,7 +2768,7 @@ class WorkflowEngine {
         emailSent: false,
         emailTo: to,
         reason:
-          "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); RangeMeridian never sends to your sellers and buyers from the platform address.",
+          `No email was sent. ${CONNECT_EMAIL_HOW} Workflow email goes out from your own address, never from ours.`,
       };
     }
 

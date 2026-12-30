@@ -409,11 +409,21 @@ export function registerCoreAIRoutes(app: Express): void {
     }
   });
 
-  api.get("/api/integrations/status", isAuthenticated, async (req, res) => {
+  // Can THIS org's email and texts go out: the same two questions the senders
+  // ask. It used to answer from RangeMeridian's own keys, un-awaited, so the
+  // page was told nothing and said "not configured" to everyone.
+  api.get("/api/integrations/status", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { communicationsService } = await import('./services/communications');
-      const status = communicationsService.getChannelStatus();
-      res.json(status);
+      const org = req.organization;
+      const [{ counterpartyEmailIdentityStatus }, { orgHasConnectedSmsIdentity }] = await Promise.all([
+        import("./services/emailService"),
+        import("./services/smsService"),
+      ]);
+      const [email, sms] = await Promise.all([
+        counterpartyEmailIdentityStatus(org.id),
+        orgHasConnectedSmsIdentity(org.id),
+      ]);
+      res.json({ email: email.canSend, sms });
     } catch (err) {
       logger.error("Integration status error", err);
       Errors.internal(res, err);
