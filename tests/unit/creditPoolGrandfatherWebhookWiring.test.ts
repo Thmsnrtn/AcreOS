@@ -36,6 +36,13 @@ vi.mock("../../server/storage", () => ({
   db: new Proxy({}, { get: () => () => { throw new Error("db not available in this test"); } }),
 }));
 
+// Stripe is asked for the subscription as it is now; the price lookup after the stamp has no answer.
+const atStripe: Record<string, unknown> = {};
+vi.mock("../../server/stripeClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/stripeClient")>()),
+  getUncachableStripeClient: async () => ({ subscriptions: { retrieve: async (id: string) => atStripe[id] } }),
+}));
+
 import { WebhookHandlers } from "../../server/webhookHandlers";
 
 const invoice = (sub: string | null, reason = "subscription_cycle") =>
@@ -81,6 +88,7 @@ describe("credit-pool grandfather — webhook wiring", () => {
     } as never;
     // Later steps of the handler reach Stripe, which this test does not have;
     // the stamp runs before them.
+    atStripe[(sub as { id: string }).id] = sub;
     await WebhookHandlers.processSubscriptionUpdated(sub).catch(() => {});
     expect(stamp).toHaveBeenCalledWith(77, new Date(1_792_592_000 * 1000));
   });
@@ -97,6 +105,7 @@ describe("credit-pool grandfather — webhook wiring", () => {
       metadata: {},
       items: { data: [{ current_period_start: 1_790_000_000, current_period_end: 1_792_592_000, price: { id: "p", recurring: { interval: "month" } } }] },
     } as never;
+    atStripe[(sub as { id: string }).id] = sub;
     await WebhookHandlers.processSubscriptionUpdated(sub).catch(() => {});
     expect(stamp).toHaveBeenCalledWith(77, new Date(1_792_592_000 * 1000));
   });

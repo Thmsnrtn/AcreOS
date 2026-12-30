@@ -5,7 +5,7 @@
 // into DatabaseStorage.prototype at construction time; `this` refers to the
 // full DatabaseStorage instance.
 
-import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg, unscopedForPlatformOps } from "../utils/orgScopedDb";
@@ -30,6 +30,7 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
+import { planHasEndedFilter } from "../services/planEnd";
 import { limitsTierFor } from "@shared/billing/tier-limits";
 import { monthlyRevenueCentsFor, type BillingInterval } from "@shared/billing/tier-pricing";
 
@@ -254,11 +255,14 @@ export const supportOpsRepo = {
       ));
   },
 
+  // Behind on payment with a plan still to lose. A plan that has ended is not
+  // in dunning, whatever stage or clock is still on the row (planEnd.ts).
   async getOrganizationsInDunning(this: DatabaseStorage) {
     return await db.select().from(organizations)
       .where(and(
         sql`${organizations.dunningStage} IS NOT NULL`,
-        sql`${organizations.dunningStage} != 'none'`
+        notInArray(organizations.dunningStage, ["none", "cancelled"]),
+        sql`${planHasEndedFilter()} IS NOT TRUE`,
       ));
   },
 
