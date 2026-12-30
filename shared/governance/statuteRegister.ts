@@ -1,11 +1,11 @@
 /**
- * The Eighty Chains Statute Register — a machine-readable inventory of every place
+ * The RangeMeridian Statute Register — a machine-readable inventory of every place
  * this codebase implements a statute, regulation, or government publication,
  * and what checks each implementation has.
  *
  * THIS IS A MAP, NOT A CLAIM OF COMPLIANCE.
  * ----------------------------------------
- * Nothing in this file asserts that Eighty Chains complies with anything. It asserts
+ * Nothing in this file asserts that RangeMeridian complies with anything. It asserts
  * only: "here is code that takes a legal obligation on, here is where it
  * lives, and here is who has (or has not) checked it." Read
  * docs/compliance/statute-register.md for the prose version and the honest
@@ -135,7 +135,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     },
     reviewStatus: "UNREVIEWED",
     failureMode:
-      "Too narrow: a borrower Eighty Chains actually services never receives a statement the law requires, and the skip ledger records a citation justifying the omission — an audit trail that documents the violation. Too broad: Eighty Chains mails Reg-Z statements on behalf of an org that is a passive holder, asserting a servicing relationship that does not exist.",
+      "Too narrow: a borrower RangeMeridian actually services never receives a statement the law requires, and the skip ledger records a citation justifying the omission — an audit trail that documents the violation. Too broad: RangeMeridian mails Reg-Z statements on behalf of an org that is a passive holder, asserting a servicing relationship that does not exist.",
   },
   {
     id: "regz.periodic-statement-due-date",
@@ -273,7 +273,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     },
     reviewStatus: "UNREVIEWED",
     failureMode:
-      "A seller-financed consumer mortgage is originated inside Eighty Chains with no ATR determination on file. The borrower gets a loan they cannot repay and, under §1026.43, a defense to foreclosure for the life of the loan — the lender's own product having removed the record that would defend them.",
+      "A seller-financed consumer mortgage is originated inside RangeMeridian with no ATR determination on file. The borrower gets a loan they cannot repay and, under §1026.43, a defense to foreclosure for the life of the loan — the lender's own product having removed the record that would defend them.",
   },
   {
     id: "regz.seller-financer-exclusion",
@@ -575,7 +575,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
         "tests/unit/taxClock.realdb.test.ts",
         "tests/unit/redemptionDeadlines.test.ts",
       ],
-      note: "PARTLY ENFORCED (TAX-01, 2026-12-05). The foreclosure HOLD on the operator's flag is real: redemptionClock.ts exports scraTollingHold, the nightly refresh emits no foreclosure-eligible alert or workflow event for a flagged certificate, and the deed (certificate PATCH) and quiet-title (case-open + petition-filed) gates refuse with the stated reason — pinned by tests/unit/taxClock.realdb.test.ts and tests/unit/redemptionDeadlines.test.ts. What remains UNIMPLEMENTED: the tolled DATE math — computeRedemptionDeadline still returns the untolled deadline, because computing a tolled one needs service periods Eighty Chains does not hold and stays a founder decision with attorney input — and the §3937 6% rate cap (rmloAdvisor emits a CHECKLIST LINE only). The schema carries scra_checked_at / scra_active_duty columns. reviewStatus stays UNREVIEWED.",
+      note: "PARTLY ENFORCED (TAX-01, 2026-12-05). The foreclosure HOLD on the operator's flag is real: redemptionClock.ts exports scraTollingHold, the nightly refresh emits no foreclosure-eligible alert or workflow event for a flagged certificate, and the deed (certificate PATCH) and quiet-title (case-open + petition-filed) gates refuse with the stated reason — pinned by tests/unit/taxClock.realdb.test.ts and tests/unit/redemptionDeadlines.test.ts. What remains UNIMPLEMENTED: the tolled DATE math — computeRedemptionDeadline still returns the untolled deadline, because computing a tolled one needs service periods RangeMeridian does not hold and stays a founder decision with attorney input — and the §3937 6% rate cap (rmloAdvisor emits a CHECKLIST LINE only). The schema carries scra_checked_at / scra_active_duty columns. reviewStatus stays UNREVIEWED.",
     },
     reviewStatus: "UNREVIEWED",
     failureMode:
@@ -649,7 +649,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     id: "money.no-platform-custody",
     citation:
       "31 C.F.R. §1010.100(ff)(5) (FinCEN 'money transmitter'); state money-transmitter licensing statutes",
-    what: "Eighty Chains must never take custody of customer-managed money: borrower note payments, rent, escrow and distributions move on the customer's OWN connected processor account or are routed out entirely — no platform-account fallback, no application fee, no funds transiting Eighty Chains' balance.",
+    what: "RangeMeridian must never take custody of customer-managed money: borrower note payments, rent, escrow and distributions move on the customer's OWN connected processor account or are routed out entirely — no platform-account fallback, no application fee, no funds transiting RangeMeridian's balance.",
     codeSites: [
       "server/services/customerMoneyRouting.ts",
       "server/services/achMandateSetup.ts",
@@ -669,7 +669,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     reviewScope:
       'docs/company/founder-decisions-2026-07-28.md §15 ("be the rail, not the provider") — the founder reviewed the custody audit of 30 money-touching surfaces and ruled to route out entirely, accepting the lost fee. Not reviewed by counsel; no licensing opinion exists.',
     failureMode:
-      "Consumer mortgage payments settle into Eighty Chains' own platform balance with no payout path — Eighty Chains becomes merchant of record for money it cannot release, and arguably an unlicensed money transmitter in every state where a borrower pays. This is not hypothetical: it was live on 2026-07-29 (borrower Checkout sessions created with no stripeAccount at all) and was found by audit, not by a gate.",
+      "Consumer mortgage payments settle into RangeMeridian's own platform balance with no payout path — RangeMeridian becomes merchant of record for money it cannot release, and arguably an unlicensed money transmitter in every state where a borrower pays. This is not hypothetical: it was live on 2026-07-29 (borrower Checkout sessions created with no stripeAccount at all) and was found by audit, not by a gate.",
   },
   {
     id: "nacha.ach-authorization-record",
@@ -699,7 +699,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
   {
     id: "ofac.sanctions-screening-advisory",
     citation: "31 C.F.R. Chapter V (OFAC sanctions programs; SDN List)",
-    what: "US persons may not transact with sanctioned parties; Eighty Chains screens counterparty names against an SDN-style list and records an ADVISORY result.",
+    what: "US persons may not transact with sanctioned parties; RangeMeridian screens counterparty names against an SDN-style list and records an ADVISORY result.",
     codeSites: [
       "server/services/compliance/ofacScreening.ts",
       "server/services/compliance/sanctionsListSync.ts",
@@ -741,7 +741,7 @@ export const STATUTE_REGISTER: readonly StatuteEntry[] = [
     reviewStatus: "UNREVIEWED",
     failureMode:
       "A note is written at a rate the platform said was legal and the state says is usurious — forfeiting all interest on the note, or voiding it. FOUR independent usury tables exist (usury.ts, usuryCeiling.ts, rmloAdvisor.ts, and regulatoryIntelligence.ts, discovered during the consistency work), so different surfaces can give an operator different answers about the same rate. Corrected 2026-09-01: the parentheticals here previously called usury.ts 'the only one production actually calls' and usuryCeiling.ts 'entirely UNWIRED' — stale since the 2026-08-24 consensus work the note below describes. usuryConsensus.ts now consults the first three tables and reaches production through auditOrgUsury (GET /api/compliance/usury-audit); regulatoryIntelligence.ts remains outside the consensus. Named suspect entries: usury.ts NV 40% vs no-cap elsewhere; TX a three-way conflict AND the silent fallback state; rmloAdvisor AK stores a margin as a cap by its own note's admission.",
-    note: "FOUNDER RULING 2026-08-24 resolves how to OPERATE while the legal question stays open, without resolving the legal question. (1) The 25-state disagreement is EXTERNAL LEGAL PROOF DEBT: Eighty Chains may not choose a legal answer by preferring one internal implementation. (2) Where jurisdiction-specific evidence is unresolved, classification must fail to INDETERMINATE, never guess compliant or noncompliant — implemented in services/usuryConsensus.ts, which consults all three tables and refuses where they conflict (28 of 51 jurisdictions, Texas among them), and consumed by auditOrgUsury (production-reachable via GET /api/compliance/usury-audit) and the complianceGate note lane (real code, though the complianceGate middleware itself has no production mount yet). It explicitly does NOT take the lowest cap: erring conservative is still a legal claim, and usuryIndeterminateNotGuessed.test.ts fails if any reconciliation appears. (3) NEITHER usuryCeiling.ts NOR usury.ts becomes authoritative merely from current usage. The eventual canonical source must be SINGLE, VERSIONED, SOURCE-BACKED and JURISDICTION/EFFECTIVE-DATE AWARE; the duplicate is retired only after the underlying legal evidence is verified. usuryConsensus is the refusal that makes the current state safe to operate meanwhile — when the canonical table exists, its whole job is to be deleted.",
+    note: "FOUNDER RULING 2026-08-24 resolves how to OPERATE while the legal question stays open, without resolving the legal question. (1) The 25-state disagreement is EXTERNAL LEGAL PROOF DEBT: RangeMeridian may not choose a legal answer by preferring one internal implementation. (2) Where jurisdiction-specific evidence is unresolved, classification must fail to INDETERMINATE, never guess compliant or noncompliant — implemented in services/usuryConsensus.ts, which consults all three tables and refuses where they conflict (28 of 51 jurisdictions, Texas among them), and consumed by auditOrgUsury (production-reachable via GET /api/compliance/usury-audit) and the complianceGate note lane (real code, though the complianceGate middleware itself has no production mount yet). It explicitly does NOT take the lowest cap: erring conservative is still a legal claim, and usuryIndeterminateNotGuessed.test.ts fails if any reconciliation appears. (3) NEITHER usuryCeiling.ts NOR usury.ts becomes authoritative merely from current usage. The eventual canonical source must be SINGLE, VERSIONED, SOURCE-BACKED and JURISDICTION/EFFECTIVE-DATE AWARE; the duplicate is retired only after the underlying legal evidence is verified. usuryConsensus is the refusal that makes the current state safe to operate meanwhile — when the canonical table exists, its whole job is to be deleted.",
   },
   {
     id: "state.tax-lien-redemption",

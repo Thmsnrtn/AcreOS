@@ -31,14 +31,14 @@ function unfilledLetterPlaceholders(text: string): string[] {
 /** Why this letter cannot be queued, in words for the customer; null when it can. */
 export function offerLetterQueueRefusal(letter: QueueableOfferLetter): string | null {
   if (letter.deliveryMethod === "email") {
-    return "Eighty Chains doesn't email offer letters, so this one would wait in the queue and never go out. Create the offer for direct mail to have it mailed.";
+    return "RangeMeridian doesn't email offer letters, so this one would wait in the queue and never go out. Create the offer for direct mail to have it mailed.";
   }
   if (!(letter.letterContent ?? "").trim()) {
     return "This letter has no text yet, so there is nothing to mail. Write the letter first, then queue it.";
   }
   const unfilled = unfilledLetterPlaceholders(letter.letterContent ?? "");
   if (unfilled.length > 0) {
-    return `This letter still has ${unfilled.join(", ")}, which Eighty Chains does not fill in, so it would print exactly like that. Replace it with the real words first.`;
+    return `This letter still has ${unfilled.join(", ")}, which RangeMeridian does not fill in, so it would print exactly like that. Replace it with the real words first.`;
   }
   return null;
 }

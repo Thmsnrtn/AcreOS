@@ -1,5 +1,4 @@
-import { clock } from "../../utils/clock";
-import { dayInZone, resolveOrgTimeZone } from "../form1098Batch";
+import { orgToday } from "../../utils/orgToday";
 
 /**
  * Today where the lender is, as the UTC midnight a due date is stored at.
@@ -9,7 +8,5 @@ import { dayInZone, resolveOrgTimeZone } from "../form1098Batch";
  * was already on the 2nd. "Past due" starts the lender's next day.
  */
 export async function lenderCalendarDay(orgId: number): Promise<Date> {
-  const now = clock.now();
-  const day = dayInZone(now, await resolveOrgTimeZone(orgId)) ?? now.toISOString().slice(0, 10);
-  return new Date(`${day}T00:00:00.000Z`);
+  return orgToday(orgId);
 }

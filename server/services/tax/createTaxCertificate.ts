@@ -33,6 +33,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { taxCertificates, TAX_CERT_SALE_TYPES, type TaxRuleCited } from "@shared/schema";
 import { isCalendarDate } from "@shared/dates/calendar";
+import { missingOwnerAddressParts } from "@shared/tax/notice";
 import { computeRedemptionDeadline, STATE_REDEMPTION_RULES } from "../redemptionClock";
 import { emitCertAcquired, type CertEventRow } from "../certificateEvents";
 import { deadlineRuleFor, registerRedemptionExpiry } from "./taxEvents";
@@ -42,14 +43,23 @@ export type TaxCertificateRow = typeof taxCertificates.$inferSelect;
 type TaxCertificateInsert = typeof taxCertificates.$inferInsert;
 type DeadlineSource = "computed_preliminary" | "operator_entered";
 
-export const taxCertificateAddressSchema = z
+/**
+ * The owner's mailing address typed on a certificate: every part a mailed
+ * notice needs (missingOwnerAddressParts, the notice's own rule), or no
+ * address at all.
+ */
+export const completeOwnerAddressSchema = z
   .object({
-    line1: z.string().optional(),
-    city: z.string().optional(),
-    state: z.string().optional(),
-    zip: z.string().optional(),
+    line1: z.string().max(200).optional(),
+    city: z.string().max(120).optional(),
+    state: z.string().max(60).optional(),
+    zip: z.string().max(20).optional(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((a, ctx) => {
+    const missing = missingOwnerAddressParts(a);
+    if (missing.length > 0) ctx.addIssue({ code: "custom", message: `the owner's mailing address needs its ${missing.join(", ")}` });
+  });
 
 /**
  * The fields a certificate import carries. The single create accepts these
@@ -68,8 +78,8 @@ const certificateImportFields = {
   bidDownRateBps: z.number().int().min(0).max(10_000).optional(),
   ownerName: z.string().max(240).optional(),
   ownerOccupiedAtSale: z.boolean().optional(),
-  // The county's own redemption deadline, for a state Eighty Chains has no encoded
-  // rule for (or whose deadline runs from an event Eighty Chains cannot date). Never
+  // The county's own redemption deadline, for a state RangeMeridian has no encoded
+  // rule for (or whose deadline runs from an event RangeMeridian cannot date). Never
   // used to override a computed deadline; always paired with where it came from.
   redemptionDeadline: z.string().refine(isCalendarDate, "not a calendar date (YYYY-MM-DD)").optional(),
   redemptionDeadlineSource: z.string().trim().min(3).max(500).optional(),
@@ -85,7 +95,7 @@ const DEADLINE_NEEDS_SOURCE = {
 /** The single create's body. Parsed at the route boundary, then again in prepareTaxCertificate. */
 export const createTaxCertificateSchema = z.object({
   ...certificateImportFields,
-  ownerAddress: taxCertificateAddressSchema.optional(),
+  ownerAddress: completeOwnerAddressSchema.optional(),
   scraTollingApplied: z.boolean().optional(),
   listingId: z.number().int().positive().optional(),
   propertyId: z.number().int().positive().optional(),
@@ -130,7 +140,7 @@ export type PrepareOutcome =
  *      says why.
  *   2. A deadline was computed from the encoded rule.
  *   3. No deadline can be computed (no rule, or one that runs from an event
- *      Eighty Chains cannot date): only the county's own deadline, entered with its
+ *      RangeMeridian cannot date): only the county's own deadline, entered with its
  *      source, is recorded — otherwise refuse.
  */
 export function prepareTaxCertificate(organizationId: number, input: unknown): PrepareOutcome {
@@ -178,14 +188,14 @@ function decideTaxCertificate(organizationId: number, data: CertificateDecisionI
       return { kind: "refused", message: "The redemption deadline you entered is before the sale date." };
     }
     recordedDeadline = data.redemptionDeadline;
-    const line = `Redemption deadline entered by the operator (Eighty Chains has no rule to compute it). Source: ${data.redemptionDeadlineSource}`;
+    const line = `Redemption deadline entered by the operator (RangeMeridian has no rule to compute it). Source: ${data.redemptionDeadlineSource}`;
     notes = notes ? `${notes}\n${line}` : line;
   } else {
     return {
       kind: "refused",
       message: rule
-        ? `The ${data.state.toUpperCase()} redemption deadline runs from an event Eighty Chains cannot date (${rule.deadlineAnchor.replace(/_/g, " ")}). Enter the deadline from the county's records, with its source.`
-        : `Eighty Chains has no encoded redemption rule for ${data.state.toUpperCase()}, so it cannot compute the deadline and will not guess one. Enter the deadline from the county's records, with its source.`,
+        ? `The ${data.state.toUpperCase()} redemption deadline runs from an event RangeMeridian cannot date (${rule.deadlineAnchor.replace(/_/g, " ")}). Enter the deadline from the county's records, with its source.`
+        : `RangeMeridian has no encoded redemption rule for ${data.state.toUpperCase()}, so it cannot compute the deadline and will not guess one. Enter the deadline from the county's records, with its source.`,
       details: { needs: ["redemptionDeadline", "redemptionDeadlineSource"] },
     };
   }

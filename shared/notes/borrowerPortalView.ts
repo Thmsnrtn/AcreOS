@@ -77,6 +77,12 @@ export interface BorrowerPortalAmountDue {
   catchUp: { installments: number; amountCents: number } | null;
 }
 
+/** Which of the two amounts a Pay button charges. */
+export type BorrowerPortalPaying = "payment" | "catch_up";
+
+/** The refusal when what is due is no longer the amount the page showed. */
+export const AMOUNT_DUE_CHANGED = "AMOUNT_DUE_CHANGED";
+
 /** The one loan payload. Sign-in and the session read both send exactly this. */
 export interface BorrowerPortalLoan {
   note: BorrowerPortalNote;

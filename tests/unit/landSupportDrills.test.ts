@@ -254,7 +254,7 @@ describe("scenario 2 — mark-listed records the operator's word and posts nothi
     SEAM.updateReturns.property_listings = [{ ...listingRow, status: "listed", publishedAt: new Date("2026-11-24T12:00:00Z") }];
     const r = await executeTool("mark_land_listing_listed", { listing_id: 9 }, ORG, { userId: "u-1", origin: "chat" });
     expect(r.success).toBe(true);
-    expect(r.data.message).toMatch(/Eighty Chains did not post it/);
+    expect(r.data.message).toMatch(/RangeMeridian did not post it/);
     expect(SEAM.updates).toHaveLength(1);
     expect(SEAM.updates[0].values.status).toBe("listed");
     expect(SEAM.updates[0].values).not.toHaveProperty("syndicationTargets");

@@ -66,7 +66,7 @@ beforeEach(() => {
   })
   h.review.mockResolvedValue({ itemType: "cmo_ad_review", status: "approved", contextBundle: { bundleId: "bundle-1", renders: [{ id: "render-1" }], approvedPlatforms: ["meta", "tiktok"], approvedAssets: { "render-1": approvedAsset }, approvedReviewRevision: "test-revision", approvedDestinations: [{ renderId: "render-1", platform: "meta" }, { renderId: "render-1", platform: "tiktok" }] } });
   h.script.mockResolvedValue({ hook: "Research", body: "Read evidence", funnelStage: "cold" })
-  h.brand.mockResolvedValue({ displayName: "Eighty Chains", funnelStages: {} })
+  h.brand.mockResolvedValue({ displayName: "RangeMeridian", funnelStages: {} })
   h.update.mockReturnValue({ set: h.set })
   h.set.mockReturnValue({ where: h.where })
   h.where.mockReturnValue({ returning: h.returning })

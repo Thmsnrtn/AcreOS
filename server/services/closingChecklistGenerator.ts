@@ -517,7 +517,7 @@ export function buildClosingChecklist(
       id: "setup-note-servicing",
       phase: "post_closing",
       category: "post_close_admin",
-      title: "Set up note servicing in Eighty Chains with payment schedule",
+      title: "Set up note servicing in RangeMeridian with payment schedule",
       description:
         "Configure amortization, auto-debit, escrow (if applicable), 1098 issuance for borrower.",
       required: true,

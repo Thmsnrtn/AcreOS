@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 /**
- * Create Eighty Chains subscription products + prices in Stripe.
+ * Create RangeMeridian subscription products + prices in Stripe.
  *
  * What it creates:
  *   - 3 base tiers (Starter / Pro / Scale), each with monthly + yearly prices.
@@ -13,7 +13,7 @@
  * doesn't allow editing a price — only creating new ones and archiving old).
  *
  * Tags every product with `metadata.acreos_product = "true"` so the
- * `/api/stripe/products` endpoint can filter to Eighty Chains-only products and
+ * `/api/stripe/products` endpoint can filter to RangeMeridian-only products and
  * stop rendering random items from the Stripe account.
  *
  * Usage:
@@ -53,7 +53,7 @@ const SPECS: ProductSpec[] = [
   // ── Tiers ──────────────────────────────────────────────────────────
   {
     acreosKey: "tier_starter",
-    name: "Eighty Chains — Starter",
+    name: "RangeMeridian — Starter",
     description:
       "Replace your spreadsheet. 250 leads, 50 properties, 25 notes, 1,500 AI turns/mo, 5 campaigns, 2 sequences. Single seat.",
     metadata: { tier: "starter", maxSeats: "1", aiCreditsMonthly: "500" },
@@ -64,7 +64,7 @@ const SPECS: ProductSpec[] = [
   },
   {
     acreosKey: "tier_pro",
-    name: "Eighty Chains — Pro",
+    name: "RangeMeridian — Pro",
     description:
       "For serious operators. 500 leads, 100 properties, 50 notes, 12,000 AI turns/mo, unlimited campaigns + sequences, BYOK data providers. 2 seats included; $20/extra seat/mo.",
     metadata: { tier: "pro", aiCreditsMonthly: "1000" },
@@ -75,7 +75,7 @@ const SPECS: ProductSpec[] = [
   },
   {
     acreosKey: "tier_scale",
-    name: "Eighty Chains — Scale",
+    name: "RangeMeridian — Scale",
     description:
       "For growing teams. Unlimited leads, properties and notes, 50,000 AI turns/mo, 10 seats included ($25/extra seat/mo), priority support, SMS + voice outreach, full BYOK provider stack.",
     metadata: { tier: "scale", aiCreditsMonthly: "-1" },
@@ -87,7 +87,7 @@ const SPECS: ProductSpec[] = [
   // ── Seat add-ons ───────────────────────────────────────────────────
   {
     acreosKey: "seat_pro",
-    name: "Eighty Chains — Pro Seat",
+    name: "RangeMeridian — Pro Seat",
     description: "Additional team-member seat on the Pro plan.",
     metadata: { type: "seat_addon", tier: "pro" },
     monthlyPriceCents: TIER_PRICES_CENTS.pro.priceMonthlyPerSeatCents!,   // $20/seat/mo
@@ -97,7 +97,7 @@ const SPECS: ProductSpec[] = [
   },
   {
     acreosKey: "seat_scale",
-    name: "Eighty Chains — Scale Seat",
+    name: "RangeMeridian — Scale Seat",
     description: "Additional team-member seat on the Scale plan.",
     metadata: { type: "seat_addon", tier: "scale" },
     monthlyPriceCents: TIER_PRICES_CENTS.scale.priceMonthlyPerSeatCents!,   // $25/seat/mo (was $40 — founder decision 2026-07-08)
@@ -157,7 +157,7 @@ async function findOrCreateProduct(spec: ProductSpec): Promise<Stripe.Product> {
   const product = await stripe.products.create({
     name: spec.name,
     description: spec.description,
-    statement_descriptor: "EIGHTY CHAINS",
+    statement_descriptor: "RANGEMERIDIAN",
     metadata: {
       ...spec.metadata,
       acreos_key: spec.acreosKey,
@@ -222,7 +222,7 @@ async function findOrCreatePrice(
 }
 
 async function main() {
-  console.log(`Eighty Chains Stripe product setup ${DRY_RUN ? "(DRY RUN)" : "(live)"}`);
+  console.log(`RangeMeridian Stripe product setup ${DRY_RUN ? "(DRY RUN)" : "(live)"}`);
   console.log(`Stripe key: ${secret.slice(0, 7)}...${secret.slice(-4)}\n`);
 
   const envOutputs: string[] = [];

@@ -21,6 +21,7 @@ import {
   NOTE_DELINQUENCY_THRESHOLDS,
   advancePaidThrough,
   computeNoteDelinquency,
+  creditInstallment,
   deriveNextPaymentDate,
   lateFeeAssessable,
   nextPaymentVerdict,
@@ -1015,5 +1016,61 @@ describe("NOTE_DELINQUENCY_THRESHOLDS", () => {
         "default_candidate",
       ].sort(),
     );
+  });
+});
+
+// ============================================================================
+// creditInstallment — a payment that says how much of it is escrow (2026-12-28)
+// ============================================================================
+
+describe("creditInstallment — with the escrow in the payment stated", () => {
+  const NONE = { cents: 0, escrowCents: 0 };
+  /** Post entries of [principal and interest, escrow] against a payment of 1000. */
+  const run = (scheduledEscrowCents: number | null | undefined, ...entries: Array<[number, number]>) => {
+    let carried = NONE;
+    const periods = entries.map(([loan, escrow]) => {
+      const r = creditInstallment({ carried, servicedCents: loan + escrow, escrowCents: escrow, scheduledCents: 1000, scheduledEscrowCents });
+      carried = r.carried;
+      return r.periods;
+    });
+    return { periods, carried };
+  };
+
+  it("counts the escrow of the month it finishes and of the month it pays", () => {
+    expect(run(200, [600, 200], [1000, 200])).toEqual({ periods: [0, 2], carried: NONE });
+    expect(run(200, [2400, 600])).toEqual({ periods: [3], carried: NONE });
+  });
+
+  it("not stated and left out are the same, and count as they always did", () => {
+    expect(run(null, [600, 200], [1000, 200])).toEqual(run(undefined, [600, 200], [1000, 200]));
+    expect(run(null, [600, 200], [1000, 200]).periods).toEqual([0, 1]);
+  });
+
+  it("carries what is left over in the kind it was paid in", () => {
+    expect(run(200, [500, 0], [700, 200])).toEqual({ periods: [0, 1], carried: { cents: 400, escrowCents: 0 } });
+    expect(run(200, [500, 200], [500, 100])).toEqual({ periods: [0, 1], carried: { cents: 300, escrowCents: 100 } });
+  });
+
+  it("escrow beyond its share pays no principal or interest", () => {
+    expect(run(200, [0, 5000]).periods).toEqual([0]);
+    expect(run(0, [700, 900]).periods).toEqual([0]);
+    expect(run(0, [1000, 0]).periods).toEqual([1]);
+  });
+
+  it("more than a whole payment is extra, not the start of the next month", () => {
+    expect(run(200, [1500, 200], [300, 200]).periods).toEqual([1, 0]);
+  });
+
+  it("principal and interest can stand in for a month's escrow", () => {
+    expect(run(200, [1000, 0]).periods).toEqual([1]);
+  });
+
+  it("a payment that is all escrow is counted by its amount", () => {
+    expect(run(1000, [0, 2000]).periods).toEqual([2]);
+  });
+
+  it("an old part payment never pays a month on its own after the payment was lowered", () => {
+    const r = creditInstallment({ carried: { cents: 1500, escrowCents: 100 }, servicedCents: 1, escrowCents: 0, scheduledCents: 1000, scheduledEscrowCents: 200 });
+    expect(r).toEqual({ periods: 1, carried: NONE });
   });
 });

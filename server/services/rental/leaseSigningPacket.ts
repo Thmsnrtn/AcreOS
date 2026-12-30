@@ -46,6 +46,7 @@ import {
 import { storage } from "../../storage";
 import { makeSigningToken } from "../signingTokens";
 import { loadSigningProgress } from "../esign/signingProgress";
+import { withdrawFromSigning } from "../esign/withdrawFromSigning";
 import { tenantDisplayName } from "@shared/rental/tenantName";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
@@ -347,6 +348,14 @@ export async function createLeaseSignaturePacket(args: {
     expiresAt,
   });
 
+  // A corrected lease replaces the one already out. Its links must stop, or a
+  // tenant could still sign the old terms.
+  const [lease] = await db
+    .select({ replaced: rentalLeases.signingDocumentId })
+    .from(rentalLeases)
+    .where(and(eq(rentalLeases.id, args.leaseId), eq(rentalLeases.organizationId, args.organizationId)));
+  await withdrawFromSigning(db, args.organizationId, lease?.replaced ?? null);
+
   const base = args.appBaseUrl.replace(/\/$/, "");
   const links: SigningLink[] = args.packet.signers.map((s) => ({
     signerId: s.id,
@@ -516,7 +525,7 @@ export async function getLeaseSignatureStatus(args: {
         "The lease cannot be marked executed on a signature whose consent trail is missing.",
     );
   }
-  if (expired) blockers.push("The signing link expired before every signer completed it. Send a fresh packet.");
+  if (expired) blockers.push("The signing links stopped before every signer completed it. Send a fresh packet.");
 
   return {
     documentId: doc.id,

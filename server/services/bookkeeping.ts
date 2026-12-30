@@ -12,13 +12,18 @@
 
 import { db } from "../db";
 import { notes, payments, properties, leads, organizations, trustLedger } from "@shared/schema";
-import { eq, and, gte, lte, sql, desc, sum, asc } from "drizzle-orm";
-import { format, startOfYear, endOfYear } from "date-fns";
+import { countedPayment } from "../storage/countedPayments";
+import { eq, and, gte, lt } from "drizzle-orm";
+import { format } from "date-fns";
 import { decryptValue } from "./configManager";
 import { centsFromDecimal, sumCents } from "@shared/finance/cents";
 import { clock } from "../utils/clock";
 import { openNotes } from "@shared/notes/noteBookReports";
 import { liveNote } from "../storage/liveNotes";
+import type { LeadViewer } from "./noticeLeadScope";
+import { linkedVisibleTo } from "./recordsForViewer";
+import { yearIn } from "@shared/dates/periods";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 // ============================================
 // DEAL P&L CALCULATION
@@ -181,13 +186,16 @@ const REQUIRES_1099_NOTE =
 
 export async function generateAnnualInterestReport(
   orgId: number,
-  taxYear: number
+  taxYear: number,
+  /** Whose report. A page passes the person asking; tax forms are the organization's and pass nobody. */
+  viewer: LeadViewer = {},
 ): Promise<AnnualInterestReport> {
-  const yearStart = startOfYear(new Date(taxYear, 0, 1));
-  const yearEnd = endOfYear(new Date(taxYear, 0, 1));
+  // The lender's year, as Form 1098 counts it: a payment on the evening of
+  // December 31 is that year's, though UTC is already on January 1.
+  const { startsAt, endsBefore } = yearIn(taxYear, await resolveOrgTimeZone(orgId));
 
   // Get all payments for the year
-  const yearPayments = await db
+  const allPayments = await db
     .select({
       payment: payments,
       note: notes,
@@ -204,11 +212,12 @@ export async function generateAnnualInterestReport(
     .where(
       and(
         eq(payments.organizationId, orgId),
-        gte(payments.paymentDate, yearStart),
-        lte(payments.paymentDate, yearEnd),
-        eq(payments.status, "completed")
+        gte(payments.paymentDate, startsAt),
+        lt(payments.paymentDate, endsBefore),
+        countedPayment()
       )
     );
+  const yearPayments = await linkedVisibleTo(orgId, viewer, allPayments.map((r) => ({ ...r, noteId: r.note.id })));
 
   // Group by note
   const noteMap = new Map<number, NoteInterestSummary>();
@@ -533,7 +542,7 @@ export async function generate1099IntForms(
 
       // Box 1: total interest income paid this tax year.
       box1_interestIncome: Math.round(note.interestCollected * 100) / 100,
-      // Boxes 2–17: Eighty Chains does not currently track these for seller-finance
+      // Boxes 2–17: RangeMeridian does not currently track these for seller-finance
       // notes; emit zeros / empty strings so the IRS record is well-formed.
       box2_earlyWithdrawalPenalty: 0,
       box3_usSavingsBondInterest: 0,
@@ -607,7 +616,7 @@ export async function syncPaymentsToQbo(
       and(
         eq(payments.organizationId, orgId),
         gte(payments.paymentDate, fromDate),
-        eq(payments.status, "completed")
+        countedPayment()
       )
     );
 
@@ -660,7 +669,7 @@ export async function syncPaymentsToQbo(
                   ]
                 : []),
             ],
-            PrivateNote: `Eighty Chains Note #${note.id} | Payment #${payment.id}`,
+            PrivateNote: `RangeMeridian Note #${note.id} | Payment #${payment.id}`,
           }),
         });
         synced++;
@@ -681,7 +690,7 @@ export async function syncPaymentsToQbo(
 // (`/api/integrations/qbo/callback`) is mounted nowhere, and no code anywhere
 // exchanges an authorization code for the access token `syncPaymentsToQbo`
 // requires. Handing a customer a consent URL for a flow that cannot complete
-// is a promise Eighty Chains cannot keep, so it refuses. Kept as a function (rather
+// is a promise RangeMeridian cannot keep, so it refuses. Kept as a function (rather
 // than deleted) only so its existing caller fails loudly instead of compiling
 // against nothing; build the code exchange before un-refusing it.
 

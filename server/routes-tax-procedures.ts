@@ -21,7 +21,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireRole } from "./middleware/roleGuard";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { Errors } from "./utils/errors";
-import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 
 function place(req: AuthenticatedRequest): { state: string; county: string } | null {
@@ -45,7 +45,7 @@ export function registerTaxProcedureRoutes(app: Express): void {
       res.json({
         current,
         history: history.map((h) => ({ id: h.id, version: h.version, recordedAt: h.recordedAt, recordedBy: h.recordedBy, verified: h.countyVerification !== null })),
-        standing: procedureStanding(current, clock.now().toISOString().slice(0, 10)),
+        standing: procedureStanding(current, zoneTodayIso(req.organization?.timezone)),
       });
     } catch (err) {
       Errors.internal(res, err);
@@ -59,7 +59,7 @@ export function registerTaxProcedureRoutes(app: Express): void {
       const { procedureFieldsSchema, recordProcedureVersion } = await import("./services/tax/taxProcedures");
       const parsed = procedureFieldsSchema.safeParse(req.body?.fields);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
       const future = Object.entries(parsed.data).find(([, f]) => f && f.asOf > today);
       if (future) return Errors.badRequest(res, `The source date for ${future[0]} is in the future.`);
       const row = await recordProcedureVersion(getOrganizationId(req), getUserId(req), p.state, p.county, parsed.data);
@@ -76,7 +76,7 @@ export function registerTaxProcedureRoutes(app: Express): void {
       const { countyVerificationSchema, recordCountyVerification } = await import("./services/tax/taxProcedures");
       const parsed = countyVerificationSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
-      if (parsed.data.completedOn > clock.now().toISOString().slice(0, 10)) return Errors.badRequest(res, "A verification cannot be dated in the future.");
+      if (parsed.data.completedOn > zoneTodayIso(req.organization?.timezone)) return Errors.badRequest(res, "A verification cannot be dated in the future.");
       const row = await recordCountyVerification(getOrganizationId(req), getUserId(req), p.state, p.county, parsed.data);
       if (!row) return Errors.notFound(res, "Procedure");
       res.json({ procedure: row });

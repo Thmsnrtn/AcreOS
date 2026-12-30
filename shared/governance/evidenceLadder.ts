@@ -180,7 +180,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: "money.custody",
-    claim: "Customer money never moves on Eighty Chains' own account",
+    claim: "Customer money never moves on RangeMeridian's own account",
     level: "E1",
     proof: { unit: ["tests/unit/moneyCustodyHardStop.test.ts"] },
     caveat: "the simulated year moves no customer money, so it proves nothing here yet",

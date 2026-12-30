@@ -31,7 +31,7 @@
  *   Drill 3 ("Pax told me X"): "Pax said commissions aren't tracked" (the
  *   walk's AI-DEF-3). The support read get_commission_summary_view returns
  *   the recorded figures in exact dollars and cents, says a commission is a
- *   record and Eighty Chains moves no money, says so when no rates are saved or
+ *   record and RangeMeridian moves no money, says so when no rates are saved or
  *   nothing is recorded, and refuses a year it cannot read.
  *
  *   Drill 4 (data-wrong): an own-book close records no commission; a book tag
@@ -157,7 +157,13 @@ vi.mock("../../server/storage", () => ({
       H.deal && H.deal.id === dealId && H.deal.organizationId === orgId ? { ...H.deal } : undefined,
     updateDeal: async (dealId: number, updates: Record<string, unknown>) => {
       H.dealUpdates.push(updates);
-      H.deal = { ...(H.deal as Record<string, unknown>), ...updates, id: dealId };
+      const before = H.deal as Record<string, unknown>;
+      H.deal = { ...before, ...updates, id: dealId };
+      // The real repository records the commission where the close is saved
+      // (since 2026-12-28; the routes used to). dealStageCloseCommission.realdb
+      // proves that half against a database; here the same real seam is called.
+      const { recordCommissionOnClose } = await import("../../server/services/dealCloseCommission");
+      if (before.status !== H.deal.status) await recordCommissionOnClose(ORG_ID, before.status as string, H.deal as never);
       return { ...H.deal };
     },
     createAuditLogEntry: async (entry: Record<string, unknown>) => ({ id: 1, ...entry }),
@@ -401,7 +407,7 @@ describe("AI drill 3 — 'Pax told me X': the support read returns the recorded 
       expect.objectContaining({ dealId: DEAL_ID, agent: "AI-Agent Avery", closedAt: "2026-12-19", salePrice: "$320,000.00", ratePercent: 3, totalOwed: "$9,600.00", status: "owed", agentNet: "$5,821.80" }),
     ]);
     expect(d.coverage).toContain("A commission is a RECORD of what is owed under the rates this account saved");
-    expect(d.coverage).toContain("Eighty Chains holds and moves no money");
+    expect(d.coverage).toContain("RangeMeridian holds and moves no money");
     expect(d.coverage).toContain("own-investment deals (which never earn a commission)");
   });
 

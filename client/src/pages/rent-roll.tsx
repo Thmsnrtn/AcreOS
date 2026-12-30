@@ -37,7 +37,7 @@
  * org-wide PROPOSED FEE column, and the per-charge LEGAL POSTURE.
  *
  * MONEY POSTURE (founder ruling #15 — be the rail, not the provider): this is
- * a LEDGER. Eighty Chains does not collect rent, does not hold deposits, and touches
+ * a LEDGER. RangeMeridian does not collect rent, does not hold deposits, and touches
  * no payment processor here. Every action reads "record what you received" and
  * every refund or fee is moved by the landlord on their own rails. Do not add
  * a tenant payment button to this page.
@@ -73,7 +73,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor, QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useOrganization, useUserPermissions } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
@@ -81,6 +81,12 @@ import { queryClient } from "@/lib/queryClient";
 import { useOperationKey } from "@/hooks/use-operation-key";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Verbs } from "@/lib/labels";
+import { DepositReturnDialog, DepositReturnFacts, depositAnsweredLabel } from "@/components/rentals/deposit-return";
+import { AddDepositButton, CorrectDepositAmount } from "@/components/rentals/add-deposit";
+import { ChargeCorrectionActions, ChargeCorrectionNote, type CorrectedChargeFacts } from "@/components/rentals/charge-corrections";
+import { LeasePastEndNotice, LeaseSoldNotice } from "@/components/rentals/lease-past-end";
+import { RENT_LEDGER_KEYS } from "@/lib/rent-ledger-keys";
+import { LeaseActionDialog, type LeaseAction } from "@/components/rentals/lease-row-actions";
 
 import {
   allocatePayment,
@@ -88,6 +94,9 @@ import {
   type OpenChargeForAllocation,
 } from "@shared/rental/paymentAllocation";
 import type { LateFeeProposal } from "@shared/rental/lateFeeProposal";
+import { depositAmountLocked, depositIsAnswered, type DepositReturnRecord } from "@shared/rental/depositReturn";
+import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
+import type { LeaseOnSoldProperty, LeasePastEnd } from "@shared/rental/leasePastEnd";
 import {
   computeDepositDeadlineFrom,
   depositDeadlineCountdown,
@@ -97,6 +106,7 @@ import {
   useDepositReturnRules,
   type DepositReturnRulesData,
 } from "@/lib/deposit-return-rules";
+import { todayForInput } from "@/lib/calendar-date";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -108,6 +118,8 @@ interface AgingResponse {
   charges: Array<{
     id: string;
     lease_id: string;
+    /** Property, unit and tenants, named by the server. */
+    lease_label?: string;
     charged_for_month: string;
     due_date: string;
     amount_cents: number;
@@ -142,9 +154,24 @@ interface Lease {
   securityDepositCents: number;
   isSection8: boolean;
   state: string;
+  /** Property, unit and tenants, named by the server. */
+  label?: string;
+  /** Set while the lease is active past its end date. */
+  pastEnd?: LeasePastEnd | null;
+  /** Set while the lease is still charging on a property marked sold. */
+  soldProperty?: LeaseOnSoldProperty | null;
+  /** Security plus pet deposit, and what was done with it. */
+  deposit?: { totalCents: number; securityCents?: number; record: DepositReturnRecord; securityMissing?: boolean; fromInspection?: boolean };
 }
 
-interface LedgerCharge {
+/** A lease the operator chose to end or renew from this page. */
+interface ChosenLease {
+  action: LeaseAction;
+  lease: { id: string; status: string; endDate: string | null };
+  name: string;
+}
+
+interface LedgerCharge extends CorrectedChargeFacts {
   id: string;
   leaseId: string;
   chargedForMonth: string;
@@ -167,6 +194,10 @@ interface LedgerCharge {
     voided?: boolean;
     /** This row IS a void — the negative reversal of another payment. */
     isVoidReversal?: boolean;
+    /** Either half of a payment whose money went back to the tenant (a refund or a lost dispute). */
+    moneyWentBack?: boolean;
+    /** The line on this charge; `releasedCents` came back off it (a void or a fee waiver). */
+    allocation?: { releasedCents?: number } | null;
   }>;
 }
 
@@ -176,6 +207,8 @@ interface LedgerResponse {
   unappliedPayments: Array<{
     id: string;
     amountCents: number;
+    /** The part of it no charge could take. */
+    unappliedCents?: number;
     receivedAt: string;
     payorType: string;
     notes: string | null;
@@ -198,6 +231,7 @@ interface ScheduledPreviewResponse {
   throughDate: string;
   leases: Array<{
     leaseId: string;
+    label?: string;
     unitLabel: string | null;
     create: Array<{ chargedForMonth: string; amountCents: number }>;
     /** Months before the first one on the ledger: offered, never posted unasked. */
@@ -205,6 +239,10 @@ interface ScheduledPreviewResponse {
     skipped: Array<{ chargedForMonth: string; code: string }>;
     totalToPostCents: number;
   }>;
+  /** Active leases past their end date: nothing more is posted on these. */
+  pastEnd?: Array<LeasePastEnd & { leaseId: string; label?: string }>;
+  /** Active leases still charging on a property marked sold. */
+  soldProperty?: Array<LeaseOnSoldProperty & { leaseId: string; label?: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -249,24 +287,6 @@ async function apiPost<T>(url: string, body: unknown, extraHeaders?: Record<stri
   return parsed as T;
 }
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-/**
- * Every read a ledger write can change: balances, the fee proposals (org-wide
- * and per charge), rent due, and the lease ledgers. Keys match by first
- * element, so "/api/leases" also refreshes every ["/api/leases", id, "ledger"].
- * Each mutation invalidates these inline (`acreos/use-mutation-must-invalidate`).
- */
-const RENT_LEDGER_KEYS = [
-  "/api/rent/aging",
-  "/api/rent/late-fee-proposals",
-  "/api/rent-charges",
-  "/api/rent-charges/scheduled-preview",
-  "/api/leases",
-] as const;
-
 function postureTone(p: string): "default" | "secondary" | "outline" | "destructive" {
   if (p === "eviction_filed") return "destructive";
   if (p === "notice_served") return "destructive";
@@ -302,9 +322,10 @@ export const RENT_ROLL_EMPTY_COPY = {
 } as const;
 
 export default function RentRollPage() {
-  useDocumentTitle("Rent roll — Eighty Chains");
+  useDocumentTitle("Rent roll — RangeMeridian");
   const [selectedLeaseId, setSelectedLeaseId] = useState<string | null>(null);
   const [feeChargeId, setFeeChargeId] = useState<string | null>(null);
+  const [chosenLease, setChosenLease] = useState<ChosenLease | null>(null);
 
   // Commercial orgs run the SAME rent ledger, but the state statutory late-fee
   // surface is residential-only: a commercial late fee is contractual (set by
@@ -393,7 +414,7 @@ export default function RentRollPage() {
           only when you confirm.
         </p>
         <p className="text-xs text-muted-foreground mt-2 max-w-3xl">
-          Eighty Chains does not collect rent or hold a tenant deposit — you receive money on your
+          RangeMeridian does not collect rent or hold a tenant deposit — you receive money on your
           own rails and record it here. Nothing here moves funds.
         </p>
       </div>
@@ -521,7 +542,7 @@ export default function RentRollPage() {
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="font-mono text-xs">{c.lease_id.slice(0, 8)}…</div>
+                            <div className="text-sm">{c.lease_label ?? LEASE_NAME_MISSING}</div>
                             <div className="text-xs text-muted-foreground mt-0.5">
                               {String(c.charged_for_month).slice(0, 10)} · due{" "}
                               {String(c.due_date).slice(0, 10)}
@@ -600,7 +621,7 @@ export default function RentRollPage() {
                       <tbody>
                         {charges.map((c) => (
                           <tr key={c.id} className="border-b border-border/40">
-                            <td className="px-3 py-2 font-mono text-xs">{c.lease_id.slice(0, 8)}…</td>
+                            <td className="px-3 py-2">{c.lease_label ?? LEASE_NAME_MISSING}</td>
                             <td className="px-3 py-2">{String(c.charged_for_month).slice(0, 10)}</td>
                             <td className="px-3 py-2">{String(c.due_date).slice(0, 10)}</td>
                             <td
@@ -664,18 +685,19 @@ export default function RentRollPage() {
       ) : null}
 
       {/* Rent due — the leases' own schedules, posted only when you post them. */}
-      <RentDueSection />
+      <RentDueSection onLeaseAction={setChosenLease} />
 
       {/* Lease ledger — allocation, explained, and the record-payment path. */}
       <LeaseLedgerSection
         leases={leases}
-        isLoading={leasesQuery.isLoading}
+        leasesQuery={leasesQuery}
         selectedLeaseId={selectedLeaseId}
         onSelectLease={setSelectedLeaseId}
+        onLeaseAction={setChosenLease}
       />
 
       {/* Security-deposit statutory clock. */}
-      <DepositClockSection leases={leases} isLoading={leasesQuery.isLoading} />
+      <DepositClockSection leases={leases} leasesQuery={leasesQuery} />
 
       {/* Late-fee rule reference — residential ONLY. Commercial late fees are
           contractual (set by the lease), not statutory, so the residential
@@ -691,7 +713,7 @@ export default function RentRollPage() {
           <CardContent>
             <p className="text-sm text-muted-foreground max-w-3xl" data-testid="commercial-late-fee-note">
               Commercial late fees are set by the lease, not by state statute — residential
-              statutory rules do not apply to a commercial tenancy, so Eighty Chains will not propose one
+              statutory rules do not apply to a commercial tenancy, so RangeMeridian will not propose one
               from a statute here. Recording a lease late fee here is not available yet; charge
               your lease's figure on your own books.
             </p>
@@ -704,7 +726,7 @@ export default function RentRollPage() {
             <FileText className="w-4 h-4" aria-hidden="true" /> State late-fee rules
           </CardTitle>
           <CardDescription>
-            The rules Eighty Chains proposes fees from. Preliminary — not attorney-reviewed. Confirm the cap
+            The rules RangeMeridian proposes fees from. Preliminary — not attorney-reviewed. Confirm the cap
             and grace period with counsel for the jurisdiction before charging a tenant.
           </CardDescription>
         </CardHeader>
@@ -719,7 +741,7 @@ export default function RentRollPage() {
                 isRetrying={rules.isRefetching}
                 compact
                 title="Couldn't load the late-fee rules"
-                description="Without the rule table Eighty Chains proposes no fee — it will not guess a cap."
+                description="Without the rule table RangeMeridian proposes no fee — it will not guess a cap."
                 testId="late-fee-rules-query-error"
               />
             </div>
@@ -774,6 +796,18 @@ export default function RentRollPage() {
           charge={feeCharge}
         />
       )}
+
+      {/* Above the lists, so its result stays after the lease leaves them. */}
+      {chosenLease && (
+        <LeaseActionDialog
+          key={`${chosenLease.action}-${chosenLease.lease.id}`}
+          action={chosenLease.action}
+          lease={chosenLease.lease}
+          name={chosenLease.name}
+          isCommercial={isCommercial}
+          onClose={() => setChosenLease(null)}
+        />
+      )}
     </PageShell>
   );
 }
@@ -794,7 +828,7 @@ export default function RentRollPage() {
  * they land on its ledger. Ledger only — posting records what a tenant owes;
  * it bills, charges and collects nothing.
  */
-function RentDueSection() {
+function RentDueSection({ onLeaseAction }: { onLeaseAction: (chosen: ChosenLease) => void }) {
   const { toast } = useToast();
   const preview = useQuery<ScheduledPreviewResponse>({
     queryKey: ["/api/rent-charges/scheduled-preview"],
@@ -829,6 +863,8 @@ function RentDueSection() {
   // The first month to post, when the operator picks one. Blank: the plan's own.
   const [fromByLease, setFromByLease] = useState<Record<string, string>>({});
   const rows = preview.data?.leases ?? [];
+  const pastEnd = preview.data?.pastEnd ?? [];
+  const sold = preview.data?.soldProperty ?? [];
 
   return (
     <Card className="mb-6" data-testid="card-rent-due">
@@ -839,7 +875,7 @@ function RentDueSection() {
         <CardDescription>
           Months each active lease's own schedule says are due
           {preview.data ? ` through ${preview.data.throughDate}` : ""} that are not on its ledger
-          yet. Posting records what the tenant owes — Eighty Chains does not bill, charge or collect it.
+          yet. Posting records what the tenant owes — RangeMeridian does not bill, charge or collect it.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -855,7 +891,7 @@ function RentDueSection() {
             description="Nothing was posted. Try again."
             testId="rent-due-query-error"
           />
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && pastEnd.length === 0 && sold.length === 0 ? (
           <EmptyState
             icon={Wallet}
             headline="No rent to post"
@@ -866,6 +902,34 @@ function RentDueSection() {
           />
         ) : (
           <div className="space-y-3">
+            {pastEnd.map((p) => {
+              const name = p.label ?? LEASE_NAME_MISSING;
+              return (
+                <LeasePastEndNotice
+                  key={p.leaseId}
+                  testId={`rent-due-past-end-${p.leaseId}`}
+                  name={name}
+                  showName
+                  pastEnd={p}
+                  onAction={(action) =>
+                    onLeaseAction({ action, name, lease: { id: p.leaseId, status: "active", endDate: p.endDate } })}
+                />
+              );
+            })}
+            {sold.map((s) => {
+              const name = s.label ?? LEASE_NAME_MISSING;
+              return (
+                <LeaseSoldNotice
+                  key={s.leaseId}
+                  testId={`rent-due-sold-${s.leaseId}`}
+                  name={name}
+                  showName
+                  sold={s}
+                  onEnd={() => onLeaseAction({ action: "end", name, lease: { id: s.leaseId, status: "active", endDate: s.endDate } })}
+                />
+              );
+            })}
+            {rows.length > 0 && (<>
             <ul className="space-y-2" data-testid="list-rent-due">
               {rows.map((l) => {
                 const earlier = l.earlier ?? [];
@@ -880,10 +944,7 @@ function RentDueSection() {
                     data-testid={`rent-due-${l.leaseId}`}
                   >
                     <div className="text-xs space-y-0.5">
-                      <div>
-                        <span className="font-mono">{l.leaseId.slice(0, 8)}…</span>
-                        {l.unitLabel ? ` · unit ${l.unitLabel}` : ""}
-                      </div>
+                      <div className="text-sm">{l.label ?? LEASE_NAME_MISSING}</div>
                       {n > 0 && (
                         <div className="text-muted-foreground">
                           {n} month{n === 1 ? "" : "s"} · {chosen[0].chargedForMonth.slice(0, 7)}
@@ -923,7 +984,7 @@ function RentDueSection() {
                       {l.skipped.map((s) => (
                         <div key={s.chargedForMonth} className="text-acr-warning">
                           {s.chargedForMonth.slice(0, 7)} is a partial month and is not posted:
-                          Eighty Chains does not hold your lease's proration term and will not guess one.
+                          RangeMeridian does not hold your lease's proration term and will not guess one.
                         </div>
                       ))}
                     </div>
@@ -944,10 +1005,11 @@ function RentDueSection() {
             </ul>
             <p className="text-xs text-muted-foreground">
               Months start at the lease's start date, or the first month already on its ledger —
-              for an imported rent roll, the month you imported it. Each day Eighty Chains posts rent that
+              for an imported rent roll, the month you imported it. Each day RangeMeridian posts rent that
               has come due, but no month from before you added the lease. A month already paid for
               shows as owed until you record the payment.
             </p>
+            </>)}
           </div>
         )}
       </CardContent>
@@ -959,17 +1021,24 @@ function RentDueSection() {
 // Lease ledger — the allocation surface
 // ---------------------------------------------------------------------------
 
+/** The lease list's own state: a failed read must not look like "no leases". */
+type LeasesRead = { isLoading: boolean; isError: boolean; error: unknown; refetch: () => unknown; isRefetching: boolean };
+
 function LeaseLedgerSection({
   leases,
-  isLoading,
+  leasesQuery,
   selectedLeaseId,
   onSelectLease,
+  onLeaseAction,
 }: {
   leases: Lease[];
-  isLoading: boolean;
+  leasesQuery: LeasesRead;
   selectedLeaseId: string | null;
   onSelectLease: (id: string | null) => void;
+  onLeaseAction: (chosen: ChosenLease) => void;
 }) {
+  const selected = leases.find((l) => l.id === selectedLeaseId) ?? null;
+  const canCorrect = useCanCorrectLedger();
   const ledger = useQuery<LedgerResponse>({
     queryKey: ["/api/leases", selectedLeaseId, "ledger"],
     enabled: selectedLeaseId !== null,
@@ -992,11 +1061,13 @@ function LeaseLedgerSection({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-1 max-w-md">
+        <div className="space-y-1 max-w-xl">
           <Label htmlFor="ledger-lease" className="text-xs">
             Lease
           </Label>
-          {isLoading ? (
+          {leasesQuery.isError ? (
+            <QueryErrorFor q={leasesQuery} what="your leases" />
+          ) : leasesQuery.isLoading ? (
             <Skeleton className="h-9" />
           ) : (
             <Select
@@ -1010,14 +1081,55 @@ function LeaseLedgerSection({
                 <SelectItem value="none">No lease selected</SelectItem>
                 {leases.map((l) => (
                   <SelectItem key={l.id} value={l.id}>
-                    {l.id.slice(0, 8)}… · {l.state} · {centsExact(l.monthlyRentCents)}/mo ·{" "}
-                    {l.status}
+                    {l.label ?? LEASE_NAME_MISSING} · {centsExact(l.monthlyRentCents)}/mo ·{" "}
+                    {l.status.replace(/_/g, " ")} · from {l.startDate}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           )}
         </div>
+
+        {selected?.pastEnd && (
+          <LeasePastEndNotice
+            testId={`ledger-past-end-${selected.id}`}
+            name={selected.label ?? LEASE_NAME_MISSING}
+            pastEnd={selected.pastEnd}
+            onAction={(action) => onLeaseAction({ action, name: selected.label ?? LEASE_NAME_MISSING, lease: selected })}
+          />
+        )}
+
+        {selected?.soldProperty && (
+          <LeaseSoldNotice
+            testId={`ledger-sold-${selected.id}`}
+            name={selected.label ?? LEASE_NAME_MISSING}
+            sold={selected.soldProperty}
+            onEnd={() => onLeaseAction({ action: "end", name: selected.label ?? LEASE_NAME_MISSING, lease: selected })}
+          />
+        )}
+
+        {selected?.deposit?.securityMissing && selected.status !== "renewed" && canCorrect && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="ledger-no-deposit">
+            <p className="text-muted-foreground">No security deposit is recorded on this lease.</p>
+            <AddDepositButton
+              leaseId={selected.id}
+              name={selected.label ?? LEASE_NAME_MISSING}
+              over={selected.status === "ended" || selected.status === "terminated"}
+            />
+          </div>
+        )}
+
+        {(selected?.deposit?.securityCents ?? 0) > 0 && selected?.deposit && selected.status !== "renewed" && canCorrect && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="ledger-deposit">
+            <p className="text-muted-foreground">Security deposit on record: {centsExact(selected.deposit.securityCents)}.</p>
+            <CorrectDepositAmount
+              leaseId={selected.id}
+              name={selected.label ?? LEASE_NAME_MISSING}
+              securityCents={selected.deposit.securityCents ?? 0}
+              deposit={selected.deposit}
+            />
+          </div>
+        )}
 
         {selectedLeaseId === null ? (
           <p className="text-sm text-muted-foreground">
@@ -1046,14 +1158,21 @@ function LeaseLedgerSection({
   );
 }
 
+/**
+ * Owners and admins may correct the ledger: void a payment or a charge, waive a
+ * fee, add a deposit. If the role could not be read, offer the action anyway:
+ * the server checks the role every time and refuses a member, so a failed read
+ * never hides a control from someone entitled to it.
+ */
+function useCanCorrectLedger(): boolean {
+  const { data: me, isError: roleUnknown } = useUserPermissions();
+  return roleUnknown || me?.role === "owner" || me?.role === "admin";
+}
+
 function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
   const charges = ledger.charges;
   const openCharges = charges.filter((c) => c.balanceCents > 0);
-  const { data: me, isError: roleUnknown } = useUserPermissions();
-  // Owners and admins may void. If the role could not be read, offer the
-  // action anyway: the server checks the role on every void and refuses a
-  // member, so a failed read never hides a control from someone entitled to it.
-  const canVoid = roleUnknown || me?.role === "owner" || me?.role === "admin";
+  const canVoid = useCanCorrectLedger();
   // A payment spread over several months is listed once per month; offer its
   // Void action on the first line only.
   const voidOffered = new Set<string>();
@@ -1108,7 +1227,11 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                   className="border-b border-border/40"
                   data-testid={`ledger-charge-${c.id}`}
                 >
-                  <td className="px-3 py-2">{String(c.chargedForMonth).slice(0, 7)}</td>
+                  <td className="px-3 py-2">
+                    {String(c.chargedForMonth).slice(0, 7)}
+                    <ChargeCorrectionNote charge={c} />
+                    {canVoid && <ChargeCorrectionActions charge={c} />}
+                  </td>
                   <td className="px-3 py-2">{String(c.dueDate).slice(0, 10)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {centsExact(c.amountCents)}
@@ -1129,7 +1252,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                     {centsExact(c.balanceCents)}
                   </td>
                   <td className="px-3 py-2">
-                    <PostureSelect charge={c} />
+                    {c.voidedAt ? "—" : <PostureSelect charge={c} />}
                   </td>
                 </tr>
               );
@@ -1138,7 +1261,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Legal posture records what you did: Eighty Chains serves no notice, files nothing. Under a
+        Legal posture records what you did: RangeMeridian serves no notice, files nothing. Under a
         notice to vacate, confirm before recording a partial payment.
       </p>
 
@@ -1170,13 +1293,16 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                   <span className={p.voided ? "text-muted-foreground line-through" : "text-muted-foreground"}>
                     {String(p.receivedAt).slice(0, 10)} ·{" "}
                     <span className="text-foreground font-mono">{centsExact(p.amountCents)}</span>{" "}
-                    {p.isVoidReversal ? "void, reversed from" : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
+                    {p.isVoidReversal ? (p.moneyWentBack ? "went back, taken off" : "void, reversed from") : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
                     {p.payorType === "hap" ? " (housing authority)" : ""}
                     {p.isPartial ? " · partial" : ""}
+                    {!p.voided && !p.isVoidReversal && (p.allocation?.releasedCents ?? 0) > 0
+                      ? ` · ${centsExact(p.allocation?.releasedCents)} of it freed when ${c.voidedAt || c.voidedAmountCents != null ? "this charge was voided" : "the late fee was waived"}`
+                      : ""}
                   </span>
                   {p.voided ? (
                     <Badge variant="outline" className="shrink-0 text-muted-foreground" data-testid={`badge-payment-voided-${p.id}`}>
-                      Voided
+                      {p.moneyWentBack ? "Money returned" : "Voided"}
                     </Badge>
                   ) : null}
                   {p.isVoidReversal && p.notes ? (
@@ -1188,8 +1314,8 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                     {String(c.chargedForMonth).slice(0, 7)} balance now{" "}
                     <span className="font-mono">{centsExact(c.balanceCents)}</span>
                   </span>
-                  {canVoid && !p.voided && !p.isVoidReversal && !p.stripePaymentIntentId && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
-                    <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} />
+                  {canVoid && !p.voided && !p.isVoidReversal && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
+                    <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} byCard={!!p.stripePaymentIntentId} />
                   ) : null}
                 </motion.li>
               )),
@@ -1202,7 +1328,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                 data-testid={`payment-unapplied-${p.id}`}
               >
                 {String(p.receivedAt).slice(0, 10)} ·{" "}
-                <span className="font-mono">{centsExact(p.amountCents)}</span> received with no open
+                <span className="font-mono">{centsExact(p.unappliedCents || p.amountCents)}</span> received with no open
                 charge to apply it to — held as an unapplied credit.
               </motion.li>
             ))}
@@ -1228,7 +1354,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
  * payment and writes a reversal beside it, reopening what it had cleared; the
  * reason is required and kept on the ledger.
  */
-function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: string; amountCents: number; receivedAt: string }) {
+function VoidPaymentButton({ paymentId, amountCents, receivedAt, byCard = false }: { paymentId: string; amountCents: number; receivedAt: string; byCard?: boolean }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -1238,7 +1364,7 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
       for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
       setOpen(false);
       setReason("");
-      toast({ title: "Payment voided", description: res.note });
+      toast({ title: byCard ? "Rent record updated" : "Payment voided", description: res.note });
     },
     onError: (err: any) => {
       toast({ title: "Couldn't void the payment", description: err?.message || "Try again — the ledger is unchanged.", variant: "destructive" });
@@ -1261,9 +1387,9 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
           <DialogHeader>
             <DialogTitle>Void the {centsExact(amountCents)} payment of {receivedAt}?</DialogTitle>
             <DialogDescription>
-              Use this for a payment recorded by mistake. It stays on the ledger, marked void, with a
-              reversal beside it, and every month it paid is open again. A payment that came in through
-              your Stripe rent checkout is refunded in Stripe instead.
+              {byCard
+                ? "This payment came in by card, so the money really moved. We ask Stripe first and take off only what went back to the tenant: a refund you made there, or a dispute you lost. If nothing went back, refund it in Stripe and the ledger follows."
+                : "Use this for a payment recorded by mistake. It stays on the ledger, marked void, with a reversal beside it, and every month it paid is open again."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
@@ -1272,7 +1398,7 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
               id={inputId}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. typed $14,000 instead of $1,400"
+              placeholder={byCard ? "e.g. refunded after a double payment" : "e.g. typed $14,000 instead of $1,400"}
               data-testid={`input-void-reason-${paymentId}`}
             />
           </div>
@@ -1300,8 +1426,8 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
  *
  * Creates a hosted Checkout for the lease's full outstanding balance
  * (POST /api/leases/:id/rent-checkout) and shows its URL for the operator to
- * share with the tenant on their own identity — Eighty Chains does not send it.
- * The charge lands on the landlord's connected account, never Eighty Chains'; an
+ * share with the tenant on their own identity — RangeMeridian does not send it.
+ * The charge lands on the landlord's connected account, never RangeMeridian's; an
  * org that hasn't connected Stripe gets the server's refusal verbatim.
  * When the tenant pays, the payment posts to this ledger by the same
  * allocation rule as a recorded payment (webhook or verify — one rule).
@@ -1332,7 +1458,7 @@ function CollectRentSection({ leaseId, hasOpenBalance }: { leaseId: string; hasO
     <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          Rent by card via your Stripe. Eighty Chains never holds rent.
+          Rent by card via your Stripe. RangeMeridian never holds rent.
         </p>
         <Button
           size="sm"
@@ -1425,7 +1551,7 @@ function RecordPaymentForm({
 }) {
   const { toast } = useToast();
   const [amount, setAmount] = useState("");
-  const [receivedAt, setReceivedAt] = useState(todayIso());
+  const [receivedAt, setReceivedAt] = useState(todayForInput());
   const [method, setMethod] = useState("");
   const [payorType, setPayorType] = useState<"tenant" | "hap">("tenant");
   const [acceptPartial, setAcceptPartial] = useState(false);
@@ -1576,7 +1702,7 @@ function RecordPaymentForm({
 
       {amount.trim() !== "" && amountCents === null && (
         <p className="text-xs text-acr-neg" role="alert">
-          Enter the amount as dollars and cents, e.g. 1400 or 1400.50. Eighty Chains will not round a
+          Enter the amount as dollars and cents, e.g. 1400 or 1400.50. RangeMeridian will not round a
           payment.
         </p>
       )}
@@ -1707,11 +1833,15 @@ function RecordPaymentForm({
  *   - A jurisdiction with no encoded deadline renders the registry's
  *     unknown-reason sentence verbatim. There is no 30-day fallback.
  *   - Where a statute runs a different window depending on whether anything is
- *     withheld (FL, MT, IL), Eighty Chains does not know yet whether this operator is
+ *     withheld (FL, MT, IL), RangeMeridian does not know yet whether this operator is
  *     withholding, so the EARLIER of the two branches is shown as binding.
  *     Being early is never the violation.
  */
-function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading: boolean }) {
+/** A lease's deposit as recorded, or its own amount when the server sent no record. */
+const depositOf = (l: Lease): NonNullable<Lease["deposit"]> =>
+  l.deposit ?? { totalCents: l.securityDepositCents, record: { returned: null, statement: null, kept: [] } };
+
+function DepositClockSection({ leases, leasesQuery }: { leases: Lease[]; leasesQuery: LeasesRead }) {
   // The statutory rules table is served as data (/deposit-return-rules.json,
   // sourced from @shared/regulatory/depositReturnRules) instead of riding
   // inside this chunk as JS — see client/src/lib/deposit-return-rules.ts.
@@ -1719,13 +1849,17 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
   // skeleton; a failed or malformed asset renders a visible error line,
   // never a silently-empty clock (the static-data discipline).
   const { data: rules, error: rulesError } = useDepositReturnRules();
-  const ended = useMemo(
+  const over = useMemo(
     () =>
       leases
         .filter((l) => l.status === "ended" || l.status === "terminated")
         .sort((a, b) => String(b.endDate ?? "").localeCompare(String(a.endDate ?? ""))),
     [leases],
   );
+  // No deposit, nothing to return: a deadline on $0 is a warning about nothing.
+  const ended = over.filter((l) => depositOf(l).totalCents > 0);
+  const without = over.filter((l) => depositOf(l).totalCents === 0);
+  const canAdd = useCanCorrectLedger();
 
   return (
     <Card className="mb-6">
@@ -1735,18 +1869,20 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
         </CardTitle>
         <CardDescription>
           Ended leases and the statutory window to deliver the itemized statement. Preliminary — not
-          attorney-reviewed. Eighty Chains never holds a deposit; you refund it on your own rails.
+          attorney-reviewed. RangeMeridian never holds a deposit; you refund it on your own rails.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {rulesError ? (
+        {leasesQuery.isError ? (
+          <QueryErrorFor q={leasesQuery} what="your ended leases" />
+        ) : rulesError ? (
           <p role="alert" className="text-sm text-destructive" data-testid="deposit-rules-load-error">
             We couldn't load the security-deposit deadlines. Check your connection and refresh to try
             again.
           </p>
-        ) : isLoading || !rules ? (
+        ) : leasesQuery.isLoading || !rules ? (
           <Skeleton className="h-24" />
-        ) : ended.length === 0 ? (
+        ) : over.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No ended or terminated leases. The clock starts at move-out; nothing is running.
           </p>
@@ -1765,12 +1901,35 @@ function DepositClockSection({ leases, isLoading }: { leases: Lease[]; isLoading
             ))}
           </motion.ul>
         )}
+        {!leasesQuery.isError && !rulesError && rules && without.length > 0 && (
+          <div className="mt-3 space-y-2 text-xs text-muted-foreground">
+            <p data-testid="deposit-clock-none-recorded">
+              {without.length} ended lease{without.length === 1 ? " has" : "s have"} no deposit recorded, so no clock is shown for{" "}
+              {without.length === 1 ? "it" : "them"}. If you hold one, your state's deadline still applies.
+              {canAdd ? " Add it to see the date." : ""}
+            </p>
+            {canAdd && (
+              <ul className="space-y-1.5" data-testid="list-deposit-missing">
+                {without.map((l) => (
+                  <li key={l.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{l.label ?? LEASE_NAME_MISSING}{l.endDate ? `, ended ${String(l.endDate).slice(0, 10)}` : ""}</span>
+                    <AddDepositButton leaseId={l.id} name={l.label ?? LEASE_NAME_MISSING} over />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
 }
 
 function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnRulesData }) {
+  const [recording, setRecording] = useState(false);
+  const canCorrect = useCanCorrectLedger();
+  const { totalCents, securityCents = 0, record, fromInspection = false } = depositOf(lease);
+  const answered = depositIsAnswered(record);
   const moveOutDate = lease.endDate ? String(lease.endDate).slice(0, 10) : null;
 
   // Both statutory branches. We do not know whether this operator is
@@ -1808,15 +1967,18 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
     >
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="text-xs">
-          <div className="font-mono">{lease.id.slice(0, 8)}…</div>
+          <div className="text-sm">{lease.label ?? LEASE_NAME_MISSING}</div>
           <div className="text-muted-foreground mt-0.5">
-            {lease.state}
-            {lease.unitLabel ? ` · unit ${lease.unitLabel}` : ""} · {lease.status} · deposit held{" "}
-            <span className="font-mono">{centsExact(lease.securityDepositCents)}</span>
+            {lease.state} · {lease.status} · deposit{" "}
+            <span className="font-mono">{centsExact(totalCents)}</span>
           </div>
         </div>
         <div className="text-right">
-          {binding.known ? (
+          {answered ? (
+            <div className="text-sm font-semibold tabular-nums" data-testid={`deposit-answered-${lease.id}`}>
+              {depositAnsweredLabel(record)}
+            </div>
+          ) : binding.known ? (
             <>
               <div
                 className={`text-sm font-semibold tabular-nums ${
@@ -1846,7 +2008,9 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
         </div>
       </div>
 
-      {binding.known ? (
+      {answered ? (
+        <DepositReturnFacts record={record} totalCents={totalCents} />
+      ) : binding.known ? (
         <div className="text-xs text-muted-foreground space-y-1">
           <p>
             <span className="text-foreground font-medium">Basis: </span>
@@ -1860,7 +2024,7 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
             <p>
               {lease.state} runs a different window depending on whether you withhold anything (
               {withDeductions.deadlineDays}d with deductions ·{" "}
-              {withoutDeductions.deadlineDays}d without). Eighty Chains does not know which applies, so
+              {withoutDeductions.deadlineDays}d without). RangeMeridian does not know which applies, so
               the <strong>earlier</strong> date is shown — being early is never the violation.
             </p>
           )}
@@ -1877,7 +2041,7 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
           {binding.note && <p className="italic">{binding.note}</p>}
           <p>
             Disposition letter: prepare and send it yourself — generating one here
-            isn't available yet, and Eighty Chains will not imply one was sent. Itemize each
+            isn't available yet, and RangeMeridian will not imply one was sent. Itemize each
             deduction with a description and amount; a line with no description is what the
             itemization requirement exists to prevent.
           </p>
@@ -1886,6 +2050,31 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
         <p className="text-xs text-acr-warning" data-testid={`deposit-unknown-reason-${lease.id}`}>
           {binding.unknownReason}
         </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid={`button-deposit-return-${lease.id}`}>
+          {answered ? "Correct this record" : "Record the return or statement"}
+        </Button>
+        {/* Said on the lease's ledger when it can't be corrected; here the button is just not offered. */}
+        {canCorrect && securityCents > 0 && !depositAmountLocked({ record, fromInspection }) && (
+          <CorrectDepositAmount
+            leaseId={lease.id}
+            name={lease.label ?? LEASE_NAME_MISSING}
+            securityCents={securityCents}
+            deposit={{ record, fromInspection }}
+          />
+        )}
+      </div>
+      {recording && (
+        <DepositReturnDialog
+          leaseId={lease.id}
+          name={lease.label ?? LEASE_NAME_MISSING}
+          totalCents={totalCents}
+          record={record}
+          answered={answered}
+          fromInspection={fromInspection}
+          onClose={() => setRecording(false)}
+        />
       )}
     </div>
   );
@@ -1971,7 +2160,7 @@ function LateFeeProposalDialog({
         <DialogHeader>
           <DialogTitle>Late fee — proposal</DialogTitle>
           <DialogDescription>
-            {String(charge.charged_for_month).slice(0, 7)} · due{" "}
+            {charge.lease_label ?? LEASE_NAME_MISSING} · {String(charge.charged_for_month).slice(0, 7)} · due{" "}
             {String(charge.due_date).slice(0, 10)} · {charge.days_overdue} days late. A proposal is
             not a charge; nothing is posted until you confirm the exact figure.
           </DialogDescription>

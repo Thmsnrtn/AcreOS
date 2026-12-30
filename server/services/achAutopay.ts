@@ -55,10 +55,13 @@
  *       machines ticking the same minute all collapse here, with zero money
  *       at risk.
  *   L2  Processor key. The claimed row's `idempotency_key`
- *       (`ach:note:<id>:<period>:a<n>`) is replayed as Stripe's
- *       `idempotencyKey`. A crash between our INSERT and Stripe's response,
- *       retried on the next cycle, returns the SAME PaymentIntent instead of
- *       creating a second one.
+ *       (`ach:note:<id>:<period>:a<n>:<cents>`) is replayed as Stripe's
+ *       `idempotencyKey`, so a repeated request returns the SAME
+ *       PaymentIntent. If the answer never came back, the attempt stays in
+ *       flight and the sweep asks Stripe whether the debit exists before
+ *       anything else is tried. The amount is in the key because Stripe
+ *       refuses a key replayed with a different amount, and a debit prepared
+ *       again after a part payment asks for less.
  *   L3  Ledger key. `payments.transaction_id` is UNIQUE and carries the
  *       PaymentIntent id; the reversal row carries `<pi>:return`. Posting is
  *       INSERT … ON CONFLICT DO NOTHING, so even a reconciliation run that
@@ -103,6 +106,7 @@
 
 import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db";
+import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { leads, notes, organizations, payments } from "@shared/schema";
 import {
   achDebitAttempts,
@@ -111,7 +115,7 @@ import {
   type AchMandate,
 } from "@shared/schema/ach-autopay";
 import { centsFromDecimal } from "@shared/finance/cents";
-import { scheduledDebitParts, type ScheduledDebitTerms } from "@shared/notes/installmentDue";
+import { scheduledDebitParts, type InstallmentPaid, type ScheduledDebitTerms } from "@shared/notes/installmentDue";
 import { logger } from "../utils/logger";
 import {
   postServicedNoteAchReversal,
@@ -122,6 +126,7 @@ import {
   periodLabelForDueDate,
 } from "./noteEvents";
 import { ACH_IN_FLIGHT_STATUSES } from "./notes/servicedLateFees";
+import { openInstallmentCredit, paidTowardInstallmentCents, type LedgerRow } from "./notes/servicedPaymentAllocation";
 import { emitDurablePaymentEvent } from "./workflow-engine";
 import { isCategorySimulated } from "../utils/simulationMode";
 import { lenderServicingPhase, type ServicingPhase } from "./borrower/servicingPhase";
@@ -138,6 +143,7 @@ import {
 } from "./actumProcessing";
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
+import { readNotePayments } from "../storage/wholeBookReads";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Policy constants
@@ -181,8 +187,9 @@ export function idempotencyKeyFor(
   noteId: number,
   periodKey: string,
   attemptNumber: number,
+  amountCents: number,
 ): string {
-  return `ach:note:${noteId}:${periodKey}:a${attemptNumber}`;
+  return `ach:note:${noteId}:${periodKey}:a${attemptNumber}:${amountCents}`;
 }
 
 /** The ledger `transaction_id` for a reversal of a given debit. */
@@ -203,9 +210,37 @@ export function reversalTransactionId(paymentIntentId: string): string {
  * debit, which is exactly the kind of discrepancy an unauthorized-debit claim
  * is built from.
  */
-export function scheduledDebitAmountCents(note: ScheduledDebitTerms): number {
-  const parts = scheduledDebitParts(note);
+export function scheduledDebitAmountCents(note: ScheduledDebitTerms, paid?: InstallmentPaid): number {
+  const parts = scheduledDebitParts(note, paid);
   return parts.installmentCents + parts.serviceFeeCents + parts.escrowCents;
+}
+
+/** The processor takes no US-dollar charge under 50 cents. */
+const PROCESSOR_MINIMUM_CENTS = 50;
+
+interface DueDebit {
+  amountCents: number;
+  /** The ledger already covers the installment that is due: there is nothing to debit. */
+  installmentPaid: boolean;
+}
+
+/**
+ * What to debit for the installment that is due: what is still owed for it, and
+ * never more. Money already paid toward it by card, in the portal or by hand
+ * comes off. The amount above, with nothing paid, is the most a debit can be,
+ * and is what the authorization names.
+ *
+ * An installment the ledger covers is debited nothing, not even its fee and
+ * escrow: the note's due date should have moved past it, and a debit would
+ * collect a payment nobody owes yet.
+ */
+function dueDebitFor(note: ScheduledDebitTerms & { nextPaymentDate: Date | null }, ledger: LedgerRow[]): DueDebit {
+  const scheduledCents = centsFromDecimal(note.monthlyPayment);
+  if (note.nextPaymentDate && scheduledCents > 0 && paidTowardInstallmentCents(ledger, note.nextPaymentDate) >= scheduledCents) {
+    return { amountCents: 0, installmentPaid: true };
+  }
+  const paid = openInstallmentCredit(ledger, note.nextPaymentDate, scheduledCents);
+  return { amountCents: scheduledDebitAmountCents(note, paid), installmentPaid: false };
 }
 
 export interface AuthorizationTextInput {
@@ -249,6 +284,10 @@ export type AchRefusalReason =
   | "mandate_not_active"
   | "mandate_wrong_note"
   | "amount_not_positive"
+  /** Payments on the ledger already cover the installment that is due. */
+  | "installment_already_paid"
+  /** What is left of the installment is less than the processor will debit. */
+  | "below_processor_minimum"
   | "amount_exceeds_mandate"
   | "processor_account_missing"
   | "max_attempts_exhausted"
@@ -264,12 +303,19 @@ export type AchRefusalReason =
    * payment the lender recorded by hand) between the eligibility read and the
    * claim, so the note's due date has moved on — DEFECT-0265.
    */
-  | "installment_paid_meanwhile";
+  | "installment_paid_meanwhile"
+  /**
+   * Part of it was paid in that same gap, so the amount claimed is no longer
+   * the amount owed. The next run claims the right one.
+   */
+  | "amount_changed_meanwhile";
 
 export interface EligibilityInput {
   note: AutopayNote;
   mandate: AchMandate | null;
   amountCents: number;
+  /** The ledger already covers the installment that is due (`dueDebitFor`). */
+  installmentPaid?: boolean;
   now: Date;
   /** Attempts already recorded for this (note, period). */
   priorAttempts: number;
@@ -311,8 +357,18 @@ export function evaluateDebitEligibility(input: EligibilityInput): EligibilityRe
   if (mandate.status !== "active") {
     return { eligible: false, reason: "mandate_not_active", message: `ACH authorization for note ${note.id} is ${mandate.status}. Refusing to debit.` };
   }
+  if (input.installmentPaid) {
+    return { eligible: false, reason: "installment_already_paid", message: `The installment due on note ${note.id} has already been paid. Nothing to debit.` };
+  }
   if (amountCents <= 0) {
     return { eligible: false, reason: "amount_not_positive", message: `Computed debit amount for note ${note.id} is ${amountCents} cents.` };
+  }
+  if (amountCents < PROCESSOR_MINIMUM_CENTS) {
+    return {
+      eligible: false,
+      reason: "below_processor_minimum",
+      message: `Note ${note.id} owes ${amountCents} cents, less than the ${PROCESSOR_MINIMUM_CENTS} cents a bank debit must be.`,
+    };
   }
   if (amountCents > mandate.maxAmountCents) {
     return {
@@ -474,6 +530,8 @@ export interface PostSettlementResult {
   interestCents: number;
   lateFeeCents: number;
   remainingBalanceCents: number;
+  /** With the payments before it, this debit covers the installment. */
+  installmentSettled?: boolean;
   dueDate: Date | null;
   paymentDate: Date;
 }
@@ -489,6 +547,8 @@ export interface PostReversalResult {
   reversalPaymentId: number | null;
   /** false = the reversal row already existed (nothing was double-posted). */
   created: boolean;
+  /** The installment the note asks for again; null when its date was left alone. */
+  dueAgainOn: Date | null;
 }
 
 export interface AchAutopayStore {
@@ -512,10 +572,10 @@ export interface AchAutopayStore {
   claimAttempt(input: ClaimAttemptInput): Promise<AchDebitAttempt | null>;
   markAttemptSubmitted(attemptId: number, paymentIntentId: string, submittedAt: Date): Promise<void>;
   markAttemptFailed(attemptId: number, failureReason: string): Promise<void>;
-  markAttemptCanceled(attemptId: number, reason: string): Promise<void>;
   /** Attempts in a non-terminal state, for the reconciliation sweep. */
   listInFlightAttempts(limit: number): Promise<AchDebitAttempt[]>;
-  /** Attempts already settled+posted, so a late return can find its payment. */
+  /** The attempt behind a PaymentIntent on this lender account, or null when it isn't an autopay debit. */
+  findAttemptByPaymentIntent(paymentIntentId: string, processorAccountId: string): Promise<AchDebitAttempt | null>;
   recordReturn(input: {
     attemptId: number;
     returnCode: AchReturnCode;
@@ -530,9 +590,11 @@ export interface AchAutopayStore {
   setMandateStatus(mandateId: number, status: "revoked" | "invalid", reason: string, at: Date): Promise<void>;
   setAutopayEnabled(noteId: number, organizationId: number, enabled: boolean): Promise<void>;
   markAttemptSettled(attemptId: number, paymentId: number, settledAt: Date): Promise<void>;
+  /** The note's payments: what has already been paid toward the installment due. */
+  readNoteLedger(noteId: number, organizationId: number): Promise<LedgerRow[]>;
   /**
-   * The note as it stands NOW, re-read after a claim: its card Checkout slot
-   * and its next due date. The read takes a share lock on the note row, so a
+   * The note as it stands NOW, re-read after a claim: its card Checkout slot,
+   * its next due date and its terms. The read takes a share lock on the note row, so a
    * payment being posted under the row's update lock (the posting rule locks
    * it) is waited for, and its advanced due date is what this returns. (The
    * claim's insert already waits for such a posting, through the note_id
@@ -542,17 +604,17 @@ export interface AchAutopayStore {
   readNoteAfterClaim(
     noteId: number,
     organizationId: number,
-  ): Promise<{ pendingCheckoutSessionId: string | null; nextPaymentDate: Date | null } | null>;
+  ): Promise<(ScheduledDebitTerms & { pendingCheckoutSessionId: string | null; nextPaymentDate: Date | null }) | null>;
   /**
    * Clear the slot only while it still names `sessionId` — a session the
    * borrower opened since is never wiped. Returns whether it cleared.
    */
   clearPendingCheckout(noteId: number, organizationId: number, sessionId: string): Promise<boolean>;
   /**
-   * Delete an attempt that was claimed but never sent to the processor
-   * (status `created`, no PaymentIntent). Used when a card Checkout appears
-   * between the claim and the submission: the presentment did not happen, so
-   * it must not use up one of the period's permitted attempts.
+   * Delete an attempt the processor has no debit for (status `created`, no
+   * PaymentIntent): withdrawn before it was sent, or looked up and not found.
+   * The presentment did not happen, so it must not use up one of the period's
+   * permitted attempts.
    */
   releaseUnsubmittedClaim(attemptId: number, organizationId: number): Promise<void>;
 }
@@ -578,10 +640,36 @@ export interface SubmitDebitInput {
 
 export type SubmitDebitResult =
   | { ok: true; paymentIntentId: string; state: ProcessorDebitState }
-  | { ok: false; error: string; failureCode: string | null };
+  | {
+      ok: false;
+      error: string;
+      failureCode: string | null;
+      /**
+       * `refused`: the processor said no to this debit. `not_tried`: it was
+       * never sent, or turned away for a reason that is ours, so no debit was
+       * made and none was judged. `none`: no answer came back, so the debit
+       * may exist.
+       */
+      answer: "refused" | "not_tried" | "none";
+    };
+
+export interface FindDebitInput {
+  processorAccountId: string;
+  processorCustomerId: string;
+  /** When the attempt was claimed; the debit cannot be older. */
+  claimedAt: Date;
+  noteId: number;
+  periodKey: string;
+  attemptNumber: number;
+}
 
 export interface AchProcessor {
   submitDebit(input: SubmitDebitInput): Promise<SubmitDebitResult>;
+  /**
+   * The debit made for one attempt, or null when the processor has none.
+   * Throws when it cannot be asked: never "none" for "unknown".
+   */
+  findDebit(input: FindDebitInput): Promise<{ paymentIntentId: string; state: ProcessorDebitState } | null>;
   getDebitState(input: {
     processorAccountId: string;
     paymentIntentId: string;
@@ -608,15 +696,33 @@ export type PaymentReceivedEmitter = (event: {
   interestCents: number;
   lateFeeCents: number;
   scheduledPaymentCents: number | null;
+  /** Read off the ledger: a debit for the rest of an installment is smaller than the installment. */
+  installmentSettled?: boolean;
   dueDate: Date | null;
   paymentDate: Date;
   remainingBalanceCents: number;
 }) => void | Promise<void>;
 
+/** What the lender is told when a debit didn't bring them the money. */
+export interface FailedDebitNotice {
+  organizationId: number;
+  noteId: number;
+  attemptId: number;
+  amountCents: number;
+  /** The payment had been posted and is now taken back out of the book. */
+  wasPosted: boolean;
+  /** The installment the note asks for again; null when its date was left alone. */
+  dueAgainOn: Date | null;
+  nextRetryAt: Date | null;
+  autopayOff: boolean;
+}
+
 export interface AchAutopayDeps {
   store: AchAutopayStore;
   processor: AchProcessor;
   emitPaymentReceived: PaymentReceivedEmitter;
+  /** Best effort: never throws. */
+  tellLender: (notice: FailedDebitNotice) => Promise<void>;
   /** True when real money must not move (SIMULATION_MODE / per-category). */
   isSimulated: () => boolean;
   now: () => Date;
@@ -631,7 +737,7 @@ export interface DebitOutcome {
   periodKey: string;
   attemptNumber: number | null;
   status: "submitted" | "refused" | "error";
-  reason?: AchRefusalReason | "processor_error" | "store_error";
+  reason?: AchRefusalReason | "processor_error" | "processor_unconfirmed" | "store_error";
   message?: string;
   paymentIntentId?: string;
 }
@@ -787,13 +893,13 @@ export async function submitDebitForNote(
       attemptNumber: null,
       status: "refused",
       reason: "lender_servicing_ended",
-      message: `The lender's subscription ended ${servicing.endedAt.toISOString().slice(0, 10)}; Eighty Chains stopped taking new payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}.`,
+      message: `The lender's subscription ended ${servicing.endedAt.toISOString().slice(0, 10)}; RangeMeridian stopped taking new payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}.`,
     };
   }
 
   const dueDate = note.nextPaymentDate;
   const periodKey = periodKeyForDueDate(dueDate);
-  const amountCents = scheduledDebitAmountCents(note);
+  const { amountCents, installmentPaid } = dueDebitFor(note, await deps.store.readNoteLedger(note.id, note.organizationId));
   const mandate = await deps.store.getActiveMandateForNote(note.id);
   const priorAttempts = await deps.store.listAttemptsForPeriod(note.id, periodKey);
 
@@ -818,6 +924,7 @@ export async function submitDebitForNote(
     note,
     mandate,
     amountCents,
+    installmentPaid,
     now,
     priorAttempts: priorAttempts.length,
     nextRetryAt: lastAttempt?.nextRetryAt ?? null,
@@ -841,7 +948,7 @@ export async function submitDebitForNote(
   if (checkoutDeferral) return checkoutDeferral;
 
   const attemptNumber = priorAttempts.length + 1;
-  const idempotencyKey = idempotencyKeyFor(note.id, periodKey, attemptNumber);
+  const idempotencyKey = idempotencyKeyFor(note.id, periodKey, attemptNumber, amountCents);
 
   // ── IDEMPOTENCY LAYER 1 — claim before charging ────────────────────────
   const attempt = await deps.store.claimAttempt({
@@ -923,6 +1030,28 @@ export async function submitDebitForNote(
     };
   }
 
+  // ── …for the amount it was claimed for ─────────────────────────────────
+  // Part of the installment can be paid in that same gap without moving the
+  // due date. The amount was worked out before, so it is worked out again from
+  // the note and the ledger as they stand after the claim.
+  const nowDue = dueDebitFor(afterClaim, await deps.store.readNoteLedger(note.id, note.organizationId));
+  if (nowDue.amountCents !== amountCents) {
+    await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
+    logger.info("[achAutopay] the amount owed changed while the debit was being prepared — debit withdrawn before submission", {
+      noteId: note.id,
+      periodKey,
+      attemptNumber,
+    });
+    return {
+      noteId: note.id,
+      periodKey,
+      attemptNumber: null,
+      status: "refused",
+      reason: "amount_changed_meanwhile",
+      message: `What is owed for the period ${periodKey} installment on note ${note.id} changed while its debit was being prepared; the debit was withdrawn before it reached the bank and the next run asks for the new amount.`,
+    };
+  }
+
   // ── IDEMPOTENCY LAYER 2 — replay the same key to the processor ─────────
   const submitted = await deps.processor.submitDebit({
     processorAccountId: mandate.processorAccountId,
@@ -941,6 +1070,29 @@ export async function submitDebitForNote(
     },
   });
 
+  if (!submitted.ok && submitted.answer === "none") {
+    // The request may have reached the bank. The claim stays in flight, which
+    // holds off every other payment on this installment, and the sweep asks
+    // the processor whether the debit exists.
+    logger.warn("[achAutopay] no answer from the processor — the debit is left in flight until it can be looked up", {
+      noteId: note.id,
+      periodKey,
+      attemptNumber,
+      error: submitted.error,
+    });
+    return { noteId: note.id, periodKey, attemptNumber, status: "error", reason: "processor_unconfirmed", message: submitted.error };
+  }
+  if (!submitted.ok && submitted.answer === "not_tried") {
+    // Failing the attempt would end autopay for this month over a problem on
+    // our side. No debit was made, so the claim is given back.
+    await deps.store.releaseUnsubmittedClaim(attempt.id, note.organizationId);
+    logger.error("[achAutopay] the debit could not be sent — the next cycle tries again", undefined, {
+      noteId: note.id,
+      periodKey,
+      error: submitted.error,
+    });
+    return { noteId: note.id, periodKey, attemptNumber: null, status: "error", reason: "processor_error", message: submitted.error };
+  }
   if (!submitted.ok) {
     await deps.store.markAttemptFailed(attempt.id, submitted.error);
     // A hard decline at submission time still carries a return reason when
@@ -987,11 +1139,19 @@ export async function submitDebitForNote(
 // Cycle 2 — reconcile in-flight debits (settlement + returns)
 // ───────────────────────────────────────────────────────────────────────────
 
+/**
+ * How long a claim with no PaymentIntent is left alone. The request that made
+ * it can still be under way: four tries at 80 seconds each.
+ */
+const UNCONFIRMED_CLAIM_WAIT_MS = 30 * 60 * 1000;
+
 export interface ReconcileResult {
   checked: number;
   settled: number;
   returned: number;
   stillPending: number;
+  /** Claims the processor has no debit for, given back so the month is tried again. */
+  released: number;
   errors: number;
 }
 
@@ -1006,7 +1166,7 @@ export async function reconcileInFlightDebits(
   limit = 500,
 ): Promise<ReconcileResult> {
   const now = deps.now();
-  const result: ReconcileResult = { checked: 0, settled: 0, returned: 0, stillPending: 0, errors: 0 };
+  const result: ReconcileResult = { checked: 0, settled: 0, returned: 0, stillPending: 0, released: 0, errors: 0 };
 
   let inFlight: AchDebitAttempt[];
   try {
@@ -1019,19 +1179,9 @@ export async function reconcileInFlightDebits(
 
   for (const attempt of inFlight) {
     result.checked += 1;
-    if (!attempt.processorPaymentIntentId) {
-      // Claimed but never submitted — a crash between INSERT and the
-      // processor call. Cancel the claim so the next cycle can re-present
-      // under a NEW attempt number rather than leaving the period stuck.
-      try {
-        await deps.store.markAttemptCanceled(
-          attempt.id,
-          "Claimed but never submitted to the processor (crash between claim and submit). No debit was created.",
-        );
-      } catch (err) {
-        result.errors += 1;
-        logger.error("[achAutopay] failed to cancel orphaned claim", err instanceof Error ? err : undefined, { attemptId: attempt.id });
-      }
+    const neverConfirmed = !attempt.processorPaymentIntentId;
+    if (neverConfirmed && attempt.createdAt && now.getTime() - attempt.createdAt.getTime() < UNCONFIRMED_CLAIM_WAIT_MS) {
+      result.stillPending += 1;
       continue;
     }
 
@@ -1046,12 +1196,40 @@ export async function reconcileInFlightDebits(
       continue;
     }
 
+    let current = attempt;
     let state: ProcessorDebitState;
     try {
-      state = await deps.processor.getDebitState({
-        processorAccountId,
-        paymentIntentId: attempt.processorPaymentIntentId,
-      });
+      if (current.processorPaymentIntentId) {
+        state = await deps.processor.getDebitState({
+          processorAccountId,
+          paymentIntentId: current.processorPaymentIntentId,
+        });
+      } else {
+        // Claimed, and we never heard back: the server stopped, or the request
+        // timed out. The debit may exist all the same, so the processor is
+        // asked. Found, it is followed like any other. Not found, nothing was
+        // taken: the claim is given back and the next cycle tries the month again.
+        if (!mandate.processorCustomerId) throw new Error(`mandate ${mandate.id} has no processor customer to look the debit up by`);
+        const found = await deps.processor.findDebit({
+          processorAccountId,
+          processorCustomerId: mandate.processorCustomerId,
+          claimedAt: attempt.createdAt ?? attempt.dueDate,
+          noteId: attempt.noteId,
+          periodKey: attempt.periodKey,
+          attemptNumber: attempt.attemptNumber,
+        });
+        if (!found) {
+          await deps.store.releaseUnsubmittedClaim(attempt.id, attempt.organizationId);
+          result.released += 1;
+          logger.warn("[achAutopay] the processor has no debit for this claim — released, the next cycle tries again", {
+            attemptId: attempt.id, noteId: attempt.noteId, periodKey: attempt.periodKey,
+          });
+          continue;
+        }
+        await deps.store.markAttemptSubmitted(attempt.id, found.paymentIntentId, attempt.createdAt ?? now);
+        current = { ...attempt, status: "submitted", processorPaymentIntentId: found.paymentIntentId };
+        state = found.state;
+      }
     } catch (err) {
       result.errors += 1;
       logger.error("[achAutopay] processor state poll failed", err instanceof Error ? err : undefined, { attemptId: attempt.id });
@@ -1059,7 +1237,7 @@ export async function reconcileInFlightDebits(
     }
 
     try {
-      const applied = await applyProcessorState(deps, attempt, state, now);
+      const applied = await applyProcessorState(deps, current, state, now);
       if (applied === "settled") result.settled += 1;
       else if (applied === "returned") result.returned += 1;
       else result.stillPending += 1;
@@ -1134,6 +1312,7 @@ export async function applyProcessorState(
       interestCents: posted.interestCents,
       lateFeeCents: posted.lateFeeCents,
       scheduledPaymentCents: centsFromDecimal(note.monthlyPayment) || null,
+      installmentSettled: posted.installmentSettled,
       dueDate: posted.dueDate,
       paymentDate: posted.paymentDate,
       remainingBalanceCents: posted.remainingBalanceCents,
@@ -1168,6 +1347,10 @@ export async function applyProcessorState(
       attemptId: attempt.id,
       failureCode: raw,
     });
+    await deps.tellLender({
+      organizationId: attempt.organizationId, noteId: attempt.noteId, attemptId: attempt.id, amountCents: attempt.amountCents,
+      wasPosted: false, dueAgainOn: null, nextRetryAt: null, autopayOff: false,
+    });
     return "returned";
   }
 
@@ -1197,6 +1380,7 @@ export async function applyReturn(
   // row. A return before settlement has nothing to reverse; posting one
   // would invent a payment that never existed.
   let reversalPaymentId: number | null = null;
+  let dueAgainOn: Date | null = null;
   if (attempt.paymentId && paymentIntentId) {
     const reversal = await deps.store.postReversal({
       attempt,
@@ -1205,6 +1389,7 @@ export async function applyReturn(
       returnedAt,
     });
     reversalPaymentId = reversal.reversalPaymentId;
+    dueAgainOn = reversal.dueAgainOn;
     if (reversal.created) {
       logger.warn("[achAutopay] posted ACH return reversal", {
         attemptId: attempt.id,
@@ -1242,6 +1427,18 @@ export async function applyReturn(
     nextRetryAt: disposition.nextRetryAt?.toISOString(),
     reason: disposition.reason,
   });
+  const wasPosted = reversalPaymentId !== null;
+  await deps.tellLender({
+    organizationId: attempt.organizationId,
+    noteId: attempt.noteId,
+    attemptId: attempt.id,
+    amountCents: attempt.amountCents,
+    wasPosted,
+    dueAgainOn,
+    // The run only tries the installment the note asks for.
+    nextRetryAt: wasPosted && !dueAgainOn ? null : disposition.nextRetryAt,
+    autopayOff: disposition.disableAutopay,
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1265,6 +1462,9 @@ const AUTOPAY_NOTE_COLUMNS = {
   nextPaymentDate: notes.nextPaymentDate,
   pendingCheckoutSessionId: notes.pendingCheckoutSessionId,
 } as const;
+
+/** Stripe's event names a connected account, not an organization: the debit is found by that account. */
+const TAKEN_BACK_REASON = "autopay: find the debit a Stripe event names, by the connected account it was made on";
 
 /** Statuses a reconciliation sweep must revisit (the one list — servicedLateFees). */
 const IN_FLIGHT_STATUSES = ACH_IN_FLIGHT_STATUSES;
@@ -1358,13 +1558,6 @@ export const dbAchAutopayStore: AchAutopayStore = {
       .where(eq(achDebitAttempts.id, attemptId));
   },
 
-  async markAttemptCanceled(attemptId: number, reason: string): Promise<void> {
-    await db
-      .update(achDebitAttempts)
-      .set({ status: "canceled", failureReason: reason, updatedAt: clock.now() })
-      .where(eq(achDebitAttempts.id, attemptId));
-  },
-
   async listInFlightAttempts(limit: number): Promise<AchDebitAttempt[]> {
     return db
       .select()
@@ -1372,6 +1565,17 @@ export const dbAchAutopayStore: AchAutopayStore = {
       .where(inArray(achDebitAttempts.status, IN_FLIGHT_STATUSES))
       .orderBy(achDebitAttempts.id)
       .limit(limit);
+  },
+
+  async findAttemptByPaymentIntent(paymentIntentId: string, processorAccountId: string): Promise<AchDebitAttempt | null> {
+    // The account the debit was made on proves whose it is: a PaymentIntent
+    // named by an event from any other account matches nothing.
+    const [row] = await unscopedForPlatformOps(TAKEN_BACK_REASON)
+      .select({ attempt: achDebitAttempts })
+      .from(achDebitAttempts)
+      .innerJoin(achMandates, eq(achMandates.id, achDebitAttempts.mandateId))
+      .where(and(eq(achDebitAttempts.processorPaymentIntentId, paymentIntentId), eq(achMandates.processorAccountId, processorAccountId)));
+    return row?.attempt ?? null;
   },
 
   async recordReturn(input): Promise<void> {
@@ -1438,11 +1642,15 @@ export const dbAchAutopayStore: AchAutopayStore = {
       .where(eq(achDebitAttempts.id, attemptId));
   },
 
+  async readNoteLedger(noteId: number, organizationId: number): Promise<LedgerRow[]> {
+    return readNotePayments(organizationId, noteId);
+  },
+
   async readNoteAfterClaim(noteId: number, organizationId: number) {
     // FOR SHARE: waits for a posting that holds the row's update lock, then
     // reads what it committed (see the interface).
     const [row] = await db
-      .select({ pendingCheckoutSessionId: notes.pendingCheckoutSessionId, nextPaymentDate: notes.nextPaymentDate })
+      .select(AUTOPAY_NOTE_COLUMNS)
       .from(notes)
       .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId), liveNote()))
       .for("share");
@@ -1491,9 +1699,11 @@ export const dbAchAutopayStore: AchAutopayStore = {
  */
 export const stripeAchProcessor: AchProcessor = {
   async submitDebit(input: SubmitDebitInput): Promise<SubmitDebitResult> {
+    let sent = false;
     try {
       const { getUncachableStripeClient } = await import("../stripeClient");
       const stripe = await getUncachableStripeClient();
+      sent = true;
       const intent = await stripe.paymentIntents.create(
         {
           amount: input.amountCents,
@@ -1521,8 +1731,35 @@ export const stripeAchProcessor: AchProcessor = {
         ok: false,
         error: err instanceof Error ? err.message : String(err),
         failureCode,
+        answer: sent ? stripeAnswer(err) : "not_tried",
       };
     }
+  },
+
+  async findDebit(input): Promise<{ paymentIntentId: string; state: ProcessorDebitState } | null> {
+    const { getUncachableStripeClient } = await import("../stripeClient");
+    const stripe = await getUncachableStripeClient();
+    // Listed by customer, not searched: Stripe's search index can lag behind.
+    const intents = stripe.paymentIntents.list(
+      {
+        customer: input.processorCustomerId,
+        created: { gte: Math.floor(input.claimedAt.getTime() / 1000) - CLAIM_CLOCK_SKEW_SECONDS },
+        limit: 100,
+      },
+      { stripeAccount: input.processorAccountId },
+    );
+    for await (const intent of intents) {
+      const m = intent.metadata;
+      if (
+        m?.type === "borrower_ach_autopay" &&
+        m.noteId === String(input.noteId) &&
+        m.periodKey === input.periodKey &&
+        m.attemptNumber === String(input.attemptNumber)
+      ) {
+        return { paymentIntentId: intent.id, state: mapStripeIntentState(intent) };
+      }
+    }
+    return null;
   },
 
   async getDebitState(input): Promise<ProcessorDebitState> {
@@ -1583,6 +1820,23 @@ export function mapStripeIntentState(intent: StripeIntentLike): ProcessorDebitSt
   }
 }
 
+/** Our clock and Stripe's are not the same clock. */
+const CLAIM_CLOCK_SKEW_SECONDS = 5 * 60;
+
+/**
+ * What a Stripe error says about the debit. Only a 4xx is an answer: a
+ * timeout, a dropped connection or a 5xx says nothing about whether the debit
+ * was made, and a 409 or an idempotency error means the same key is already in
+ * use. A bad API key (401) or too many requests (429) is about us.
+ */
+function stripeAnswer(err: unknown): "refused" | "not_tried" | "none" {
+  if (typeof err !== "object" || err === null) return "none";
+  const { statusCode, type } = err as { statusCode?: unknown; type?: unknown };
+  if (typeof statusCode !== "number" || statusCode < 400 || statusCode >= 500) return "none";
+  if (statusCode === 409 || type === "StripeIdempotencyError") return "none";
+  return statusCode === 401 || statusCode === 429 ? "not_tried" : "refused";
+}
+
 function extractStripeCode(err: unknown): string | null {
   if (typeof err !== "object" || err === null) return null;
   const candidate = err as { decline_code?: unknown; code?: unknown };
@@ -1623,7 +1877,7 @@ export function buildAchPaymentReceivedEventData(
   const settled =
     p.scheduledPaymentCents === null
       ? null
-      : p.amountCents >= p.scheduledPaymentCents || p.remainingBalanceCents <= 0;
+      : (p.installmentSettled ?? p.amountCents >= p.scheduledPaymentCents) || p.remainingBalanceCents <= 0;
   return {
     source: "ach_autopay",
     noteId: p.noteId,
@@ -1748,6 +2002,10 @@ export function liveAchAutopayDeps(): AchAutopayDeps {
     store: dbAchAutopayStore,
     processor: stripeAchProcessor,
     emitPaymentReceived: liveEmitPaymentReceived,
+    tellLender: async (notice) => {
+      const { notifyLenderOfFailedDebit } = await import("./connectDisputes");
+      await notifyLenderOfFailedDebit(notice);
+    },
     isSimulated: () => isCategorySimulated("stripe"),
     now: () => clock.now(),
   };

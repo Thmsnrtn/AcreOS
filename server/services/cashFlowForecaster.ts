@@ -17,6 +17,7 @@ import { getOpenAIClient } from "../utils/openaiClient";
 import { addMonths } from "../utils/dateUtils";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
 import {
@@ -24,6 +25,8 @@ import {
   CashFlowNothingToForecastError,
 } from "./cashFlowRefusals";
 import { liveNote } from "../storage/liveNotes";
+import { countedPayment } from "../storage/countedPayments";
+import { isInstallmentReceived } from "@shared/notes/countedPayment";
 import { openNote } from "../storage/openNotes";
 // The refusals live in a db-free module so the routes can answer by class
 // without loading this service; re-exported so existing importers keep working.
@@ -269,7 +272,7 @@ class CashFlowForecasterService {
     // Track balance in integer cents to avoid IEEE-754 cumulative error
     let currentBalanceCents = Math.round(parseFloat(note.currentBalance) * 100);
 
-    const today = clock.now();
+    const today = await orgToday(organizationId);
     const nextPaymentDate = note.nextPaymentDate ? new Date(note.nextPaymentDate) : new Date(today);
 
     for (let i = 0; i < months; i++) {
@@ -320,7 +323,7 @@ class CashFlowForecasterService {
     }
 
     const projections: IncomeProjection[] = [];
-    const today = clock.now();
+    const today = await orgToday(organizationId);
 
     // Income from a property is what a CONTRACT says (DEFECT-0175). This
     // projected every owned parcel with a market value as rented at 0.8% of
@@ -373,7 +376,7 @@ class CashFlowForecasterService {
     months: number
   ): Promise<ExpenseProjection[]> {
     const projections: ExpenseProjection[] = [];
-    const today = clock.now();
+    const today = await orgToday(organizationId);
 
     if (entityType === "property") {
       const [property] = await db
@@ -516,11 +519,16 @@ class CashFlowForecasterService {
       throw new CashFlowNotInOrgError("Note", noteId);
     }
 
-    const paymentHistory = await db
+    const ledger = await db
       .select()
       .from(payments)
-      .where(eq(payments.noteId, noteId))
+      .where(and(eq(payments.noteId, noteId), eq(payments.organizationId, organizationId)))
       .orderBy(desc(payments.paymentDate));
+    // What says how this borrower pays: installments that arrived, and ones that
+    // failed. Extra principal is not an installment paid on time, a refund or a
+    // returned payment's negative row is not a payment, and a payment taken back
+    // by hand says nothing.
+    const paymentHistory = ledger.filter((p) => p.status === "failed" || isInstallmentReceived(p));
 
     let onTimePayments = 0;
     let latePayments = 0;
@@ -583,9 +591,9 @@ class CashFlowForecasterService {
 
   private calculateExpectedPayments(note: Note): number {
     const startDate = new Date(note.startDate);
-    const today = clock.now();
-    const monthsDiff = (today.getFullYear() - startDate.getFullYear()) * 12 + 
-                       (today.getMonth() - startDate.getMonth());
+    const now = clock.now();
+    const monthsDiff = (now.getFullYear() - startDate.getFullYear()) * 12 + 
+                       (now.getMonth() - startDate.getMonth());
     return Math.max(0, Math.min(monthsDiff, note.termMonths));
   }
 
@@ -1069,7 +1077,7 @@ Return valid JSON array with objects containing: type (string), message (string)
             eq(payments.noteId, forecast.noteId),
             gte(payments.paymentDate, forecast.forecastDate),
             lte(payments.paymentDate, forecastEndDate),
-            eq(payments.status, "completed")
+            countedPayment()
           )
         );
 
@@ -1164,7 +1172,7 @@ Return valid JSON array with objects containing: type (string), message (string)
     }
 
     // Build sorted timeline covering the full requested window
-    const today = clock.now();
+    const today = await orgToday(organizationId);
     const result = [];
     for (let i = 0; i < months; i++) {
       const d = new Date(today.getFullYear(), today.getMonth() + i, 1);

@@ -27,10 +27,14 @@ import {
   rentalLeases,
   rentPayments,
 } from "@shared/schema";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
+import { addDaysIso } from "@shared/dates/calendar";
 import { realRentPayment } from "./onboarding/sampleFilters";
 import { liveNote } from "../storage/liveNotes";
+import { dealsAssignedAway } from "../storage/assignedAway";
+import { CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 
 export interface VerticalPnL {
   vertical: string;
@@ -80,19 +84,26 @@ export async function aggregateMultiVerticalPnL(orgId: number): Promise<MultiVer
   // TODO(tsc): deals has no assignmentFee or cashOffer columns (cashOffer
   // lives on the `offers` table; there is no assignmentFee column anywhere).
   // The accepted deal amount is the closest available figure: dispositions
-  // are revenue, acquisitions are cost.
+  // are revenue, acquisitions are cost. A contract assigned to a buyer was
+  // never bought, so its price is not a cost.
   try {
+    const closedPurchases = await db
+      .select({ id: deals.id, propertyId: deals.propertyId })
+      .from(deals)
+      .where(and(eq(deals.organizationId, orgId), eq(deals.type, "acquisition"), inArray(deals.status, [...CLOSED_DEAL_STATUSES])));
+    const assignedAway = [...await dealsAssignedAway(orgId, closedPurchases)];
+    const isCost = and(eq(deals.type, "acquisition"), assignedAway.length > 0 ? notInArray(deals.id, assignedAway) : undefined);
     const [landAgg] = await db
       .select({
         rev: sql<string>`COALESCE(SUM(CASE WHEN ${deals.type} = 'disposition' AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
-        cost: sql<string>`COALESCE(SUM(CASE WHEN ${deals.type} = 'acquisition' AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
+        cost: sql<string>`COALESCE(SUM(CASE WHEN ${isCost} AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
       })
       .from(deals)
       .where(eq(deals.organizationId, orgId));
     const [landRecent] = await db
       .select({
         rev: sql<string>`COALESCE(SUM(CASE WHEN ${deals.type} = 'disposition' AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
-        cost: sql<string>`COALESCE(SUM(CASE WHEN ${deals.type} = 'acquisition' AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
+        cost: sql<string>`COALESCE(SUM(CASE WHEN ${isCost} AND ${deals.acceptedAmount} IS NOT NULL THEN ${deals.acceptedAmount}::numeric * 100 ELSE 0 END), 0)`,
       })
       .from(deals)
       .where(and(eq(deals.organizationId, orgId), gte(deals.createdAt, thirtyDaysAgo)));
@@ -145,7 +156,7 @@ export async function aggregateMultiVerticalPnL(orgId: number): Promise<MultiVer
         })
         .from(rentPayments)
         .innerJoin(rentalLeases, eq(rentalLeases.id, rentPayments.leaseId))
-        .where(and(eq(rentalLeases.organizationId, orgId), realRentPayment(), gte(rentPayments.receivedAt, thirtyDaysAgo.toISOString().slice(0, 10))));
+        .where(and(eq(rentalLeases.organizationId, orgId), realRentPayment(), gte(rentPayments.receivedAt, addDaysIso(await orgTodayIso(orgId), -30))));
       verticals.push({
         vertical: "buy_and_hold",
         revenueCents: Math.round(Number(bhAgg?.rev ?? 0)),

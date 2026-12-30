@@ -15,6 +15,7 @@ import {
   certificateOptionLabel,
   type PickerCertificate,
 } from "@/lib/quietTitleCertificates";
+import { todayForInput } from "@/lib/calendar-date";
 
 async function fetchCertificates(): Promise<PickerCertificate[]> {
   const lists = await Promise.all(
@@ -42,7 +43,7 @@ export function QuietTitleCertificatePicker({
     queryKey: ["/api/tax-certificates", "quiet-title-picker"],
     queryFn: fetchCertificates,
   });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayForInput();
 
   return (
     <div className="space-y-1">

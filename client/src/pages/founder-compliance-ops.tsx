@@ -40,7 +40,7 @@ function fmtTime(iso: string | null | undefined): string {
 }
 
 export default function FounderComplianceOpsPage() {
-  useDocumentTitle("Compliance & Ops — Eighty Chains");
+  useDocumentTitle("Compliance & Ops — RangeMeridian");
   const { toast } = useToast();
   const [tab, setTab] = useState("dsar");
   const [fulfillId, setFulfillId] = useState<string | null>(null);
@@ -537,7 +537,7 @@ export default function FounderComplianceOpsPage() {
             <CardHeader>
               <CardTitle className="text-base">Reconciliation cron</CardTitle>
               <CardDescription>
-                Stripe / wire / 1099 / SendGrid sources vs Eighty Chains DB totals. Divergence &gt; tolerance flags.
+                Stripe / wire / 1099 / SendGrid sources vs RangeMeridian DB totals. Divergence &gt; tolerance flags.
               </CardDescription>
             </CardHeader>
             <CardContent>

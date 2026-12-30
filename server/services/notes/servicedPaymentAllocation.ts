@@ -25,7 +25,9 @@
  */
 import { feeFromExcessCents } from "./servicedLateFees";
 import { decimalDollarsToCents, splitPaymentCents } from "../notePaymentMath";
-import { monthlyInterestCents } from "@shared/notes/installmentDue";
+import { monthlyInterestCents, type InstallmentPaid } from "@shared/notes/installmentDue";
+import { paymentCounts } from "@shared/notes/countedPayment";
+import { isExtraPrincipalPayment } from "@shared/notes/handRecordedPayment";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -104,6 +106,20 @@ export function allocateServicedPayment(input: ServicedAllocationInput): Service
   };
 }
 
+/**
+ * Extra principal: every cent reduces the balance. It pays no interest and no
+ * fee, and it is no part of an installment, so the next installment's interest
+ * is simply worked out on the lower balance.
+ *
+ * Null when the money is not less than the principal owed. Paying the whole
+ * balance closes the loan, and closing it settles the interest accrued since
+ * the last payment and any late fee; that is a payoff, not extra principal.
+ */
+export function allocateExtraPrincipal(amountCents: number, balanceCents: number): ServicedAllocation | null {
+  if (amountCents >= balanceCents) return null;
+  return { principalCents: amountCents, interestCents: 0, lateFeeCents: 0, residueCents: 0, mostPayableCents: balanceCents };
+}
+
 /** A `payments` row, as far as these rules read it. */
 export interface LedgerRow {
   id: number;
@@ -112,14 +128,35 @@ export interface LedgerRow {
   dueDate: Date;
   amount: string;
   interestAmount: string;
+  transactionId?: string | null;
 }
 
-export interface OpenInstallmentCredit {
-  amountCents: number;
-  interestCents: number;
-}
+export type OpenInstallmentCredit = InstallmentPaid;
 
 const NOTHING_CREDITED: OpenInstallmentCredit = { amountCents: 0, interestCents: 0 };
+
+/** The payments posted against the installment due on `dueDate`, in posting order. */
+function paidTowardDueDate(rows: LedgerRow[], dueDate: Date): LedgerRow[] {
+  const dayStart = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate());
+  return rows
+    .filter(
+      (r) =>
+        paymentCounts(r) &&
+        !isExtraPrincipalPayment(r.transactionId) &&
+        r.dueDate.getTime() >= dayStart &&
+        r.dueDate.getTime() < dayStart + DAY_MS,
+    )
+    .sort((a, b) => a.id - b.id);
+}
+
+/**
+ * Everything posted against the installment due on `dueDate`, refunds taken
+ * out. Unlike the credit below it does not start again when the installment is
+ * complete, so it answers "has this one been paid?".
+ */
+export function paidTowardInstallmentCents(rows: LedgerRow[], dueDate: Date): number {
+  return paidTowardDueDate(rows, dueDate).reduce((sum, row) => sum + decimalDollarsToCents(row.amount), 0);
+}
 
 /**
  * What earlier payments already put toward the installment due on `dueDate`,
@@ -132,7 +169,7 @@ const NOTHING_CREDITED: OpenInstallmentCredit = { amountCents: 0, interestCents:
  * moved when it should have been can hold several payments on one due date.)
  * Refund rows are negative and take their payment back out. An ACH return's
  * negative row is skipped, because the payment it reverses is `failed` and was
- * never counted.
+ * never counted. Extra principal is no part of an installment.
  */
 export function openInstallmentCredit(
   rows: LedgerRow[],
@@ -140,19 +177,9 @@ export function openInstallmentCredit(
   scheduledCents: number | null,
 ): OpenInstallmentCredit {
   if (!dueDate || scheduledCents === null || scheduledCents <= 0) return NOTHING_CREDITED;
-  const dayStart = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate());
   let amountCents = 0;
   let interestCents = 0;
-  const forThisInstallment = rows
-    .filter(
-      (r) =>
-        r.status === "completed" &&
-        r.paymentMethod !== "ach_return" &&
-        r.dueDate.getTime() >= dayStart &&
-        r.dueDate.getTime() < dayStart + DAY_MS,
-    )
-    .sort((a, b) => a.id - b.id);
-  for (const row of forThisInstallment) {
+  for (const row of paidTowardDueDate(rows, dueDate)) {
     amountCents = Math.max(0, amountCents + decimalDollarsToCents(row.amount));
     interestCents = Math.max(0, interestCents + decimalDollarsToCents(row.interestAmount));
     if (amountCents >= scheduledCents) {

@@ -3,7 +3,7 @@
  *
  * Thin wrapper around the GitHub REST API at https://api.github.com using
  * a fine-grained personal access token from GITHUB_FINE_GRAINED_TOKEN.
- * Owner/repo default to the Eighty Chains repo and can be overridden via
+ * Owner/repo default to the RangeMeridian repo and can be overridden via
  * GITHUB_REPO_OWNER / GITHUB_REPO_NAME env vars.
  *
  * Mirrors the graceful-degradation pattern in providers/fly.ts — when the
@@ -127,7 +127,7 @@ export function repoOwner(): string {
 }
 
 export function repoName(): string {
-  return process.env.GITHUB_REPO_NAME ?? "Eighty Chains";
+  return process.env.GITHUB_REPO_NAME ?? "RangeMeridian";
 }
 
 function repoSlug(): string {
@@ -237,7 +237,7 @@ export async function latestMainSha(branch = "main"): Promise<string> {
 
 // ─── Destructive operations (Phase G/H/I batch 2) ───────────────────────────
 // Only invoked from a confirmed Tier-3 tool handler. The fine-grained PAT
-// is scoped to the Eighty Chains repo only (Tom decision #12, 2026-05-23).
+// is scoped to the RangeMeridian repo only (Tom decision #12, 2026-05-23).
 
 export interface GithubPullRequest {
   number: number;

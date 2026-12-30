@@ -725,13 +725,13 @@ export function registerAdminRecoveryRoutes(app: Express): void {
           const { emailService } = await import("./services/emailService");
           if (oldOwner?.email) {
             const oldHtml =
-              `<p>Your Eighty Chains organization "<strong>${org.name}</strong>" ` +
-              `has been transferred to a new owner by Eighty Chains support. ` +
+              `<p>Your RangeMeridian organization "<strong>${org.name}</strong>" ` +
+              `has been transferred to a new owner by RangeMeridian support. ` +
               `If you did not expect this, please reply immediately.</p>` +
               `<p><em>Reason on file:</em> ${justification}</p>`;
             const r = await emailService.sendEmail({
               to: oldOwner.email,
-              subject: "Eighty Chains account ownership transferred",
+              subject: "RangeMeridian account ownership transferred",
               html: oldHtml,
               transactional: true, // security/account notice — not commercial
             });
@@ -741,11 +741,11 @@ export function registerAdminRecoveryRoutes(app: Express): void {
           }
           if (newOwner.email) {
             const newHtml =
-              `<p>You have been granted ownership of Eighty Chains organization ` +
+              `<p>You have been granted ownership of RangeMeridian organization ` +
               `"<strong>${org.name}</strong>". Sign in to begin managing it.</p>`;
             const r = await emailService.sendEmail({
               to: newOwner.email,
-              subject: "You are now the owner of an Eighty Chains organization",
+              subject: "You are now the owner of a RangeMeridian organization",
               html: newHtml,
               transactional: true, // security/account notice — not commercial
             });

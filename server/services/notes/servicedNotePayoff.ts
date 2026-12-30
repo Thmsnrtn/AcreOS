@@ -18,6 +18,7 @@
 import { db } from "../../storage";
 import type { PrimaryDb } from "../../db";
 import { notePayoffQuotes, type Note, type NotePayoffQuote, type PayoffQuoteChannel } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import {
   computePayoffQuote,
   decimalDollarsToCents,
@@ -49,6 +50,16 @@ export interface ServicedNotePayoffInputs {
 type PayoffLedgerRow = { status: string; paymentDate: Date; interestAmount: string };
 
 /**
+ * The day interest starts. A start day picked on a form is stored at UTC
+ * midnight and is that day everywhere: read as an instant it was the evening
+ * before in every US zone, and the first payoff charged a day too many.
+ */
+function noteStartDay(startDate: Date, lenderTimeZone: string): string {
+  const iso = startDate.toISOString();
+  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : dayInZone(startDate, lenderTimeZone) ?? iso.slice(0, 10);
+}
+
+/**
  * The engine input from a note and its ledger rows. The quote and the posting
  * both build it here, so what is quoted and what is posted cannot drift.
  */
@@ -64,7 +75,7 @@ function payoffInputFromLedger(args: {
     note: {
       currentBalance: note.currentBalance,
       interestRate: note.interestRate,
-      startDate: dayInZone(note.startDate, lenderTimeZone) ?? note.startDate,
+      startDate: noteStartDay(note.startDate, lenderTimeZone),
     },
     ledgerRows: args.ledger
       .filter((p) => p.status === "completed")
@@ -129,9 +140,7 @@ export async function deriveServicedNotePayoffInput(args: {
   // posting that carried interest — never from a schedule guess. Pending
   // and failed rows settle nothing; refund reversals carry non-positive
   // interest and are ignored by the engine.
-  const ledger = (await readNotePayments(note.organizationId, note.id)).filter(
-    (p) => p.status === "completed",
-  );
+  const ledger = (await readNotePayments(note.organizationId, note.id)).filter(paymentCounts);
   // `payments.payment_date` is a TIMESTAMP; the engine counts whole days
   // between calendar dates. Handing it the instant floors a 09:30 posting
   // to one day fewer than the calendar says (measured: 11 days for

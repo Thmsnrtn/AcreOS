@@ -18,7 +18,7 @@
  *     operator's inputs, not an appraisal. The recorded line items are the
  *     decision record (`MaxBidRecord`), so a max bid can always be traced to
  *     the lines that produced it.
- *   - Eighty Chains does not decide which liens survive a tax sale. That is a legal
+ *   - RangeMeridian does not decide which liens survive a tax sale. That is a legal
  *     reading of the operator's title work, so the line is named for what the
  *     operator recorded ("liens your search says survive"), never "senior
  *     liens" as a determination.
@@ -64,7 +64,7 @@ export const STACK_LINE_LABEL: Record<StackLineKey | "costs" | "requiredReturn",
 };
 
 const MAX_BID_SCREEN_LABEL =
-  "A screen: your stated value minus what you recorded ahead of you, your costs and your required return. Arithmetic on your inputs, not an appraisal; Eighty Chains does not decide which liens survive a sale.";
+  "A screen: your stated value minus what you recorded ahead of you, your costs and your required return. Arithmetic on your inputs, not an appraisal; RangeMeridian does not decide which liens survive a sale.";
 
 export interface StackLineOut {
   key: StackLineKey | "costs" | "requiredReturn";

@@ -25,7 +25,7 @@
  * NOT here, by design (FD5 + the BYO-credentials seam): posting a listing to
  * any portal. Portal channels run on the customer's OWN account and
  * `channelCredentialStore.resolve` answers null for every org today, so no
- * portal is connectable; a tool that implied Eighty Chains posted would lie. The
+ * portal is connectable; a tool that implied RangeMeridian posted would lie. The
  * honest tools are read + paste text + mark-listed on the operator's word.
  * Nothing here sends mail, a message, or an offer.
  *
@@ -37,6 +37,7 @@ import { organizations, properties, propertyListings, notes as sellerFinanceNote
 import { LAND_PROFILE_FIELD_LABELS, LAND_PROFILE_FIELD_ORDER } from "@shared/landProfile";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 import { liveNote } from "../storage/liveNotes";
 
 export type LandToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
@@ -47,7 +48,7 @@ const LISTING_STATUSES = ["draft", "listed", "active", "pending", "sold", "withd
 const PASSPORT_NOT_COVERED =
   "It does not include parcels in any other account, tax-sale listings, or a fresh data lookup — Pax reads the passport recorded for this account, and fields that were never looked up are listed as gaps, never filled in.";
 const LISTING_NOT_COVERED =
-  "It does not include external MLS listings, marketplace listings, or any other account's listings, and Eighty Chains has not posted any of these anywhere — a channel status below is exactly what is recorded.";
+  "It does not include external MLS listings, marketplace listings, or any other account's listings, and RangeMeridian has not posted any of these anywhere — a channel status below is exactly what is recorded.";
 
 function positiveInt(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
@@ -227,7 +228,7 @@ export async function paxGetLandListing(orgId: number, listingId: unknown): Prom
     data: {
       coverage:
         `Coverage: ONE listing in THIS account, with the channel status recorded on it. ` +
-        `A status of "listed" is the operator's own word that they posted it; "active" means a channel accepted a posting through Eighty Chains. ` +
+        `A status of "listed" is the operator's own word that they posted it; "active" means a channel accepted a posting through RangeMeridian. ` +
         LISTING_NOT_COVERED,
       listing: { ...shapeListing(row), description: row.description ?? null, viewCount: row.viewCount ?? 0, inquiryCount: row.inquiryCount ?? 0 },
     },
@@ -236,7 +237,7 @@ export async function paxGetLandListing(orgId: number, listingId: unknown): Prom
 
 /**
  * The ready-to-paste Craigslist text for one listing. Returns text for the
- * operator to post THEMSELVES — Eighty Chains posts nothing (Craigslist is manual).
+ * operator to post THEMSELVES — RangeMeridian posts nothing (Craigslist is manual).
  */
 export async function paxGetListingPasteText(orgId: number, listingId: unknown): Promise<LandToolOutcome> {
   const listing = await loadListing(orgId, listingId);
@@ -264,7 +265,7 @@ export async function paxGetListingPasteText(orgId: number, listingId: unknown):
     data: {
       coverage:
         "Coverage: ready-to-paste Craigslist text built from THIS account's listing, exactly as the publish screen builds it. " +
-        "Eighty Chains has NOT posted anything — Craigslist has no posting API here; the customer pastes this themselves, then can ask me to mark the listing as listed.",
+        "RangeMeridian has NOT posted anything — Craigslist has no posting API here; the customer pastes this themselves, then can ask me to mark the listing as listed.",
       listingId: listing.id,
       pasteText: result.preformattedText,
       manualInstructions: result.manualInstructions ?? null,
@@ -293,7 +294,7 @@ export async function paxGetLandPayoffQuote(
       },
     };
   }
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   const dateStr = typeof args.payoff_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.payoff_date.trim()) ? args.payoff_date.trim() : today;
   const payoffDate = new Date(`${dateStr}T00:00:00.000Z`);
   if (Number.isNaN(payoffDate.getTime())) {
@@ -358,7 +359,7 @@ export async function paxGetLandPayoffQuote(
 /**
  * Record the operator's word that a listing is on the market — the same
  * attestation write as POST /api/listings/:id/mark-listed. Touches ONLY
- * status + publishedAt; channel records keep saying what Eighty Chains itself did.
+ * status + publishedAt; channel records keep saying what RangeMeridian itself did.
  */
 export async function paxMarkLandListingListed(
   orgId: number,
@@ -382,8 +383,8 @@ export async function paxMarkLandListingListed(
       ok: false,
       refusal: {
         what: "That listing was not marked as listed",
-        why: "It is already active — a channel accepted its posting through Eighty Chains, and marking it listed would understate that",
-        unlock: "Nothing to do: the listing is already live through Eighty Chains",
+        why: "It is already active — a channel accepted its posting through RangeMeridian, and marking it listed would understate that",
+        unlock: "Nothing to do: the listing is already live through RangeMeridian",
       },
     };
   }
@@ -410,7 +411,7 @@ export async function paxMarkLandListingListed(
     ok: true,
     data: {
       message:
-        "Marked as listed on the operator's word: this records that the customer posted the listing themselves. Eighty Chains did not post it to any channel.",
+        "Marked as listed on the operator's word: this records that the customer posted the listing themselves. RangeMeridian did not post it to any channel.",
       listingId: row.id,
       alreadyListed: false,
       listing: shapeListing(updated),

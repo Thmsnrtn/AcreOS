@@ -290,7 +290,7 @@ export default function InvestorDirectoryPage() {
                   Verified only
                 </Badge>
               </div>
-              <CardDescription className="text-xs">Land investors with verified identities in the Eighty Chains network</CardDescription>
+              <CardDescription className="text-xs">Land investors with verified identities in the RangeMeridian network</CardDescription>
             </CardHeader>
             <CardContent>
               {dirError ? (

@@ -24,6 +24,12 @@ const h = vi.hoisted(() => ({
   expired: [] as Array<{ id: string; account: string }>,
 }));
 
+// The fake database holds no lead; that a sign-in ends with the borrower is
+// proved on a real one in carriedNoteGetsItsBorrower.realdb.test.ts.
+vi.mock("../../server/services/borrower/signedInBorrower", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/borrower/signedInBorrower")>()),
+  isStillTheBorrower: async () => true,
+}));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -298,7 +304,7 @@ describe("after the wind-down, the portal starts no new money movement", () => {
     const res = await request(app).post("/api/borrower/payment").send({});
     expect(res.status).toBe(400);
     expect(res.body.details).toMatchObject({ reason: "lender_servicing_ended", servicingEndedOn: "2026-07-30" });
-    expect(res.body.message).toMatch(/Mesa Land no longer services this loan through Eighty Chains.*pay them directly/);
+    expect(res.body.message).toMatch(/Mesa Land no longer services this loan through RangeMeridian.*pay them directly/);
     expect(h.checkoutCreates).toBe(0);
     expect(h.phaseCalls).toEqual([7]); // the note's own lender
   });

@@ -104,7 +104,7 @@ function sendsIn(file: string, text: string): Send[] {
 
 /** About a record, or about more than everyone may see. How many calls; every one must decide who gets it. */
 const SCOPED: Record<string, number> = {
-  'server/jobs/redemptionClockRefresh.ts > runRedemptionClockRefresh > push family: "redemption_alert"': 1,
+  'server/jobs/redemptionPush.ts > runRedemptionPush > push family: "redemption_alert"': 1,
   'server/routes-comments.ts > <module> > "entity_comment"': 1,
   'server/routes-team-messaging.ts > registerTeamMessagingRoutes > "message.new"': 1,
   "server/services/approvalKernel.ts > publishNeedsYou > PAX_NEEDS_YOU_EVENT": 2,
@@ -150,6 +150,12 @@ const NO_LEAD_DETAIL: Array<{ at: string; payload: string; why: string }> = [
     at: 'server/services/inboundEmailService.ts > processInboundEmail > "inbox.unread"',
     payload: '{ channel: "email" }',
     why: "a signal to read the inbox again; it says only that the message was an email",
+  },
+  {
+    at: 'server/services/rental/rentMoneyBack.ts > tellLandlordOfRentDispute > push family: "rent_dispute"',
+    payload:
+      '{ family: "rent_dispute", about, title: notice.title, body: notice.body, url: "/rent-roll", tag: `rent-dispute-${notice.disputeId}` }',
+    why: "a dispute over a rent payment: its amount and deadline, and no person's name",
   },
   {
     at: 'server/services/smsService.ts > handleIncomingSMS > "inbox.unread"',

@@ -40,7 +40,7 @@ function literals(file: string): string[] {
 const COPY: Array<{ file: string; text: string }> = [
   {
     file: "client/src/components/settings/ByokSettings.tsx",
-    text: "Authenticate your sending domain (DKIM/SPF) in your own SendGrid account. Eighty Chains sends email through Amazon SES — connect an Amazon SES key to send on your own account.",
+    text: "Authenticate your sending domain (DKIM/SPF) in your own SendGrid account. RangeMeridian sends email through Amazon SES — connect an Amazon SES key to send on your own account.",
   },
   {
     file: "client/src/pages/settings/byok.tsx",
@@ -50,10 +50,7 @@ const COPY: Array<{ file: string; text: string }> = [
     file: "client/src/pages/settings/byok.tsx",
     text: "Send on your own Amazon SES account, or authenticate your domain with SendGrid for better deliverability.",
   },
-  {
-    file: "client/src/components/integrations-settings.tsx",
-    text: "Connect your SendGrid account to authenticate your sending domain (DKIM/SPF) under your own account. Eighty Chains delivers email through Amazon SES — a SendGrid key is used for domain authentication only, not for sending.",
-  },
+  // 2026-12-28: integrations-settings.tsx, the second connect panel, is gone.
 ];
 
 /** The BYOK copy surfaces the verdict covers. */

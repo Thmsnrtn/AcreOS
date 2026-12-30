@@ -172,7 +172,7 @@ function ToneBadge({ label, tone }: { label: string; tone: "neutral" | "ok" | "w
 }
 
 export default function FounderPaxTracesPage() {
-  useDocumentTitle("Pax traces — Eighty Chains");
+  useDocumentTitle("Pax traces — RangeMeridian");
   // The tab is derived from the URL on every render, not read once into an
   // uncontrolled default: the sidebar's "Agent traces" entry links here with
   // ?tab=all, and a founder already on this page must see that click land

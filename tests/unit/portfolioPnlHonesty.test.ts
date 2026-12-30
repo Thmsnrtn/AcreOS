@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("drizzle-orm", () => {
   const mk = (op: string) => (...a: unknown[]) => ({ op, a });
   return {
-    and: mk("and"), eq: mk("eq"), gte: mk("gte"), lte: mk("lte"), inArray: mk("inArray"),
+    and: mk("and"), eq: mk("eq"), gte: mk("gte"), lt: mk("lt"), lte: mk("lte"), inArray: mk("inArray"),
     count: mk("count"), sum: mk("sum"), isNull: mk("isNull"),
     sql: Object.assign(mk("sql"), { raw: mk("sql") }),
   };
@@ -23,6 +23,9 @@ const T = vi.hoisted(() => ({
   payments: { __t: "payments", amount: "p.amount", interestAmount: "p.int", principalAmount: "p.prin", paymentDate: "p.date", organizationId: "p.org", status: "p.status" },
   notes: { __t: "notes", currentBalance: "n.bal", monthlyPayment: "n.mp", organizationId: "n.org", status: "n.status" },
   properties: { __t: "properties" },
+  // The assigned-contract rule reads these (assignedIsNotBought.realdb.test.tsx); none here.
+  contractAssignments: { __t: "contractAssignments" },
+  doubleCloseDeals: { __t: "doubleCloseDeals" },
 }));
 vi.mock("@shared/schema", () => T);
 
@@ -46,9 +49,12 @@ vi.mock("../../server/db", () => ({
   },
 }));
 
+vi.mock("../../server/utils/orgTimeZone", () => ({ resolveOrgTimeZone: async () => "UTC" }));
+
 const { getPortfolioPnl } = await import("../../server/services/portfolioPnl");
-const FROM = new Date("2024-01-01T00:00:00Z");
-const TO = new Date("2026-12-31T00:00:00Z");
+// 2026-12-28: the range is named in the organization's own calendar days.
+const FROM = "2024-01-01";
+const TO = "2026-12-31";
 
 beforeEach(() => {
   D.deals = [];
@@ -79,7 +85,7 @@ describe("portfolio P&L (DEFECT-0108)", () => {
     expect(oneYear).toBeCloseTo(1.0, 2);
 
     D.deals[1] = { ...D.deals[1], closedAt: new Date("2027-01-01T00:00:00Z") };
-    const twoYears = (await getPortfolioPnl(5, FROM, new Date("2027-12-31T00:00:00Z"))).totals.irr!;
+    const twoYears = (await getPortfolioPnl(5, FROM, "2027-12-31")).totals.irr!;
     expect(twoYears).toBeCloseTo(Math.SQRT2 - 1, 2);
   });
 

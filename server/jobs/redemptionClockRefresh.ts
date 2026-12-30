@@ -49,12 +49,14 @@ import {
 } from "../services/certificateEvents";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
-import { pushOrgEvent } from "../services/orgPushFanout";
+import { orgTodayIso } from "../utils/orgToday";
 
 // "Crosses threshold today" window. Configurable later via founder_settings
 // once we add the surface; 7d is the bucket Marcus uses in his head ("if
 // it's inside a week I'm in the office calling the redeemer").
 const THRESHOLD_DAYS = 7;
+/** The key of a certificate's last-week alert for one UTC day. */
+export const thresholdAlertKey = (certificateId: string, dayIso: string): string => `redemption_clock_alert:${certificateId}:${dayIso}`;
 // 60-day redemption-approaching workflow window (cert.redemption_period_60d).
 const SIXTY_DAYS = 60;
 
@@ -180,7 +182,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
 
       // A deadline the operator ENTERED from the county's records is never
       // recomputed (V-Tax-1 T2b): until 2026-10-29 this job overwrote it with
-      // Eighty Chains' own preliminary rule every night. Only a deadline Eighty Chains
+      // RangeMeridian's own preliminary rule every night. Only a deadline RangeMeridian
       // computed (or one from before deadline_source existed) is refreshed.
       let recomputed: string | null;
       if (row.deadlineSource === "operator_entered") {
@@ -235,7 +237,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       const basis =
         row.deadlineSource === "operator_entered"
           ? "Deadline as entered from the county's records."
-          : "Deadline computed by Eighty Chains from its preliminary state rule — confirm it with the county.";
+          : "Deadline computed by RangeMeridian from its preliminary state rule — confirm it with the county.";
 
       // 1b. The 90- and 30-day alerts (V-Tax-1 T2: alerts at 90/30/7 days).
       //     One in-app alert per certificate per deadline per threshold; the
@@ -336,6 +338,9 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       // servicemember during the tolled period. The approaching-window
       // lanes above are operator warnings, not foreclosure steps, and are
       // unchanged.
+      // UTC turns to the next day while it is still the evening of the deadline
+      // in the US. Nothing has lapsed until the organization's own day is past it.
+      if (daysUntil < 0 && recomputed >= (await orgTodayIso(row.organizationId))) continue;
       const lapsed = daysUntil < 0 && scraTollingHold(row.scraTollingApplied) === null;
       if (lapsed) {
         const [existingFc] = await db
@@ -397,7 +402,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
 
       // Idempotent emit: use a synthetic dedupe key in the message body
       // (alertType + cert id + today). One alert per cert per UTC day.
-      const dedupeMarker = `redemption_clock_alert:${row.id}:${todayIso}`;
+      const dedupeMarker = thresholdAlertKey(row.id, todayIso);
       const [existing] = await db
         .select({ id: systemAlerts.id })
         .from(systemAlerts)
@@ -438,19 +443,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       });
       result.alertsEmitted += 1;
 
-      // Phone push for the 7-day alert (autonomy gap slice 7). Runs only after
-      // the alert row is committed, once per cert per UTC day (the dedupe
-      // marker above guards the whole block), org-scoped to the cert's own
-      // org, and best-effort — `pushOrgEvent` never throws, so a push failure
-      // cannot count as a cert error or skip the remaining certs.
-      await pushOrgEvent(row.organizationId, {
-        family: "redemption_alert",
-        about: { kind: "payload", data: { certificateId: row.id } },
-        title: `Redemption window closes ${closesIn(daysUntil)}`,
-        body: `${parcel}: redemption deadline ${recomputed}.`,
-        url: "/redemption-clock",
-        tag: `redemption-${row.id}`,
-      });
+      // The phone hears of it later in the day: see redemptionPush.ts.
     } catch (err) {
       result.errors += 1;
       logger.error(

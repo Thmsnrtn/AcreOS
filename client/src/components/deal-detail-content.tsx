@@ -119,7 +119,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   const [pendingWireItemId, setPendingWireItemId] = useState<string | null>(null);
   // Entering escrow records "contract signed" only with evidence: a signed
   // document on the deal, or the operator's attestation that the agreement
-  // was signed outside Eighty Chains (DEFECT-0232 — the server accepted the
+  // was signed outside RangeMeridian (DEFECT-0232 — the server accepted the
   // attestation, and no screen could send it).
   const [escrowPending, setEscrowPending] = useState(false);
   const [escrowAttested, setEscrowAttested] = useState(false);
@@ -136,22 +136,17 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   // allow-no-invalidation: generated script lands in component-local state (setNegotiationScript)
   const negotiationMutation = useMutation({
     mutationFn: async () => {
-      // No invented price (DEFECT-0168): a deal with neither figure fell
-      // back to a flat 50000 and the script negotiated against it.
-      // The route needs both figures; say so in the customer's words rather
-      // than surfacing its 400.
-      const askingPrice = deal.property?.assessedValue || deal.offerAmount;
-      if (!deal.offerAmount || !askingPrice) {
+      // No invented price (DEFECT-0168): the script is about the offer on this
+      // deal, so without one there is nothing to write. It used to send the
+      // assessed value as the "asking price" and call every seller motivated.
+      if (!deal.offerAmount) {
         throw new Error("Add an offer amount to this deal first");
       }
       const response = await apiRequest("POST", "/api/ai/negotiation/script", {
-        askingPrice,
-        offerAmount: deal.offerAmount || undefined,
-        sellerMessages: [],
-        sellerMotivation: "motivated",
+        offerAmount: deal.offerAmount,
       });
       if (!response.ok) throw new Error("Failed to generate negotiation script");
-      return response.json() as Promise<{ script: string; counterOffer: any; sellerProfile: any }>;
+      return response.json() as Promise<{ script: string }>;
     },
     onSuccess: (data) => {
       setNegotiationScript(data.script);
@@ -452,8 +447,10 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                 </CardContent>
               </Card>
 
-              {/* Close & Carry — bridge the closed deal into a serviced note. */}
-              {deal.status === 'closed' && (
+              {/* Close & Carry — bridge the closed SALE into a serviced note. On a
+                  purchase this account is the buyer and holds no loan; a note
+                  already carried from one is still linked. */}
+              {deal.status === 'closed' && (deal.type === 'disposition' || originatedNote) && (
                 <Card className="shadow-acr-1 border-acr-pos/30">
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
@@ -475,7 +472,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                     ) : (
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-sm text-muted-foreground">
-                          Originate the serviced note from this deal — no re-keying.
+                          If you financed this sale yourself, set up the buyer's loan here. The price comes from the deal.
                         </p>
                         <Button
                           size="sm"
@@ -491,7 +488,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                 </Card>
               )}
 
-              <CarryNoteDialog deal={deal} open={isCarryOpen} onOpenChange={setIsCarryOpen} />
+              <CarryNoteDialog deal={deal} buyerId={deal.property?.buyerId ?? null} open={isCarryOpen} onOpenChange={setIsCarryOpen} />
 
               <div className="grid grid-cols-2 gap-4">
                 <Card className="shadow-acr-1">
@@ -623,7 +620,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                             <Sparkles className="w-5 h-5 text-primary" aria-hidden="true" />
                             Negotiation coaching
                           </ResponsiveModalTitle>
-                          <ResponsiveModalDescription>Negotiation strategy and talking points for this deal.</ResponsiveModalDescription>
+                          <ResponsiveModalDescription>A script for talking through your offer on this deal.</ResponsiveModalDescription>
                         </ResponsiveModalHeader>
                         {negotiationScript && (
                           <div className="space-y-4">
@@ -631,6 +628,10 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                             <div className="bg-primary/5 dark:bg-primary/10 rounded-card p-4 border border-primary/20">
                               <pre className="text-sm whitespace-pre-wrap font-sans leading-relaxed">{negotiationScript}</pre>
                             </div>
+                            <p className="text-sm text-muted-foreground" data-testid="negotiation-patience">
+                              If the seller is in a hard spot, be patient and give them time to get advice from a lawyer or
+                              someone they trust.
+                            </p>
                             <Button
                               variant="outline"
                               size="sm"
@@ -763,7 +764,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                   OWN PDFs on this deal (PSA, title commitment, deed). Sits
                   above the generated packages because `uploaded_documents` is
                   the mirror of `generated_documents`: what the customer
-                  brought, versus what Eighty Chains produced. */}
+                  brought, versus what RangeMeridian produced. */}
               <DocumentsPanel objectType="deal" objectId={deal.id} />
 
               {/* Wholesale §6.2 — seller follow-up drafts built from the org's
@@ -1153,7 +1154,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               <DialogHeader>
                 <DialogTitle>Move to escrow</DialogTitle>
                 <DialogDescription>
-                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside Eighty Chains, you can say so here — it is recorded as your attestation, not as a signature.
+                  A signed document on this deal is recorded as the signed contract. If the purchase agreement was signed outside RangeMeridian, you can say so here — it is recorded as your attestation, not as a signature.
                 </DialogDescription>
               </DialogHeader>
               <div className="flex items-start gap-2 py-2">
@@ -1164,7 +1165,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                   data-testid="checkbox-contract-attested"
                 />
                 <Label htmlFor="escrow-attest" className="text-sm leading-snug">
-                  The purchase agreement is signed (outside Eighty Chains).
+                  The purchase agreement is signed (outside RangeMeridian).
                 </Label>
               </div>
               <DialogFooter>

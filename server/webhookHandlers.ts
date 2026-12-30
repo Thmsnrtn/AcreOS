@@ -10,13 +10,16 @@ import {
   organizations,
   subscriptionEvents,
   subscriptionHistory,
+  systemAlerts,
 } from '@shared/schema';
 import { eq, sql } from 'drizzle-orm';
 import Stripe from 'stripe';
 import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
 import { recordSense } from './services/autopilot/perception';
-import { subscriptionEndedPatch, subscriptionHasEnded } from './services/borrower/servicingPhase';
+import { closeOpenDunningEvents, planEndedPatch, planHasEnded, raiseEndedPlanStillBilling } from './services/planEnd';
+import { TERMINAL_SUBSCRIPTION_STATUSES } from './services/platformBilling';
+import { storedSubscriptionStatus, subscriptionIsPaidUp, subscriptionIsRunning, tierForStripePrice } from "./services/stripeSubscriptionState";
 import { clock } from "./utils/clock";
 import { ORG_ERASURE_CANCELLATION_COMMENT } from "./services/orgErasureBilling";
 
@@ -292,7 +295,7 @@ export class WebhookHandlers {
   /**
    * Tri-state ownership resolution for the revenue-sense gate. The old
    * boolean conflated "not ours" with "the lookup failed": its catch-all
-   * returned false, so a storage error silently dropped a real Eighty Chains
+   * returned false, so a storage error silently dropped a real RangeMeridian
    * revenue event exactly the way a Foundry event is dropped (P-4 D3-b).
    * 'unresolved' (no customer id, or the lookup threw) is kept distinct
    * so the skip can be made loud instead of masquerading as foreign.
@@ -312,7 +315,7 @@ export class WebhookHandlers {
 
   private static emitRevenueSense(event: Stripe.Event): void {
     // Shared live account: land sales + Foundry emit events here too. Only
-    // perceive events billed to an Eighty Chains org so their revenue/churn/dunning
+    // perceive events billed to a RangeMeridian org so their revenue/churn/dunning
     // never pollutes the autopilot signal bus. Best-effort — but a skip of
     // a CONSUMED event type is never silent (P-4 D3-b): it is ledgered as
     // a revenue_sense_skipped sense row with its reason, and an UNRESOLVED
@@ -424,7 +427,7 @@ export class WebhookHandlers {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.metadata?.type === 'borrower_portal_payment') {
         // This endpoint is verified with the PLATFORM secret, so its events
-        // come from Eighty Chains' own account and carry no `account`. A borrower
+        // come from RangeMeridian's own account and carry no `account`. A borrower
         // payment never runs there (customerMoneyRouting), so the handler
         // refuses it: only the lender's own connected account can post one.
         return WebhookHandlers.processBorrowerPortalPayment(session, event.account ?? null);
@@ -555,8 +558,8 @@ export class WebhookHandlers {
       severity: 'critical',
       title: `Checkout completed for an organization that no longer exists (#${orgId})`,
       message: subscriptionId
-        ? `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${orgId}, which is not in Eighty Chains. If it is an erased customer, cancel the subscription in Stripe now or it will keep charging, and decide on a refund.`
-        : `Checkout ${session.id} took a payment for organization #${orgId}, which is not in Eighty Chains. If it is an erased customer, decide on a refund in Stripe.`,
+        ? `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${orgId}, which is not in RangeMeridian. If it is an erased customer, cancel the subscription in Stripe now or it will keep charging, and decide on a refund.`
+        : `Checkout ${session.id} took a payment for organization #${orgId}, which is not in RangeMeridian. If it is an erased customer, decide on a refund in Stripe.`,
       metadata: { organizationId: orgId, checkoutSessionId: session.id, subscriptionId },
     });
     return true;
@@ -583,6 +586,8 @@ export class WebhookHandlers {
         : session.subscription?.id;
 
       if (!subscriptionId) return;
+
+      const alsoRunning = await WebhookHandlers.otherRunningSubscriptions(session, organizationId, subscriptionId);
 
       // W1.8: subscription state + the "subscribed" audit row commit
       // atomically. A crash between them used to leave a provisioned org
@@ -626,6 +631,22 @@ export class WebhookHandlers {
               : null,
           } as any,
         });
+
+        // Two plans on one customer: both bill, and we can only follow one.
+        // Which to keep, and what to give back, is the founder's decision.
+        if (alsoRunning.length > 0) {
+          await tx.insert(systemAlerts).values({
+            organizationId: null,
+            type: 'second_subscription',
+            severity: 'critical',
+            title: `Two subscriptions for one organization (#${organizationId})`,
+            message:
+              `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${organizationId}, which already had ${alsoRunning.join(' and ')} running. ` +
+              `Both charge the customer. RangeMeridian now follows ${subscriptionId}; nothing was cancelled or refunded. ` +
+              `Decide in Stripe which one to cancel and whether to refund a charge.`,
+            metadata: { organizationId, subscriptionId, otherSubscriptionIds: alsoRunning, checkoutSessionId: session.id },
+          });
+        }
       });
 
       // The acknowledgment the consumer can keep (§ 17602(a)(3)): the terms,
@@ -658,62 +679,123 @@ export class WebhookHandlers {
         });
       } catch { /* non-fatal */ }
 
-      // Send subscription welcome email
-      try {
-        const { emailService } = await import('./services/emailService');
-        const org = await storage.getOrganization(organizationId);
-        if (org) {
-          const tierName = (org.subscriptionTier || 'starter').charAt(0).toUpperCase() + (org.subscriptionTier || 'starter').slice(1);
-          // Roadmap W1.3: this email previously hardcoded entitlements that
-          // disagreed with the real limits (and named a non-existent tier) —
-          // customers were told the wrong plan on day one. Render from
-          // TIER_LIMITS, the single source of truth, with unlimited (null)
-          // spelled out honestly.
-          // The canonical fold: a legacy solo/operator/empire org is told its
-          // real tier's limits, not the starter fallback.
-          const { TIER_LIMITS, limitsTierFor } = await import('@shared/billing/tier-limits');
-          const real = TIER_LIMITS[limitsTierFor(org.subscriptionTier || 'starter')];
-          const fmt = (n: number | null | undefined): string =>
-            n == null ? 'Unlimited' : n.toLocaleString('en-US');
-          const limits = {
-            leads: fmt(real.leads),
-            properties: fmt(real.properties),
-            // The shared monthly AI allowance, in dollars of included AI
-            // (founder decision 2026-10-08) — read from the canonical limit.
-            ai: real.aiAllowanceCents == null ? 'Unlimited' : `$${(real.aiAllowanceCents / 100).toFixed(2)} of included AI/month`,
-          };
-
-          // Find the user's email from session metadata or org owner
-          const userEmail = session.customer_email || session.metadata?.userEmail;
-          if (userEmail) {
-            await emailService.sendEmail({
-              to: userEmail,
-              subject: `Welcome to Eighty Chains ${tierName}!`,
-              html: `
-                <h2>Welcome to Eighty Chains ${tierName}!</h2>
-                <p>Your subscription is now active. Here's what's included in your plan:</p>
-                <ul>
-                  <li><strong>Leads:</strong> ${limits.leads}</li>
-                  <li><strong>Properties:</strong> ${limits.properties}</li>
-                  <li><strong>Included AI:</strong> ${limits.ai}</li>
-                </ul>
-                <p><a href="${appOrigin()}">Go to your dashboard</a></p>
-                <p>— The Eighty Chains Team</p>
-              `,
-              text: `Welcome to Eighty Chains ${tierName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${appOrigin()}`,
-            });
-            logger.info(`[webhook] Welcome email sent to ${userEmail} for ${tierName} plan`);
-          }
-        }
-      } catch (emailErr) {
-        logger.warn('[webhook] Could not send subscription welcome email (email service may not be configured)', emailErr instanceof Error ? emailErr : undefined);
-      }
+      await WebhookHandlers.sendPlanWelcome(session, organizationId);
     } catch (err) {
       // State-critical failure — propagate so processWebhook releases the
       // claim and Stripe redelivers (a swallowed error here = a customer
       // charged but never provisioned, silently).
       logger.error('[webhook] Error processing subscription checkout', err instanceof Error ? err : undefined);
       throw err;
+    }
+  }
+
+  /**
+   * The customer's other subscriptions that can bill, read from Stripe: the
+   * org row names at most one, and the new subscription's own event may
+   * already have replaced it there. Never throws: the customer has paid and
+   * must be provisioned. If Stripe cannot be read, the row's answer is used.
+   */
+  private static async otherRunningSubscriptions(session: Stripe.Checkout.Session, organizationId: number, subscriptionId: string): Promise<string[]> {
+    try {
+      const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
+      if (!customerId) return [];
+      const { stripeService } = await import('./stripeService');
+      return (await stripeService.liveSubscriptions(customerId))
+        .filter((s) => s.id !== subscriptionId && subscriptionIsRunning(s.status))
+        .map((s) => s.id);
+    } catch (err) {
+      logger.warn(`[webhook] could not read org ${organizationId}'s other subscriptions from Stripe`, err instanceof Error ? err : undefined);
+      const org = await storage.getOrganization(organizationId).catch(() => undefined);
+      return org?.stripeSubscriptionId && org.stripeSubscriptionId !== subscriptionId && !planHasEnded(org) ? [org.stripeSubscriptionId] : [];
+    }
+  }
+
+  /**
+   * "Welcome to your plan", sent when a plan checkout completes. Never throws:
+   * the customer has been charged and provisioned by the time this runs.
+   *
+   * Two things kept it from being right. It read the address from
+   * `customer_email` and `metadata.userEmail`; our checkout opens with an
+   * existing Stripe customer and sets neither, so nobody ever got it. Stripe
+   * puts the address on `customer_details.email`. And it named the plan from
+   * the org row, which still holds the OLD plan here: the plan arrives with
+   * `customer.subscription.updated`. So the plan is read from the subscription
+   * this checkout opened, the way that handler reads it.
+   */
+  static async sendPlanWelcome(session: Stripe.Checkout.Session, organizationId: number): Promise<void> {
+    try {
+      const org = await storage.getOrganization(organizationId);
+      if (!org) return;
+      const { ownerEmailOf } = await import('./services/autopilot/delegationRules');
+      const to = session.customer_details?.email || session.customer_email || (await ownerEmailOf(organizationId));
+      if (!to) {
+        logger.warn(`[webhook] plan welcome not sent: no email address for org ${organizationId}`);
+        return;
+      }
+
+      // Limits are rendered from TIER_LIMITS, the single source of truth, with
+      // unlimited (null) spelled out (roadmap W1.3). `limitsTierFor` folds the
+      // legacy solo/operator/empire names; an unknown name folds to free.
+      const { TIER_LIMITS, limitsTierFor } = await import('@shared/billing/tier-limits');
+      const bought = [await WebhookHandlers.planBoughtIn(session), session.metadata?.auto_renewal_plan, org.subscriptionTier]
+        .map(limitsTierFor)
+        .find((t) => t !== 'free');
+      if (!bought) {
+        // "Welcome to Free" would be wrong for someone who just paid.
+        logger.warn(`[webhook] plan welcome not sent: the plan org ${organizationId} bought is not known yet`);
+        return;
+      }
+      const planName = bought.charAt(0).toUpperCase() + bought.slice(1);
+      const real = TIER_LIMITS[bought];
+      const fmt = (n: number | null | undefined): string => (n == null ? 'Unlimited' : n.toLocaleString('en-US'));
+      const limits = {
+        leads: fmt(real.leads),
+        properties: fmt(real.properties),
+        // The shared monthly AI allowance, in dollars of included AI
+        // (founder decision 2026-10-08) — read from the canonical limit.
+        ai: real.aiAllowanceCents == null ? 'Unlimited' : `$${(real.aiAllowanceCents / 100).toFixed(2)} of included AI/month`,
+      };
+
+      const { emailService } = await import('./services/emailService');
+      await emailService.sendEmail({
+        to,
+        purpose: 'system',
+        organizationId,
+        // One welcome per checkout session: a redelivered webhook replays, it does not resend.
+        idempotencyKey: `plan-welcome:${session.id}`,
+        subject: `Welcome to RangeMeridian ${planName}!`,
+        html: `
+          <h2>Welcome to RangeMeridian ${planName}!</h2>
+          <p>Your subscription is now active. Here's what's included in your plan:</p>
+          <ul>
+            <li><strong>Leads:</strong> ${limits.leads}</li>
+            <li><strong>Properties:</strong> ${limits.properties}</li>
+            <li><strong>Included AI:</strong> ${limits.ai}</li>
+          </ul>
+          <p><a href="${appOrigin()}">Go to your dashboard</a></p>
+          <p>— The RangeMeridian Team</p>
+        `,
+        text: `Welcome to RangeMeridian ${planName}!\n\nYour plan includes:\n- Leads: ${limits.leads}\n- Properties: ${limits.properties}\n- Included AI: ${limits.ai}\n\nGo to your dashboard: ${appOrigin()}`,
+      });
+      logger.info(`[webhook] plan welcome sent for org ${organizationId} (${planName})`);
+    } catch (err) {
+      logger.warn('[webhook] plan welcome not sent', err instanceof Error ? err : undefined);
+    }
+  }
+
+  /** The plan on the subscription a checkout opened, or null when Stripe cannot say. */
+  private static async planBoughtIn(session: Stripe.Checkout.Session): Promise<string | null> {
+    const id = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+    if (!id) return null;
+    try {
+      const stripe = await getUncachableStripeClient();
+      const subscription = await stripe.subscriptions.retrieve(id, { expand: ['items.data.price.product'] });
+      const price = subscription.items.data[0]?.price;
+      const { tierForStripePriceId } = await import('@shared/billing/tier-pricing');
+      return (price?.product as Stripe.Product | undefined)?.metadata?.tier || tierForStripePriceId(price?.id);
+    } catch (err) {
+      logger.warn('[webhook] could not read the plan a checkout bought', err instanceof Error ? err : undefined);
+      return null;
     }
   }
 
@@ -737,7 +819,7 @@ export class WebhookHandlers {
       if (!interval || !Number.isFinite(priceCents)) return;
       const { autoRenewalTermsText, autoRenewalAcknowledgment } = await import('@shared/billing/autoRenewalTerms');
       const termsText = autoRenewalTermsText({
-        planName: m.auto_renewal_plan || 'Eighty Chains',
+        planName: m.auto_renewal_plan || 'RangeMeridian',
         priceCents,
         interval,
         currency: m.auto_renewal_currency || 'usd',
@@ -784,10 +866,10 @@ export class WebhookHandlers {
       const { emailService } = await import('./services/emailService');
       await emailService.sendEmail({
         to,
-        subject: `Your Eighty Chains subscription renews on ${renewsOn}`,
+        subject: `Your RangeMeridian subscription renews on ${renewsOn}`,
         html: `
-          <h2>Your Eighty Chains subscription renews soon</h2>
-          <p>This is a reminder that your Eighty Chains subscription will renew automatically on
+          <h2>Your RangeMeridian subscription renews soon</h2>
+          <p>This is a reminder that your RangeMeridian subscription will renew automatically on
           <strong>${renewsOn}</strong> for <strong>${amount}</strong>, charged to your payment
           method on file.</p>
           <p>No action is needed to continue. If you'd like to make a change, you can manage
@@ -795,9 +877,9 @@ export class WebhookHandlers {
           billing period, with no calls and no forms:</p>
           <p><a href="${billingUrl}">Manage subscription</a></p>
           <p>Questions? Just reply to this email.</p>
-          <p>— The Eighty Chains Team</p>
+          <p>— The RangeMeridian Team</p>
         `,
-        text: `Your Eighty Chains subscription renews automatically on ${renewsOn} for ${amount}, charged to your payment method on file.\n\nNo action is needed to continue. To manage or cancel (effective at the end of the current period): ${billingUrl}\n\nQuestions? Just reply to this email.\n— The Eighty Chains Team`,
+        text: `Your RangeMeridian subscription renews automatically on ${renewsOn} for ${amount}, charged to your payment method on file.\n\nNo action is needed to continue. To manage or cancel (effective at the end of the current period): ${billingUrl}\n\nQuestions? Just reply to this email.\n— The RangeMeridian Team`,
       });
       logger.info(`[webhook] Renewal reminder sent to ${to} (renews ${renewsOn}, ${amount})`);
     } catch (err) {
@@ -964,17 +1046,15 @@ export class WebhookHandlers {
           .set({
             subscriptionTier: 'free',
             subscriptionStatus: 'cancelled',
-            dunningStage: 'cancelled',
             stripeSubscriptionId: null,
-            // Starts the 90-day borrower wind-down (ruling #3, DEFECT-0106) —
-            // only if it has not already ended. A dunning cancel keeps the
-            // Stripe subscription id, so Stripe's later deletion of it would
-            // otherwise restart the clock and re-open borrower payments that
-            // borrowers were already told had ended.
-            ...(subscriptionHasEnded(org.subscriptionStatus) ? {} : subscriptionEndedPatch()),
+            // Out of dunning, and the 90-day borrower wind-down starts unless
+            // it already has (a dunning or refund cancel ends the plan here
+            // before Stripe's own deletion event arrives).
+            ...planEndedPatch(org),
             updatedAt: clock.now(),
           })
           .where(eq(organizations.id, org.id));
+        await closeOpenDunningEvents(tx, org.id);
 
         // Log the subscription end. A trial that ended without paying is a
         // trial_end, not a cancel: churn counts cancels, and counting trial
@@ -1002,6 +1082,8 @@ export class WebhookHandlers {
 
       // Send cancellation confirmation email
       try {
+        // An unpaid plan was moved to Free a week before it ended.
+        const planName = previousTier === 'free' ? 'RangeMeridian' : `RangeMeridian ${previousTier}`;
         const { emailService } = await import('./services/emailService');
         const { users } = await import('@shared/models/auth');
         const { eq } = await import('drizzle-orm');
@@ -1009,15 +1091,15 @@ export class WebhookHandlers {
         if (owner?.email) {
           await emailService.sendEmail({
             to: owner.email,
-            subject: 'Your Eighty Chains subscription has been cancelled',
+            subject: 'Your RangeMeridian subscription has been cancelled',
             html: `
               <h2>Subscription Cancelled</h2>
-              <p>Your Eighty Chains ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.</p>
+              <p>Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.</p>
               <p>Your data is preserved — you can re-subscribe at any time to pick up where you left off.</p>
               <p><a href="${appOrigin()}/settings">Re-subscribe</a></p>
-              <p>— The Eighty Chains Team</p>
+              <p>— The RangeMeridian Team</p>
             `,
-            text: `Your Eighty Chains ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The Eighty Chains Team`,
+            text: `Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The RangeMeridian Team`,
           });
         }
       } catch (emailErr) {
@@ -1125,16 +1207,42 @@ export class WebhookHandlers {
   /**
    * Handle subscription plan changes (upgrades/downgrades, status changes).
    */
-  static async processSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
+  static async processSubscriptionUpdated(event: Stripe.Subscription): Promise<void> {
     try {
-      const customerId = typeof subscription.customer === 'string'
-        ? subscription.customer
-        : subscription.customer?.id;
+      const customerId = typeof event.customer === 'string'
+        ? event.customer
+        : event.customer?.id;
 
       if (!customerId) return;
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // Stripe delivers late and out of order, so an event saying "active" can
+      // arrive after the subscription ended and would hand out a paid plan
+      // for nothing. What is applied is what Stripe says now. A read that
+      // fails throws, and the event is delivered again.
+      const subscription = TERMINAL_SUBSCRIPTION_STATUSES.has(event.status)
+        ? event
+        : await (await getUncachableStripeClient()).subscriptions.retrieve(event.id);
+      const isOver = TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status);
+
+      // A plan that has ended comes back only with a subscription that is paid
+      // up, and one suspended for non-payment only when the payment is made.
+      const ended = planHasEnded(org);
+      if ((ended || (org.subscriptionStatus === 'suspended' && !isOver)) && !subscriptionIsPaidUp(subscription.status)) {
+        logger.info(`[webhook] ${subscription.status} subscription ${subscription.id} does not bring back org ${org.id}'s ${org.subscriptionStatus} plan`);
+        return;
+      }
+      // The plan ended here but this very subscription still runs: a
+      // guarantee refund whose cancellation Stripe did not confirm. It must
+      // not put a refunded customer back on a paid plan unnoticed. (An unpaid
+      // plan still has its dunning clock: there, paid up means it comes back.)
+      if (ended && org.stripeSubscriptionId === subscription.id && !org.dunningStartedAt) {
+        logger.error(`[webhook] subscription ${subscription.id} is ${subscription.status}, but org ${org.id}'s plan on it has ended — not applied, founder alerted`);
+        await raiseEndedPlanStillBilling(org, subscription.id);
+        return;
+      }
 
       // An update to a DIFFERENT subscription than the one the org runs on,
       // when that subscription is ending or never started, must not overwrite
@@ -1167,18 +1275,6 @@ export class WebhookHandlers {
         });
       }
 
-      // Map Stripe status to our status
-      const statusMap: Record<string, string> = {
-        active: 'active',
-        past_due: 'past_due',
-        unpaid: 'unpaid',
-        trialing: 'trialing',
-        canceled: 'cancelled',
-        incomplete: 'incomplete',
-        incomplete_expired: 'expired',
-        paused: 'paused',
-      };
-
       // Determine tier from product metadata, with a price-ID fallback
       // (roadmap W1.2): metadata-only resolution stranded paying customers on
       // free entitlements whenever `product.metadata.tier` was unset — and
@@ -1190,33 +1286,27 @@ export class WebhookHandlers {
 
       if (priceId) {
         const stripe = await getUncachableStripeClient();
-        const price = await stripe.prices.retrieve(priceId, { expand: ['product'] });
-        const product = price.product as Stripe.Product;
-        newTier = product.metadata?.tier;
-        if (!newTier) {
-          const { tierForStripePriceId } = await import('@shared/billing/tier-pricing');
-          const mapped = tierForStripePriceId(priceId);
-          if (mapped) {
-            newTier = mapped;
-            logger.warn(
-              `[webhook] product.metadata.tier missing for price ${priceId} — resolved tier "${mapped}" from the price-ID mapping. Fix the Stripe product metadata.`,
-            );
-          } else {
-            logger.error(
-              `[webhook] cannot resolve tier for price ${priceId}: no product metadata AND no STRIPE_PRICE_* mapping — org ${org.id} tier NOT updated`,
-            );
-          }
+        const { tier, source } = await tierForStripePrice(stripe, priceId);
+        newTier = tier ?? undefined;
+        if (source === 'price_id') {
+          logger.warn(
+            `[webhook] product.metadata.tier missing for price ${priceId} — resolved tier "${tier}" from the price-ID mapping. Fix the Stripe product metadata.`,
+          );
+        } else if (source === 'none') {
+          logger.error(
+            `[webhook] cannot resolve tier for price ${priceId}: no product metadata AND no STRIPE_PRICE_* mapping — org ${org.id} tier NOT updated`,
+          );
         }
       }
 
       const updates: Record<string, any> = {
-        subscriptionStatus: statusMap[subscription.status] || subscription.status,
+        subscriptionStatus: storedSubscriptionStatus(subscription.status),
         stripeSubscriptionId: subscription.id,
       };
-      // A subscription that ENDS through an update (status → canceled)
-      // starts the borrower wind-down clock like a deletion does (ruling #3).
-      if (subscriptionHasEnded(updates.subscriptionStatus) && !subscriptionHasEnded(org.subscriptionStatus)) {
-        Object.assign(updates, subscriptionEndedPatch());
+      // A subscription that ENDS through an update (status → canceled) ends
+      // the plan like a deletion does: borrower wind-down (ruling #3), no dunning.
+      if (isOver) {
+        Object.assign(updates, planEndedPatch(org));
       }
 
       // Capture the priced state from Stripe for the audit log.
@@ -1238,6 +1328,10 @@ export class WebhookHandlers {
       }
 
       const previousTier = org.subscriptionTier;
+      // An unfinished first payment, or a subscription that is over, sells nothing.
+      if (!subscriptionIsRunning(subscription.status)) {
+        newTier = undefined;
+      }
       if (newTier) {
         updates.subscriptionTier = newTier;
       }
@@ -1251,6 +1345,9 @@ export class WebhookHandlers {
           .update(organizations)
           .set({ ...updates, updatedAt: clock.now() })
           .where(eq(organizations.id, org.id));
+        if (isOver) {
+          await closeOpenDunningEvents(tx, org.id);
+        }
 
         if (tierChanged) {
           await tx.insert(subscriptionEvents).values({
@@ -2070,7 +2167,7 @@ export class WebhookHandlers {
       //
       // That is not a lost record, it is a lost PAYMENT. Under the founder
       // ruling of 2026-07-29 the charge is a direct charge on the lender's own
-      // connected processor; Eighty Chains never sees the money and its ledger is the
+      // connected processor; RangeMeridian never sees the money and its ledger is the
       // lender's only account of it. Nothing reconciles it back. The borrower's
       // next statement still shows the amount due and delinquency advances
       // against someone who has paid.
@@ -2156,7 +2253,7 @@ export class WebhookHandlers {
    *
    * ── WHY THIS EXISTS ───────────────────────────────────────────────────────
    * SCOPE, precisely: the PLATFORM dispatcher in this file already handled
-   * both `charge.refunded` (→ processChargeRefunded, which reverses Eighty Chains'
+   * both `charge.refunded` (→ processChargeRefunded, which reverses RangeMeridian's
    * OWN subscription revenue recognition) and `charge.dispute.*` (→
    * processChargeDispute). Neither touches a borrower's note ledger, and
    * neither ever saw these events: a borrower's card payment is a DIRECT
@@ -2215,7 +2312,7 @@ export class WebhookHandlers {
     const { refundReversalTransactionId } = await import('./services/form1098Batch');
     const stripe = await getUncachableStripeClient();
 
-    // Scoped to the lender's account — the charge lives there, not in Eighty Chains'.
+    // Scoped to the lender's account — the charge lives there, not in RangeMeridian's.
     const sessions = await stripe.checkout.sessions.list(
       { payment_intent: paymentIntentId, limit: 10 },
       customerMoneyReadOptions({ accountId: connectedAccountId }, 'borrower.card.refund.session.lookup'),
@@ -2227,7 +2324,12 @@ export class WebhookHandlers {
       (s: Stripe.Checkout.Session) =>
         s.metadata?.type === 'borrower_portal_payment' || s.metadata?.paymentType === 'note_payment',
     );
-    if (!session) {
+    // An autopay debit has no Checkout session; its row is keyed on the
+    // PaymentIntent itself.
+    const { autopayPaymentBehind } = await import('./services/borrower/autopayTakenBack');
+    const debit = session ? null : await autopayPaymentBehind(paymentIntentId, connectedAccountId);
+    const postedAs = session?.id ?? (debit ? paymentIntentId : null);
+    if (!postedAs) {
       // Lenders refund their OWN unrelated charges on this account all the
       // time. Not ours, nothing to reverse.
       logger.info(`[webhook] Refund on charge ${charge.id} is not a borrower portal payment — no note ledger to reverse`);
@@ -2240,22 +2342,22 @@ export class WebhookHandlers {
     const [original] = await db
       .select()
       .from(payments)
-      .where(eqOp(payments.transactionId, session.id))
+      .where(eqOp(payments.transactionId, postedAs))
       .limit(1);
 
     if (!original) {
       logger.error(
-        '[webhook] Refund of a borrower payment Eighty Chains never recorded — no ledger row to reverse',
-        new Error(`checkoutSession=${session.id} charge=${charge.id}`),
+        '[webhook] Refund of a borrower payment RangeMeridian never recorded — no ledger row to reverse',
+        new Error(`postedAs=${postedAs} charge=${charge.id}`),
       );
       return;
     }
 
-    const sessionOrgId = Number(session.metadata?.organizationId ?? NaN);
+    const sessionOrgId = Number(debit?.organizationId ?? session?.metadata?.organizationId ?? NaN);
     if (Number.isFinite(sessionOrgId) && sessionOrgId !== original.organizationId) {
       logger.error(
         '[webhook] Refund org mismatch between the checkout session and the ledger row — refusing to write',
-        new Error(`checkoutSession=${session.id} sessionOrg=${sessionOrgId} ledgerOrg=${original.organizationId}`),
+        new Error(`postedAs=${postedAs} sessionOrg=${sessionOrgId} ledgerOrg=${original.organizationId}`),
       );
       return;
     }
@@ -2268,7 +2370,7 @@ export class WebhookHandlers {
     // Reversals already on the ledger for THIS payment. The link lives in the
     // unique transaction id (see form1098Batch's reversal-link helpers), which
     // is what makes redelivery idempotent without a schema column.
-    const reversalPrefix = refundReversalTransactionId(session.id, '');
+    const reversalPrefix = refundReversalTransactionId(postedAs, '');
     const existingReversals = (
       await db
         .select({ transactionId: payments.transactionId, amount: payments.amount })
@@ -2298,7 +2400,7 @@ export class WebhookHandlers {
       }));
 
     const alreadyReversedRefundIds = new Set<string>(
-      refundFacts.filter((f) => existingTxIds.has(refundReversalTransactionId(session.id, f.id))).map((f) => f.id),
+      refundFacts.filter((f) => existingTxIds.has(refundReversalTransactionId(postedAs, f.id))).map((f) => f.id),
     );
 
     if (refundFacts.length === 0) {
@@ -2349,7 +2451,7 @@ export class WebhookHandlers {
       original,
       chargeId: charge.id,
       reversals,
-      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(session.id, refundId),
+      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(postedAs, refundId),
     });
 
     logger.info('[webhook] Borrower card refund reversed on the note ledger', {

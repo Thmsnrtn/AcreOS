@@ -9,9 +9,9 @@ import { ComparisonPage, type ComparisonConfig } from "./ComparisonPage";
 const CONFIG: ComparisonConfig = {
   slug: "acreos-vs-dealmachine",
   competitor: "DealMachine",
-  h1: "Eighty Chains vs DealMachine",
+  h1: "RangeMeridian vs DealMachine",
   metaDescription:
-    "Comparing Eighty Chains and DealMachine for Land Investors — CRM, comps, direct mail, on-demand due diligence, and note servicing in one platform.",
+    "Comparing RangeMeridian and DealMachine for Land Investors — CRM, comps, direct mail, on-demand due diligence, and note servicing in one platform.",
   matrix: [
     { capability: "Land-specific parcel intelligence", acreos: true, competitor: null },
     { capability: "Driving-for-dollars list capture", acreos: null, competitor: null },
@@ -24,7 +24,7 @@ const CONFIG: ComparisonConfig = {
       capability: "Free tier",
       acreos: true,
       competitor: null,
-      note: "Eighty Chains has a capped free evaluation tier: a lead CRM you fill by importing your own list as a CSV.",
+      note: "RangeMeridian has a capped free evaluation tier: a lead CRM you fill by importing your own list as a CSV.",
     },
   ],
 };

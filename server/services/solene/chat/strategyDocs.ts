@@ -47,7 +47,7 @@ export const STRATEGY_DOCS: readonly StrategyDocSpec[] = [
   {
     id: "CONSTITUTION",
     file: "CONSTITUTION.md",
-    title: "The Eighty Chains Constitution (what we will never do)",
+    title: "The RangeMeridian Constitution (what we will never do)",
     keywords: ["constitution", "immutable", "principle", "principles", "values", "never", "commitments"],
   },
   {

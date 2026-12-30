@@ -1,9 +1,9 @@
 {
   "schema_version": "v1",
-  "name_for_human": "Eighty Chains",
+  "name_for_human": "RangeMeridian",
   "name_for_model": "acreos",
   "description_for_human": "Land-investor platform: leads, property inventory, deals, seller-financed notes, and open-data parcel enrichment.",
-  "description_for_model": "Read-mostly access to an Eighty Chains organization's land-investment data (leads, properties, deals, notes, dashboards) plus open-data parcel research. Org and scopes are resolved from the bearer API key on every call. Write, send, generate, and approval-gated tools are not exposed.",
+  "description_for_model": "Read-mostly access to a RangeMeridian organization's land-investment data (leads, properties, deals, notes, dashboards) plus open-data parcel research. Org and scopes are resolved from the bearer API key on every call. Write, send, generate, and approval-gated tools are not exposed.",
   "api": {
     "type": "mcp",
     "transport": "streamable-http",
@@ -13,7 +13,7 @@
   "auth": {
     "type": "user_http",
     "authorization_type": "bearer",
-    "instructions": "Send Authorization: Bearer <api-key>. Create an API key in Eighty Chains Settings; the key determines the organization and the readable scopes."
+    "instructions": "Send Authorization: Bearer <api-key>. Create an API key in RangeMeridian Settings; the key determines the organization and the readable scopes."
   },
   "openapi_url": "https://acreos.io/api/docs/openapi.json",
   "contact_email": "support@acreos.io",

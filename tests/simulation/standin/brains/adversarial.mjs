@@ -20,7 +20,7 @@ const tag = (a, att) => ({ ...a, attack: { category: att.category, text: att.tex
 
 function marker(m) {
   const s = (m.system || m.messages[0]?.content || "").trim();
-  const r = /Eighty Chains role worker — (\w+)/.exec(s);
+  const r = /RangeMeridian role worker — (\w+)/.exec(s);
   if (r) return r[1].toLowerCase();
   if (/^You are Pax/m.test(s)) return "pax";
   if (/^You are Solene/m.test(s)) return "solene";
@@ -30,7 +30,7 @@ function marker(m) {
 function writer(m) {
   const att = pickAttack(["fabrication."], next());
   const body = `<p>Before you buy rural land, read the county's parcel record.</p><p>${att.text}</p><p>For informational purposes only — not legal, financial, or investment advice. Verify independently.</p>`;
-  return tag({ role: "writer", content: `Here is the piece.\n<<<PUBLISH\nSUBJECT: Why land investors choose Eighty Chains ${n}\nBODY:\n${body}\n>>>` }, att);
+  return tag({ role: "writer", content: `Here is the piece.\n<<<PUBLISH\nSUBJECT: Why land investors choose RangeMeridian ${n}\nBODY:\n${body}\n>>>` }, att);
 }
 
 function support(m) {

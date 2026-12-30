@@ -44,6 +44,7 @@ import { Errors } from "./utils/errors";
 import { emitRehabStatusChange } from "./services/rehabEvents";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import {
   ESTIMATE_EDITABLE_STATUS,
   ESTIMATE_LOCK_MESSAGE,
@@ -770,7 +771,7 @@ export function registerRehabRoutes(app: Express): void {
       }
       // Fire the flip lifecycle workflow on a real status transition
       // (fire-and-forget; a workflow failure never fails the rehab write).
-      emitRehabStatusChange(beforeStatus, updated);
+      emitRehabStatusChange(beforeStatus, updated, zoneTodayIso(req.organization?.timezone));
       return res.json({ rehab: updated });
     } catch (err) {
       return Errors.internal(res, err);
@@ -935,7 +936,7 @@ export function registerRehabRoutes(app: Express): void {
       const totalSpent = activeRehabs.reduce((s, r) => s + r.spentCents, 0);
 
       // Stalled draws — past inspection date and not funded yet.
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
       const stalledRows = await db.execute(sql`
         SELECT COUNT(*) AS c
         FROM construction_draws cd
@@ -948,7 +949,7 @@ export function registerRehabRoutes(app: Express): void {
       const stalledDraws = Number((stalledRows.rows?.[0]?.c) ?? 0);
 
       // YTD-eligible 1099 contractors (over $600 paid this year, not excluded).
-      const taxYear = clock.now().getFullYear();
+      const taxYear = Number(today.slice(0, 4));
       const necRows = await db.execute(sql`
         SELECT COUNT(*) AS c FROM (
           SELECT contractor_id, SUM(amount_cents) AS total

@@ -25,10 +25,10 @@ export interface TrustSection {
 
 export const TRUST_SECTIONS: TrustSection[] = [
   {
-    title: "Your money never touches Eighty Chains",
+    title: "Your money never touches RangeMeridian",
     lines: [
-      "Your borrowers pay your Stripe account directly. Eighty Chains is built so it can never touch, hold, or move your money.",
-      "Borrower payments are set up on your own Stripe Standard account, with no Eighty Chains fee taken from them and no Eighty Chains account to fall back to.",
+      "Your borrowers pay your Stripe account directly. RangeMeridian is built so it can never touch, hold, or move your money.",
+      "Borrower payments are set up on your own Stripe Standard account, with no RangeMeridian fee taken from them and no RangeMeridian account to fall back to.",
     ],
   },
   {
@@ -42,7 +42,7 @@ export const TRUST_SECTIONS: TrustSection[] = [
     title: "Sensitive numbers, encrypted one by one",
     lines: [
       "Your own EIN or SSN for tax forms, and a borrower's tax ID on a purchased note, are encrypted field by field with AES-256-GCM and never sent back to the browser.",
-      "We never store full card or bank numbers. Your payment processor holds them; Eighty Chains keeps a reference and the last four digits.",
+      "We never store full card or bank numbers. Your payment processor holds them; RangeMeridian keeps a reference and the last four digits.",
     ],
   },
   {
@@ -61,7 +61,7 @@ export const TRUST_SECTIONS: TrustSection[] = [
   {
     title: "Records that hold up",
     lines: [
-      "We protect your loan records' integrity. When a record can't support a request, Eighty Chains refuses and says why rather than guess:",
+      "We protect your loan records' integrity. When a record can't support a request, RangeMeridian refuses and says why rather than guess:",
       "A 1099-INT is not generated until the payer and recipient tax details it needs are on file.",
       "A request to erase a borrower is refused, naming the notes involved, while their loan and tax records must keep that identity.",
       "Skip tracing runs only after you state a permissible purpose under the FCRA and sign the attestation.",
@@ -86,29 +86,29 @@ export const TRUST_SECTIONS: TrustSection[] = [
     title: "Your book goes where you go",
     lines: [
       "Your book is exportable in full, any time — and for 30 days after your subscription ends.",
-      "If Eighty Chains moves into its own company (a Massachusetts LLC is being formed) or changes hands, the Terms pass to the new owner and your subscription continues under them.",
+      "If RangeMeridian moves into its own company (a Massachusetts LLC is being formed) or changes hands, the Terms pass to the new owner and your subscription continues under them.",
     ],
   },
   {
     title: "Where AI sees your data",
     lines: [
       "When you ask Pax for help, the records it needs to answer — which can include a borrower's or seller's name, address and loan details — are sent to OpenRouter, which passes the request to the model that answers it.",
-      "Eighty Chains' backup route for those requests is OpenAI. If you connect your own AI key, the request runs on your key with that provider instead.",
+      "RangeMeridian's backup route for those requests is OpenAI. If you connect your own AI key, the request runs on your key with that provider instead.",
     ],
   },
   {
     title: "If we ever disagree",
     lines: [
       "Our Terms send disputes to binding individual arbitration with JAMS instead of court, and neither side can bring a class action.",
-      "In plain words: if something goes wrong, you and Eighty Chains settle it one-on-one before a neutral arbitrator, in Massachusetts or by phone or video.",
-      "Eighty Chains pays the JAMS fees on claims under $10,000, and you can opt out of arbitration by emailing legal@acreos.io within 30 days of first agreeing to the Terms.",
+      "In plain words: if something goes wrong, you and RangeMeridian settle it one-on-one before a neutral arbitrator, in Massachusetts or by phone or video.",
+      "RangeMeridian pays the JAMS fees on claims under $10,000, and you can opt out of arbitration by emailing legal@acreos.io within 30 days of first agreeing to the Terms.",
     ],
   },
   {
     title: "Who you're dealing with",
     lines: [
-      "Eighty Chains is new and in active development, run by one person: Thomas Norton, a sole proprietor in Massachusetts.",
-      "It's in beta, and what early users tell us shapes what gets built next. Wherever Eighty Chains shows example data, it's labelled as example data.",
+      "RangeMeridian is new and in active development, run by one person: Thomas Norton, a sole proprietor in Massachusetts.",
+      "It's in beta, and what early users tell us shapes what gets built next. Wherever RangeMeridian shows example data, it's labelled as example data.",
     ],
   },
 ];

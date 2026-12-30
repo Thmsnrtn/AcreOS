@@ -33,6 +33,7 @@ function acquiredNote(overrides: Partial<AcquiredNote> = {}): AcquiredNote {
     interestRateBps: 800,
     termMonths: 360,
     paymentAmountCents: 50_000,
+    paymentEscrowCents: null,
     paymentDueDay: 1,
     originationDate: "2020-01-01",
     maturityDate: "2050-01-01",
@@ -86,7 +87,7 @@ function acquiredNote(overrides: Partial<AcquiredNote> = {}): AcquiredNote {
 describe("qualifiesForRegZStatementSync — Beatrice 2026-06-02 ruling", () => {
   // ── QUALIFIES (4 scenarios) ────────────────────────────────────────────
   describe("qualifies", () => {
-    it("originated note always qualifies (Eighty Chains is servicer by construction)", () => {
+    it("originated note always qualifies (RangeMeridian is servicer by construction)", () => {
       const result = qualifiesForRegZStatementSync({
         kind: "note",
         row: { id: 42 } as Note,

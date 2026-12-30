@@ -1,12 +1,12 @@
 /**
  * Form 1098 (Mortgage Interest Statement) Batch Generator.
  *
- * Eighty Chains orgs are note SERVICERS/holders: they RECEIVE mortgage interest
+ * RangeMeridian orgs are note SERVICERS/holders: they RECEIVE mortgage interest
  * from borrowers. A person engaged in a trade or business who receives
  * $600 or more of mortgage interest from an individual on a mortgage
  * secured by real property must file Form 1098 with the IRS and furnish a
  * statement to the borrower. This module is the server-side counterpart to
- * `form1099Batch.ts` (which handles interest Eighty Chains orgs *pay* out).
+ * `form1099Batch.ts` (which handles interest RangeMeridian orgs *pay* out).
  *
  * What this produces
  * ──────────────────
@@ -74,9 +74,12 @@ import {
 } from "./orgTaxIdentity";
 import { maskTaxId } from "@shared/taxIdentity";
 import { monthlyInterestCents } from "@shared/notes/installmentDue";
+import { principalAndInterestCents } from "@shared/notes/paymentEscrow";
+import { schedulesBeforeModification } from "./notes/acquiredNoteHistory";
 import { clock } from "../utils/clock";
 import { onSampleParcel, realNote, samplePropertyIds } from "./onboarding/sampleFilters";
 import { logger } from "../utils/logger";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 // ─── Constants ────────────────────────────────────────────────────────────
 
@@ -207,7 +210,7 @@ export interface Form1098 {
   /** Pub 1220 Issuer's Account Number For Payee (≤ 20 chars, unique). */
   accountNumber: string;
 
-  // ── RECIPIENT'S/LENDER'S side (the filer — the Eighty Chains org) ────────────
+  // ── RECIPIENT'S/LENDER'S side (the filer — the RangeMeridian org) ────────────
   lenderName: string;
   lenderAddress: PayerOrRecipientAddress;
   lenderPhone: string;
@@ -238,12 +241,12 @@ export interface Form1098 {
   box4RefundOfOverpaidInterestCents: number;
   /**
    * Box 5 — Mortgage insurance premiums. Only reportable when
-   * §163(h)(3)(E) applies. Eighty Chains does not collect MI premiums through
+   * §163(h)(3)(E) applies. RangeMeridian does not collect MI premiums through
    * the note ledger, so this is zero.
    */
   box5MortgageInsurancePremiumCents: number;
   /**
-   * Box 6 — Points paid on the purchase of a principal residence. Eighty Chains
+   * Box 6 — Points paid on the purchase of a principal residence. RangeMeridian
    * records no points ledger event; zero means "none recorded".
    */
   box6PointsPaidCents: number;
@@ -331,7 +334,7 @@ export interface Form1098Candidate {
   /** The linked parcel's identifiers: what Box 8 describes when it has no address. */
   propertyParcel?: { apn: string; county: string; state: string } | null;
   /**
-   * ISO day this loan was entered in Eighty Chains. A loan that was here before the
+   * ISO day this loan was entered in RangeMeridian. A loan that was here before the
    * year began has its whole year in the ledger. Absent = not known.
    */
   ledgerStartsOn?: string | null;
@@ -340,7 +343,15 @@ export interface Form1098Candidate {
    * `nextDue`. Money for them that is not in the ledger was received before
    * the loan was entered here. Absent = not known.
    */
-  installments?: { firstDue: string | null; dueDay: number; nextDue: string | null; amountCents: number; interestOnly: boolean } | null;
+  installments?: {
+    firstDue: string | null;
+    dueDay: number;
+    nextDue: string | null;
+    amountCents: number;
+    /** Installments due up to `through` were this much (a note modified after they were paid). */
+    earlierAmounts?: Array<{ through: string; amountCents: number }>;
+    interestOnly: boolean;
+  } | null;
   /**
    * EVERY posted ledger entry for this mortgage, in any order — not just
    * the tax year's. Full history is required because Box 2 is derived by
@@ -486,21 +497,7 @@ export function dayInZone(
   return y && m && d ? `${y}-${m}-${d}` : null;
 }
 
-/**
- * The org's IANA zone, or UTC when the column is somehow empty.
- *
- * `organizations.timezone` carries a column default, so the fallback is a
- * belt-and-braces path rather than a routine one — but it is UTC and not a
- * guessed US zone, because inventing a lender's locale on a filed tax figure is
- * the same class of mistake as inventing a note's grace period.
- */
-export async function resolveOrgTimeZone(orgId: number, tx: PrimaryDb = db): Promise<string> {
-  const [row] = await tx
-    .select({ timezone: organizations.timezone })
-    .from(organizations)
-    .where(eq(organizations.id, orgId));
-  return typeof row?.timezone === "string" && row.timezone ? row.timezone : "UTC";
-}
+export { resolveOrgTimeZone };
 
 /**
  * Normalize a `date`-typed column to an ISO calendar day. ISO day strings
@@ -576,7 +573,7 @@ interface PrincipalResolution {
  *     original principal, so nothing was paid that is not recorded (an
  *     interest-only balance never moves, so there the money for its paid
  *     installments must be here too);
- *   • the loan was entered in Eighty Chains on or before January 1;
+ *   • the loan was entered in RangeMeridian on or before January 1;
  *   • it was entered later, its payments began in an earlier year, and the
  *     ledger holds the money for every installment the note counts as paid
  *     since January 1. The same test covers a loan bought this year, from the
@@ -590,7 +587,8 @@ function ledgerIsComplete(c: Form1098Candidate, taxYear: number): boolean {
     const terms = c.installments;
     if (!terms || !terms.firstDue || !terms.nextDue) return null;
     const from = since ?? terms.firstDue;
-    const expected = terms.amountCents * installmentsBetween({ ...terms, since: from });
+    const amountOn = (due: string) => terms.earlierAmounts?.find((a) => due <= a.through)?.amountCents ?? terms.amountCents;
+    const expected = installmentsBetween({ ...terms, since: from }).reduce((sum, due) => sum + amountOn(due), 0);
     const received = c.ledger
       .filter((e) => !e.reversal && e.date >= from)
       .reduce((sum, e) => sum + e.principalCents + e.interestCents, 0);
@@ -993,7 +991,7 @@ export function deriveForm1098(
       box6PointsPaidCents: 0,
       box7PropertyAddressSameAsBorrower: propertySameAsBorrower,
       box8PropertyAddressOrDescription: propertySameAsBorrower ? "" : (propertyDescription ?? ""),
-      // Eighty Chains models exactly one parcel per note, so "more than one
+      // RangeMeridian models exactly one parcel per note, so "more than one
       // property secures this mortgage" is never true. Pub 1220 requires
       // blanks (not zeros) when fewer than two.
       box9NumberOfMortgagedProperties: null,
@@ -1016,7 +1014,7 @@ function refusalExplanation(code: Form1098RefusalCode, taxYear: number): string 
     PROPERTY_SECURING_MORTGAGE_UNKNOWN:
       "the property securing the mortgage cannot be identified for Box 7/8 — link the loan to its parcel, and give the parcel a complete address or its APN, county and state",
     LEDGER_COVERAGE_INCOMPLETE:
-      `payments made before this loan was entered in Eighty Chains are not recorded here, so the interest received in ${taxYear} (Box 1) and the outstanding principal (Box 2) cannot be derived`,
+      `payments made before this loan was entered in RangeMeridian are not recorded here, so the interest received in ${taxYear} (Box 1) and the outstanding principal (Box 2) cannot be derived`,
     PRINCIPAL_DERIVATION_INCONSISTENT:
       "rolling the current balance back over posted principal produced a negative outstanding principal, so the ledger and the stored balance disagree",
     REVERSAL_ORIGIN_UNRESOLVED:
@@ -1095,7 +1093,7 @@ function money(cents: number): string {
 
 /**
  * Render one Form 1098 as a single-page PDF. This is a substitute
- * statement for the borrower (Copy B) — Eighty Chains does not print the
+ * statement for the borrower (Copy B) — RangeMeridian does not print the
  * scannable red-ink Copy A, which must come from an IRS-approved vendor.
  */
 export function render1098Pdf(f: Form1098): Buffer {
@@ -1242,7 +1240,7 @@ export function render1096For1098Pdf(forms: Form1098[], taxYear: number): Buffer
   doc.setFontSize(8);
   doc.setTextColor(80, 80, 80);
   doc.text(
-    "Generated by Eighty Chains. For paper filing, Copy A must be printed on IRS-approved scannable forms.",
+    "Generated by RangeMeridian. For paper filing, Copy A must be printed on IRS-approved scannable forms.",
     margin,
     y,
   );
@@ -1280,7 +1278,7 @@ export function build1098FireFile(
   if (!tcc) {
     throw new TaxIdentityError(
       "TRANSMITTER_TCC_MISSING",
-      "No Transmitter Control Code (TCC) is on file for this organization — a FIRE file names the organization as its own transmitter under its own TCC, and Eighty Chains does not lend a platform TCC or emit a placeholder. Capture the organization's IRS TCC in its tax identity before generating a FIRE file.",
+      "No Transmitter Control Code (TCC) is on file for this organization — a FIRE file names the organization as its own transmitter under its own TCC, and RangeMeridian does not lend a platform TCC or emit a placeholder. Capture the organization's IRS TCC in its tax identity before generating a FIRE file.",
     );
   }
 
@@ -1536,26 +1534,26 @@ export function toOriginatedLedgerEntries(
 }
 
 /**
- * How many monthly installments fell due on or after `since` and before
- * `nextDue`: the ones a note counts as paid. Zero when either end is unknown.
+ * The monthly installments that fell due on or after `since` and before
+ * `nextDue`: the ones a note counts as paid. None when either end is unknown.
  */
 function installmentsBetween(input: {
   firstDue: string | null;
   dueDay: number;
   since: string | null;
   nextDue: string | null;
-}): number {
+}): string[] {
   const { firstDue, dueDay, since, nextDue } = input;
-  if (!firstDue || !since || !nextDue) return 0;
+  if (!firstDue || !since || !nextDue) return [];
   const from = firstDue > since ? firstDue : since;
-  let count = 0;
+  const dues: string[] = [];
   // Months counted from year 0, so December steps into January by itself.
   for (let m = Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7)) - 1; ; m++) {
     const [year, month] = [Math.floor(m / 12), (m % 12) + 1];
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const due = `${year}-${String(month).padStart(2, "0")}-${String(Math.min(dueDay, lastDay)).padStart(2, "0")}`;
-    if (due >= nextDue) return count;
-    if (due >= from) count++;
+    if (due >= nextDue) return dues;
+    if (due >= from) dues.push(due);
   }
 }
 
@@ -1599,6 +1597,9 @@ export async function collectAcquiredCandidates(
     .where(inArray(notePayments.noteId, noteIds));
 
   const ledgerByNote = toAcquiredLedgerEntries(ledgerRows);
+  // A modification restarts the schedule at its new due date and amount. The
+  // installments before it still count, at what they were.
+  const modified = await schedulesBeforeModification(db, orgId, noteIds);
   const orgTimeZone = await resolveOrgTimeZone(orgId);
 
   const propertyIds = rows.map((r) => r.propertyId).filter((id): id is number => id !== null);
@@ -1629,11 +1630,13 @@ export async function collectAcquiredCandidates(
     propertyParcel: r.propertyId ? (propertyById.get(r.propertyId)?.parcel ?? null) : null,
     ledgerStartsOn: dayInZone(r.createdAt, orgTimeZone),
     installments: {
-      firstDue: toIsoDay(r.firstPaymentDate) ?? toIsoDay(r.originationDate),
+      firstDue: toIsoDay(modified.get(r.id)?.firstPaymentDate === undefined ? r.firstPaymentDate : modified.get(r.id)?.firstPaymentDate) ?? toIsoDay(r.originationDate),
       dueDay: r.paymentDueDay,
       nextDue: toIsoDay(r.nextPaymentDate),
-      amountCents: r.paymentAmountCents,
-      interestOnly: r.paymentAmountCents <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
+      // The ledger compared with this counts principal and interest only.
+      amountCents: principalAndInterestCents(r),
+      earlierAmounts: modified.get(r.id)?.earlierAmounts,
+      interestOnly: principalAndInterestCents(r) <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
     },
     ledger: ledgerByNote.get(r.id) ?? [],
   }));

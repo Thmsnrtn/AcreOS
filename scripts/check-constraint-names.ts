@@ -83,7 +83,7 @@ const fail = (m: string) => {
   exitCode = 1;
 };
 if (declared.length < DECLARED_FLOOR) fail(`only ${declared.length} declared uniques read (floor ${DECLARED_FLOOR}) — the schema walk is broken, not clean.`);
-if (rows.length < DB_UNIQUE_FLOOR) fail(`only ${rows.length} unique indexes in the database (floor ${DB_UNIQUE_FLOOR}) — not a built Eighty Chains database.`);
+if (rows.length < DB_UNIQUE_FLOOR) fail(`only ${rows.length} unique indexes in the database (floor ${DB_UNIQUE_FLOOR}) — not a built RangeMeridian database.`);
 
 for (const f of unexplained) {
   if ("actual" in f) {

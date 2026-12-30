@@ -18,7 +18,7 @@ let root: Root
 let container: HTMLDivElement
 let qc: QueryClient
 const dashboard = {
-  brandProfile: { id: 7, oneLiner: "Eighty Chains", audiencePrimary: "Land investors" },
+  brandProfile: { id: 7, oneLiner: "RangeMeridian", audiencePrimary: "Land investors" },
   pending: [],
   budget: null,
 }
@@ -137,7 +137,7 @@ describe("native growth workspace", () => {
     await submit("#growth-audience")
     expect(h.api).toHaveBeenCalledWith("PATCH", "/api/founder/cmo/brand-profile", {
       id: 7,
-      oneLiner: "Eighty Chains",
+      oneLiner: "RangeMeridian",
       audiencePrimary: "Texas land investors",
     })
   })

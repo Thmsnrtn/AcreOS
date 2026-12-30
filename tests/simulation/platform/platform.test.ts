@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { Collector, moneyKindOf } from "./collector";
 
 describe("collector", () => {
-  it("knows customer money from Eighty Chains' own", () => {
+  it("knows customer money from RangeMeridian's own", () => {
     expect(moneyKindOf("/v1/subscriptions", "")).toBe("subscription");
     expect(moneyKindOf("/v1/refunds", "")).toBe("refund");
     expect(moneyKindOf("/v1/transfers", "")).toBe("customer_money");

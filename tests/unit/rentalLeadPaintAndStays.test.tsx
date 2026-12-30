@@ -2,7 +2,7 @@
 /**
  * Hunt 2026-12-21 (rental), on the REAL /leases page and T-12 tab.
  *
- *   2. A lease that started before Eighty Chains was tracking it says which months are
+ *   2. A lease that started before RangeMeridian was tracking it says which months are
  *      and are not posted.
  *   5. A property with stays shows their payouts as their own income line.
  *   6. The year built is asked for and saved to the property, and a lead-paint
@@ -49,7 +49,7 @@ const REFUSAL = {
     details: { code: "LEAD_PAINT_DISCLOSURE_REQUIRED" },
   },
 };
-const EARLIER = "Eighty Chains posts rent on this lease from December 2026, and does not post the 2 months before that (October 2026 to November 2026).";
+const EARLIER = "RangeMeridian posts rent on this lease from December 2026, and does not post the 2 months before that (October 2026 to November 2026).";
 const LEASE = {
   id: "lease-1", propertyId: 42, unitLabel: "3B", status: "draft", startDate: "2026-10-01", endDate: "2027-09-30",
   monthlyRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,
@@ -70,7 +70,8 @@ function installFetch() {
     if (method === "PUT" && url === "/api/properties/42") {
       answer = answers.property ?? { status: 200, body: {} };
       if (answer.status === 200) property = { ...property, ...body };
-    } else if (method === "POST" && url === "/api/leases") answer = answers.create ?? { status: 201, body: { lease } };
+    } else if (url === "/api/parcels/42/rent-roll/import") answer = answers.import;
+    else if (method === "POST" && url === "/api/leases") answer = answers.create ?? { status: 201, body: { lease } };
     else if (url.endsWith("/activate") || url.endsWith("/renew")) {
       // The gate: pre-1978 and not confirmed.
       answer = Number(property.yearBuilt) < 1978 && !body.leadPaintDisclosureConfirmed && property.yearBuilt !== null
@@ -246,6 +247,83 @@ describe("activating and renewing a home built before 1978", () => {
     await click(byId("button-renew-lease-submit"));
     expect(writes().map(([, , b]) => b.leadPaintDisclosureConfirmed)).toEqual([undefined, true]);
     expect(byId("renew-lease-result")!.textContent).toContain(EARLIER);
+  });
+});
+
+describe("a running lease that never met the gate (a rent-roll import)", () => {
+  const active = (attached: string | null) => { lease = { ...LEASE, status: "active", leadPaintDisclosureAttachedAt: attached } as typeof LEASE; };
+
+  it("is marked on its row until the same confirmation is ticked and saved", async () => {
+    property.yearBuilt = 1964;
+    active(null);
+    await mountLeases();
+    expect(byId("lead-paint-not-confirmed-lease-1")?.textContent).toContain("none is confirmed yet");
+    await click(byId("button-lead-paint-confirm-lease-1"));
+    const save = () => byId("button-running-lead-paint") as HTMLButtonElement;
+    expect(save().disabled).toBe(true);
+    expect(byId("running-lead-paint-notice")!.textContent).toContain("Protect Your Family From Lead in Your Home");
+    await click(document.getElementById("running-lead-paint"));
+    active("2026-12-28T12:00:00Z");
+    await click(save());
+    expect(writes()).toEqual([["PATCH", "/api/leases/lease-1", { leadPaintDisclosureConfirmed: true }]]);
+    expect(byId("lead-paint-not-confirmed-lease-1")).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("is not marked on a newer home, an ended lease, or a commercial book", async () => {
+    active(null);
+    property.yearBuilt = 1990;
+    await mountLeases();
+    expect(byId("lead-paint-not-confirmed-lease-1")).toBeNull();
+    for (const [status, businessType] of [["ended", "buy_and_hold"], ["active", "commercial"]]) {
+      await act(async () => { root.unmount(); });
+      root = createRoot(container);
+      queryClient.clear();
+      property.yearBuilt = 1964;
+      lease = { ...lease, status };
+      h.businessType = businessType;
+      await mountLeases();
+      expect(byId("lead-paint-not-confirmed-lease-1"), `${status} ${businessType}`).toBeNull();
+    }
+  });
+});
+
+describe("the rent-roll import's result", () => {
+  const leases = [{ leaseId: "a", unit: "1A" }, { leaseId: "b", unit: "2B" }];
+  async function importRoll(leadPaint: unknown, businessType = "buy_and_hold") {
+    const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
+    answers.import = { status: 201, body: { createdUnits: 2, existingUnits: 0, createdLeases: 2, createdTenants: 2, leadPaint } };
+    await mount(React.createElement(UnitsPanel, { initialPropertyId: 42, businessType }));
+    await click(byId("button-import-rent-roll"));
+    const rows = document.getElementById("import-rows") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, "1A, Ann, Ito, 1400\n2B, Lee, Fox, 1350");
+      rows.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(byId("button-import-rent-roll-submit"));
+    return byId("import-result")!;
+  }
+
+  it("names the leases that still need the disclosure, and refreshes the Leases tab", async () => {
+    const refresh = vi.spyOn(queryClient, "invalidateQueries");
+    const result = await importRoll({ status: "needed", leases });
+    expect(result.textContent).toContain("2 leases, 2 tenants");
+    expect(byId("import-lead-paint")!.textContent).toContain("Imported leases: 1A, 2B.");
+    expect(refresh.mock.calls.map(([f]) => f?.queryKey?.[0])).toContain("/api/leases");
+    refresh.mockRestore();
+  });
+
+  it("says the rule could not be checked when no year built is recorded, with the field to add it", async () => {
+    await importRoll({ status: "unchecked", leases });
+    expect(byId("import-lead-paint")).toBeNull();
+    expect(byId("missing-year-built-42")!.textContent).toContain("could not be checked");
+  });
+
+  it("says nothing when nothing is outstanding, or on a commercial book", async () => {
+    expect((await importRoll(null)).textContent).not.toMatch(/lead-paint/i);
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    expect((await importRoll({ status: "needed", leases }, "commercial")).textContent).not.toMatch(/lead-paint/i);
   });
 });
 

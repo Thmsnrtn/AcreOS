@@ -62,7 +62,7 @@ describe("autopilot act() — judgment routed through governance", () => {
     });
   });
 
-  it("scopes every autopilot action to the platform (Eighty Chains operating itself)", () => {
+  it("scopes every autopilot action to the platform (RangeMeridian operating itself)", () => {
     // The autopilot acts at platform scope, explicitly — not an overloaded null.
     expect(moveToPolicyAction(move({ kind: "grow_owned_channels" })).scope).toEqual({ kind: "platform" });
   });

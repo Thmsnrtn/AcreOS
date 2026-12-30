@@ -91,15 +91,15 @@ export interface ComplianceCheckResult {
 // the validator wanted included.
 
 const DISCLOSURE_TEMPLATES: Record<RegulatedDomain, string> = {
-  real_estate_offer: `**Important:** This offer is informational only and does not create a binding contract. Final terms are subject to a fully-executed purchase agreement, title review, and applicable disclosures. Eighty Chains is not your real estate agent or attorney.`,
+  real_estate_offer: `**Important:** This offer is informational only and does not create a binding contract. Final terms are subject to a fully-executed purchase agreement, title review, and applicable disclosures. RangeMeridian is not your real estate agent or attorney.`,
   contract: `**Important:** This is a draft for discussion only. It is not legal advice and does not constitute a binding agreement until reviewed and signed by all parties. Please consult a licensed attorney in your jurisdiction before executing.`,
-  lender_disclosure: `**Important:** Financing terms shown are estimates only. Actual rates, fees, and terms depend on credit underwriting and lender approval. Consult a licensed lender or mortgage broker for binding quotes. Eighty Chains is not a lender.`,
+  lender_disclosure: `**Important:** Financing terms shown are estimates only. Actual rates, fees, and terms depend on credit underwriting and lender approval. Consult a licensed lender or mortgage broker for binding quotes. RangeMeridian is not a lender.`,
   // Beatrice / compliance-debt §4 — sourced from the centralized
   // TAX_ADVISORY_COPY primitive so the Pax tax-response disclaimer stays
   // identical to the founder cockpit + taxOptimizer framing.
   tax_advice: `**Important:** ${TAX_ADVISORY_COPY}`,
   legal_advice: `**Important:** This is general information, not legal advice. Please consult a licensed attorney in your jurisdiction before acting on it.`,
-  general: `**Important:** Eighty Chains provides general information to assist Land Investors. It is not a substitute for professional legal, tax, or financial advice.`,
+  general: `**Important:** RangeMeridian provides general information to assist Land Investors. It is not a substitute for professional legal, tax, or financial advice.`,
 };
 
 // ─── Cache ──────────────────────────────────────────────────────────────────
@@ -135,7 +135,7 @@ function setCached(key: string, result: ComplianceCheckResult): void {
 
 // ─── Validator prompt ───────────────────────────────────────────────────────
 
-const VALIDATOR_SYSTEM_PROMPT = `You are a compliance reviewer for Eighty Chains, a SaaS for Land Investors.
+const VALIDATOR_SYSTEM_PROMPT = `You are a compliance reviewer for RangeMeridian, a SaaS for Land Investors.
 Your job: read an AI-generated customer-facing response and decide whether it crosses
 into legal, tax, or financial advice that requires explicit disclosure language.
 

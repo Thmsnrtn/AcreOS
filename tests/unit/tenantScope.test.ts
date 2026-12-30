@@ -40,7 +40,7 @@ describe("TenantScope — the typed accountable scope (replaces overloaded orgId
   });
 
   describe("assertOutwardScope — the hard-error guard for outward actions", () => {
-    it("permits platform scope (Eighty Chains operating itself)", () => {
+    it("permits platform scope (RangeMeridian operating itself)", () => {
       expect(() => assertOutwardScope(PLATFORM_SCOPE, "publish_guide")).not.toThrow();
     });
     it("permits a well-formed org scope", () => {

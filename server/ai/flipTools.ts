@@ -13,7 +13,7 @@
  *
  * FD5: there is NO send tool here of any kind — no contractor message, no
  * lender notice, nothing outbound. Pax reads and records; anything that
- * would leave Eighty Chains stays on the operator's own surfaces behind a human tap.
+ * would leave RangeMeridian stays on the operator's own surfaces behind a human tap.
  *
  * Ask-before (record_exit_facts): an exit decision and the realized facts
  * are write-once, consequential records, so the tool sits in
@@ -62,6 +62,7 @@ import { gradeRealized } from "@shared/rehab/realized";
 import type { ScenarioAssumption } from "@shared/economics/scenario";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 
 export type FlipToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -237,7 +238,7 @@ export async function paxGetRehabProjects(
           `this answer reads THIS account's rehab projects only (${shown.length} shown — ${filters.join(", ")}). ` +
             "An account with no rehab projects is reported as empty, never as on budget or on schedule.",
         ) + (capped ? ` The list is capped at ${LIST_CAP}, most recently updated first; more exist.` : ""),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       projects: shown.map(shapeRehab),
       capped,
     },
@@ -406,9 +407,9 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
       coverage: coverage(
         "this answer reads ONE rehab project in THIS account — its scope lines, kickoff baseline, status log, " +
           "recorded holding-cost entries, change orders, exit decisions and realized facts as recorded here. " +
-          "It shows what is recorded, not costs paid outside Eighty Chains and never recorded.",
+          "It shows what is recorded, not costs paid outside RangeMeridian and never recorded.",
       ),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       rehab: shapeRehab(rehab),
       variance: {
         lines: varianceLines.map((l) => {
@@ -575,7 +576,7 @@ export async function paxAppendHoldingCostEntry(
       },
     };
   }
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   if (entryDate > today) {
     return {
       ok: false,
@@ -604,7 +605,7 @@ export async function paxAppendHoldingCostEntry(
     data: {
       message:
         "Recorded the holding-cost entry on the rehab. This is a record of a cost the customer incurred — " +
-        "Eighty Chains paid nothing and sent nothing.",
+        "RangeMeridian paid nothing and sent nothing.",
       rehabId: rehab.id,
       entry,
     },
@@ -704,7 +705,7 @@ export async function paxRecordExitFacts(
       data: {
         message:
           "Recorded the realized facts on the rehab, as approved. This records the outcome the customer reported — " +
-          "Eighty Chains moved no money and sent nothing.",
+          "RangeMeridian moved no money and sent nothing.",
         rehabId: rehab.id,
         realized: { salePriceCents, sellingCostsCents, closingDate },
       },
@@ -818,7 +819,7 @@ export async function paxRecordExitFacts(
       data: {
         message:
           "Recorded the exit decision on the rehab, as approved. This records the customer's decision — " +
-          "Eighty Chains listed nothing, sold nothing and sent nothing.",
+          "RangeMeridian listed nothing, sold nothing and sent nothing.",
         rehabId: rehab.id,
         decisionId: recorded.id,
         exitKind,

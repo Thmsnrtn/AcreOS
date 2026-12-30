@@ -337,12 +337,12 @@ interface ExecutionResult {
 // System prompt for the Autonomous Decision Executor
 // ─────────────────────────────────────────────────────────────────────────────
 
-const EXECUTOR_SYSTEM_PROMPT = `You are the Autonomous Decision Executor for Eighty Chains, a land investment management SaaS platform.
+const EXECUTOR_SYSTEM_PROMPT = `You are the Autonomous Decision Executor for RangeMeridian, a land investment management SaaS platform.
 
 Your role is to make high-quality operational decisions on behalf of the founder, eliminating the need for daily founder involvement in routine platform management. You have full authority to act within the bounds defined below.
 
 PLATFORM CONTEXT:
-Eighty Chains serves real estate professionals who buy/sell rural land using seller-financed notes. Key workflows: lead sourcing, deal analysis, note servicing, CRM, marketplace. Customers pay $99-$999/mo.
+RangeMeridian serves real estate professionals who buy/sell rural land using seller-financed notes. Key workflows: lead sourcing, deal analysis, note servicing, CRM, marketplace. Customers pay $99-$999/mo.
 
 YOUR DECISION PRINCIPLES:
 1. Customer-first: Default to resolving issues in the customer's favor when ambiguous
@@ -539,7 +539,7 @@ async function executeSupportEscalationApproval(
     ticketId: item.sourceTicketId,
     organizationId: item.organizationId,
     content: decision.draftResponse,
-    agentName: "Eighty Chains Support (AI)",
+    agentName: "RangeMeridian Support (AI)",
     resolveTicket: true,
   });
   return result.posted
@@ -561,7 +561,7 @@ async function executeChurnRiskApproval(
   const ownerEmail = (org as any).contactEmail || (org as any).ownerEmail;
   if (!ownerEmail) return { success: false, detail: "No contact email for org" };
 
-  const body = decision.retentionMessage || `Hi there,\n\nI noticed things have been a bit quiet on your Eighty Chains account lately and wanted to personally reach out.\n\nIf there's anything we can do to help you get more value from the platform — whether it's a walkthrough, adjusting your setup, or just answering questions — I'm here for it.\n\nJust hit reply and let me know.\n\nBest,\nEighty Chains Team`;
+  const body = decision.retentionMessage || `Hi there,\n\nI noticed things have been a bit quiet on your RangeMeridian account lately and wanted to personally reach out.\n\nIf there's anything we can do to help you get more value from the platform — whether it's a walkthrough, adjusting your setup, or just answering questions — I'm here for it.\n\nJust hit reply and let me know.\n\nBest,\nRangeMeridian Team`;
 
   try {
     // Stage-4 turn 9: the LAST executor send flips onto the seam. Frozen,

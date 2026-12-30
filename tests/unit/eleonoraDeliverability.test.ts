@@ -133,7 +133,7 @@ describe("Eleonora MIME builder — List-Unsubscribe headers", () => {
   it("emits both mailto and https in List-Unsubscribe", async () => {
     const { buildRawMimeMessage } = await import("../../server/services/emailService");
     const raw = buildRawMimeMessage({
-      from: "Eighty Chains <noreply@acreos.io>",
+      from: "RangeMeridian <noreply@acreos.io>",
       to: ["recipient@example.com"],
       subject: "Test",
       html: "<p>hi</p>",
@@ -183,6 +183,7 @@ describe("Eleonora suppression blocks sends", () => {
     vi.doMock("../../server/services/unsubscribeTokens", () => ({
       issueToken: vi.fn(async () => "token"),
       buildUnsubscribeUrl: () => "https://x/u/token",
+      buildUnsubscribeMailto: () => "unsubscribe@example.test",
     }));
     vi.doMock("../../server/services/emailWarmup", () => ({
       reserveSend: vi.fn(async () => ({ ok: true, dailyLimit: 50, used: 1, resetAt: new Date(), warmupDay: 1 })),
@@ -228,6 +229,7 @@ describe("Eleonora suppression blocks sends", () => {
     vi.doMock("../../server/services/unsubscribeTokens", () => ({
       issueToken: vi.fn(async () => "t"),
       buildUnsubscribeUrl: () => "https://x/u/t",
+      buildUnsubscribeMailto: () => "unsubscribe@example.test",
     }));
     vi.doMock("../../server/services/emailWarmup", () => ({
       reserveSend: vi.fn(async () => ({

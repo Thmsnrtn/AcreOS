@@ -3,7 +3,8 @@ import { storage, db } from "./storage";
 import { z } from "zod";
 import { and, eq, notInArray, sql, isNull } from "drizzle-orm";
 import { leads, deals, properties, payments, notes, activityLog, goals, insertGoalSchema } from "@shared/schema";
-import { gte, lte, count as sqlCount } from "drizzle-orm";
+import { countedPayment } from "./storage/countedPayments";
+import { gte, lt, count as sqlCount } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { runPortfolioHealthJob, getActiveAlerts, dismissAlert, alertIsHidden } from "./services/portfolioHealth";
@@ -17,6 +18,7 @@ import { buildPaxPriorities } from "./services/today/paxPriorities";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
 import { openNote } from "./storage/openNotes";
+import { monthsUpTo, recordedDay } from "@shared/dates/periods";
 const serverStartTime = clock.nowMs();
 
 export function registerDashboardRoutes(app: Express): void {
@@ -40,18 +42,10 @@ export function registerDashboardRoutes(app: Express): void {
       const monthsRaw = Number(req.query.months ?? 6);
       const months = Math.min(24, Math.max(1, Number.isFinite(monthsRaw) ? Math.floor(monthsRaw) : 6));
 
-      const now = clock.now();
-      // Build [start, end) for each month, oldest first.
-      const buckets: { start: Date; end: Date; month: string }[] = [];
-      for (let i = months - 1; i >= 0; i--) {
-        const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const end = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
-        const month = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
-        buckets.push({ start, end, month });
-      }
-
-      const windowStart = buckets[0].start;
-      const windowEnd = buckets[buckets.length - 1].end;
+      // [startsAt, endsBefore) for each of the organization's own months, oldest first.
+      const buckets = monthsUpTo(clock.now(), months, org.timezone);
+      const windowStart = buckets[0].startsAt;
+      const windowEnd = buckets[buckets.length - 1].endsBefore;
 
       // Pull only what we need from the window. payments.paymentDate
       // gives us "revenue earned in month X". For pipeline we use deals
@@ -67,9 +61,9 @@ export function registerDashboardRoutes(app: Express): void {
           .from(payments)
           .where(and(
             eq(payments.organizationId, org.id),
-            eq(payments.status, "completed"),
+            countedPayment(),
             gte(payments.paymentDate, windowStart),
-            lte(payments.paymentDate, windowEnd),
+            lt(payments.paymentDate, windowEnd),
           )),
         db
           .select({
@@ -87,20 +81,22 @@ export function registerDashboardRoutes(app: Express): void {
         const total = paymentsRows.reduce((sum, p) => {
           if (!p.paymentDate) return sum;
           const d = new Date(p.paymentDate);
-          if (d >= b.start && d < b.end) return sum + Number(p.amount || 0);
+          if (d >= b.startsAt && d < b.endsBefore) return sum + Number(p.amount || 0);
           return sum;
         }, 0);
         return Math.round(total);
       });
 
+      const dealsByMonth = dealsRows.map((d) => {
+        const ref = d.offerDate ?? d.createdAt;
+        return { ...d, month: ref ? recordedDay(ref, org.timezone).slice(0, 7) : null };
+      });
       const pipeline = buckets.map((b) => {
         // Deals whose offer/created date falls in this month and that
         // were not yet closed/cancelled. Use acceptedAmount when
         // present, else offerAmount.
-        const total = dealsRows.reduce((sum, d) => {
-          const ref = d.offerDate ? new Date(d.offerDate) : d.createdAt ? new Date(d.createdAt) : null;
-          if (!ref) return sum;
-          if (ref < b.start || ref >= b.end) return sum;
+        const total = dealsByMonth.reduce((sum, d) => {
+          if (d.month !== b.month) return sum;
           if (d.status === "cancelled") return sum;
           const amt = Number(d.acceptedAmount || d.offerAmount || 0);
           return sum + amt;
@@ -195,7 +191,7 @@ export function registerDashboardRoutes(app: Express): void {
         db.select({ count: sqlCount() }).from(notes)
           .where(and(eq(notes.organizationId, org.id), openNote(), liveNote())),
         db.select({ total: sql<number>`coalesce(sum(amount::numeric), 0)` }).from(payments)
-          .where(eq(payments.organizationId, org.id)),
+          .where(and(eq(payments.organizationId, org.id), countedPayment())),
         db.select({ count: sqlCount() }).from(activityLog)
           .where(and(eq(activityLog.organizationId, org.id), eq(activityLog.action, "contact_logged"))),
       ]);

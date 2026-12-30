@@ -2,7 +2,7 @@
  * /land/:state/:county — public county guide (W3 acquisition engine).
  *
  * Every number on this page comes from the server's CountyGuide, which is
- * built only from parcels Eighty Chains keeps and the registries named on the page.
+ * built only from parcels RangeMeridian keeps and the registries named on the page.
  * A county with no kept parcels has no guide: the server answers 404 and this
  * page says so. The server also renders the same guide into the HTML for
  * crawlers (server/services/publicLandPages.ts).
@@ -56,8 +56,8 @@ export default function PublicCountyGuidePage() {
   usePageMeta(
     g ? `${g.countyLabel} County, ${g.state} land: parcels, road access, tax sales` : "County land guide",
     g
-      ? `${g.parcelCount.toLocaleString("en-US")} parcels kept by Eighty Chains in ${g.countyLabel} County, ${g.state}, with road-access share, tax-sale links and coverage.`
-      : "County guides built from parcels Eighty Chains keeps.",
+      ? `${g.parcelCount.toLocaleString("en-US")} parcels kept by RangeMeridian in ${g.countyLabel} County, ${g.state}, with road-access share, tax-sale links and coverage.`
+      : "County guides built from parcels RangeMeridian keeps.",
   );
 
   return (
@@ -69,7 +69,7 @@ export default function PublicCountyGuidePage() {
             className="inline-flex items-center gap-2 rounded text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Eighty Chains
+            RangeMeridian
           </Link>
           <Link
             href={SIGNUP}
@@ -100,7 +100,7 @@ export default function PublicCountyGuidePage() {
           <EmptyState
             icon={MapPin}
             headline="No guide for this county yet"
-            subtitle="A county gets a guide only once Eighty Chains has loaded its parcels. Nothing here is estimated."
+            subtitle="A county gets a guide only once RangeMeridian has loaded its parcels. Nothing here is estimated."
             cta={{ label: "Check a parcel for road access", href: "/tools/landlocked", "data-testid": "county-guide-empty-cta" }}
             actionIcon={null}
             testId="county-guide-empty"
@@ -114,7 +114,7 @@ export default function PublicCountyGuidePage() {
                 {g.countyLabel} County, {g.state}: land parcels, road access and tax sales
               </h1>
               <p className="mt-2 text-sm text-muted-foreground">
-                Built only from parcels Eighty Chains keeps and the sources named here. Parcel record: {g.sourceNames.join(", ")};
+                Built only from parcels RangeMeridian keeps and the sources named here. Parcel record: {g.sourceNames.join(", ")};
                 retrieved {g.retrievedFrom}
                 {g.retrievedTo !== g.retrievedFrom ? ` to ${g.retrievedTo}` : ""}.
               </p>
@@ -160,7 +160,7 @@ export default function PublicCountyGuidePage() {
                 </ul>
               ) : (
                 <p className="mt-2 text-sm text-muted-foreground">
-                  No tax-sale or delinquency page is in Eighty Chains' registry for this county yet.
+                  No tax-sale or delinquency page is in RangeMeridian's registry for this county yet.
                 </p>
               )}
               <p className="mt-2 text-xs text-muted-foreground">Sale dates move; read them on the county's own page.</p>
@@ -197,7 +197,7 @@ export default function PublicCountyGuidePage() {
               </p>
               <div className="mt-3 flex flex-wrap gap-4 text-sm">
                 <Link href={SIGNUP} className="font-medium text-primary underline">
-                  Search {g.countyLabel} County in Eighty Chains — sign up
+                  Search {g.countyLabel} County in RangeMeridian — sign up
                 </Link>
                 <Link href="/tools/landlocked" className="text-primary underline">
                   Check whether a parcel is landlocked

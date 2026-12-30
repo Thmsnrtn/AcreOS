@@ -201,7 +201,7 @@ export async function deliverRailLetterByMail(args: {
   if (!senderIdentity) {
     throw new RailDeliveryRefusedError(
       "no_sender_identity",
-      "Eighty Chains mail needs your own return address. Add one in Mail Settings and verify it before mailing from the rail.",
+      "RangeMeridian mail needs your own return address. Add one in Mail Settings and verify it before mailing from the rail.",
     );
   }
   try {

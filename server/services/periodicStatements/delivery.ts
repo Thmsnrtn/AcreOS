@@ -22,8 +22,8 @@
  * `purpose: "counterparty"`, which makes emailService refuse the send
  * outright (emailService.ts:614-641) when the org has neither BYO SES
  * credentials nor a verified sending domain. Before that label, a Reg Z
- * §1026.41 statement branded "Sent by <org>" went out over Eighty Chains' own
- * @acreos.io identity — Eighty Chains signing regulated lender mail as the lender.
+ * §1026.41 statement branded "Sent by <org>" went out over RangeMeridian's own
+ * @acreos.io identity — RangeMeridian signing regulated lender mail as the lender.
  *
  * Status state machine on `periodic_statements`:
  *   pending → delivered                (SES send succeeded)
@@ -57,6 +57,7 @@
 
 import { db } from "../../db";
 import { appOrigin } from "../../utils/appOrigin";
+import { escapeHtml } from "../seo/serverHead";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import {
   periodicStatements,
@@ -128,12 +129,15 @@ export interface BuiltStatementEmail {
 }
 
 /**
+ * The borrower knows their lender, not us, so the subject, the heading and the
+ * first line carry the organization's name (founder decision 2026-12-28).
+ *
  * Pure builder — returns the subject + text + html + the PDF deep link.
  * Exposed for unit tests so we can assert the body composition without
  * touching SES.
  *
  * #154 callout: the CAN-SPAM postal address footer is gated on the LLC
- * being formed. Until then we render "Eighty Chains — physical address pending
+ * being formed. Until then we render "RangeMeridian — physical address pending
  * LLC formation (#154)" so a missing footer is auditable rather than
  * silently absent.
  */
@@ -141,6 +145,7 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
   const { borrowerFirstName, orgName, statement } = input;
   const appUrl = resolveAppUrl();
   const monthYear = cycleMonthYear(statement.cycleStart);
+  const htmlName = escapeHtml(orgName);
   // Deep link goes to the portal page (where the borrower is asked to
   // sign in if their session has expired). The portal page can then
   // resolve the statement and offer the PDF. Linking straight to the
@@ -150,14 +155,14 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
 
   const greeting = borrowerFirstName ? `Hi ${borrowerFirstName},` : "Hi,";
 
-  const subject = `Your Eighty Chains statement for ${monthYear} is ready`;
+  const subject = `Your ${monthYear} statement from ${orgName} is ready`;
 
   // Plain-text alternative — required for deliverability + accessibility.
   // No marketing language; factual, mechanism-describing, never advisory.
   const text = [
     greeting,
     "",
-    `Your ${monthYear} statement is ready in the Eighty Chains borrower portal.`,
+    `Your ${monthYear} statement from ${orgName} is ready in your borrower portal.`,
     "",
     `Amount due: ${fmtUsd(statement.amountDueCents)}`,
     `Due date: ${statement.dueDate}`,
@@ -165,8 +170,8 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
     `View or download the statement:`,
     pdfUrl,
     "",
-    `Sent by ${orgName} via Eighty Chains.`,
-    `Eighty Chains — physical address pending LLC formation (#154).`,
+    `Sent by ${orgName} via RangeMeridian.`,
+    `RangeMeridian — physical address pending LLC formation (#154).`,
   ].join("\n");
 
   // HTML alternative. Inline styles only (every email client). No
@@ -178,10 +183,10 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
     <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
     <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1f2937; max-width: 560px; margin: 0 auto; padding: 24px; background: #ffffff;">
       <div style="padding: 16px 0; border-bottom: 1px solid #e5e7eb;">
-        <span style="font-weight: 700; font-size: 16px; color: #18181b;">Eighty Chains</span>
+        <span style="font-weight: 700; font-size: 16px; color: #18181b;">${htmlName}</span>
       </div>
       <h1 style="font-size: 20px; font-weight: 600; margin: 24px 0 8px;">Your ${monthYear} statement is ready</h1>
-      <p style="line-height: 1.6; margin: 0 0 16px;">${greeting}</p>
+      <p style="line-height: 1.6; margin: 0 0 16px;">${escapeHtml(greeting)}</p>
       <p style="line-height: 1.6; margin: 0 0 16px;">Your ${monthYear} statement is available in your borrower portal.</p>
       <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin: 16px 0; font-size: 14px;">
         <div style="margin-bottom: 4px;"><strong>Amount due:</strong> ${fmtUsd(statement.amountDueCents)}</div>
@@ -191,8 +196,8 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
         <a href="${pdfUrl}" style="background: #18181b; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">View statement</a>
       </div>
       <p style="color: #6b7280; font-size: 12px; line-height: 1.6; border-top: 1px solid #e5e7eb; padding-top: 16px; margin-top: 24px;">
-        Sent by ${orgName} via Eighty Chains.<br>
-        Eighty Chains — physical address pending LLC formation (#154).
+        Sent by ${htmlName} via RangeMeridian.<br>
+        RangeMeridian — physical address pending LLC formation (#154).
       </p>
     </body>
     </html>
@@ -390,7 +395,7 @@ async function alertOrgIdentityBlock(input: {
         `${statementPhrase} §1026.41 periodic statement(s) covering ${borrowerPhrase} ` +
         `cannot be emailed for ${orgLabel}: the org has neither BYO SES credentials nor a ` +
         `verified sending domain, and lender correspondence to a borrower may not go out over ` +
-        `Eighty Chains' platform identity (founder decision 2026-07-17). The statements ARE generated ` +
+        `RangeMeridian's platform identity (founder decision 2026-07-17). The statements ARE generated ` +
         `and readable in the borrower portal — only the email channel is blocked. ` +
         `Remedy: the org connects email (Settings → Connections), then an operator re-runs ` +
         `generateStatementsForCycle with { regenerate: true }, which resets these rows to pending. ` +
@@ -604,7 +609,7 @@ export async function notifyStatementGenerated(
 
   const built = buildStatementEmail({
     borrowerFirstName,
-    orgName: org?.name ?? "Your lender",
+    orgName: org?.name ?? "your lender",
     statement,
   });
 
@@ -623,7 +628,7 @@ export async function notifyStatementGenerated(
     // definition in the ruling — regulated lender correspondence, on the
     // lender's behalf, to the lender's borrower. It must ride the org's
     // own identity or not go at all; it may NOT be re-fronted onto
-    // Eighty Chains' @acreos.io platform sender. Omitting this field would
+    // RangeMeridian's @acreos.io platform sender. Omitting this field would
     // default to 'system' (emailService.ts: `options.purpose ?? 'system'`)
     // and silently reinstate exactly that re-front.
     purpose: "counterparty",
@@ -646,7 +651,7 @@ export async function notifyStatementGenerated(
       .update(periodicStatements)
       .set({
         // "sent", NOT "delivered". `result.success` is SES accepting a
-        // SendRawEmailCommand — the carrier taking custody. Nothing in Eighty Chains
+        // SendRawEmailCommand — the carrier taking custody. Nothing in RangeMeridian
         // consumes a bounce or delivery notification, so writing "delivered"
         // here asserted an observation that never happened and could never be
         // corrected. On a §1026.41 statement that is a regulated record

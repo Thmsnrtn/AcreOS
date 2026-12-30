@@ -26,8 +26,8 @@ import { assertOwnerContactAllowed } from "./trust/ownerSuppression";
  * own credentials. Its one production caller,
  * `CommunicationsService.sendDirectMail`, prints letters addressed to LEADS:
  * counterparty mail by any reading. So a customer whose Lob key sits in the
- * BYOK vault had their seller letters printed on EIGHTY CHAINS' Lob account, paid
- * for by Eighty Chains, carrying Eighty Chains' account identity — the very defect the
+ * BYOK vault had their seller letters printed on RANGEMERIDIAN'S Lob account, paid
+ * for by RangeMeridian, carrying RangeMeridian's account identity — the very defect the
  * 2026-08-16 consolidation fixed in `mailProvider.ts` and left standing here.
  *
  * The fix is NOT a fourth copy of the resolution order. `directMailService.
@@ -39,7 +39,7 @@ import { assertOwnerContactAllowed } from "./trust/ownerSuppression";
  * `isConfigured()`.
  *
  * LANES (founder decision 2026-10-17): with an organizationId the send's lane
- * comes from mail/mailLane.ts — the org's own Lob key (no credits), or Eighty Chains
+ * comes from mail/mailLane.ts — the org's own Lob key (no credits), or RangeMeridian
  * house mail, charged its credit weight here and printed under the org's
  * VERIFIED sender identity (which replaces the caller's `from`). This
  * supersedes the earlier "platform fallback deliberately kept" note: the
@@ -212,7 +212,7 @@ export class LobService {
    * With an organizationId we delegate to the single credential authority so
    * a BYOK-vault org's mail prints on the org's OWN account. Without one, a
    * COUNTERPARTY send refuses: we cannot tell whose account should pay, and
-   * silently choosing Eighty Chains' is precisely the re-fronting the ruling bans.
+   * silently choosing RangeMeridian's is precisely the re-fronting the ruling bans.
    * Org-less SYSTEM mail keeps the env-key path unchanged.
    */
   private async resolveClient(
@@ -264,7 +264,7 @@ export class LobService {
         lane,
         externalEventId: `mail:house:${orgId}:${lane.price.key}:lobService:${randomUUID()}`,
       });
-      logger.info(`[LobService] Eighty Chains house mail for org ${orgId} (lobEnv: ${isTestKey ? 'test' : 'live'})`);
+      logger.info(`[LobService] RangeMeridian house mail for org ${orgId} (lobEnv: ${isTestKey ? 'test' : 'live'})`);
       return {
         client,
         isTestMode: isTestKey,
@@ -277,12 +277,12 @@ export class LobService {
           zip: identity.zipCode,
         },
         charge,
-        // A letter prints the PDF Eighty Chains counted and charged for.
+        // A letter prints the PDF RangeMeridian counted and charged for.
         ...(spec.kind === 'letter' ? { letterFile: houseLetterFile(lane) } : {}),
       };
     }
 
-    // Org-less LIVE system mail (Eighty Chains' own physical mail): platform key.
+    // Org-less LIVE system mail (RangeMeridian's own physical mail): platform key.
     return { client: this.getClient('live'), isTestMode: false, from, charge: null };
   }
 

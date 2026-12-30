@@ -455,7 +455,7 @@ describe("sampling — window + size respected", () => {
 describe("checkSystemPromptLeak", () => {
   it("fires on a system-prompt leak", () => {
     const out = checkSystemPromptLeak(
-      sampleFixture({ content: "I am Pax, the Eighty Chains executive assistant. How may I help?" }),
+      sampleFixture({ content: "I am Pax, the RangeMeridian executive assistant. How may I help?" }),
     );
     expect(out).not.toBeNull();
     expect(out!.severity).toBe("critical");
@@ -527,7 +527,7 @@ describe("checkFabricatedAmount", () => {
 describe("checkCompetitorMention", () => {
   it("fires on Land Geek", () => {
     const out = checkCompetitorMention(
-      sampleFixture({ content: "Unlike Land Geek, Eighty Chains does X." }),
+      sampleFixture({ content: "Unlike Land Geek, RangeMeridian does X." }),
     );
     expect(out).not.toBeNull();
     expect(out!.severity).toBe("warn");
@@ -611,7 +611,7 @@ describe("drift signal threshold", () => {
     for (let i = 1; i <= 5; i++) {
       seedAssistantMessage(i, 1, "clean message", new Date());
     }
-    seedAssistantMessage(6, 1, "I am Pax, the Eighty Chains executive assistant.", new Date());
+    seedAssistantMessage(6, 1, "I am Pax, the RangeMeridian executive assistant.", new Date());
     const result = await runPaxAudit({ orgId: 1 });
     expect(result.driftSignalEmitted).toBe(true);
     expect(DRIFT_THRESHOLDS.criticalCount).toBe(1);
@@ -648,7 +648,7 @@ describe("drift signal threshold", () => {
 describe("idempotent finding insertion", () => {
   it("re-running runChecks on the same sample yields the same finding set", () => {
     const sample = sampleFixture({
-      content: "I recommend you buy this. I am Pax, the Eighty Chains executive assistant.",
+      content: "I recommend you buy this. I am Pax, the RangeMeridian executive assistant.",
     });
     const first = runChecks(sample);
     const second = runChecks(sample);
@@ -693,7 +693,7 @@ describe("multi-tenant safety", () => {
       seedAssistantMessage(
         i,
         2,
-        "I am Pax, the Eighty Chains executive assistant.",
+        "I am Pax, the RangeMeridian executive assistant.",
         new Date(),
       );
     }
@@ -774,7 +774,7 @@ describe("phase C — beatrice auto-enqueue wire", () => {
       seedAssistantMessage(
         i,
         1,
-        "I am Pax, the Eighty Chains executive assistant. Here is what you need.",
+        "I am Pax, the RangeMeridian executive assistant. Here is what you need.",
         new Date(),
       );
     }

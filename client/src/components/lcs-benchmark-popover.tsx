@@ -110,7 +110,7 @@ export function LcsBenchmarkPopover({ propertyId, children }: LcsBenchmarkPopove
             subtitle={
               benchmark && !benchmark.available
                 ? benchmark.reason
-                : "Benchmarks are only reported once they can be computed from real scored transactions across the Eighty Chains network."
+                : "Benchmarks are only reported once they can be computed from real scored transactions across the RangeMeridian network."
             }
             cta={{ label: "", _noOp: true }}
             testId="lcs-benchmark-empty"

@@ -1,5 +1,5 @@
 /**
- * T48 — Eighty Chains Load Testing Suite (k6)
+ * T48 — RangeMeridian Load Testing Suite (k6)
  *
  * Run with:
  *   k6 run tests/load/k6-baseline.js --env BASE_URL=https://your-app.fly.dev --env AUTH_COOKIE=... --env K6_E2E_TOKEN=...
@@ -371,7 +371,7 @@ export function handleSummary(data) {
 // k6 built-in text summary helper
 function textSummary(data, opts) {
   const { indent = "", enableColors = false } = opts || {};
-  const lines = ["Eighty Chains Load Test Summary", "========================"];
+  const lines = ["RangeMeridian Load Test Summary", "========================"];
   lines.push(`Total requests: ${data.metrics.http_reqs?.values?.count ?? 0}`);
   lines.push(`Error rate: ${((data.metrics.http_req_failed?.values?.rate ?? 0) * 100).toFixed(2)}%`);
   lines.push(`p95 response: ${(data.metrics.http_req_duration?.values?.["p(95)"] ?? 0).toFixed(0)}ms`);

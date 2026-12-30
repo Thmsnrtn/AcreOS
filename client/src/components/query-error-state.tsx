@@ -87,7 +87,7 @@ function getErrorConfig(type: ErrorType, error: Error | null) {
       return {
         icon: WifiOff,
         title: "Offline",
-        description: "Eighty Chains can't reach our servers right now. Check your connection and try again — your data is safe.",
+        description: "RangeMeridian can't reach our servers right now. Check your connection and try again — your data is safe.",
         iconColor: "text-acr-warn",
         bgColor: "from-acr-warn/20 to-acr-warn/5",
       };
@@ -95,7 +95,7 @@ function getErrorConfig(type: ErrorType, error: Error | null) {
       return {
         icon: ServerCrash,
         title: "We're having a moment",
-        description: "Eighty Chains servers hit an issue loading this. Most retries succeed within a few seconds.",
+        description: "RangeMeridian servers hit an issue loading this. Most retries succeed within a few seconds.",
         iconColor: "text-acr-neg",
         bgColor: "from-acr-neg/20 to-acr-neg/5",
       };

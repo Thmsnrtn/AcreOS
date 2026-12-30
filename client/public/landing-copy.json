@@ -8,8 +8,8 @@
     "wedge": "One platform that finds the deals, sends the mail, drafts the replies, closes the deal, and services the note after.",
     "cta1": "Start free — 14 days, no card",
     "cta2": "Watch it run on a real parcel — no signup",
-    "ctaSub": "Bring your county list as a CSV — Eighty Chains reads the columns and skips owners you already have. Deepest in land: every parcel gets a Land Credit Score — a 300–850 read on the parcel itself.",
-    "proof": "Connect your own Twilio, SendGrid, Lob, and property-data accounts — your keys, your invoices; Eighty Chains runs the intelligence over the top. Texts and email to your counterparties always send from your own accounts — only Lob house mail and platform property data run on ours.",
+    "ctaSub": "Bring your county list as a CSV — RangeMeridian reads the columns and skips owners you already have. Deepest in land: every parcel gets a Land Credit Score — a 300–850 read on the parcel itself.",
+    "proof": "Connect your own Twilio, SendGrid, Lob, and property-data accounts — your keys, your invoices; RangeMeridian runs the intelligence over the top. Texts and email to your counterparties always send from your own accounts — only Lob house mail and platform property data run on ours.",
     "agenciesLabel": "The land toolkit — every parcel checked against five federal data sources, free:",
     "agencies": [
       "FEMA",
@@ -41,7 +41,7 @@
       },
       {
         "n": 2,
-        "t": "Eighty Chains does the busy work",
+        "t": "RangeMeridian does the busy work",
         "b": "Replies drafted, your drips sent — overnight, from your own accounts. Every action is logged and reviewable."
       },
       {
@@ -59,7 +59,7 @@
   "day": {
     "eyebrow": "A Tuesday in May",
     "title": "Two versions of the same week.",
-    "sub": "Before Eighty Chains, a typical Tuesday looks like the left column. With Eighty Chains, it looks like the right."
+    "sub": "Before RangeMeridian, a typical Tuesday looks like the left column. With RangeMeridian, it looks like the right."
   },
   "features": {
     "eyebrow": "What's in the box",
@@ -69,7 +69,7 @@
   "data": {
     "eyebrow": "The land toolkit",
     "title": "Premium government data, free.",
-    "sub": "Where Eighty Chains runs deepest for Land Investors: flood, soil, elevation, and wetlands checks on every parcel from public government data — before you ever pay for a data subscription. Paid providers come later, when your deal volume earns them.",
+    "sub": "Where RangeMeridian runs deepest for Land Investors: flood, soil, elevation, and wetlands checks on every parcel from public government data — before you ever pay for a data subscription. Paid providers come later, when your deal volume earns them.",
     "sources": [
       {
         "agency": "FEMA",
@@ -110,7 +110,7 @@
   },
   "cta": {
     "eyebrow": "Ready when you are",
-    "title": "Try Eighty Chains for two weeks.",
+    "title": "Try RangeMeridian for two weeks.",
     "sub": "No card, no calls, no pressure. Every Pro feature during the trial.",
     "cta1": "Start free trial",
     "cta2": "Email us first"
@@ -118,7 +118,7 @@
   "landCreditScore": {
     "eyebrow": "The Land Credit Score",
     "title": "A credit score for the parcel — not the person.",
-    "sub": "Every parcel Eighty Chains touches gets a Land Credit Score: a single 300–850 read, graded A+ through F, of how a piece of land stacks up as an investment. It scores the dirt, not the buyer. It is not a consumer credit report and pulls no personal credit.",
+    "sub": "Every parcel RangeMeridian touches gets a Land Credit Score: a single 300–850 read, graded A+ through F, of how a piece of land stacks up as an investment. It scores the dirt, not the buyer. It is not a consumer credit report and pulls no personal credit.",
     "scaleNote": "300–850 scale · A+ through F · recomputed as the underlying data changes.",
     "dimensionsTitle": "Six weighted dimensions",
     "dimensionsSub": "The score is a weighted blend of six dimensions, drawn from the same government and market data behind every parcel check.",

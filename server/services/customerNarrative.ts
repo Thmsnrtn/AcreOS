@@ -2,7 +2,7 @@
  * Customer Narrative — the per-Land-Investor monthly letter.
  *
  * Mirror of the founder letter, but written for each organization's
- * principal (the Land Investor using Eighty Chains). Generated in Pax's
+ * principal (the Land Investor using RangeMeridian). Generated in Pax's
  * voice — the customer-facing AI copilot that knows their account.
  *
  * Each letter synthesizes the org's past month:
@@ -23,7 +23,7 @@
  * founder-internal.
  *
  * Voice rules (enforced by system prompt):
- *   - "Pax" first-person — never "the Eighty Chains team"
+ *   - "Pax" first-person — never "the RangeMeridian team"
  *   - Land Investors (never real estate professionals, users, or clients)
  *   - Plain English, no CRM jargon
  *   - No competitor references
@@ -50,6 +50,7 @@ import {
   payments,
   churnRiskScores,
 } from "@shared/schema";
+import { countedPayment } from "../storage/countedPayments";
 import { and, desc, eq, gte, lt, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
@@ -256,14 +257,14 @@ export async function deliverCustomerLetter(
 
   const { emailService } = await import("./emailService");
   const html = markdownToEmailHtml(letter.letterMarkdown);
-  const subject = `Your ${new Date(letter.generatedAt).toLocaleString("en-US", { month: "long", year: "numeric" })} at ${org.name ?? "Eighty Chains"}`;
+  const subject = `Your ${new Date(letter.generatedAt).toLocaleString("en-US", { month: "long", year: "numeric" })} at ${org.name ?? "RangeMeridian"}`;
 
   const result = await emailService.sendEmail({
     to: user.email,
     subject,
     html,
     text: letter.letterMarkdown,
-    fromName: "Pax at Eighty Chains",
+    fromName: "Pax at RangeMeridian",
     organizationId,
     tags: { type: "customer_monthly_letter", monthKey },
   });
@@ -413,6 +414,7 @@ async function buildSummary(
             eq(payments.organizationId, orgId),
             gte(payments.createdAt, start),
             lt(payments.createdAt, end),
+            countedPayment(),
           ),
         ),
       db
@@ -554,7 +556,7 @@ function buildFallbackLetter(s: CustomerMonthlySummary): string {
   return [
     `# Your ${s.monthLabel} at ${s.organizationName}`,
     "",
-    `Hi — this is Pax, your AI copilot at Eighty Chains.`,
+    `Hi — this is Pax, your AI copilot at RangeMeridian.`,
     "",
     `## Your month`,
     "",
@@ -562,14 +564,14 @@ function buildFallbackLetter(s: CustomerMonthlySummary): string {
     "",
     s.portfolio.revenueThisMonthCents > 0
       ? `Revenue this month: **$${(s.portfolio.revenueThisMonthCents / 100).toFixed(0)}**.`
-      : `No closed revenue yet this month — that's normal for most Land Investors when ${s.portfolio.dealsInPipeline} deals are still in pipeline.`,
+      : `No closed revenue yet this month. Deals still in the pipeline: ${s.portfolio.dealsInPipeline}.`,
     "",
     `## What I recommend next month`,
     "",
     s.engagement.churnRiskBand === "critical"
       ? `Let's get on a quick call. Your account has a few early warning signals I'd like to walk through — it's easier over a conversation than by email.`
       : s.portfolio.dealsInPipeline > 0
-        ? `Focus on moving your top 3 pipeline deals to the next stage. Deals that sit more than 14 days lose 40% of their close probability.`
+        ? `Focus on moving your top 3 pipeline deals to the next stage. Start with the one that has gone longest without an update.`
         : `Start a new direct-mail campaign if you haven't in the last 30 days. Lead flow is the engine; the rest follows.`,
   ].join("\n");
 }
@@ -601,7 +603,7 @@ function resolveMonth(
 const CUSTOMER_LETTER_SYSTEM_PROMPT = `You are Pax, the Land Investor's AI copilot, writing the monthly letter to the Land Investor about their business.
 
 Voice rules (non-negotiable):
-- First-person "I" as Pax. Never "we" or "the Eighty Chains team" or "the platform."
+- First-person "I" as Pax. Never "we" or "the RangeMeridian team" or "the platform."
 - Refer to the reader as a Land Investor. Never "user," "customer," "client," or "real estate professional."
 - Specific over generic. Cite exact numbers. Never "great month" or "keep up the good work."
 - Unflinching when the data is bad. If deals are drying up, say so — and suggest what to do.

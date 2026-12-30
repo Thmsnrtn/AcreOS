@@ -19,6 +19,8 @@
  */
 
 import { assertOwnerContactAllowed } from "../trust/ownerSuppression";
+import { ProviderNotContactedError } from "../actions/outwardAction";
+import { recipientIsSuppressed } from "../emailSuppressions";
 import { getMailboxAccessToken } from "./clerkMailbox";
 import type { MailboxOAuthProvider } from "@shared/schema";
 
@@ -532,6 +534,12 @@ export async function sendMessage(account: MailboxAccount, input: SendMessageInp
   // Platform-wide owner opt-out (W5a): the org's own mailbox is still an
   // AcreOS send path. Throws before any token is fetched (nothing sent).
   await assertOwnerContactAllowed("email", { email: input.to });
+  // Nor through emailService, which reads the suppression list for every other send.
+  if (await recipientIsSuppressed(input.to)) {
+    throw new ProviderNotContactedError(
+      "Not sent: this address is on the list of people who are not to be emailed. It unsubscribed, complained or does not accept mail.",
+    );
+  }
   const token = await tokenOrThrow(account);
   const sent = account.provider === "gmail" ? await gmailSend(token, input) : await graphSend(token, input);
   return { id: sent.id, outcome: "accepted_by_provider" };

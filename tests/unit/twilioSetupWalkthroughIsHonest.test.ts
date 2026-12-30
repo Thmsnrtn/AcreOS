@@ -1,6 +1,6 @@
 /**
  * The customer Twilio setup walkthrough (founder ruling 2026-12-17:
- * telephony is BYOK; Eighty Chains gives a walkthrough, never the account).
+ * telephony is BYOK; RangeMeridian gives a walkthrough, never the account).
  *
  * The walkthrough is a help-centre guide in client/src/data/help-content-data.ts
  * (served verbatim as /help-content.json — staticDataServedAsData.test.ts pins
@@ -14,7 +14,7 @@
  *      settings tab that holds the A2P guide, and the credential format the
  *      page asks for AND the server validates;
  *   3. no help copy — the whole help population, not just this guide —
- *      says Eighty Chains carries the account, the identity checks, the number or
+ *      says RangeMeridian carries the account, the identity checks, the number or
  *      a shared texting rail.
  */
 import { describe, expect, it } from "vitest";
@@ -93,7 +93,7 @@ describe("every place the walkthrough sends the customer is real", () => {
   });
 });
 
-describe("no help copy says Eighty Chains carries the customer's telephony", () => {
+describe("no help copy says RangeMeridian carries the customer's telephony", () => {
   const population = [
     ...HELP_FEATURE_GUIDES.flatMap((g) => [g.title, g.description, ...g.details]),
     ...HELP_FAQ_ITEMS.flatMap((f) => [f.question, f.answer]),
@@ -107,9 +107,9 @@ describe("no help copy says Eighty Chains carries the customer's telephony", () 
 
   const FORBIDDEN: Array<[string, RegExp]> = [
     ["a shared or platform texting rail", /\b(shared|platform)\b[^.]{0,40}\b(SMS|text(ing)?|call(ing)?|telephony)\b/i],
-    ["Eighty Chains doing the customer's Twilio steps", /\bEighty Chains\b[^.]{0,20}\b(registers|verifies|buys|purchases|provisions|sets up|handles)\b/i],
-    ["a number from Eighty Chains", /\b(Eighty Chains|we)\b[^.]{0,30}\b(gives?|provides?|assigns?)\b[^.]{0,20}\b(phone )?number\b/i],
-    ["texting or calling on Eighty Chains' account", /\bon Eighty Chains'?s?\b[^.]{0,10}\baccount\b/i],
+    ["RangeMeridian doing the customer's Twilio steps", /\bRangeMeridian\b[^.]{0,20}\b(registers|verifies|buys|purchases|provisions|sets up|handles)\b/i],
+    ["a number from RangeMeridian", /\b(RangeMeridian|we)\b[^.]{0,30}\b(gives?|provides?|assigns?)\b[^.]{0,20}\b(phone )?number\b/i],
+    ["texting or calling on RangeMeridian's account", /\bon RangeMeridian'?s?\b[^.]{0,10}\baccount\b/i],
   ];
 
   for (const [what, re] of FORBIDDEN) {
@@ -122,6 +122,6 @@ describe("no help copy says Eighty Chains carries the customer's telephony", () 
   it("the walkthrough says out loud that the account and its checks are the customer's", () => {
     expect(guide!.description).toMatch(/your own Twilio account/);
     expect(guide!.description).toMatch(/Twilio bills you directly/);
-    expect(guide!.details.join(" ")).toMatch(/Eighty Chains never texts or calls from its own account for you, and never verifies or registers with Twilio on your behalf/);
+    expect(guide!.details.join(" ")).toMatch(/RangeMeridian never texts or calls from its own account for you, and never verifies or registers with Twilio on your behalf/);
   });
 });

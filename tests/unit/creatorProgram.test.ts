@@ -41,7 +41,7 @@ describe("the commission rate ships unset", () => {
     expect(conversionDecision({ amountPaidCents: 49_00 }, null)).toEqual({ record: true, status: "rate_unset", commissionBps: null, commissionCents: null });
   });
 
-  it("with a rate, the commission is floor(amount × bps / 10,000) — no rounding up of Eighty Chains' money", () => {
+  it("with a rate, the commission is floor(amount × bps / 10,000) — no rounding up of RangeMeridian's money", () => {
     expect(conversionDecision({ amountPaidCents: 4_999 }, 3_333)).toMatchObject({ commissionCents: 1_666 });
     expect(conversionDecision({ amountPaidCents: 4_900 }, 2_000)).toEqual({ record: true, status: "owed", commissionBps: 2_000, commissionCents: 980 });
   });

@@ -27,6 +27,8 @@ import { assertUserIsOrgMember, isAssignableLeadMember } from "./utils/orgScope"
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId } from "./types/request";
 import { clock } from "./utils/clock";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { tasksVisibleTo } from "./services/recordsForViewer";
 import { assertParentParcelInOrganization } from "./utils/parentParcel";
 
 const router = Router();
@@ -233,6 +235,15 @@ router.post("/deals/update", async (req: AuthenticatedRequest, res: Response) =>
 
 // ─── Tasks ────────────────────────────────────────────────────────────────────
 
+/** Of these tasks, the ones this person may complete. One they may not see is left as it is, like one that is not there. */
+async function mayComplete(req: AuthenticatedRequest, ids: number[]): Promise<number[]> {
+  const viewer = await leadViewerForRequest(req);
+  if (!viewer.scope) return ids;
+  const orgId = getOrganizationId(req);
+  const rows = await db.select().from(tasks).where(and(eq(tasks.organizationId, orgId), inArray(tasks.id, ids)));
+  return (await tasksVisibleTo(orgId, viewer, rows)).map((t) => t.id);
+}
+
 router.post("/tasks/complete", async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orgId = getOrganizationId(req);
@@ -244,7 +255,7 @@ router.post("/tasks/complete", async (req: AuthenticatedRequest, res: Response) 
       .set({ status: "completed", completedAt: clock.now(), updatedAt: clock.now() })
       .where(and(
         eq(tasks.organizationId, orgId),
-        inArray(tasks.id, parsedIds)
+        inArray(tasks.id, await mayComplete(req, parsedIds))
       ));
 
     res.json({ success: true, completed: parsedIds.length });

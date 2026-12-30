@@ -8,7 +8,7 @@ use tauri::{
 
 #[tauri::command]
 fn greet(name: &str) -> String {
-    format!("Hello, {}! Welcome to Eighty Chains.", name)
+    format!("Hello, {}! Welcome to RangeMeridian.", name)
 }
 
 fn main() {
@@ -23,7 +23,7 @@ fn main() {
             let dashboard = MenuItemBuilder::with_id("dashboard", "Dashboard").build(app)?;
             let field_scout = MenuItemBuilder::with_id("field_scout", "Field Scout").build(app)?;
             let separator = PredefinedMenuItem::separator(app)?;
-            let quit = MenuItemBuilder::with_id("quit", "Quit Eighty Chains").build(app)?;
+            let quit = MenuItemBuilder::with_id("quit", "Quit RangeMeridian").build(app)?;
 
             let menu = MenuBuilder::new(app)
                 .item(&dashboard)
@@ -82,5 +82,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Eighty Chains desktop application");
+        .expect("error while running RangeMeridian desktop application");
 }

@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { storage, db } from "./storage";
 import { eq, and } from "drizzle-orm";
 import { notes, notePayoffQuotes, organizations, properties, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import { borrowerLegend } from "@shared/notes/borrowerLegend";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -47,6 +48,7 @@ import {
   COOKIE_NAME as STMT_COOKIE_NAME,
   type BorrowerGrantResolver,
 } from "./services/borrower/statementAccess";
+import { isStillTheBorrower, readStatementScope, statementScope } from "./services/borrower/signedInBorrower";
 import {
   postBorrowerPortalCheckoutPayment,
   servicedNoteTakesPayment,
@@ -86,8 +88,8 @@ import {
   swapCardCheckoutSlot,
   type CheckoutSessionsClient,
 } from "./services/borrower/cardCheckoutGuard";
-import { buildBorrowerPortalLoan, portalMessage, portalPayment } from "./services/borrower/portalView";
-import { BORROWER_LINK_HEADER, type BorrowerPortalServicing } from "@shared/notes/borrowerPortalView";
+import { borrowerAmountDueNow, buildBorrowerPortalLoan, portalMessage, portalPayment } from "./services/borrower/portalView";
+import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, type BorrowerPortalServicing } from "@shared/notes/borrowerPortalView";
 import { lenderServicingPhase, servicingEndedBorrowerMessage } from "./services/borrower/servicingPhase";
 import {
   renderBorrowerStatementPdf,
@@ -104,6 +106,8 @@ import {
 } from "./utils/borrowerSessionSecret";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
+import { isCalendarDate } from "@shared/dates/calendar";
+import { dayIn } from "@shared/dates/periods";
 
 // ─────────────────────────────────────────────────────────────────────
 // Borrower ACH autopay (Wave C — "money moves")
@@ -444,6 +448,14 @@ async function validateBorrowerSession(req: Request, res: Response, next: NextFu
       }
     }
 
+    // The loan's borrower may have changed since: a sign-in is for the person
+    // who made it, not for whoever holds the link.
+    if (!(await isStillTheBorrower(session))) {
+      await storage.deleteBorrowerSession(sessionToken);
+      res.clearCookie('borrower_session');
+      return Errors.unauthorized(res);
+    }
+
     await storage.updateBorrowerSessionAccess(sessionToken);
     (req as BorrowerSessionRequest).borrowerSession = session;
     next();
@@ -653,7 +665,7 @@ export function registerBorrowerRoutes(app: Express): void {
           ) {
             return { ok: false, reason: "email_mismatch" };
           }
-          return { ok: true, scope: `note:${note.id}` };
+          return { ok: true, scope: statementScope(note.id, note.borrowerId) };
         },
       };
 
@@ -753,7 +765,7 @@ export function registerBorrowerRoutes(app: Express): void {
   api.post("/api/borrower/payment", validateBorrowerSession, portalPaymentRateLimiter, async (req, res) => {
     try {
       const session = requireBorrowerSession(req);
-      const { amount } = req.body;
+      const { amount, paying } = req.body;
       
       // Get note by session's noteId
       const noteResults = await db.select().from(notes).where(and(eq(notes.id, session.noteId), liveNote()));
@@ -780,6 +792,20 @@ export function registerBorrowerRoutes(app: Express): void {
       const paymentAmount = amount ? Number(amount) : Number(note.monthlyPayment || 0);
       if (paymentAmount <= 0) {
         return Errors.badRequest(res, "Invalid payment amount");
+      }
+
+      // The amount is the one the page showed, and the page may have been open
+      // for a while. A late fee recorded since then would come out of this
+      // money first, and a payment meant to bring the loan up to date would
+      // leave its last installment unpaid. So the amount is worked out again,
+      // and one that no longer matches charges nothing: the borrower is shown
+      // the new one and decides.
+      if (paying === "payment" || paying === "catch_up") {
+        const { amountDue } = await borrowerAmountDueNow(note);
+        const dueCents = paying === "catch_up" ? amountDue.catchUp?.amountCents : amountDue.paymentCents;
+        if (dueCents !== Math.round(paymentAmount * 100)) {
+          return sendError(res, 409, AMOUNT_DUE_CHANGED, "The amount due has changed since this page was opened.");
+        }
       }
       
       // WHOSE ACCOUNT THIS LANDS IN — the lender's own, or nobody's.
@@ -1708,6 +1734,7 @@ export function registerBorrowerRoutes(app: Express): void {
         propertyAddress: property
           ? [property.address, property.city, property.state, property.zip].filter((x) => x && String(x).trim()).join(", ") || null
           : null,
+        letterDate: todayIso,
         paymentInstructions: null,
       });
       res.setHeader("Content-Type", "application/pdf");
@@ -1739,13 +1766,15 @@ export function registerBorrowerRoutes(app: Express): void {
         typeof req.cookies?.[STMT_COOKIE_NAME] === "string" ? req.cookies[STMT_COOKIE_NAME] : "";
 
       let noteIdFromSession: string | null = null;
+      /** Set when the statement cookie, which names its borrower, is what let them in. */
+      let borrowerIdFromCookie: number | null = null;
 
       // Both paths run their full cryptographic/DB verification on whatever
       // the client sent (empty string verifies to invalid) — the token value
       // never short-circuits a check, it is only ever an input to one.
       if (dbSessionToken !== "") {
         const dbSession = await storage.getBorrowerSession(dbSessionToken);
-        if (dbSession && new Date(dbSession.expiresAt) >= clock.now()) {
+        if (dbSession && new Date(dbSession.expiresAt) >= clock.now() && (await isStillTheBorrower(dbSession))) {
           noteIdFromSession = String(dbSession.noteId);
         }
       }
@@ -1754,8 +1783,10 @@ export function registerBorrowerRoutes(app: Express): void {
       // secret; unconfigured, that path simply does not authenticate.
       if (noteIdFromSession === null && isStatementPortalConfigured()) {
         const verified = verifyBorrowerSession(stmtCookie, ip);
-        if (verified.valid && verified.statementSetScope?.startsWith("note:")) {
-          noteIdFromSession = verified.statementSetScope.slice("note:".length);
+        const scope = verified.valid ? readStatementScope(verified.statementSetScope) : null;
+        if (scope) {
+          noteIdFromSession = String(scope.noteId);
+          borrowerIdFromCookie = scope.borrowerId;
         }
       }
 
@@ -1777,6 +1808,9 @@ export function registerBorrowerRoutes(app: Express): void {
       if (!note) {
         return Errors.notFound(res, "Loan");
       }
+      if (borrowerIdFromCookie !== null && note.borrowerId !== borrowerIdFromCookie) {
+        return Errors.unauthorized(res);
+      }
 
       // Borrower context for the statement payload (no email check —
       // already done at session-mint time).
@@ -1795,15 +1829,15 @@ export function registerBorrowerRoutes(app: Express): void {
       const org = await storage.getOrganization(note.organizationId);
       
       // Filter payments by date range if provided
-      let filteredPayments = allPayments.filter(p => p.status === 'completed');
-      if (startDate) {
-        const start = new Date(startDate as string);
-        filteredPayments = filteredPayments.filter(p => new Date(p.paymentDate) >= start);
+      let filteredPayments = allPayments.filter(paymentCounts);
+      // By calendar day where the lender is, both ends included: the last day
+      // was dropped whole, because "through December 31" stopped as it began.
+      const paidOn = (p: { paymentDate: Date }) => dayIn(new Date(p.paymentDate), org?.timezone);
+      for (const day of [startDate, endDate]) {
+        if (day && !(typeof day === "string" && isCalendarDate(day))) return Errors.badRequest(res, "startDate and endDate must be real dates (YYYY-MM-DD)");
       }
-      if (endDate) {
-        const end = new Date(endDate as string);
-        filteredPayments = filteredPayments.filter(p => new Date(p.paymentDate) <= end);
-      }
+      if (startDate) filteredPayments = filteredPayments.filter((p) => paidOn(p) >= String(startDate).slice(0, 10));
+      if (endDate) filteredPayments = filteredPayments.filter((p) => paidOn(p) <= String(endDate).slice(0, 10));
       
       // Calculate totals
       const sumDollars = (amounts: Array<string | number | null>) =>
@@ -1885,7 +1919,7 @@ export function registerBorrowerRoutes(app: Express): void {
           nextPaymentAmount: Number(note.monthlyPayment),
           autopayEnabled: note.autoPayEnabled || false,
           payments: filteredPayments.map(p => ({
-            date: p.paymentDate,
+            date: paidOn(p),
             amount: Number(p.amount),
             principal: Number(p.principalAmount),
             interest: Number(p.interestAmount),

@@ -45,10 +45,10 @@ export const REVENUE_TRIGGER_LADDER: ReadonlyArray<{
 /** Posted revenue over the trailing 30 days — revenue, not a run rate. */
 export async function trailing30dRevenueCents(): Promise<number> {
   const since = new Date(clock.nowMs() - 30 * 24 * 60 * 60 * 1000);
-  // Platform-wide by definition: Eighty Chains' own subscription revenue across all
+  // Platform-wide by definition: RangeMeridian's own subscription revenue across all
   // orgs, read only by the founder surfaces (founder-guarded router, founder
   // chat).
-  const [row] = await unscopedForPlatformOps("founder scale-up triggers: Eighty Chains revenue across all orgs")
+  const [row] = await unscopedForPlatformOps("founder scale-up triggers: RangeMeridian revenue across all orgs")
     .select({ total: sum(financialLedger.amountCents).mapWith(Number) })
     .from(financialLedger)
     .where(and(eq(financialLedger.book, "platform"), eq(financialLedger.category, "revenue"), gte(financialLedger.postedAt, since)));

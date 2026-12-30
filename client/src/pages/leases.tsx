@@ -45,6 +45,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { PAST_END_CHOICES, pastEndFact, soldPropertyFact, type LeaseOnSoldProperty, type LeasePastEnd } from "@shared/rental/leasePastEnd";
 import { Link, useSearch } from "wouter";
 import { Building2, FileText, PlusCircle } from "lucide-react";
 
@@ -67,9 +68,9 @@ import { LEASE_STATE_CODES, type LeaseRefusal, parseYearBuilt, postJson, refusal
 import { PropertyCombobox, propertyLabel } from "@/components/property-combobox";
 import { usePropertiesByIds, useProperty, usePropertySearch } from "@/hooks/use-properties";
 import {
-  isLeadPaintRefusal, LEAD_PAINT_UNCHECKED, LeadPaintActivationDialog, MissingYearBuilt,
+  isLeadPaintRefusal, LEAD_PAINT_UNCHECKED, LeadPaintActivationDialog, LeadPaintNotConfirmed, MissingYearBuilt,
 } from "@/components/rentals/lead-paint";
-import { LEAD_PAINT_CUTOFF_YEAR, leadPaintRuleUnknown } from "@shared/rental/leadPaint";
+import { LEAD_PAINT_CUTOFF_YEAR, leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { api } from "@shared/routes";
 import { LeaseRowActions } from "@/components/rentals/lease-row-actions";
 import { UnitsPanel } from "@/components/rentals/units-panel";
@@ -92,6 +93,14 @@ interface Lease {
   isSection8: boolean;
   state: string;
   versionNumber: number;
+  /** Property, unit and tenants, named by the server. */
+  label?: string;
+  /** Set while the lease is active past its end date. */
+  pastEnd?: LeasePastEnd | null;
+  /** Set while the lease is still charging on a property marked sold. */
+  soldProperty?: LeaseOnSoldProperty | null;
+  /** When the lead-paint disclosure was confirmed; null until it is. */
+  leadPaintDisclosureAttachedAt?: string | null;
 }
 
 /** What the server says about a lease it just created or activated. */
@@ -139,7 +148,7 @@ function statusTone(s: string): "default" | "secondary" | "outline" | "destructi
 }
 
 export default function LeasesPage() {
-  useDocumentTitle("Leases — Eighty Chains");
+  useDocumentTitle("Leases — RangeMeridian");
   const { toast } = useToast();
   // `?tab=units` deep-links the inventory surface (and `?tab=bookings` the short-term-rental
   // Bookings ledger — the STR onboarding finish lands there) — the occupancy refusal
@@ -484,7 +493,7 @@ export default function LeasesPage() {
                   {yearBuilt.kind === "invalid"
                     ? "Enter a four-digit year, or leave it blank."
                     : yearBuilt.kind === "blank"
-                      ? "Leave blank if you don't know. Eighty Chains then can't check the lead-paint rule for homes built before 1978."
+                      ? "Leave blank if you don't know. RangeMeridian then can't check the lead-paint rule for homes built before 1978."
                       : yearBuilt.year < LEAD_PAINT_CUTOFF_YEAR
                         ? "Built before 1978: you will confirm the lead-paint disclosure when you activate this lease. The year is saved to the property."
                         : "The year is saved to the property."}
@@ -571,7 +580,19 @@ export default function LeasesPage() {
                     </td>
                     <td className="px-3 py-2"><Badge variant={statusTone(l.status)} className="text-xs">{l.status.replace(/_/g, " ")}</Badge></td>
                     <td className="px-3 py-2">{l.startDate}</td>
-                    <td className="px-3 py-2">{l.endDate ?? "month-to-month"}</td>
+                    <td className="px-3 py-2">
+                      {l.endDate ?? "month-to-month"}
+                      {l.pastEnd && (
+                        <p className="mt-1 max-w-xs text-xs text-acr-warning" data-testid={`lease-past-end-${l.id}`}>
+                          {pastEndFact(l.pastEnd)} {PAST_END_CHOICES}
+                        </p>
+                      )}
+                      {l.soldProperty && (
+                        <p className="mt-1 max-w-xs text-xs text-acr-warning" data-testid={`lease-sold-${l.id}`}>
+                          {soldPropertyFact(l.soldProperty)}
+                        </p>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-right">{fmtUsd(l.monthlyRentCents)}</td>
                     <td className="px-3 py-2 text-xs space-x-1">
                       {l.isSection8 && <Badge variant="default" className="text-micro">Sec 8</Badge>}
@@ -623,15 +644,16 @@ export default function LeasesPage() {
                           )}
                         </div>
                       ) : null}
+                      {!isCommercial && l.status === "active" && l.leadPaintDisclosureAttachedAt === null
+                        && leaseProperties.data?.get(l.propertyId) && propertyNeedsLeadPaintDisclosure(leaseProperties.data.get(l.propertyId)!) && (
+                        <LeadPaintNotConfirmed leaseId={l.id} name={l.label ?? "This lease"} />
+                      )}
                       {/* Always mounted, so the result of ending or renewing
                           stays on screen after the row's status changes. */}
                       <LeaseRowActions
                         lease={l}
                         isCommercial={isCommercial}
-                        name={[
-                          leaseProperties.data?.get(l.propertyId) ? propertyLabel(leaseProperties.data.get(l.propertyId)!) : null,
-                          l.unitLabel ? `unit ${l.unitLabel}` : null,
-                        ].filter(Boolean).join(", ") || "this lease"}
+                        name={l.label ?? "This lease"}
                       />
                     </td>
                   </tr>

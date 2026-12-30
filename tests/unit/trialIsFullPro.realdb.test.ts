@@ -204,7 +204,7 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     expect(during.pool).toBe(TIER_LIMITS.free.creditPool);
     expect(during.ceilings).toMatchObject({ dailyCents: 200, monthlyCents: 2000 });
     expect(during.mrr).toBe(0);
-    // Its own AI key is a feature it may use: that spend is not Eighty Chains'.
+    // Its own AI key is a feature it may use: that spend is not RangeMeridian's.
     expect((await usageLimits.checkAiTurnGate(orgId)).byokAvailable).toBe(true);
     await closeWindow();
     expect(await read()).toEqual(during);
@@ -250,15 +250,17 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
   });
 
   it("an own provider key can be connected in the trial, and still seen and removed after it", async () => {
-    const connect = () => request(app).post("/api/byok").set(as).send({ channel: "mapbox", plaintext: "pk.trial-test-key", requireValidation: false });
+    // Lob, not Mapbox (2026-12-28): the app reads no customer's Mapbox key, so
+    // connecting one is refused in every plan (ownKeysReallyConnect).
+    const connect = () => request(app).post("/api/byok").set(as).send({ channel: "lob", plaintext: "test_trial-key", requireValidation: false });
     const first = await connect();
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     await closeWindow();
     const list = await request(app).get("/api/byok").set(as);
     expect(list.status).toBe(200);
-    expect(list.body.channels.find((c: { channel: string }) => c.channel === "mapbox").status).toBe("byok");
+    expect(list.body.channels.find((c: { channel: string }) => c.channel === "lob").status).toBe("byok");
     expect((await connect()).status).toBe(403);
-    expect((await request(app).delete("/api/byok/mapbox").set(as)).status).toBe(200);
+    expect((await request(app).delete("/api/byok/lob").set(as)).status).toBe(200);
   });
 
   it("startTrial opens the window and leaves the stored plan alone; a second trial is refused", async () => {
@@ -294,8 +296,8 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     await runTrialExpiryCycle();
     const mine = () => h.mails.filter((m) => String(m.to).includes(tag)).map((m) => [m.to, m.subject, m.purpose]);
     expect(mine().sort()).toEqual([
-      [`ended.${tag}@trial-pro.test`, "Your Eighty Chains trial has ended", "system"],
-      [`ending.${tag}@trial-pro.test`, "Your Eighty Chains trial ends within a day", "system"],
+      [`ended.${tag}@trial-pro.test`, "Your RangeMeridian trial has ended", "system"],
+      [`ending.${tag}@trial-pro.test`, "Your RangeMeridian trial ends within a day", "system"],
     ]);
     const endedMail = h.mails.find((m) => String(m.to).startsWith("ended."))!;
     expect(endedMail.html).toContain("Free allows 50 leads, 3 properties and 2 notes");

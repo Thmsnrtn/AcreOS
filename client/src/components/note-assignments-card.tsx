@@ -5,7 +5,7 @@
  * for selling the note to another investor. Uses the existing PDF
  * download pattern (base64 → blob).
  *
- * Linnea: "If Eighty Chains can produce a state-correct Assignment + Allonge
+ * Linnea: "If RangeMeridian can produce a state-correct Assignment + Allonge
  * with the original note attached and route it to the title company,
  * I'd pay for that alone." This ships the generic-template version;
  * state-specific recordable forms ride a separate workstream.
@@ -33,6 +33,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface Assignment {
   id: string;
@@ -144,7 +145,7 @@ export function NoteAssignmentsCard({ noteId, noteNumber }: { noteId: string; no
         <p className="text-xs text-muted-foreground mt-4 flex items-start gap-1.5">
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Generic template, in the usual allonge-and-assignment form. Eighty Chains does
+            Generic template, in the usual allonge-and-assignment form. RangeMeridian does
             not determine that this document is legally sufficient, recordable, or
             enforceable in any state or county — have it reviewed by your own
             attorney and verify local recording requirements before submitting it
@@ -176,13 +177,13 @@ function GenerateAssignmentDialog({ open, onOpenChange, noteId, noteNumber }: {
   const [assigneeState, setAssigneeState] = useState("");
   const [assigneeZip, setAssigneeZip] = useState("");
   const [salePrice, setSalePrice] = useState("");
-  const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [saleDate, setSaleDate] = useState(() => todayForInput());
   const [state, setState] = useState("");
 
   const reset = () => {
     setAssigneeName(""); setAssigneeLine1(""); setAssigneeCity("");
     setAssigneeState(""); setAssigneeZip(""); setSalePrice("");
-    setSaleDate(new Date().toISOString().slice(0, 10)); setState("");
+    setSaleDate(todayForInput()); setState("");
   };
 
   const generateMutation = useMutation({

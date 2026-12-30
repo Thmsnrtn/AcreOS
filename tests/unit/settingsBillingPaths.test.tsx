@@ -47,7 +47,7 @@ const price = (id: string, unit_amount: number, interval: "month" | "year") => (
 });
 const product = (tier: Tier, opts: { annual?: boolean; extra?: ReturnType<typeof price>[] } = {}) => ({
   id: `prod_${tier}`,
-  name: `Eighty Chains ${tier[0].toUpperCase()}${tier.slice(1)}`,
+  name: `RangeMeridian ${tier[0].toUpperCase()}${tier.slice(1)}`,
   description: null,
   active: true,
   metadata: { tier, acreos_product: "true" },

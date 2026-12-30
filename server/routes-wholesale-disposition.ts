@@ -32,6 +32,8 @@ import { isCalendarDate } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { buildDispositionPacket, DispositionRefusal, recordWholesaleOutcome } from "./services/wholesale/disposition";
 import { createSellerFollowUp, listSellerFollowUps, previewSellerFollowUp } from "./services/wholesale/sellerFollowUps";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 const router = Router();
 
@@ -93,6 +95,7 @@ router.get("/deals/:dealId/seller-follow-ups/preview", async (req: Authenticated
     if (dealId === null) return Errors.badRequest(res, "Invalid deal id");
     const templateId = Number(typeof req.query.templateId === "string" ? req.query.templateId : NaN);
     if (!Number.isInteger(templateId) || templateId <= 0) return Errors.badRequest(res, "Choose a follow-up template (templateId)");
+    if (!(await mayOpenRecord(organizationId, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
     res.json(await previewSellerFollowUp(organizationId, dealId, templateId, clock.now()));
   } catch (err) {
     if (err instanceof DispositionRefusal) return refuse(res, err);
@@ -115,6 +118,7 @@ router.post("/deals/:dealId/seller-follow-ups", async (req: AuthenticatedRequest
     if (dealId === null) return Errors.badRequest(res, "Invalid deal id");
     const parsed = sellerFollowUpSchema.safeParse(req.body);
     if (!parsed.success) return Errors.validationFailed(res, parsed.error);
+    if (!(await mayOpenRecord(organizationId, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
     res.json(await createSellerFollowUp(organizationId, userId, dealId, parsed.data, clock.now()));
   } catch (err) {
     if (err instanceof DispositionRefusal) return refuse(res, err);
@@ -127,6 +131,7 @@ router.get("/deals/:dealId/seller-follow-ups", async (req: AuthenticatedRequest,
     const organizationId = getOrganizationId(req);
     const dealId = dealIdOf(req);
     if (dealId === null) return Errors.badRequest(res, "Invalid deal id");
+    if (!(await mayOpenRecord(organizationId, await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
     res.json(await listSellerFollowUps(organizationId, dealId));
   } catch (err) {
     if (err instanceof DispositionRefusal) return refuse(res, err);

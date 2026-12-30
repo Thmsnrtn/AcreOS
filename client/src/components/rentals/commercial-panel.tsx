@@ -27,7 +27,7 @@
  *
  * MONEY POSTURE (founder ruling "be the rail, not the provider") — nothing here
  * moves, holds or collects a cent. A CAM statement is a document the landlord
- * sends on their own; Eighty Chains posts no charge from it.
+ * sends on their own; RangeMeridian posts no charge from it.
  */
 
 import { useState } from "react";
@@ -51,6 +51,7 @@ import {
   PROPERTY_EXPENSE_CATEGORY_LABELS,
   isOperatingCategory,
 } from "@shared/rental/propertyExpense";
+import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
 import { effectiveBaseRentForMonth, type RentScheduleStepInput } from "@shared/rental/rentEscalation";
 
 type LeaseType = CommercialLeaseType;
@@ -140,7 +141,7 @@ export function CommercialPanel() {
           </CardTitle>
           <CardDescription>
             Record the lease's commercial terms, its rent steps and its CAM pools. Every figure here is
-            computed from what you recorded; where an input is missing Eighty Chains says so instead of guessing.
+            computed from what you recorded; where an input is missing RangeMeridian says so instead of guessing.
             Nothing here bills or collects — you send statements and charges on your own.
           </CardDescription>
         </CardHeader>
@@ -149,7 +150,7 @@ export function CommercialPanel() {
             id="commercial-lease"
             label="Lease"
             value={leaseId}
-            options={all.map((l) => [l.id, `Property #${l.propertyId}${l.unitLabel ? ` · ${l.unitLabel}` : ""} · ${l.status.replace(/_/g, " ")}`])}
+            options={all.map((l) => [l.id, `${l.label ?? LEASE_NAME_MISSING} · ${l.status.replace(/_/g, " ")}`])}
             onChange={setLeaseId}
           />
           <p className="mt-3 text-sm">
@@ -374,7 +375,7 @@ function CamCard({ lease }: { lease: CommercialLease }) {
         <CardDescription>
           A pool names which recorded expenses (Expenses tab) are recoverable for this property over a
           period. Reconciling computes this lease's share of them and what is owed against what was
-          billed. The statement is yours to send; Eighty Chains posts no charge.
+          billed. The statement is yours to send; RangeMeridian posts no charge.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -447,7 +448,7 @@ function PoolRow({ pool, leaseId }: { pool: CamPool; leaseId: string }) {
       ) : mine ? (
         <div>
           <p className="text-xs text-muted-foreground">
-            {mine.generatedBy === "engine" ? "Computed by Eighty Chains" : "Entered by hand (not computed by Eighty Chains)"}
+            {mine.generatedBy === "engine" ? "Computed by RangeMeridian" : "Entered by hand (not computed by RangeMeridian)"}
             {mine.generatedAt ? ` on ${mine.generatedAt.slice(0, 10)}` : ""} — frozen as generated.
           </p>
           {mine.statementMarkdown && (

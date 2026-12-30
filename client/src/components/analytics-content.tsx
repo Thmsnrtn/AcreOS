@@ -24,6 +24,7 @@ import { CartesianChart, PieChart as KitPieChart } from "@/components/ui/chart";
 import { chartColor, chartPalette } from "@/lib/chartPalette";
 import { CHART_MUTED } from "@/lib/chart-colors";
 import { NO_REPLIES_LOGGED } from "@shared/outreach/campaignReplies";
+import { todayForInput } from "@/lib/calendar-date";
 // CVD-safe Wong palette (WCAG 2.2 SC 1.4.11). Pair with strokeDash/shape for grayscale.
 const COLORS = chartPalette;
 
@@ -302,7 +303,7 @@ export function AnalyticsContent() {
   // raw 400 JSON. The route it fell through to was itself a placeholder that only
   // ever returned {"message":"PDF export is a premium feature…"}. There was no
   // real report export to wire up — so rather than resurrect a stub or open a
-  // broken tab, this exports the data Eighty Chains already has loaded on this page.
+  // broken tab, this exports the data RangeMeridian already has loaded on this page.
   // Real, honest, and no server round-trip. (A true multi-page PDF export can
   // replace this later; server/services/reportPdfService.ts is the starting
   // point, but it currently has no analytics generator and no mounted route.)
@@ -353,7 +354,7 @@ export function AnalyticsContent() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `eighty-chains-analytics-${dateRange}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `rangemeridian-analytics-${dateRange}-${todayForInput()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

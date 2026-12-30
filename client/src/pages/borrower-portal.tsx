@@ -29,7 +29,7 @@ import { calendarDaysUntil, formatCalendarDate, formatCalendarDateLong } from "@
 // Statement PDFs are rendered on the server (BD-1): the portal asks
 // /api/borrower/statements/generate?format=pdf and downloads the result.
 // jsPDF no longer ships to the browser at all.
-import { BORROWER_LINK_HEADER, type BorrowerPortalLoan, type BorrowerPortalMessage } from "@shared/notes/borrowerPortalView";
+import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, type BorrowerPortalLoan, type BorrowerPortalMessage, type BorrowerPortalPaying } from "@shared/notes/borrowerPortalView";
 import { LegalDocReadAloud } from "@/components/LegalDocReadAloud";
 import { StatementsPanel } from "@/components/borrower/StatementsPanel";
 // The S-1 borrower letter (P2-6 S2) loads only when its tab is opened: a
@@ -385,7 +385,7 @@ function PortalLoadingSkeleton() {
         <div className="max-w-5xl mx-auto px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3">
             <Building className="w-5 h-5 sm:w-6 sm:h-6 text-primary" aria-hidden="true" />
-            <span className="font-bold text-base sm:text-lg">Eighty Chains portal</span>
+            <span className="font-bold text-base sm:text-lg">RangeMeridian portal</span>
           </div>
           <Skeleton className="h-6 w-20 rounded-full" announce announceText="Loading your loan" />
         </div>
@@ -476,8 +476,8 @@ function LenderServicingNotice({
         </AlertTitle>
         <AlertDescription className="text-acr-warn/80 dark:text-acr-warn/80">
           {ended
-            ? `${lenderName} no longer services this loan through Eighty Chains, so payments can't be made here. Contact ${lenderName} to arrange how to pay them. Your loan terms, balance and payment history are unchanged.`
-            : `${lenderName} is moving servicing of this loan away from Eighty Chains. You can keep paying here, and autopay keeps running, until ${until}. After that, contact ${lenderName} to arrange how to pay them directly.`}
+            ? `${lenderName} no longer services this loan through RangeMeridian, so payments can't be made here. Contact ${lenderName} to arrange how to pay them. Your loan terms, balance and payment history are unchanged.`
+            : `${lenderName} is moving servicing of this loan away from RangeMeridian. You can keep paying here, and autopay keeps running, until ${until}. After that, contact ${lenderName} to arrange how to pay them directly.`}
         </AlertDescription>
       </Alert>
     </div>
@@ -485,16 +485,16 @@ function LenderServicingNotice({
 }
 
 function BorrowerLandingPage() {
-  useDocumentTitle("Borrower portal — Eighty Chains");
+  useDocumentTitle("Borrower portal — RangeMeridian");
   return (
     <div className="min-h-[100dvh] bg-gradient-to-br from-acr-portal-from to-acr-portal-to flex items-center justify-center p-4">
-      <h1 className="sr-only">Eighty Chains borrower portal</h1>
+      <h1 className="sr-only">RangeMeridian borrower portal</h1>
       <Card className="w-full max-w-lg floating-window text-center">
         <CardHeader>
           <div className="mx-auto mb-4 p-4 rounded-full bg-primary/10">
             <Building className="w-10 h-10 text-primary" aria-hidden="true" />
           </div>
-          <CardTitle className="text-2xl">Eighty Chains borrower portal</CardTitle>
+          <CardTitle className="text-2xl">RangeMeridian borrower portal</CardTitle>
           <CardDescription className="text-base">
             Access your loan information and make payments securely.
           </CardDescription>
@@ -715,7 +715,7 @@ function BorrowerDashboard({
     }
   };
   
-  const handleMakePayment = async (dollars: number) => {
+  const handleMakePayment = async (dollars: number, paying: BorrowerPortalPaying) => {
     // Nothing owed is nothing to charge. The server reads an amount of 0 as
     // "not given" and would charge the full monthly payment.
     if (dollars <= 0) return;
@@ -725,7 +725,7 @@ function BorrowerDashboard({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
-        body: JSON.stringify({ amount: dollars }),
+        body: JSON.stringify({ amount: dollars, paying }),
       });
       
       if (res.ok) {
@@ -735,6 +735,18 @@ function BorrowerDashboard({
         }
       } else {
         const data = await res.json();
+        if (data.error === AMOUNT_DUE_CHANGED) {
+          // Show the new amount before anything is charged; paying it is the
+          // borrower's next click, never ours.
+          const refreshed = await refreshLoan();
+          setPaymentStatusMessage({
+            type: 'error',
+            message: refreshed
+              ? "The amount due changed while this page was open, so no card was charged. The new amount is shown below. Check it, then choose Pay again."
+              : "The amount due changed while this page was open, so no card was charged. Reload this page to see the new amount.",
+          });
+          return;
+        }
         setPaymentStatusMessage({
           type: 'error',
           message: (data.message || "We couldn't start your payment right now.") + " No card was charged — please try again.",
@@ -1076,7 +1088,7 @@ function BorrowerDashboard({
           <div className="flex items-center gap-2 sm:gap-3">
             <Building className="w-5 h-5 sm:w-6 sm:h-6 text-primary" aria-hidden="true" />
             <div>
-              <span className="font-bold text-base sm:text-lg">Eighty Chains portal</span>
+              <span className="font-bold text-base sm:text-lg">RangeMeridian portal</span>
               <p className="text-xs sm:text-sm text-muted-foreground hidden sm:block">
                 Welcome, <span className="font-medium text-foreground">{borrowerName}</span>
               </p>
@@ -1114,7 +1126,7 @@ function BorrowerDashboard({
       <LenderServicingNotice servicing={data.servicing} lenderName={collectorName} />
 
       {/* Standing legend, addressed to the borrower (N-G7): the lender keeps
-          this account, Eighty Chains is the software it uses and holds no payment,
+          this account, RangeMeridian is the software it uses and holds no payment,
           and a figure that looks wrong is a question for the lender. The
           operator-side "worksheet" legend told a borrower the figures came
           from "data you provided". */}
@@ -1212,7 +1224,7 @@ function BorrowerDashboard({
                 <Button
                   size="lg"
                   className="w-full sm:w-auto text-lg px-8 py-6"
-                  onClick={() => handleMakePayment(amountDueDollars)}
+                  onClick={() => handleMakePayment(amountDueDollars, "payment")}
                   disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
                   data-testid="button-make-payment"
                   variant={autopayEnabled && autopayArmed ? "outline" : "default"}
@@ -1229,7 +1241,7 @@ function BorrowerDashboard({
                     size="lg"
                     variant="outline"
                     className="w-full sm:w-auto tabular-nums"
-                    onClick={() => handleMakePayment(catchUp.amountCents / 100)}
+                    onClick={() => handleMakePayment(catchUp.amountCents / 100, "catch_up")}
                     disabled={isProcessingPayment || paymentsClosed}
                     data-testid="button-pay-catch-up"
                   >
@@ -1243,12 +1255,12 @@ function BorrowerDashboard({
                     Authorize bank autopay below to have each payment collected automatically.
                   </p>
                 )}
-                {/* WHO IS COLLECTING. The portal carries Eighty Chains branding, but
+                {/* WHO IS COLLECTING. The portal carries RangeMeridian branding, but
                     the charge is a direct charge on the lender's own payment
-                    account — Eighty Chains never holds this money and takes no cut of
+                    account — RangeMeridian never holds this money and takes no cut of
                     it. Saying so at the pay button, not buried in a footer. */}
                 <p className="text-xs text-center text-muted-foreground max-w-xs">
-                  Payments are collected by {collectorName}. Eighty Chains is the software your lender uses
+                  Payments are collected by {collectorName}. RangeMeridian is the software your lender uses
                   &mdash; it doesn&rsquo;t hold your payment or take a share of it.
                 </p>
               </div>
@@ -1551,7 +1563,7 @@ function BorrowerDashboard({
                       subtitle="Once your first payment goes through, it shows up here with exactly how it was applied — principal, interest, and your new balance."
                       cta={{
                         label: "Make my first payment",
-                        onClick: () => handleMakePayment(amountDueDollars),
+                        onClick: () => handleMakePayment(amountDueDollars, "payment"),
                         "data-testid": "empty-payments-pay",
                       }}
                       actionIcon={null}
@@ -2087,7 +2099,7 @@ function BorrowerDashboard({
           <Button
             variant="ghost"
             className="flex flex-col items-center gap-1 h-auto py-2 min-h-14"
-            onClick={() => handleMakePayment(amountDueDollars)}
+            onClick={() => handleMakePayment(amountDueDollars, "payment")}
             disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
             data-testid="mobile-button-pay"
           >

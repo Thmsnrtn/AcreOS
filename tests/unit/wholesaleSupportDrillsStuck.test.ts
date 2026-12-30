@@ -138,7 +138,7 @@ describe("W8 drill 2d — a blast starves without the org's OWN email identity (
 
   it("the warning words a support answer quotes say whose identity it must be — verbatim", () => {
     expect(src).toContain("buyer blasts go out under your own sending identity");
-    expect(src).toContain("Eighty Chains does not email your buyers from its own address");
+    expect(src).toContain("RangeMeridian does not email your buyers from its own address");
     // The preview surfaces the same warning where the operator composes.
     expect(src).toContain("sendingIdentityWarning: identityWarning");
   });
@@ -378,7 +378,7 @@ describe("W8 drill 3 — the real support switch: the wholesale reads run and gr
     expect(r.data.signedCount).toBe(1);
     expect(r.data.signedFeeCents).toBe(1_200_000);
     expect(r.data.signedFee).toBe("$12,000");
-    expect(r.data.coverage).toContain("An assignment fee is a RECORD of the fee in the contract — Eighty Chains holds and moves no money.");
+    expect(r.data.coverage).toContain("An assignment fee is a RECORD of the fee in the contract — RangeMeridian holds and moves no money.");
     const p = H.wheres.filter((w) => w.table === "contract_assignments").flatMap((w) => params(w.cond));
     expect(p).toContain(7);
   });

@@ -175,13 +175,32 @@ afterEach(() => {
 // ── buildStatementEmail (pure) ──────────────────────────────────────────
 
 describe("buildStatementEmail — pure body composition", () => {
-  it("sets the subject to 'Your Eighty Chains statement for [Month Year] is ready'", () => {
+  // Until 2026-12-28 the subject, the first line and the heading said RangeMeridian,
+  // a name the borrower has never heard.
+  it("carries the lender's name where the borrower looks: subject, first line and heading", () => {
     const built = buildStatementEmail({
       borrowerFirstName: "Sam",
       orgName: "Acme Lender",
       statement: { id: "stmt-1", cycleStart: "2026-06-01", dueDate: "2026-07-01", amountDueCents: 50_000 },
     });
-    expect(built.subject).toBe("Your Eighty Chains statement for June 2026 is ready");
+    expect(built.subject).toBe("Your June 2026 statement from Acme Lender is ready");
+    expect(built.text).toContain("Your June 2026 statement from Acme Lender is ready in your borrower portal.");
+    const heading = built.html.split("</span>")[0].split(">").pop();
+    expect(heading).toBe("Acme Lender");
+    // Ours stays in the small print only.
+    const [letter] = built.html.split("Sent by");
+    expect(letter).not.toContain("RangeMeridian");
+  });
+
+  it("a name with HTML in it is shown as text", () => {
+    const built = buildStatementEmail({
+      borrowerFirstName: "<b>Sam</b>",
+      orgName: "Smith & <i>Sons</i>",
+      statement: { id: "stmt-1", cycleStart: "2026-06-01", dueDate: "2026-07-01", amountDueCents: 50_000 },
+    });
+    expect(built.html).toContain("Smith &amp; &lt;i&gt;Sons&lt;/i&gt;");
+    expect(built.html).not.toMatch(/<i>|<b>/);
+    expect(built.subject).toContain("Smith & <i>Sons</i>");
   });
 
   it("includes the borrower's first name in the greeting when provided", () => {
@@ -244,7 +263,7 @@ describe("notifyStatementGenerated — send + persist", () => {
   it("marks the row SENT on success — the carrier accepted it, nobody observed delivery", async () => {
     // WAS `expect(stored.deliveryStatus).toBe("delivered")`, which pinned the
     // defect as the contract. `result.success` is SES accepting a
-    // SendRawEmailCommand — custody, not receipt — and nothing in Eighty Chains
+    // SendRawEmailCommand — custody, not receipt — and nothing in RangeMeridian
     // consumes a bounce or delivery notification, so "delivered" asserted an
     // observation that never happened and could never be corrected. On a
     // §1026.41 statement that is a regulated record claiming an unseen event,
@@ -315,6 +334,8 @@ describe("notifyStatementGenerated — send + persist", () => {
     expect(call.subject).toContain("June 2026");
     expect(call.organizationId).toBe(7);
     expect(call.text).toContain("June 2026");
+    // The lender's saved name, in the mail that is really sent.
+    for (const part of [call.subject, call.text, call.html]) expect(part).toContain("Acme Lender");
     expect(call.html).toContain("June 2026");
     // Per Beatrice: no PDF attachment — link only.
     expect(call.html.toLowerCase()).not.toContain("base64,");

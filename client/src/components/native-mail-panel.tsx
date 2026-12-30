@@ -134,14 +134,14 @@ function MailboxSettingsDialog({ mailbox }: { mailbox: MailboxRow }) {
             <Textarea
               id={sigId}
               rows={3}
-              placeholder="— Sent from Eighty Chains"
+              placeholder="— Sent from RangeMeridian"
               aria-describedby={`${sigId}-hint`}
               value={signature}
               onChange={(e) => setSignature(e.target.value)}
               data-testid="input-mailbox-signature"
             />
             <p id={`${sigId}-hint`} className="text-xs text-muted-foreground">
-              Added to the end of every reply you send from this mailbox in Eighty Chains.
+              Added to the end of every reply you send from this mailbox in RangeMeridian.
             </p>
           </div>
         </div>
@@ -452,7 +452,7 @@ export function NativeMailPanel() {
         <EmptyState
           icon={Mail}
           headline="Connect your business inbox"
-          subtitle="Link your own Gmail or Outlook and Eighty Chains becomes the intelligent inbox over it — your account, your mail, no copy kept here."
+          subtitle="Link your own Gmail or Outlook and RangeMeridian becomes the intelligent inbox over it — your account, your mail, no copy kept here."
           cta={{
             label: "Connect a mailbox",
             href: "/settings/byok",

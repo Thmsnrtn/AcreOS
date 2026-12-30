@@ -58,7 +58,7 @@
  * sends nothing.
  */
 
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "../../db";
 import {
@@ -73,6 +73,7 @@ import {
   tenants,
   activityEvents,
   aiConversations,
+  aiMessages,
   borrowerMessages,
   borrowerPaymentProfiles,
   borrowerSessions,
@@ -257,7 +258,25 @@ export const DSAR_EXPORTERS: Record<string, (s: DsarSubject) => Promise<unknown[
       .from(aiConversations)
       .where(eq(aiConversations.userId, String(u.userId)))
       .limit(MAX_EXPORT_RECORDS);
-    return capped("ai_conversations", rows).map((r) => clean(aiConversations, r));
+    // What the person typed. Pax's replies stay out: they can repeat what the
+    // organization holds about other people (the assigned_records rule).
+    const wrote = await db
+      .select({ conversationId: aiMessages.conversationId, content: aiMessages.content, createdAt: aiMessages.createdAt })
+      .from(aiMessages)
+      .innerJoin(aiConversations, eq(aiMessages.conversationId, aiConversations.id))
+      .where(and(eq(aiConversations.userId, String(u.userId)), eq(aiMessages.role, "user")))
+      .orderBy(asc(aiMessages.id))
+      .limit(MAX_EXPORT_RECORDS);
+    const byChat = new Map<number, Array<{ content: string; createdAt: Date | null }>>();
+    for (const { conversationId, content, createdAt } of capped("ai_conversations", wrote)) {
+      const list = byChat.get(conversationId) ?? [];
+      list.push({ content, createdAt });
+      byChat.set(conversationId, list);
+    }
+    return capped("ai_conversations", rows).map((r) => ({
+      ...clean(aiConversations, r),
+      messagesThePersonWrote: byChat.get(r.id) ?? [],
+    }));
   },
 
   member_cause_selections: async (s) => {

@@ -994,7 +994,7 @@ function NoteInvestorWidgets() {
         <EmptyState
           icon={TrendingUp}
           headline="Import your note portfolio"
-          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and Eighty Chains tracks the book and its yield."
+          subtitle="Your job is yield, not geography. Import the notes you've acquired — payer, balance, rate, and payment — and RangeMeridian tracks the book and its yield."
           cta={{ label: "Import notes", href: "/notes?action=new", "data-testid": "note-invest-import" }}
           secondaryCta={{ label: "Open the book", href: "/finance", "data-testid": "note-invest-book" }}
           actionIcon={TrendingUp}

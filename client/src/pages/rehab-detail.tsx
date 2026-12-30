@@ -32,6 +32,7 @@ import { BidsSection } from "@/components/rehabs/bids-section";
 import { DrawsSection } from "@/components/rehabs/draws-section";
 import { ArvCalculator } from "@/components/parcels/arv-calculator";
 import { RehabPhotoGallery } from "@/components/rehabs/rehab-photo-gallery";
+import { todayForInput } from "@/lib/calendar-date";
 
 const CATEGORIES = [
   "demolition", "framing", "roof", "siding", "windows",
@@ -376,7 +377,7 @@ function listingVarianceLabel(days: number): string {
 }
 
 export default function RehabDetailPage() {
-  useDocumentTitle("Rehab — Eighty Chains");
+  useDocumentTitle("Rehab — RangeMeridian");
   const [match, params] = useRoute("/rehabs/:id");
   const id = params?.id ?? "";
   const { toast } = useToast();
@@ -395,7 +396,7 @@ export default function RehabDetailPage() {
   const [phaseDates, setPhaseDates] = useState<Record<string, string>>({});
 
   // Holding-cost form (Leg 3).
-  const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [entryDate, setEntryDate] = useState(() => todayForInput());
   const [entryCategory, setEntryCategory] = useState("taxes");
   const [entryAmount, setEntryAmount] = useState("");
   const [entryNote, setEntryNote] = useState("");

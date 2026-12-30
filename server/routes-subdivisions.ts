@@ -34,8 +34,11 @@ import { getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { checkUsury } from "./services/usury";
@@ -61,6 +64,23 @@ const createLotsBatchSchema = z.object({
   inheritFromParent: z.boolean().default(true),  // copy county/state/zoning
   subdivisionPlanId: z.string().uuid().optional(),
 });
+
+/** "Lot 3", "Lot3", "Lot No. 3", "lot #3", "03" and "3" are one lot. "2-3" and "Block B Lot 3" are others. */
+function lotKey(lotNumber: string): string {
+  const typed = lotNumber.trim().toLowerCase().replace(/\s+/g, " ");
+  return typed.replace(/^lot(?:\b[ .:-]*(?:(?:no|number)\b[ .:-]*)?|(?=\d))/, "").replace(/^# ?/, "").replace(/^0+(?=\d)/, "") || typed;
+}
+
+/** The lots asked for that are already there, or asked for twice, as they were typed. */
+function repeatedLots(asked: string[], existing: Array<string | null>): string[] {
+  const seen = new Set(existing.flatMap((n) => (n ? [lotKey(n)] : [])));
+  return asked.filter((n) => {
+    const key = lotKey(n);
+    if (seen.has(key)) return true;
+    seen.add(key);
+    return false;
+  });
+}
 
 // Seller-financing terms accompanying a child-lot sale. When present and
 // status flips to "sold", the LOT → NOTE bridge auto-creates a `notes`
@@ -358,11 +378,31 @@ export function registerSubdivisionRoutes(app: Express): void {
           listPrice: lot.listPrice != null ? String(lot.listPrice) : null,
         }));
 
-        const created = await db.insert(properties).values(inserts).returning({
-          id: properties.id,
-          childLotNumber: properties.childLotNumber,
-          apn: properties.apn,
+        // A lot entered twice takes a share of the basis and counts as unsold
+        // land. The parent row is locked so a double click cannot add both.
+        const result = await db.transaction(async (tx) => {
+          await tx.select({ id: properties.id }).from(properties)
+            .where(and(eq(properties.id, parentId), eq(properties.organizationId, orgId)))
+            .for("update");
+          const existing = await tx.select({ childLotNumber: properties.childLotNumber }).from(properties)
+            .where(and(eq(properties.parentParcelId, parentId), eq(properties.organizationId, orgId), liveProperty()));
+          const repeated = repeatedLots(parsed.data.lots.map((l) => l.childLotNumber), existing.map((e) => e.childLotNumber));
+          if (repeated.length > 0) return { repeated, created: [] };
+          const created = await tx.insert(properties).values(inserts).returning({
+            id: properties.id,
+            childLotNumber: properties.childLotNumber,
+            apn: properties.apn,
+          });
+          return { repeated, created };
         });
+        if (result.repeated.length > 0) {
+          return Errors.conflict(
+            res,
+            `Nothing was added. This parcel can hold each lot number once, and these are repeated: ${result.repeated.join(", ")}.`,
+            { code: "LOT_NUMBER_REPEATED", lots: result.repeated },
+          );
+        }
+        const { created } = result;
 
         logger.info("[SD-2] created child lots", {
           orgId,
@@ -414,7 +454,9 @@ export function registerSubdivisionRoutes(app: Express): void {
             eq(properties.id, childId),
             eq(properties.organizationId, orgId),
           ));
-        if (!existing) return Errors.notFound(res, "Lot");
+        const viewer = await leadViewerForRequest(req);
+        if (!existing || !(await mayOpenRecord(orgId, viewer, { propertyId: childId }))) return Errors.notFound(res, "Lot");
+        if (!(await mayOpenRecord(orgId, viewer, { leadId: parsed.data.buyerId }))) return Errors.notFound(res, "Buyer");
 
         // Usury hard block on the LOT → NOTE bridge (L-18 follow-up). A
         // seller-financed lot sale originates a note below; refuse a rate
@@ -658,7 +700,7 @@ export function registerSubdivisionRoutes(app: Express): void {
         }
 
         // Stalled permit gates count.
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         const stalledRows = await db.execute(sql`
           SELECT COUNT(*) AS c
           FROM permit_gates

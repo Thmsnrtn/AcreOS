@@ -23,7 +23,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, CheckCircle2, FileText, ShieldCheck, RefreshCw } from "lucide-react";
 import { SignatureCapture } from "@/components/signature-capture";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { SkipToContent } from "@/components/skip-to-content";
 import { shortDateTime } from "@/lib/format";
@@ -67,9 +66,8 @@ export default function SignDocumentPage() {
   const signerId = sp.get("s") || "";
   const token = sp.get("t") || "";
 
-  useDocumentTitle("Sign document");
-
   const [data, setData] = useState<PublicDoc | null>(null);
+  useDocumentTitle(data ? `Sign document · ${data.organization.name}` : "Sign document", true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -261,7 +259,14 @@ export default function SignDocumentPage() {
       <SkipToContent />
       <nav className="border-b bg-surface-chrome backdrop-blur" aria-label="Signing header">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between gap-3">
-          <EightyChainsLogo variant="auto" size={26} />
+          {/* The signer knows who sent the document, not us, so the page carries the sender's name (founder decision 2026-12-28). */}
+          {loading ? (
+            <Skeleton className="h-6 w-40" aria-hidden="true" />
+          ) : (
+            <span className="min-w-0 truncate font-semibold text-foreground" data-testid="text-signing-sender">
+              {data?.organization.name ?? "Document signing"}
+            </span>
+          )}
           <Badge variant="outline" className="text-xs">
             <ShieldCheck className="h-3 w-3 mr-1" aria-hidden="true" />
             Secure signing

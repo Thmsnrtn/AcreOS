@@ -186,7 +186,7 @@ describe.runIf(realDbAvailable)("W5b growth (real database)", () => {
     expect(real).toEqual([]);
   });
 
-  it("outcome: a founder (Eighty Chains' own) org's closed deal is not a customer outcome in the founder aggregate", async () => {
+  it("outcome: a founder (RangeMeridian's own) org's closed deal is not a customer outcome in the founder aggregate", async () => {
     const { db } = await import("../../server/db");
     const s = await import("@shared/schema");
     const { eq } = await import("drizzle-orm");
@@ -196,7 +196,7 @@ describe.runIf(realDbAvailable)("W5b growth (real database)", () => {
     await db.insert(s.deals).values({ organizationId: ids.c, propertyId: p.id, type: "disposition", status: "closed", acceptedAmount: "3000" } as any);
     // As a customer org, the closing counts...
     expect((await platformCustomerOutcomes()).dealsClosed).toBe(before.dealsClosed + 1);
-    // ...as Eighty Chains' own org, it does not.
+    // ...as RangeMeridian's own org, it does not.
     await db.update(s.organizations).set({ isFounder: true }).where(eq(s.organizations.id, ids.c));
     try {
       expect((await platformCustomerOutcomes()).dealsClosed).toBe(before.dealsClosed);

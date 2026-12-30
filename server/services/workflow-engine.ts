@@ -325,7 +325,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Set up seller-financed note (if owner-financed)",
           description:
-            "If seller financing was agreed, create the note in Eighty Chains Finance and generate the amortization schedule. Confirm the down payment and financed amount against the signed closing terms.",
+            "If seller financing was agreed, create the note in RangeMeridian Finance and generate the amortization schedule. Confirm the down payment and financed amount against the signed closing terms.",
           priority: "high",
           dueInDays: 3,
         },
@@ -663,7 +663,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         type: "send_email",
         config: {
           to: "{{ownerEmail}}",
-          subject: "You've closed 10 deals with Eighty Chains!",
+          subject: "You've closed 10 deals with RangeMeridian!",
           body: "Congratulations on closing 10 deals! Know another real estate professional who could benefit? Refer them and earn credits...",
         },
       },
@@ -870,7 +870,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     id: "tpl_note_setup",
     name: "Seller Finance Note Setup",
     description:
-      "When a sale closes and its deal analysis has an interest rate (how Eighty Chains knows you are carrying the financing), create the tasks to set up the note and payment schedule",
+      "When a sale closes and its deal analysis has an interest rate (how RangeMeridian knows you are carrying the financing), create the tasks to set up the note and payment schedule",
     category: "notes",
     trigger: {
       event: "deal.stage_changed",
@@ -903,7 +903,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         id: "action_note_setup_schedule_task",
         type: "create_task",
         config: {
-          title: "Set up the payment schedule in Eighty Chains — enter the monthly P&I from the signed note terms",
+          title: "Set up the payment schedule in RangeMeridian — enter the monthly P&I from the signed note terms",
           priority: "high",
           dueInDays: 7,
         },
@@ -954,7 +954,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
   // ── Fix-and-flip workflow template ────────────────────────────────────
-  // Per Devon's investor critique: Eighty Chains has a fix-and-flipper persona
+  // Per Devon's investor critique: RangeMeridian has a fix-and-flipper persona
   // (paxPersona.ts / personaVocabulary.ts) but no rehab-flavored workflow
   // template. Without one the fix-and-flipper signup hits the leads page
   // and gets land-investor language for their next steps. This template
@@ -1194,7 +1194,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Renewal decision — {{propertyAddress}} / {{tenantName}} (lease ends {{leaseEndDate}})",
           description:
-            "Current rent ${{currentRent}} ({{state}}). Pull the current market rent for this unit on your own rent-comp surface before you decide — Eighty Chains does not provide residential comps and will not invent a figure. Then choose: (a) offer a renewal, (b) renew at current rent to retain the tenant, or (c) issue notice to vacate. Confirm your state's notice-period requirement before the vacate-notice window closes.",
+            "Current rent ${{currentRent}} ({{state}}). Pull the current market rent for this unit on your own rent-comp surface before you decide — RangeMeridian does not provide residential comps and will not invent a figure. Then choose: (a) offer a renewal, (b) renew at current rent to retain the tenant, or (c) issue notice to vacate. Confirm your state's notice-period requirement before the vacate-notice window closes.",
           priority: "high",
           dueInDays: 14,
         },
@@ -1220,7 +1220,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     trigger: { event: "maintenance.request_received" },
     // audit Wave 1 (buy_and_hold beta→core): the original task interpolated
     // {{urgencyRationale}}, {{suggestedVendor}}, {{estimatedCost}} and
-    // {{responseTimeSla}} — none of which a maintenance_tickets row holds. Eighty Chains
+    // {{responseTimeSla}} — none of which a maintenance_tickets row holds. RangeMeridian
     // does not model vendors-per-trade, does not estimate repair cost, and has no
     // SLA engine, so those were AI-shaped fabrications. They were dropped
     // (refuse-not-fabricate); {{urgencyLevel}} now binds the REAL
@@ -1233,7 +1233,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Maintenance — {{propertyAddress}} ({{requestCategory}}, {{urgencyLevel}})",
           description:
-            "Tenant {{tenantName}} reported: {{requestDescription}}. Category: {{requestCategory}}. Severity: {{urgencyLevel}}. Triage against your own vendor list and dispatch — Eighty Chains does not estimate the cost or pick the vendor for you.",
+            "Tenant {{tenantName}} reported: {{requestDescription}}. Category: {{requestCategory}}. Severity: {{urgencyLevel}}. Triage against your own vendor list and dispatch — RangeMeridian does not estimate the cost or pick the vendor for you.",
           priority: "high",
           dueInDays: 1,
         },
@@ -1797,7 +1797,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         config: {
           title: "Renew or turn — {{propertyAddress}} / {{tenantName}} (lease ends {{leaseEndDate}})",
           description:
-            "Current rent ${{currentRent}}. Pull the current market rent for this unit on your own rent-comp surface before you decide — Eighty Chains does not provide residential comps. Then choose: (a) offer a renewal, (b) renew at current rent to avoid a turn, or (c) plan the unit turn. A turn typically costs a month-plus of rent in make-ready and vacancy — price the renewal against that.",
+            "Current rent ${{currentRent}}. Pull the current market rent for this unit on your own rent-comp surface before you decide — RangeMeridian does not provide residential comps. Then choose: (a) offer a renewal, (b) renew at current rent to avoid a turn, or (c) plan the unit turn. A turn typically costs a month-plus of rent in make-ready and vacancy — price the renewal against that.",
           priority: "high",
           dueInDays: 7,
         },
@@ -2676,7 +2676,7 @@ class WorkflowEngine {
    *
    * Every send goes through `emailService.sendEmail` with
    * `purpose: "counterparty"`. Workflow mail is, by definition, the customer
-   * talking to their own sellers / buyers / borrowers / tenants — never Eighty Chains
+   * talking to their own sellers / buyers / borrowers / tenants — never RangeMeridian
    * talking to its users. Per the standing founder decision (2026-07-17) that
    * lane REQUIRES the org's own connected identity (their SES credentials or
    * their verified sending domain); emailService refuses it otherwise and
@@ -2760,7 +2760,7 @@ class WorkflowEngine {
         emailSent: false,
         emailTo: to,
         reason:
-          "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); Eighty Chains never sends to your sellers and buyers from the platform address.",
+          "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); RangeMeridian never sends to your sellers and buyers from the platform address.",
       };
     }
 
@@ -2969,7 +2969,7 @@ class WorkflowEngine {
         skillExecuted: false,
         skillId: configuredId,
         resolvedSkillId: resolvedId,
-        reason: `No skill ran: skill ${named} is not registered in Eighty Chains, so there was nothing to execute. Edit this workflow step to pick a skill that exists.`,
+        reason: `No skill ran: skill ${named} is not registered in RangeMeridian, so there was nothing to execute. Edit this workflow step to pick a skill that exists.`,
       };
     }
 

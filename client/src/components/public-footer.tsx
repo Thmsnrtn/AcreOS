@@ -14,7 +14,7 @@ export function PublicFooter() {
       <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-sm text-muted-foreground">
         <span>
           &copy; <span className="tabular-nums">{new Date().getFullYear()}</span>{" "}
-          Eighty Chains. All rights reserved.
+          RangeMeridian. All rights reserved.
         </span>
         <nav className="flex flex-wrap gap-x-2 gap-y-1" aria-label="Footer links">
           <Link
@@ -66,7 +66,7 @@ export function PublicFooter() {
             href="/why"
             className="hover:text-foreground inline-flex items-center min-h-11 px-2"
           >
-            Why Eighty Chains
+            Why RangeMeridian
           </Link>
           <Link
             href="/land-credit-score"

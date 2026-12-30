@@ -4,7 +4,7 @@
 /**
  * /buyer-blasts — Push-to-buyer-list one-click outreach (W-4).
  *
- * Trey: "Hit a button, Eighty Chains pulls matched cash buyers from
+ * Trey: "Hit a button, RangeMeridian pulls matched cash buyers from
  * buyer_property_matches, sends an email + SMS with property card and
  * photos, tracks who opens, who replies, who books a walkthrough."
  *
@@ -52,7 +52,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatDateTime } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 
@@ -119,7 +119,7 @@ export default function BuyerBlastsPage() {
 }
 
 function BlastIndex() {
-  useDocumentTitle("Buyer blasts — Eighty Chains");
+  useDocumentTitle("Buyer blasts — RangeMeridian");
   return (
     <PageShell label="Buyer blasts">
       <BuyerBlastsPanel />
@@ -233,7 +233,7 @@ export function BuyerBlastsPanel() {
 }
 
 function BlastDetail({ blastId }: { blastId: string }) {
-  useDocumentTitle("Buyer blast — Eighty Chains");
+  useDocumentTitle("Buyer blast — RangeMeridian");
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<{ blast: Blast; recipients: Recipient[] }>({
     queryKey: ["/api/buyer-blasts", blastId],
@@ -295,9 +295,7 @@ function BlastDetail({ blastId }: { blastId: string }) {
                     {r.failureReason && <div className="text-xs text-muted-foreground mt-0.5">{r.failureReason}</div>}
                   </td>
                   <td className="px-2 py-2 text-right">
-                    {(r.status === "sent" || r.status === "delivered" || r.status === "opened") && (
-                      <RecipientResponseButtons recipientId={r.id} blastId={blastId} />
-                    )}
+                    {CAN_RECORD_REPLY.has(r.status) && <RecipientResponseButtons recipientId={r.id} blastId={blastId} status={r.status} />}
                   </td>
                 </tr>
               ))}
@@ -319,34 +317,38 @@ function BlastDetail({ blastId }: { blastId: string }) {
   );
 }
 
-function RecipientResponseButtons({ recipientId, blastId }: { recipientId: string; blastId: string }) {
-  const { toast } = useToast();
+type RecipientStatus = Recipient["status"];
+const CAN_RECORD_REPLY = new Set<RecipientStatus>(["sent", "delivered", "opened", "replied_interested", "replied_not_interested"]);
+
+/** Log a buyer's reply. One already logged can be switched, or cleared if it was the wrong buyer. */
+function RecipientResponseButtons({ recipientId, blastId, status }: { recipientId: string; blastId: string; status: RecipientStatus }) {
+  const replied = status === "replied_interested" || status === "replied_not_interested";
   const set = useMutation({
-    mutationFn: async (status: "replied_interested" | "replied_not_interested") => {
-      const csrfToken = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1] || "";
-      const res = await fetch(`/api/buyer-blasts/recipients/${recipientId}`, {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(csrfToken) },
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) throw new Error("Save failed");
-      return res.json();
+    mutationFn: async (next: "replied_interested" | "replied_not_interested" | "sent") => {
+      await apiRequest("PATCH", `/api/buyer-blasts/recipients/${recipientId}`, { status: next });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/buyer-blasts", blastId] });
       queryClient.invalidateQueries({ queryKey: ["/api/buyer-blasts"] });
     },
-    onError: (err: any) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
   });
   return (
     <div className="flex justify-end gap-1">
-      <Button variant="ghost" size="sm" className="h-7 text-xs text-acr-pos" onClick={() => set.mutate("replied_interested")} disabled={set.isPending}>
-        <Check className="w-3 h-3 mr-1" /> Interested
-      </Button>
-      <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={() => set.mutate("replied_not_interested")} disabled={set.isPending}>
-        <XIcon className="w-3 h-3 mr-1" /> Not
-      </Button>
+      {status !== "replied_interested" && (
+        <Button variant="ghost" size="sm" className="h-7 text-xs text-acr-pos" onClick={() => set.mutate("replied_interested")} disabled={set.isPending}>
+          <Check className="w-3 h-3 mr-1" aria-hidden="true" /> Interested
+        </Button>
+      )}
+      {status !== "replied_not_interested" && (
+        <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={() => set.mutate("replied_not_interested")} disabled={set.isPending}>
+          <XIcon className="w-3 h-3 mr-1" aria-hidden="true" /> Not
+        </Button>
+      )}
+      {replied && (
+        <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={() => set.mutate("sent")} disabled={set.isPending}>
+          No reply
+        </Button>
+      )}
     </div>
   );
 }

@@ -17,12 +17,15 @@ import { Errors } from "./utils/errors";
 import { fraudCheckForDeal, reportWireChange } from "./services/trust/fraudCheck";
 import { collateralWatchForOrg } from "./services/trust/collateralWatchService";
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 export function registerTrustCheckRoutes(app: Express): void {
   app.get("/api/deals/:id/fraud-check", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     const dealId = Number(routeParam(req.params.id));
     if (!Number.isInteger(dealId)) return Errors.badRequest(res, "Invalid deal id");
     try {
+      if (!(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
       const result = await fraudCheckForDeal(getOrganizationId(req), dealId);
       if (!result) return Errors.notFound(res, "Deal");
       return res.json(result);
@@ -37,6 +40,7 @@ export function registerTrustCheckRoutes(app: Express): void {
     const parsed = z.object({ note: z.string().trim().max(500).optional() }).strict().safeParse(req.body ?? {});
     if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
     try {
+      if (!(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { dealId }))) return Errors.notFound(res, "Deal");
       const ok = await reportWireChange(getOrganizationId(req), dealId, getUserId(req), parsed.data.note || null);
       if (!ok) return Errors.notFound(res, "Deal");
       return res.json({ ok: true });

@@ -1,5 +1,5 @@
 /**
- * Public e-signing endpoints — external signers have no Eighty Chains account
+ * Public e-signing endpoints — external signers have no RangeMeridian account
  * and authenticate via an HMAC token in the URL (see
  * server/services/signingTokens.ts). MUST be registered before the
  * `app.use('/api', isAuthenticated, …)` catch-all or Clerk's auth
@@ -27,6 +27,7 @@ import { loadSigningProgress, statusPatchFor } from "./services/esign/signingPro
 import { SIGNER_CONSENT_TEXT } from "@shared/esign/signerConsent";
 import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
 import { hashDocumentContent } from "./services/esign/contentIntegrity";
+import { signingLinkRefusal } from "./services/esign/signingLinkRefusal";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
@@ -84,19 +85,20 @@ export function registerPublicSignRoutes(app: Express): void {
           signers: generatedDocuments.signers,
           organizationId: generatedDocuments.organizationId,
           expiresAt: generatedDocuments.expiresAt,
+          status: generatedDocuments.status,
+          completedAt: generatedDocuments.completedAt,
         })
         .from(generatedDocuments)
         .where(eq(generatedDocuments.id, docId))
         .limit(1);
       if (!doc) return Errors.notFound(res, "Document");
       // The signing token carries no expiry of its own (an HMAC of
-      // docId:signerId), so the document's expiry is the only thing that ends
-      // a link. The GET and POST sign handlers refuse an expired document; the
-      // consent capture refuses it the same way, so a stale link cannot record
-      // §101(c) consent on a document that can no longer be signed.
-      if (doc.expiresAt && new Date(doc.expiresAt) < clock.now()) {
-        return sendError(res, 410, "GONE", "This signing link has expired");
-      }
+      // docId:signerId), so the document's own expiry and status are what end
+      // a link. The GET and POST sign handlers refuse on both; the consent
+      // capture refuses the same way, so a stale link cannot record §101(c)
+      // consent on a document that can no longer be signed.
+      const refusal = signingLinkRefusal(doc);
+      if (refusal) return sendError(res, 410, "GONE", refusal);
       const signers = (doc.signers || []) as Array<{ id: string; email?: string }>;
       const signer = signers.find((s) => s.id === String(signerId));
       if (!signer) {
@@ -180,9 +182,8 @@ export function registerPublicSignRoutes(app: Express): void {
         .where(eq(organizations.id, doc.organizationId))
         .limit(1);
 
-      if (doc.expiresAt && new Date(doc.expiresAt) < clock.now()) {
-        return sendError(res, 410, "GONE", "This signing link has expired");
-      }
+      const refusal = signingLinkRefusal(doc);
+      if (refusal) return sendError(res, 410, "GONE", refusal);
 
       // Progress from the signatures table, not the roster — the roster no
       // longer carries it. Reading `signers[].signedAt` here would report every
@@ -203,7 +204,7 @@ export function registerPublicSignRoutes(app: Express): void {
           status: doc.status,
           expiresAt: doc.expiresAt,
         },
-        organization: { name: org?.name ?? "Eighty Chains" },
+        organization: { name: org?.name ?? "The sender" },
         signer: {
           id: signer.id,
           name: signer.name,
@@ -243,9 +244,8 @@ export function registerPublicSignRoutes(app: Express): void {
         .limit(1);
       if (!doc) return Errors.notFound(res, "Document");
 
-      if (doc.expiresAt && new Date(doc.expiresAt) < clock.now()) {
-        return sendError(res, 410, "GONE", "This signing link has expired");
-      }
+      const refusal = signingLinkRefusal(doc);
+      if (refusal) return sendError(res, 410, "GONE", refusal);
 
       const signers = (doc.signers || []) as Array<{
         id: string;

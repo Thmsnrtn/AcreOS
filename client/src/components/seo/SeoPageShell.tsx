@@ -24,7 +24,7 @@ import { useEffect, type ReactNode } from "react";
 import { Link } from "wouter";
 import { ArrowLeft } from "lucide-react";
 
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { SkipToContent } from "@/components/skip-to-content";
@@ -38,7 +38,7 @@ export interface SeoPageShellProps {
   /** data-testid for the h1. */
   titleTestId?: string;
   /**
-   * Base for document.title and og:title (shell appends " · Eighty Chains").
+   * Base for document.title and og:title (shell appends " · RangeMeridian").
    * Defaults to `title` — override when the SERP title differs from the
    * on-page h1 (e.g. /glossary mirrors META_BY_PATH in script/prerender.ts).
    */
@@ -103,7 +103,7 @@ export function SeoPageShell({
 
       <OpenGraph
         url={canonicalUrl}
-        title={`${headTitle} · Eighty Chains`}
+        title={`${headTitle} · RangeMeridian`}
         description={description}
         type={ogType}
       />
@@ -114,10 +114,10 @@ export function SeoPageShell({
           <Link
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity min-h-11 py-1"
-            aria-label="Back to Eighty Chains home"
+            aria-label="Back to RangeMeridian home"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <EightyChainsLogo variant="auto" size={26} />
+            <BrandLogo variant="auto" size={26} />
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />

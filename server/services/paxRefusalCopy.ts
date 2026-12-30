@@ -74,7 +74,7 @@ export async function customerRefusalMessage(
     const why =
       channel === "text"
         ? "Marketing texts without a lead's prior written consent break the TCPA, and the fines land on you, per message."
-        : "Eighty Chains emails a lead only with consent on file and never one on do-not-contact; that protects you under CAN-SPAM and keeps your sender reputation.";
+        : "RangeMeridian emails a lead only with consent on file and never one on do-not-contact; that protects you under CAN-SPAM and keeps your sender reputation.";
     if (n === null) {
       return {
         kind,

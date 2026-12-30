@@ -6,7 +6,7 @@
  */
 
 import { jsPDF } from "jspdf";
-import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { orgInventoryCounties } from "./inventoryCounties";
 
 const GREEN: [number, number, number] = [30, 58, 30];
@@ -90,6 +90,7 @@ export interface MonthlyReportData {
  * Generate monthly market report PDF
  */
 export async function generateMonthlyMarketReport(orgId: number): Promise<Buffer> {
+  const today = await orgToday(orgId);
   // Gather data via Promise.allSettled
   const [portfolioResult, predictionResult, opportunityResult] = await Promise.allSettled([
     getPortfolioCounties(orgId),
@@ -107,7 +108,7 @@ export async function generateMonthlyMarketReport(orgId: number): Promise<Buffer
   const valX = 4.5;
 
   // Page 1: Overview
-  let y = addPageHeader(doc, "Monthly Market Report", `Generated ${clock.now().toLocaleDateString("en-US", { month: "long", year: "numeric" })}`, margin, pageWidth);
+  let y = addPageHeader(doc, "Monthly Market Report", `Generated ${today.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}`, margin, pageWidth);
 
   y = addSection(doc, "Top Counties by Opportunity", y, margin);
   if (opportunities.length === 0) {
@@ -162,7 +163,7 @@ export async function generateMonthlyMarketReport(orgId: number): Promise<Buffer
   // Footer
   doc.setFontSize(7);
   doc.setTextColor(...GRAY);
-  doc.text(`Confidential — Generated ${clock.now().toISOString().slice(0, 10)}`, margin, 10.25);
+  doc.text(`Confidential — Generated ${today.toISOString().slice(0, 10)}`, margin, 10.25);
 
   return Buffer.from(doc.output("arraybuffer"));
 }
@@ -170,7 +171,8 @@ export async function generateMonthlyMarketReport(orgId: number): Promise<Buffer
 /**
  * Generate county deep dive PDF
  */
-export async function generateCountyReport(state: string, county: string): Promise<Buffer> {
+/** `today` is the reading organization's own day: the date the report carries. */
+export async function generateCountyReport(state: string, county: string, today: Date): Promise<Buffer> {
   const [predictionResult, opportunityResult, demographicsResult] = await Promise.allSettled([
     getCountyPrediction(state, county),
     getCountyOpportunityScore(state, county),
@@ -233,7 +235,7 @@ export async function generateCountyReport(state: string, county: string): Promi
   // Footer
   doc.setFontSize(7);
   doc.setTextColor(...GRAY);
-  doc.text(`Confidential — Generated ${clock.now().toISOString().slice(0, 10)}`, margin, 10.25);
+  doc.text(`Confidential — Generated ${today.toISOString().slice(0, 10)}`, margin, 10.25);
 
   return Buffer.from(doc.output("arraybuffer"));
 }

@@ -247,13 +247,15 @@ describe("the payments / sequences / cancellation facts match what the code does
     expect(ui).toMatch(/permissions\?\.role === "owner" \|\| permissions\?\.role === "admin"/);
   });
 
-  it("nothing reads a sequence's enrollment trigger, and only the enroll route creates enrollments (what the sequences fact says)", () => {
+  // 2026-12-28 (founder decision): one service reads the trigger, for leads added
+  // one at a time, and it is the one place that creates enrollments.
+  it("only the enrollment service reads the trigger and creates enrollments (what the sequences fact says)", () => {
     const readers = files.filter((f) => /enrollmentTrigger|enrollment_trigger/.test(code(f)));
-    expect(readers, "a server file now reads the enrollment trigger: update the sequences fact").toEqual([]);
+    expect(readers, "a server file now reads the enrollment trigger: update the sequences fact").toEqual(["server/services/sequenceEnrollment.ts"]);
     const creators = files.filter((f) => /\bcreateSequenceEnrollment\b/.test(code(f))).sort();
-    // The route is the only CALLER; storage.ts / sequencesRepo.ts only define it.
+    // The service is the only CALLER; storage.ts / sequencesRepo.ts only define it.
     expect(creators, "a new caller enrols leads: update the sequences fact").toEqual([
-      "server/routes-campaigns.ts",
+      "server/services/sequenceEnrollment.ts",
       "server/storage.ts",
       "server/storage/sequencesRepo.ts",
     ]);
@@ -261,13 +263,15 @@ describe("the payments / sequences / cancellation facts match what the code does
 
   // 2026-12-21: the fact used to name an enroll action no screen had, and to
   // say the form offers the two triggers. Both halves are pinned to the client.
-  it("the enroll action the fact names exists on the sequence, and the form offers no automatic trigger", async () => {
+  it("the enroll action the fact names exists on the sequence, and the fact says which new leads start one", async () => {
     const seq = (await getPaxProductFacts("sequences")).sequences as { enrolling: string; pausedEnrollments: string };
     expect(seq.enrolling).toContain("Enroll leads");
-    expect(seq.enrolling).toContain("Nothing enrolls a lead automatically");
+    expect(seq.enrolling).toContain("each new seller lead added one at a time");
+    expect(seq.enrolling).toContain("Imported lists, buyers, and Drive mode or photo captures never start one");
     expect(code("client/src/components/sequences-content.tsx")).toContain("<EnrollLeadsDialog");
     expect(code("client/src/hooks/use-campaigns.ts")).toMatch(/\/api\/sequences\/\$\{v\.sequenceId\}\/enroll/);
-    expect(code("client/src/components/sequences-content.tsx")).not.toMatch(/<SelectItem value="(new_lead|stage_change)"/);
+    expect(code("client/src/components/sequences-content.tsx")).toMatch(/<RadioGroupItem value="new_lead"/);
+    expect(code("client/src/components/sequences-content.tsx")).not.toMatch(/value="stage_change"/);
     // The Enrollments tab the fact sends people to lists paused rows.
     expect(code("server/storage/sequencesRepo.ts")).toMatch(/inArray\(sequenceEnrollments\.status, \["active", "paused"\]\)/);
   });
@@ -282,7 +286,9 @@ describe("the payments / sequences / cancellation facts match what the code does
     expect(i).toBeGreaterThan(0);
     const block = src.slice(i, i + 1500);
     expect(block).toContain("subscriptionStatus: 'cancelled'");
-    expect(block).toContain("subscriptionEndedPatch()");
+    // 2026-12-30: stamped through planEndedPatch, which also ends the dunning
+    // (what it stamps is tested in subscriptionEndStampsTheClock.test.ts).
+    expect(block).toContain("...planEndedPatch(org)");
     expect(block).not.toMatch(/\.delete\(/);
     expect(src).toContain("Your data is preserved");
   });

@@ -835,7 +835,7 @@ export function SupportContent() {
             <EmptyState
               icon={Lightbulb}
               headline="No feature requests yet"
-              subtitle="Spotted something Eighty Chains should do better? Tell us — requests go straight to the roadmap review."
+              subtitle="Spotted something RangeMeridian should do better? Tell us — requests go straight to the roadmap review."
               cta={{
                 label: "Submit a request",
                 onClick: () => setIsFeatureRequestOpen(true),

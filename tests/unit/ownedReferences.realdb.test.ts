@@ -151,7 +151,7 @@ describe.runIf(realDbAvailable)("a note or deal points only at its own organizat
 
     it("the property-tax portfolio does not show the other organization's address or borrower", async () => {
       const { getPortfolioTaxSummary } = await import("../../server/services/propertyTaxService");
-      const text = JSON.stringify(await getPortfolioTaxSummary(ids.a));
+      const text = JSON.stringify(await getPortfolioTaxSummary(ids.a, {}));
       expect(text).toContain(String(ids.leakNote));
       expect(text).not.toContain(SECRET);
     });

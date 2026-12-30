@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 
 const SECTION_LINKS = [
   { href: "#how", label: "How it works" },
@@ -46,8 +46,8 @@ export function LandingNav() {
   return (
     <nav className="lp-nav" aria-label="Primary">
       <div className="lp-nav-row">
-        <Link href="/" className="lp-logo" aria-label="Eighty Chains home">
-          <EightyChainsLogo size={26} />
+        <Link href="/" className="lp-logo" aria-label="RangeMeridian home">
+          <BrandLogo size={26} />
         </Link>
         <div className="lp-nav-links">
           {SECTION_LINKS.map((l) => (

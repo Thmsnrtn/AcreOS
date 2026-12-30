@@ -44,6 +44,7 @@ import { logger } from "../../utils/logger";
 import { routeParam } from "../../utils/routeParams";
 import { parseIsoDateUtc } from "../notePaymentMath";
 import { generatePayoffLetter } from "./payoffLetter";
+import { payoffRefusal } from "../notes/noteLifecycle";
 import { generateLienRelease, LienReleaseRefusedError } from "./lienRelease";
 import { deliverRailLetterByMail, railDeliveryHttpError } from "./delivery";
 import {
@@ -53,10 +54,10 @@ import {
 } from "./recordingStatus";
 import { listMoneyEventsForSubject, moneyEventListVarianceCents, recordMoneyEvent, sumMoneyReceivedInMonth } from "./moneyEvents";
 import { MONEY_EVENT_KINDS, RECORDING_STATUSES } from "@shared/settlement-rail";
-import { clock } from "../../utils/clock";
+import { zoneTodayIso } from "../../utils/orgToday";
 
 const payoffLetterSchema = z.object({
-  /** Date the payoff funds are good (ISO). Defaults to today (UTC). */
+  /** Date the payoff funds are good (ISO). Defaults to today where the lender is. */
   payoffDate: z.string().min(1).optional(),
   /** Org-configured payoff/processing fee (acquired book). Supplied, never assumed. */
   payoffFeeCents: z.number().int().nonnegative().optional(),
@@ -115,10 +116,12 @@ export function registerSettlementRailRoutes(app: Express): void {
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
         let payoffDate: Date;
         try {
-          payoffDate = parseIsoDateUtc(parsed.data.payoffDate ?? clock.now().toISOString().slice(0, 10));
+          payoffDate = parseIsoDateUtc(parsed.data.payoffDate ?? zoneTodayIso(req.organization?.timezone));
         } catch {
           return Errors.badRequest(res, "payoffDate must be a valid ISO date (YYYY-MM-DD)");
         }
+        const noPayoff = await payoffRefusal(orgId, noteId);
+        if (noPayoff) return Errors.unprocessable(res, noPayoff);
         const result = await generatePayoffLetter({
           organizationId: orgId,
           noteId,

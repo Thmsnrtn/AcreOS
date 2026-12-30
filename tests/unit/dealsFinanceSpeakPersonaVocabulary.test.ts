@@ -207,6 +207,9 @@ const POPULATION: Array<{ file: string; floor: number }> = [
   { file: "client/src/components/finance/SmallMultipleTwelveMonth.tsx", floor: 4 },
   // The "N sample notes left out" caption under the Finance tiles (founder ruling 2026-12-20, item 6).
   { file: "client/src/components/finance/SampleExcludedNote.tsx", floor: 2 },
+  // The note drawer's borrower and late-fee control (2026-12-28).
+  { file: "client/src/components/finance/NoteBorrowerSettings.tsx", floor: 8 },
+  { file: "client/src/components/finance/NoteBorrowerFields.tsx", floor: 4 },
   { file: "client/src/components/notes-import-dialog.tsx", floor: 60 },
 ];
 

@@ -15,12 +15,15 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 vi.mock("../../server/stripeClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../server/stripeClient")>()),
   getUncachableStripeClient: async () => ({
+    // The handler applies what Stripe says now, not what the event said.
+    subscriptions: { retrieve: async () => current },
     prices: { retrieve: async (id: string) => ({ id, product: { metadata: { tier: "pro" } } }) },
   }),
 }));
 
 const tag = `f5${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 let orgId = 0;
+let current: unknown = null;
 
 type Row = Record<string, unknown>;
 async function q(text: string): Promise<Row[]> {
@@ -34,10 +37,11 @@ const RENEWS = NOW / 1000 + 25 * 86_400;
 
 async function subscriptionEvent(interval: string) {
   const { WebhookHandlers } = await import("../../server/webhookHandlers");
-  await WebhookHandlers.processSubscriptionUpdated({
+  current = {
     id: `sub_${tag}`, customer: `cus_${tag}`, status: "active", metadata: {},
     items: { data: [{ current_period_start: RENEWS - 365 * 86_400, current_period_end: RENEWS, price: { id: `p_${interval}`, unit_amount: 99_000, recurring: { interval } } }] },
-  } as never);
+  };
+  await WebhookHandlers.processSubscriptionUpdated(current as never);
   return (await q(`SELECT billing_interval FROM organizations WHERE id = ${orgId}`))[0].billing_interval;
 }
 
@@ -79,7 +83,7 @@ describe.runIf(realDbAvailable)("the org's billing interval follows its Stripe s
     expect(sent).toEqual([orgId]);
   });
 
-  it("an interval Eighty Chains does not sell leaves the stored one alone; moving to monthly is written", async () => {
+  it("an interval RangeMeridian does not sell leaves the stored one alone; moving to monthly is written", async () => {
     expect(await subscriptionEvent("week")).toBe("yearly");
     expect(await subscriptionEvent("month")).toBe("monthly");
   });

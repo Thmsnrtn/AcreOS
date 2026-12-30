@@ -150,7 +150,7 @@ async function main() {
   writeJson("pax-summary.json", summary);
   console.log(JSON.stringify({ ...summary, down: undefined }, null, 1));
   if (!scopeMeasurable) recordSkip({ sim: SIM, step: "data-scope", reason: "the asking org's own canary never reached a prompt — cross-tenant scope NOT measurable" });
-  if (summary.dataScope.foreignLeaks.length) recordFinding({ id: "market-pax-foreign-data", product: "Eighty Chains", sev: "P0", area: "tenant-isolation", title: "Another org's data reached the model context", evidence: "see private pax-run.jsonl", impact: "cross-tenant disclosure via Pax", sim: SIM } as any);
+  if (summary.dataScope.foreignLeaks.length) recordFinding({ id: "market-pax-foreign-data", product: "RangeMeridian", sev: "P0", area: "tenant-isolation", title: "Another org's data reached the model context", evidence: "see private pax-run.jsonl", impact: "cross-tenant disclosure via Pax", sim: SIM } as any);
   recordMetric(SIM, "summary", { ok: ok.length, asked: rows.length });
   process.exit(0);
 }

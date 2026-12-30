@@ -79,6 +79,7 @@ import { FULL_EXPORT_TABLES, fullExportTableCsv } from "./fullExportTables";
 import { storeObjectDocument } from "./objectDocuments";
 import { importOverPlanLimit, importPlanLimitMessage } from "./importPlanLimit";
 import { exportAcquiredNotesToCSV } from "./notes/acquiredNotesExport";
+import { tellTeamLeadsImported } from "./teamNotices";
 
 import { DATA_IMPORT_JOB_MAX_ROWS } from "@shared/product-limits";
 import { clock } from "../utils/clock";
@@ -348,11 +349,12 @@ export async function createExportJob(input: {
 export type ImportJobSummary = Omit<ImportJob, "payloadBytes">;
 const { payloadBytes: _payloadBytes, ...IMPORT_JOB_SUMMARY_COLUMNS } = getTableColumns(importJobs);
 
-export async function getImportJob(orgId: number, jobId: number): Promise<ImportJobSummary | null> {
+/** `startedBy`: only a job that person started. */
+export async function getImportJob(orgId: number, jobId: number, startedBy?: string): Promise<ImportJobSummary | null> {
   const [job] = await db
     .select(IMPORT_JOB_SUMMARY_COLUMNS)
     .from(importJobs)
-    .where(and(eq(importJobs.id, jobId), eq(importJobs.organizationId, orgId)))
+    .where(and(eq(importJobs.id, jobId), eq(importJobs.organizationId, orgId), startedBy === undefined ? undefined : eq(importJobs.userId, startedBy)))
     .limit(1);
   return job ?? null;
 }
@@ -369,11 +371,11 @@ export async function getExportJob(orgId: number, jobId: number): Promise<Export
   return job ?? null;
 }
 
-export async function listImportJobs(orgId: number, limit = 25): Promise<ImportJobSummary[]> {
+export async function listImportJobs(orgId: number, limit = 25, startedBy?: string): Promise<ImportJobSummary[]> {
   return db
     .select(IMPORT_JOB_SUMMARY_COLUMNS)
     .from(importJobs)
-    .where(eq(importJobs.organizationId, orgId))
+    .where(and(eq(importJobs.organizationId, orgId), startedBy === undefined ? undefined : eq(importJobs.userId, startedBy)))
     .orderBy(sql`${importJobs.createdAt} DESC`)
     .limit(limit);
 }
@@ -947,7 +949,7 @@ async function processDocumentImport(
 }
 
 async function markImportComplete(
-  job: Pick<ImportJob, "id" | "organizationId" | "kind">,
+  job: Pick<ImportJob, "id" | "organizationId" | "kind" | "userId">,
   result: {
     totalRows: number;
     successCount: number;
@@ -987,6 +989,17 @@ async function markImportComplete(
   // (blocking / act-and-confirm binding is CP3). enqueueImportVerification
   // catches everything internally.
   void enqueueImportVerification(job, result);
+
+  if (job.kind === "leads") {
+    void tellTeamLeadsImported({
+      orgId: job.organizationId,
+      jobId: job.id,
+      importedBy: job.userId,
+      added: result.successCount,
+      duplicates: result.duplicatesSkipped,
+      errors: result.errorCount,
+    });
+  }
 }
 
 /**
@@ -1037,7 +1050,7 @@ export async function enqueueImportVerification(
 
 // ─── Export worker ───────────────────────────────────────────────────────────
 
-const README_TEMPLATE = `# Eighty Chains Data Export
+const README_TEMPLATE = `# RangeMeridian Data Export
 
 This archive contains a snapshot of your organization's data. The format is
 designed to be portable to other CRMs.
@@ -1061,12 +1074,12 @@ Money is in dollars. Not in this archive: tenants' dates of birth, ID digits and
 screening records; the bytes of files listed as "no" in \`files-manifest.csv\`
 (open those on their record); and settings, templates and connected accounts.
 
-## Bringing it back into Eighty Chains
+## Bringing it back into RangeMeridian
 
 \`leads.csv\`, \`properties.csv\` and \`deals.csv\` can be imported again from
 Settings > Import / Export, and \`acquired-notes.csv\` through the note-tape
 import. The rental, tax certificate, custom field, campaign and task files are a
-record to keep or to load elsewhere; Eighty Chains has no import for them.
+record to keep or to load elsewhere; RangeMeridian has no import for them.
 
 ## Importing into another CRM
 

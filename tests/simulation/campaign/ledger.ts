@@ -12,7 +12,7 @@ export type Severity = "P0" | "P1" | "P2" | "P3" | "UX";
 
 export interface Finding {
   id: string;
-  product: "Eighty Chains" | "Foundry";
+  product: "RangeMeridian" | "Foundry";
   sev: Severity;
   area: string;
   title: string;

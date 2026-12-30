@@ -63,7 +63,7 @@ const STATUSES = [
 ] as const;
 
 export default function RehabsPage() {
-  useDocumentTitle("Active rehabs — Eighty Chains");
+  useDocumentTitle("Active rehabs — RangeMeridian");
   const { toast } = useToast();
   const [view, setView] = useState<"list" | "board">("list");
   const [showCreate, setShowCreate] = useState(false);
@@ -155,7 +155,7 @@ export default function RehabsPage() {
           <CardHeader>
             <CardTitle className="text-base">New rehab project</CardTitle>
             <CardDescription>
-              Tie this rehab to an existing property. Numbers are dollars (no commas). Budget and ARV are your own estimates; Eighty Chains does not verify them.
+              Tie this rehab to an existing property. Numbers are dollars (no commas). Budget and ARV are your own estimates; RangeMeridian does not verify them.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">

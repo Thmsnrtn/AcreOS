@@ -1,4 +1,4 @@
-# Eighty Chains
+# RangeMeridian
 
 The AI-powered platform for land investors. Find motivated sellers, analyze parcels, send direct mail, and close deals — all in one platform.
 

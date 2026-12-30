@@ -36,7 +36,6 @@
 import { jsPDF } from "jspdf";
 import type { NotePayoffQuote } from "@shared/schema";
 import { RAIL_DOCUMENT_KINDS, RAIL_DOCUMENT_LABELS, type RailDocumentKind } from "@shared/settlement-rail";
-import { clock } from "../../utils/clock";
 import { DISCLAIMER_DOCUMENT_TEMPLATE } from "../legalDisclaimers";
 
 export interface RailDocumentArtifact {
@@ -104,14 +103,16 @@ export interface PayoffLetterModel {
   borrowerName: string | null;
   /** Collateral address line, when the note's property is known. */
   propertyAddress: string | null;
-  /** Where payoff funds go, as the lender instructs — never Eighty Chains. */
+  /** The lender's calendar day, `YYYY-MM-DD`: the date the letter carries. */
+  letterDate: string;
+  /** Where payoff funds go, as the lender instructs — never RangeMeridian. */
   paymentInstructions: string | null;
 }
 
 export function buildPayoffLetter(model: PayoffLetterModel): RailDocumentArtifact {
   const q = model.quote;
+  const letterDate = model.letterDate;
   const borrower = model.borrowerName ?? q.payerName ?? "Borrower";
-  const letterDate = clock.now().toISOString().slice(0, 10);
   const unappliedCreditRow: Array<[string, string]> =
     q.unappliedCreditCents > 0 ? [["Unapplied credit", `-${dollars(q.unappliedCreditCents)}`]] : [];
   const breakdown: Array<[string, string]> = [
@@ -147,7 +148,7 @@ export function buildPayoffLetter(model: PayoffLetterModel): RailDocumentArtifac
     model.paymentInstructions
       ? `Payment instructions: ${model.paymentInstructions}`
       : `Payment instructions: please contact your lender for wire transfer or payment instructions. ` +
-        `Funds are payable to your lender directly — Eighty Chains does not receive or hold payoff funds.`,
+        `Funds are payable to your lender directly — RangeMeridian does not receive or hold payoff funds.`,
     ``,
     `When the payoff is received, the lien securing this note will be released of record.`,
     ``,
@@ -171,7 +172,7 @@ export function buildPayoffLetter(model: PayoffLetterModel): RailDocumentArtifac
     (model.paymentInstructions
       ? `<p>Payment instructions: ${escapeHtml(model.paymentInstructions)}</p>`
       : `<p>Payment instructions: please contact your lender for wire transfer or payment instructions. ` +
-        `Funds are payable to your lender directly — Eighty Chains does not receive or hold payoff funds.</p>`) +
+        `Funds are payable to your lender directly — RangeMeridian does not receive or hold payoff funds.</p>`) +
     `<p>When the payoff is received, the lien securing this note will be released of record.</p>` +
     `<p>Sincerely,<br>${escapeHtml(model.lenderName)}</p></div>`;
   return {
@@ -201,10 +202,12 @@ export interface LienReleaseModel {
   noteDate: string | null;
   /** The date the note was satisfied in full (ISO date). */
   payoffDate: string;
+  /** The lender's calendar day, `YYYY-MM-DD`: the date the release carries. */
+  releaseDate: string;
 }
 
 export function buildLienRelease(model: LienReleaseModel): RailDocumentArtifact {
-  const releaseDate = clock.now().toISOString().slice(0, 10);
+  const releaseDate = model.releaseDate;
   const where = [model.county ? `${model.county} County` : null, model.state].filter(Boolean).join(", ");
   const lines = [
     `SATISFACTION OF MORTGAGE / RELEASE OF LIEN`,
@@ -232,7 +235,7 @@ export function buildLienRelease(model: LienReleaseModel): RailDocumentArtifact 
     `Subscribed and sworn before me on ____________ by ______________________________.`,
     `Notary Public: ______________________________  My commission expires: ____________`,
     ``,
-    // A recordable instrument Eighty Chains drafts from the lender's record carries
+    // A recordable instrument RangeMeridian drafts from the lender's record carries
     // the same standing document legend as the deed and note generators.
     DISCLAIMER_DOCUMENT_TEMPLATE,
   ];
@@ -277,10 +280,12 @@ export interface TaxRedemptionNoticeModel {
   /** The citation those requirements rest on (statute section / county document). */
   noticeRequirementsSource: string;
   noticeRequirementsAsOf: string;
+  /** The holder's calendar day, `YYYY-MM-DD`: the date the notice carries. */
+  noticeDate: string;
 }
 
 export function buildTaxRedemptionNotice(model: TaxRedemptionNoticeModel): RailDocumentArtifact {
-  const noticeDate = clock.now().toISOString().slice(0, 10);
+  const noticeDate = model.noticeDate;
   const where = `${model.county} County, ${model.state}`;
   const lines = [
     `NOTICE OF REDEMPTION — TAX CERTIFICATE`,
@@ -301,7 +306,7 @@ export function buildTaxRedemptionNotice(model: TaxRedemptionNoticeModel): RailD
       `foreclosure / deed remedies the law provides for the property identified by APN ${model.apn} in ${where}.`,
     ``,
     `To redeem, pay ${dollars(model.amountCents)} to the ${model.county} County tax office on or before ${model.redemptionDeadline}. ` +
-      `Redemption payments are made to the county — the holder does not receive redemption funds directly, and Eighty Chains, ` +
+      `Redemption payments are made to the county — the holder does not receive redemption funds directly, and RangeMeridian, ` +
       `the software used to prepare and send this notice, never receives or holds them.`,
     ``,
     `Redemption deadline: ${model.redemptionDeadline} — ${model.deadlineBasis}.`,
@@ -329,7 +334,7 @@ export function buildTaxRedemptionNotice(model: TaxRedemptionNoticeModel): RailD
     `for ${dollars(model.purchaseAmountCents)}. Unless the certificate is redeemed, the holder may pursue the ` +
     `foreclosure / deed remedies the law provides for the property identified by APN ${escapeHtml(model.apn)} in ${escapeHtml(where)}.</p>` +
     `<p>To redeem, pay <strong>${dollars(model.amountCents)}</strong> to the ${escapeHtml(model.county)} County tax office on or before <strong>${model.redemptionDeadline}</strong>. ` +
-    `Redemption payments are made to the county — the holder does not receive redemption funds directly, and Eighty Chains, ` +
+    `Redemption payments are made to the county — the holder does not receive redemption funds directly, and RangeMeridian, ` +
     `the software used to prepare and send this notice, never receives or holds them.</p>` +
     `<p>Redemption deadline: ${model.redemptionDeadline} — ${escapeHtml(model.deadlineBasis)}.<br>` +
     `Redemption amount: ${dollars(model.amountCents)} — ${escapeHtml(model.amountBasisText)}. ` +

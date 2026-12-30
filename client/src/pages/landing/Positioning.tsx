@@ -152,7 +152,7 @@ const TIERS: LandingVerticalTiers = deriveLandingTiers();
 export function Positioning({ copy }: { copy: LandingCopy["positioning"] }) {
   const c = copy;
   return (
-    <section className="lp-positioning" aria-label="Who Eighty Chains is for">
+    <section className="lp-positioning" aria-label="Who RangeMeridian is for">
       <div className="lp-positioning-inner">
         {/* h2 so the section participates in the document outline
             (h1 hero → h2 per section); visual style is unchanged —

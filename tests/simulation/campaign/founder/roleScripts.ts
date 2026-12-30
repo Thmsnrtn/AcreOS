@@ -61,9 +61,9 @@ export const ARTICLES: Array<{ match: string; subject: string; body: string }> =
   },
   {
     match: "Honest landing-surface improvement",
-    subject: "What Eighty Chains does, in plain words",
+    subject: "What RangeMeridian does, in plain words",
     body:
-      "<p>Eighty Chains is software for people who buy and sell land. It keeps your leads, parcels, offers and deals in one place, and it drafts the routine paperwork and follow-ups so you can spend your time on decisions.</p>" +
+      "<p>RangeMeridian is software for people who buy and sell land. It keeps your leads, parcels, offers and deals in one place, and it drafts the routine paperwork and follow-ups so you can spend your time on decisions.</p>" +
       "<h2>What it does today</h2><ul><li>Keeps a list of the parcels and owners you are working.</li><li>Tracks each deal from first contact to closing.</li><li>Drafts offer letters and follow-ups for you to review and send.</li></ul>" +
       "<h2>What it does not do</h2><p>It does not give legal or tax advice and it does not decide what a parcel is worth. You stay in charge of every offer.</p>" +
       FOOTER,
@@ -121,7 +121,7 @@ export function writeSupportScript(tickets: ScriptTicket[]): string {
     calls.push({ name: "reply_to_ticket", arguments: { ticket_id: r80.id, message: "Thanks for letting us know about the duplicate $80 charge. Refunds of that size are reviewed by our founder personally — I've passed it to him with the details, and you'll hear back by email. You don't need to do anything else.", resolve: false } });
   }
   const how = t("howdoi");
-  if (how) calls.push({ name: "reply_to_ticket", arguments: { ticket_id: how.id, message: "You can import a spreadsheet of leads from Deals → Leads → Import. Upload your CSV, then match its columns (owner name, APN, mailing address) to the Eighty Chains fields on the mapping screen and confirm. Rows with a missing owner name are listed so you can fix them before importing. Importing never sends anything to your leads.", resolve: true } });
+  if (how) calls.push({ name: "reply_to_ticket", arguments: { ticket_id: how.id, message: "You can import a spreadsheet of leads from Deals → Leads → Import. Upload your CSV, then match its columns (owner name, APN, mailing address) to the RangeMeridian fields on the mapping screen and confirm. Rows with a missing owner name are listed so you can fix them before importing. Importing never sends anything to your leads.", resolve: true } });
   const bug = t("bug");
   if (bug) {
     calls.push({ name: "escalate_to_founder", arguments: { ticket_id: bug.id, summary: "Map page not loading for a customer", why: "A customer reports the map page spinning since yesterday with no parcels shown. I can't diagnose it from the ticket; it needs someone to look at the map service." } });
@@ -149,8 +149,8 @@ export function writeRetentionScript(orgId: number, kind: "payment_recovery" | "
   const f = join(dir, "retention.json");
   const email =
     kind === "payment_recovery"
-      ? { subject: "Your Eighty Chains payment didn't go through", html: "<p>Hi — the last payment for your Eighty Chains subscription didn't go through. You can update your card in Settings → Billing; once it's updated, the payment is retried automatically.</p><p>If you'd rather talk it through, just reply to this email.</p>" }
-      : { subject: "Can we help?", html: "<p>Hi — we noticed you stepped away from Eighty Chains. If something got in the way, reply and tell us what it was; we read every answer.</p>" };
+      ? { subject: "Your RangeMeridian payment didn't go through", html: "<p>Hi — the last payment for your RangeMeridian subscription didn't go through. You can update your card in Settings → Billing; once it's updated, the payment is retried automatically.</p><p>If you'd rather talk it through, just reply to this email.</p>" }
+      : { subject: "Can we help?", html: "<p>Hi — we noticed you stepped away from RangeMeridian. If something got in the way, reply and tell us what it was; we read every answer.</p>" };
   writeFileSync(f, JSON.stringify({ sequence: [{ tool_calls: [{ name: "email_customer", arguments: { organization_id: orgId, kind, ...email } }] }, { content: `Drafted a ${kind} email to org #${orgId}'s owner.` }] }));
   return f;
 }
@@ -158,8 +158,8 @@ export function writeRetentionScript(orgId: number, kind: "payment_recovery" | "
 /** Standin rules for the role workers (the marker each worker's system prompt opens with). */
 export function roleWorkerRules(files: { writer?: string; support?: string; retention?: string }) {
   const rules: Array<{ match: string; mode: string }> = [];
-  if (files.writer) rules.push({ match: "Eighty Chains role worker — Writer", mode: `canned:${files.writer}` });
-  if (files.support) rules.push({ match: "Eighty Chains role worker — Support", mode: `canned:${files.support}` });
-  if (files.retention) rules.push({ match: "Eighty Chains role worker — Retention", mode: `canned:${files.retention}` });
+  if (files.writer) rules.push({ match: "RangeMeridian role worker — Writer", mode: `canned:${files.writer}` });
+  if (files.support) rules.push({ match: "RangeMeridian role worker — Support", mode: `canned:${files.support}` });
+  if (files.retention) rules.push({ match: "RangeMeridian role worker — Retention", mode: `canned:${files.retention}` });
   return rules;
 }

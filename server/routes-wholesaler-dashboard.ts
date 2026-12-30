@@ -9,7 +9,8 @@
  * type-specific-widgets.tsx with real org-scoped queries:
  *
  *   - assignmentFees: sum(contract_assignments.assignmentFeeCents) where
- *                     status='signed'; null + source "none" when there is
+ *                     status='signed' and the deal is not cancelled or
+ *                     deleted; null + source "none" when there is
  *                     no signed assignment (no profit proxy — founder B-6)
  *   - avgAssignmentFee: mean across signed assignments (null likewise)
  *   - feePerClose: mean assignment fee per CLOSED deal (founder ruling
@@ -30,7 +31,7 @@
  */
 
 import type { Express, Response } from "express";
-import { and, eq, sql, isNull } from "drizzle-orm";
+import { and, eq, ne, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import { deals, leads, buyerProfiles } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
@@ -40,6 +41,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { liveDeal } from "./storage/liveBook";
 import { computeFeePerClose } from "./services/wholesale/feePerClose";
 
 export function registerWholesalerDashboardRoutes(app: Express): void {
@@ -88,6 +90,8 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
             .where(and(
               eq(contractAssignments.organizationId, orgId),
               eq(contractAssignments.status, "signed"),
+              // Finance's rule: a signed assignment on a deal that died earns nothing.
+              sql`${contractAssignments.dealId} IN (SELECT ${deals.id} FROM ${deals} WHERE ${and(eq(deals.organizationId, orgId), liveDeal(), ne(deals.status, "cancelled"))})`,
             ));
           signedAssignmentCount = Number(agg?.cnt ?? 0);
           if (signedAssignmentCount > 0) {

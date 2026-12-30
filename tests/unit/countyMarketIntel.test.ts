@@ -239,7 +239,7 @@ describe("the job is wired", () => {
   });
 });
 
-describe("the Eighty Chains-funded vendor lane", () => {
+describe("the RangeMeridian-funded vendor lane", () => {
   const counties = [
     { state: "TX", county: "Hudspeth", orgCount: 3 },
     { state: "AZ", county: "Mohave", orgCount: 2 },

@@ -14,7 +14,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
-import { Layers, PlusCircle, AlertTriangle, ArrowRight, ClipboardList, CheckCircle2, Clock } from "lucide-react";
+import { Layers, PlusCircle, AlertTriangle, ArrowRight, ClipboardList, Clock, Trash2 } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,16 +22,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useUserPermissions } from "@/hooks/use-organization";
+import { useDeleteProperty } from "@/hooks/use-properties";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { SubdivisionPlanEditor } from "@/components/parcels/subdivision-plan-editor";
 import { BuildabilityScreenSection } from "@/components/parcels/buildability-screen";
 import { SubdivisionDecisionDeskSection } from "@/components/parcels/subdivision-decision-desk";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface ChildLot {
   id: number;
@@ -107,6 +110,9 @@ function statusBadge(status: string): { label: string; tone: "default" | "second
 export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
   const { toast } = useToast();
   const [showAdd, setShowAdd] = useState(false);
+  const [removing, setRemoving] = useState<ChildLot | null>(null);
+  const mayRemove = useUserPermissions().data?.permissions.canDeleteProperties === true;
+  const removeLot = useDeleteProperty();
   const [draftLots, setDraftLots] = useState<Array<{ childLotNumber: string; sizeAcres: string; listPrice: string }>>([
     { childLotNumber: "", sizeAcres: "", listPrice: "" },
   ]);
@@ -356,10 +362,21 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
                         <td className="px-2 py-2 text-right">{c.status === "sold" && !c.soldPrice ? "Not recorded" : fmtUsdString(c.soldPrice)}</td>
                         <td className="px-2 py-2 text-right text-muted-foreground">{fmtUsdCents(c.allocatedBasisCents)}</td>
                         <td className="px-2 py-2 text-right text-muted-foreground">{c.daysOnMarket ?? "—"}</td>
-                        <td className="px-2 py-2 text-right">
+                        <td className="px-2 py-2 text-right whitespace-nowrap">
                           <a href={`/parcels/${c.id}`} className="text-primary inline-flex items-center text-xs gap-1">
                             Open <ArrowRight className="w-3 h-3" aria-hidden="true" />
                           </a>
+                          {mayRemove && c.status !== "sold" && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="ml-1 h-8 w-8"
+                              aria-label={`Remove lot ${c.childLotNumber ?? c.apn}`}
+                              onClick={() => setRemoving(c)}
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </Button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -370,6 +387,26 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={`Remove lot ${removing?.childLotNumber ?? removing?.apn ?? ""}?`}
+        description={`It leaves this subdivision and your properties, and can't be brought back.${
+          data.children.some((c) => c.allocatedBasisCents !== null) ? " Run the basis allocation again afterwards, so the remaining lots carry the whole cost." : ""
+        }`}
+        confirmLabel="Remove lot"
+        isLoading={removeLot.isPending}
+        onConfirm={() => {
+          if (!removing) return;
+          removeLot.mutate(removing.id, {
+            onSettled: () => {
+              setRemoving(null);
+              queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId] });
+            },
+          });
+        }}
+      />
 
       {/* Subdivision V1 Legs 1–2: the buildability screen and lot-yield estimate — the intake gate, ahead of permits, basis and plans */}
       <BuildabilityScreenSection parentParcelId={parentParcelId} />
@@ -408,11 +445,6 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
           </a>
         </CardContent>
       </Card>
-
-      <Separator />
-      <p className="text-xs text-muted-foreground">
-        Saved subdivision plans + GeoJSON storage land in SD-7.
-      </p>
     </div>
   );
 }
@@ -601,10 +633,10 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                                 onValueChange={(next) => {
                                   const updates: any = { status: next };
                                   if (next === "submitted" && !g.submittedAt) {
-                                    updates.submittedAt = new Date().toISOString().slice(0, 10);
+                                    updates.submittedAt = todayForInput();
                                   }
                                   if (next === "approved" && !g.completedAt) {
-                                    updates.completedAt = new Date().toISOString().slice(0, 10);
+                                    updates.completedAt = todayForInput();
                                   }
                                   updateGate.mutate({ gateId: g.id, updates });
                                 }}

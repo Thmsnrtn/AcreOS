@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Eighty Chains">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="RangeMeridian">
   <!--
-    Eighty Chains app icon, maskable variant.
+    RangeMeridian app icon, maskable variant.
 
     Same mark as favicon.svg, scaled so its corners stay inside the central
     80% safe-zone circle Android adaptive-icon masks require. Forest stays
@@ -8,7 +8,7 @@
   -->
   <rect width="1024" height="1024" fill="#123B32"/>
   <g transform="translate(312 312) scale(12.5)">
-    <path d="M0 0h15v15h-15zM17 0h15v6.5h-15zM25.5 8.5h6.5v6.5h-6.5zM0 17h6.5v15h-6.5zM8.5 17h6.5v15h-6.5zM17 17h15v15h-15z" fill="#F2F3EB"/>
-    <path d="M17 8.5h6.5v6.5h-6.5z" fill="#BFE04A"/>
+    <path d="M0 1h6.5v30h-6.5zM8.5 1L15 10.6V31h-6.5zM25.5 1h6.5v30h-6.5z" fill="#F2F3EB"/>
+    <path d="M23.5 1L17 10.6V31h6.5z" fill="#D2B77C"/>
   </g>
 </svg>

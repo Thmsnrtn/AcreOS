@@ -41,7 +41,10 @@ import rateLimit from "express-rate-limit";
 import { getClientIp, clientIpOrNull } from "./utils/clientIp";
 import { CSV_IMPORT_MAX_ROWS_PER_FILE, BULK_EXPORT_DAILY_CAP } from "@shared/product-limits";
 import { clock } from "./utils/clock";
-import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import type { AuthenticatedRequest } from "./types/request";
+import { visiblePage } from "./services/noticeLeadScope";
+import { auditVisibleTo } from "./services/recordsForViewer";
 import { routeParam } from "./utils/routeParams";
 import type { ConsentSource } from "./services/consentEvents";
 
@@ -118,7 +121,7 @@ export function registerImportExportRoutes(app: Express): void {
   api.get("/api/import/notes/columns", isAuthenticated, (_req, res) => {
     res.json({
       columns: [
-        "borrowerFirstName", "borrowerLastName", "borrowerEmail", "borrowerPhone",
+        "borrowerFirstName", "borrowerLastName", "borrowerName", "borrowerEmail", "borrowerPhone",
         "originalPrincipal", "currentBalance", "interestRate", "termMonths",
         "monthlyPayment", "paymentDayOfMonth", "serviceFee", "lateFeeAmount",
         "gracePeriodDays", "status", "propertyAddress", "internalNotes",
@@ -638,6 +641,21 @@ export function registerImportExportRoutes(app: Express): void {
       if (req.query.limit) filters.limit = Math.min(100, parseInt(req.query.limit as string));
       if (req.query.offset) filters.offset = parseInt(req.query.offset as string);
       
+      // Someone limited to their assigned leads gets their page of the entries
+      // they may see. A total over the rest would count what they may not.
+      const viewer = await leadViewerForRequest(req);
+      if (viewer.scope) {
+        const { limit, offset, ...wanted } = filters;
+        const size = limit || 100;
+        const mine = await visiblePage(
+          viewer,
+          { limit: size + 1, offset: offset || 0 },
+          (take, skip) => storage.getAuditLogs(orgId, { ...wanted, limit: take, offset: skip }),
+          (entries) => auditVisibleTo(orgId, viewer, entries),
+        );
+        return res.json({ logs: mine.slice(0, size), count: null, hasMore: mine.length > size });
+      }
+
       const [logs, count] = await Promise.all([
         storage.getAuditLogs(orgId, filters),
         storage.getAuditLogCount(orgId, filters)
@@ -894,12 +912,18 @@ export function registerImportExportRoutes(app: Express): void {
 
 
 
+  // Import history follows the assigned-leads rule: a person limited to their
+  // assigned leads sees the imports they started.
+  const importsStartedBy = async (req: AuthenticatedRequest) => {
+    const viewer = await leadViewerForRequest(req);
+    return viewer.scope ? viewer.userId : undefined;
+  };
   // GET /api/import/jobs — list recent jobs for current org
   api.get("/api/import/jobs", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization!;
       const limit = Math.min(50, parseInt((req.query.limit as string) || "25", 10));
-      const jobs = await listImportJobs(org.id, limit);
+      const jobs = await listImportJobs(org.id, limit, await importsStartedBy(req));
       res.json({ jobs });
     } catch (error) {
       logger.error("[import/jobs list] error", error);
@@ -913,7 +937,7 @@ export function registerImportExportRoutes(app: Express): void {
       const org = req.organization!;
       const id = parseInt(routeParam(req.params.id), 10);
       if (!Number.isFinite(id)) return Errors.badRequest(res, "Invalid job ID");
-      const job = await getImportJob(org.id, id);
+      const job = await getImportJob(org.id, id, await importsStartedBy(req));
       if (!job) return Errors.notFound(res, "Job");
       res.json(job);
     } catch (error) {
@@ -1035,7 +1059,7 @@ export function registerImportExportRoutes(app: Express): void {
         res.setHeader("Content-Type", "application/zip");
         res.setHeader(
           "Content-Disposition",
-          `attachment; filename="eighty-chains-export-${date}-job${id}.zip"`
+          `attachment; filename="rangemeridian-export-${date}-job${id}.zip"`
         );
         res.send(buf);
       } catch (error) {

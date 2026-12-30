@@ -21,6 +21,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
+import { zoneTodayIso } from "../../utils/orgToday";
 import {
   acquiredNotes,
   leads,
@@ -62,9 +63,10 @@ function propertyLine(p: { address: string | null; city: string | null; state: s
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
-async function orgName(organizationId: number): Promise<string> {
-  const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId)).limit(1);
-  return org?.name ?? "Your lender";
+/** The lender's name, and the day it is where the lender is: the letter's date. */
+async function lenderFacts(organizationId: number): Promise<{ lenderName: string; letterDate: string }> {
+  const [org] = await db.select({ name: organizations.name, timezone: organizations.timezone }).from(organizations).where(eq(organizations.id, organizationId)).limit(1);
+  return { lenderName: org?.name ?? "Your lender", letterDate: zoneTodayIso(org?.timezone) };
 }
 
 /**
@@ -82,7 +84,7 @@ export async function generatePayoffLetter(args: {
 }): Promise<PayoffLetterResult | null> {
   const book = noteBookForId(args.noteId);
   if (!book) return null;
-  const lenderName = await orgName(args.organizationId);
+  const { lenderName, letterDate } = await lenderFacts(args.organizationId);
 
   if (book === "serviced_note") {
     const noteDbId = Number(args.noteId);
@@ -128,6 +130,7 @@ export async function generatePayoffLetter(args: {
         lenderName,
         borrowerName,
         propertyAddress: propertyLine(property),
+        letterDate,
         paymentInstructions: args.paymentInstructions ?? null,
       }),
       recipient,
@@ -209,6 +212,7 @@ export async function generatePayoffLetter(args: {
       lenderName,
       borrowerName: result.note.payerName,
       propertyAddress: propertyLine(property),
+      letterDate,
       paymentInstructions: args.paymentInstructions ?? null,
     }),
     recipient,

@@ -6,8 +6,15 @@ import { logger } from "../utils/logger";
 import { activityLogger } from "./activityLogger";
 import { wsServer } from "../websocket";
 import { clock } from "../utils/clock";
+import { inboundMailDomain } from "../utils/inboundMailDomain";
+import { unsubscribeByEmail } from "./unsubscribeByEmail";
 import { pauseSequencesOnResponse } from "./leadResponse";
+import { tellTeamSellerReplied } from "./teamNotices";
+import { channelStopRequests, emailStopRequest, ownHtml, type ChannelStops } from "./emailStopRequest";
+import { recordChannelStops } from "./channelStop";
+import { recordEmailedStop } from "./emailOptOut";
 import { mayMoveToResponded } from "./leadRespondedStatus";
+import { aboutLeadInScope, type AssignedLeadScope } from "../storage/leadScope";
 
 const HMAC_SECRET = process.env.INBOUND_EMAIL_HMAC_SECRET
   || process.env.SESSION_SECRET
@@ -21,8 +28,7 @@ const HMAC_SECRET = process.env.INBOUND_EMAIL_HMAC_SECRET
  */
 export function generateReplyToAddress(leadId: number, orgId: number): string {
   const hash = generateHash(leadId, orgId);
-  const domain = process.env.INBOUND_EMAIL_DOMAIN || "replies.acreos.io";
-  return `inbox+${leadId}-${hash}@${domain}`;
+  return `inbox+${leadId}-${hash}@${inboundMailDomain()}`;
 }
 
 /**
@@ -65,6 +71,17 @@ export interface InboundEmailPayload {
   inReplyTo?: string;
 }
 
+/** The words in which this email asks us to stop, for each channel. Many programs send HTML alone. */
+async function stopRequestsIn(payload: InboundEmailPayload): Promise<{ email: string | null; others: ChannelStops }> {
+  let text = payload.textBody ?? "";
+  if (!text.trim() && payload.htmlBody) {
+    const { htmlToPlainText } = await import("./esign/sealedDocumentPdf");
+    text = htmlToPlainText(ownHtml(payload.htmlBody));
+  }
+  const read = { from: payload.from, subject: payload.subject, text };
+  return { email: emailStopRequest(read), others: channelStopRequests(read) };
+}
+
 /**
  * Process an inbound email received via webhook (SES → SNS → HTTPS).
  * Extracts the lead from the to-address, verifies the hash, stores the email,
@@ -76,6 +93,9 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
   error?: string;
 }> {
   const toAddresses = Array.isArray(payload.to) ? payload.to : [payload.to];
+
+  const unsubscribed = await unsubscribeByEmail(toAddresses, payload);
+  if (unsubscribed) return unsubscribed;
 
   for (const toAddr of toAddresses) {
     const parsed = parseReplyToAddress(toAddr);
@@ -93,6 +113,24 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
     if (!verifyReplyHash(leadId, lead.organizationId, hash)) {
       logger.warn("Inbound email hash verification failed", { leadId });
       return { success: false, error: "Invalid hash" };
+    }
+
+    // Asked us to stop. Written before anything else is stored: if it cannot be
+    // written this throws, the webhook answers 500, and the delivery comes again.
+    const asked = await stopRequestsIn(payload);
+    if (asked.email) {
+      await recordEmailedStop({
+        organizationId: lead.organizationId,
+        lead,
+        from: payload.from,
+        words: asked.email,
+        messageId: payload.messageId,
+      });
+      logger.info("Inbound email asked to stop; address opted out of email", { leadId });
+    }
+    if (asked.others.phone || asked.others.mail) {
+      await recordChannelStops({ organizationId: lead.organizationId, lead, stops: asked.others, messageId: payload.messageId });
+      logger.info("Inbound email asked to stop calls, texts or letters", { leadId });
     }
 
     // Store the email
@@ -182,6 +220,16 @@ export async function processInboundEmail(payload: InboundEmailPayload): Promise
     // lead's active drip enrollments is what actually stops the next step.
     await pauseSequencesOnResponse(lead.organizationId, leadId);
 
+    // Not awaited: the reply is stored, and the webhook must not wait on email.
+    // A request to stop email is not a reply. One about calls or letters is: they still read email.
+    if (!asked.email) {
+      void tellTeamSellerReplied({
+        orgId: lead.organizationId,
+        lead,
+        via: { channel: "email", emailId: stored.id, messageId: stored.messageId },
+      });
+    }
+
     logger.info("Inbound email processed", { leadId, emailId: stored.id });
     return { success: true, leadId };
   }
@@ -231,14 +279,15 @@ export async function markEmailsRead(emailIds: number[], organizationId: number,
 }
 
 /**
- * Count unread inbound emails for an organization.
+ * Count unread inbound emails for an organization, or on one person's leads.
  */
-export async function getUnreadEmailCount(organizationId: number): Promise<number> {
+export async function getUnreadEmailCount(organizationId: number, scope?: AssignedLeadScope): Promise<number> {
   const results = await db.select()
     .from(leadEmails)
     .where(and(
       eq(leadEmails.organizationId, organizationId),
       eq(leadEmails.direction, "inbound"),
+      aboutLeadInScope(organizationId, scope, leadEmails.leadId),
     ));
   return results.filter(e => !e.readAt).length;
 }

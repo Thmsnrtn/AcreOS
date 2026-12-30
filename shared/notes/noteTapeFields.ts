@@ -35,6 +35,7 @@ export type NoteTapeFieldKey =
   | "interestRate"
   | "termMonths"
   | "paymentAmount"
+  | "paymentEscrow"
   | "paymentDueDay"
   | "originationDate"
   | "maturityDate"
@@ -90,12 +91,15 @@ export const NOTE_TAPE_FIELDS: readonly NoteTapeFieldDef[] = [
   { key: "interestRate", label: "Interest rate (%)", group: "terms", kind: "rate", required: true, decay: "stable", aliases: ["rate", "interest rate", "note rate", "coupon", "int rate"], fix: "an annual percentage such as 8.5 or 8.5%" },
   { key: "termMonths", label: "Original term (months)", group: "terms", kind: "int", required: true, decay: "stable", aliases: ["term", "term months", "original term", "amort term", "amortization term"], fix: "a whole number of months such as 360" },
   { key: "paymentAmount", label: "Payment amount (P&I)", group: "terms", kind: "money", required: true, decay: "years", aliases: ["payment", "p&i", "pi payment", "monthly payment", "payment amount"], fix: MONEY_FIX },
+  // A column headed only "escrow" may be a balance, or an amount on top of the
+  // payment, so no such heading is matched for the investor: they map it.
+  { key: "paymentEscrow", label: "Escrow included in the payment", group: "terms", kind: "money", required: false, decay: "years", aliases: ["escrow in payment", "escrow included in payment", "escrow portion of payment"], fix: "how much of the payment amount is escrow, such as 200.00; 0 for none, blank when the tape does not say" },
   { key: "paymentDueDay", label: "Payment due day", group: "terms", kind: "day", required: true, decay: "stable", aliases: ["due day", "payment due day", "day due"], fix: "the day of the month the payment is due, 1 to 31" },
   { key: "originationDate", label: "Origination date", group: "terms", kind: "date", required: true, decay: "stable", aliases: ["origination date", "note date", "orig date", "funding date"], fix: DATE_FIX },
   { key: "maturityDate", label: "Maturity date", group: "terms", kind: "date", required: true, decay: "stable", aliases: ["maturity", "maturity date", "maturity dt"], fix: DATE_FIX },
   { key: "acquisitionDate", label: "Acquisition date", group: "terms", kind: "date", required: true, decay: "stable", aliases: ["acquisition date", "purchase date", "bought", "settlement date"], fix: DATE_FIX },
   { key: "acquisitionPrice", label: "Purchase price", group: "terms", kind: "money", required: true, decay: "stable", aliases: ["purchase price", "acquisition price", "price paid", "cost basis"], fix: MONEY_FIX },
-  { key: "status", label: "Status", group: "terms", kind: "status", required: true, decay: "months", aliases: ["status", "loan status", "performance", "pay status"], fix: "one of: performing, late, default, paid off, sold" },
+  { key: "status", label: "Status", group: "terms", kind: "status", required: true, decay: "months", aliases: ["status", "loan status", "performance", "pay status"], fix: "one of: performing, late, default, paid off, sold, foreclosed, written off" },
   { key: "remainingTermMonths", label: "Remaining term (months)", group: "yield", kind: "int", required: false, decay: "months", aliases: ["remaining term", "remaining months", "months remaining", "rem term"], fix: "a whole number of months" },
   { key: "balloonAmount", label: "Balloon amount", group: "yield", kind: "money", required: false, decay: "months", aliases: ["balloon", "balloon amount", "balloon payment"], fix: MONEY_FIX },
   { key: "balloonDate", label: "Balloon date", group: "yield", kind: "date", required: false, decay: "stable", aliases: ["balloon date", "balloon due"], fix: DATE_FIX },
@@ -117,8 +121,7 @@ export const NOTE_TAPE_FIELDS: readonly NoteTapeFieldDef[] = [
 export const NOTE_TAPE_FIELD = Object.fromEntries(NOTE_TAPE_FIELDS.map((f) => [f.key, f])) as Record<NoteTapeFieldKey, NoteTapeFieldDef>;
 export const REQUIRED_NOTE_TAPE_FIELDS: readonly NoteTapeFieldKey[] = NOTE_TAPE_FIELDS.filter((f) => f.required).map((f) => f.key);
 
-export const NOTE_STATUSES = ["performing", "late", "default", "paid_off", "sold"] as const;
-export type NoteStatus = (typeof NOTE_STATUSES)[number];
+export { NOTE_STATUSES, type NoteStatus } from "./acquiredNoteStatus";
 
 /** A document's state on the tape. `exception` must say what the exception is. */
 export type DocumentState = "present" | "missing" | "exception";

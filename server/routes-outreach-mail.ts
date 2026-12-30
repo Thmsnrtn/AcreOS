@@ -30,7 +30,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
-import { leadNotOptedOutSql } from "./services/leadContactability";
+import { leadMayBeMailedSql } from "./services/leadContactability";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { db, type PrimaryDb } from "./db";
@@ -70,6 +70,7 @@ import { assignTrackingNumberForMailShipment } from "./services/comms/tracking-p
 import { registerQrRedirectRoutes } from "./routes/public-qr-redirect";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
+import { aboutLeadInScope } from "./storage/leadScope";
 import { inLeadScope, type AssignedLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
@@ -339,7 +340,7 @@ async function resolveAudience(
     // (smsService.ts, tcpaCompliance.ts). The same rule preMailDedupe.ts
     // applies; the flusher re-checks it before the provider handoff, because
     // a seller can opt out during the 30-minute hold.
-    leadNotOptedOutSql(),
+    leadMayBeMailedSql(),
     sql`${leads.address} IS NOT NULL`,
     sql`${leads.city} IS NOT NULL`,
     sql`${leads.state} IS NOT NULL`,
@@ -610,7 +611,7 @@ export function registerOutreachMailRoutes(app: Express): void {
 
   // ── GET /api/outreach/mail/lane ──────────────────────────────────────────
   // Which physical-mail lane this org's postcards and letters will use
-  // (founder decision 2026-10-17): its own Lob key (no credits) or Eighty Chains
+  // (founder decision 2026-10-17): its own Lob key (no credits) or RangeMeridian
   // house mail (credits per piece, read from the canonical credit weights).
   // Settings and the mail composer render exactly this — no copy of the rates.
   app.get(
@@ -753,7 +754,7 @@ export function registerOutreachMailRoutes(app: Express): void {
         }
 
         // The physical-mail lane (founder decision 2026-10-17, mail/mailLane.ts):
-        // the org's own key carries the pieces for no credits, or Eighty Chains house
+        // the org's own key carries the pieces for no credits, or RangeMeridian house
         // mail carries them for credits under the org's VERIFIED return
         // address. A refused lane (no verified address, no house account)
         // stops here — nothing is charged or queued.
@@ -769,7 +770,7 @@ export function registerOutreachMailRoutes(app: Express): void {
           if (lane.lane === "own_account") ownAccountPool = await poolSnapshot(org.id);
           if (lane.lane === "house") houseLane = lane;
         }
-        // A house LETTER is charged per piece at send, after Eighty Chains renders and
+        // A house LETTER is charged per piece at send, after RangeMeridian renders and
         // counts it — not here, where its length is unknown. A house postcard
         // is pre-paid now.
         const houseChargedAtSend = houseLane !== null && pieceType.startsWith("letter");
@@ -867,7 +868,7 @@ export function registerOutreachMailRoutes(app: Express): void {
                   lane: houseLane,
                   units: quote.pieceCount,
                   externalEventId: mailDebitKey,
-                  notes: `Mail queue: ${pieceType} via Eighty Chains mail (${quote.pieceCount} pieces)`,
+                  notes: `Mail queue: ${pieceType} via RangeMeridian mail (${quote.pieceCount} pieces)`,
                   tx: tx as unknown as PrimaryDb,
                 })
               : null;
@@ -1267,6 +1268,7 @@ export function registerOutreachMailRoutes(app: Express): void {
           .limit(1);
         if (!parent) return Errors.notFound(res, "Mail shipment");
 
+        const theirs = aboutLeadInScope(orgId, await assignedLeadScopeForRequest(req), mailShipmentPieces.leadId);
         const pieces = await db
           .select()
           .from(mailShipmentPieces)
@@ -1274,6 +1276,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             and(
               eq(mailShipmentPieces.shipmentId, idParam),
               eq(mailShipmentPieces.organizationId, orgId),
+              theirs,
             ),
           )
           .orderBy(desc(mailShipmentPieces.createdAt))
@@ -1287,6 +1290,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             and(
               eq(mailShipmentPieces.shipmentId, idParam),
               eq(mailShipmentPieces.organizationId, orgId),
+              theirs,
             ),
           );
 
@@ -1692,6 +1696,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             and(
               eq(mailShipmentPieces.shipmentId, shipmentId),
               eq(mailShipmentPieces.organizationId, orgId),
+              aboutLeadInScope(orgId, await assignedLeadScopeForRequest(req), mailShipmentPieces.leadId),
             ),
           );
 

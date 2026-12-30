@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { relative } from "@/lib/format";
 import {
-  Mail, MailOpen, MousePointer, MessageSquare, MessageCircle,
+  Mail, MailOpen, MailX, MousePointer, MessageSquare, MessageCircle,
   FileText, Package, PhoneOutgoing, PhoneIncoming, StickyNote,
   ArrowRightCircle, DollarSign, Upload, Filter, ChevronDown, ChevronUp, Loader2,
   CheckSquare, ListPlus, ListChecks, Clock, Send, Eye, Reply, Inbox
@@ -33,6 +33,7 @@ const eventTypeIcons: Record<ActivityEventType, typeof Mail> = {
   email_sent: Mail,
   email_opened: MailOpen,
   email_clicked: MousePointer,
+  email_opted_out: MailX,
   sms_sent: MessageSquare,
   sms_delivered: MessageCircle,
   mail_sent: FileText,
@@ -58,6 +59,7 @@ const eventTypeColors: Record<ActivityEventType, string> = {
   email_sent: "bg-acr-accent/15 text-acr-accent dark:bg-acr-accent/15 dark:text-acr-accent",
   email_opened: "bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft dark:text-acr-pos-soft-ink",
   email_clicked: "bg-acr-brand-soft text-acr-brand-soft-ink dark:bg-acr-brand-soft dark:text-acr-brand-soft-ink",
+  email_opted_out: "bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft dark:text-acr-warn-soft-ink",
   sms_sent: "bg-acr-accent/15 text-acr-accent dark:bg-acr-accent/15 dark:text-acr-accent",
   sms_delivered: "bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft dark:text-acr-pos-soft-ink",
   mail_sent: "bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft dark:text-acr-warn-soft-ink",

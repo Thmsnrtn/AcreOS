@@ -2,7 +2,7 @@
  * RS-5 (post-may1-resweep): email-on-new-location detector.
  *
  * Asher-takeover §3 root cause: the attacker signed in from Bulgaria on
- * an account that lives in Arizona, and Eighty Chains never told the customer.
+ * an account that lives in Arizona, and RangeMeridian never told the customer.
  * Six hours, nine destructive actions, zero friction. This detector
  * closes that hole.
  *
@@ -218,7 +218,7 @@ async function sendNewLocationEmail(opts: {
     const when = clock.now().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
     const reviewUrl = `${process.env.PUBLIC_APP_URL ?? APP_ORIGIN}/account/security`;
     const lines = [
-      `A new sign-in to your Eighty Chains account just happened.`,
+      `A new sign-in to your RangeMeridian account just happened.`,
       ``,
       `When: ${when}`,
       `Where: ${opts.country ?? "Unknown"} (network ${opts.ipPrefix}${opts.ip && opts.ip !== "unknown" ? `, IP ${opts.ip}` : ""})`,
@@ -232,9 +232,9 @@ async function sendNewLocationEmail(opts: {
     ];
     await emailService.sendTransactionalEmail("alert", {
       to: user.email,
-      subject: "New sign-in to your Eighty Chains account",
+      subject: "New sign-in to your RangeMeridian account",
       templateData: {
-        alertTitle: "New sign-in to your Eighty Chains account",
+        alertTitle: "New sign-in to your RangeMeridian account",
         alertMessage: lines.join("\n"),
         actionUrl: reviewUrl,
         actionText: "Review your sessions",

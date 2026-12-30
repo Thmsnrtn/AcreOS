@@ -88,6 +88,7 @@ async function open(note: Record<string, unknown>, lateFeesOwedCents = 0, ledger
   });
   act(() => container.querySelector<HTMLButtonElement>('[data-testid="button-verify-email"]')!.click());
   await settle();
+  return { full, loan };
 }
 const amount = () => container.querySelector('[data-testid="text-payment-amount"]')!.textContent;
 const payButton = () => container.querySelector<HTMLButtonElement>('[data-testid="button-make-payment"]')!;
@@ -103,7 +104,9 @@ describe("the portal never asks for more than is owed", () => {
     expect(amount()).toBe("$67.79");
     act(() => payButton().click());
     await settle();
-    expect(posted).toEqual([{ amount: 67.79 }]);
+    // (2026-12-28) The page names which amount it is paying, so the server can
+    // check it is still the amount due.
+    expect(posted).toEqual([{ amount: 67.79, paying: "payment" }]);
     expect(scheduledDebitAmountCents({ monthlyPayment: "500.00", currentBalance: "67.12", interestRate: "12" })).toBe(6_779);
   });
 
@@ -141,7 +144,7 @@ describe("a borrower behind by several payments sees one payment and all of them
     await settle();
     act(() => payButton().click());
     await settle();
-    expect(posted).toEqual([{ amount: 1525 }, { amount: 525 }]);
+    expect(posted).toEqual([{ amount: 1525, paying: "catch_up" }, { amount: 525, paying: "payment" }]);
   });
 
   it("one payment due is one amount", async () => {
@@ -162,5 +165,33 @@ describe("a borrower behind by several payments sees one payment and all of them
     await open(behind, 0, [], "ended");
     expect(payButton().disabled).toBe(true);
     expect(catchUpButton()!.disabled).toBe(true);
+  });
+
+  // (2026-12-28) A late fee recorded while the page was open used to be taken
+  // out of the catch-up payment, which then left the last installment unpaid.
+  it("the amount changed since the page was opened: no card page, the new amount is shown, and only a second click pays it", async () => {
+    const { full, loan } = await open(behind);
+    expect(catchUpText()).toContain("$1,500.00");
+    const nowOwed = {
+      ...loan,
+      lateFeesOwedCents: 2_500,
+      amountDue: portalAmountDue({ ...full, nextPaymentDate: new Date(full.nextPaymentDate) }, [], 2_500, TODAY),
+    };
+    const asked: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url) === "/api/borrower/payment") {
+        asked.push(JSON.parse(String(init?.body)));
+        return { ok: false, status: 409, json: async () => ({ error: "AMOUNT_DUE_CHANGED", message: "changed" }) };
+      }
+      return { ok: true, status: 200, json: async () => (String(url) === "/api/borrower/session" ? nowOwed : []), text: async () => "" };
+    }));
+    act(() => catchUpButton()!.click());
+    await settle();
+    expect(asked).toEqual([{ amount: 1500, paying: "catch_up" }]);
+    expect(catchUpText()).toBe("3 payments are due: $1,525.00 brings this loan up to date.");
+    expect(container.textContent).toContain("no card was charged");
+    act(() => catchUpButton()!.click());
+    await settle();
+    expect(asked[1]).toEqual({ amount: 1525, paying: "catch_up" });
   });
 });

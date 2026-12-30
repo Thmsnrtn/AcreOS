@@ -39,6 +39,7 @@ import {
   messages,
   teamMembers,
 } from "@shared/schema";
+import { countedPayment } from "../storage/countedPayments";
 import { creditsToDollars, type SendRails } from "./sendPricing";
 import { creditService } from "./credits";
 import { getAllUsageLimits, getSeatInfo } from "./usageLimits";
@@ -55,7 +56,12 @@ import { clock } from "../utils/clock";
 import { effectiveTierFor } from "./effectiveTier";
 import { resolveViewOnlyAssignedLeads } from "../utils/permissions";
 import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
+import { activityVisibleTo } from "./activityForViewer";
+import { visiblePage, type LeadViewer } from "./noticeLeadScope";
 import { activityInLeadScope } from "../storage/workspaceActivityRepo";
+import { calendarDayIn } from "@shared/dates/calendar";
+import { dayStartsAt } from "@shared/dates/periods";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -192,7 +198,7 @@ export async function readCampaignsForPax(
     mailPiecesSentByMonth: Array.from(byMonth.entries())
       .sort(([a], [b]) => (a < b ? 1 : -1))
       .map(([month, v]) => ({ month, ...v, total: v.campaignMail + v.outreachMail })),
-    mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from Eighty Chains)`,
+    mailWindow: `months with mail sent in the last 120 days (a month that is absent sent 0 pieces from RangeMeridian)`,
     // No `delivered` (or opens / clicks) per campaign: nothing writes those
     // counters, so a 0 there was never measured. Say so instead.
     notTracked: campaignEngagementNotTrackedSentence(),
@@ -302,7 +308,7 @@ export async function readInboxRepliesForPax(
 
 export async function readTeamActivityForPax(
   organizationId: number,
-  opts: { days?: unknown; role?: unknown; limit?: unknown; ownerUserId?: string | null; leadScope?: AssignedLeadScope } = {},
+  opts: { days?: unknown; role?: unknown; limit?: unknown; ownerUserId?: string | null; viewer?: LeadViewer } = {},
 ) {
   const days = clampInt(opts.days, 1, 30, 1);
   const limit = clampInt(opts.limit, 1, 100, 50);
@@ -336,31 +342,40 @@ export async function readTeamActivityForPax(
         )
       : undefined;
 
+  const viewer = opts.viewer ?? {};
+  const read = (take: number, skip: number) => {
+    const page = db
+      .select({
+        userId: activityLog.userId,
+        teamMemberId: activityLog.teamMemberId,
+        agentType: activityLog.agentType,
+        action: activityLog.action,
+        entityType: activityLog.entityType,
+        entityId: activityLog.entityId,
+        description: activityLog.description,
+        createdAt: activityLog.createdAt,
+        // What the entry is about, for the rule below; neither is returned.
+        ...(viewer.scope ? { changes: activityLog.changes, metadata: activityLog.metadata } : {}),
+      })
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.organizationId, organizationId),
+          gte(activityLog.createdAt, since),
+          personFilter ?? sql`true`,
+          activityInLeadScope(organizationId, viewer.scope),
+        ),
+      )
+      .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+      .limit(take);
+    return skip ? page.offset(skip) : page;
+  };
   const rows =
     role && !personFilter
       ? []
-      : await db
-          .select({
-            userId: activityLog.userId,
-            teamMemberId: activityLog.teamMemberId,
-            agentType: activityLog.agentType,
-            action: activityLog.action,
-            entityType: activityLog.entityType,
-            entityId: activityLog.entityId,
-            description: activityLog.description,
-            createdAt: activityLog.createdAt,
-          })
-          .from(activityLog)
-          .where(
-            and(
-              eq(activityLog.organizationId, organizationId),
-              gte(activityLog.createdAt, since),
-              personFilter ?? sql`true`,
-              activityInLeadScope(organizationId, opts.leadScope),
-            ),
-          )
-          .orderBy(desc(activityLog.createdAt))
-          .limit(limit);
+      : !viewer.scope
+        ? await read(limit, 0)
+        : await visiblePage(viewer, { limit }, read, (entries) => activityVisibleTo(organizationId, viewer, entries));
 
   const byUser = new Map(members.map((m) => [m.userId, m]));
   const byMember = new Map(members.map((m) => [m.id, m]));
@@ -541,10 +556,13 @@ export async function countContactableLeadsForPax(
 export type FinancePeriod = "this_year" | "last_year" | "this_quarter" | "this_month" | "last_30_days";
 const FINANCE_PERIODS: readonly FinancePeriod[] = ["this_year", "last_year", "this_quarter", "this_month", "last_30_days"];
 
-/** [start, end) in UTC for a named period. Pure, so the window is testable. */
-function financeWindow(period: FinancePeriod, now: Date = clock.now()): { start: Date; end: Date } {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
+/**
+ * [start, end) as calendar days (UTC midnights), counted from `today`, the
+ * organization's own day.
+ */
+function financeWindow(period: FinancePeriod, today: Date): { start: Date; end: Date } {
+  const y = today.getUTCFullYear();
+  const m = today.getUTCMonth();
   switch (period) {
     case "last_year":
       return { start: new Date(Date.UTC(y - 1, 0, 1)), end: new Date(Date.UTC(y, 0, 1)) };
@@ -555,7 +573,7 @@ function financeWindow(period: FinancePeriod, now: Date = clock.now()): { start:
     case "this_month":
       return { start: new Date(Date.UTC(y, m, 1)), end: new Date(Date.UTC(y, m + 1, 1)) };
     case "last_30_days":
-      return { start: new Date(now.getTime() - 30 * DAY_MS), end: new Date(now.getTime() + DAY_MS) };
+      return { start: new Date(today.getTime() - 30 * DAY_MS), end: new Date(today.getTime() + DAY_MS) };
     case "this_year":
     default:
       return { start: new Date(Date.UTC(y, 0, 1)), end: new Date(Date.UTC(y + 1, 0, 1)) };
@@ -582,7 +600,12 @@ export async function readFinanceSummaryForPax(
   const period: FinancePeriod = FINANCE_PERIODS.includes(opts.period as FinancePeriod)
     ? (opts.period as FinancePeriod)
     : "this_year";
-  const { start, end } = financeWindow(period, opts.now ?? clock.now());
+  const timeZone = await resolveOrgTimeZone(organizationId);
+  const { start, end } = financeWindow(period, calendarDayIn(opts.now ?? clock.now(), timeZone));
+  // Borrower payments are stored as moments, so their window is the same days
+  // where the organization is.
+  const receivedFrom = dayStartsAt(start.toISOString().slice(0, 10), timeZone);
+  const receivedBefore = dayStartsAt(end.toISOString().slice(0, 10), timeZone);
 
   const [income] = await db
     .select({
@@ -597,9 +620,9 @@ export async function readFinanceSummaryForPax(
     .where(
       and(
         eq(payments.organizationId, organizationId),
-        eq(payments.status, "completed"),
-        gte(payments.paymentDate, start),
-        lt(payments.paymentDate, end),
+        countedPayment(),
+        gte(payments.paymentDate, receivedFrom),
+        lt(payments.paymentDate, receivedBefore),
       ),
     );
 

@@ -176,7 +176,7 @@ export async function dedupeCountyEntry(entry: ReleaseCountyEntry, deps: DedupeD
         stem,
         schemaDef: BULK_SCHEMA,
         layerName: "parcels",
-        tileName: `Eighty Chains ${entry.state} parcels`,
+        tileName: `RangeMeridian ${entry.state} parcels`,
         tileDescription: `${entry.state} ${entry.county}`,
         attribution: `Parcels: ${spec.attribution}`,
       },

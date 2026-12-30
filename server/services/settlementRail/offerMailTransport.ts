@@ -34,11 +34,12 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { leads, offerLetters, type OfferLetter } from "@shared/schema";
 import { mergeMailCopy } from "@shared/parcel/ownerName";
-import { leadNotOptedOutSql } from "../leadContactability";
+import { leadMayBeMailedSql } from "../leadContactability";
 import { deliverRailLetterByMail, type RailMailRecipient } from "./delivery";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 
 export interface OfferMailTransportSummary {
   claimed: number;
@@ -61,7 +62,7 @@ async function sendOne(letter: OfferLetter): Promise<"sent" | "failed" | "skippe
       .update(offerLetters)
       .set({
         status: "draft",
-        responseNotes: `Mail send failed (${clock.now().toISOString().slice(0, 10)}): ${reason}`.slice(0, 500),
+        responseNotes: `Mail send failed (${await orgTodayIso(letter.organizationId)}): ${reason}`.slice(0, 500),
         updatedAt: clock.now(),
       })
       .where(and(eq(offerLetters.id, letter.id), eq(offerLetters.organizationId, letter.organizationId)));
@@ -86,7 +87,7 @@ async function sendOne(letter: OfferLetter): Promise<"sent" | "failed" | "skippe
         eq(leads.id, letter.leadId),
         eq(leads.organizationId, letter.organizationId),
         sql`${leads.deletedAt} IS NULL`,
-        leadNotOptedOutSql(),
+        leadMayBeMailedSql(),
       ),
     )
     .limit(1);

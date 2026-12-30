@@ -3,6 +3,7 @@ import { getUncachableStripeClient } from './stripeClient';
 import crypto from 'crypto';
 import { stripeCircuitBreaker } from './utils/circuitBreaker';
 import { clock } from "./utils/clock";
+import { expireOlderPlanCheckouts } from './services/platformBilling';
 
 /** Deterministic idempotency key for a given operation + seed. */
 function idempotencyKey(operation: string, ...seeds: (string | number | undefined)[]): string {
@@ -164,7 +165,7 @@ export class StripeService {
       sessionConfig.allow_promotion_codes = true;
     }
 
-    return await stripe.checkout.sessions.create(
+    const session = await stripe.checkout.sessions.create(
       sessionConfig,
       {
         idempotencyKey: subscriptionCheckoutIdempotencyKey({
@@ -175,6 +176,11 @@ export class StripeService {
         }),
       }
     );
+    // A page left open in another tab could be paid as well. If it cannot be
+    // closed this fails, rather than leaving two that both bill.
+    // (A simulated session is not at Stripe, so it has no siblings there.)
+    if (!('simulated' in session)) await expireOlderPlanCheckouts(stripe, customerId, session);
+    return session;
   }
 
   async createCreditPurchaseCheckout(
@@ -298,15 +304,17 @@ export class StripeService {
   /**
    * Self-serve cancellation (Cal. Bus. & Prof. Code § 17602(d)(1): online, at
    * will, immediately): the subscription stops renewing and ends at the close
-   * of the paid period. Idempotent per subscription.
+   * of the paid period.
+   *
+   * No fixed idempotency key: Stripe answers a repeated key with the FIRST
+   * response for 24 hours and applies nothing. With one key per subscription,
+   * a customer who cancelled, changed their mind in the portal and cancelled
+   * again the same day was told "cancelled" while the plan went on renewing.
+   * Setting the flag twice is harmless, so the call needs no key.
    */
   async cancelAtPeriodEnd(subscriptionId: string) {
     const stripe = await getUncachableStripeClient();
-    return await stripe.subscriptions.update(
-      subscriptionId,
-      { cancel_at_period_end: true },
-      { idempotencyKey: idempotencyKey('cancel_at_period_end', subscriptionId) },
-    );
+    return await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
   }
 
   async getCustomerSubscriptions(customerId: string) {

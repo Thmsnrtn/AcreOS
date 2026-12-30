@@ -24,8 +24,8 @@ const TEXT = /\.(ts|json|toml|rs|xml|plist|gradle|java|kt|swift|pbxproj|storyboa
 const filesUnder = (dir: string) =>
   (fs.readdirSync(path.join(ROOT, dir), { recursive: true }) as string[]).map((f) => path.join(dir, f)).filter((f) => TEXT.test(f));
 
-const APP_ID = "com.eightychains.app";
-const NAME = "Eighty Chains";
+const APP_ID = "com.rangemeridian.app";
+const NAME = "RangeMeridian";
 
 describe("the phone app", () => {
   it("has one ID in the config, the iOS project and the Android project", () => {
@@ -63,13 +63,13 @@ describe("the phone app", () => {
 describe("the desktop app", () => {
   it("has one ID, name and link scheme", () => {
     const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
-    expect(conf.identifier).toBe("com.eightychains.desktop");
+    expect(conf.identifier).toBe("com.rangemeridian.desktop");
     expect(conf.productName).toBe(`${NAME} Desktop`);
     expect(conf.app.windows.map((w: { title: string }) => w.title)).toEqual([`${NAME} Desktop`]);
     expect(conf.app.trayIcon.title).toBe(NAME);
-    expect(conf.plugins["deep-link"].desktop.schemes).toEqual(["eightychains"]);
-    expect(conf.bundle.fileAssociations.map((f: { ext: string[] }) => f.ext)).toEqual([["eightychains"]]);
-    expect(all(read("src-tauri/Cargo.toml"), /^name = "([^"]+)"/gm)).toEqual(["eighty-chains"]);
+    expect(conf.plugins["deep-link"].desktop.schemes).toEqual(["rangemeridian"]);
+    expect(conf.bundle.fileAssociations.map((f: { ext: string[] }) => f.ext)).toEqual([["rangemeridian"]]);
+    expect(all(read("src-tauri/Cargo.toml"), /^name = "([^"]+)"/gm)).toEqual(["rangemeridian"]);
   });
 });
 

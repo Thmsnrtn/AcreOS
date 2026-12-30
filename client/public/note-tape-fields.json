@@ -119,6 +119,20 @@
     "fix": "a dollar amount such as 84,250.00"
   },
   {
+    "key": "paymentEscrow",
+    "label": "Escrow included in the payment",
+    "group": "terms",
+    "kind": "money",
+    "required": false,
+    "decay": "years",
+    "aliases": [
+      "escrow in payment",
+      "escrow included in payment",
+      "escrow portion of payment"
+    ],
+    "fix": "how much of the payment amount is escrow, such as 200.00; 0 for none, blank when the tape does not say"
+  },
+  {
     "key": "paymentDueDay",
     "label": "Payment due day",
     "group": "terms",
@@ -204,7 +218,7 @@
       "performance",
       "pay status"
     ],
-    "fix": "one of: performing, late, default, paid off, sold"
+    "fix": "one of: performing, late, default, paid off, sold, foreclosed, written off"
   },
   {
     "key": "remainingTermMonths",

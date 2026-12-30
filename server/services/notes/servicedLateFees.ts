@@ -32,6 +32,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { lateFeeAssessments } from "@shared/schema/reg-z";
 import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { notes, payments, type Note } from "@shared/schema";
+import { countedPayment, paidTowardInstallments } from "../../storage/countedPayments";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { db, type PrimaryDb } from "../../db";
 import { logger } from "../../utils/logger";
@@ -117,7 +118,8 @@ async function evaluateInstallment(
       and(
         eq(payments.organizationId, note.organizationId),
         eq(payments.noteId, note.id),
-        eq(payments.status, "completed"),
+        countedPayment(),
+        paidTowardInstallments(),
         gte(payments.dueDate, dayStart),
         lt(payments.dueDate, dayEnd),
       ),
@@ -200,7 +202,8 @@ async function laterInstallmentRefusal(
       and(
         eq(payments.organizationId, note.organizationId),
         eq(payments.noteId, note.id),
-        eq(payments.status, "completed"),
+        countedPayment(),
+        paidTowardInstallments(),
         gte(payments.paymentDate, periodOpens),
         lt(payments.paymentDate, graceEnds),
       ),
@@ -422,7 +425,7 @@ export async function outstandingServicedLateFeesCents(
       lateFeeAmount: payments.lateFeeAmount,
     })
     .from(payments)
-    .where(and(eq(payments.organizationId, organizationId), eq(payments.noteId, noteId), eq(payments.status, "completed")));
+    .where(and(eq(payments.organizationId, organizationId), eq(payments.noteId, noteId), countedPayment()));
   const collectedCents = rows.reduce(
     (sum, r) => sum + (lateFeeWasCarvedFromPayment(r) ? decimalDollarsToCents(r.lateFeeAmount) : 0),
     0,

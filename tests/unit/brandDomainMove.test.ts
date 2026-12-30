@@ -12,7 +12,7 @@ import request from "supertest";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const NEXT = "eightychains.com";
+const NEXT = "rangemeridian.com";
 const EARLIER = "acreos.io";
 
 /** shared/brand.ts with its MAIN_DOMAIN line set to `domain`, and nothing else touched. */
@@ -82,7 +82,7 @@ describe("moving to a new main domain", () => {
       expect(res.headers.location, host).toBe(`https://${host}/`);
       return String(res.headers["set-cookie"]);
     };
-    expect(await cookieFor(NEXT)).toMatch(/domain=\.eightychains\.com/);
+    expect(await cookieFor(NEXT)).toMatch(/domain=\.rangemeridian\.com/);
     expect(await cookieFor(EARLIER)).toMatch(/domain=\.acreos\.io/);
     expect(await cookieFor(`not${EARLIER}`)).not.toMatch(/domain=/i);
   });

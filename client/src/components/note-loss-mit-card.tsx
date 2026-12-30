@@ -39,6 +39,9 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { QueryErrorState } from "@/components/query-error-state";
+import { CloseLossMitCaseDialog, type NoteTerms } from "@/components/notes/CloseLossMitCaseDialog";
+import { noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 
 type LossMitStatus =
   | "open"
@@ -117,7 +120,9 @@ const STATUS_LABELS: Record<LossMitStatus, string> = {
   closed_charged_off: "Closed — charged off",
 };
 
-export function NoteLossMitCard({ noteId, currentNoteStatus }: { noteId: string; currentNoteStatus: string }) {
+export function NoteLossMitCard({ note }: { note: NoteTerms }) {
+  const { id: noteId, status: currentNoteStatus } = note;
+  const [closing, setClosing] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
   const [actionDialogOpen, setActionDialogOpen] = useState(false);
 
@@ -156,7 +161,7 @@ export function NoteLossMitCard({ noteId, currentNoteStatus }: { noteId: string;
             <Gavel className="w-4 h-4 text-primary" aria-hidden="true" />
             <h2 className="text-sm font-semibold">Loss-mit case file</h2>
           </div>
-          {!c && (
+          {caseQuery.isSuccess && !c && (
             <Button size="sm" onClick={() => setOpenDialog(true)} data-testid="open-loss-mit-button">
               <Plus className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
               Open case
@@ -172,10 +177,12 @@ export function NoteLossMitCard({ noteId, currentNoteStatus }: { noteId: string;
 
         {caseQuery.isLoading ? (
           <Skeleton className="h-12" />
+        ) : caseQuery.isError ? (
+          <QueryErrorState compact error={caseQuery.error} title="We couldn't load this note's case" onRetry={() => void caseQuery.refetch()} testId="loss-mit-case-error" />
         ) : !c ? (
           isDelinquent ? (
             <p className="text-sm">
-              This note is <span className="font-semibold">{currentNoteStatus}</span>. Open a
+              This note is <span className="font-semibold">{noteStatusLabel(currentNoteStatus).toLowerCase()}</span>. Open a
               loss-mit case to track the workflow — outreach, demand letter, SCRA check,
               modification vs. foreclosure decision.
             </p>
@@ -225,10 +232,16 @@ export function NoteLossMitCard({ noteId, currentNoteStatus }: { noteId: string;
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold">Action log</span>
               {c.status === "open" && (
-                <CloseCaseButton caseId={c.id} noteId={noteId} />
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setClosing(true)} data-testid="button-open-close-case">
+                  Close case
+                </Button>
               )}
             </div>
-            {actions.length === 0 ? (
+            {actionsQuery.isError ? (
+              <QueryErrorState compact error={actionsQuery.error} title="We couldn't load this case's actions" onRetry={() => void actionsQuery.refetch()} testId="loss-mit-actions-error" />
+            ) : actionsQuery.isLoading ? (
+              <Skeleton className="h-8" />
+            ) : actions.length === 0 ? (
               <p className="text-xs text-muted-foreground">No actions logged yet.</p>
             ) : (
               <ul className="space-y-2">
@@ -248,6 +261,7 @@ export function NoteLossMitCard({ noteId, currentNoteStatus }: { noteId: string;
         )}
       </div>
 
+      {c && closing && <CloseLossMitCaseDialog caseId={c.id} note={note} onClose={() => setClosing(false)} />}
       <OpenCaseDialog open={openDialog} onOpenChange={setOpenDialog} noteId={noteId} />
       {c && <LogActionDialog open={actionDialogOpen} onOpenChange={setActionDialogOpen} caseId={c.id} noteId={noteId} />}
     </Card>
@@ -439,66 +453,5 @@ function LogActionDialog({ open, onOpenChange, caseId, noteId }: {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function CloseCaseButton({ caseId, noteId }: { caseId: string; noteId: string }) {
-  const { toast } = useToast();
-  const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState<LossMitStatus>("closed_cured");
-
-  const submit = useMutation({
-    mutationFn: async () => {
-      const csrfToken = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1] || "";
-      const res = await fetch(`/api/loss-mit-cases/${caseId}`, {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(csrfToken) },
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) throw new Error("Close failed");
-      return res.json();
-    },
-    onSuccess: () => {
-      toast({ title: "Case closed" });
-      queryClient.invalidateQueries({ queryKey: ["/api/notes", noteId, "loss-mit-case"] });
-      setOpen(false);
-    },
-    onError: (err: any) => toast({ title: "Couldn't close", description: err.message, variant: "destructive" }),
-  });
-
-  return (
-    <>
-      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setOpen(true)}>
-        Close case
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Close case — pick outcome</DialogTitle>
-            <DialogDescription>How did this resolve?</DialogDescription>
-          </DialogHeader>
-          <div className="py-2">
-            <Select value={status} onValueChange={(v) => setStatus(v as LossMitStatus)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="closed_cured">Cured — borrower brought current</SelectItem>
-                <SelectItem value="closed_modified">Modified — note terms changed</SelectItem>
-                <SelectItem value="closed_dil">Deed-in-lieu accepted</SelectItem>
-                <SelectItem value="closed_short_sale">Short sale closed</SelectItem>
-                <SelectItem value="closed_foreclosed">Foreclosure completed</SelectItem>
-                <SelectItem value="closed_charged_off">Charged off</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>{Verbs.CANCEL}</Button>
-            <Button onClick={() => submit.mutate()} disabled={submit.isPending}>
-              {submit.isPending ? "Closing…" : "Close"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
   );
 }

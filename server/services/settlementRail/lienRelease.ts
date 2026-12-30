@@ -24,7 +24,7 @@ import { acquiredNotes, leads, notes, organizations, properties, type RecordingS
 import { buildLienRelease, type RailDocumentArtifact } from "./documents";
 import { createRecordingStatus, listRecordingStatusesForSubject } from "./recordingStatus";
 import { noteBookForId } from "../notePaymentMath";
-import { clock } from "../../utils/clock";
+import { zoneTodayIso } from "../../utils/orgToday";
 import { liveNote } from "../../storage/liveNotes";
 
 export class LienReleaseRefusedError extends Error {
@@ -59,12 +59,13 @@ export async function generateLienRelease(args: {
     throw new LienReleaseRefusedError("note_not_found", "Note not found");
   }
   const [org] = await db
-    .select({ name: organizations.name })
+    .select({ name: organizations.name, timezone: organizations.timezone })
     .from(organizations)
     .where(eq(organizations.id, args.organizationId))
     .limit(1);
   const lenderName = org?.name ?? "Your lender";
-  const payoffDate = args.payoffDate ?? clock.now().toISOString().slice(0, 10);
+  const today = zoneTodayIso(org?.timezone);
+  const payoffDate = args.payoffDate ?? today;
 
   let borrowerName: string | null = null;
   let propertyId: number | null = null;
@@ -138,6 +139,7 @@ export async function generateLienRelease(args: {
     originalRecordingDate: args.originalRecordingDate ?? null,
     noteDate,
     payoffDate,
+    releaseDate: today,
   });
   artifact.filename = `lien-release-${args.noteId}-${payoffDate}.pdf`;
 

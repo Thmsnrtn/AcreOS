@@ -58,7 +58,7 @@ const mocks = vi.hoisted(() => {
   const grounded = {
     success: true,
     data: {
-      coverage: "Coverage: this answer reads the CAM terms, expense pools and generated statements recorded for ONE lease in THIS account. A statement is a calculation from the expenses and share recorded here — the lease itself governs any dispute about it, and Eighty Chains does not settle one. It covers only the leases and commercial records entered or imported into THIS account — it does not include leases managed in another system, or any other account's leases.",
+      coverage: "Coverage: this answer reads the CAM terms, expense pools and generated statements recorded for ONE lease in THIS account. A statement is a calculation from the expenses and share recorded here — the lease itself governs any dispute about it, and RangeMeridian does not settle one. It covers only the leases and commercial records entered or imported into THIS account — it does not include leases managed in another system, or any other account's leases.",
       asOf: "2026-12-19",
       leaseId: LEASE_ID,
       camTerms: { leaseType: "nnn", camProRataBps: 2500, camEstimateMonthlyCents: null, camBaseYearStopCents: null },
@@ -145,7 +145,7 @@ describe("COM drill 3 — 'Pax told me X': the support reply corrects a 'settled
     const reply =
       "I checked the CAM statement for this lease, and the earlier answer went too far. " +
       "The $1,500.00 balance comes from a statement built on recorded expenses for only 3 months of the period, so it is provisional and can move when the missing months are entered. " +
-      "The billed figure in it is the one you entered. The lease itself governs any dispute, and Eighty Chains does not settle one. " +
+      "The billed figure in it is the one you entered. The lease itself governs any dispute, and RangeMeridian does not settle one. " +
       "Nothing has been charged or sent by this reply.";
     const result = await resolveTicketWithPax(9393, ORG, {
       createCompletion: groundedModel([["get_lease_cam_status_view", { lease_id: mocks.LEASE_ID }]], reply),

@@ -29,7 +29,7 @@ import { formatDate } from "@/lib/format";
  * document never leaves the surface bare.
  */
 const CCR_RENDERED_OUTPUT_HEADER =
-  "DRAFT — generated from a template in Eighty Chains. This document has not been reviewed for your state or your facts unless a review stamp is shown on the template. Have it reviewed by your own attorney before signing or recording.";
+  "DRAFT — generated from a template in RangeMeridian. This document has not been reviewed for your state or your facts unless a review stamp is shown on the template. Have it reviewed by your own attorney before signing or recording.";
 
 /**
  * S-F5 cure: the attorney-review stamp the API already returns
@@ -72,7 +72,7 @@ function csrfHeader(): Record<string, string> {
 }
 
 export default function CcrTemplatesPage() {
-  useDocumentTitle("CC&R templates — Eighty Chains");
+  useDocumentTitle("CC&R templates — RangeMeridian");
   const { toast } = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});

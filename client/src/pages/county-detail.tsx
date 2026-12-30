@@ -115,7 +115,7 @@ export default function CountyDetailPage() {
     enabled: !!county,
   });
 
-  useDocumentTitle(county ? `${county.name}, ${county.state} — Eighty Chains` : "County — Eighty Chains");
+  useDocumentTitle(county ? `${county.name}, ${county.state} — RangeMeridian` : "County — RangeMeridian");
 
   if (!id) return null;
 

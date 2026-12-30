@@ -12,7 +12,7 @@
  * This module is the honest feedstock: the operator's own county lot list,
  * as a CSV. No scraping, no data plane (that is a separate founder-gated
  * bet) — the county publishes a PDF/XLS, the operator saves it as CSV, and
- * Eighty Chains maps it.
+ * RangeMeridian maps it.
  *
  * ── Design rules ───────────────────────────────────────────────────────
  * 1. NO SILENT DROPS. Every input row lands in exactly one of `valid` or
@@ -186,7 +186,7 @@ export const LOT_FIELDS: readonly LotFieldDef[] = [
     required: true,
     kind: "state",
     aliases: ["state", "st", "state code"],
-    help: "Two-letter code. Rows with a state Eighty Chains has no rules for are rejected, not defaulted.",
+    help: "Two-letter code. Rows with a state RangeMeridian has no rules for are rejected, not defaulted.",
   },
   {
     key: "saleType",
@@ -444,7 +444,7 @@ export function parseMoneyToCents(raw: string): { cents: number } | { error: str
     s = s.slice(1);
   }
   if (!/^\d+(\.\d{1,6})?$/.test(s)) {
-    return { error: `"${raw}" is not a dollar amount Eighty Chains can read.` };
+    return { error: `"${raw}" is not a dollar amount RangeMeridian can read.` };
   }
   const cents = Math.round(Number(s) * 100);
   if (!Number.isSafeInteger(cents)) {
@@ -523,7 +523,7 @@ function parseLotDate(raw: string): { date: string } | { error: string } {
   } else if ((match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t))) {
     [m, d, y] = [Number(match[1]), Number(match[2]), Number(match[3])];
   } else {
-    return { error: `"${raw}" is not a date Eighty Chains can read (use YYYY-MM-DD or M/D/YYYY).` };
+    return { error: `"${raw}" is not a date RangeMeridian can read (use YYYY-MM-DD or M/D/YYYY).` };
   }
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
@@ -539,7 +539,7 @@ function parseDelinquentYears(raw: string): { years: number[] } | { error: strin
     const range = /^(\d{4})\s*[-–]\s*(\d{4})$/.exec(part);
     if (range) {
       const [a, b] = [Number(range[1]), Number(range[2])];
-      if (b < a || b - a > 50) return { error: `"${part}" is not a year range Eighty Chains can read.` };
+      if (b < a || b - a > 50) return { error: `"${part}" is not a year range RangeMeridian can read.` };
       for (let y = a; y <= b; y++) out.add(y);
     } else if (/^\d{4}$/.test(part)) {
       out.add(Number(part));
@@ -646,7 +646,7 @@ export function validateLotRows(opts: ValidateOptions): ValidationOutcome {
         field: "state",
         column: colName("state"),
         value: stateRaw,
-        message: `Eighty Chains has no tax-sale rules encoded for '${state}'. The row is not imported — nothing is assumed on your behalf.`,
+        message: `RangeMeridian has no tax-sale rules encoded for '${state}'. The row is not imported — nothing is assumed on your behalf.`,
       });
     }
 
@@ -663,7 +663,7 @@ export function validateLotRows(opts: ValidateOptions): ValidationOutcome {
         field: "saleType",
         column: colName("saleType"),
         value: saleTypeRaw,
-        message: `"${saleTypeRaw}" is not a sale type Eighty Chains recognises (lien, deed, redeemable_deed).`,
+        message: `"${saleTypeRaw}" is not a sale type RangeMeridian recognises (lien, deed, redeemable_deed).`,
       });
     }
 
@@ -723,7 +723,7 @@ export function validateLotRows(opts: ValidateOptions): ValidationOutcome {
           field: "acquisitionSource",
           column: colName("acquisitionSource"),
           value: sourceRaw,
-          message: `"${sourceRaw}" is not an acquisition source Eighty Chains recognises (auction, otc, pre_sale_list, private).`,
+          message: `"${sourceRaw}" is not an acquisition source RangeMeridian recognises (auction, otc, pre_sale_list, private).`,
         });
       } else {
         acquisitionSource = s;

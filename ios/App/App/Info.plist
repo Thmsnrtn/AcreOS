@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Eighty Chains</string>
+        <string>RangeMeridian</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -48,17 +48,17 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Eighty Chains needs your location to record field-visit coordinates and navigate to parcels.</string>
+	<string>RangeMeridian needs your location to record field-visit coordinates and navigate to parcels.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Eighty Chains uses background location to track field-visit routes while scouting properties.</string>
+	<string>RangeMeridian uses background location to track field-visit routes while scouting properties.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Eighty Chains needs camera access to capture field photos of properties and land parcels.</string>
+	<string>RangeMeridian needs camera access to capture field photos of properties and land parcels.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Eighty Chains needs photo library access to attach existing photos to field visits.</string>
+	<string>RangeMeridian needs photo library access to attach existing photos to field visits.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Eighty Chains saves captured field photos to your photo library.</string>
+	<string>RangeMeridian saves captured field photos to your photo library.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Eighty Chains needs microphone access to enable voice calls with sellers and buyers.</string>
+	<string>RangeMeridian needs microphone access to enable voice calls with sellers and buyers.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

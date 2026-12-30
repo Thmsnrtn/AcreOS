@@ -59,7 +59,7 @@ export function OwnerRequestsSection() {
     mutationFn: async (id: number) => (await apiRequest("POST", `/api/founder/trust/owner-optouts/${id}/mail-code-sent`)).json(),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: KEY });
-      toast({ title: "Marked as mailed", description: "The address is now erased from Eighty Chains." });
+      toast({ title: "Marked as mailed", description: "The address is now erased from RangeMeridian." });
     },
     onError: (err) => toast({ title: "Couldn't update", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });

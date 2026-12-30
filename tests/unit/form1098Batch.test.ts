@@ -326,7 +326,7 @@ describe("Form 1098 refuses rather than approximating", () => {
 
   it("REFUSES a note whose ledger does not cover the start of the tax year", () => {
     // This is the headline case: an imported note, held since 2019, whose
-    // Eighty Chains ledger only begins in May 2025. Any Box 2 figure would omit
+    // RangeMeridian ledger only begins in May 2025. Any Box 2 figure would omit
     // the principal paid January-April, and Box 1 would understate the
     // interest received. The correct behavior is to refuse.
     const partial = seededLedger().filter((e) => e.date >= "2025-05-01");
@@ -355,7 +355,7 @@ describe("Form 1098 refuses rather than approximating", () => {
   it("a loan imported during its first year leaves out interest already paid: refused", () => {
     const r = expectRefusal(importedInItsFirstYear());
     expect(r.codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
-    expect(r.missing[0]).toMatch(/payments made before this loan was entered in Eighty Chains/);
+    expect(r.missing[0]).toMatch(/payments made before this loan was entered in RangeMeridian/);
   });
 
   it("the same when its first payment, not its origination, was this year", () => {
@@ -386,6 +386,22 @@ describe("Form 1098 refuses rather than approximating", () => {
       });
     expect(expectForm(bought("2025-07-01")).box1MortgageInterestReceivedCents).toBe(1_400_00);
     expect(expectRefusal(bought("2025-09-01")).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+  });
+
+  it("a loan whose payment was cut this year still owes the old amount for the months before", () => {
+    // $750 through July 1, then $500. June is missing: at $500 a month the
+    // recorded money would look like enough.
+    const modified = (paid: string[]) =>
+      baseCandidate({
+        source: "acquired", originationDate: "2018-02-01", acquisitionDate: "2025-04-15", firstScheduledPaymentDate: null,
+        installments: {
+          firstDue: "2018-03-01", dueDay: 1, nextDue: "2025-08-01", amountCents: 500_00, interestOnly: false,
+          earlierAmounts: [{ through: "2025-07-01", amountCents: 750_00 }],
+        },
+        ledger: paid.map((date) => ({ date, principalCents: 50_00, interestCents: 700_00 })),
+      });
+    expect(expectRefusal(modified(["2025-05-01", "2025-07-01"])).codes).toEqual(["LEDGER_COVERAGE_INCOMPLETE"]);
+    expect(expectForm(modified(["2025-05-01", "2025-06-01", "2025-07-01"])).box1MortgageInterestReceivedCents).toBe(2_100_00);
   });
 
   it("an interest-only loan entered mid-year is not whole because its balance never moved", () => {

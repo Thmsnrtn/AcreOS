@@ -41,6 +41,7 @@ import { db } from "./db";
 import { outbox, organizations } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 import { getUserPermissionContext } from "./utils/permissions";
 
@@ -94,7 +95,7 @@ router.get("/trial-balance", async (req: AuthenticatedRequest, res: Response) =>
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const asOfRaw = (req.query.asOfDate as string) ?? clock.now().toISOString().slice(0, 10);
+    const asOfRaw = (req.query.asOfDate as string) ?? zoneTodayIso(org.timezone);
     const asOf = /^\d{4}-\d{2}-\d{2}$/.test(asOfRaw) ? asOfRaw : null;
     if (!asOf) {
       return Errors.badRequest(res, "asOfDate must be YYYY-MM-DD");
@@ -113,8 +114,8 @@ router.get("/general-ledger.pdf", async (req: AuthenticatedRequest, res: Respons
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const from = (req.query.from as string) ?? `${clock.now().getFullYear()}-01-01`;
-    const to = (req.query.to as string) ?? clock.now().toISOString().slice(0, 10);
+    const from = (req.query.from as string) ?? `${zoneTodayIso(org.timezone).slice(0, 4)}-01-01`;
+    const to = (req.query.to as string) ?? zoneTodayIso(org.timezone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
       return Errors.badRequest(res, "from/to must be YYYY-MM-DD");
     }
@@ -145,8 +146,8 @@ router.post("/general-ledger.pdf", async (req: AuthenticatedRequest, res: Respon
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const from = (req.body?.from as string) ?? `${clock.now().getFullYear()}-01-01`;
-    const to = (req.body?.to as string) ?? clock.now().toISOString().slice(0, 10);
+    const from = (req.body?.from as string) ?? `${zoneTodayIso(org.timezone).slice(0, 4)}-01-01`;
+    const to = (req.body?.to as string) ?? zoneTodayIso(org.timezone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
       return Errors.badRequest(res, "from/to must be YYYY-MM-DD");
     }
@@ -210,8 +211,8 @@ router.get("/qbo-export", async (req: AuthenticatedRequest, res: Response) => {
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const from = (req.query.from as string) ?? `${clock.now().getFullYear()}-01-01`;
-    const to = (req.query.to as string) ?? clock.now().toISOString().slice(0, 10);
+    const from = (req.query.from as string) ?? `${zoneTodayIso(org.timezone).slice(0, 4)}-01-01`;
+    const to = (req.query.to as string) ?? zoneTodayIso(org.timezone);
     const format = ((req.query.format as string) || "json").toLowerCase();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
       return Errors.badRequest(res, "from/to must be YYYY-MM-DD");
@@ -222,7 +223,7 @@ router.get("/qbo-export", async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader("Content-Type", "text/plain");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="eighty-chains-journal-${from}-to-${to}.iif"`,
+        `attachment; filename="rangemeridian-journal-${from}-to-${to}.iif"`,
       );
       res.send(text);
       return;
@@ -343,7 +344,7 @@ function sendTaxIdentityError(res: Response, err: unknown): boolean {
 // ── POST /1098-batch ──────────────────────────────────────────────────────
 // Mortgage-interest-RECEIVED reporting, the servicer-side twin of the
 // 1099-INT batch above (Wave C, founder ruling #12(c)). A note servicer must
-// issue 1098s to its borrowers; until now Eighty Chains only let a borrower pull
+// issue 1098s to its borrowers; until now RangeMeridian only let a borrower pull
 // their own, so the tax story was one-sided.
 //
 // `refusals` and `exclusions` are surfaced in the response ON PURPOSE and are
@@ -532,7 +533,7 @@ router.get("/investor-income", async (req: AuthenticatedRequest, res: Response) 
 });
 
 // ── POST /investor-statements — generate per-LP statement PDFs ───────────
-// Linnea: "Eighty Chains computes each investor's share of every payment,
+// Linnea: "RangeMeridian computes each investor's share of every payment,
 // generates per-investor 1099-INTs." This is that surface — the
 // downstream form-1099-vs-K-1 choice still belongs to the user's CPA
 // because pool legal structure determines it.

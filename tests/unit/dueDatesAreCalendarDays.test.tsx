@@ -38,9 +38,9 @@ vi.mock("@clerk/react", () => ({
 }));
 vi.mock("@/contexts/pax-rail-context", () => ({ usePaxRail: () => ({ isOpen: false, open: vi.fn(), close: vi.fn(), toggle: vi.fn() }) }));
 vi.mock("@/components/layout-sidebar", () => ({ Sidebar: () => null, useSidebarCollapsed: () => ({ isCollapsed: false }) }));
-vi.mock("../../server/services/form1098Batch", async (orig) => ({
-  ...(await orig<typeof import("../../server/services/form1098Batch")>()),
-  resolveOrgTimeZone: async () => h.tz,
+// 2026-12-28: the lender's day is `orgToday`, which reads the organization's row.
+vi.mock("../../server/db", () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ timezone: h.tz }] }) }) }) },
 }));
 
 // The page is loaded by a viewer west of UTC. A date formatter is built once,

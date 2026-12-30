@@ -251,7 +251,7 @@ describe("B-8b: servicing-for-others copy is pulled from onboarding", () => {
 describe("B-3 (register): the claims audit's BYOK source paragraph is no longer 'any channel'", () => {
   it("audit-public-claims.ts scopes 'run on ours' the same way", () => {
     const src = readRepoFile("scripts/audit-public-claims.ts")
-    expect(src).toContain("Eighty Chains BYOK vault + connectors hub") // non-vacuous
+    expect(src).toContain("RangeMeridian BYOK vault + connectors hub") // non-vacuous
     expect(src).not.toMatch(/Connect your own accounts for any\s+channel, or run on ours/)
     expect(src).not.toMatch(/accounts, or run on ours\."/)
     expect(src).toMatch(/only for Lob house mail/i)

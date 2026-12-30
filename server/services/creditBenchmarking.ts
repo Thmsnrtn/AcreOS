@@ -65,7 +65,7 @@ export type HistoricalPerformanceResult = HistoricalPerformance | BenchmarkUnava
 export type IndustryTrendsResult = IndustryTrends | BenchmarkUnavailable;
 
 const NO_COHORT_DATA_REASON =
-  "Network-wide cohort percentiles are not computed yet — Eighty Chains only reports benchmarks derived from real scored transactions, and that dataset does not exist yet.";
+  "Network-wide cohort percentiles are not computed yet — RangeMeridian only reports benchmarks derived from real scored transactions, and that dataset does not exist yet.";
 
 /**
  * Privacy floors for cross-org cohorts (founder ruling 2026-09-29 #11,
@@ -81,7 +81,7 @@ const MIN_COHORT_SIZE = 5;
  * them, and below the floor it has nothing behind it (audit of ruling #11).
  */
 const belowFloorReason = (state: string) =>
-  `Not enough shared data in ${state.toUpperCase()} yet. Eighty Chains reports a benchmark only when at least ${MIN_COHORT_SIZE} scored parcels from ${MIN_DISTINCT_OPERATORS} different operators who opted in to shared benchmarks stand behind it, so no one operator's portfolio can be read from it.`;
+  `Not enough shared data in ${state.toUpperCase()} yet. RangeMeridian reports a benchmark only when at least ${MIN_COHORT_SIZE} scored parcels from ${MIN_DISTINCT_OPERATORS} different operators who opted in to shared benchmarks stand behind it, so no one operator's portfolio can be read from it.`;
 
 /** Linear-interpolated percentile value from an ASCENDING-sorted array. */
 function percentileValue(sortedAsc: number[], p: number): number {
@@ -139,7 +139,7 @@ export class CreditBenchmarkingService {
   /**
    * Network-cohort benchmark scores for a state (Tier 2A).
    *
-   * Computed ONLY from real scored parcels in Eighty Chains' own network. Returns
+   * Computed ONLY from real scored parcels in RangeMeridian's own network. Returns
    * insufficient-data when the cohort is smaller than MIN_COHORT_SIZE —
    * never an invented median.
    */
@@ -153,7 +153,7 @@ export class CreditBenchmarkingService {
       median: Math.round(percentileValue(scores, 50) * 10) / 10,
       p25: Math.round(percentileValue(scores, 25) * 10) / 10,
       p75: Math.round(percentileValue(scores, 75) * 10) / 10,
-      source: `Eighty Chains network cohort — ${state.toUpperCase()} (latest score per parcel)`,
+      source: `RangeMeridian network cohort — ${state.toUpperCase()} (latest score per parcel)`,
       sampleSize: scores.length,
     };
   }
@@ -192,7 +192,7 @@ export class CreditBenchmarkingService {
         median: Math.round(median * 10) / 10,
         p25: Math.round(p25 * 10) / 10,
         p75: Math.round(p75 * 10) / 10,
-        source: `Eighty Chains network cohort — ${state.toUpperCase()} (latest score per parcel)`,
+        source: `RangeMeridian network cohort — ${state.toUpperCase()} (latest score per parcel)`,
         sampleSize: scores.length,
       },
     };

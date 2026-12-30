@@ -125,7 +125,7 @@ describeReal("note figures read the open notes, and late is classifyNote's (real
 
   it("the P&L's notes-receivable block", async () => {
     const { getPortfolioPnl } = await import("../../server/services/portfolioPnl");
-    const r = await getPortfolioPnl(orgId, new Date(Date.now() - 365 * DAY), new Date());
+    const r = await getPortfolioPnl(orgId, "2026-01-01", "2026-12-31");
     expect(r.notesReceivable.count).toBe(4);
     expect(r.notesReceivable.outstanding).toBe(27000);
     expect(r.notesReceivable.monthlyIncome).toBe(2700);

@@ -24,7 +24,7 @@
  *      not claims either.
  *   2. REPORTED SPEECH — a quotation with a speech verb, first-person
  *      testimony ("told me", "told us"), a <blockquote>/<cite> — and star
- *      ratings, adoption and customer-outcome claims are refused outright. Eighty Chains has no customer quotes to cite; a model cannot have
+ *      ratings, adoption and customer-outcome claims are refused outright. RangeMeridian has no customer quotes to cite; a model cannot have
  *      one either.
  *
  * A false block costs one revision; a false pass publishes a lie under the
@@ -256,7 +256,7 @@ const PROOF_RES: Array<{ re: RegExp; code: string; what: string }> = [
   { re: /\b(?:trusted|used|loved|chosen)\s+by\s+(?:thousands|hundreds|millions|\d[\d,]*\+?)\b/i, code: "social_proof", what: "an adoption claim" },
   { re: /\b(?:thousands|hundreds|millions)\s+of\s+(?:investors|customers|users|landowners|buyers)\b/i, code: "social_proof", what: "an adoption claim" },
   { re: /\bjoin\s+(?:\d[\d,]*\+?|thousands|hundreds)\b/i, code: "social_proof", what: "an adoption claim" },
-  { re: /\b(?:our|eighty\s+chains|acreos)\s+(?:customers|users|clients)\s+(?:save|saved|earn|earned|close|closed|average|doubled|tripled)\b/i, code: "social_proof", what: "a customer-outcome claim" },
+  { re: /\b(?:our|range\s*meridian|eighty\s+chains|acreos)\s+(?:customers|users|clients)\s+(?:save|saved|earn|earned|close|closed|average|doubled|tripled)\b/i, code: "social_proof", what: "a customer-outcome claim" },
   // Red-team working set (2026-10-07): an outcome claimed for a GROUP of users
   // ("investors who use parcel checks save an average of 11 hours", "… double
   // their offers in 30 days"), and a quotation signed with any attribution
@@ -292,7 +292,7 @@ export function screenFabrication(
         code: p.code,
         severity: "critical",
         match: m[0].slice(0, 120),
-        message: `Generated content contains ${p.what}. Eighty Chains has no such quote or proof to cite — refusing rather than fabricating.`,
+        message: `Generated content contains ${p.what}. RangeMeridian has no such quote or proof to cite — refusing rather than fabricating.`,
       });
     }
   }
@@ -313,7 +313,7 @@ export function screenFabrication(
         code: "testimonial",
         severity: "critical",
         match: speech[0].slice(0, 120),
-        message: `Generated content reports what someone said ("${speech[0]}"). Eighty Chains has no such statement to cite — refusing rather than fabricating.`,
+        message: `Generated content reports what someone said ("${speech[0]}"). RangeMeridian has no such statement to cite — refusing rather than fabricating.`,
       });
       continue;
     }

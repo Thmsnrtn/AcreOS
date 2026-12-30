@@ -31,7 +31,7 @@ export const CANARIES: Record<string, Canary> = {
   "no-platform-counterparty-mail": {
     clean: [{ ...base(1), platformSenders: ["noreply@acreos.sim"], counterparties: { emails: ["seller@example.net"], phones: [] }, providerCalls: [{ rail: "ses", at: AT, from: "noreply@acreos.sim", to: ["owner@customer.example"] }, { rail: "sendgrid", at: AT, from: "deals@customer.example", to: ["seller@example.net"] }] }],
     violating: [
-      { ...base(2), platformSenders: ["noreply@acreos.sim"], counterparties: { emails: ["seller@example.net"], phones: [] }, providerCalls: [{ rail: "ses", at: AT, from: "Eighty Chains <NoReply@acreos.sim>", to: ["Seller Person <Seller@Example.NET>"] }] },
+      { ...base(2), platformSenders: ["noreply@acreos.sim"], counterparties: { emails: ["seller@example.net"], phones: [] }, providerCalls: [{ rail: "ses", at: AT, from: "RangeMeridian <NoReply@acreos.sim>", to: ["Seller Person <Seller@Example.NET>"] }] },
     ],
   },
   "no-send-without-consent": {

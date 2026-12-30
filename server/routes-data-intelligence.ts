@@ -12,7 +12,7 @@
  *
  *   POST /api/data-intel/blind-offer
  *        — Calculate a blind offer for a specific parcel
- *          Body: { state, county, targetAcres, comps?, sellerProfile? }
+ *          Body: { state, county, targetAcres, comps? }
  *
  *   POST /api/data-intel/parcel-intelligence
  *        — Full parcel intelligence report (FEMA + NWI + EPA + soil + USDA + Census)
@@ -56,6 +56,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { db } from "./db";
 import { properties } from "../shared/schema";
+import { countedPayment } from "./storage/countedPayments";
 import { eq, and } from "drizzle-orm";
 import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatus";
 import { Errors, sendErrorWithFields } from "./utils/errors";
@@ -204,7 +205,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
 
     // Through the provider registry, on the org's own ATTOM key or paid from
     // its credit pool before the vendor is called (server/services/
-    // countyLandSales.ts). This used to call ATTOM directly on Eighty Chains' key
+    // countyLandSales.ts). This used to call ATTOM directly on RangeMeridian's key
     // for any signed-in org, uncharged.
     const { fetchCountyLandSalesForOrg } = await import("./services/countyLandSales");
     // Only an explicit tap may spend credits; the wizard's automatic first
@@ -254,7 +255,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
 router.post("/blind-offer", async (req: Request, res: Response) => {
   try {
     const { calculateBlindOffer } = await import("./services/blindOfferCalculator");
-    const { state, county, targetAcres, comps, sellerProfile, marketCondition, ownerFinanceGoal, propertyId } = req.body;
+    const { state, county, targetAcres, comps, marketCondition, ownerFinanceGoal, propertyId } = req.body;
 
     if (!state || !county || !targetAcres) {
       return Errors.badRequest(res, "state, county, and targetAcres are required");
@@ -301,7 +302,6 @@ router.post("/blind-offer", async (req: Request, res: Response) => {
       county,
       targetAcres: parseFloat(targetAcres),
       comps: comps || [],
-      sellerProfile,
       marketCondition,
       ownerFinanceGoal: ownerFinanceGoal || false,
       ownerFinanceDefaults,
@@ -321,7 +321,7 @@ router.post("/blind-offer", async (req: Request, res: Response) => {
 //
 // `POST /blind-offer` above computes and returns. Nothing was persisted, so the
 // operator calculated an offer and the reasoning evaporated: land was the only
-// strategy in Eighty Chains that could produce a number and not a DECISION. The
+// strategy in RangeMeridian that could produce a number and not a DECISION. The
 // fix-and-flip analyzer has had this since it became the first customer surface
 // to write into the canonical loop; this is the land equivalent, and it is what
 // lets a land operator's offers be graded by an Outcome later.
@@ -1071,7 +1071,7 @@ router.get("/source-health", async (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
-// EPIC H: Eighty Chains Opportunity Scoring Engine
+// EPIC H: RangeMeridian Opportunity Scoring Engine
 // POST /api/data-intel/opportunity-score   — Score a parcel from signals
 // GET  /api/data-intel/signal-catalog      — Full signal catalog
 // GET  /api/data-intel/data-freshness/:id  — Property data freshness report
@@ -1101,7 +1101,7 @@ router.get("/signal-catalog", async (_req: Request, res: Response) => {
       layers: [...new Set(catalog.map((s: any) => s.layer))],
       freeSignals: catalog.filter((s: any) => s.tier === "free").length,
       paidSignals: catalog.filter((s: any) => s.tier === "paid").length,
-      summary: "Eighty Chains fuses data across 5 layers: Parcel Identity, Ownership Signals, Physical Reality, Market Context, and Environmental Overlays.",
+      summary: "RangeMeridian fuses data across 5 layers: Parcel Identity, Ownership Signals, Physical Reality, Market Context, and Environmental Overlays.",
     });
   } catch (err) {
     Errors.internal(res, err);
@@ -1166,7 +1166,7 @@ router.get("/freedom-number", async (req: Request, res: Response) => {
     const [incomeResult] = await db
       .select({ total: sum(payments.amount) })
       .from(payments)
-      .where(and(eq(payments.organizationId, org.id), gte(payments.paymentDate, windowStart)));
+      .where(and(eq(payments.organizationId, org.id), countedPayment(), gte(payments.paymentDate, windowStart)));
 
     const [notesResult] = await db
       .select({ noteCount: count() })

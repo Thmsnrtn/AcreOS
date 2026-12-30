@@ -28,6 +28,8 @@ import { CSV_IMPORT_MAX_ROWS_PER_FILE } from "@shared/product-limits";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 // Write schemas for POST / PUT / bulk-update. `land_status` is a free-text
 // column, so drizzle-zod's insert schema accepts ANY string for it; the
@@ -248,6 +250,7 @@ export function registerPropertyRoutes(app: Express): void {
         if (!Number.isFinite(propertyId)) {
           return Errors.badRequest(res, "Invalid property id");
         }
+        if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
         const { generatePropertyReport } = await import("./services/propertyReportPdf");
         const doc = await generatePropertyReport({
           propertyId,
@@ -614,6 +617,34 @@ export function registerPropertyRoutes(app: Express): void {
       if (err instanceof z.ZodError || err?.errors) {
         return Errors.badRequest(res, "Validation failed", (err.issues || []).map((e: any) => ({ field: e.path?.join?.('.') || '', message: e.message || String(e) })));
       }
+      return Errors.internal(res, err);
+    }
+  });
+
+  // The Research Notes box. It saves the whole text a person has in front of
+  // them, and Pax or a teammate can add to the same notes while they type, so
+  // it also says which text it started from.
+  const researchNotesSchema = z.object({ text: z.string().max(100_000), basedOn: z.string().max(100_000) });
+  api.put("/api/properties/:id/research-notes", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const parsed = researchNotesSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const { saveResearchNotes } = await import("./storage/paxNotes");
+      const saved = await saveResearchNotes(org.id, Number(routeParam(req.params.id)), parsed.data);
+      if (!saved) return Errors.notFound(res, "Property");
+      await storage.createAuditLogEntry({
+        organizationId: org.id,
+        userId: req.user?.id,
+        action: "update",
+        entityType: "property",
+        entityId: saved.after.id,
+        changes: { before: saved.before, after: saved.after, fields: ["dueDiligenceData"] },
+        ipAddress: req.ip || req.socket?.remoteAddress,
+        userAgent: req.headers["user-agent"],
+      });
+      res.json(saved.after);
+    } catch (err) {
       return Errors.internal(res, err);
     }
   });

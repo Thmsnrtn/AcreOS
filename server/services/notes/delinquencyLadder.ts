@@ -39,12 +39,12 @@ import {
   type LadderStage,
 } from "@shared/notes/delinquency";
 import { checkExtendAndPretend } from "@shared/notes/extendAndPretend";
+import { isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 import { computeNoteDelinquency } from "./acquiredNoteSchedule";
 import type { EscalationBundle, LadderView } from "@shared/notes/delinquencyLadderView";
 import { db } from "../../db";
 import { clock } from "../../utils/clock";
-
-const TERMINAL = new Set(["paid_off", "sold"]);
+import { orgToday, orgTodayIso } from "../../utils/orgToday";
 
 /** The facts the sweep hands over for one determinable, non-terminal note. */
 export interface LadderSweepInput {
@@ -97,7 +97,7 @@ async function latestStageRow(organizationId: number, noteId: string, executor: 
  */
 export async function recordLadderStageIfEntered(input: LadderSweepInput, executor: Executor = db): Promise<LadderStage | null> {
   const { note, plan, asOf } = input;
-  if (TERMINAL.has(note.status)) return null;
+  if (isEndedNoteStatus(note.status)) return null;
   if (plan.skipReason || !delinquencyIsDeterminable(plan.nextPaymentDate)) return null;
   const stage = ladderStageFor(plan.daysDelinquent);
   const prior = await latestStageRow(note.organizationId, note.id, executor);
@@ -144,7 +144,7 @@ export async function recordDefaultReview(params: { organizationId: number; note
     .where(and(eq(acquiredNotes.id, params.noteId), eq(acquiredNotes.organizationId, params.organizationId)))
     .limit(1);
   if (!n) return null;
-  if (TERMINAL.has(n.status)) throw new DefaultReviewRefused(`This note is ${n.status.replace(/_/g, " ")}; it is off the ladder.`);
+  if (isEndedNoteStatus(n.status)) throw new DefaultReviewRefused(`This note is ${noteStatusLabel(n.status).toLowerCase()}; it is off the ladder.`);
   const [existing] = await db
     .select({ id: noteEvents.id })
     .from(noteEvents)
@@ -152,6 +152,7 @@ export async function recordDefaultReview(params: { organizationId: number; note
     .limit(1);
   if (existing) throw new DefaultReviewRefused("Default review is already recorded for this note.");
   const latest = await latestStageRow(params.organizationId, params.noteId);
+  const today = await orgToday(params.organizationId);
   const [row] = await db
     .insert(noteEvents)
     .values({
@@ -159,13 +160,13 @@ export async function recordDefaultReview(params: { organizationId: number; note
       noteId: params.noteId,
       category: "delinquency",
       eventType: "default_review_recorded",
-      eventDate: clock.now().toISOString().slice(0, 10),
+      eventDate: today.toISOString().slice(0, 10),
       detail: {
         operatorNote: params.note,
         // A recorded fact about the recording moment, so it is derived live
         // like the ladder view (H-DEF-3) — the stored column may predate any
         // refresh and would stamp the stale count into an append-only event.
-        daysDelinquentAtRecording: delinquencyIsDeterminable(n.nextPaymentDate) ? liveDaysDelinquent(n.nextPaymentDate, clock.now()) : null,
+        daysDelinquentAtRecording: delinquencyIsDeterminable(n.nextPaymentDate) ? liveDaysDelinquent(n.nextPaymentDate, today) : null,
         recordedStageAtRecording: (latest?.detail as { stage?: string } | undefined)?.stage ?? null,
       },
       source: "operator_recorded",
@@ -205,14 +206,14 @@ export async function buildLadderView(organizationId: number, noteId: string): P
 
   let reason: string | null = null;
   let current: LadderView["current"] = null;
-  if (TERMINAL.has(n.status)) reason = `This note is ${n.status.replace(/_/g, " ")}; it is off the ladder.`;
+  if (isEndedNoteStatus(n.status)) reason = `This note is ${noteStatusLabel(n.status).toLowerCase()}; it is off the ladder.`;
   else if (!delinquencyIsDeterminable(n.nextPaymentDate)) reason = "Aging not determinable: the note has no derivable next payment date (missing schedule facts or paid through maturity). Unknown is not late.";
   else {
     // H-DEF-3: derive the day count live from the stored next payment date.
     // Reading `n.daysDelinquent` here reported the column's last refresh —
     // for a freshly imported note, the schema default 0 ("current") — as
     // the note's present state.
-    const daysDelinquent = liveDaysDelinquent(n.nextPaymentDate, clock.now());
+    const daysDelinquent = liveDaysDelinquent(n.nextPaymentDate, await orgToday(organizationId));
     const stage = ladderStageFor(daysDelinquent);
     current = { stage, label: LADDER_STAGE_LABEL[stage], daysDelinquent, nextPaymentDate: n.nextPaymentDate, paidThroughDate: n.paidThroughDate };
   }
@@ -254,7 +255,7 @@ export async function buildEscalationBundle(organizationId: number, noteId: stri
     .where(and(eq(noteLossMitCases.organizationId, organizationId), eq(noteLossMitCases.noteId, noteId)))
     .orderBy(desc(noteLossMitCases.openedAt))
     .limit(1);
-  const asOf = clock.now().toISOString().slice(0, 10);
+  const asOf = await orgTodayIso(organizationId);
   return {
     noteId,
     assembledAt: clock.now().toISOString(),

@@ -1,10 +1,11 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
   documentIntelligenceService,
   DocumentNotInOrgError,
   DocumentNotReadError,
   DocumentAnalysisFailedError,
   DOCUMENT_ANALYSIS_COPY,
+  type SavedAnswer,
 } from './services/documentIntelligence';
 import { Errors } from './utils/errors';
 import { getOrganizationId } from './types/request';
@@ -12,6 +13,8 @@ import { usageLimitGate, aiByokThresholdGate, refusePlanLimit } from './middlewa
 import { countPaxMessage, type PaxMessage } from './services/paxMessageCount';
 import { paxTurnScope } from './services/paxTurnContext';
 import { routeParam } from "./utils/routeParams";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 
 const router = Router();
 
@@ -45,6 +48,45 @@ function refuse(res: Response, err: unknown): void {
 }
 
 /**
+ * For someone limited to their assigned leads, a document about someone else's
+ * lead is one that does not exist. Before the meter, so a refusal costs no
+ * message. Nothing is read for anyone else.
+ */
+async function visibleDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const viewer = await leadViewerForRequest(req);
+    if (viewer.scope) {
+      const { compareDocumentId } = req.body ?? {};
+      for (const id of [routeParam(req.params.id), ...(compareDocumentId === undefined ? [] : [compareDocumentId])]) {
+        const document = await documentIntelligenceService.requireDoc(parseInt(id), getOrganizationId(req));
+        if (!(await mayOpenRecord(document.organizationId, viewer, document))) throw new DocumentNotInOrgError(document.id);
+      }
+    }
+    next();
+  } catch (err) {
+    refuse(res, err);
+  }
+}
+
+/**
+ * An analysis saves what it found, so opening the document again reads it back.
+ * Before the meter: no AI is asked and no message is used, and a team that has
+ * used its messages can still read what it already paid for. Only an answer
+ * nobody has saved goes on to the AI.
+ */
+function savedFirst(kind: SavedAnswer, field: string) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const saved = await documentIntelligenceService.savedAnswer(parseInt(routeParam(req.params.id)), getOrganizationId(req), kind);
+      if (saved === undefined || saved === null) return next();
+      res.json({ [field]: saved });
+    } catch (err) {
+      refuse(res, err);
+    }
+  };
+}
+
+/**
  * One AI document request: counted as a Pax message before it runs, taken
  * back if it produced nothing (paxMessageCount.ts). The service throws when the
  * model gave no usable answer, and notes the answers it really got.
@@ -73,6 +115,7 @@ router.post('/upload', async (req: Request, res: Response) => {
     const org = req.organization;
     if (!org) return Errors.unauthorized(res);
     const { name, documentName, fileUrl, fileType, documentType, propertyId, dealId } = req.body;
+    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId, dealId }))) return Errors.notFound(res, 'Record');
     // Service signature is (organizationId, { documentType, documentName, fileUrl, propertyId, dealId }).
     // Accept either the old shape ({ name, fileType }) or the service's native
     // shape ({ documentName, documentType }) for backward compatibility.
@@ -90,7 +133,7 @@ router.post('/upload', async (req: Request, res: Response) => {
 });
 
 // POST /documents/:id/process — run AI analysis pipeline on a document
-router.post('/documents/:id/process', ...aiMeter, countAiTurn(async (req) => {
+router.post('/documents/:id/process', visibleDocument, ...aiMeter, countAiTurn(async (req) => {
   const analysis = await documentIntelligenceService.processDocument(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
@@ -108,7 +151,7 @@ router.post('/documents/:id/process', ...aiMeter, countAiTurn(async (req) => {
 // `req.query.fileUrl` is gone. The service reads the URL off the stored row —
 // see its header for why forwarding a caller's value was a write primitive, not
 // just an odd parameter.
-router.get('/documents/:id/text', ...aiMeter, countAiTurn(async (req) => {
+router.get('/documents/:id/text', visibleDocument, ...aiMeter, countAiTurn(async (req) => {
   const text = await documentIntelligenceService.extractText(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
@@ -117,7 +160,7 @@ router.get('/documents/:id/text', ...aiMeter, countAiTurn(async (req) => {
 }));
 
 // GET /documents/:id/key-terms — extracted contract key terms
-router.get('/documents/:id/key-terms', ...aiMeter, countAiTurn(async (req) => {
+router.get('/documents/:id/key-terms', visibleDocument, savedFirst('keyTerms', 'terms'), ...aiMeter, countAiTurn(async (req) => {
   const terms = await documentIntelligenceService.extractKeyTerms(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
@@ -126,7 +169,7 @@ router.get('/documents/:id/key-terms', ...aiMeter, countAiTurn(async (req) => {
 }));
 
 // GET /documents/:id/risks — risk flags and red flags
-router.get('/documents/:id/risks', ...aiMeter, countAiTurn(async (req) => {
+router.get('/documents/:id/risks', visibleDocument, savedFirst('riskFlags', 'risks'), ...aiMeter, countAiTurn(async (req) => {
   const risks = await documentIntelligenceService.analyzeRisks(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
@@ -135,7 +178,7 @@ router.get('/documents/:id/risks', ...aiMeter, countAiTurn(async (req) => {
 }));
 
 // GET /documents/:id/summary — AI-generated document summary
-router.get('/documents/:id/summary', ...aiMeter, countAiTurn(async (req) => {
+router.get('/documents/:id/summary', visibleDocument, savedFirst('summary', 'summary'), ...aiMeter, countAiTurn(async (req) => {
   const summary = await documentIntelligenceService.generateDocumentSummary(
     parseInt(routeParam(req.params.id)),
     getOrganizationId(req),
@@ -148,7 +191,7 @@ router.get('/properties/:id/documents', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
     const docs = await documentIntelligenceService.getDocumentsByProperty(org.id, parseInt(routeParam(req.params.id)));
-    res.json({ documents: docs });
+    res.json({ documents: await linkedVisibleTo(org.id, await leadViewerForRequest(req), docs) });
   } catch (err) {
     Errors.internal(res, err);
   }
@@ -159,7 +202,7 @@ router.get('/deals/:id/documents', async (req: Request, res: Response) => {
   try {
     const org = req.organization;
     const docs = await documentIntelligenceService.getDocumentsByDeal(org.id, parseInt(routeParam(req.params.id)));
-    res.json({ documents: docs });
+    res.json({ documents: await linkedVisibleTo(org.id, await leadViewerForRequest(req), docs) });
   } catch (err) {
     Errors.internal(res, err);
   }
@@ -171,7 +214,7 @@ router.post('/search', async (req: Request, res: Response) => {
     const org = req.organization;
     const { query } = req.body;
     const results = await documentIntelligenceService.searchDocuments(org.id, query);
-    res.json({ results });
+    res.json({ results: await linkedVisibleTo(org.id, await leadViewerForRequest(req), results) });
   } catch (err) {
     Errors.internal(res, err);
   }
@@ -181,7 +224,7 @@ router.post('/search', async (req: Request, res: Response) => {
 //
 // Metered for the same reason as /text: compareDocumentVersions writes a gpt-4o
 // summary of the differences whenever there are any.
-router.post('/documents/:id/compare', ...aiMeter, countAiTurn(async (req) => {
+router.post('/documents/:id/compare', visibleDocument, ...aiMeter, countAiTurn(async (req) => {
   const { compareDocumentId } = req.body;
   const diff = await documentIntelligenceService.compareDocumentVersions(
     parseInt(routeParam(req.params.id)),

@@ -27,7 +27,6 @@
 
 import { emitRehabEvent } from "./workflow-engine";
 import { logger } from "../utils/logger";
-import { clock } from "../utils/clock";
 
 /** The slice of a rehab row these emitters need. Real columns only. */
 export interface RehabEventRow {
@@ -45,8 +44,6 @@ export interface RehabEventRow {
 const dollars = (cents: number | null | undefined): number | null =>
   cents == null ? null : Math.round(cents) / 100;
 
-const isoDay = (): string => clock.now().toISOString().slice(0, 10);
-
 /**
  * Emit the fix-and-flip lifecycle event for a genuine status transition.
  * Fires ONLY at the two moments the shipped templates handle:
@@ -57,6 +54,8 @@ const isoDay = (): string => clock.now().toISOString().slice(0, 10);
 export function emitRehabStatusChange(
   beforeStatus: string | null | undefined,
   rehab: RehabEventRow,
+  /** The organization's own day, `YYYY-MM-DD`: the transition is happening now. */
+  today: string,
 ): void {
   try {
     const after = rehab.status;
@@ -68,7 +67,7 @@ export function emitRehabStatusChange(
         propertyId: rehab.propertyId,
         propertyAddress: rehab.name,
         milestone: "demo_complete",
-        milestoneDate: isoDay(),
+        milestoneDate: today,
         actualSpend: dollars(rehab.spentTotalCents),
         plannedSpend: dollars(rehab.budgetTotalCents),
         status: after,
@@ -85,7 +84,7 @@ export function emitRehabStatusChange(
           rehabId: rehab.id,
           propertyId: rehab.propertyId,
           propertyAddress: rehab.name,
-          punchListDate: isoDay(),
+          punchListDate: today,
           afterRepairValue: dollars(rehab.arvCents),
           targetListDate: rehab.plannedListingDate ?? null,
           status: after,

@@ -5,7 +5,7 @@ import { eq, and, ilike } from "drizzle-orm";
 import type { Lead } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
-import { leadHasOptedOut, hasWrittenSmsConsent, INBOUND_TEXT_OPT_OUT_KINDS, optOutCameFromInboundText } from "./leadContactability";
+import { leadHasOptedOut, leadHasStoppedMail, hasWrittenSmsConsent, INBOUND_TEXT_OPT_OUT_KINDS, optOutCameFromInboundText } from "./leadContactability";
 
 // ─── TCPA QUIET-HOURS NOTE ────────────────────────────────────────────────────
 // TCPA § 64.1200(c)(1) and most state mini-TCPAs require contact between
@@ -392,6 +392,14 @@ function normalizeForPhrases(messageBody: string): string {
     .trim();
 }
 
+/** Clause-level keyword: "Stop. I'm not selling." / "STOP please". */
+export function hasStopClause(messageBody: string): boolean {
+  return messageBody.split(/[.!?,;:\n\r]+/).some((clause) => {
+    const content = normalizeForPhrases(clause).split(' ').filter((w) => w && !POLITE_WORDS.has(w));
+    return content.length === 1 && STOP_KEYWORDS.has(content[0]);
+  });
+}
+
 /**
  * True when a free-text inbound message revokes consent ("please stop
  * texting me", "remove me from your list", "wrong number"). Conservative by
@@ -399,13 +407,7 @@ function normalizeForPhrases(messageBody: string): string {
  */
 function detectNaturalLanguageOptOut(messageBody: string): boolean {
   if (!messageBody) return false;
-  // Clause-level keyword: "Stop. I'm not selling." / "STOP please".
-  for (const clause of messageBody.split(/[.!?,;:\n\r]+/)) {
-    const words = normalizeForPhrases(clause).split(' ').filter(Boolean);
-    if (words.length === 0) continue;
-    const content = words.filter((w) => !POLITE_WORDS.has(w));
-    if (content.length === 1 && STOP_KEYWORDS.has(content[0])) return true;
-  }
+  if (hasStopClause(messageBody)) return true;
   const text = normalizeForPhrases(messageBody);
   return NL_OPT_OUT_PATTERNS.some((re) => re.test(text));
 }
@@ -596,7 +598,7 @@ async function applyOptKeywordToLead(
  * drops the source reads the lead as not textable, never as textable — so
  * pass it whenever SMS is the question.
  */
-export type ConsentFlags = Pick<Lead, 'tcpaConsent' | 'doNotContact' | 'optOutDate'> & Partial<Pick<Lead, 'consentSource'>>;
+export type ConsentFlags = Pick<Lead, 'tcpaConsent' | 'doNotContact' | 'optOutDate' | 'mailOptOutDate'> & Partial<Pick<Lead, 'consentSource'>>;
 
 export function checkTcpaConsentFromLead(lead: ConsentFlags): TcpaCheckResult {
   if (leadHasOptedOut(lead)) {
@@ -609,6 +611,9 @@ export function checkTcpaConsentFromLead(lead: ConsentFlags): TcpaCheckResult {
       reason: "Lead has opted out of all communications (do not contact / opt-out on file)",
     };
   }
+
+  // They may have asked for no letters and nothing else.
+  const canDirectMail = !leadHasStoppedMail(lead);
 
   // EMAIL IS NOT GATED ON TCPA CONSENT (founder decision 2026-10-20 #2).
   // `tcpaConsent` is consent to be TEXTED or CALLED (47 U.S.C. § 227). Email
@@ -623,7 +628,7 @@ export function checkTcpaConsentFromLead(lead: ConsentFlags): TcpaCheckResult {
       canEmail: true,
       canSms: false,
       canCall: false,
-      canDirectMail: true,
+      canDirectMail,
       blocked: false,
       reason: "No TCPA consent on record — SMS and phone calls blocked. Email (opt-out list enforced at send) and direct mail allowed.",
     };
@@ -638,7 +643,7 @@ export function checkTcpaConsentFromLead(lead: ConsentFlags): TcpaCheckResult {
       canEmail: true,
       canSms: false,
       canCall: true,
-      canDirectMail: true,
+      canDirectMail,
       blocked: false,
       reason: `TCPA consent on record is not written (source: ${lead.consentSource ?? "unknown"}) — a text needs prior express written consent. Calls, email and direct mail allowed.`,
     };
@@ -648,7 +653,7 @@ export function checkTcpaConsentFromLead(lead: ConsentFlags): TcpaCheckResult {
     canEmail: true,
     canSms: true,
     canCall: true,
-    canDirectMail: true,
+    canDirectMail,
     blocked: false,
   };
 }
@@ -733,7 +738,7 @@ export function canSendViaChannel(
     case 'direct_mail':
       return consent.canDirectMail
         ? { allowed: true }
-        : { allowed: false, reason: consent.reason };
+        : { allowed: false, reason: consent.blocked ? consent.reason : "They asked for no more letters" };
     default:
       return { allowed: false, reason: "Unknown channel" };
   }

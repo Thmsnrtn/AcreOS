@@ -128,7 +128,7 @@ export function getStateRuleCoverage(stateInput: string): StateRuleCoverage {
     redemptionMathEncoded: false,
     attorneyReviewed: false,
     citation: null,
-    caveat: `Eighty Chains has no tax-sale rule encoded for '${state || "(blank)"}'. Nothing is assumed on your behalf.`,
+    caveat: `RangeMeridian has no tax-sale rule encoded for '${state || "(blank)"}'. Nothing is assumed on your behalf.`,
   };
 }
 
@@ -199,8 +199,8 @@ export function preliminaryRedemptionDeadline(
   if (!rule) {
     const reason =
       coverage.tier === "reference_only"
-        ? `${state} has reference data only — its redemption interest model and deadline anchor are not encoded, so Eighty Chains will not compute a deadline for it.`
-        : `${state} has no tax-sale rule encoded in Eighty Chains.`;
+        ? `${state} has reference data only — its redemption interest model and deadline anchor are not encoded, so RangeMeridian will not compute a deadline for it.`
+        : `${state} has no tax-sale rule encoded in RangeMeridian.`;
     return {
       status: "not_encoded",
       state,
@@ -241,7 +241,7 @@ export function preliminaryRedemptionDeadline(
       status: "not_encoded",
       state,
       tier: "reference_only",
-      reason: `${state} anchors redemption on DEED RECORDATION, not the sale date. Eighty Chains needs the recordation date before it can compute this deadline.`,
+      reason: `${state} anchors redemption on DEED RECORDATION, not the sale date. RangeMeridian needs the recordation date before it can compute this deadline.`,
       citation: rule.citation ?? coverage.citation,
       caveat: UNREVIEWED_RULE_CAVEAT,
     };
@@ -256,7 +256,7 @@ export function preliminaryRedemptionDeadline(
     status: "preliminary",
     state,
     deadline: addMonthsIso(anchorIso, months),
-    basis: `${anchorLabel} + ${months} months${occupancyNote}, per Eighty Chains' encoded ${state} rule.`,
+    basis: `${anchorLabel} + ${months} months${occupancyNote}, per RangeMeridian's encoded ${state} rule.`,
     citation: rule.citation ?? coverage.citation,
     attorneyReviewed: false,
     caveat: UNREVIEWED_RULE_CAVEAT,

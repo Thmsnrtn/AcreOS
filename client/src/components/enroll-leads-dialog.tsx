@@ -67,7 +67,7 @@ export function EnrollLeadsDialog({ sequence, onClose }: { sequence: CampaignSeq
             )}
             <p className="text-muted-foreground">
               Emails and texts go out from your own connected email and number. Letters go out on your own mail account,
-              or on Eighty Chains mail paid from credits you bought. A lead who replies is paused, and one who opted out gets nothing. You can pause or
+              or on RangeMeridian mail paid from credits you bought. A lead who replies is paused, and one who opted out gets nothing. You can pause or
               cancel anyone in the Enrollments tab.
             </p>
           </div>

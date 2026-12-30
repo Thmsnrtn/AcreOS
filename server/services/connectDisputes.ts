@@ -7,10 +7,10 @@
  * Stripe account, so when the borrower disputes it, the dispute events
  * arrive at the CONNECT endpoint — which subscribed to no dispute events
  * and had no handler. Stripe clawed the money back on its side while the
- * Eighty Chains ledger row stood serene: the platform's servicing record silently
+ * RangeMeridian ledger row stood serene: the platform's servicing record silently
  * diverged from Stripe reality, and the lender — whose book this is — was
  * never told. (The PLATFORM dispatcher's `processChargeDispute` in
- * webhookHandlers.ts handles disputes on Eighty Chains' OWN charges; it never
+ * webhookHandlers.ts handles disputes on RangeMeridian's OWN charges; it never
  * sees these, and it is alert-only with no deadline — brief B-9's concern,
  * not this one's.)
  *
@@ -31,7 +31,7 @@
  *       through the same rails, stamped on the row so each tier fires once.
  *
  * ── WHAT THIS NEVER DOES ───────────────────────────────────────────────────
- * NO AUTOMATIC LEDGER REVERSAL. The dispute path writes dispute_* columns
+ * NO AUTOMATIC LEDGER REVERSAL OF A CARD PAYMENT. The card path writes dispute_* columns
  * ONLY — never amount, balance, payment status, or a reversal row. Whether
  * a closed-lost dispute reverses on the books stays a founder/lender
  * judgment (drills record B-2; the meta-review draft's auto-reversal
@@ -65,6 +65,8 @@ const BORROWER_DISPUTE_EVENT_ID = "finance.borrower_dispute";
  */
 import type { DisputeFlagPatch } from "./borrower/portalPaymentPosting";
 export type { DisputeFlagPatch } from "./borrower/portalPaymentPosting";
+import type { AutopayDebitDisputed, DisputedDebit } from "./borrower/autopayTakenBack";
+import type { FailedDebitNotice } from "./achAutopay";
 
 export interface DisputedPaymentRow {
   id: number;
@@ -80,7 +82,7 @@ export interface OpenDisputeRow extends DisputedPaymentRow {
   disputeEscalation24hAt: Date | null;
 }
 
-export type DisputeNoticeKind = "opened" | "closed_won" | "closed_lost" | "closed_other" | "deadline_72h" | "deadline_24h";
+export type DisputeNoticeKind = "opened" | "closed_won" | "closed_lost" | "closed_other" | "deadline_72h" | "deadline_24h" | "debit_returned" | "debit_declined";
 
 export interface BorrowerDisputeNotice {
   orgId: number;
@@ -89,6 +91,8 @@ export interface BorrowerDisputeNotice {
   kind: DisputeNoticeKind;
   amountCents: number | null;
   dueBy: Date | null;
+  /** What this one means for the note, said after the standing words. */
+  detail?: string;
 }
 
 export interface ConnectDisputeDeps {
@@ -97,6 +101,8 @@ export interface ConnectDisputeDeps {
     paymentIntentId: string,
     connectedAccountId: string,
   ) => Promise<{ id: string; organizationId: number | null } | null>;
+  /** The autopay debit behind a payment intent, booked as returned when the bank has taken it back; null when it is not one. */
+  autopayDebitDisputed: (input: AutopayDebitDisputed) => Promise<DisputedDebit | null>;
   findPaymentBySessionId: (sessionId: string, organizationId: number) => Promise<DisputedPaymentRow | null>;
   findOrgIdByConnectedAccount: (connectedAccountId: string) => Promise<number | null>;
   updatePaymentDispute: (paymentId: number, organizationId: number, patch: DisputeFlagPatch) => Promise<void>;
@@ -124,7 +130,7 @@ async function defaultFindBorrowerSession(
   const { getUncachableStripeClient } = await import("../stripeClient");
   const { customerMoneyReadOptions } = await import("./customerMoneyRouting");
   const stripe = await getUncachableStripeClient();
-  // Scoped to the lender's account — the charge lives there, not in Eighty Chains'.
+  // Scoped to the lender's account — the charge lives there, not in RangeMeridian's.
   const sessions = await stripe.checkout.sessions.list(
     { payment_intent: paymentIntentId, limit: 10 },
     customerMoneyReadOptions({ accountId: connectedAccountId }, "borrower.card.dispute.session.lookup"),
@@ -216,6 +222,10 @@ async function defaultListOpenDisputes(): Promise<OpenDisputeRow[]> {
 
 const defaultConnectDisputeDeps: ConnectDisputeDeps = {
   findBorrowerSession: defaultFindBorrowerSession,
+  autopayDebitDisputed: async (input) => {
+    const { autopayDebitDisputed } = await import("./borrower/autopayTakenBack");
+    return autopayDebitDisputed(input);
+  },
   findPaymentBySessionId: defaultFindPaymentBySessionId,
   findOrgIdByConnectedAccount: defaultFindOrgIdByConnectedAccount,
   updatePaymentDispute: defaultUpdatePaymentDispute,
@@ -240,7 +250,7 @@ const NOTICE_COPY: Record<DisputeNoticeKind, { title: string; body: string }> = 
   },
   closed_lost: {
     title: "A disputed payment was lost",
-    body: "Stripe closed the chargeback on one of your note payments as lost and took the money back on your Stripe account. Your Eighty Chains book still shows the payment — review it with your records; nothing was reversed automatically.",
+    body: "Stripe closed the chargeback on one of your note payments as lost and took the money back on your Stripe account. Your RangeMeridian book still shows the payment — review it with your records; nothing was reversed automatically.",
   },
   closed_other: {
     title: "A disputed payment was closed",
@@ -254,7 +264,39 @@ const NOTICE_COPY: Record<DisputeNoticeKind, { title: string; body: string }> = 
     title: "Chargeback deadline in under 24 hours",
     body: "A borrower chargeback on one of your note payments must be answered in Stripe within 24 hours or it is lost automatically.",
   },
+  debit_returned: {
+    title: "A bank payment was returned",
+    body: "The borrower's bank took back an autopay payment on one of your notes after it had cleared. Your book no longer counts it.",
+  },
+  debit_declined: {
+    title: "An autopay payment didn't go through",
+    body: "The borrower's bank declined an autopay payment on one of your notes. Nothing was received.",
+  },
 };
+
+/** Tell the lender an autopay debit was declined or returned, and what the note does now. */
+export async function notifyLenderOfFailedDebit(debit: FailedDebitNotice): Promise<void> {
+  const day = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  const date = debit.dueAgainOn
+    ? `The note is due again for ${day(debit.dueAgainOn)}.`
+    : debit.wasPosted
+      ? "The note's due date was left alone because it has moved on since, so one installment is still owed."
+      : "";
+  const next = debit.autopayOff
+    ? "Autopay is off until the borrower authorizes it again."
+    : debit.nextRetryAt
+      ? `Autopay will try again on ${day(debit.nextRetryAt)}.`
+      : "Autopay won't try this installment again.";
+  await notifyLenderOfBorrowerDispute({
+    orgId: debit.organizationId,
+    noteId: debit.noteId,
+    disputeId: `ach-${debit.attemptId}`,
+    kind: debit.wasPosted ? "debit_returned" : "debit_declined",
+    amountCents: debit.amountCents,
+    dueBy: null,
+    detail: [date, next].filter(Boolean).join(" "),
+  });
+}
 
 /**
  * Tell the lender, through the witnessed rails: push (family
@@ -268,7 +310,8 @@ async function notifyLenderOfBorrowerDispute(notice: BorrowerDisputeNotice): Pro
   const result = { pushed: false, inApp: 0 };
   if (!Number.isInteger(notice.orgId) || notice.orgId <= 0) return result;
   if (!Number.isInteger(notice.noteId) || notice.noteId <= 0) return result;
-  const copy = NOTICE_COPY[notice.kind];
+  const standing = NOTICE_COPY[notice.kind];
+  const copy = notice.detail ? { ...standing, body: `${standing.body} ${notice.detail}` } : standing;
   const amount = notice.amountCents != null ? ` ($${(notice.amountCents / 100).toFixed(2)})` : "";
 
   const about = { kind: "record", entityType: "note", entityId: notice.noteId } as const;
@@ -365,10 +408,41 @@ export async function processBorrowerChargeDispute(
     return { matched: false, reason: "unresolvable" };
   }
 
+  const patch: DisputeFlagPatch = {
+    disputeId: dispute.id,
+    disputeStatus: dispute.status ?? null,
+    disputeReason: dispute.reason ?? null,
+    disputeAmountCents: dispute.amount ?? null,
+    disputeDueBy: disputeDueBy(dispute),
+  };
+  if (eventType === "charge.dispute.created") {
+    patch.disputeOpenedAt = dispute.created ? new Date(dispute.created * 1000) : deps.now();
+  }
+  if (eventType === "charge.dispute.closed") {
+    patch.disputeClosedAt = deps.now();
+  }
+
   const session = await deps.findBorrowerSession(paymentIntentId, connectedAccountId);
   if (!session) {
+    const debit = await deps.autopayDebitDisputed({
+      paymentIntentId,
+      connectedAccountId,
+      reason: dispute.reason ?? null,
+      status: dispute.status ?? null,
+      at: deps.now(),
+    });
+    if (debit) {
+      const { takenBack, paymentId, ...about } = debit;
+      if (paymentId === null) return { matched: true, ...about };
+      if (takenBack) {
+        // Booked, and the lender was told with it. Nothing is left to answer.
+        await deps.updatePaymentDispute(paymentId, about.organizationId, { ...patch, disputeClosedAt: deps.now() });
+        return { matched: true, paymentId, ...about };
+      }
+      return flagDisputedPayment({ id: paymentId, ...about }, { eventType, dispute, chargeId, patch }, deps);
+    }
     // Lenders dispute their OWN unrelated charges on this account too.
-    // Not a borrower payment — nothing of Eighty Chains' to flag.
+    // Not a borrower payment — nothing of RangeMeridian's to flag.
     logger.info(`[ConnectDispute] Dispute ${dispute.id} is not a borrower portal payment — no note ledger to flag`);
     return { matched: false, reason: "not_borrower_payment" };
   }
@@ -379,11 +453,11 @@ export async function processBorrowerChargeDispute(
   const orgId = (await deps.findOrgIdByConnectedAccount(connectedAccountId)) ?? session.organizationId;
   const payment = orgId != null ? await deps.findPaymentBySessionId(session.id, orgId) : null;
   if (!payment) {
-    // A borrower paid through Eighty Chains and disputed, but the ledger row the
+    // A borrower paid through RangeMeridian and disputed, but the ledger row the
     // session posted cannot be found. That is exactly the silent
     // divergence this brief forbids — page the founder, loudly.
     logger.error(
-      "[ConnectDispute] Dispute on a borrower payment Eighty Chains cannot find on the ledger — the book may diverge from Stripe",
+      "[ConnectDispute] Dispute on a borrower payment RangeMeridian cannot find on the ledger — the book may diverge from Stripe",
       new Error(`dispute=${dispute.id} checkoutSession=${session.id} charge=${chargeId ?? "unknown"}`),
     );
     await deps.createSystemAlert({
@@ -392,7 +466,7 @@ export async function processBorrowerChargeDispute(
       severity: "critical",
       title: `Borrower dispute on an unrecorded payment: ${dollars(dispute.amount)}`,
       message:
-        `Dispute ${dispute.id} was opened on a borrower payment (Checkout session ${session.id}) that has no matching row on the Eighty Chains ledger, ` +
+        `Dispute ${dispute.id} was opened on a borrower payment (Checkout session ${session.id}) that has no matching row on the RangeMeridian ledger, ` +
         `so there is no payment to flag. Stripe's response deadline is ${disputeDueBy(dispute)?.toISOString() ?? "not shown"}. Reconcile the lender's Stripe account against the book.`,
       relatedEntityType: "note",
       relatedEntityId: null,
@@ -409,20 +483,17 @@ export async function processBorrowerChargeDispute(
     return { matched: false, reason: "org_mismatch", paymentId: payment.id, noteId: payment.noteId, organizationId: payment.organizationId };
   }
 
-  const dueBy = disputeDueBy(dispute);
-  const patch: DisputeFlagPatch = {
-    disputeId: dispute.id,
-    disputeStatus: dispute.status ?? null,
-    disputeReason: dispute.reason ?? null,
-    disputeAmountCents: dispute.amount ?? null,
-    disputeDueBy: dueBy,
-  };
-  if (eventType === "charge.dispute.created") {
-    patch.disputeOpenedAt = dispute.created ? new Date(dispute.created * 1000) : deps.now();
-  }
-  if (eventType === "charge.dispute.closed") {
-    patch.disputeClosedAt = deps.now();
-  }
+  return flagDisputedPayment(payment, { eventType, dispute, chargeId, patch }, deps);
+}
+
+/** Flag the payment, tell the founder and the lender. Writes dispute_* columns only. */
+async function flagDisputedPayment(
+  payment: DisputedPaymentRow,
+  event: { eventType: BorrowerDisputeEventType; dispute: Stripe.Dispute; chargeId: string | null; patch: DisputeFlagPatch },
+  deps: ConnectDisputeDeps,
+): Promise<BorrowerDisputeOutcome> {
+  const { eventType, dispute, chargeId, patch } = event;
+  const dueBy = patch.disputeDueBy ?? null;
   await deps.updatePaymentDispute(payment.id, payment.organizationId, patch);
 
   const base = { paymentId: payment.id, noteId: payment.noteId, organizationId: payment.organizationId };
@@ -457,7 +528,7 @@ export async function processBorrowerChargeDispute(
       message:
         `Dispute ${dispute.id} on Note #${payment.noteId} closed with status "${dispute.status ?? "unknown"}". The lender has been notified. ` +
         (kind === "closed_lost"
-          ? "Stripe has taken the money back on the lender's own account. The Eighty Chains ledger still shows the payment as posted — NO reversal was posted automatically; reversing it is a founder/lender judgment."
+          ? "Stripe has taken the money back on the lender's own account. The RangeMeridian ledger still shows the payment as posted — NO reversal was posted automatically; reversing it is a founder/lender judgment."
           : "The dispute flag on the payment now shows the final status."),
       relatedEntityType: "note",
       relatedEntityId: payment.noteId,

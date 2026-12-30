@@ -9,9 +9,9 @@
  *     — and with it the tax calendar, position record and bid log — points at
  *     that property. Nothing moves on a status change alone.
  *   - A created property needs its acreage. The lot's list states it, or the
- *     operator states it with its source; Eighty Chains never invents one.
+ *     operator states it with its source; RangeMeridian never invents one.
  *   - THE GATE. While any certificate on a property is not yet marketable in
- *     Eighty Chains (still redeemable, expired without a deed, or deed held without a
+ *     RangeMeridian (still redeemable, expired without a deed, or deed held without a
  *     quiet-title filing or attorney exception), feasibility / plat / due-
  *     diligence / rehab spend and the marketing paths are refused. "Marketable"
  *     is the clock's own answer (clockForCertificate), so the gate refuses
@@ -26,6 +26,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { activityEvents, auctionBidLog, properties, taxCertificates, taxEvents } from "@shared/schema";
 import { normalizeParcelRef } from "@shared/parcel/parcelRef";
 import type { Clock } from "@shared/tax/clock";
+import { correctsEntryId, subsequentTaxTotalCents } from "@shared/tax/ledger";
 import { Errors } from "../../utils/errors";
 import { clock as houseClock } from "../../utils/clock";
 import { clockForCertificate } from "./certificateClock";
@@ -77,7 +78,7 @@ export async function moveToLand(organizationId: number, certificateId: string, 
     return { status: "not_ready", reason, phase: c.phase };
   }
   const ref = normalizeParcelRef({ apn: cert.apn, county: cert.county, state: cert.state });
-  if (!ref.ok) return { status: "invalid_parcel", reason: "the certificate's parcel id, county and state do not form a parcel Eighty Chains can match" };
+  if (!ref.ok) return { status: "invalid_parcel", reason: "the certificate's parcel id, county and state do not form a parcel RangeMeridian can match" };
 
   const { withTransaction } = await import("../../db");
   const { findParcelProperties } = await import("../leads/convertLeadToDeal");
@@ -144,7 +145,7 @@ export interface HeldPosition {
   clears: string[];
 }
 
-/** Positions on this property that are not yet marketable in Eighty Chains (empty = clear). */
+/** Positions on this property that are not yet marketable in RangeMeridian (empty = clear). */
 async function heldPositions(organizationId: number, propertyId: number): Promise<HeldPosition[]> {
   const { db } = await import("../../db");
   const certs = await db
@@ -180,7 +181,7 @@ export async function taxHoldRefusal(organizationId: number, propertyId: number 
  * the words `refuseRedeemableDeedSpend` would.
  */
 export function taxHoldMessage(what: string, held: HeldPosition[]): string {
-  return `Not yet: ${what} waits until this parcel is marketable in Eighty Chains. ${held.map((h) => `APN ${h.apn}: ${h.reason}`).join("; ")}. What clears it: ${[...new Set(held.flatMap((h) => h.clears))].join("; ")}.`;
+  return `Not yet: ${what} waits until this parcel is marketable in RangeMeridian. ${held.map((h) => `APN ${h.apn}: ${h.reason}`).join("; ")}. What clears it: ${[...new Set(held.flatMap((h) => h.clears))].join("; ")}.`;
 }
 
 /** Every property in the organization a tax position still holds — for the bulk marketing paths. */
@@ -221,7 +222,8 @@ export interface PropertyTaxHistory {
     saleDate: string;
     status: string;
     clock: Clock;
-    events: Array<{ eventType: string; eventDate: string; source: string | null; recordedAt: string }>;
+    /** `correction`: this entry takes a mistyped payment off, or was itself taken off by one. */
+    events: Array<{ eventType: string; eventDate: string; source: string | null; recordedAt: string; correction: "takes_off" | "taken_off" | null }>;
     bids: Array<{ action: string; amountCents: number | null; performedAt: string; overMaxReason: string | null }>;
   }>;
   /** What the tax positions have cost so far — a priced input to the parcel's next offer. */
@@ -247,7 +249,8 @@ export async function propertyTaxHistory(organizationId: number, propertyId: num
   for (const cert of certs) {
     const mine = events.filter((e) => e.certificateId === cert.id);
     purchaseCents += cert.purchaseAmountCents;
-    subsequentTaxesCents += mine.filter((e) => e.eventType === "subsequent_tax_paid").reduce((s, e) => s + Number((e.detail as { amountCents?: number }).amountCents ?? 0), 0);
+    subsequentTaxesCents += subsequentTaxTotalCents(mine);
+    const corrected = new Set(mine.map((e) => correctsEntryId(e.detail)));
     positions.push({
       certificateId: cert.id,
       apn: cert.apn,
@@ -255,7 +258,7 @@ export async function propertyTaxHistory(organizationId: number, propertyId: num
       saleDate: cert.saleDate as unknown as string,
       status: cert.status,
       clock: await clockForCertificate(organizationId, cert),
-      events: mine.map((e) => ({ eventType: e.eventType, eventDate: e.eventDate as unknown as string, source: (e.ruleCited as { source?: string }).source ?? null, recordedAt: e.recordedAt.toISOString() })),
+      events: mine.map((e) => ({ eventType: e.eventType, eventDate: e.eventDate as unknown as string, source: (e.ruleCited as { source?: string }).source ?? null, recordedAt: e.recordedAt.toISOString(), correction: correctsEntryId(e.detail) !== null ? ("takes_off" as const) : corrected.has(e.id) ? ("taken_off" as const) : null })),
       bids: bids.filter((b) => b.listingId === cert.listingId).map((b) => ({ action: b.action, amountCents: b.amountCents ?? null, performedAt: b.performedAt.toISOString(), overMaxReason: b.overMaxReason ?? null })),
     });
   }
@@ -265,7 +268,7 @@ export async function propertyTaxHistory(organizationId: number, propertyId: num
       purchaseCents,
       subsequentTaxesCents,
       totalCents: purchaseCents + subsequentTaxesCents,
-      basis: "what you paid for the tax position(s) plus the subsequent taxes you recorded paying — costs not recorded in Eighty Chains are not included",
+      basis: "what you paid for the tax position(s) plus the subsequent taxes you recorded paying, with corrections taken off — costs not recorded in RangeMeridian are not included",
     },
   };
 }

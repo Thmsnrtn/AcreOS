@@ -202,7 +202,7 @@ export default function DataExportPage() {
       const downloadUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = downloadUrl;
-      a.download = "eighty-chains-account-archive.zip";
+      a.download = "rangemeridian-account-archive.zip";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -225,7 +225,7 @@ export default function DataExportPage() {
       <div>
         <h1 className="text-2xl md:text-3xl font-bold">Data export</h1>
         <p className="text-muted-foreground text-sm md:text-base">
-          Download your Eighty Chains data in bulk. All exports are scoped to your organization.
+          Download your RangeMeridian data in bulk. All exports are scoped to your organization.
         </p>
       </div>
 

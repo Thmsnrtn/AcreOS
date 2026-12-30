@@ -71,6 +71,7 @@
 
 import { and, asc, eq, inArray, not } from "drizzle-orm";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
+import { ENDED_NOTE_STATUSES, OPEN_ACQUIRED_NOTE_STATUSES, isEndedNoteStatus, type OpenAcquiredNoteStatus } from "@shared/notes/acquiredNoteStatus";
 import { db } from "../db";
 import { acquiredNotes } from "@shared/schema/notes-vertical";
 import { logger } from "../utils/logger";
@@ -89,20 +90,15 @@ import {
 import { emitDurablePaymentEvent } from "../services/workflow-engine";
 import { recordLadderStageIfEntered } from "../services/notes/delinquencyLadder";
 import type { OutboxExecutor } from "../services/workflowOutbox";
+import { tellTeamPaymentsMissed, type MissedPayment } from "../services/teamNotices";
 import { clock } from "../utils/clock";
 
 /** The lock / roster key. */
 export const ACQUIRED_NOTE_AGING_JOB_NAME = "acquired_note_aging";
 
-/**
- * Statuses the sweep refuses to touch. A note here is out of the servicing
- * lifecycle; re-aging it would invent an obligation.
- */
-export const TERMINAL_NOTE_STATUSES = ["paid_off", "sold"] as const;
-
 /** The three statuses this job is allowed to move a note between. */
-export const AGEABLE_NOTE_STATUSES = ["performing", "late", "default"] as const;
-export type AgeableNoteStatus = (typeof AGEABLE_NOTE_STATUSES)[number];
+export const AGEABLE_NOTE_STATUSES = OPEN_ACQUIRED_NOTE_STATUSES;
+export type AgeableNoteStatus = OpenAcquiredNoteStatus;
 
 /**
  * Band → status. `late` once the borrower is past due at all; `default`
@@ -137,6 +133,7 @@ export interface AgingNoteRow {
   organizationId: number;
   noteNumber: string | null;
   status: string;
+  currentBalanceCents: number;
   paymentDueDay: number | null;
   originationDate: string | null;
   maturityDate: string | null;
@@ -216,8 +213,29 @@ export function planNoteAging(note: AgingNoteRow, asOf: Date): AgingPlan {
   };
 
   // RULE 1 — terminal states are terminal.
-  if ((TERMINAL_NOTE_STATUSES as readonly string[]).includes(note.status)) {
+  if (isEndedNoteStatus(note.status)) {
     return { ...inert, skipReason: `terminal status '${note.status}'` };
+  }
+
+  // Nothing owed is nothing late. A payment that clears the balance closes the
+  // note, but one can still sit open at $0 (its balance typed to zero, or its
+  // last payment recorded before that rule), and it was marked late every month.
+  if (note.currentBalanceCents <= 0) {
+    const settled = { nextPaymentDate: null, daysDelinquent: 0, delinquencyStatus: "current" as const };
+    const status = (AGEABLE_NOTE_STATUSES as readonly string[]).includes(note.status) ? "performing" as const : null;
+    const changes: AgingWriteback = {};
+    if (stored.nextPaymentDate !== null) changes.nextPaymentDate = null;
+    if (stored.daysDelinquent !== 0) changes.daysDelinquent = 0;
+    if (stored.delinquencyStatus !== "current") changes.delinquencyStatus = "current";
+    if (status && status !== note.status) changes.status = status;
+    return {
+      ...inert,
+      ...settled,
+      changes,
+      changed: Object.keys(changes).length > 0,
+      status: status ?? note.status,
+      transition: changes.status ? { from: note.status, to: changes.status, worsening: false } : null,
+    };
   }
 
   // The schedule module needs coherent facts; a note missing origination,
@@ -432,6 +450,7 @@ export async function runAcquiredNoteAgingSweep(options?: {
       organizationId: acquiredNotes.organizationId,
       noteNumber: acquiredNotes.noteNumber,
       status: acquiredNotes.status,
+      currentBalanceCents: acquiredNotes.currentBalanceCents,
       paymentDueDay: acquiredNotes.paymentDueDay,
       originationDate: acquiredNotes.originationDate,
       maturityDate: acquiredNotes.maturityDate,
@@ -447,10 +466,11 @@ export async function runAcquiredNoteAgingSweep(options?: {
     .from(acquiredNotes)
     // Terminal notes are excluded in SQL as well as in `planNoteAging` — the
     // pure guard is the correctness boundary, this is the cost one.
-    .where(not(inArray(acquiredNotes.status, [...TERMINAL_NOTE_STATUSES])))
+    .where(not(inArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES])))
     .orderBy(asc(acquiredNotes.organizationId));
 
   const orgs = new Set<number>();
+  const newlyMissed: MissedPayment[] = [];
 
   for (const note of rows) {
     summary.scanned++;
@@ -521,6 +541,16 @@ export async function runAcquiredNoteAgingSweep(options?: {
 
       if (plan.transition) {
         summary.transitioned++;
+        // The status has committed, so the next run sees no change and tells nobody twice.
+        if (plan.transition.worsening && plan.nextPaymentDate) {
+          newlyMissed.push({
+            orgId: note.organizationId,
+            noteId: note.id,
+            dueDate: plan.nextPaymentDate,
+            daysLate: plan.daysDelinquent,
+            marked: plan.transition.to,
+          });
+        }
         // The workflow hand-off was staged inside the status transaction above,
         // so the worker can only drain it once that status has committed.
         logger.info("[acquiredNoteAging] status transition", {
@@ -561,6 +591,8 @@ export async function runAcquiredNoteAgingSweep(options?: {
       );
     }
   }
+
+  await tellTeamPaymentsMissed(newlyMissed);
 
   summary.organizations = orgs.size;
   logger.info("[acquiredNoteAging] sweep complete", { metadata: { ...summary } });

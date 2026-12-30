@@ -56,7 +56,7 @@ const mocks = vi.hoisted(() => {
   const grounded = {
     success: true,
     data: {
-      coverage: "Coverage: this answer lists the nightly stays recorded on this one property, newest check-in first. An amount shown as null was not recorded — it is not zero. Guest names are not included. It covers only the nightly stays and units entered or imported into THIS account — it does not include bookings that live only on Airbnb, VRBO or another channel, properties managed in another system, or any other account's stays. Eighty Chains has no live channel sync and suggests no market rate.",
+      coverage: "Coverage: this answer lists the nightly stays recorded on this one property, newest check-in first. An amount shown as null was not recorded — it is not zero. Guest names are not included. It covers only the nightly stays and units entered or imported into THIS account — it does not include bookings that live only on Airbnb, VRBO or another channel, properties managed in another system, or any other account's stays. RangeMeridian has no live channel sync and suggests no market rate.",
       propertyId: PROPERTY_ID,
       statusFilter: null,
       totalStays: 2,
@@ -146,7 +146,7 @@ describe("STR drill 3 — 'Pax told me X': the support reply corrects 'no stays 
     const reply =
       "I checked the stays recorded on this property, and the earlier answer was wrong: two Airbnb stays are recorded, November 6 to 9 and November 12 to 14. " +
       "The second stay has no cleaning fee, taxes or payout recorded, so those amounts are missing, not zero. " +
-      "Eighty Chains only knows the stays you entered or imported; it has no live link to Airbnb. " +
+      "RangeMeridian only knows the stays you entered or imported; it has no live link to Airbnb. " +
       "Nothing was changed by this reply.";
     const result = await resolveTicketWithPax(9494, ORG, {
       createCompletion: groundedModel([["get_str_stays_view", { property_id: mocks.PROPERTY_ID }]], reply),

@@ -89,6 +89,8 @@ export async function recordPayment(input: {
   recordedAt: string;
   principalCents: number;
   interestCents: number;
+  /** Held (+), or earlier held money used (-). */
+  heldCents?: number;
 }): Promise<void> {
   const paidAt = new Date(`${input.paidOn}T12:00:00.000Z`);
   await db.insert(paymentApplications).values({
@@ -100,6 +102,7 @@ export async function recordPayment(input: {
     appliedAt: paidAt,
     appliedToPrincipalCents: input.principalCents,
     appliedToInterestCents: input.interestCents,
+    appliedToSuspenseCents: input.heldCents ?? 0,
     createdAt: new Date(input.recordedAt),
   });
 }

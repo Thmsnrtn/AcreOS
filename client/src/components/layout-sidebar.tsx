@@ -156,7 +156,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { prefetchRoute } from "@/lib/queryClient";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 import { useContextProfile, type InvestorType } from "@/hooks/use-context-profile";
 import { resolveHiddenRoutes, isRouteHidden, type OrgInvestorType } from "@/lib/sidebar-hidden-routes-runtime";
 import { NotificationCenter } from "@/components/notification-center";
@@ -2403,7 +2403,7 @@ function FounderDoorItem({
 export function RailBrand({ collapsed }: { collapsed?: boolean }) {
   const brandName = useWhiteLabelName();
   if (!brandName) {
-    return <EightyChainsLogo variant={collapsed ? "mark" : "full"} size={collapsed ? 32 : 20} className="text-sidebar-foreground" />;
+    return <BrandLogo variant={collapsed ? "mark" : "full"} size={collapsed ? 32 : 20} className="text-sidebar-foreground" />;
   }
   return (
     <div

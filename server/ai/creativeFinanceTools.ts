@@ -240,7 +240,7 @@ const CREATIVE_FINANCE_TERM_KEYS = [
 ] as const;
 
 const SUBJECT_TO_UNVERIFIED =
-  "The subject-to balance, payment, rate and term are the operator's statement about someone else's loan (the existing, underlying loan). Eighty Chains has not verified them against the servicer or the note.";
+  "The subject-to balance, payment, rate and term are the operator's statement about someone else's loan (the existing, underlying loan). RangeMeridian has not verified them against the servicer or the note.";
 
 const NOT_A_DETERMINATION =
   "This is terms arithmetic, not a determination: it does not run the Dodd-Frank screen, the ability-to-repay gate or any exclusion test, and it says nothing about whether this structure is permitted. Those stay with the operator and counsel.";
@@ -607,7 +607,7 @@ export async function paxRecordCreativeFinanceDecisionChange(
         unit,
         origin: "user",
         basis:
-          "A fact about the existing (underlying) loan, as the operator stated it. Eighty Chains has not verified it against the servicer or the note.",
+          "A fact about the existing (underlying) loan, as the operator stated it. RangeMeridian has not verified it against the servicer or the note.",
       }),
     ),
   ];

@@ -254,7 +254,7 @@ async function main() {
   writeJson("write-sweep-summary.json", { db: DB_LABEL, population: routes.length, byVerb, tally, provenControlsByVerb: provenByVerb, breaches: breaches.length, marker: MARK });
   console.log(`\nTALLY ${JSON.stringify(tally)}\nproven controls by verb ${JSON.stringify(provenByVerb)}\nbreaches ${breaches.length}`);
   for (const v of ["POST", "PUT", "PATCH", "DELETE"]) if (!provenByVerb[v]) { console.error(`VACUOUS: no ${v} route had a control with a detectable effect`); recordSkip({ sim: SIM, step: `vacuity-${v}`, reason: "no proven control" }); }
-  if (breaches.length) recordFinding({ id: "market-write-sweep-breach", product: "Eighty Chains", sev: "P0", area: "tenant-isolation", title: `Cross-tenant WRITE breach found on ${breaches.length} route(s)`, evidence: "breach found — see private report (scratchpad private-write-sweep.jsonl)", impact: "Org B can change or attach data to org A's records by id.", sim: SIM } as any);
+  if (breaches.length) recordFinding({ id: "market-write-sweep-breach", product: "RangeMeridian", sev: "P0", area: "tenant-isolation", title: `Cross-tenant WRITE breach found on ${breaches.length} route(s)`, evidence: "breach found — see private report (scratchpad private-write-sweep.jsonl)", impact: "Org B can change or attach data to org A's records by id.", sim: SIM } as any);
   recordMetric(SIM, "tally", tally);
   process.exit(0);
 }

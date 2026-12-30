@@ -132,9 +132,19 @@ export function postJson<T>(url: string, body: unknown): Promise<T> {
   return sendJson("POST", url, body);
 }
 
-async function sendJson<T>(method: "POST" | "PUT", url: string, body: unknown): Promise<T> {
+/** The same for a PUT that replaces a whole record. */
+export function putJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson("PUT", url, body);
+}
+
+/** The same for a PATCH that changes one thing on a record. */
+export function patchJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson("PATCH", url, body);
+}
+
+async function sendJson<T>(method: "POST" | "PUT" | "PATCH", url: string, body: unknown): Promise<T> {
   const res = await fetch(url, { method, credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => {
-    throw new Error("We couldn't reach Eighty Chains, so nothing was saved. Check your connection and try again.");
+    throw new Error("We couldn't reach RangeMeridian, so nothing was saved. Check your connection and try again.");
   });
   if (!res.ok) throw await refusalFrom(res);
   return res.json() as Promise<T>;

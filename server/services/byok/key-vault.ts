@@ -26,6 +26,7 @@ import { encrypt, decrypt } from "../fieldEncryption";
 import { logger } from "../../utils/logger";
 import { founderAudit } from "../founderAuditService";
 import { clock } from "../../utils/clock";
+import { parseSesVaultCredential } from "../providers/sesCredential";
 
 export interface SetByokCredentialArgs {
   organizationId: number;
@@ -46,9 +47,12 @@ export interface ByokCredentialMetadata {
  * plaintext chars are enough for "did I just paste the right key?" without
  * being sufficient to derive the rest. Returns "****" for keys ≤ 4 chars.
  */
-function computeFingerprint(plaintext: string): string {
-  if (!plaintext || plaintext.length <= 4) return "****";
-  return plaintext.slice(-4);
+function computeFingerprint(channel: ByokChannel, plaintext: string): string {
+  // Amazon SES is stored as one JSON string, whose last four characters are
+  // punctuation. The access key ID is the part the customer can recognise.
+  const shown = channel === "ses" ? parseSesVaultCredential(plaintext)?.accessKeyId ?? plaintext : plaintext;
+  if (!shown || shown.length <= 4) return "****";
+  return shown.slice(-4);
 }
 
 /**
@@ -65,7 +69,7 @@ export async function setByokCredential(args: SetByokCredentialArgs): Promise<By
     throw new Error("[byok] plaintext credential must be a non-empty string");
   }
 
-  const fingerprint = computeFingerprint(plaintext);
+  const fingerprint = computeFingerprint(channel, plaintext);
   const envelope = encrypt(plaintext);
   // Persist as bytea — the envelope is utf-8-safe, so a Buffer.from is exact.
   const cipherBytes = Buffer.from(envelope, "utf8");

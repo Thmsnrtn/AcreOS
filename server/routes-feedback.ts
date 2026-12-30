@@ -113,7 +113,7 @@ export function registerFeedbackRoutes(app: Express): void {
             const from = userEmail ?? email ?? name ?? "an anonymous visitor";
             await emailService.sendEmail({
               to: founderEmail,
-              subject: `[Eighty Chains Feedback] New ${categoryLabel} from ${from}`,
+              subject: `[RangeMeridian Feedback] New ${categoryLabel} from ${from}`,
               html: `
                 <h2>New Feedback Submission</h2>
                 <p><strong>Category:</strong> ${categoryLabel}</p>

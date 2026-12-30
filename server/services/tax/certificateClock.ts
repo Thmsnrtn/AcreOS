@@ -10,7 +10,7 @@ import { and, eq } from "drizzle-orm";
 import type { OrgRole } from "../../middleware/roleGuard";
 import { noteQuietTitleCases, quietTitleSteps, taxCertificates, type TaxRuleCited } from "@shared/schema";
 import { redemptionClock, type Clock } from "@shared/tax/clock";
-import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 
 /**
  * Who may use the redemption clock — every /api/tax-certificates route is
@@ -25,17 +25,17 @@ export function deadlineBasisOf(rule: TaxRuleCited | null): string {
   return rule?.kind === "county_record"
     ? `entered from the county's records — ${rule.source}`
     : rule?.kind === "preliminary_state_rule"
-      ? `computed by Eighty Chains from its encoded ${rule.state} rule${rule.citation ? ` (${rule.citation})` : ""} — preliminary, not attorney-reviewed; confirm with the county`
+      ? `computed by RangeMeridian from its encoded ${rule.state} rule${rule.citation ? ` (${rule.citation})` : ""} — preliminary, not attorney-reviewed; confirm with the county`
       : rule?.kind === "procedure_object"
         ? `the county procedure, version ${rule.version} — ${rule.source}, as of ${rule.asOf}`
-        : "on record from before Eighty Chains tracked where deadlines came from — confirm with the county";
+        : "on record from before RangeMeridian tracked where deadlines came from — confirm with the county";
 }
 
 export async function clockForCertificate(organizationId: number, row: typeof taxCertificates.$inferSelect): Promise<Clock> {
   const { db } = await import("../../db");
   const { latestTaxEvents } = await import("./taxEvents");
   const { countyBidStanding } = await import("./taxProcedures");
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(organizationId);
   const events = await latestTaxEvents(organizationId, row.id);
   const deadlineBasis = deadlineBasisOf(events.redemption_expiry?.ruleCited ?? null);
   const standing = await countyBidStanding(organizationId, row.state, row.county, today);

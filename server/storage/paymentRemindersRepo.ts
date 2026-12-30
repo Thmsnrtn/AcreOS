@@ -53,7 +53,7 @@ export const paymentRemindersRepo = {
       .orderBy(notes.nextPaymentDate);
   },
 
-  async getPendingReminders(this: DatabaseStorage, organizationId: number, limit = 50) {
+  async getPendingReminders(this: DatabaseStorage, organizationId: number, limit = 50, offset = 0) {
     // The org predicate belongs IN the query, not on the caller: the previous
     // shape (fetch 100 platform-wide, filter to org in the route) meant one
     // org's due reminders could be pushed past the limit by other orgs'
@@ -66,8 +66,9 @@ export const paymentRemindersRepo = {
         eq(paymentReminders.status, "scheduled"),
         lte(paymentReminders.scheduledFor, now)
       ))
-      .orderBy(paymentReminders.scheduledFor)
-      .limit(limit);
+      .orderBy(paymentReminders.scheduledFor, paymentReminders.id)
+      .limit(limit)
+      .offset(offset);
   },
 
   /**

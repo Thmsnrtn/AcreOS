@@ -2,8 +2,8 @@ import type Stripe from "stripe";
 import { MAIN_DOMAIN } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
 import { storage } from "../storage";
-import { db } from "../db";
-import { eq, and, or, desc, sql, count } from "drizzle-orm";
+import { db, withTransaction } from "../db";
+import { eq, and, or, desc, sql, count, isNotNull, notInArray } from "drizzle-orm";
 import {
   DUNNING_CONFIG,
   DUNNING_STAGES,
@@ -22,12 +22,14 @@ import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 
 // retryPayment / cancelCase / resolveCase serve the founder dunning console
 // (`/api/dunning`, requireFounder) and the autopilot dunning hand. Dunning
-// chases subscription payments TO Eighty Chains, so the queue belongs to no single
+// chases subscription payments TO RangeMeridian, so the queue belongs to no single
 // organization and these methods address an event by its id across all of
 // them — stated here through the sanctioned hatch rather than implied.
 const DUNNING_CONSOLE_REASON =
   "founder dunning console: platform subscription-billing queue, one dunning event addressed by id";
-import { subscriptionEndedPatch, subscriptionHasEnded } from "./borrower/servicingPhase";
+import { closeOpenDunningEvents, planEndedPatch, planHasEnded, planHasEndedFilter } from "./planEnd";
+import { cancelSubscriptionNow, isResourceMissing, payInvoice, TERMINAL_SUBSCRIPTION_STATUSES } from "./platformBilling";
+import { subscriptionIsPaidUp } from "./stripeSubscriptionState";
 import { clock } from "../utils/clock";
 
 const APP_URL = appOrigin();
@@ -39,16 +41,16 @@ const APP_URL = appOrigin();
 function dunningEmailTemplates(org: Organization, amountDue: string, updatePaymentUrl: string) {
   return {
     payment_failed: {
-      subject: "Your Eighty Chains payment didn't go through",
+      subject: "Your RangeMeridian payment didn't go through",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>We tried to charge your card for <strong>${amountDue}</strong> but the payment didn't go through.</p>
         <p>This can happen when a card expires or your bank flags the charge — it's usually easy to fix.</p>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Method</a></p>
         <p>Your account is fully active — no action is needed right away, but please update your payment within a few days to avoid any interruption.</p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nWe tried to charge your card for ${amountDue} but the payment didn't go through.\n\nPlease update your payment method: ${updatePaymentUrl}\n\nYour account is fully active for now.\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nWe tried to charge your card for ${amountDue} but the payment didn't go through.\n\nPlease update your payment method: ${updatePaymentUrl}\n\nYour account is fully active for now.\n\n— The RangeMeridian Team`,
     },
     reminder: {
       subject: "Reminder: please update your payment method",
@@ -58,12 +60,12 @@ function dunningEmailTemplates(org: Organization, amountDue: string, updatePayme
         <p>To keep your account running smoothly, please update your payment method:</p>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Method</a></p>
         <p>If you've already updated it, you can ignore this email — we'll retry automatically.</p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nFriendly reminder: your payment of ${amountDue} is still outstanding.\n\nUpdate your payment method: ${updatePaymentUrl}\n\nIf you've already updated, we'll retry automatically.\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nFriendly reminder: your payment of ${amountDue} is still outstanding.\n\nUpdate your payment method: ${updatePaymentUrl}\n\nIf you've already updated, we'll retry automatically.\n\n— The RangeMeridian Team`,
     },
     warning: {
-      subject: "Action needed: your Eighty Chains account will be restricted soon",
+      subject: "Action needed: your RangeMeridian account will be restricted soon",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>Your payment of <strong>${amountDue}</strong> has been outstanding for a week. We'll need to restrict some features on your account soon if we can't process payment.</p>
@@ -75,31 +77,31 @@ function dunningEmailTemplates(org: Organization, amountDue: string, updatePayme
         </ul>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Now</a></p>
         <p>If you're having trouble or want to discuss your plan, reply to this email — we're happy to help.</p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nYour payment of ${amountDue} has been outstanding for a week.\n\nDay 8-14: Limited access\nDay 15+: Account suspended\nDay 21: Subscription cancelled (data preserved)\n\nUpdate now: ${updatePaymentUrl}\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nYour payment of ${amountDue} has been outstanding for a week.\n\nDay 8-14: Limited access\nDay 15+: Account suspended\nDay 21: Subscription cancelled (data preserved)\n\nUpdate now: ${updatePaymentUrl}\n\n— The RangeMeridian Team`,
     },
     final_notice: {
-      subject: "Final notice: your Eighty Chains subscription will be cancelled in 7 days",
+      subject: "Final notice: your RangeMeridian subscription will be cancelled in 7 days",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>This is your final notice. Your payment of <strong>${amountDue}</strong> has been outstanding for two weeks, and your account features are currently restricted.</p>
         <p><strong>Your subscription will be cancelled in 7 days</strong> if we can't process payment. Your data will be preserved, and you can re-subscribe at any time.</p>
         <p><a href="${updatePaymentUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px;">Update Payment Now</a></p>
-        <p>— The Eighty Chains Team</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nFinal notice: your payment of ${amountDue} has been outstanding for two weeks.\n\nYour subscription will be cancelled in 7 days if we can't process payment. Your data will be preserved.\n\nUpdate now: ${updatePaymentUrl}\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nFinal notice: your payment of ${amountDue} has been outstanding for two weeks.\n\nYour subscription will be cancelled in 7 days if we can't process payment. Your data will be preserved.\n\nUpdate now: ${updatePaymentUrl}\n\n— The RangeMeridian Team`,
     },
     recovery_success: {
       subject: "You're all set — payment received!",
       html: `
         <h2>Hi ${org.name},</h2>
         <p>Great news — we've successfully processed your payment of <strong>${amountDue}</strong>. Your account is fully active again.</p>
-        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#174B40;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
-        <p>Thanks for being an Eighty Chains customer!</p>
-        <p>— The Eighty Chains Team</p>
+        <p><a href="${APP_URL}" style="display:inline-block;padding:12px 24px;background:#16a34a;color:#fff;text-decoration:none;border-radius:6px;">Go to Dashboard</a></p>
+        <p>Thanks for being a RangeMeridian customer!</p>
+        <p>— The RangeMeridian Team</p>
       `,
-      text: `Hi ${org.name},\n\nGreat news — your payment of ${amountDue} was processed successfully. Your account is fully active.\n\nGo to your dashboard: ${APP_URL}\n\n— The Eighty Chains Team`,
+      text: `Hi ${org.name},\n\nGreat news — your payment of ${amountDue} was processed successfully. Your account is fully active.\n\nGo to your dashboard: ${APP_URL}\n\n— The RangeMeridian Team`,
     },
   };
 }
@@ -153,6 +155,18 @@ class DunningService {
       const org = await storage.getOrganization(organizationId);
       if (!org) {
         logger.error(`[Dunning] Organization ${organizationId} not found`);
+        return;
+      }
+
+      if (planHasEnded(org)) {
+        logger.info(`[Dunning] Org ${organizationId}'s plan has ended — invoice ${stripeInvoiceId} is not chased`);
+        return;
+      }
+      // Stripe delivers late and out of order: by now the invoice may be paid.
+      // A read that fails throws, so the event is delivered again.
+      const settled = await this.invoiceSettledAtStripe(stripeInvoiceId);
+      if (settled) {
+        logger.info(`[Dunning] Invoice ${stripeInvoiceId} is ${settled} at Stripe — not starting dunning for org ${organizationId}`);
         return;
       }
 
@@ -297,8 +311,11 @@ class DunningService {
         }
       }
 
-      // Send recovery success email
-      await this.sendDunningEmail(org, "recovery_success", amountPaidCents);
+      // "Your account is fully active" is not true of a plan that has ended,
+      // and the old overdue invoice can still be paid after it did.
+      if (!planHasEnded(org)) {
+        await this.sendDunningEmail(org, "recovery_success", amountPaidCents);
+      }
 
       logger.info(`[Dunning] Resolved dunning for org ${organizationId}, payment of ${amountPaidCents} cents received`);
       logActivity({
@@ -323,7 +340,8 @@ class DunningService {
       await storage.updateOrganization(organizationId, {
         dunningStage: "none",
         dunningStartedAt: null,
-        subscriptionStatus: "active",
+        // Paying an old invoice does not bring an ended plan back.
+        ...(planHasEnded(org) ? {} : { subscriptionStatus: "active" }),
       } as any);
 
       try {
@@ -439,7 +457,7 @@ class DunningService {
 
       const amountDue = `$${(amountCents / 100).toFixed(2)}`;
       const message =
-        `Hi ${org.name}, Eighty Chains — your card was declined for ${amountDue}. ` +
+        `Hi ${org.name}, RangeMeridian — your card was declined for ${amountDue}. ` +
         `Update at ${MAIN_DOMAIN}/settings#billing to keep service running.`;
 
       const { smsService } = await import("./smsService");
@@ -598,14 +616,19 @@ class DunningService {
         };
 
         try {
-          await stripe.invoices.pay(latestEvent.stripeInvoiceId!);
+          const paid = await payInvoice(stripe, latestEvent.stripeInvoiceId!);
+          if (paid === "already_paid") {
+            await this.applyPaidUpSubscription(stripe, org.stripeSubscriptionId);
+          }
 
           await storage.updateDunningEvent(org.id, latestEvent.id, {
             status: "resolved",
             resolvedAt: now,
             resolutionType: "auto_recovered",
-            retryCount: (latestEvent.retryCount ?? 0) + 1,
-            notificationsSent: [...sent, attemptMarker],
+            // An invoice found already paid was not charged by this pass.
+            ...(paid === "paid_now"
+              ? { retryCount: (latestEvent.retryCount ?? 0) + 1, notificationsSent: [...sent, attemptMarker] }
+              : {}),
           } as any);
           await storage.updateOrganization(org.id, {
             dunningStage: "none",
@@ -613,12 +636,14 @@ class DunningService {
             lastPaymentFailedAt: null,
           });
 
-          logger.info(`[Dunning] Auto-retry day ${dueDay} SUCCEEDED for org ${org.id} (invoice ${latestEvent.stripeInvoiceId})`);
+          logger.info(`[Dunning] Auto-retry day ${dueDay} SUCCEEDED for org ${org.id} (invoice ${latestEvent.stripeInvoiceId}, ${paid})`);
           logActivity({
             orgId: org.id,
             job: "dunning",
             action: "auto_retry_succeeded",
-            summary: `Dunning auto-retry (day ${dueDay}) recovered the outstanding invoice`,
+            summary: paid === "already_paid"
+              ? `Dunning auto-retry (day ${dueDay}) found the outstanding invoice already paid`
+              : `Dunning auto-retry (day ${dueDay}) recovered the outstanding invoice`,
             metadata: { day: dueDay, invoiceId: latestEvent.stripeInvoiceId, eventId: latestEvent.id },
           }).catch(() => {});
         } catch (payErr: any) {
@@ -644,12 +669,178 @@ class DunningService {
   }
 
   // -------------------------------------------------------------------
+  // The end of a plan
+  // -------------------------------------------------------------------
+
+  /** The platform Stripe client, or null when Stripe is not configured on this server. */
+  private async stripeIfConfigured(): Promise<Stripe | null> {
+    try {
+      const { getUncachableStripeClient } = await import("../stripeClient");
+      return await getUncachableStripeClient();
+    } catch {
+      return null;
+    }
+  }
+
+  /** "paid" or "void" when there is nothing left to chase on the invoice; null when there is, or Stripe is not configured. */
+  private async invoiceSettledAtStripe(invoiceId: string): Promise<"paid" | "void" | null> {
+    const stripe = await this.stripeIfConfigured();
+    if (!stripe) return null;
+    const { status } = await stripe.invoices.retrieve(invoiceId);
+    return status === "paid" || status === "void" ? status : null;
+  }
+
+  /**
+   * Make sure Stripe will not bill this organization's subscription again.
+   *  - "ended": cancelled now, or Stripe says it is already over.
+   *  - "running": Stripe shows an organization we were chasing as paid up.
+   *    Nothing is cancelled for a debt that no longer exists.
+   *  - "not_configured": this server has no Stripe key.
+   *  - "unreachable": Stripe did not confirm. Nothing may be called cancelled.
+   */
+  private async endSubscriptionAtStripe(org: Organization): Promise<"ended" | "running" | "not_configured" | "unreachable"> {
+    const subscriptionId = org.stripeSubscriptionId;
+    if (!subscriptionId) return "ended";
+    const stripe = await this.stripeIfConfigured();
+    if (!stripe) return "not_configured";
+    try {
+      const subscription = await stripe.subscriptions.retrieve(subscriptionId).catch((err: unknown) => {
+        if (isResourceMissing(err)) return null;
+        throw err;
+      });
+      if (!subscription || TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status)) return "ended";
+      if (org.dunningStartedAt && subscriptionIsPaidUp(subscription.status)) {
+        await this.restorePaidUpPlan(org.id, subscription);
+        return "running";
+      }
+      await cancelSubscriptionNow(stripe, subscriptionId);
+      return "ended";
+    } catch (err) {
+      logger.error(`[Dunning] Stripe did not confirm that subscription ${subscriptionId} of org ${org.id} has ended — trying again at the next sweep`, err);
+      return "unreachable";
+    }
+  }
+
+  /**
+   * Paid without us hearing of it. A charge we make now is followed by
+   * Stripe's own event; this payment's event is already lost, and an
+   * organization suspended meanwhile would stay on Free after paying.
+   */
+  private async applyPaidUpSubscription(stripe: Stripe, subscriptionId: string | null | undefined): Promise<void> {
+    if (!subscriptionId) return;
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+    if (!subscriptionIsPaidUp(subscription.status)) return;
+    const { WebhookHandlers } = await import("../webhookHandlers");
+    await WebhookHandlers.processSubscriptionUpdated(subscription);
+  }
+
+  /** The event that said the debt was settled never reached us: apply Stripe's state and stop chasing. */
+  private async restorePaidUpPlan(organizationId: number, subscription: Stripe.Subscription): Promise<void> {
+    logger.warn(`[Dunning] Subscription ${subscription.id} of org ${organizationId} is ${subscription.status} at Stripe — not cancelling it`);
+    const { WebhookHandlers } = await import("../webhookHandlers");
+    await WebhookHandlers.processSubscriptionUpdated(subscription);
+    await withTransaction(async (tx) => {
+      await tx
+        .update(organizations)
+        .set({ dunningStage: "none", dunningStartedAt: null, lastPaymentFailedAt: null, updatedAt: clock.now() })
+        .where(eq(organizations.id, organizationId));
+      await closeOpenDunningEvents(tx, organizationId, "auto_recovered");
+    });
+  }
+
+  /**
+   * Write the end of the plan and close its dunning, in one transaction.
+   * Answers false, writing nothing, when the row has moved on since `seen` was
+   * read: a new subscription, or a payment that ended the dunning.
+   */
+  private async recordPlanEnd(seen: Organization, atStripe: "ended" | "not_configured"): Promise<boolean> {
+    return withTransaction(async (tx) => {
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, seen.id)).for("update");
+      const sameSubscription = !org?.stripeSubscriptionId || org.stripeSubscriptionId === seen.stripeSubscriptionId;
+      if (!org || !sameSubscription || !(planHasEnded(org) || org.dunningStartedAt)) return false;
+      await tx
+        .update(organizations)
+        .set({
+          subscriptionTier: "free",
+          subscriptionStatus: "cancelled",
+          // Without Stripe's word the id is kept: it is the only way back to the subscription.
+          ...(atStripe === "ended" ? { stripeSubscriptionId: null } : {}),
+          ...planEndedPatch(org),
+          updatedAt: clock.now(),
+        })
+        .where(eq(organizations.id, org.id));
+      await closeOpenDunningEvents(tx, org.id);
+      return true;
+    });
+  }
+
+  /** The last step for an unpaid plan, once DUNNING_CONFIG.finalCancellationDays have passed. */
+  private async endPlanForNonPayment(org: Organization): Promise<void> {
+    const atStripe = await this.endSubscriptionAtStripe(org);
+    if (atStripe === "unreachable" || atStripe === "running") return;
+    if (!(await this.recordPlanEnd(org, atStripe))) return;
+    logger.info(`[Dunning] Ended org ${org.id}'s plan for non-payment (Stripe: ${atStripe})`);
+
+    await this.createRevenueAtRiskAlert(org.id, 0, "Subscription cancelled due to non-payment after dunning period");
+    logActivity({
+      orgId: org.id,
+      job: "dunning",
+      action: "account_downgraded",
+      summary: "Account auto-downgraded to free tier (dunning stage: cancelled)",
+      metadata: { stage: "cancelled" },
+    }).catch(() => {});
+  }
+
+  /**
+   * Organizations whose plan has ended but whose row still says otherwise: a
+   * dunning clock or stage left behind (they were chased as if still
+   * subscribed), or a Stripe subscription still named, because its
+   * cancellation was never confirmed.
+   */
+  async getEndedPlansToSettle(): Promise<Organization[]> {
+    return db
+      .select()
+      .from(organizations)
+      .where(
+        and(
+          planHasEndedFilter(),
+          or(
+            isNotNull(organizations.dunningStartedAt),
+            notInArray(organizations.dunningStage, ["none", "cancelled"]),
+            isNotNull(organizations.stripeSubscriptionId),
+          ),
+        ),
+      );
+  }
+
+  /** Stop the chasing for each of those, and try an unconfirmed cancellation again. */
+  async settleEndedPlans(): Promise<void> {
+    for (const org of await this.getEndedPlansToSettle()) {
+      try {
+        const atStripe = await this.endSubscriptionAtStripe(org);
+        // Unconfirmed: left as it is (the lists above no longer chase it), and tried again next time.
+        if (atStripe !== "ended") continue;
+        if (await this.recordPlanEnd(org, atStripe)) {
+          logger.info(`[Dunning] Org ${org.id}'s plan has ended — dunning stopped, nothing left running in Stripe`);
+        }
+      } catch (err) {
+        logger.error(`[Dunning] Could not settle the ended plan of org ${org.id}`, err);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------
   // Scheduled task processor (wired into server startup interval)
   // -------------------------------------------------------------------
 
   async processScheduledTasks(): Promise<void> {
     try {
       logger.info("[Dunning] Processing scheduled dunning tasks...");
+
+      // Before anything is charged or sent: a plan that has ended is not chased.
+      await this.settleEndedPlans().catch((err) =>
+        logger.error("[Dunning] Settling ended plans failed (continuing)", err),
+      );
 
       // D1: attempt the unattended retry ladder first, so a recovered org
       // drops out of dunning before this cycle sends it another notice.
@@ -669,31 +860,33 @@ class DunningService {
           const expectedStage = this.calculateDunningStage(daysSinceFailure);
 
           if (expectedStage !== org.dunningStage) {
+            // The end of the plan is Stripe's to confirm first; until it is,
+            // the organization stays as it was and the next sweep tries again.
+            if (expectedStage === "cancelled") {
+              await this.endPlanForNonPayment(org);
+              continue;
+            }
+
             logger.info(`[Dunning] Advancing org ${org.id} from ${org.dunningStage} to ${expectedStage}`);
 
             await storage.updateOrganization(org.id, {
               dunningStage: expectedStage,
             });
 
-            // Auto-downgrade to free tier when reaching suspended or cancelled
-            if (expectedStage === "suspended" || expectedStage === "cancelled") {
+            // Auto-downgrade to free tier when reaching suspended
+            if (expectedStage === "suspended") {
               logger.info(`[Dunning] Auto-downgrading org ${org.id} to free tier (stage: ${expectedStage})`);
               await storage.updateOrganization(org.id, {
                 subscriptionTier: "free",
-                subscriptionStatus: expectedStage === "cancelled" ? "cancelled" : "suspended",
-                // A cancel starts the 90-day borrower wind-down (ruling #3,
-                // DEFECT-0106); a suspension is a billing problem, not an end.
-                ...(expectedStage === "cancelled" && !subscriptionHasEnded(org.subscriptionStatus)
-                  ? subscriptionEndedPatch()
-                  : {}),
+                // A suspension is a billing problem, not an end: it does not
+                // start the 90-day borrower wind-down.
+                subscriptionStatus: "suspended",
               });
 
               await this.createRevenueAtRiskAlert(
                 org.id,
                 0,
-                expectedStage === "cancelled"
-                  ? "Subscription cancelled due to non-payment after dunning period"
-                  : "Account suspended due to non-payment — downgraded to free tier"
+                "Account suspended due to non-payment — downgraded to free tier"
               );
 
               logActivity({
@@ -844,7 +1037,7 @@ class DunningService {
   /**
    * One dunning case, by id — the single platform read behind the founder's
    * dunning console (retry / cancel / resolve) and the founder approval card
-   * that summarizes a pending dunning action. A dunning event is Eighty Chains' own
+   * that summarizes a pending dunning action. A dunning event is RangeMeridian's own
    * subscription billing of an org; the caller holds only the event id.
    */
   async getCaseForConsole(eventId: number): Promise<DunningEvent | undefined> {
@@ -870,7 +1063,10 @@ class DunningService {
     try {
       const { getUncachableStripeClient } = await import("../stripeClient");
       const stripe = await getUncachableStripeClient();
-      await stripe.invoices.pay(event.stripeInvoiceId);
+      const paid = await payInvoice(stripe, event.stripeInvoiceId);
+      if (paid === "already_paid" && event.organizationId) {
+        await this.applyPaidUpSubscription(stripe, (await storage.getOrganization(event.organizationId))?.stripeSubscriptionId);
+      }
 
       await unscopedForPlatformOps(DUNNING_CONSOLE_REASON)
         .update(dunningEvents)
@@ -885,7 +1081,7 @@ class DunningService {
         });
       }
 
-      return { success: true, message: "Payment retry successful" };
+      return { success: true, message: paid === "already_paid" ? "This invoice was already paid" : "Payment retry successful" };
     } catch (err: any) {
       logger.error(`[Dunning] Manual retry failed for event ${eventId}`, err);
       return { success: false, message: err.message || "Payment retry failed" };

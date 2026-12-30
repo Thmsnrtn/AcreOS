@@ -228,7 +228,7 @@ export function MarketHeatPanel({
       </CardHeader>
       <CardContent className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
         <p className="text-micro text-muted-foreground">
-          Aggregated from real activity across the Eighty Chains network. A county
+          Aggregated from real activity across the RangeMeridian network. A county
           appears only after 5+ distinct parcels contribute — below that floor
           the network shows progress, never estimates.
         </p>

@@ -177,7 +177,7 @@ describeReal("serviced-note kernel consolidation (real DB)", () => {
       returnCode: { code: "R01", description: "Insufficient funds" },
       returnedAt: new Date("2099-02-18T12:00:00Z"),
     });
-    expect(cross).toEqual({ reversalPaymentId: null, created: false });
+    expect(cross).toEqual({ reversalPaymentId: null, created: false, dueAgainOn: null });
     const untouched = await paymentByTxn(pi);
     expect(untouched.status).toBe("completed");
     expect(await paymentByTxn(`${pi}:return`)).toBeUndefined();
@@ -192,6 +192,8 @@ describeReal("serviced-note kernel consolidation (real DB)", () => {
       returnedAt: new Date("2099-02-18T12:00:00Z"),
     });
     expect(reversal.created).toBe(true);
+    // 2026-12-29: the reversal also says which installment is due again.
+    expect(reversal.dueAgainOn?.toISOString()).toBe(settledAt.toISOString());
     const flipped = await paymentByTxn(pi);
     expect(flipped.status).toBe("failed");
     const reversalRow = await paymentByTxn(`${pi}:return`);

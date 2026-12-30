@@ -45,10 +45,10 @@ describe("F-1 — contractors page threshold copy", () => {
 
   it("uses the cured header copy, not the settled-fact original", () => {
     expect(contractors).toContain(
-      "Auto-flags contractors over the 1099-NEC reporting threshold Eighty Chains currently applies ($600) so you're not chasing W-9s in December.",
+      "Auto-flags contractors over the 1099-NEC reporting threshold RangeMeridian currently applies ($600) so you're not chasing W-9s in December.",
     );
     expect(contractors).toContain(
-      "Eighty Chains flags against the unconfirmed figure so no one is missed while it is confirmed; the flag is a reminder, not a determination that a form is owed.",
+      "RangeMeridian flags against the unconfirmed figure so no one is missed while it is confirmed; the flag is a reminder, not a determination that a form is owed.",
     );
     expect(contractors).not.toContain("$600 1099-NEC threshold so you're not chasing");
   });
@@ -93,9 +93,9 @@ describe("F-1/F-2 — 1099-NEC page copy and refusal surfacing", () => {
 });
 
 describe("F-3 — draws records-only line", () => {
-  it("states draws are the operator's records and Eighty Chains moves no draw money", () => {
+  it("states draws are the operator's records and RangeMeridian moves no draw money", () => {
     expect(draws).toContain(
-      "This schedule is your record of the draws under your loan — requests, inspections, and funding as you enter them. Eighty Chains does not fund, hold, release, or verify draw money; funding happens between you and your lender.",
+      "This schedule is your record of the draws under your loan — requests, inspections, and funding as you enter them. RangeMeridian does not fund, hold, release, or verify draw money; funding happens between you and your lender.",
     );
   });
 });

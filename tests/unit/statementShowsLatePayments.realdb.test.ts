@@ -20,6 +20,7 @@ const tag = `late${Date.now().toString(36)}${Math.random().toString(36).slice(2,
 const DECEMBER = new Date("2098-12-31T00:00:00.000Z");
 const JANUARY = new Date("2099-01-31T00:00:00.000Z");
 const FEBRUARY = new Date("2099-02-28T00:00:00.000Z");
+const MARCH = new Date("2099-03-31T00:00:00.000Z");
 
 /** The words a pdfkit document prints: inflate each stream, join its hex runs. */
 function pdfWords(pdf: Buffer): string {
@@ -121,6 +122,24 @@ describe.runIf(realDbAvailable)("late-recorded payments reach the borrower's nex
       expect(december.pastPaymentBreakdown, loanType).toMatchObject({ principalCents: 20_001, interestCents: 60_000 });
       const february = await statement(loanId, "2099-02-01");
       expect(february.transactions, loanType).toEqual([]);
+    }
+  });
+
+  it("a payment that also uses held money shows what the borrower sent that day", async () => {
+    const { recordPayment } = await import("../helpers/statementLoan");
+    for (const loan of loans()) {
+      const paid = { orgId: lender.orgId, ...loan };
+      await recordPayment({ ...paid, paidOn: "2099-03-05", recordedAt: "2099-03-05T12:00:00Z", principalCents: 0, interestCents: 0, heldCents: 30_000 });
+      await recordPayment({ ...paid, paidOn: "2099-03-10", recordedAt: "2099-03-10T12:00:00Z", principalCents: 40_001, interestCents: 40_002, heldCents: -30_000 });
+    }
+    await issue(MARCH, "2099-04-01T09:05:00Z");
+    for (const { loanId, loanType } of loans()) {
+      const march = await statement(loanId, "2099-03-01");
+      expect(march.transactions, loanType).toEqual([
+        { date: "2099-03-05", label: "Partial payment (held)", amountCents: 30_000, appliedTo: "suspense" },
+        { date: "2099-03-10", label: "Payment received", amountCents: 50_003, appliedTo: "principal/interest" },
+      ]);
+      expect(march.pastPaymentBreakdown, loanType).toMatchObject({ principalCents: 40_001, interestCents: 40_002, unappliedCents: 0, totalReceivedCents: 80_003 });
     }
   });
 

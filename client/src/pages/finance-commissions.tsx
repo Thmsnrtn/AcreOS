@@ -22,7 +22,7 @@
  * tab, per-agent records and a downloadable statement — each pinned to a
  * real client caller by agentInvestorCommissionScope.test.tsx. Rate setup,
  * the broker split, deal-to-agent assignment, own-investment tagging and the
- * pipeline forecast ARE set up in Eighty Chains but only through the API: no screen
+ * pipeline forecast ARE set up in RangeMeridian but only through the API: no screen
  * sets them, so the note says exactly that instead of "not set up yet"
  * (AI-DEF-2, 2026-12-01 — the walked build saved rates and a split, assigned
  * and tagged deals, read a forecast and recorded a commission on close, all
@@ -52,7 +52,7 @@ export function CommissionScopeNote() {
             <li>
               An agency disclosure record on each deal&apos;s Details tab: the side you
               represented, the date a disclosure was acknowledged and a link to it.
-              Record only: Eighty Chains doesn&apos;t prepare, send or sign disclosures.
+              Record only: RangeMeridian doesn&apos;t prepare, send or sign disclosures.
             </li>
             <li>
               Commission records on this page: your saved rates in the Tier config tab, each
@@ -63,7 +63,7 @@ export function CommissionScopeNote() {
             No screen for these yet — they are set up through the API: your commission rates,
             your broker split, assigning a deal to an agent, tagging your own investments and a
             pipeline forecast. Once rates are saved, a commission is recorded when an assigned
-            client deal closes; your own investments record none, and Eighty Chains never estimates one.
+            client deal closes; your own investments record none, and RangeMeridian never estimates one.
           </p>
         </div>
       </div>

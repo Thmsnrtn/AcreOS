@@ -14,6 +14,7 @@ import { routeAITask, TaskComplexity } from "./aiRouter";
 import { sanitizePromptInline } from "../utils/sanitizePrompt";
 import { validateCompliance } from "./complianceValidator";
 import { clock } from "../utils/clock";
+import { HONEST_SCRIPT_RULES } from "./fairLandOffer";
 
 // Migrated from direct OpenAI client to central aiRouter (P1-36).
 // Tracing is preserved via logAgentTrace; cost tracking, semantic caching,
@@ -385,7 +386,7 @@ export async function generateOfferLetter(
     const toneInstructions = {
       professional: "Use formal, business language. Be direct and clear. Maintain a professional tone throughout.",
       friendly: "Be warm and personable while remaining professional. Build rapport with the seller. Show genuine interest.",
-      urgent: "Convey a sense of urgency and motivation. Emphasize quick closing timeline. Show strong interest and ability to act fast.",
+      urgent: "Say plainly that the buyer is ready and can close by the date in the terms. Never press the seller for a quick answer.",
     };
 
     // Voice learning: inject user's communication style
@@ -450,8 +451,10 @@ The letter should:
 1. Open with a greeting
 2. Clearly state the offer amount and property
 3. Highlight key terms
-4. Include a call to action
-5. Close professionally with buyer contact information`;
+4. Say how to reply
+5. Close professionally with buyer contact information
+
+${HONEST_SCRIPT_RULES}`;
 
     const letterStartedAt = clock.nowMs();
     const aiLetter = await routeAITask({

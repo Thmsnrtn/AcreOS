@@ -50,6 +50,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db";
 import { leads, organizations, payments } from "@shared/schema";
+import { installmentReceived } from "../storage/countedPayments";
 import { emitDurableNoteEvent } from "./workflow-engine";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
@@ -142,7 +143,7 @@ export async function countConsecutiveOnTimePayments(
       and(
         eq(payments.organizationId, organizationId),
         eq(payments.noteId, noteId),
-        eq(payments.status, "completed"),
+        installmentReceived(),
       ),
     )
     .orderBy(desc(payments.paymentDate), desc(payments.id))

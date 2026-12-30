@@ -37,7 +37,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc, asc, gt, gte, inArray, max, notExists, sql } from "drizzle-orm";
+import { and, eq, desc, asc, gt, gte, inArray, isNull, max, notExists, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   tenants,
@@ -87,9 +87,14 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { addDaysIso } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { startDepositClock } from "./services/rental/depositClock";
+import { notVoidedPayment } from "./services/rental/paymentPosting";
+import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
+import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
@@ -99,6 +104,8 @@ import {
   legalHoldRefusalDetails,
 } from "./services/legalHoldError";
 import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
+import { correctDepositAmounts, DEPOSIT_ROLE_REFUSAL, logDepositCorrected } from "./services/rental/depositAmount";
+import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -245,7 +252,8 @@ const endLeaseSchema = z.object({
 const renewSchema = z.object({
   /** Omitted: the day after the current lease ends, or next month's 1st. */
   newStartDate: isoDateSchema.optional(),
-  newEndDate: isoDateSchema,
+  /** null: month to month. The key is required, so an end date is never lost by leaving it out. */
+  newEndDate: isoDateSchema.nullable(),
   /** Omitted: the rent the tenant is paying when the new term starts. */
   newMonthlyRentCents: z.number().int().nonnegative().optional(),
   /** Pre-1978 only, when the current lease never confirmed it: see leaseSchema. */
@@ -275,7 +283,7 @@ function leadPaintBlocked(res: Response, detail: Record<string, unknown>) {
 
 /**
  * What a lease route tells the operator about a lease it just wrote: which
- * months will and will not be posted when it started before Eighty Chains was tracking
+ * months will and will not be posted when it started before RangeMeridian was tracking
  * it, and whether the lead-paint rule could be checked at all.
  */
 async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSelect) {
@@ -928,7 +936,7 @@ export function registerRentalRoutes(app: Express): void {
     }
   });
 
-  // RS-2: adverse-action notice RECORD. Eighty Chains has no adverse-action send
+  // RS-2: adverse-action notice RECORD. RangeMeridian has no adverse-action send
   // rail yet, so this route never claims one: it records the denial with
   // the FCRA template version and deliveryStatus='recorded', and the
   // operator must deliver the letter manually. adverseActionNoticeSentAt
@@ -995,7 +1003,7 @@ export function registerRentalRoutes(app: Express): void {
         deliveryStatus: "recorded",
         message:
           `Adverse-action notice recorded (template ${ADVERSE_ACTION_TEMPLATE_VERSION}). ` +
-          "Eighty Chains does not send adverse-action letters yet — print and deliver the FCRA notice " +
+          "RangeMeridian does not send adverse-action letters yet — print and deliver the FCRA notice " +
           "to the applicant manually within the statutory window. This record marks the denial, not delivery.",
       });
     } catch (err) {
@@ -1075,7 +1083,23 @@ export function registerRentalRoutes(app: Express): void {
       if (propertyId) conditions.push(eq(rentalLeases.propertyId, propertyId));
       if (status) conditions.push(eq(rentalLeases.status, status as any));
       const rows = await db.select().from(rentalLeases).where(and(...conditions)).orderBy(desc(rentalLeases.startDate));
-      return res.json({ leases: rows });
+      const ids = rows.map((l) => l.id);
+      const day = orgToday(orgId).then((today) => today.toISOString().slice(0, 10));
+      const [labels, pastEnd, sold, deposits] = await Promise.all([
+        leaseLabels(orgId, ids),
+        day.then((today) => leasesPastEnd(orgId, today)),
+        day.then((today) => leasesOnSoldProperty(orgId, today)),
+        leaseDeposits(orgId, rows),
+      ]);
+      return res.json({
+        leases: rows.map((l) => ({
+          ...l,
+          label: labels.get(l.id),
+          pastEnd: pastEnd.get(l.id) ?? null,
+          soldProperty: sold.get(l.id) ?? null,
+          deposit: deposits.get(l.id),
+        })),
+      });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -1259,11 +1283,45 @@ export function registerRentalRoutes(app: Express): void {
       if (parsed.data.leadPaintDisclosureConfirmed === true) {
         updates.leadPaintDisclosureAttachedAt = clock.now();
       }
-      const [updated] = await db.update(rentalLeases).set(updates)
-        .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)))
-        .returning();
-      if (!updated) return Errors.notFound(res, "Lease");
-      return res.json({ lease: updated });
+      const { securityDepositCents: securityCents, petDepositCents: petCents } = parsed.data;
+      const namesDeposit = securityCents !== undefined || petCents !== undefined;
+      // Changing a deposit needs the role its own routes need, once the lease is
+      // past a draft (anyone who can write the draft can still fix it). So does
+      // turning a lease back into a draft, which would lift that limit.
+      const toDraft = parsed.data.status === "draft";
+      const mayCorrectDeposit = (namesDeposit || toDraft) && req.organization
+        ? isAdminOrAbove((await getUserPermissionContext(req.user, req.organization))?.role ?? "")
+        : false;
+      const result = await db.transaction(async (tx) => {
+        const mine = and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId));
+        let wasCents: number | null = null;
+        if (namesDeposit || toDraft) {
+          // Locked, so a deposit recorded as returned at the same moment is seen.
+          const [lease] = await tx.select().from(rentalLeases).where(mine).for("update");
+          if (!lease) return { kind: "not_found" as const };
+          if (toDraft && lease.status !== "draft" && !mayCorrectDeposit) {
+            return { kind: "refused" as const, code: DEPOSIT_ROLE_REFUSAL, reason: "Only the account owner or an admin can turn a lease back into a draft." };
+          }
+          const corrected = await correctDepositAmounts(tx, { lease, securityCents, petCents, allowed: mayCorrectDeposit || lease.status === "draft" });
+          if (corrected.kind !== "ok") return corrected;
+          if (corrected.changed) wasCents = corrected.wasCents;
+        }
+        const [updated] = await tx.update(rentalLeases).set(updates).where(mine).returning();
+        return updated ? { kind: "updated" as const, updated, wasCents } : { kind: "not_found" as const };
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") {
+        return result.code === DEPOSIT_ROLE_REFUSAL
+          ? Errors.forbidden(res, result.reason)
+          : Errors.conflict(res, result.reason, { code: result.code });
+      }
+      if (result.wasCents !== null) {
+        logDepositCorrected({
+          organizationId: orgId, userId: getUserId(req), leaseId: result.updated.id,
+          wasCents: result.wasCents, amountCents: result.updated.securityDepositCents,
+        });
+      }
+      return res.json({ lease: result.updated });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -1354,9 +1412,9 @@ export function registerRentalRoutes(app: Express): void {
   // clock, which runs only for an ended/terminated lease, never started.
   //
   //   - charges stop: the generator reads neither status, and rent already
-  //     posted for a month after the end date is REPORTED, never deleted. There
-  //     is no void path for a charge (only for a payment), and a ledger row is
-  //     not ours to remove silently;
+  //     posted for a month after the end date is REPORTED, never removed here:
+  //     whether the tenant owes it is the operator's call, and each charge can
+  //     be voided on the ledger (services/rental/chargeCorrections.ts);
   //   - the unit reads vacant: occupancy is derived from active leases;
   //   - the deposit clock starts from the amount already on the lease. No
   //     amount is assumed, and nothing is generated or sent to anyone.
@@ -1367,7 +1425,7 @@ export function registerRentalRoutes(app: Express): void {
       const parsed = endLeaseSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { endDate, outcome } = parsed.data;
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
 
       const result = await db.transaction(async (tx) => {
         // Locked, so two clicks cannot both end it.
@@ -1418,6 +1476,7 @@ export function registerRentalRoutes(app: Express): void {
             eq(rentCharges.organizationId, orgId),
             inArray(rentCharges.leaseId, leftBeforeRenewal ? [lease.id, renewedFrom.id] : [lease.id]),
             gte(rentCharges.chargedForMonth, monthKey(endDate)),
+            isNull(rentCharges.voidedAt),
           ))
           .orderBy(asc(rentCharges.chargedForMonth));
 
@@ -1486,6 +1545,7 @@ export function registerRentalRoutes(app: Express): void {
         orgId, userId, leaseId: ended.id, fromStatus: before.status, outcome,
         endDateBefore: before.endDate, endDate,
       });
+      await settleEndedLeaseAlerts(orgId);
       return res.json({
         lease: ended,
         chargesAfterEnd: posted.filter((c) => c.chargedForMonth > monthKey(endDate)),
@@ -1571,12 +1631,9 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
 
-      const monthStart = clock.now();
-      monthStart.setDate(1);
-      const monthStartStr = monthStart.toISOString().slice(0, 10);
-      const today = clock.now().toISOString().slice(0, 10);
-      const in30Days = clock.now(); in30Days.setDate(in30Days.getDate() + 30);
-      const in30DaysStr = in30Days.toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
+      const monthStartStr = `${today.slice(0, 7)}-01`;
+      const in30DaysStr = addDaysIso(today, 30);
 
       // Active leases count.
       const leasesActive = await db.execute(sql`
@@ -1660,7 +1717,7 @@ export function registerRentalRoutes(app: Express): void {
       const parsed = renewSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
 
       // Read by the lead-paint gate below, whose refusal is this route's own
       // shape. Everything the renewal COPIES is re-read under the lock.
@@ -1703,12 +1760,14 @@ export function registerRentalRoutes(app: Express): void {
         if (!decision.ok) return decision;
         const { newStart, currentEndDate, firstChargedMonth } = decision;
 
-        // The two leases may not both charge for one month.
+        // The two leases may not both charge for one month. A voided month is
+        // not charged on the old one, so the new term may cover it.
         const [{ lastPostedMonth }] = await tx.select({ lastPostedMonth: max(rentCharges.chargedForMonth) }).from(rentCharges)
           .where(and(
             eq(rentCharges.organizationId, orgId),
             eq(rentCharges.leaseId, parent.id),
             eq(rentCharges.chargeType, "base_rent"),
+            isNull(rentCharges.voidedAt),
           ));
         if (lastPostedMonth && lastPostedMonth >= firstChargedMonth) {
           return {
@@ -1843,13 +1902,15 @@ export function registerRentalRoutes(app: Express): void {
           organizationId: orgId,
           leaseId: parent.id,
           kind: "renewal",
-          title: `Renewal — extends through ${parsed.data.newEndDate}`,
-          bodyMarkdown: `Renewal extends the lease from ${newStart} through ${parsed.data.newEndDate} at ${formatCents(newRentCents)} / month.`,
+          title: parsed.data.newEndDate === null ? "Renewal — month to month" : `Renewal — extends through ${parsed.data.newEndDate}`,
+          bodyMarkdown: parsed.data.newEndDate === null
+            ? `Renewal continues the lease month to month from ${newStart}, with no end date, at ${formatCents(newRentCents)} / month.`
+            : `Renewal extends the lease from ${newStart} through ${parsed.data.newEndDate} at ${formatCents(newRentCents)} / month.`,
           effectiveDate: newStart,
         });
 
         // Rent paid ahead stays on the old lease: credit is held per lease and
-        // Eighty Chains does not move it, so the operator is told.
+        // RangeMeridian does not move it, so the operator is told.
         const [{ heldCreditCents }] = await tx
           .select({ heldCreditCents: sql<string>`COALESCE(SUM(${rentPayments.unappliedCents}), 0)` })
           .from(rentPayments)
@@ -1857,6 +1918,7 @@ export function registerRentalRoutes(app: Express): void {
             eq(rentPayments.organizationId, orgId),
             eq(rentPayments.leaseId, parent.id),
             gt(rentPayments.unappliedCents, 0),
+            notVoidedPayment(),
           ));
 
         return {
@@ -1880,6 +1942,7 @@ export function registerRentalRoutes(app: Express): void {
         orgId, userId: getUserId(req), leaseId: current.id, renewalLeaseId: result.renewal.lease.id,
         leadPaintDisclosureConfirmed: parsed.data.leadPaintDisclosureConfirmed === true,
       });
+      await settleEndedLeaseAlerts(orgId);
       return res.status(201).json({ ...result.renewal, ...(await leaseNotices(orgId, result.renewal.lease)) });
     } catch (err) {
       return Errors.internal(res, err);
@@ -1897,14 +1960,13 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const within = Math.max(1, Math.min(365, parseInt(String(req.query.within ?? req.query.expiring_within ?? "60"), 10) || 60));
-      const today = clock.now();
-      const horizon = clock.now(); horizon.setDate(horizon.getDate() + within);
-      const todayStr = today.toISOString().slice(0, 10);
-      const horizonStr = horizon.toISOString().slice(0, 10);
+      const today = zoneToday(req.organization?.timezone);
+      const todayStr = zoneTodayIso(req.organization?.timezone);
+      const horizonStr = addDaysIso(todayStr, within);
 
       const rows = await db.execute(sql`
         SELECT id, property_id, unit_label, state, end_date, monthly_rent_cents,
-               (end_date - CURRENT_DATE) AS days_to_expiry
+               (end_date - ${todayStr}::date) AS days_to_expiry
         FROM rental_leases
         WHERE organization_id = ${orgId}
           AND status = 'active'
@@ -1944,8 +2006,8 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const within = Math.max(1, Math.min(365, parseInt(String(req.query.within ?? "60"), 10) || 60));
-      const horizon = clock.now(); horizon.setDate(horizon.getDate() + within);
-      const horizonStr = horizon.toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
+      const horizonStr = addDaysIso(today, within);
 
       // Annual recert anchor = the next future anniversary of start_date.
       // We compute it in SQL by adding N years until the result is in the
@@ -1958,10 +2020,9 @@ export function registerRentalRoutes(app: Express): void {
             (
               start_date
               + (
-                  GREATEST(
-                    1,
-                    CEIL(EXTRACT(EPOCH FROM (CURRENT_DATE - start_date)) / 31557600.0)::int
-                  )
+                  -- Whole years to the day before today, plus one: an
+                  -- anniversary that falls today is due today.
+                  GREATEST(0, EXTRACT(YEAR FROM AGE(${today}::date - 1, start_date))::int) + 1
                 ) * INTERVAL '1 year'
             )::date AS next_recert_date
           FROM rental_leases
@@ -1974,10 +2035,10 @@ export function registerRentalRoutes(app: Express): void {
           id, property_id, unit_label,
           hap_portion_cents, monthly_rent_cents,
           next_recert_date,
-          (next_recert_date - CURRENT_DATE) AS days_until_recert
+          (next_recert_date - ${today}::date) AS days_until_recert
         FROM rl
         WHERE next_recert_date <= ${horizonStr}::date
-          AND next_recert_date >= CURRENT_DATE
+          AND next_recert_date >= ${today}::date
         ORDER BY next_recert_date ASC
       `);
 

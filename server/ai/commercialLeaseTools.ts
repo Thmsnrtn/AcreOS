@@ -41,6 +41,7 @@ import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { computePerSqftMetrics, type PerSqftMetrics } from "@shared/rental/perSqft";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 
 export type CommercialLeaseToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -178,7 +179,7 @@ export async function paxGetLeaseAbstract(orgId: number, leaseId: unknown): Prom
   const perSqft = computePerSqftMetrics({
     monthlyRentCents: lease.monthlyRentCents,
     scheduleSteps: stepInputs(steps),
-    asOfMonth: clock.now().toISOString().slice(0, 7),
+    asOfMonth: (await orgTodayIso(orgId)).slice(0, 7),
     rentableSqft: lease.rentableSqft,
     camEstimateMonthlyCents: lease.camEstimateMonthlyCents,
     leaseType: lease.leaseType,
@@ -191,7 +192,7 @@ export async function paxGetLeaseAbstract(orgId: number, leaseId: unknown): Prom
         "this answer reads ONE lease in THIS account — its recorded commercial terms, rent steps and per-square-foot figures. " +
           "Terms that were never entered are shown as not recorded, never filled in from another lease.",
       ),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       lease: {
         id: lease.id,
         propertyId: lease.propertyId,
@@ -229,7 +230,7 @@ export async function paxGetLeaseRentSteps(orgId: number, leaseId: unknown): Pro
         "this answer reads the rent steps recorded for ONE lease in THIS account. " +
           "A lease with no steps bills at its starting rent — that is stated, not filled in with an assumed escalation.",
       ),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       leaseId: lease.id,
       startingMonthlyRentCents: lease.monthlyRentCents,
       stepCount: steps.length,
@@ -277,9 +278,9 @@ export async function paxGetLeaseCamStatus(orgId: number, leaseId: unknown): Pro
     data: {
       coverage: coverage(
         "this answer reads the CAM terms, expense pools and generated statements recorded for ONE lease in THIS account. " +
-          "A statement is a calculation from the expenses and share recorded here — the lease itself governs any dispute about it, and Eighty Chains does not settle one.",
+          "A statement is a calculation from the expenses and share recorded here — the lease itself governs any dispute about it, and RangeMeridian does not settle one.",
       ),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       leaseId: lease.id,
       camTerms: {
         leaseType: terms.leaseType,
@@ -336,7 +337,7 @@ function isRealDate(s: string): boolean {
  * insert the sales-report route performs (a re-report for the same period
  * replaces the earlier figure and is marked as an amendment, as the route
  * marks it). It posts no charge, computes no overage and verifies nothing
- * about the sales — Eighty Chains records what was reported; it does not audit
+ * about the sales — RangeMeridian records what was reported; it does not audit
  * a tenant's books.
  */
 export async function paxRecordTenantSalesReport(
@@ -413,7 +414,7 @@ export async function paxRecordTenantSalesReport(
     data: {
       message:
         "Recorded the sales report on the lease. This records the figure the tenant reported — " +
-        "Eighty Chains did not verify the sales, computed no percentage rent from it, and posted no charge.",
+        "RangeMeridian did not verify the sales, computed no percentage rent from it, and posted no charge.",
       leaseId: lease.id,
       reportId: saved?.id ?? null,
       periodStart,

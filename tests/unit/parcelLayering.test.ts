@@ -119,7 +119,7 @@ describe("the layer order is declared once and walked", () => {
     expect(h.fetches.every((f) => f.url.includes("app.regrid.com"))).toBe(true);
   });
 
-  it("Eighty Chains' platform licence: free county data first — no licensed call where the county answers", async () => {
+  it("RangeMeridian's platform licence: free county data first — no licensed call where the county answers", async () => {
     h.countyEndpoint = COUNTY;
     h.countyFeatures = COUNTY_HIT;
     const r = await lookupParcelByAPN("123-45", "tx/travis", 7);

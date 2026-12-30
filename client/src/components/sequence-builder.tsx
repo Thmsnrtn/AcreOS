@@ -89,6 +89,7 @@ function StepCard({
             </div>
             {!readOnly && (
               <Button
+                type="button"
                 variant="ghost"
                 size="icon"
                 onClick={onDelete}
@@ -215,6 +216,7 @@ function StepCard({
   );
 }
 
+/** Sits inside the sequence form: a button here without a type submits it, half-written step and all. */
 export function SequenceBuilder({ steps, onStepsChange, readOnly }: SequenceBuilderProps) {
   const addStep = () => {
     const newStep: SequenceStepData = {
@@ -248,7 +250,7 @@ export function SequenceBuilder({ steps, onStepsChange, readOnly }: SequenceBuil
           <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
             <p className="mb-4">No steps yet. Add your first step to start building the sequence.</p>
             {!readOnly && (
-              <Button onClick={addStep} data-testid="button-add-first-step">
+              <Button type="button" onClick={addStep} data-testid="button-add-first-step">
                 <Plus className="w-4 h-4 mr-2" />
                 Add First Step
               </Button>
@@ -272,7 +274,7 @@ export function SequenceBuilder({ steps, onStepsChange, readOnly }: SequenceBuil
           
           {!readOnly && (
             <div className="flex justify-center pt-4">
-              <Button variant="outline" onClick={addStep} data-testid="button-add-step">
+              <Button type="button" variant="outline" onClick={addStep} data-testid="button-add-step">
                 <Plus className="w-4 h-4 mr-2" />
                 Add Step
               </Button>

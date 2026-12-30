@@ -59,8 +59,9 @@ import {
 } from "./services/wonBidToCertificate";
 import { getStateRuleCoverage, UNREVIEWED_RULE_CAVEAT } from "./services/taxRuleCoverage";
 import { emitCertAcquired } from "./services/certificateEvents";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "./utils/clock";
+import { orgTodayIso, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { DISCARD_REASONS, DISCARD_REASON_LABEL, deriveMaxBid, type RightsStackInput } from "@shared/tax/maxBid";
 import { basisAfterManualMax, bidStanding, discardLot, recordMaxBid, reopenLot } from "./services/tax/bidDiscipline";
 import { routeParam } from "./utils/routeParams";
@@ -93,7 +94,7 @@ const countyValueSchema = z
   });
 
 // The auction calendar as the operator states it (shared/tax/auctionCalendar.ts).
-// The county's time zone is STATED with its source — Eighty Chains has no
+// The county's time zone is STATED with its source — RangeMeridian has no
 // county→zone map and never guesses one.
 const calSource = z.string().trim().min(1).max(500);
 const calendarSchema: z.ZodType<AuctionCalendarRecord> = z.object({
@@ -172,7 +173,7 @@ const auctionBodySchema = z.object({
   /**
    * Capital the operator has allocated to this sale. TRACKING ONLY — founder
    * ruling #15: deposits and purchases move on the operator's own rails and
-   * never through Eighty Chains. This number is a notebook, not a balance.
+   * never through RangeMeridian. This number is a notebook, not a balance.
    */
   sessionBudgetCents: z.number().int().nonnegative().nullable().optional(),
   notes: z.string().max(4_000).nullable().optional(),
@@ -550,7 +551,7 @@ router.post('/auctions/:id/lots', async (req: AuthenticatedRequest, res: Respons
     if (coverage.tier === "not_encoded") {
       return Errors.badRequest(
         res,
-        `Eighty Chains has no tax-sale rules encoded for '${state}'. The lot is not saved — nothing is assumed on your behalf.`,
+        `RangeMeridian has no tax-sale rules encoded for '${state}'. The lot is not saved — nothing is assumed on your behalf.`,
         { state, ruleCoverage: coverage.tier },
       );
     }
@@ -631,7 +632,7 @@ router.patch('/auctions/:id', async (req: AuthenticatedRequest, res: Response) =
 });
 
 // GET /tax-researcher/auctions/:id/session-budget — live remaining capital.
-// TRACKING ONLY (founder ruling #15). Eighty Chains never holds or moves this money.
+// TRACKING ONLY (founder ruling #15). RangeMeridian never holds or moves this money.
 router.get('/auctions/:id/session-budget', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const organizationId = getOrganizationId(req);
@@ -649,7 +650,7 @@ router.get('/auctions/:id/session-budget', async (req: AuthenticatedRequest, res
     res.json({
       auctionId,
       ...budget,
-      moneyCustody: "none — Eighty Chains tracks this figure; the funds move on your own rails",
+      moneyCustody: "none — RangeMeridian tracks this figure; the funds move on your own rails",
     });
   } catch (err) {
     Errors.internal(res, err);
@@ -752,8 +753,8 @@ async function handoffWonLotToCertificate(params: {
     params.saleDate ??
     (auction?.auctionDate ? auction.auctionDate.toISOString().slice(0, 10) : null) ??
     // Finished on a later day: the certificate starts on the day of the win.
-    (lot.status === "won" && lot.bidDate ? lot.bidDate.toISOString().slice(0, 10) : null) ??
-    clock.now().toISOString().slice(0, 10);
+    (lot.status === "won" && lot.bidDate ? await orgTodayIso(organizationId, lot.bidDate) : null) ??
+    (await orgTodayIso(organizationId));
 
   const wonAmountCents =
     params.wonAmountCents ??
@@ -1052,7 +1053,7 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
     // stay open.
     if (isBid) {
       const { countyBidStanding } = await import("./services/tax/taxProcedures");
-      const standing = await countyBidStanding(org.id, listing.state, listing.county, clock.now().toISOString().slice(0, 10));
+      const standing = await countyBidStanding(org.id, listing.state, listing.county, zoneTodayIso(req.organization?.timezone));
       if (!standing.biddable) {
         return Errors.unprocessable(
           res,
@@ -1270,7 +1271,7 @@ router.post('/listings/:id/county-values', async (req: AuthenticatedRequest, res
     if (Number.isNaN(id)) return Errors.badRequest(res, "Invalid listing id");
     const parsed = countyValueSchema.safeParse(req.body);
     if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
-    if (parsed.data.asOf > clock.now().toISOString().slice(0, 10)) return Errors.unprocessable(res, "The as-of date is in the future — record what the county's record says today.");
+    if (parsed.data.asOf > zoneTodayIso(req.organization?.timezone)) return Errors.unprocessable(res, "The as-of date is in the future — record what the county's record says today.");
     const organizationId = getOrganizationId(req);
     const ok = await recordCountyValue(organizationId, id, { ...parsed.data, value: parsed.data.value ?? null, userId: req.user?.id ?? "unknown" });
     if (!ok) return Errors.notFound(res, "Listing");
@@ -1371,8 +1372,8 @@ router.get('/county-summary', async (req: Request, res: Response) => {
       return Errors.badRequest(res, "state + county query params required");
     }
 
-    const today = clock.now().toISOString().slice(0, 10);
-    const in90 = new Date(clock.nowMs() + 90 * 86_400_000).toISOString().slice(0, 10);
+    const today = zoneTodayIso(req.organization?.timezone);
+    const in90 = addDaysIso(today, 90);
 
     // Use sql tagged for COUNT readability.
     const { sql: sqlTag } = await import("drizzle-orm");
@@ -1418,7 +1419,7 @@ router.get('/county-summary', async (req: Request, res: Response) => {
 
     // What this org's own tax-sale lists say about the county (counts, stated
     // amounts owed, upcoming list sale dates). Org-scoped, imported lists only.
-    const distressSignals = await getCountyDistressSignals(org.id, state, county, clock.now());
+    const distressSignals = await getCountyDistressSignals(org.id, state, county, zoneToday(org.timezone));
 
     res.json({
       state,

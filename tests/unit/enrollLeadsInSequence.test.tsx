@@ -158,26 +158,31 @@ describe("Enroll leads", () => {
   });
 });
 
-describe("the two triggers nothing reads", () => {
-  it("saved sequences stay readable and say they are not automatic", async () => {
+// 2026-12-28 (founder decision): "each new seller lead" is real now, for leads
+// added one at a time. "When a stage changes" is still read by nothing.
+describe("who gets a sequence", () => {
+  it("saved sequences say how their leads get in, and which way is not automatic", async () => {
     await render();
     expect(text("badge-trigger-1")).toBe("You enroll leads");
-    expect(text("badge-trigger-2")).toBe("When new lead is created (not automatic)");
+    expect(text("badge-trigger-2")).toBe("Each new seller lead");
     expect(text("badge-trigger-3")).toBe("When lead stage changes (not automatic)");
   });
 
-  it("the form offers neither, and editing an old one says what it was", async () => {
+  it("the form offers new seller leads and says a list never starts it; stage changes are not offered", async () => {
     await render();
     await click("button-create-sequence");
-    expect(text("text-enrollment-how")).toContain("Eighty Chains does not add leads on its own");
-    expect(document.body.querySelector('form [role="combobox"]')).toBeNull();
+    expect(text("text-enrollment-how")).toBe("After saving, use Enroll leads on the sequence.");
+    await click("radio-trigger-new-lead");
+    expect(text("text-enrollment-how")).toContain("Starts for each seller lead you or a teammate adds by hand, or asks Pax to add");
+    expect(text("text-enrollment-how")).toContain("really go out. An imported list never starts it.");
+    expect(document.body.querySelectorAll('form [role="radio"]')).toHaveLength(2);
     expect(el("sequence-form") ?? document.getElementById("sequence-form")).not.toBeNull();
-    expect(document.getElementById("sequence-form")!.textContent).not.toContain("When new lead is created");
+    expect(document.getElementById("sequence-form")!.textContent).not.toContain("stage changes");
     await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await settle(() => document.getElementById("sequence-form") === null);
-    await click("button-edit-sequence-2");
+    await click("button-edit-sequence-3");
     await settle(() => el("text-trigger-not-automatic") !== null);
-    expect(text("text-trigger-not-automatic")).toContain("When new lead is created (not automatic)");
+    expect(text("text-trigger-not-automatic")).toContain("When lead stage changes (not automatic)");
   });
 });
 

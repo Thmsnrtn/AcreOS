@@ -41,7 +41,7 @@ describe("recourse_reply email kind", () => {
     });
 
     // Personal subject — a human reaching out, not a system notice.
-    expect(subject).toBe("A note from Eighty Chains");
+    expect(subject).toBe("A note from RangeMeridian");
     expect(subject).not.toContain("[");
 
     // The founder's exact words survive into the rendered HTML.

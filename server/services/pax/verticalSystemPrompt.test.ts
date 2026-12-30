@@ -64,7 +64,7 @@ describe("buildVerticalPromptAppendix", () => {
     // invariant (the rendered prompt carries the appendix's capability
     // honesty, in the operator's own words) is pinned to the new truth. The
     // two gaps that remain open are pinned right after it.
-    expect(out).toContain("Eighty Chains models pad inventory");
+    expect(out).toContain("RangeMeridian models pad inventory");
     expect(out).not.toContain("no lot/pad inventory model");
     // REWRITTEN twice, never deleted. These lines pinned "no chattel-title
     // tracking" / "no utilities pass-through", then (Wave 5) the split and the

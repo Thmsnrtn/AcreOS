@@ -201,11 +201,18 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Payment ledger sync to the accounting system: the ledger survives a note delete by ruling, so its rows still sync.",
   },
+  "server/services/borrower/portalPaymentPosting.ts#postServicedNoteAchReversal": {
+    sites: 1,
+    why: "Locks the note a returned bank debit was posted to. The bank took the money back whether or not the note was deleted since, as with a card refund.",
+  },
   "server/services/borrower/portalPaymentPosting.ts#postServicedNoteCardRefundReversals": {
     sites: 1,
     why: "A card refund on money already posted must reverse against its note even if the note was deleted since — real money moved; the books must follow it.",
   },
-  "server/services/borrower/portalPaymentPosting.ts#postServicedNoteAchReversal": {
+  // 2026-12-21: the read moved with its body into the function an ACH return
+  // and a hand-recorded reversal share. The hand reversal checks liveNote()
+  // itself, before it gets here.
+  "server/services/borrower/portalPaymentPosting.ts#reverseWholePayment": {
     sites: 1,
     why: "An ACH return on money already posted must reverse against its note even if the note was deleted since — real money moved; the books must follow it.",
   },

@@ -25,11 +25,11 @@ import {
   planNoteAging,
   noteStatusForDelinquency,
   isWorseningTransition,
-  TERMINAL_NOTE_STATUSES,
   AGEABLE_NOTE_STATUSES,
   ACQUIRED_NOTE_AGING_JOB_NAME,
   type AgingNoteRow,
 } from "../../server/jobs/acquiredNoteAging";
+import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
 import { EARLY_INTERVENTION_TRIGGER_DAY } from "../../server/services/respa/earlyIntervention";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -50,6 +50,7 @@ function note(over: Partial<AgingNoteRow> = {}): AgingNoteRow {
     organizationId: 7,
     noteNumber: "N-001",
     status: "performing",
+    currentBalanceCents: 5_000_000,
     paymentDueDay: 15,
     originationDate: "2025-01-10",
     maturityDate: "2035-01-15",
@@ -66,7 +67,7 @@ function note(over: Partial<AgingNoteRow> = {}): AgingNoteRow {
 }
 
 describe("RULE 1 — terminal states are terminal", () => {
-  for (const status of TERMINAL_NOTE_STATUSES) {
+  for (const status of ENDED_NOTE_STATUSES) {
     it(`a '${status}' note is never touched`, () => {
       const plan = planNoteAging(note({ status, paidThroughDate: "2020-01-15" }), ASOF);
       expect(plan.skipReason).toContain(status);
@@ -79,6 +80,25 @@ describe("RULE 1 — terminal states are terminal", () => {
       expect(plan.lateFeeAdvisory).toBeNull();
     });
   }
+});
+
+// 2026-12-28: a note left open at $0 aged like any other, and its borrower was
+// reported as missing a payment every month.
+describe("nothing owed is nothing late", () => {
+  const owing = { paidThroughDate: "2026-05-15", nextPaymentDate: "2026-06-15" };
+  it("the same dates are late with a balance and settled without one", () => {
+    const late = planNoteAging(note({ ...owing, currentBalanceCents: 1 }), ASOF);
+    expect(late.transition).toMatchObject({ from: "performing", worsening: true });
+    const plan = planNoteAging(note({ ...owing, currentBalanceCents: 0 }), ASOF);
+    expect(plan).toMatchObject({ changes: { nextPaymentDate: null }, daysDelinquent: 0, status: "performing", transition: null, lateFeeAdvisory: null, skipReason: null });
+  });
+  it("one already marked late is cleared, and then left alone", () => {
+    const stuck = note({ ...owing, currentBalanceCents: 0, status: "default", daysDelinquent: 45, delinquencyStatus: "default_candidate" });
+    const plan = planNoteAging(stuck, ASOF);
+    expect(plan.changes).toEqual({ nextPaymentDate: null, daysDelinquent: 0, delinquencyStatus: "current", status: "performing" });
+    expect(plan.transition).toEqual({ from: "default", to: "performing", worsening: false });
+    expect(planNoteAging(note({ ...stuck, ...plan.changes }), ASOF).changed).toBe(false);
+  });
 });
 
 describe("RULE 2 — unknown is not late", () => {

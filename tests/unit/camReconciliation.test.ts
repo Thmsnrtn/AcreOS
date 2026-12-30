@@ -319,7 +319,7 @@ describe("renderCamStatementMarkdown", () => {
     });
     const md = renderCamStatementMarkdown(r, ctx);
     expect(md).toContain(
-      "This reconciliation is a calculation by Eighty Chains software from the expenses the landlord recorded " +
+      "This reconciliation is a calculation by RangeMeridian software from the expenses the landlord recorded " +
         "and the pro-rata share in the lease terms the landlord entered. It is not a determination of what " +
         "the lease requires: the lease governs, and any dispute or audit right under the lease is between " +
         "the landlord and the tenant. Verify the figures against the lease and the underlying expense " +
@@ -358,7 +358,7 @@ describe("renderCamStatementMarkdown", () => {
     const fromCharges = renderCamStatementMarkdown(r, { ...ctx, estimatedBilledBasis: "from_charges" });
     expect(fromCharges).toContain("from recorded CAM charges");
     const stated = renderCamStatementMarkdown(r, { ...ctx, estimatedBilledBasis: "operator_stated" });
-    expect(stated).toContain("as stated by the landlord; not recorded on the Eighty Chains ledger");
+    expect(stated).toContain("as stated by the landlord; not recorded on the RangeMeridian ledger");
   });
 
   it("renders a refusal, never a fabricated statement, when the engine refused", () => {

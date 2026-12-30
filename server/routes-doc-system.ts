@@ -8,8 +8,8 @@ import { z } from "zod";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { usageMeteringService, creditService } from "./services/credits";
-import { deals, properties, leads, notes, organizations } from "@shared/schema";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { contractAssignments, deals, properties, leads, organizations } from "@shared/schema";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { format as formatDate } from "date-fns";
 import { logger } from "./utils/logger";
 import { Errors, sendErrorWithFields } from "./utils/errors";
@@ -22,6 +22,7 @@ import {
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
 import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
+import { withdrawFromSigning } from "./services/esign/withdrawFromSigning";
 import {
   allHashesMatchNow,
   assessDocumentIntegrity,
@@ -40,6 +41,10 @@ import { routeParam } from "./utils/routeParams";
 import { recordComplianceAck, type ComplianceAckContext } from "./services/wholesale/offerCompliance";
 import { SELLER_FOLLOW_UP_DRAFT_TYPE } from "./services/wholesale/sellerFollowUps";
 import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
+import { getOrganization, type AuthenticatedRequest } from "./types/request";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import type { LeadViewer } from "./services/noticeLeadScope";
+import { linkedVisibleTo, mayOpenDocument, mayOpenRecord } from "./services/recordsForViewer";
 
 /**
  * Answer a malformed signer list with a named 400. Lives at module scope, away
@@ -90,8 +95,8 @@ export function isAssignmentTemplate(template: { type?: string | null; name?: st
 }
 
 /**
- * A system template is Eighty Chains-authored text, so the document it yields carries
- * Eighty Chains' standing document legend — the same one the PDF generators and the
+ * A system template is RangeMeridian-authored text, so the document it yields carries
+ * RangeMeridian's standing document legend — the same one the PDF generators and the
  * contract-chain renderer print. An organization's own template is its own
  * text and is left as written. Both template writers (single and package)
  * call this before they write.
@@ -214,14 +219,52 @@ const IMMUTABLE_DOCUMENT_STATUSES = new Set([
  */
 const CONTENT_BEARING_FIELDS = ["content", "variables", "signers"] as const;
 
+/** This organization's document, unless what it is linked to is, to this person, not there. */
+async function documentFor(req: AuthenticatedRequest, id: number) {
+  const orgId = getOrganization(req).id;
+  const document = await storage.getGeneratedDocument(orgId, id);
+  return document && (await mayOpenRecord(orgId, await leadViewerForRequest(req), document)) ? document : undefined;
+}
+
+/** The same for a package of documents. */
+async function packageFor(req: AuthenticatedRequest, id: number) {
+  const orgId = getOrganization(req).id;
+  const pkg = await storage.getDocumentPackage(orgId, id);
+  return pkg && (await mayOpenRecord(orgId, await leadViewerForRequest(req), pkg)) ? pkg : undefined;
+}
+
+/** Whether this person may put these together: the deal, the property and every document named. Nothing is read for someone who sees every lead. */
+async function mayPutInPackage(req: AuthenticatedRequest, named: { dealId?: unknown; propertyId?: unknown; documents?: unknown }): Promise<boolean> {
+  const viewer = await leadViewerForRequest(req);
+  if (!viewer.scope) return true;
+  const orgId = getOrganization(req).id;
+  if (!(await mayOpenRecord(orgId, viewer, { dealId: named.dealId, propertyId: named.propertyId }))) return false;
+  for (const { documentId } of [named.documents ?? []].flat() as Array<{ documentId?: number }>) {
+    if (documentId && !(await mayOpenDocument(orgId, viewer, documentId))) return false;
+  }
+  return true;
+}
+
+/** For what is kept beside a document. Never true, and nothing is read, for someone who sees every lead. */
+const isHiddenDocument = async (req: AuthenticatedRequest, id: number): Promise<boolean> =>
+  !!(await leadViewerForRequest(req)).scope && !(await documentFor(req, id));
+
+/** Of these signatures, the ones on a document this person may see. */
+async function signaturesFor<T extends { documentId: number | null }>(req: AuthenticatedRequest, signatures: T[]): Promise<T[]> {
+  const shown: T[] = [];
+  for (const s of signatures) if (s.documentId === null || !(await isHiddenDocument(req, s.documentId))) shown.push(s);
+  return shown;
+}
+
 /**
  * Resolve standard context variables from deal/property context.
  * Maps DB fields to the {{variable_name}} namespace used in templates.
  */
 async function resolveContextVariables(
   orgId: number,
-  dealId?: number | null,
-  propertyId?: number | null
+  dealId: number | null | undefined,
+  propertyId: number | null | undefined,
+  viewer: LeadViewer,
 ): Promise<Record<string, string>> {
   const ctx: Record<string, string> = {};
 
@@ -341,7 +384,8 @@ async function resolveContextVariables(
         ))
         .orderBy(desc(contractAssignments.createdAt))
         .limit(1);
-      if (assignment) {
+      // An end buyer who is someone else's lead is left out, so the assignment is refused for want of its assignee.
+      if (assignment && (await mayOpenRecord(orgId, viewer, { dealId: deal.id, assignmentId: assignment.id }))) {
         ctx['assignment_fee'] = `$${(assignment.assignmentFeeCents / 100).toLocaleString()}`;
         if (assignment.originalContractDate) {
           ctx['original_contract_date'] = formatDate(new Date(assignment.originalContractDate), 'MMMM d, yyyy');
@@ -381,7 +425,13 @@ export function registerDocSystemRoutes(app: Express): void {
         storage.getGeneratedDocuments(org.id, {}),
         storage.getDocumentPackages(org.id, {}),
       ]);
-      res.json({ templates, documents, packages, generatedAt: clock.now().toISOString() });
+      const viewer = await leadViewerForRequest(req);
+      res.json({
+        templates,
+        documents: await linkedVisibleTo(org.id, viewer, documents),
+        packages: await linkedVisibleTo(org.id, viewer, packages),
+        generatedAt: clock.now().toISOString(),
+      });
     } catch (error) {
       logger.error("Documents overview error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -754,7 +804,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const versions = await storage.getDocumentVersions(org.id, id, "generated");
+      const versions = (await isHiddenDocument(req, id)) ? [] : await storage.getDocumentVersions(org.id, id, "generated");
       res.json(versions);
     } catch (error) {
       logger.error("Get document versions error", error instanceof Error ? error : undefined);
@@ -773,7 +823,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const doc = await storage.getGeneratedDocument(org.id, id);
+      const doc = await documentFor(req, id);
       if (!doc) {
         return Errors.notFound(res, "Document");
       }
@@ -809,7 +859,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       const version = await storage.getDocumentVersion(org.id, versionId);
-      if (!version) {
+      if (!version || (version.documentType === "generated" && (await isHiddenDocument(req, version.documentId)))) {
         return Errors.notFound(res, "Version");
       }
 
@@ -832,6 +882,11 @@ export function registerDocSystemRoutes(app: Express): void {
       
       if (isNaN(versionId)) {
         return Errors.badRequest(res, "Invalid version ID");
+      }
+
+      const version = await storage.getDocumentVersion(org.id, versionId);
+      if (version?.documentType === "generated" && (await isHiddenDocument(req, version.documentId))) {
+        return Errors.badRequest(res, "Version not found");
       }
 
       const result = await storage.restoreDocumentVersion(org.id, versionId);
@@ -859,7 +914,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : undefined;
       const status = req.query.status as string | undefined;
       
-      const documents = await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status });
+      const documents = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status }));
       res.json(documents);
     } catch (error) {
       logger.error("Get documents error", error instanceof Error ? error : undefined);
@@ -890,7 +945,8 @@ export function registerDocSystemRoutes(app: Express): void {
       const org = req.organization;
       const dealId = req.query.dealId ? parseInt(req.query.dealId as string) : null;
       const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : null;
-      const ctx = await resolveContextVariables(org.id, dealId, propertyId);
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId: dealId || null, propertyId: propertyId || null }))) return Errors.notFound(res, dealId ? "Deal" : "Property");
+      const ctx = await resolveContextVariables(org.id, dealId, propertyId, await leadViewerForRequest(req));
       res.json(ctx);
     } catch (error) {
       logger.error("Resolve context error", error instanceof Error ? error : undefined);
@@ -906,7 +962,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : undefined;
       const status = req.query.status as string | undefined;
       
-      const documents = await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status });
+      const documents = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status }));
       res.json(documents);
     } catch (error) {
       logger.error("Get generated documents error", error instanceof Error ? error : undefined);
@@ -924,7 +980,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const document = await storage.getGeneratedDocument(org.id, id);
+      const document = await documentFor(req, id);
       if (!document) {
         return Errors.notFound(res, "Document");
       }
@@ -955,14 +1011,15 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       // Auto-resolve context from deal/property, merge with caller-supplied variables
-      const resolvedCtx = await resolveContextVariables(org.id, dealId, propertyId);
+      if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId: dealId || null, propertyId: propertyId || null }))) return Errors.notFound(res, dealId ? "Deal" : "Property");
+      const resolvedCtx = await resolveContextVariables(org.id, dealId, propertyId, await leadViewerForRequest(req));
       const mergedVars: Record<string, string> = {
         ...resolvedCtx,
         ...(variables && typeof variables === 'object' ? variables : {}),
       };
 
       // ── W-1: Wholesaler state-rule compliance gate ─────────────────────
-      // Trey's deal-killer: "If Eighty Chains lets me generate and send an
+      // Trey's deal-killer: "If RangeMeridian lets me generate and send an
       // assignment-of-contract document in a regulated state without a
       // warning, the platform is materially complicit." Block when the
       // state requires a license; warn (with ack) when restrictions apply
@@ -1030,7 +1087,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const existing = await storage.getGeneratedDocument(org.id, id);
+      const existing = await documentFor(req, id);
       if (!existing) {
         return Errors.notFound(res, "Document");
       }
@@ -1074,6 +1131,9 @@ export function registerDocSystemRoutes(app: Express): void {
       if (!statusChange.ok) {
         return Errors.unprocessable(res, statusChange.message);
       }
+      // Filing a document that is out for signature as anything else also ends
+      // its links, for good: filing it back would otherwise open them again.
+      if (status !== undefined && status !== existingStatus) await withdrawFromSigning(db, org.id, id);
 
       const updated = await storage.updateGeneratedDocument(
         id,
@@ -1115,12 +1175,16 @@ export function registerDocSystemRoutes(app: Express): void {
       // §6.2: a seller follow-up draft is prepared text, not a signable
       // document. Refused before any signature is written.
       if (documentId) {
-        const targetDoc = await storage.getGeneratedDocument(org.id, documentId);
+        const targetDoc = await documentFor(req, documentId);
         if (!targetDoc) {
           return Errors.notFound(res, "Document");
         }
         if (targetDoc.type === SELLER_FOLLOW_UP_DRAFT_TYPE) {
           return Errors.unprocessable(res, "A follow-up draft is not a signable document.");
+        }
+        // A signature moves the document on, which would put a withdrawn one back out.
+        if (targetDoc.status === "cancelled" || targetDoc.status === "archived") {
+          return Errors.conflict(res, `This document is ${targetDoc.status}, so it can't be signed.`);
         }
       }
 
@@ -1133,7 +1197,7 @@ export function registerDocSystemRoutes(app: Express): void {
       // not merely fail to prove the counterparty acted, it actively asserted
       // the operator's device and network were theirs.
       //
-      // Eighty Chains should assume only the responsibility it needs. Attesting that a
+      // RangeMeridian should assume only the responsibility it needs. Attesting that a
       // counterparty signed, when the only party present was the operator, is
       // not a responsibility it can discharge. The signer-request flow exists
       // for exactly this: it issues a signing link, the signer opens it, and
@@ -1210,7 +1274,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const org = req.organization;
       const documentId = req.query.documentId ? parseInt(req.query.documentId as string) : undefined;
       
-      const signatures = await storage.getSignatures(org.id, documentId);
+      const signatures = await signaturesFor(req, await storage.getSignatures(org.id, documentId));
       res.json(signatures);
     } catch (error) {
       logger.error("Get signatures error", error instanceof Error ? error : undefined);
@@ -1229,7 +1293,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       const signature = await storage.getSignature(org.id, id);
-      if (!signature) {
+      if (!signature || (await signaturesFor(req, [signature])).length === 0) {
         return Errors.notFound(res, "Signature");
       }
 
@@ -1250,7 +1314,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const document = await storage.getGeneratedDocument(org.id, documentId);
+      const document = await documentFor(req, documentId);
       if (!document) {
         return Errors.notFound(res, "Document");
       }
@@ -1285,7 +1349,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const document = await storage.getGeneratedDocument(org.id, documentId);
+      const document = await documentFor(req, documentId);
       if (!document) {
         return Errors.notFound(res, "Document");
       }
@@ -1332,7 +1396,7 @@ export function registerDocSystemRoutes(app: Express): void {
         allSignatureHashesMatchCurrentContent: allHashesMatchNow(integrity.status),
         signatures: tamperEvidence,
         certificateGeneratedAt: clock.now().toISOString(),
-        certificateAuthority: "Eighty Chains",
+        certificateAuthority: "RangeMeridian",
       });
     } catch (error) {
       logger.error("Completion certificate error", error instanceof Error ? error : undefined);
@@ -1355,7 +1419,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const document = await storage.getGeneratedDocument(org.id, documentId);
+      const document = await documentFor(req, documentId);
       if (!document) {
         return Errors.notFound(res, "Document");
       }
@@ -1392,7 +1456,7 @@ export function registerDocSystemRoutes(app: Express): void {
       if (isNaN(id)) {
         return Errors.badRequest(res, "Invalid document ID");
       }
-      const document = await storage.getGeneratedDocument(org.id, id);
+      const document = await documentFor(req, id);
       if (!document) {
         return Errors.notFound(res, "Document");
       }
@@ -1413,6 +1477,49 @@ export function registerDocSystemRoutes(app: Express): void {
     }
   });
 
+  // POST /api/generated-documents/:id/withdraw - stop the links of a document
+  // out for signature. A POST, so the read-only gate refuses a viewer, as it
+  // does for request-signature. Nobody is contacted.
+  api.post("/api/generated-documents/:id/withdraw", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const org = req.organization;
+      const id = parseInt(routeParam(req.params.id));
+      if (isNaN(id)) {
+        return Errors.badRequest(res, "Invalid document ID");
+      }
+      const document = await documentFor(req, id);
+      if (!document) {
+        return Errors.notFound(res, "Document");
+      }
+      // An assignment and its document move together: only cancelling the
+      // assignment takes its fee off the books as well.
+      const [assignment] = await db
+        .select({ id: contractAssignments.id })
+        .from(contractAssignments)
+        .where(and(
+          eq(contractAssignments.organizationId, org.id),
+          eq(contractAssignments.generatedDocumentId, id),
+          inArray(contractAssignments.status, ["draft", "doc_generated", "sent_for_signature"]),
+        ))
+        .limit(1);
+      if (assignment) {
+        return Errors.conflict(res, "This contract belongs to an assignment. Cancel the assignment on its deal, and the signing links stop too.");
+      }
+      const outcome = await withdrawFromSigning(db, org.id, id);
+      if (outcome === "signed") {
+        return Errors.conflict(res, "Everyone has already signed this document, so it can't be withdrawn.");
+      }
+      if (outcome === "not_out") {
+        return Errors.conflict(res, "This document is not out for signature.");
+      }
+      logger.info("Document withdrawn from signing", { documentId: id, organizationId: org.id, userId: req.user?.id });
+      res.json({ document: await documentFor(req, id) });
+    } catch (error) {
+      logger.error("Withdraw document error", error instanceof Error ? error : undefined);
+      Errors.internal(res, error);
+    }
+  });
+
   // POST /api/generated-documents/:id/request-signature - Request signatures (native system)
   api.post("/api/generated-documents/:id/request-signature", isAuthenticated, getOrCreateOrg, idempotencyMiddleware, async (req, res) => {
     try {
@@ -1423,7 +1530,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const document = await storage.getGeneratedDocument(org.id, id);
+      const document = await documentFor(req, id);
       if (!document) {
         return Errors.notFound(res, "Document");
       }
@@ -1575,7 +1682,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid document ID");
       }
 
-      const document = await storage.getGeneratedDocument(org.id, id);
+      const document = await documentFor(req, id);
       if (!document) {
         return Errors.notFound(res, "Document");
       }
@@ -1635,7 +1742,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : undefined;
       const status = req.query.status as string | undefined;
       
-      const packages = await storage.getDocumentPackages(org.id, { dealId, propertyId, status });
+      const packages = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getDocumentPackages(org.id, { dealId, propertyId, status }));
       res.json(packages);
     } catch (error) {
       logger.error("Get document packages error", error instanceof Error ? error : undefined);
@@ -1653,7 +1760,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid package ID");
       }
 
-      const pkg = await storage.getDocumentPackage(org.id, id);
+      const pkg = await packageFor(req, id);
       if (!pkg) {
         return Errors.notFound(res, "Document package");
       }
@@ -1675,6 +1782,7 @@ export function registerDocSystemRoutes(app: Express): void {
       if (!name) {
         return Errors.badRequest(res, "Package name is required");
       }
+      if (!(await mayPutInPackage(req, { dealId, propertyId, documents }))) return Errors.notFound(res, "Record");
       
       const pkg = await storage.createDocumentPackage({
         organizationId: org.id,
@@ -1704,12 +1812,13 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid package ID");
       }
 
-      const existing = await storage.getDocumentPackage(org.id, id);
+      const existing = await packageFor(req, id);
       if (!existing) {
         return Errors.notFound(res, "Document package");
       }
 
       const { name, description, dealId, propertyId, documents, status, sentAt, completedAt } = req.body;
+      if (!(await mayPutInPackage(req, { dealId, propertyId, documents }))) return Errors.notFound(res, "Record");
       
       const updated = await storage.updateDocumentPackage(id, {
         name,
@@ -1739,7 +1848,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid package ID");
       }
 
-      const deleted = await storage.deleteDocumentPackage(org.id, id);
+      const deleted = (await packageFor(req, id)) && (await storage.deleteDocumentPackage(org.id, id));
       if (!deleted) {
         return Errors.notFound(res, "Document package");
       }
@@ -1761,7 +1870,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid package ID");
       }
 
-      const pkg = await storage.getDocumentPackage(org.id, id);
+      const pkg = await packageFor(req, id);
       if (!pkg) {
         return Errors.notFound(res, "Document package");
       }
@@ -1771,6 +1880,7 @@ export function registerDocSystemRoutes(app: Express): void {
       if (!templateId && !documentId) {
         return Errors.badRequest(res, "Either templateId or documentId is required");
       }
+      if (!(await mayPutInPackage(req, { documents: [{ documentId }] }))) return Errors.notFound(res, "Document");
       
       const currentDocs = pkg.documents || [];
       const newOrder = currentDocs.length + 1;
@@ -1805,7 +1915,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid package ID or document index");
       }
 
-      const pkg = await storage.getDocumentPackage(org.id, id);
+      const pkg = await packageFor(req, id);
       if (!pkg) {
         return Errors.notFound(res, "Document package");
       }
@@ -1840,7 +1950,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid package ID");
       }
 
-      const pkg = await storage.getDocumentPackage(org.id, id);
+      const pkg = await packageFor(req, id);
       if (!pkg) {
         return Errors.notFound(res, "Document package");
       }
@@ -1849,7 +1959,7 @@ export function registerDocSystemRoutes(app: Express): void {
       // Same context resolution as POST /api/generated-documents — this path
       // resolved none of it, so any {{seller_name}} / {{assignor_name}}
       // printed raw. Caller variables still win over resolved context.
-      const resolvedCtx = await resolveContextVariables(org.id, pkg.dealId, pkg.propertyId);
+      const resolvedCtx = await resolveContextVariables(org.id, pkg.dealId, pkg.propertyId, await leadViewerForRequest(req));
       const currentDocs = pkg.documents || [];
       const generatedDocs: any[] = [];
       
@@ -1982,7 +2092,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid deal ID");
       }
       
-      const packages = await storage.getPackagesByDeal(org.id, dealId);
+      const packages = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getPackagesByDeal(org.id, dealId));
       res.json(packages);
     } catch (error) {
       logger.error("Get deal packages error", error instanceof Error ? error : undefined);
@@ -2000,7 +2110,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid property ID");
       }
       
-      const packages = await storage.getPackagesByProperty(org.id, propertyId);
+      const packages = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getPackagesByProperty(org.id, propertyId));
       res.json(packages);
     } catch (error) {
       logger.error("Get property packages error", error instanceof Error ? error : undefined);

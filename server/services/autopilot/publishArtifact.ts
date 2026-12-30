@@ -9,7 +9,7 @@
  * The publish gate composes four safety layers, in order:
  *   1. SANITIZE — DOMPurify with a tight tag/attr allowlist (strips script,
  *      styles, iframes, event handlers, javascript: URLs).
- *   2. LINK ALLOWLIST — outbound links may only point at Eighty Chains / relative /
+ *   2. LINK ALLOWLIST — outbound links may only point at RangeMeridian / relative /
  *      mailto; any external host is a violation.
  *   3. LAND CLAIMS — screenLandClaims() bans buildability/title/etc.
  *      determinations, investment language, fair-housing steering, missing
@@ -75,7 +75,7 @@ function screenLinks(sanitizedHtml: string): ClaimViolation[] {
       // is the ONE outbound link allowed: it is how a quantity gets published.
       const verified = VERIFIED_SOURCES.some((src) => src.hosts.some((h) => host === h || host.endsWith(`.${h}`)));
       if (!ownHosts.has(host) && !verified) {
-        violations.push({ code: "external_link", severity: "critical", match: href, message: `Outbound link to a host outside Eighty Chains ("${host}") is not allowed in auto-published content.` });
+        violations.push({ code: "external_link", severity: "critical", match: href, message: `Outbound link to a host outside RangeMeridian ("${host}") is not allowed in auto-published content.` });
       }
     } catch {
       violations.push({ code: "malformed_link", severity: "critical", match: href, message: `Malformed link ("${href}") in auto-published content.` });

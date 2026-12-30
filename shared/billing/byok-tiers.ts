@@ -31,3 +31,14 @@ export function byokTierAllows(tier: Tier | null, channel?: string): boolean {
   const aiChannelScope = channel === undefined || BYOK_AI_CHANNELS.includes(channel);
   return isPaid && aiChannelScope;
 }
+
+/**
+ * Channels that have a place in the vault but nothing that uses the key: no text
+ * goes out through Telnyx, no file is stored in the customer's own bucket and no
+ * map is drawn with their own Mapbox token. Offering one would show "Connected"
+ * for a service that never runs, so none can be connected. A key saved earlier
+ * is still listed, so the customer can remove it.
+ *
+ * Delete a channel from this list in the change that makes something read it.
+ */
+export const BYOK_CHANNELS_NOT_BUILT: readonly string[] = ["telnyx", "mapbox", "s3"];

@@ -17,6 +17,9 @@
  *   POST  /api/leases/:id/rent-checkout         — card checkout on the landlord's
  *                                                 OWN Stripe account (P3-3)
  *   POST  /api/leases/:id/rent-checkout/verify  — post a completed checkout
+ *   POST  /api/rent-charges/:id/void            — void a charge posted in error
+ *   POST  /api/rent-charges/:id/charge-again    — charge a voided month again
+ *   POST  /api/rent-charges/:id/waive-late-fee  — waive the late fee on one
  *   GET   /api/rent-charges/:id/late-fee-proposal — propose, never charge
  *   GET   /api/rent/late-fee-proposals          — org-wide proposals
  *   POST  /api/rent-charges/:id/apply-late-fee  — charge a CONFIRMED proposal
@@ -25,6 +28,8 @@
  *   GET   /api/rent/aging                       — org-wide aging buckets
  *   GET   /api/rent-ledger/summary              — money received since <date>
  *   GET   /api/leases/:id/security-deposit      — deposit + statutory clock
+ *   POST  /api/leases/:id/security-deposit      — add an amount left off the lease
+ *   PATCH /api/leases/:id/security-deposit      — correct an amount typed wrong
  *   POST  /api/leases/:id/security-deposit/clock          — (re)start the clock
  *   POST  /api/leases/:id/security-deposit/disposition-letter — itemised letter
  *
@@ -38,7 +43,7 @@
  * is P3-3 (Tom's decision, 2026-11-16): the rent-checkout routes create a
  * card checkout that is a DIRECT charge on the landlord's OWN connected
  * Stripe account — scoped through prepareCustomerMoneyCall, which refuses
- * any platform-take key — so Eighty Chains still never holds rent, takes no cut,
+ * any platform-take key — so RangeMeridian still never holds rent, takes no cut,
  * and is never merchant of record (founder ruling "be the rail, not the
  * provider", 2026-07-29, unchanged). An org with no connected processor is
  * refused with a reason; there is no platform fallback. Copy must stay
@@ -95,7 +100,8 @@ import {
   recordRentPayment,
   PartialPaymentUnderNoticeError,
 } from "./services/rental/paymentPosting";
-import { voidRentPayment, RentPaymentVoidRefused, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
+import { voidRentPayment, RentPaymentVoidRefused, MONEY_BACK_ASKED_RULE, MONEY_BACK_RULE, MONEY_KEPT_RULE, isMoneyBack, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
+import { askStripeWhatWentBack, bookRentMoneyBack } from "./services/rental/rentMoneyBack";
 import { requireAdminOrAbove } from "./utils/permissions";
 import {
   previewScheduledCharges,
@@ -113,6 +119,12 @@ import {
   buildRentCardCheckoutParams,
 } from "./services/customerMoneyRouting";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
+import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
+import { correctDepositAmount, recordDepositAmount } from "./services/rental/depositAmount";
+import { recordDepositReturn } from "./services/rental/depositReturn";
+import { STATEMENT_DELIVERY_METHODS } from "@shared/rental/depositReturn";
+import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import {
   buildDispositionLetter,
   DispositionLetterBlockedError,
@@ -252,6 +264,17 @@ const applyLateFeeSchema = z.object({
 const depositClockSchema = z.object({
   /** Override the resolved trigger date (e.g. keys came back later). */
   moveOutDate: isoDate.optional(),
+});
+
+/** The whole record every time, so sending it again corrects it; all blank removes it. */
+const depositReturnSchema = z.object({
+  returned: z.object({ on: isoDate, amountCents: z.number().int().positive() }).nullable(),
+  statement: z.object({ on: isoDate, method: z.enum(STATEMENT_DELIVERY_METHODS).nullable() }).nullable(),
+  kept: z.array(z.object({
+    description: z.string().trim().min(1, "Say what this amount was kept for.").max(500),
+    amountCents: z.number().int().positive(),
+    category: z.string().max(100).optional(),
+  })).max(50),
 });
 
 const dispositionLetterSchema = z.object({
@@ -692,7 +715,7 @@ export function proposeLateFeeForUnitCount(args: {
   state: string;
   /**
    * What the lease-derived floor for this same property would be. Supplied by
-   * the route so an exact count can be compared against what Eighty Chains would have
+   * the route so an exact count can be compared against what RangeMeridian would have
    * proposed while still ignorant — the disclosure in the ≥ 4 branch depends on
    * it. Omit and the comparison degrades to "no movement to report", which is
    * the safe reading for a caller that cannot compute the floor.
@@ -708,7 +731,7 @@ export function proposeLateFeeForUnitCount(args: {
     unitCountBasis: units.basis,
   });
 
-  // What Eighty Chains proposes when this same figure is read as a FLOOR — i.e. exactly
+  // What RangeMeridian proposes when this same figure is read as a FLOOR — i.e. exactly
   // what shipped before the units table existed. Kept as the reference point
   // for the non-regression rail below, and returned verbatim when the count is
   // in fact only a floor.
@@ -722,7 +745,7 @@ export function proposeLateFeeForUnitCount(args: {
 
   if (units.basis === "lease_derived_floor") return stamp(floorPath);
 
-  // What Eighty Chains WOULD have proposed for this same property before its units
+  // What RangeMeridian WOULD have proposed for this same property before its units
   // were modelled — the lease-derived floor is still derivable, and comparing
   // against it is the only way to know whether an exact count moved the money.
   const floorCount = args.leaseDerivedFloor ?? units.count;
@@ -752,10 +775,10 @@ export function proposeLateFeeForUnitCount(args: {
   //
   // The behaviour is nevertheless RIGHT, and suppressing it would be worse.
   // §92.019's higher percentage IS the applicable law for a 6-plex; $200 was
-  // Eighty Chains hedging under uncertainty, not a benefit the tenant was owed. The
+  // RangeMeridian hedging under uncertainty, not a benefit the tenant was owed. The
   // count already moves on its own as tenancies accumulate — a floor going
   // 3 → 4 flips the branch today, with no units table involved — so pinning
-  // fees to whatever Eighty Chains happened to know first would be arbitrary, not
+  // fees to whatever RangeMeridian happened to know first would be arbitrary, not
   // protective. And nothing is charged either way: this is a proposal an
   // operator confirms.
   //
@@ -768,7 +791,7 @@ export function proposeLateFeeForUnitCount(args: {
       return stamp(
         floorPath,
         ` This property's ${units.count} units are on record, so the 4-plus statutory branch ` +
-          `applies exactly. Before the units were modelled Eighty Chains could only prove ` +
+          `applies exactly. Before the units were modelled RangeMeridian could only prove ` +
           `${largeBranchFromFloor.unitCount} of them and hedged to the lower branch — this ` +
           `proposal is higher for that reason, not because anything about the tenancy changed.`,
       );
@@ -811,7 +834,7 @@ export function proposeLateFeeForUnitCount(args: {
     return stamp(
       floorPath,
       " This property's units are on record and the under-4 statutory branch applies, but that " +
-        "branch proposes MORE than the figure Eighty Chains proposes when the unit count is unknown — the " +
+        "branch proposes MORE than the figure RangeMeridian proposes when the unit count is unknown — the " +
         "lower figure was kept. Modelling a property's units never raises a tenant's fee.",
     );
   }
@@ -826,12 +849,26 @@ export function proposeLateFeeForUnitCount(args: {
  * `lateFeeAlreadyChargedCents` is required so no caller can forget it.
  */
 function chargeableLateFeeProposal(
-  args: Parameters<typeof proposeLateFeeForUnitCount>[0] & { lateFeeAlreadyChargedCents: number },
+  args: Parameters<typeof proposeLateFeeForUnitCount>[0] & { lateFeeAlreadyChargedCents: number; lateFeeWaivedCents: number },
 ): UnitAwareLateFeeProposal {
   return netOfLateFeesAlreadyCharged(
     proposeLateFeeForUnitCount(args),
     args.lateFeeAlreadyChargedCents,
+    args.lateFeeWaivedCents,
   );
+}
+
+/** A fee the operator waived counts as charged: it is not proposed again. */
+const lateFeesSoFar = (c: Pick<typeof rentCharges.$inferSelect, "lateFeeCents" | "lateFeeWaivedCents">) => ({
+  lateFeeAlreadyChargedCents: c.lateFeeCents,
+  lateFeeWaivedCents: c.lateFeeWaivedCents,
+});
+
+/** A voided charge takes no fee and no posture: there is nothing owed on it. */
+function refuseVoidedCharge(res: Response, charge: Pick<typeof rentCharges.$inferSelect, "voidedAt">): boolean {
+  if (!charge.voidedAt) return false;
+  sendError(res, 409, "ALREADY_VOIDED", "This charge has been voided, so there is nothing owed on it.");
+  return true;
 }
 
 /** The seeded rule for a state, or null when the jurisdiction is not encoded. */
@@ -846,7 +883,7 @@ async function lateFeeRuleForState(state: string): Promise<LateFeeRule | null> {
 /** Propose (never charge) a late fee for one overdue charge. */
 async function proposalForCharge(args: {
   organizationId: number;
-  charge: Pick<typeof rentCharges.$inferSelect, "id" | "dueDate" | "lateFeeCents">;
+  charge: Pick<typeof rentCharges.$inferSelect, "id" | "dueDate" | "lateFeeCents" | "lateFeeWaivedCents">;
   lease: Pick<typeof rentalLeases.$inferSelect, "id" | "propertyId" | "monthlyRentCents" | "state">;
   asOf: Date;
 }): Promise<{ proposal: UnitAwareLateFeeProposal; rule: LateFeeRule | null; daysLate: number }> {
@@ -860,7 +897,7 @@ async function proposalForCharge(args: {
     units,
     state: args.lease.state,
     leaseDerivedFloor: units.leaseDerivedFloor,
-    lateFeeAlreadyChargedCents: args.charge.lateFeeCents,
+    ...lateFeesSoFar(args.charge),
   });
   return { proposal, rule, daysLate };
 }
@@ -1046,23 +1083,36 @@ export function registerRentLedgerRoutes(app: Express): void {
       const parsed = scheduledPreviewSchema.safeParse(req.query);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const throughDate = parsed.data.throughDate ?? clock.now().toISOString().slice(0, 10);
+      const throughDate = parsed.data.throughDate ?? zoneTodayIso(req.organization?.timezone);
       const preview = await previewScheduledCharges({
         organizationId: orgId,
         throughDate,
         leaseId: parsed.data.leaseId,
       });
+      // An active lease past its end date has nothing to post, so the plan is
+      // silent about it. Said here, or a tenant who stayed looks paid up.
+      const only = parsed.data.leaseId;
+      const today = (await orgToday(orgId)).toISOString().slice(0, 10);
+      const pastEnd = [...(await leasesPastEnd(orgId, today))]
+        .filter(([id]) => !only || id === only);
+      // One still charging on a property marked sold is said too.
+      const sold = [...(await leasesOnSoldProperty(orgId, today))]
+        .filter(([id]) => !only || id === only);
+      const labels = await leaseLabels(orgId, [...preview.leases.map((l) => l.leaseId), ...[...pastEnd, ...sold].map(([id]) => id)]);
 
       return res.json({
         throughDate,
         ...preview,
+        leases: preview.leases.map((l) => ({ ...l, label: labels.get(l.leaseId) })),
+        pastEnd: pastEnd.map(([leaseId, p]) => ({ leaseId, label: labels.get(leaseId), ...p })),
+        soldProperty: sold.map(([leaseId, s]) => ({ leaseId, label: labels.get(leaseId), ...s })),
         // Partial first/final periods are NOT generated: proration is a lease
-        // term Eighty Chains does not hold, and inventing a convention would overcharge
-        // somebody. They come back per-lease as `skipped`; Eighty Chains has no
+        // term RangeMeridian does not hold, and inventing a convention would overcharge
+        // somebody. They come back per-lease as `skipped`; RangeMeridian has no
         // manual-charge route yet, so the operator records them on their own books.
         prorationPolicy:
-          "Partial first/final periods are never generated — Eighty Chains does not hold the lease's " +
-          "proration convention and will not invent one. Eighty Chains cannot post a manual charge yet, so record those periods at the agreed amount on your own books.",
+          "Partial first/final periods are never generated — RangeMeridian does not hold the lease's " +
+          "proration convention and will not invent one. RangeMeridian cannot post a manual charge yet, so record those periods at the agreed amount on your own books.",
       });
     } catch (err) {
       return Errors.internal(res, err);
@@ -1079,7 +1129,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       const parsed = generateScheduledSchema.safeParse(req.body ?? {});
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const throughDate = parsed.data.throughDate ?? clock.now().toISOString().slice(0, 10);
+      const throughDate = parsed.data.throughDate ?? zoneTodayIso(req.organization?.timezone);
       const result = await generateScheduledCharges({
         organizationId: orgId,
         throughDate,
@@ -1137,7 +1187,8 @@ export function registerRentLedgerRoutes(app: Express): void {
         const fromAllocations = lines
           .map((a) => {
             const p = paymentById.get(a.paymentId);
-            return p ? { ...p, appliedToThisChargeCents: a.appliedCents, allocation: a } : null;
+            // What is still on this charge: a void or a fee waiver gave the rest back.
+            return p ? { ...p, appliedToThisChargeCents: a.appliedCents - a.releasedCents, allocation: a } : null;
           })
           .filter((p): p is NonNullable<typeof p> => p !== null);
         // Rows recorded before allocations existed carry only the single
@@ -1169,9 +1220,12 @@ export function registerRentLedgerRoutes(app: Express): void {
       );
       const totalUnappliedCreditCents = payments.reduce((s, p) => s + (p.unappliedCents ?? 0), 0);
 
-      const mark = <T extends { id: string; operationKey: string | null }>(p: T) => ({
+      const moneyBackIds = new Set(payments.filter(isMoneyBack).map((p) => (p.operationKey ?? "").slice("void:".length)));
+      const mark = <T extends { id: string; operationKey: string | null; allocationOrderRule: string | null }>(p: T) => ({
         ...p,
         voided: voidedIds.has(p.id),
+        // Voided because the money went back to the tenant, not because it was a mistake.
+        moneyWentBack: moneyBackIds.has(p.id) || isMoneyBack(p),
         isVoidReversal: isVoidReversal(p),
       });
       return res.json({
@@ -1365,10 +1419,10 @@ export function registerRentLedgerRoutes(app: Express): void {
   // ── P3-3: collect rent by card, on the landlord's OWN Stripe account ─────
   //
   // The operator creates a hosted Checkout for what the lease still owes and
-  // shares its URL with the tenant (on the operator's own identity — Eighty Chains
+  // shares its URL with the tenant (on the operator's own identity — RangeMeridian
   // does not send it). The charge is a DIRECT charge on the landlord's
   // connected account: the landlord is merchant of record, the funds never
-  // touch Eighty Chains, and no fee field exists (prepareCustomerMoneyCall asserts
+  // touch RangeMeridian, and no fee field exists (prepareCustomerMoneyCall asserts
   // it). An org with no usable connected processor is refused with the
   // routing module's typed reason — never a platform fallback.
   app.post("/api/leases/:id/rent-checkout", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
@@ -1448,7 +1502,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   // Post a completed rent checkout — the browser-return half of the ONE
   // posting rule (the Connect webhook is the other half; whichever arrives
   // second is told `already_recorded`). The session is retrieved SCOPED to
-  // the landlord's account: an unscoped retrieve looks in Eighty Chains' account,
+  // the landlord's account: an unscoped retrieve looks in RangeMeridian's account,
   // finds nothing, and would tell a tenant who really paid that they hadn't.
   app.post("/api/leases/:id/rent-checkout/verify", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -1511,6 +1565,34 @@ export function registerRentLedgerRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const paymentId = routeParam(req.params.id);
       try {
+        // Collected by card: the ledger goes by what Stripe says went back.
+        const [byCard] = await db
+          .select({ paymentIntentId: rentPayments.stripePaymentIntentId })
+          .from(rentPayments)
+          .where(and(eq(rentPayments.id, paymentId), eq(rentPayments.organizationId, orgId)));
+        if (byCard?.paymentIntentId) {
+          const paymentIntentId = byCard.paymentIntentId;
+          let goneBackCents = 0;
+          try {
+            goneBackCents = await askStripeWhatWentBack(orgId, paymentIntentId);
+          } catch (err) {
+            logger.warn("[rent] could not ask Stripe what went back", { metadata: { orgId, error: err instanceof Error ? err.message : String(err) } });
+            return Errors.badGateway(res, "Stripe didn't answer, so we couldn't check whether this money went back. Nothing was changed. Try again.");
+          }
+          const on = (await orgToday(orgId)).toISOString().slice(0, 10);
+          const booked =
+            goneBackCents > 0
+              ? await db.transaction((tx) => bookRentMoneyBack(tx, { organizationId: orgId, paymentIntentId, goneBackCents, on, why: parsed.data.reason, askedStripe: true }))
+              : null;
+          if (booked) {
+            return res.json({
+              voidedPaymentId: booked.original.id,
+              reversal: booked.reversal,
+              charges: booked.charges,
+              note: `Stripe confirms $${(booked.returnedCents / 100).toFixed(2)} went back to the tenant. It is off the ledger, and the rent it had paid is owed again.`,
+            });
+          }
+        }
         const voided = await db.transaction((tx) => voidRentPayment(tx, { organizationId: orgId, paymentId, reason: parsed.data.reason }));
         return res.json({
           voidedPaymentId: voided.original.id,
@@ -1542,12 +1624,75 @@ export function registerRentLedgerRoutes(app: Express): void {
     }
   });
 
+  // Correct a rent charge: void one posted in error, or waive its late fee
+  // (services/rental/chargeCorrections.ts). Owner or admin only, with a reason,
+  // like voiding a payment: both change what a ledger says a tenant owes.
+  const refuseCorrection = (res: Response, err: unknown): void => {
+    if (!(err instanceof ChargeCorrectionRefused)) return Errors.internal(res, err);
+    if (err.code === "NOT_FOUND") return Errors.notFound(res, "Rent charge");
+    return sendError(res, 409, err.code, CHARGE_CORRECTION_REFUSALS[err.code]);
+  };
+  const correctChargeSchema = z.object({ reason: z.string().trim().min(3, "Say why").max(500) });
+  const correctCharge = async (kind: "void" | "waive_late_fee", req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const userId = getUserId(req);
+      const parsed = correctChargeSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const chargeId = routeParam(req.params.id);
+      if (!z.string().uuid().safeParse(chargeId).success) return Errors.notFound(res, "Rent charge");
+      const input = { organizationId: orgId, chargeId, reason: parsed.data.reason, userId };
+      const done = await db.transaction((tx) => (kind === "void" ? voidRentCharge(tx, input) : waiveRentLateFee(tx, input)));
+      logger.info("[BH-3] rent charge corrected", {
+        orgId, userId, kind, chargeId, leaseId: done.charge.leaseId, month: done.charge.chargedForMonth,
+        removedCents: done.removedCents, freedCents: done.freedCents,
+        appliedToOtherChargesCents: done.credit.appliedCents, heldCreditCents: done.credit.stillHeldCents,
+      });
+      return res.json({
+        charge: done.charge,
+        removedCents: done.removedCents,
+        freedCents: done.freedCents,
+        appliedToOtherChargesCents: done.credit.appliedCents,
+        heldCreditCents: done.credit.stillHeldCents,
+        charges: done.credit.charges,
+      });
+    } catch (err) {
+      return refuseCorrection(res, err);
+    }
+  };
+  app.post("/api/rent-charges/:id/void", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => correctCharge("void", req, res));
+  app.post("/api/rent-charges/:id/waive-late-fee", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => correctCharge("waive_late_fee", req, res));
+
+  // Charge a voided month again, at the amount the landlord gives. The same
+  // role as voiding it: both change what a ledger says a tenant owes.
+  app.post("/api/rent-charges/:id/charge-again", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const userId = getUserId(req);
+      const parsed = z.object({ amountCents: z.number().int().positive().max(100_000_000) }).safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const chargeId = routeParam(req.params.id);
+      if (!z.string().uuid().safeParse(chargeId).success) return Errors.notFound(res, "Rent charge");
+      const done = await db.transaction((tx) => chargeVoidedMonthAgain(tx, {
+        organizationId: orgId, chargeId, amountCents: parsed.data.amountCents, timeZone: req.organization?.timezone,
+      }));
+      logger.info("[BH-3] voided rent month charged again", {
+        orgId, userId, chargeId, leaseId: done.charge.leaseId, month: done.charge.chargedForMonth,
+        amountCents: done.charge.amountCents, wasCents: done.charge.voidedAmountCents, paidFromCreditCents: done.charge.paidCents,
+      });
+      return res.json({ charge: done.charge, paidFromCreditCents: done.charge.paidCents, heldCreditCents: done.credit.stillHeldCents });
+    } catch (err) {
+      return refuseCorrection(res, err);
+    }
+  });
+
   app.get("/api/rent-charges/:id/late-fee-proposal", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
       const [charge] = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.id, routeParam(req.params.id)), eq(rentCharges.organizationId, orgId)));
       if (!charge) return Errors.notFound(res, "Rent charge");
+      if (refuseVoidedCharge(res, charge)) return;
 
       const [lease] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, charge.leaseId), eq(rentalLeases.organizationId, orgId)));
@@ -1560,7 +1705,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         organizationId: orgId,
         charge,
         lease,
-        asOf: clock.now(),
+        asOf: zoneToday(req.organization?.timezone),
       });
 
       return res.json({
@@ -1591,7 +1736,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/rent/late-fee-proposals", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const asOf = clock.now();
+      const asOf = zoneToday(req.organization?.timezone);
 
       const rows = await db
         .select({ charge: rentCharges, lease: rentalLeases })
@@ -1644,7 +1789,7 @@ export function registerRentLedgerRoutes(app: Express): void {
             ?? { count: 1, basis: "lease_derived_floor" as const },
           leaseDerivedFloor: unitsByProperty.get(lease.propertyId)?.leaseDerivedFloor,
           state: lease.state,
-          lateFeeAlreadyChargedCents: charge.lateFeeCents,
+          ...lateFeesSoFar(charge),
         });
         proposals.push({
           rentChargeId: charge.id,
@@ -1696,6 +1841,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       const [charge] = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.id, routeParam(req.params.id)), eq(rentCharges.organizationId, orgId)));
       if (!charge) return Errors.notFound(res, "Rent charge");
+      if (refuseVoidedCharge(res, charge)) return;
 
       const [lease] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, charge.leaseId), eq(rentalLeases.organizationId, orgId)));
@@ -1709,7 +1855,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         organizationId: orgId,
         charge,
         lease,
-        asOf: clock.now(),
+        asOf: zoneToday(req.organization?.timezone),
       });
 
       // An operator can never confirm an amount they were not shown. When the
@@ -1782,7 +1928,11 @@ export function registerRentLedgerRoutes(app: Express): void {
           .where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)))
           .for("update");
         if (!locked) return "gone" as const;
-        if (locked.lateFeeCents !== charge.lateFeeCents) return "changed" as const;
+        if (
+          locked.voidedAt ||
+          locked.lateFeeCents !== charge.lateFeeCents ||
+          locked.lateFeeWaivedCents !== charge.lateFeeWaivedCents
+        ) return "changed" as const;
         await tx.update(rentCharges).set({
           lateFeeCents: locked.lateFeeCents + proposal.proposedFeeCents,
           // Derived from the parts, never from the stored balance — the old
@@ -1804,7 +1954,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           res,
           409,
           "LATE_FEE_PROPOSAL_CHANGED",
-          "A late fee was charged on this rent while you were confirming, so nothing more was charged. " +
+          "This rent charge or its late fee changed while you were confirming, so nothing more was charged. " +
             "Re-read the charge before charging again.",
         );
       }
@@ -1844,9 +1994,18 @@ export function registerRentLedgerRoutes(app: Express): void {
         notes: parsed.data.notes ?? null,
         updatedAt: clock.now(),
       })
-        .where(and(eq(rentCharges.id, routeParam(req.params.id)), eq(rentCharges.organizationId, orgId)))
+        .where(and(
+          eq(rentCharges.id, routeParam(req.params.id)),
+          eq(rentCharges.organizationId, orgId),
+          isNull(rentCharges.voidedAt),
+        ))
         .returning();
-      if (!updated) return Errors.notFound(res, "Rent charge");
+      if (!updated) {
+        const [voided] = await db.select({ voidedAt: rentCharges.voidedAt }).from(rentCharges)
+          .where(and(eq(rentCharges.id, routeParam(req.params.id)), eq(rentCharges.organizationId, orgId)));
+        if (voided && refuseVoidedCharge(res, voided)) return;
+        return Errors.notFound(res, "Rent charge");
+      }
 
       logger.info("[BH-3] legal posture changed", { orgId, userId, chargeId: updated.id, posture: parsed.data.legalPosture });
       return res.json({ charge: updated });
@@ -1860,21 +2019,23 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/rent/aging", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
       const rows = await db.execute(sql`
         SELECT
           rc.id, rc.lease_id, rc.charged_for_month, rc.due_date,
           rc.amount_cents, rc.balance_cents, rc.late_fee_cents,
           rc.legal_posture,
-          (CURRENT_DATE - rc.due_date) AS days_overdue
+          (${today}::date - rc.due_date) AS days_overdue
         FROM rent_charges rc
         WHERE rc.organization_id = ${orgId}
           AND rc.balance_cents > 0
         ORDER BY rc.due_date ASC
       `);
 
+      const labels = await leaseLabels(orgId, (rows.rows ?? []).map((r) => String(r.lease_id)));
       const charges = (rows.rows ?? []).map((r: any) => ({
         ...r,
+        lease_label: labels.get(String(r.lease_id)),
         days_overdue: Number(r.days_overdue) || 0,
       }));
       const buckets = {
@@ -1905,9 +2066,9 @@ export function registerRentLedgerRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const rawSince = typeof req.query.since === "string" ? req.query.since : null;
-      const todayIso = clock.now().toISOString().slice(0, 10);
+      const todayIso = zoneTodayIso(req.organization?.timezone);
       // Normalize "2026-05-26" or "2026-05-26T00:00:00.000Z" -> "2026-05-26".
-      // Anything unparseable falls back to today (start of day in server tz),
+      // Anything unparseable falls back to today (the organization's own day),
       // which matches the Today-tab intent without surfacing a 400.
       let sinceDate = todayIso;
       if (rawSince) {
@@ -1920,13 +2081,18 @@ export function registerRentLedgerRoutes(app: Express): void {
       const totalsRow = await db.execute(sql`
         SELECT
           -- A voided payment and its reversal (M9) net to zero in every SUM
-          -- below; neither counts as a payment.
+          -- below; neither counts as a payment. One that was received and went
+          -- back later was still a payment, and counts once: the part that
+          -- stayed (rentMoneyBack.ts) is the same money, not another one.
           COUNT(*) FILTER (
             WHERE amount_cents > 0
+              AND allocation_order_rule IS DISTINCT FROM ${MONEY_KEPT_RULE}
               AND NOT EXISTS (
                 SELECT 1 FROM rent_payments v
                 WHERE v.organization_id = rent_payments.organization_id
                   AND v.operation_key = 'void:' || rent_payments.id
+                  AND v.allocation_order_rule IS DISTINCT FROM ${MONEY_BACK_RULE}
+                  AND v.allocation_order_rule IS DISTINCT FROM ${MONEY_BACK_ASKED_RULE}
               )
           )::int AS payments_count,
           COALESCE(SUM(amount_cents), 0)::bigint AS total_cents,
@@ -1957,7 +2123,7 @@ export function registerRentLedgerRoutes(app: Express): void {
   // damages, often 2-3x) was invisible and unset. An empty countdown reads to
   // an operator as "no clock is running".
   //
-  // MONEY POSTURE: Eighty Chains never holds, transmits or refunds a tenant deposit.
+  // MONEY POSTURE: RangeMeridian never holds, transmits or refunds a tenant deposit.
   // These routes write dates and text onto a ledger row; the refund is issued
   // by the landlord on their own rails (founder ruling #15).
   app.get("/api/leases/:id/security-deposit", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
@@ -2017,7 +2183,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           generatedAt: deposit.dispositionLetterGeneratedAt,
           version: deposit.dispositionLetterVersion,
           // Never asserted as sent — stamped only when the operator records
-          // their own delivery (Eighty Chains has no counterparty send rail).
+          // their own delivery (RangeMeridian has no counterparty send rail).
           deliveredAt: deposit.dispositionLetterDeliveredAt,
           deliveryMethod: deposit.dispositionLetterDeliveryMethod,
           markdown: deposit.dispositionLetterMarkdown,
@@ -2058,11 +2224,78 @@ export function registerRentLedgerRoutes(app: Express): void {
     }
   });
 
+  // Record the deposit a lease was written without. Never changes one that is
+  // already recorded. Owner or admin: it opens a statutory clock on an ended lease.
+  app.post("/api/leases/:id/security-deposit", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const parsed = z.object({ amountCents: z.number().int().positive().max(100_000_000) }).safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+      const result = await recordDepositAmount({
+        organizationId: orgId,
+        leaseId: routeParam(req.params.id),
+        amountCents: parsed.data.amountCents,
+        userId: getUserId(req),
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") return Errors.conflict(res, result.reason, { code: result.code });
+      return res.json({ deposit: result.deposit });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
+  // Correct a deposit amount that was typed wrong. Refused once anything was
+  // kept, returned or worked out against it (services/rental/depositAmount.ts).
+  app.patch("/api/leases/:id/security-deposit", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      // 0 takes off a deposit that was never paid.
+      const parsed = z.object({ amountCents: z.number().int().nonnegative().max(100_000_000) }).safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+      const result = await correctDepositAmount({
+        organizationId: orgId,
+        leaseId: routeParam(req.params.id),
+        amountCents: parsed.data.amountCents,
+        userId: getUserId(req),
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") return Errors.conflict(res, result.reason, { code: result.code });
+      return res.json({ deposit: result.deposit });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
+  // Record what the operator did with the deposit: money returned, a statement
+  // delivered, what was kept and why. Writes dates and amounts; moves nothing.
+  app.put("/api/leases/:id/security-deposit/return", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const parsed = depositReturnSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+      const result = await recordDepositReturn({
+        organizationId: orgId,
+        leaseId: routeParam(req.params.id),
+        record: parsed.data,
+        userId: getUserId(req),
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") return Errors.unprocessable(res, result.reason, { code: result.code });
+      return res.json({ deposit: result.deposit });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   // Generate the itemised disposition letter from the reconciled deductions.
   //
   // Every state that lets a landlord withhold any part of a deposit conditions
   // that right on delivering a WRITTEN, ITEMISED statement inside the statutory
-  // window. Eighty Chains could reconcile deductions and then produced nothing to
+  // window. RangeMeridian could reconcile deductions and then produced nothing to
   // send — the exact posture that loses the withholding right.
   //
   // It renders recorded facts only. Anything missing is a BLOCKING refusal
@@ -2147,7 +2380,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           deductions,
           moveOutDate,
           deadline,
-          letterDate: parsed.data.letterDate ?? clock.now().toISOString().slice(0, 10),
+          letterDate: parsed.data.letterDate ?? zoneTodayIso(req.organization?.timezone),
           state: lease.state,
         });
       } catch (err) {
@@ -2169,7 +2402,12 @@ export function registerRentLedgerRoutes(app: Express): void {
       }).where(and(
         eq(securityDeposits.id, deposit.id),
         eq(securityDeposits.organizationId, orgId),
+        // The amount corrected since it was read: this letter states the old one.
+        eq(securityDeposits.heldCents, deposit.heldCents),
       )).returning();
+      if (!updated) {
+        return Errors.conflict(res, "The deposit amount changed while this letter was being written, so it wasn't saved. Write it again.");
+      }
 
       logger.info("[BH-4] deposit disposition letter generated", {
         orgId,
@@ -2183,12 +2421,12 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       return res.json({
         letter,
-        deposit: updated ?? deposit,
+        deposit: updated,
         deadline,
         moveOut,
         // Stated on the wire so no client can imply otherwise.
         delivery:
-          "Eighty Chains does not send this letter. Deliver it on your own identity, then record how and " +
+          "RangeMeridian does not send this letter. Deliver it on your own identity, then record how and " +
           "when you delivered it — nothing here claims it was sent.",
       });
     } catch (err) {
@@ -2375,6 +2613,8 @@ export function registerRentLedgerRoutes(app: Express): void {
           eq(rentCharges.organizationId, orgId),
           eq(rentCharges.leaseId, lease.id),
           eq(rentCharges.chargeType, "cam"),
+          // A voided estimate was not billed: with none left, that is "no record", not $0.
+          isNull(rentCharges.voidedAt),
           gte(rentCharges.chargedForMonth, pool.periodStart),
           lte(rentCharges.chargedForMonth, pool.periodEnd),
         ));
@@ -2795,6 +3035,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       const [charge] = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.id, routeParam(req.params.id)), eq(rentCharges.organizationId, orgId)));
       if (!charge) return Errors.notFound(res, "Rent charge");
+      if (refuseVoidedCharge(res, charge)) return;
 
       const [lease] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, charge.leaseId), eq(rentalLeases.organizationId, orgId)));
@@ -2803,7 +3044,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       // W-14: the contractual lane refuses by the LEASE's kind, not the org's.
       if (refuseContractualLateFeeForResidentialLease(res, lease)) return;
 
-      const asOf = parsed.data.asOf ? new Date(parsed.data.asOf) : clock.now();
+      const asOf = parsed.data.asOf ? new Date(parsed.data.asOf) : zoneToday(req.organization?.timezone);
       const daysLate = daysOverdue(charge.dueDate, asOf) ?? 0;
 
       const result = computeCommercialLateFee({
@@ -2823,7 +3064,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         return Errors.badRequest(res, result.refusedReason);
       }
 
-      // Proposal only — nothing is posted. Eighty Chains has no manual-charge route yet,
+      // Proposal only — nothing is posted. RangeMeridian has no manual-charge route yet,
       // so a fee the operator chooses to charge is recorded on their own books.
       return res.json({
         proposal: result,
@@ -2882,7 +3123,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           floorPctBps: r.floorPctBps ?? null,
           ceilingPctBps: r.ceilingPctBps ?? null,
         })),
-        asOfMonth: clock.now().toISOString().slice(0, 7),
+        asOfMonth: zoneTodayIso(req.organization?.timezone).slice(0, 7),
         rentableSqft: lease.rentableSqft,
         camEstimateMonthlyCents: lease.camEstimateMonthlyCents,
         leaseType: lease.leaseType,
@@ -2967,6 +3208,8 @@ export function registerRentLedgerRoutes(app: Express): void {
               eq(rentCharges.organizationId, orgId),
               inArray(rentCharges.leaseId, leaseIds),
               inArray(rentCharges.rentComponent, ["lot", "home"]),
+              // A voided month says nothing about what the pad rents for.
+              isNull(rentCharges.voidedAt),
             ))
         : [];
 
@@ -3314,7 +3557,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         unit: updated,
         // Stated on the wire so no client can imply otherwise.
         record:
-          "This records what you asserted about the home's ownership and title. Eighty Chains does not verify " +
+          "This records what you asserted about the home's ownership and title. RangeMeridian does not verify " +
           "the title with any DMV or registry and asserts no lien — it is your record, not a registration.",
       });
     } catch (err) {

@@ -109,7 +109,7 @@ const SUPPORT_CASE_CLASSES: readonly SupportCaseClass[] = [
     remedies: [
       {
         tool: "resync_stripe",
-        does: "re-reads the account's subscription from Stripe and brings the plan, status and subscription id in Eighty Chains into line with it",
+        does: "re-reads the account's subscription from Stripe and brings the plan, status and subscription id in RangeMeridian into line with it",
         verify:
           "after the customer approves, the plan shown matches Stripe; until then the fix is waiting for their tap",
       },
@@ -119,7 +119,7 @@ const SUPPORT_CASE_CLASSES: readonly SupportCaseClass[] = [
   },
   {
     id: "payment_failed",
-    label: "A payment to Eighty Chains failed",
+    label: "A payment to RangeMeridian failed",
     symptoms: "card declined, invoice past due, 'my account says payment failed'",
     diagnose: ["get_billing_issues", "get_payment_history", "get_subscription_details"],
     remedies: [
@@ -157,7 +157,7 @@ const SUPPORT_CASE_CLASSES: readonly SupportCaseClass[] = [
   },
   {
     id: "how_to_or_account_question",
-    label: "A question about how Eighty Chains works or what the account holds",
+    label: "A question about how RangeMeridian works or what the account holds",
     symptoms: "'how do I…', 'why does this number say…', 'where is my…'",
     diagnose: ["search_knowledge_base", "get_product_facts_view", "get_troubleshooting_steps"],
     remedies: [],
@@ -202,8 +202,8 @@ const FOUNDER_SUPPORT_CASES: readonly FounderSupportCase[] = [
   {
     id: "customer_money_on_their_own_processor",
     label: "Money that moved on the customer's own processor (borrower payments, rent, payouts)",
-    why: "Be the rail: customer money never moves on Eighty Chains' account, so Eighty Chains cannot reverse or move it.",
-    systemStillDoes: "explains what Eighty Chains recorded and where the money actually lives",
+    why: "Be the rail: customer money never moves on RangeMeridian's account, so RangeMeridian cannot reverse or move it.",
+    systemStillDoes: "explains what RangeMeridian recorded and where the money actually lives",
   },
   {
     id: "contract_or_partnership",

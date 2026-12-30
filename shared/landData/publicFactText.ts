@@ -127,7 +127,7 @@ export function publicFactRows(input: {
       ? f.reason ?? "It could not be computed for this parcel."
       : withheld
         ? withheld.reason
-        : "Eighty Chains has no value for this parcel.";
+        : "RangeMeridian has no value for this parcel.";
     return {
       key,
       label,
@@ -142,7 +142,7 @@ export function publicFactRows(input: {
   });
 }
 
-/** What a public page shows about a parcel Eighty Chains keeps. */
+/** What a public page shows about a parcel RangeMeridian keeps. */
 export interface PublicLandFacts {
   parcelKey: string;
   state: string;

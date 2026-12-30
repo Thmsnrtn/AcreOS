@@ -1,7 +1,7 @@
 /**
  * Quiet-title workflow routes (TD-6).
  *
- * Marcus: "Eighty Chains could be the first platform to actually run that
+ * Marcus: "RangeMeridian could be the first platform to actually run that
  * workflow. […] per-state quiet-title checklist (notice to lienholders,
  * notice to heirs, publication, statutory waiting period, petition draft,
  * hearing date, judgment recordation), each with a deadline driven off
@@ -42,6 +42,7 @@ import { Errors } from "./utils/errors";
 import { scraTollingHold } from "./services/redemptionClock";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 
@@ -56,7 +57,7 @@ import { routeParam } from "./utils/routeParams";
  * sourced per-county procedure object (V-Tax-1 T2) can supply them later.
  */
 const STEP_DATES_UNSET_REASON =
-  "Eighty Chains does not set quiet-title step dates: they come from the state's statute and the court's calendar. Set each date from your attorney or the procedure.";
+  "RangeMeridian does not set quiet-title step dates: they come from the state's statute and the court's calendar. Set each date from your attorney or the procedure.";
 
 export function registerQuietTitleRoutes(app: Express): void {
   const ownerOrAdmin = requireRole(["owner", "admin"]);
@@ -104,7 +105,7 @@ export function registerQuietTitleRoutes(app: Express): void {
         // SCRA hold (TAX-01): a tolled certificate's deadline has not
         // legally run however the dates read, so the hold is checked before
         // the date and states its own reason.
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         const deadline = cert.redemptionDeadline as unknown as string;
         if (cert.status === "redeemed" || cert.status === "cancelled") {
           return Errors.unprocessable(res, `This certificate is ${cert.status}; there is no deed to quiet title on.`, { status: cert.status });
@@ -283,8 +284,8 @@ export function registerQuietTitleRoutes(app: Express): void {
 
   // ── Attorney-reviewed marketability exception (V-Tax-1 T2b) ───────────────
   // Without the quiet-title petition filed, a deed is not eligible to market
-  // in Eighty Chains — unless an attorney-reviewed exception is recorded, with the
-  // attorney's name and the reason. Eighty Chains records it; it never declares
+  // in RangeMeridian — unless an attorney-reviewed exception is recorded, with the
+  // attorney's name and the reason. RangeMeridian records it; it never declares
   // that title is marketable.
   app.post(
     "/api/quiet-title/cases/:id/market-exception",
@@ -386,7 +387,7 @@ export function registerQuietTitleRoutes(app: Express): void {
             if (scraHold) {
               return Errors.unprocessable(res, scraHold, { scraTolled: true });
             }
-            if (deadline >= clock.now().toISOString().slice(0, 10)) {
+            if (deadline >= zoneTodayIso(req.organization?.timezone)) {
               return Errors.unprocessable(res, `Still redeemable until ${deadline}. A quiet-title petition is filed only once redemption has expired.`, { redeemableUntil: deadline });
             }
             filing = { certificateId: cert.id };

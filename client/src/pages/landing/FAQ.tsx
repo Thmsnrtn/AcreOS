@@ -22,7 +22,7 @@ const ITEMS = [
     // against leads you already have, with no reference to mail history.
     // Naming a system on a public page is read as "tested with my data"
     // (2026-09-04 review); the mechanism below is both true and stronger.
-    a: "Yes. Import a CSV from any source — a skip-trace export, a county list, a plain spreadsheet. Eighty Chains recognizes the common column headers, lets you map the rest as you import, and skips contacts already in your pipeline.",
+    a: "Yes. Import a CSV from any source — a skip-trace export, a county list, a plain spreadsheet. RangeMeridian recognizes the common column headers, lets you map the rest as you import, and skips contacts already in your pipeline.",
   },
   {
     q: "Where does the data come from?",
@@ -37,7 +37,7 @@ const ITEMS = [
   },
   {
     q: "Does this replace an existing CRM?",
-    a: "Yes. Eighty Chains includes a CRM purpose-built for property investing — pipeline stages, contact records, callback queues, and a lead inbox with Pax drafts in one place.",
+    a: "Yes. RangeMeridian includes a CRM purpose-built for property investing — pipeline stages, contact records, callback queues, and a lead inbox with Pax drafts in one place.",
   },
   {
     q: "What about existing notes and loans?",
@@ -50,7 +50,7 @@ const ITEMS = [
     // "Migration support is included on a 30-min call" is an unbounded human
     // commitment nothing in the product schedules or tracks; it is removed
     // rather than replaced with a different promise (2026-09-04 review).
-    a: "Import them from a CSV — originated and purchased notes each have their own import, with the common columns recognized and the rest mapped as you go. From there Eighty Chains carries the loan: balances, posted payments, and the borrower record.",
+    a: "Import them from a CSV — originated and purchased notes each have their own import, with the common columns recognized and the rest mapped as you go. From there RangeMeridian carries the loan: balances, posted payments, and the borrower record.",
   },
   {
     q: "Can a partner or assistant share access?",
@@ -80,7 +80,7 @@ const ITEMS = [
   },
   {
     q: "What happens on cancel?",
-    // "Eighty Chains retains nothing after cancellation" was false. Conformed
+    // "RangeMeridian retains nothing after cancellation" was false. Conformed
     // 2026-11 (claims register CR-037 / E-37) to the conformed Privacy
     // Policy: deletion within 30 days of a verified request, subject to
     // legally-required retention and legal holds. The deletion routine

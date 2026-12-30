@@ -16,7 +16,10 @@ import { notes, properties, leads } from "@shared/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import { addDays, addMonths, isAfter, isBefore, differenceInDays, format } from "date-fns";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { liveNote } from "../storage/liveNotes";
+import type { LeadViewer } from "./noticeLeadScope";
+import { linkedVisibleTo } from "./recordsForViewer";
 
 // ============================================
 // COUNTY TAX PORTAL DIRECTORY
@@ -114,7 +117,7 @@ export async function getNoteEscrowStatus(noteId: number, orgId: number): Promis
   let recommendation = "Escrow balance on track.";
 
   if (note.taxEscrowEnabled && nextTaxDue) {
-    const daysUntilDue = differenceInDays(nextTaxDue, clock.now());
+    const daysUntilDue = differenceInDays(nextTaxDue, await orgToday(orgId));
     const expectedBalance = monthlyEscrow * Math.max(0, daysUntilDue / 30);
 
     if (currentBalance < annualTax) {
@@ -181,8 +184,8 @@ export interface PortfolioTaxSummary {
   }[];
 }
 
-export async function getPortfolioTaxSummary(orgId: number): Promise<PortfolioTaxSummary> {
-  const allNotes = await db
+export async function getPortfolioTaxSummary(orgId: number, viewer: LeadViewer): Promise<PortfolioTaxSummary> {
+  const book = await db
     .select({
       note: notes,
       property: properties,
@@ -193,6 +196,8 @@ export async function getPortfolioTaxSummary(orgId: number): Promise<PortfolioTa
     .leftJoin(properties, and(eq(notes.propertyId, properties.id), eq(properties.organizationId, notes.organizationId)))
     .leftJoin(leads, and(eq(notes.borrowerId, leads.id), eq(leads.organizationId, notes.organizationId)))
     .where(and(eq(notes.organizationId, orgId), eq(notes.taxEscrowEnabled, true), liveNote()));
+  // Before anything is added up, so the totals are of the loans listed.
+  const allNotes = await linkedVisibleTo(orgId, viewer, book.map((r) => ({ ...r, noteId: r.note.id })));
 
   const now = clock.now();
   const in30 = addDays(now, 30);

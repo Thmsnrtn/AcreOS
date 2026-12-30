@@ -8,6 +8,7 @@ import { eq, and, desc, inArray } from 'drizzle-orm';
 import { requireOpenAIClient } from "../utils/openaiClient";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 import { PortfolioEmptyError } from "./portfolioOptimizerRefusal";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
@@ -186,7 +187,7 @@ class PortfolioOptimizer {
       // Save simulation to database — map to actual schema columns
       const [simulation] = await db.insert(portfolioSimulations).values({
         organizationId,
-        name: `Monte Carlo ${clock.now().toISOString().slice(0, 10)}`,
+        name: `Monte Carlo ${await orgTodayIso(organizationId)}`,
         timeHorizonMonths: yearsForward * 12,
         iterations: numSimulations,
         assumptions: {

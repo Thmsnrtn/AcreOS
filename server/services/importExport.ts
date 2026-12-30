@@ -37,6 +37,7 @@ import { contactDuplicateReason, LEAD_SKIP_REASONS } from "./leads/contactDedupe
 import { emitPropertyCreated, emitPropertyCreatedDurably } from "./propertyEvents";
 import { emitDealCreated, emitDealCreatedDurably } from "./dealEvents";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { stripConsentForImport } from "./consentStamp";
 import { CsvInputError } from "./csvInputRefusal";
 
@@ -1499,6 +1500,15 @@ export const NOTE_COLUMN_MAP: Record<string, string> = {
   last_name: "borrowerLastName",
   "last name": "borrowerLastName",
 
+  // One column holding the borrower's whole name, as many servicers write it.
+  Borrower: "borrowerName",
+  borrower: "borrowerName",
+  "Borrower Name": "borrowerName",
+  "borrower name": "borrowerName",
+  borrowerName: "borrowerName",
+  borrowername: "borrowerName",
+  borrower_name: "borrowerName",
+
   "Borrower Email": "borrowerEmail",
   "borrower email": "borrowerEmail",
   borrowerEmail: "borrowerEmail",
@@ -1744,12 +1754,17 @@ export async function importNotesFromCSV(
       // ── Validate the whole row BEFORE anything is written ────────────────
       // Every refusal below names the column and the fix; none supplies a
       // value the file did not state.
-      const firstName = row.borrowerFirstName?.trim();
-      const lastName = row.borrowerLastName?.trim();
+      let firstName = row.borrowerFirstName?.trim();
+      let lastName = row.borrowerLastName?.trim();
+      // One name column is read by the lead importer's own rule: "Last, First"
+      // is split, anything else is kept whole as the last name.
+      if (!firstName && !lastName && row.borrowerName?.trim()) {
+        ({ firstName, lastName } = ownerNameFromSingleColumn(row.borrowerName));
+      }
       const principalRaw = row.originalPrincipal?.replace(/[$,\s]/g, "");
 
       if (!firstName && !lastName) {
-        throw new Error("Borrower name is required (first name or last name)");
+        throw new Error("Borrower name is required; add a Borrower Name column, or First Name and Last Name columns");
       }
       if (!principalRaw || isNaN(parseFloat(principalRaw))) {
         throw new Error("Original principal amount is required and must be a number");
@@ -1828,7 +1843,7 @@ export async function importNotesFromCSV(
       if (statedNext && paidThrough && statedNext < paidThrough) {
         throw new Error(`Next Payment Date "${row.nextPaymentDate.trim()}" is before Paid Through Date "${row.paidThroughDate.trim()}"; correct one of them`);
       }
-      const now = clock.now();
+      const now = await orgToday(organizationId);
       let nextPaymentDate: Date | null;
       if (statedNext) {
         nextPaymentDate = statedNext;

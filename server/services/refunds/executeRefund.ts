@@ -36,7 +36,8 @@ import { storage } from "../../storage";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { auditLog, AuditActions, type AuditActor } from "../../utils/auditLog";
-import { subscriptionEndedPatch } from "../borrower/servicingPhase";
+import { closeOpenDunningEvents, planEndedPatch } from "../planEnd";
+import { cancelSubscriptionNow, type CancelsSubscriptions } from "../platformBilling";
 import { chargeFactsOf, type StripeChargeLike } from "./guaranteeFacts";
 import { brakeForFailures, evaluateChargeRefundable, type PredicateId, type RefundBrakeCode } from "./guaranteeEligibility";
 import { REFUND_RETRY_BASE_MS, REFUND_RETRY_MAX_MS } from "./refundConfig";
@@ -245,7 +246,7 @@ async function markUncertain(row: RefundRequest, why: string, orgName: string, s
 }
 
 /** The downstream bundle — unchanged from the inline auto block. Returns the failures that mattered. */
-async function runBundle(row: RefundRequest, refundId: string | null, args: ExecuteRefundArgs, stripe: { subscriptions: { cancel(id: string): Promise<unknown> } }): Promise<{ errors: string[]; orgName: string }> {
+async function runBundle(row: RefundRequest, refundId: string | null, args: ExecuteRefundArgs, stripe: CancelsSubscriptions): Promise<{ errors: string[]; orgName: string }> {
   const errors: string[] = [];
   const org = await storage.getOrganization(row.organizationId).catch((err: unknown) => {
     errors.push(`organization read failed: ${errText(err)}`);
@@ -257,13 +258,22 @@ async function runBundle(row: RefundRequest, refundId: string | null, args: Exec
   }
   const previousTier = org.subscriptionTier || "free";
 
+  // The customer has their money back, so they are on Free either way. But an
+  // unconfirmed cancellation may still bill them: the founder is told, and the
+  // id stays on the row so that Cancel and the next renewal still reach that
+  // subscription. The dunning sweep (settleEndedPlans) tries it again.
+  let mayStillBill = false;
   if (org.stripeSubscriptionId) {
     try {
-      await stripe.subscriptions.cancel(org.stripeSubscriptionId);
-      logger.info(`[Refund] Cancelled Stripe subscription ${org.stripeSubscriptionId} for org ${org.id}`);
+      const outcome = await cancelSubscriptionNow(stripe, org.stripeSubscriptionId);
+      logger.info(`[Refund] Stripe subscription ${org.stripeSubscriptionId} of org ${org.id}: ${outcome}`);
     } catch (cancelErr) {
-      // Subscription may already be cancelled — log but continue
-      logger.warn(`[Refund] Could not cancel Stripe subscription ${org.stripeSubscriptionId}`, cancelErr as Error);
+      mayStillBill = true;
+      logger.error(`[Refund] Could not cancel Stripe subscription ${org.stripeSubscriptionId}`, cancelErr instanceof Error ? cancelErr : undefined);
+      errors.push(
+        `Stripe did not confirm the cancellation of subscription ${org.stripeSubscriptionId} (${errText(cancelErr)}), so it may charge the customer again. ` +
+        `The cancellation is tried again every 6 hours`,
+      );
     }
   }
 
@@ -271,10 +281,12 @@ async function runBundle(row: RefundRequest, refundId: string | null, args: Exec
     await storage.updateOrganization(org.id, {
       subscriptionTier: "free",
       subscriptionStatus: "cancelled",
-      stripeSubscriptionId: null,
-      // Starts the 90-day borrower wind-down (ruling #3, DEFECT-0106).
-      ...subscriptionEndedPatch(),
+      ...(mayStillBill ? {} : { stripeSubscriptionId: null }),
+      // Out of dunning; starts the 90-day borrower wind-down (ruling #3,
+      // DEFECT-0106) unless the plan had already ended.
+      ...planEndedPatch((await storage.getOrganization(org.id)) ?? org),
     });
+    await closeOpenDunningEvents(db, org.id);
     logger.info(`[Refund] Downgraded org ${org.id} from ${previousTier} to free after refund`);
   } catch (err) {
     errors.push(`downgrade failed: ${errText(err)}`);
@@ -315,13 +327,13 @@ async function runBundle(row: RefundRequest, refundId: string | null, args: Exec
         // retried: the key is the request's durable identity (the same root
         // as the Stripe idempotency key), org-scoped so the outward-action
         // claim engages.
-        purpose: "system", // Eighty Chains to its own customer about their own billing
+        purpose: "system", // RangeMeridian to its own customer about their own billing
         organizationId: org.id,
         idempotencyKey: `refund_request:${row.id}:processed_notice`,
         to: owner.email,
-        subject: "Your Eighty Chains refund has been processed",
-        html: `<h2>Refund Processed</h2><p>Your refund of <strong>$${(row.amountCents / 100).toFixed(2)}</strong> has been processed. It should appear on your statement within 5-10 business days.</p><p>— The Eighty Chains Team</p>`,
-        text: `Your refund of $${(row.amountCents / 100).toFixed(2)} has been processed. It should appear within 5-10 business days.\n\n— The Eighty Chains Team`,
+        subject: "Your RangeMeridian refund has been processed",
+        html: `<h2>Refund Processed</h2><p>Your refund of <strong>$${(row.amountCents / 100).toFixed(2)}</strong> has been processed. It should appear on your statement within 5-10 business days.</p><p>— The RangeMeridian Team</p>`,
+        text: `Your refund of $${(row.amountCents / 100).toFixed(2)} has been processed. It should appear within 5-10 business days.\n\n— The RangeMeridian Team`,
         transactional: true, // billing receipt — not commercial
       });
     }
@@ -354,7 +366,7 @@ export async function completeProcessedRefund(
   /** null only on the founder's resolve-uncertain path when no Stripe refund id was recorded or supplied — never a made-up id. */
   refundId: string | null,
   args: ExecuteRefundArgs,
-  stripe: { subscriptions: { cancel(id: string): Promise<unknown> } },
+  stripe: CancelsSubscriptions,
   orgName: string,
   deps: ExecuteRefundDeps = {},
 ): Promise<{ bundleErrors: string[]; credits: CreditsSettlementOutcome }> {

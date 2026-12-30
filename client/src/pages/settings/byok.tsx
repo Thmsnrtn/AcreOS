@@ -3,8 +3,8 @@
  *
  * Pillar 5 cross-cutting (2026-05-22). Per-channel credential management
  * for Pro+ customers who want to plug their own provider accounts in
- * behind Eighty Chains. When a credential is active for a channel, that
- * channel's spend bypasses the Eighty Chains credit pool — the customer pays
+ * behind RangeMeridian. When a credential is active for a channel, that
+ * channel's spend bypasses the RangeMeridian credit pool — the customer pays
  * the provider directly.
  *
  * Surface:
@@ -14,7 +14,7 @@
  *   - Revoke button when BYOK active → DELETE /api/byok/:channel
  *
  * Plain-language explainer at the top: "When you use your own keys, your
- * spend on that channel doesn't draw from your Eighty Chains credit pool — you
+ * spend on that channel doesn't draw from your RangeMeridian credit pool — you
  * pay the provider directly."
  */
 
@@ -71,15 +71,16 @@ interface ByokGetResponse {
 
 // C1 legibility: lead with what the channel DOES in plain words; the
 // "Format:" fragment stays as an input hint for the technical half.
-const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: string }> = {
+const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: string; ownOnly?: boolean }> = {
   twilio: {
     name: "Twilio",
     help: "Texts and calls. Format: accountSid:authToken:phoneNumber",
     placeholder: "ACxxxxxxxx:xxxxxxxx:+15551234567",
+    ownOnly: true,
   },
   telnyx: { name: "Telnyx", help: "Texts and calls (alternate carrier).", placeholder: "KEYxxxxxxxxxxxxxxxxxxxx" },
   sendgrid: { name: "SendGrid", help: "Domain authentication (DKIM/SPF) for your sending domain, in your own SendGrid account. Email is sent via Amazon SES, not SendGrid.", placeholder: "SG.xxxxxxxxxx" },
-  ses: { name: "Amazon SES", help: "Email sending (via your AWS account).", placeholder: "AKIAxxxxxxxxxx" },
+  ses: { name: "Amazon SES", help: "Email sending (via your AWS account).", placeholder: "AKIAxxxxxxxxxxxxxxxx", ownOnly: true },
   lob: { name: "Lob", help: "Prints and mails your letters.", placeholder: "live_xxxxxxxxxx" },
   postgrid: { name: "PostGrid", help: "Prints and mails your letters (alternate).", placeholder: "key_live_xxxxxxxxxx" },
   openrouter: { name: "OpenRouter", help: "Powers Pax with your own AI account.", placeholder: "sk-or-v1-xxxxxxxx" },
@@ -90,7 +91,24 @@ const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: 
   s3: { name: "S3 / R2", help: "Stores your files. Format: accessKeyId:secretAccessKey:bucket", placeholder: "AKIA...:wJalr...:my-bucket" },
   attom: { name: "ATTOM Data", help: "Property details, valuations, and comps — your ATTOM account, billed direct.", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
   regrid: { name: "Regrid", help: "Nationwide parcel boundaries and owner data — your Regrid account, billed direct.", placeholder: "xxxxxxxx-xxxx-xxxx" },
+  rapidapi: { name: "RapidAPI", help: "Property boundary lines — your RapidAPI account, billed direct.", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
 };
+
+/** Amazon SES needs several values, so its form has a field for each. */
+const SES_FIELDS = [
+  { key: "accessKeyId", label: "Access key ID", placeholder: "AKIAxxxxxxxxxxxxxxxx", secret: false, help: "" },
+  { key: "secretAccessKey", label: "Secret access key", placeholder: "", secret: true, help: "" },
+  { key: "region", label: "AWS region", placeholder: "us-east-1", secret: false, help: "Leave blank for us-east-1." },
+  { key: "fromEmail", label: "Send from", placeholder: "you@yourcompany.com", secret: false, help: "An address or domain you've verified in Amazon SES. You can leave this blank if you've verified a sending domain in Settings." },
+  { key: "fromName", label: "Sender name", placeholder: "", secret: false, help: "Optional. The name people see on your email." },
+] as const;
+
+/** What to save, or "" while a value that has to be there is missing. */
+function sesCredential(fields: Record<string, string>): string {
+  const filled = SES_FIELDS.flatMap(({ key }) => (fields[key]?.trim() ? [[key, fields[key].trim()]] : []));
+  const bag = Object.fromEntries(filled);
+  return bag.accessKeyId && bag.secretAccessKey ? JSON.stringify(bag) : "";
+}
 
 // R1 Connectors hub: group the channels by what they DO, so the surface reads
 // as "connect the tools your business runs on" (the home-base reshape) rather
@@ -102,7 +120,7 @@ const CHANNEL_GROUPS: Array<{ title: string; blurb: string; channels: string[]; 
   { title: "Email", blurb: "Send on your own Amazon SES account, or authenticate your domain with SendGrid for better deliverability.", channels: ["sendgrid", "ses"], icon: Mail },
   { title: "Print & mail", blurb: "Print and post physical letters and postcards to owners.", channels: ["lob", "postgrid"], icon: Printer },
   { title: "AI & Pax", blurb: "Power Pax and every AI feature with your own AI account past the included monthly AI.", channels: ["openrouter", "anthropic", "openai"], icon: Sparkles },
-  { title: "Property data", blurb: "Pull parcels, owners, comps, and skip-trace on your own data account.", channels: ["batch_skiptracing", "attom", "regrid"], icon: Database },
+  { title: "Property data", blurb: "Pull parcels, owners, comps, and skip-trace on your own data account.", channels: ["batch_skiptracing", "attom", "regrid", "rapidapi"], icon: Database },
   { title: "Storage & maps", blurb: "Bring your own file storage and mapping tokens.", channels: ["s3", "mapbox"], icon: MapPin },
 ];
 
@@ -111,6 +129,8 @@ export default function ByokSettingsPage() {
   const { toast } = useToast();
   const [openChannel, setOpenChannel] = useState<string | null>(null);
   const [plaintext, setPlaintext] = useState("");
+  const [sesFields, setSesFields] = useState<Record<string, string>>({});
+  const toSave = openChannel === "ses" ? sesCredential(sesFields) : plaintext;
   const [requireValidation, setRequireValidation] = useState(true);
 
   // Bring-your-own keys are a paid-plan feature: the server answers 403 to a
@@ -136,6 +156,7 @@ export default function ByokSettingsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/byok"] });
       setOpenChannel(null);
       setPlaintext("");
+      setSesFields({});
       toast({ title: "Credential saved" });
     },
     onError: (err: Error) => {
@@ -162,7 +183,7 @@ export default function ByokSettingsPage() {
       <div className="mb-4">
         <h1 className="text-hero">Your provider keys</h1>
         <p className="text-sm text-muted-foreground">
-          Use your own API keys for any channel — your spend goes straight to the provider, not through Eighty Chains credits.
+          Use your own API keys for any channel — your spend goes straight to the provider, not through RangeMeridian credits.
         </p>
       </div>
       <Card>
@@ -175,15 +196,15 @@ export default function ByokSettingsPage() {
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
             Texts and email to your sellers always go out on your own
-            connected accounts. Printed mail can go out on Eighty Chains' Lob
+            connected accounts. Printed mail can go out on RangeMeridian's Lob
             account for credits, under your verified return address, or on
-            your own Lob or PostGrid key. Other paid actions run on Eighty Chains'
-            provider accounts and use your Eighty Chains credit pool unless you
+            your own Lob or PostGrid key. Other paid actions run on RangeMeridian's
+            provider accounts and use your RangeMeridian credit pool unless you
             paste your own key here.
           </p>
           <p>
             <strong>When you use your own keys, your spend on that channel
-            doesn't draw from your Eighty Chains credit pool — you pay the
+            doesn't draw from your RangeMeridian credit pool — you pay the
             provider directly.</strong> We keep doing the orchestration; you
             keep your existing volume discounts and invoices.
           </p>
@@ -231,7 +252,7 @@ export default function ByokSettingsPage() {
                 Provider keys are on paid plans
               </CardTitle>
               <CardDescription>
-                Your plan runs on Eighty Chains' own provider accounts, so there is nothing to connect here yet.
+                Your plan runs on RangeMeridian's own provider accounts, so there is nothing to connect here yet.
                 Paid plans can bring their own AI key, and Pro and above can bring their own SMS, mail and data accounts.
               </CardDescription>
             </CardHeader>
@@ -279,7 +300,7 @@ export default function ByokSettingsPage() {
                         Connected · …{row.fingerprint}
                       </Badge>
                     ) : (
-                      <Badge variant="secondary">Platform default</Badge>
+                      <Badge variant="secondary">{meta.ownOnly ? "Not connected" : "Platform default"}</Badge>
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -305,6 +326,7 @@ export default function ByokSettingsPage() {
                     onClick={() => {
                       setOpenChannel(channel);
                       setPlaintext("");
+                      setSesFields({});
                     }}
                   >
                     <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -359,7 +381,25 @@ export default function ByokSettingsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <div>
+            {openChannel === "ses" ? SES_FIELDS.map((field) => (
+              <div key={field.key}>
+                <Label htmlFor={`byok-ses-${field.key}`}>{field.label}</Label>
+                <Input
+                  id={`byok-ses-${field.key}`}
+                  type={field.secret ? "password" : "text"}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  placeholder={field.placeholder}
+                  value={sesFields[field.key] ?? ""}
+                  onChange={(e) => setSesFields((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                  aria-describedby={field.help ? `byok-ses-${field.key}-help` : undefined}
+                />
+                {field.help && (
+                  <p id={`byok-ses-${field.key}-help`} className="mt-1 text-xs text-muted-foreground">{field.help}</p>
+                )}
+              </div>
+            )) : <div>
               <Label htmlFor="byok-key">Key</Label>
               <Input
                 id="byok-key"
@@ -369,7 +409,7 @@ export default function ByokSettingsPage() {
                 value={plaintext}
                 onChange={(e) => setPlaintext(e.target.value)}
               />
-            </div>
+            </div>}
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <Label htmlFor="byok-validate" className="text-sm">
@@ -392,10 +432,10 @@ export default function ByokSettingsPage() {
             </Button>
             <Button
               onClick={() => {
-                if (!openChannel || !plaintext) return;
-                setMutation.mutate({ channel: openChannel, plaintext, requireValidation });
+                if (!openChannel || !toSave) return;
+                setMutation.mutate({ channel: openChannel, plaintext: toSave, requireValidation });
               }}
-              disabled={!plaintext || setMutation.isPending}
+              disabled={!toSave || setMutation.isPending}
             >
               {setMutation.isPending ? "Saving…" : "Save credential"}
             </Button>

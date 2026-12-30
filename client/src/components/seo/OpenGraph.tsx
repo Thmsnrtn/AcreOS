@@ -32,8 +32,8 @@ export function OpenGraph({
   title,
   description,
   type = "website",
-  image = `${APP_ORIGIN}/images/eighty-chains-share.png`,
-  imageAlt = "The Eighty Chains logo on forest green",
+  image = `${APP_ORIGIN}/images/brand-share.png`,
+  imageAlt = "The RangeMeridian logo on forest green",
 }: OpenGraphProps) {
   useEffect(() => {
     const head = document.head;

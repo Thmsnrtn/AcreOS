@@ -1,5 +1,5 @@
 /**
- * Eighty Chains public landing page.
+ * RangeMeridian public landing page.
  *
  * Composes the homestead-palette, serif-display landing per the
  * /acreos-landing/ prototype (sections-1.jsx, sections-2.jsx,
@@ -62,7 +62,7 @@ import "./landing/landing.css";
  * (shared/pax-glossary.ts is the customer-facing wording of the same rule).
  */
 const PAGE_DESCRIPTION =
-  "Eighty Chains is the operating system for property investors — deepest in land: land flippers, note investors, wholesalers, tax-delinquent buyers, and buy-and-hold landlords. Run comps, send mail, draft replies, and track every deal through closing — Pax does the work and every message waits for your tap.";
+  "RangeMeridian is the operating system for property investors — deepest in land: land flippers, note investors, wholesalers, tax-delinquent buyers, and buy-and-hold landlords. Run comps, send mail, draft replies, and track every deal through closing — Pax does the work and every message waits for your tap.";
 
 export default function LandingPage() {
   // The page's copy is served as data (/landing-copy.json), loaded
@@ -72,7 +72,7 @@ export default function LandingPage() {
   // error, never a silently-empty public page.
   const { data: copy, error: copyError } = useLandingCopy();
   // Title is intentionally NOT set here — index.html ships the canonical
-  // "Eighty Chains — The Operating System for Property Investors" title and we don't
+  // "RangeMeridian — The Operating System for Property Investors" title and we don't
   // want a flicker between that and a React-set variant on first paint.
   // Other routes still use useDocumentTitle() for their per-page titles.
   usePageDescription(PAGE_DESCRIPTION);
@@ -86,7 +86,7 @@ export default function LandingPage() {
       <SkipToContent />
       <OpenGraph
         url={`${SITE.url}/`}
-        title="Eighty Chains — The Operating System for Property Investors"
+        title="RangeMeridian — The Operating System for Property Investors"
         description={PAGE_DESCRIPTION}
         type="website"
       />

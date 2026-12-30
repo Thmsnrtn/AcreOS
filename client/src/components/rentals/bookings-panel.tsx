@@ -64,6 +64,7 @@ import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Verbs } from "@/lib/labels";
 import { RESERVATION_CHANNELS, RESERVATION_STATUSES } from "@shared/constants/rental";
 import { ImportStaysForm, TurnoverPanel } from "./bookings-tools";
+import { dayForInput, todayForInput } from "@/lib/calendar-date";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -131,16 +132,6 @@ function bpsPercent(bps: number | null | undefined): string {
 function propertyName(p: PropertySummary): string {
   const line = [p.address, p.city, p.state].filter(Boolean).join(", ");
   return line !== "" ? `#${p.id} · ${line}` : `#${p.id} · APN ${p.apn ?? "—"}`;
-}
-
-function isoDaysAgo(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function MetricTile({ label, value, testId }: { label: string; value: string; testId: string }) {
@@ -336,8 +327,8 @@ function StayPnl({ id }: { id: string }) {
 
 export function BookingsPanel() {
   const [propertyId, setPropertyId] = useState<string>("");
-  const [windowStart, setWindowStart] = useState<string>(isoDaysAgo(30));
-  const [windowEnd, setWindowEnd] = useState<string>(todayIso());
+  const [windowStart, setWindowStart] = useState<string>(dayForInput(-30));
+  const [windowEnd, setWindowEnd] = useState<string>(todayForInput());
   const [recording, setRecording] = useState(false);
   const [importing, setImporting] = useState(false);
   const [turnovers, setTurnovers] = useState(false);
@@ -465,7 +456,7 @@ export function BookingsPanel() {
                     <p className="text-micro text-muted-foreground">
                       Occupancy and RevPAR read “—” because this property has no rentable units on record,
                       so there is nothing to measure against. Add a unit on the Units tab to see them —
-                      Eighty Chains will not make up a number.
+                      RangeMeridian will not make up a number.
                     </p>
                   )}
                 </div>

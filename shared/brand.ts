@@ -14,11 +14,11 @@
  */
 
 /** The product's name, in full, wherever a person reads it. */
-export const PRODUCT_NAME = "Eighty Chains";
+export const PRODUCT_NAME = "RangeMeridian";
 
 /**
  * The address the app and the public site share. There is no separate `app.`
- * host. This line changes to "eightychains.com" when that domain answers;
+ * host. This line changes to "rangemeridian.com" when that domain answers;
  * everything below follows it.
  */
 export const MAIN_DOMAIN: string = "acreos.io";
@@ -55,7 +55,6 @@ export const BRAND_EMAIL = {
   alignment: `alignment@${MAIN_DOMAIN}`,
   api: `api@${MAIN_DOMAIN}`,
   alerts: `alerts@${MAIN_DOMAIN}`,
-  unsubscribe: `unsubscribe@${MAIN_DOMAIN}`,
   noReply: `noreply@${MAIN_DOMAIN}`,
   /** Contact given to public-data sources that ask for one. */
   data: `data@${MAIN_DOMAIN}`,

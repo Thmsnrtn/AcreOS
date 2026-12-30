@@ -84,6 +84,13 @@ export function isCalendarDate(value: string | Date | null | undefined): boolean
   return parseCalendarDate(value) !== null;
 }
 
+/** `days` after a `YYYY-MM-DD` day (before it when negative), as `YYYY-MM-DD`. */
+export function addDaysIso(day: string, days: number): string {
+  const d = new Date(day);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 /**
  * The calendar day `now` falls on in `timeZone`, in the form a calendar date is
  * stored (UTC midnight). "Overdue" and "due today" compare a stored date with

@@ -27,9 +27,12 @@ const rehab = {
 
 afterEach(() => emitRehabEvent.mockClear());
 
+// 2026-12-28: the organization's own day comes from the caller; it was UTC's.
+const TODAY = "2026-12-28";
+
 describe("emitRehabStatusChange", () => {
   it("fires rehab.milestone when demo completes, with only real rehab fields", () => {
-    emitRehabStatusChange("demo", { ...rehab, status: "framing" });
+    emitRehabStatusChange("demo", { ...rehab, status: "framing" }, TODAY);
     expect(emitRehabEvent).toHaveBeenCalledTimes(1);
     const [event, orgId, propertyId, data] = emitRehabEvent.mock.calls[0];
     expect(event).toBe("rehab.milestone");
@@ -44,7 +47,7 @@ describe("emitRehabStatusChange", () => {
   });
 
   it("fires rehab.punch_list_complete when the rehab reaches 'listed'", () => {
-    emitRehabStatusChange("punch_list", { ...rehab, status: "listed" });
+    emitRehabStatusChange("punch_list", { ...rehab, status: "listed" }, TODAY);
     expect(emitRehabEvent).toHaveBeenCalledTimes(1);
     const [event, , , data] = emitRehabEvent.mock.calls[0];
     expect(event).toBe("rehab.punch_list_complete");
@@ -55,9 +58,9 @@ describe("emitRehabStatusChange", () => {
   });
 
   it("no-ops on a non-transition (same status) and on unrelated transitions", () => {
-    emitRehabStatusChange("framing", { ...rehab, status: "framing" }); // same
-    emitRehabStatusChange(null, { ...rehab, status: "framing" }); // no pre-image
-    emitRehabStatusChange("framing", { ...rehab, status: "drywall" }); // mid-build, no template
+    emitRehabStatusChange("framing", { ...rehab, status: "framing" }, TODAY); // same
+    emitRehabStatusChange(null, { ...rehab, status: "framing" }, TODAY); // no pre-image
+    emitRehabStatusChange("framing", { ...rehab, status: "drywall" }, TODAY); // mid-build, no template
     expect(emitRehabEvent).not.toHaveBeenCalled();
   });
 
@@ -67,7 +70,7 @@ describe("emitRehabStatusChange", () => {
       status: "framing",
       spentTotalCents: null,
       budgetTotalCents: null,
-    });
+    }, TODAY);
     const [, , , data] = emitRehabEvent.mock.calls[0];
     expect(data.actualSpend).toBeNull();
     expect(data.plannedSpend).toBeNull();

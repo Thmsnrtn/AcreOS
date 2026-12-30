@@ -206,12 +206,12 @@ describe("BH drill 2 — rent collection refuses in plain words, with no platfor
     expect(r).toEqual({ ok: true, processor: { accountId: "acct_SYNTHETIC_LANDLORD" } });
   });
 
-  it("no connected account → processor_not_connected, and the operator words say Eighty Chains never collects into its own account", async () => {
+  it("no connected account → processor_not_connected, and the operator words say RangeMeridian never collects into its own account", async () => {
     const r = await resolveOrgCardProcessor(7, deps({ getConnectedAccountId: async () => null }));
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.reason).toBe("processor_not_connected");
-      expect(r.operatorMessage).toMatch(/Eighty Chains never collects your customers' payments into its own account/);
+      expect(r.operatorMessage).toMatch(/RangeMeridian never collects your customers' payments into its own account/);
       expect(r.borrowerMessage).toMatch(/No card was charged/);
     }
   });
@@ -545,7 +545,7 @@ describe("BH drill 3 — the real support switch: the four reads run and ground 
     expect(r.success).toBe(true);
     expect(r.data.totals).toMatchObject({ chargedCents: 155_000, paidCents: 50_000, openBalanceCents: 105_000, overdueCents: 105_000 });
     expect(r.data.allocations[0]).toMatchObject({ appliedToRentCents: 45_000, appliedToLateFeeCents: 5_000 });
-    expect(r.data.coverage).toContain("not money that may have moved outside Eighty Chains");
+    expect(r.data.coverage).toContain("not money that may have moved outside RangeMeridian");
   });
 
   it("the underwriting read returns the frozen decision; absence is stated, not reconstructed", async () => {

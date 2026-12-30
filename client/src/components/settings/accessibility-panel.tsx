@@ -154,7 +154,7 @@ export function AccessibilityPanel() {
             <CardTitle>Motion</CardTitle>
           </div>
           <CardDescription>
-            Eighty Chains follows your device's reduce-motion setting automatically. Switch this on to
+            RangeMeridian follows your device's reduce-motion setting automatically. Switch this on to
             reduce motion here regardless of the device.
           </CardDescription>
         </CardHeader>

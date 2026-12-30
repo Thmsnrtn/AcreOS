@@ -61,7 +61,7 @@
  */
 
 import { Router, type Response } from "express";
-import { and, eq, gte, sql, isNull } from "drizzle-orm";
+import { and, eq, gte, sql, isNull, max } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
 import { storage } from "./storage";
@@ -247,8 +247,9 @@ async function readRunsOnItsOwn(orgId: number, startOfToday: Date, now: Date) {
     .where(eq(workflows.organizationId, orgId));
   const activeWorkflows = wfRows.filter((w) => w.isActive);
   const liveWorkflows = activeWorkflows.filter((w) => isLiveWorkflowTriggerEvent(String(w.trigger?.event ?? "")));
+  // max(), not a raw sql template: only max() turns the stored time into a Date.
   const [lastRun] = await db
-    .select({ at: sql<Date | null>`max(${workflowRuns.startedAt})` })
+    .select({ at: max(workflowRuns.startedAt) })
     .from(workflowRuns)
     .innerJoin(workflows, eq(workflowRuns.workflowId, workflows.id))
     .where(eq(workflows.organizationId, orgId));
@@ -258,7 +259,7 @@ async function readRunsOnItsOwn(orgId: number, startOfToday: Date, now: Date) {
   const [seq] = await db
     .select({
       active: sql<number>`count(*) filter (where ${sequenceEnrollments.status} = 'active')::int`,
-      lastSendAt: sql<Date | null>`max(${sequenceEnrollments.lastStepSentAt})`,
+      lastSendAt: max(sequenceEnrollments.lastStepSentAt),
     })
     .from(sequenceEnrollments)
     .innerJoin(campaignSequences, eq(sequenceEnrollments.sequenceId, campaignSequences.id))
@@ -279,7 +280,7 @@ async function readRunsOnItsOwn(orgId: number, startOfToday: Date, now: Date) {
   // Lead scoring: the last lead the job scored, and how many today.
   const [scoring] = await db
     .select({
-      lastRanAt: sql<Date | null>`max(${leads.lastScoreAt})`,
+      lastRanAt: max(leads.lastScoreAt),
       rescoredToday: sql<number>`count(*) filter (where ${leads.lastScoreAt} >= ${startOfToday})::int`,
     })
     .from(leads)

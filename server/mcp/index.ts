@@ -1,7 +1,7 @@
 /**
- * Eighty Chains MCP Server
+ * RangeMeridian MCP Server
  *
- * Exposes Eighty Chains property intelligence as MCP tools so Claude Desktop
+ * Exposes RangeMeridian property intelligence as MCP tools so Claude Desktop
  * (or any MCP-compatible host) can perform live land-data lookups,
  * property enrichments, and portfolio queries on behalf of users.
  *
@@ -18,6 +18,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { dataSourceBroker } from "../services/data-source-broker.js";
 import { propertyEnrichmentService } from "../services/propertyEnrichment.js";
+import { attributionFor } from "../services/providers/data-licenses.js";
 import { storage } from "../storage.js";
 import { activeNoteTotals } from "../storage/bookAggregates";
 import {
@@ -76,7 +77,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   const grantedScopes = options.scopes ?? [];
 
   const server = new McpServer({
-    name: "Eighty Chains",
+    name: "RangeMeridian",
     version: "1.0.0",
   });
 
@@ -231,7 +232,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
     async ({ latitude, longitude }) => {
       try {
         const result = await dataSourceBroker.lookup("natural_hazards", { latitude, longitude });
-        return ok(result.data, "Natural Hazards assessment:");
+        return ok(result.data, "Recent hazard events and mapped flood zone (events are not a risk rating):");
       } catch (e: any) {
         return err(e.message);
       }
@@ -419,6 +420,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
           category: data.category,
           type: data.type,
           source: "OpenStreetMap Nominatim",
+          attribution: attributionFor("OpenStreetMap"),
         }, "Reverse geocode result:");
       } catch (e: any) {
         return err(e.message);
@@ -456,6 +458,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
             address: r.address,
             type: r.type,
             source: "OpenStreetMap Nominatim",
+            attribution: attributionFor("OpenStreetMap"),
           })),
           `Geocode results for "${address}":`
         );
@@ -489,7 +492,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // authenticated session binding so a caller can never pick another org.
   tool(
     "search_properties",
-    "Search properties in your Eighty Chains organization's portfolio by state, county, status, or free-text. Returns a list of matching properties.",
+    "Search properties in your RangeMeridian organization's portfolio by state, county, status, or free-text. Returns a list of matching properties.",
     {
       state: z.string().optional().describe("Filter by state (two-letter code)"),
       county: z.string().optional().describe("Filter by county name"),
@@ -529,7 +532,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // ── 19. Get Property Details ──────────────────────────────────────────────
   tool(
     "get_property",
-    "Get full details for a specific property by ID within your Eighty Chains organization.",
+    "Get full details for a specific property by ID within your RangeMeridian organization.",
     {
       propertyId: z.number(),
     },
@@ -548,7 +551,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // ── 20. Search Leads ──────────────────────────────────────────────────────
   tool(
     "search_leads",
-    "Search leads/sellers in your Eighty Chains organization by state, county, lead score range, or status.",
+    "Search leads/sellers in your RangeMeridian organization by state, county, lead score range, or status.",
     {
       state: z.string().optional(),
       county: z.string().optional(),
@@ -584,7 +587,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // ── 21. Get Deals ─────────────────────────────────────────────────────────
   tool(
     "get_deals",
-    "Retrieve active deals in your Eighty Chains organization's pipeline. Optionally filter by stage.",
+    "Retrieve active deals in your RangeMeridian organization's pipeline. Optionally filter by stage.",
     {
       stage: z.string().optional().describe("Pipeline stage filter (e.g. due_diligence, offer, closed)"),
       limit: z.number().optional().default(20),
@@ -612,7 +615,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // ── 22. Portfolio Summary ─────────────────────────────────────────────────
   tool(
     "get_portfolio_summary",
-    "Get a high-level summary of your organization's Eighty Chains portfolio: lead counts, property counts, deal pipeline, active seller-financed notes, and monthly cash flow.",
+    "Get a high-level summary of your organization's RangeMeridian portfolio: lead counts, property counts, deal pipeline, active seller-financed notes, and monthly cash flow.",
     {},
     async () => {
       try {
@@ -748,7 +751,7 @@ export function createMcpServer(options: McpServerOptions = {}) {
   // ── 28. FEMA National Risk Index ─────────────────────────────────────────
   tool(
     "get_fema_nri",
-    "Get the official FEMA National Risk Index hazard risk ratings for a location. Returns composite risk score plus individual ratings for riverine flood, hurricane, tornado, hail, wildfire, lightning, earthquake, and drought at the county level. Free – no API key required.",
+    "Get the official FEMA National Risk Index hazard risk ratings for a location. Returns composite risk score plus individual ratings for inland flood, hurricane, tornado, hail, wildfire, lightning, earthquake, and drought at the county level. Free – no API key required.",
     {
       latitude: z.number().describe("Decimal latitude"),
       longitude: z.number().describe("Decimal longitude"),
@@ -802,6 +805,6 @@ if (process.argv[1]?.endsWith("mcp/index.ts") || process.argv[1]?.endsWith("mcp/
   });
   const transport = new StdioServerTransport();
   server.connect(transport).then(() => {
-    process.stderr.write("[Eighty Chains MCP] Server running on stdio\n");
+    process.stderr.write("[RangeMeridian MCP] Server running on stdio\n");
   });
 }

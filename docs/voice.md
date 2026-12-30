@@ -1,4 +1,4 @@
-# Eighty Chains Voice & Microcopy Standards
+# RangeMeridian Voice & Microcopy Standards
 
 The voice rules below are binding for all customer-facing surfaces (dashboards, modals,
 empty states, toasts, marketing pages). Founder-only surfaces (`/founder*`) follow the
@@ -12,19 +12,17 @@ positioning work, and `docs/exhaustive-completion/_ACTION-PLAN.md`.
 
 ## 0. The product's name
 
-- **Eighty Chains.** Two words, both capitalized, always spelled out. Never "80
-  Chains," "EightyChains" or "EC" in anything a person reads. It takes a singular
-  verb ("Eighty Chains keeps every note") and a plain apostrophe ("Eighty Chains'
-  own record").
-- **Tagline:** "Every deal, squared away."
+- **RangeMeridian.** One word, capital R and capital M. Never "Range Meridian,"
+  "Rangemeridian," "Range" or "RM" in anything a person reads. It takes a singular
+  verb ("RangeMeridian keeps every note") and an ordinary possessive
+  ("RangeMeridian's own record").
+- **Tagline:** "Know where you stand."
 - **One line:** "Leads, parcels, offers and notes in one place, for independent
   land investors."
-- **When someone asks about the name:** "Eighty chains make a mile. It's how land
-  was measured."
-- **Don't lean on the joke.** No "chained to your desk," "off the chain" or
-  "unchain your deals." Say what the name means once, then drop it.
-- **Pictures:** parcels, plats, fields and survey marks. No steel chain, padlock
-  or barbed wire.
+- **When someone asks about the name:** "Ranges and meridians are the lines
+  American land is measured from."
+- **Pictures:** parcels, plats, fields and survey marks. No globes, compasses or
+  mountain ranges.
 - The assistant is **Pax**.
 - White-label pages and mail show the customer's brand and never ours.
 

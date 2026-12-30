@@ -41,11 +41,13 @@ import { lateFeeAssessments, paymentApplications, type PaymentApplication } from
 import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
 import { openInstallmentCredit } from "../notes/servicedPaymentAllocation";
 import { acquiredNotes, notePayments, type AcquiredNote } from "@shared/schema/notes-vertical";
-import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
 import { installmentDueCents, installmentsDueCents } from "@shared/notes/installmentDue";
+import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
+import { boughtPaymentsDueCents } from "@shared/notes/paymentEscrow";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
@@ -99,7 +101,7 @@ export interface StatementSkip {
  * date is not.
  */
 export const DUE_DATE_REFUSAL_CITATION =
-  "12 C.F.R. §1026.41(d)(1) — the payment due date is a required disclosure; Eighty Chains refuses to state a due date it cannot derive from the note's own schedule.";
+  "12 C.F.R. §1026.41(d)(1) — the payment due date is a required disclosure; RangeMeridian refuses to state a due date it cannot derive from the note's own schedule.";
 
 function noDerivableDueDateReason(
   noteTable: "notes" | "acquired_notes",
@@ -167,7 +169,7 @@ export async function generateStatementsForCycle(
   // The stored cycle_end stays a date (toISOString().slice(0, 10)).
   //
   // Rationale: §1026.41 doesn't dictate cycle boundaries — they're set
-  // by the loan's terms. Eighty Chains' `notes` table assumes monthly cycles
+  // by the loan's terms. RangeMeridian's `notes` table assumes monthly cycles
   // (matches the `monthlyPayment` field name + the amortization
   // schedule generator). When we add bi-weekly or quarterly cycles,
   // the cycleStart/cycleEnd computation moves to a per-loan helper.
@@ -182,7 +184,7 @@ export async function generateStatementsForCycle(
   // This block used to read: "Next month's due date = first of next month
   // (we'll override per-loan when the note has a non-default
   // payment_due_day, below)." That override was never written. The result
-  // was that every §1026.41 periodic statement Eighty Chains produced told the
+  // was that every §1026.41 periodic statement RangeMeridian produced told the
   // borrower their payment was due on the 1st of next month — a wrong date
   // on a legally-required consumer disclosure, for every borrower whose
   // note says anything else — and `deliveryDeadline` (the §1026.41(b)(2)
@@ -199,7 +201,7 @@ export async function generateStatementsForCycle(
 
   // Pull the org's OPEN loans. §1026.41 covers closed-end
   // consumer-purpose dwelling loans. We filter on the open-note
-  // population (stored "active" OR "delinquent") as the Eighty Chains-side
+  // population (stored "active" OR "delinquent") as the RangeMeridian-side
   // proxy. Notes with the seller-financed-land configuration are the
   // customer-facing analog. Beatrice's audit (2026-05-31) confirmed the
   // ATR gate covers entry into this set.
@@ -226,15 +228,15 @@ export async function generateStatementsForCycle(
   // whether each row generates — most acquired notes will SKIP because
   // their servicingArrangement defaults to 'passive_holder'. The skip
   // ledger captures every skip with its §-citation for examiner audit.
-  // Pull only rows in active servicing states; paid-off / sold notes
-  // never owe a current statement.
+  // An ended note (paid off, sold, foreclosed, written off) gets no
+  // monthly statement.
   const activeAcquiredNotes = await db
     .select()
     .from(acquiredNotes)
     .where(
       and(
         eq(acquiredNotes.organizationId, organizationId),
-        sql`${acquiredNotes.status} NOT IN ('paid_off', 'sold')`,
+        notInArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES]),
         options.loansAsOf ? lte(acquiredNotes.createdAt, options.loansAsOf) : undefined,
       ),
     );
@@ -268,7 +270,7 @@ export async function generateStatementsForCycle(
 
   for (const loan of activeLoans) {
     try {
-      // Originated notes: predicate always returns qualifies=true (Eighty Chains
+      // Originated notes: predicate always returns qualifies=true (RangeMeridian
       // is the servicer by construction for this vertical). The skip
       // ledger therefore only writes for acquired notes in this commit.
       const predicate = await qualifiesForRegZStatement(
@@ -684,7 +686,7 @@ async function generateOneStatement(input: GenerateOneInput): Promise<boolean> {
     principalBalanceCents: fields.principalBalanceCents,
     interestRateBps: fields.interestRateBps,
     payoffCents: fields.payoffCents,
-    prepaymentPenaltyDisclosed: false, // Eighty Chains notes carry no prepayment penalty
+    prepaymentPenaltyDisclosed: false, // RangeMeridian notes carry no prepayment penalty
     pastPaymentBreakdown: fields.pastPaymentBreakdown,
     ytdPrincipalCents: fields.ytd.principalCents,
     ytdInterestCents: fields.ytd.interestCents,
@@ -989,9 +991,36 @@ async function paymentsForStatement(
     .orderBy(asc(paymentApplications.appliedAt));
 }
 
-function paymentLabel(p: PaymentApplication, cycleStart: Date): string {
-  const label = p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
-  return p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label;
+/**
+ * The money one application row says came in: the plain sum. A row splits what
+ * was paid across these buckets, and the held one is negative when earlier held
+ * money is applied (nothing new came in) or when a payment is taken back.
+ */
+function receivedCents(p: PaymentApplication): number {
+  return appliedToLoanCents(p) + p.appliedToSuspenseCents;
+}
+
+function appliedToLoanCents(p: PaymentApplication): number {
+  return p.appliedToPrincipalCents + p.appliedToInterestCents + p.appliedToEscrowCents + p.appliedToFeesCents;
+}
+
+/** One application row as the borrower reads it. Both loan books print this. */
+function transactionLine(p: PaymentApplication, cycleStart: Date) {
+  const received = receivedCents(p);
+  // Held money put toward the loan: worth a line, at what was applied, though none of it is new.
+  const released = received === 0 && p.appliedToSuspenseCents < 0;
+  // The same money taken back off the loan and held again.
+  const heldAgain = received === 0 && p.appliedToSuspenseCents > 0;
+  const label = released ? "Held money applied"
+    : received < 0 || heldAgain ? "Payment reversed"
+      : p.appliedToSuspenseCents > 0 ? "Partial payment (held)" : "Payment received";
+  const heldOnly = appliedToLoanCents(p) === 0 && p.appliedToSuspenseCents !== 0;
+  return {
+    date: new Date(p.appliedAt).toISOString().slice(0, 10),
+    label: p.appliedAt < cycleStart ? `${label}, recorded after your last statement` : label,
+    amountCents: released || heldAgain ? appliedToLoanCents(p) : received,
+    appliedTo: heldOnly || (p.appliedToSuspenseCents > 0 && !heldAgain) ? "suspense" : "principal/interest",
+  };
 }
 
 async function computeStatementFields(
@@ -1056,24 +1085,9 @@ async function computeStatementFields(
     pastPaymentBreakdown.escrowCents += p.appliedToEscrowCents;
     pastPaymentBreakdown.feesCents += p.appliedToFeesCents;
     pastPaymentBreakdown.unappliedCents += p.appliedToSuspenseCents;
-    pastPaymentBreakdown.totalReceivedCents +=
-      p.appliedToPrincipalCents +
-      p.appliedToInterestCents +
-      p.appliedToEscrowCents +
-      p.appliedToFeesCents +
-      Math.max(p.appliedToSuspenseCents, 0);
+    pastPaymentBreakdown.totalReceivedCents += receivedCents(p);
 
-    transactions.push({
-      date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: paymentLabel(p, cycleStart),
-      amountCents:
-        p.appliedToPrincipalCents +
-        p.appliedToInterestCents +
-        p.appliedToEscrowCents +
-        p.appliedToFeesCents +
-        Math.max(p.appliedToSuspenseCents, 0),
-      appliedTo: p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
-    });
+    transactions.push(transactionLine(p, cycleStart));
   }
 
   // YTD totals: sum from Jan 1 to cycleEnd. One query.
@@ -1273,10 +1287,11 @@ export function buildAcquiredDelinquencyInfo(input: {
     "daysDelinquent" | "delinquencyStatus" | "paymentDueDay"
   >;
   oldestUnpaidDueDate: Date;
-  paymentAmountCents: number;
+  /** What this many monthly payments ask for, never more than is left. */
+  owedForCents: (payments: number) => number;
   asOfDate: Date;
 }): ComputedFields["delinquencyInfo"] {
-  const { note, oldestUnpaidDueDate, paymentAmountCents, asOfDate } = input;
+  const { note, oldestUnpaidDueDate, owedForCents, asOfDate } = input;
 
   const daysDelinquent = note.daysDelinquent;
   const status = note.delinquencyStatus;
@@ -1296,7 +1311,7 @@ export function buildAcquiredDelinquencyInfo(input: {
   return {
     daysDelinquent,
     delinquentSinceDate: oldestUnpaidDueDate.toISOString().slice(0, 10),
-    totalAmountDelinquentCents: periodsUnpaid * paymentAmountCents,
+    totalAmountDelinquentCents: owedForCents(periodsUnpaid),
     housingCounselorPhone: HUD_HOUSING_COUNSELOR_PHONE,
     housingCounselorUrl: HUD_HOUSING_COUNSELOR_URL,
     riskOfForeclosureNotice: daysDelinquent >= 90,
@@ -1358,24 +1373,9 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     pastPaymentBreakdown.escrowCents += p.appliedToEscrowCents;
     pastPaymentBreakdown.feesCents += p.appliedToFeesCents;
     pastPaymentBreakdown.unappliedCents += p.appliedToSuspenseCents;
-    pastPaymentBreakdown.totalReceivedCents +=
-      p.appliedToPrincipalCents +
-      p.appliedToInterestCents +
-      p.appliedToEscrowCents +
-      p.appliedToFeesCents +
-      Math.max(p.appliedToSuspenseCents, 0);
+    pastPaymentBreakdown.totalReceivedCents += receivedCents(p);
 
-    transactions.push({
-      date: new Date(p.appliedAt).toISOString().slice(0, 10),
-      label: paymentLabel(p, cycleStart),
-      amountCents:
-        p.appliedToPrincipalCents +
-        p.appliedToInterestCents +
-        p.appliedToEscrowCents +
-        p.appliedToFeesCents +
-        Math.max(p.appliedToSuspenseCents, 0),
-      appliedTo: p.appliedToSuspenseCents > 0 ? "suspense" : "principal/interest",
-    });
+    transactions.push(transactionLine(p, cycleStart));
   }
 
   const ytdStart = new Date(Date.UTC(cycleStart.getUTCFullYear(), 0, 1));
@@ -1396,13 +1396,15 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
       ),
     );
 
-  const amountDueCents = note.paymentAmountCents;
+  // The last payment asks for what is left, not a full month's payment.
+  const amountDueCents = boughtPaymentsDueCents(note, 1);
+  const escrowDueCents = Math.min(note.paymentEscrowCents ?? 0, amountDueCents);
   const principalBalanceCents = note.currentBalanceCents;
   const interestRateBps = note.interestRateBps;
   const upcomingInterest = Math.round(
     (principalBalanceCents * interestRateBps) / (10_000 * 12),
   );
-  const upcomingPrincipal = Math.max(0, amountDueCents - upcomingInterest);
+  const upcomingPrincipal = Math.max(0, amountDueCents - escrowDueCents - upcomingInterest);
   const payoffCents = principalBalanceCents + upcomingInterest;
 
   // §1026.41(d)(8) delinquency block.
@@ -1420,7 +1422,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
   const delinquencyInfo = buildAcquiredDelinquencyInfo({
     note,
     oldestUnpaidDueDate: nextDueDate,
-    paymentAmountCents: amountDueCents,
+    owedForCents: (payments) => boughtPaymentsDueCents(note, payments),
     asOfDate,
   });
 
@@ -1437,7 +1439,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     paymentApplicationExplanation: {
       principalCents: upcomingPrincipal,
       interestCents: upcomingInterest,
-      escrowCents: 0,
+      escrowCents: escrowDueCents,
       feesCents: 0,
     },
     principalBalanceCents,

@@ -86,7 +86,7 @@ export function ParcelFactsPanel({ state, county, apn }: { state: string; county
           ? c.refusalReason
           : c && c.status !== "not_requested"
             ? `This county is being loaded (${c.parcelsStored} parcels so far).`
-            : "Eighty Chains has not loaded this county's free parcel data yet."}
+            : "RangeMeridian has not loaded this county's free parcel data yet."}
       </p>
     );
   }

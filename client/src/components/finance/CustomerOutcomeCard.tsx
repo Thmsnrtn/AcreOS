@@ -49,7 +49,7 @@ export function CustomerOutcomeCard() {
             <p className="text-xs text-muted-foreground">{dealsLabel} · {closedStage}</p>
             <p className="text-2xl font-semibold tabular-nums" data-testid="outcome-deals-closed">{o.dealsClosed.total}</p>
             <p className="text-xs text-muted-foreground">
-              {o.dealsClosed.acquisitions} bought · {o.dealsClosed.dispositions} sold
+              {o.dealsClosed.acquisitions} bought · {o.dealsClosed.dispositions} sold{o.dealsClosed.assigned > 0 && ` · ${o.dealsClosed.assigned} assigned`}
             </p>
           </div>
           <div>

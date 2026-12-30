@@ -55,7 +55,7 @@ function fmtTime(iso: string | null): string {
 }
 
 export default function AccountSecurityPage() {
-  useDocumentTitle("Security — Eighty Chains");
+  useDocumentTitle("Security — RangeMeridian");
   const { toast } = useToast();
 
   const summary = useQuery<SecuritySummary>({

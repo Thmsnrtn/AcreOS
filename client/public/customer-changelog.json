@@ -101,7 +101,7 @@
       {
         "type": "improved",
         "title": "Auto-resolve review panel",
-        "body": "When Eighty Chains finishes a task on your behalf, cascade candidates (related follow-ups it could resolve too) now surface in a dedicated panel so you stay in control of the chain."
+        "body": "When RangeMeridian finishes a task on your behalf, cascade candidates (related follow-ups it could resolve too) now surface in a dedicated panel so you stay in control of the chain."
       }
     ]
   },
@@ -133,7 +133,7 @@
       {
         "type": "improved",
         "title": "Decisions Inbox for any user",
-        "body": "The autonomous-decision review queue is no longer founder-only. Every authenticated user can now see and approve the decisions Eighty Chains is queuing on their org's behalf."
+        "body": "The autonomous-decision review queue is no longer founder-only. Every authenticated user can now see and approve the decisions RangeMeridian is queuing on their org's behalf."
       },
       {
         "type": "fixed",
@@ -169,13 +169,13 @@
     "changes": [
       {
         "type": "added",
-        "title": "Eighty Chains v6 — Land Investor positioning",
+        "title": "RangeMeridian v6 — Land Investor positioning",
         "body": "We re-grounded the product around Land Investors specifically — pricing tiers, copy, dashboards, and onboarding all speak to the actual workflow of acquiring, financing, and selling land at scale."
       },
       {
         "type": "added",
         "title": "Document signing",
-        "body": "Prepare purchase agreements, deeds, and financing notes for signature inside Eighty Chains. The signing ceremony itself runs on a customer-controlled specialist e-sign rail — Eighty Chains prepares the documents, tracks their status, and keeps the sealed record."
+        "body": "Prepare purchase agreements, deeds, and financing notes for signature inside RangeMeridian. The signing ceremony itself runs on a customer-controlled specialist e-sign rail — RangeMeridian prepares the documents, tracks their status, and keeps the sealed record."
       }
     ]
   },

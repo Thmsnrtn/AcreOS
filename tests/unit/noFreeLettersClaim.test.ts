@@ -1,12 +1,12 @@
 /**
- * Eighty Chains never mails anything free.
+ * RangeMeridian never mails anything free.
  *
  * Founder decisions 2026-10-17 A + B (server/services/mail/mailLane.ts):
- * physical mail goes out on the org's OWN Lob/PostGrid key, or on Eighty Chains house
+ * physical mail goes out on the org's OWN Lob/PostGrid key, or on RangeMeridian house
  * mail paid ONLY from PURCHASED credits — never a trial, a grant or the
  * monthly pool. The free plan's lifetime allowance of 5 letters
  * (FREE_TIER_LIFETIME_PIECES) is a CEILING on how many pieces a free org may
- * queue; it is not postage Eighty Chains gives away. Copy that says "your first 5
+ * queue; it is not postage RangeMeridian gives away. Copy that says "your first 5
  * letters mailed free" / "5 letters free" / "pieces are on us" is therefore
  * false.
  *
@@ -14,7 +14,7 @@
  * customer-copy roots with the TypeScript compiler API (so a comment that
  * records what was removed is never read as the claim) and fails on any
  * literal that pairs "free" (or "on us", "complimentary", "no charge") with
- * letters / postcards / mail / pieces as something Eighty Chains gives away. The
+ * letters / postcards / mail / pieces as something RangeMeridian gives away. The
  * phrase "free plan" is a plan name, not a gift, and is allowed.
  *
  * POPULATION: COPY_ROOTS below is the enumeration. Each member has a vacuity
@@ -165,7 +165,7 @@ describe("no customer copy offers mail as free (founder decisions 2026-10-17 A +
       const files = walk(root, CODE_EXT);
       expect(files.length, `${root} yielded no source files — the path or extension predicate went blind`).toBeGreaterThan(0);
       const offenders = files.flatMap((f) => claimsInCodeFile(f).map((l) => `${f}: ${l.slice(0, 140)}`));
-      expect(offenders, `Customer copy must not call mail free — Eighty Chains mails nothing free:\n${offenders.join("\n")}`).toEqual([]);
+      expect(offenders, `Customer copy must not call mail free — RangeMeridian mails nothing free:\n${offenders.join("\n")}`).toEqual([]);
     });
   }
 

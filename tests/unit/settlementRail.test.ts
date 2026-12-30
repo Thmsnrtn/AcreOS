@@ -96,6 +96,8 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
     lenderName: "Acme Note Fund LLC",
     borrowerName: null,
     propertyAddress: "12 Oak St, Austin, TX 78701",
+    // 2026-12-28: the letter carries the lender's own day, passed in; it was UTC's.
+    letterDate: "2026-11-18",
     paymentInstructions: null,
   });
 
@@ -103,6 +105,7 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
     expect(artifact.html).toContain("$120,556.00");
     expect(artifact.html).toContain("$27.95");
     expect(artifact.html).toContain("2026-11-20");
+    expect(artifact.html).toContain("2026-11-18");
     expect(artifact.html).toContain("Pat Borrower"); // falls back to the quote's recorded payer
     expect(artifact.html).toContain("N-1042");
   });
@@ -114,7 +117,7 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
   });
 
   it("states the no-custody line when the lender supplied no instructions", () => {
-    expect(artifact.html).toContain("Eighty Chains does not receive or hold payoff funds");
+    expect(artifact.html).toContain("RangeMeridian does not receive or hold payoff funds");
   });
 
   it("uses the lender's own instructions verbatim when supplied", () => {
@@ -123,10 +126,11 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
       lenderName: "Acme Note Fund LLC",
       borrowerName: "Pat Borrower",
       propertyAddress: null,
+      letterDate: "2026-11-18",
       paymentInstructions: "Wire to Acme Note Fund, account on file with escrow.",
     });
     expect(withInstructions.html).toContain("Wire to Acme Note Fund, account on file with escrow.");
-    expect(withInstructions.html).not.toContain("Eighty Chains does not receive or hold payoff funds");
+    expect(withInstructions.html).not.toContain("RangeMeridian does not receive or hold payoff funds");
   });
 
   it("produces a real PDF artifact named for the note + quote", () => {
@@ -148,6 +152,7 @@ describe("N-2 lien release — the satisfaction paper", () => {
     originalRecordingDate: "2021-03-04",
     noteDate: "2021-03-01",
     payoffDate: "2026-11-20",
+    releaseDate: "2026-11-21",
   });
 
   it("names the parties, the property and the original instrument", () => {
@@ -168,7 +173,7 @@ describe("N-2 lien release — the satisfaction paper", () => {
     expect(artifact.pdf.subarray(0, 4).toString("latin1")).toBe("%PDF");
   });
 
-  // Bar (f) N-G4: a recordable instrument Eighty Chains drafts carries the same
+  // Bar (f) N-G4: a recordable instrument RangeMeridian drafts carries the same
   // standing document legend as the deed and note generators.
   it("carries the standing document legend, after the notary block", () => {
     expect(artifact.html).toContain(escapeForHtml(DISCLAIMER_DOCUMENT_TEMPLATE));

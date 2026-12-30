@@ -143,8 +143,8 @@ describe("detectOptKeyword — CTIA STOP/START detection", () => {
 
   // A bare YES used to be 'opt_in' and re-subscribed a lead who had sent STOP.
   // The carrier still treats YES as re-subscribe, so it is detected — as a
-  // carrier-level signal Eighty Chains records but never applies (see tcpaCompliance).
-  it("a bare YES is a carrier-level opt-in, not an Eighty Chains re-subscribe", () => {
+  // carrier-level signal RangeMeridian records but never applies (see tcpaCompliance).
+  it("a bare YES is a carrier-level opt-in, not a RangeMeridian re-subscribe", () => {
     for (const raw of ["yes", "YES", "Yes!"]) {
       expect(detectOptKeyword(raw), raw).toBe("carrier_opt_in");
     }
@@ -160,7 +160,7 @@ describe("detectOptKeyword — CTIA STOP/START detection", () => {
 
 describe("checkTcpaConsentFromLead — the consent matrix", () => {
   it("blocks every channel when doNotContact is set (even with recorded consent)", () => {
-    const result = checkTcpaConsentFromLead({ doNotContact: true, tcpaConsent: true, optOutDate: null });
+    const result = checkTcpaConsentFromLead({ doNotContact: true, tcpaConsent: true, optOutDate: null, mailOptOutDate: null });
     expect(result.blocked).toBe(true);
     expect(result.canEmail).toBe(false);
     expect(result.canSms).toBe(false);
@@ -174,7 +174,7 @@ describe("checkTcpaConsentFromLead — the consent matrix", () => {
     // suppression list (enforced at emailService's send chokepoint). This
     // test used to pin canEmail: false — email reachability depended on SMS
     // consent, which the founder ruled out.
-    const result = checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: false, optOutDate: null });
+    const result = checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: false, optOutDate: null, mailOptOutDate: null });
     expect(result.blocked).toBe(false);
     expect(result.canDirectMail).toBe(true);
     expect(result.canSms).toBe(false);
@@ -185,14 +185,14 @@ describe("checkTcpaConsentFromLead — the consent matrix", () => {
   it("an opt-out DATE alone blocks every channel, even with consent and no DNC flag", () => {
     // The revocation paths stamp optOutDate; an edit can clear doNotContact
     // and leave it. Read through leadHasOptedOut (leadContactability.ts).
-    const result = checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: true, optOutDate: new Date("2026-09-01T00:00:00Z") });
+    const result = checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: true, optOutDate: new Date("2026-09-01T00:00:00Z"), mailOptOutDate: null });
     expect(result.blocked).toBe(true);
     expect(result.canEmail).toBe(false);
     expect(result.canDirectMail).toBe(false);
   });
 
   it("with WRITTEN consent and no DNC flag: all channels open", () => {
-    expect(checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: true, optOutDate: null, consentSource: "written" })).toMatchObject({
+    expect(checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: true, optOutDate: null, mailOptOutDate: null, consentSource: "written" })).toMatchObject({
       canEmail: true,
       canSms: true,
       canCall: true,
@@ -204,7 +204,7 @@ describe("checkTcpaConsentFromLead — the consent matrix", () => {
   // Founder decision 2026-10-20 #1 — the same predicate as tcpaGateForSms.
   it("with a NON-written grant: everything but SMS", () => {
     for (const consentSource of ["verbal", "admin_manual", "manual", null]) {
-      expect(checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: true, optOutDate: null, consentSource })).toMatchObject({
+      expect(checkTcpaConsentFromLead({ doNotContact: false, tcpaConsent: true, optOutDate: null, mailOptOutDate: null, consentSource })).toMatchObject({
         canEmail: true,
         canSms: false,
         canCall: true,
@@ -216,7 +216,7 @@ describe("checkTcpaConsentFromLead — the consent matrix", () => {
 });
 
 describe("canSendViaChannel / requiresTcpaConsent", () => {
-  const noConsent = { doNotContact: false, tcpaConsent: false, optOutDate: null };
+  const noConsent = { doNotContact: false, tcpaConsent: false, optOutDate: null, mailOptOutDate: null };
 
   it("mirrors the consent matrix per channel with a reason on refusal", () => {
     expect(canSendViaChannel(noConsent, "direct_mail").allowed).toBe(true);
@@ -237,7 +237,7 @@ describe("canSendViaChannel / requiresTcpaConsent", () => {
   });
 
   it("an opted-out lead is unreachable by email even though email needs no TCPA consent", () => {
-    expect(canSendViaChannel({ doNotContact: true, tcpaConsent: false, optOutDate: null }, "email").allowed).toBe(false);
+    expect(canSendViaChannel({ doNotContact: true, tcpaConsent: false, optOutDate: null, mailOptOutDate: null }, "email").allowed).toBe(false);
   });
 
   it("flags exactly the regulated channels as consent-requiring", () => {

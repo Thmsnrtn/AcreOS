@@ -19,7 +19,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { SupportFeedbackModal } from "@/components/support-feedback-modal";
 import { LEGAL_ENTITY_NAME } from "@/lib/legal-entity";
-import { EightyChainsLogo } from "@/components/eighty-chains-logo";
+import { BrandLogo } from "@/components/brand-logo";
 
 export function Footer() {
   // 2026-05-11: replaced dead `mailto:` contact link with the
@@ -40,7 +40,7 @@ export function Footer() {
             className="lp-footer-logo"
             aria-label="Back to top"
           >
-            <EightyChainsLogo size={26} />
+            <BrandLogo size={26} />
           </a>
           <p className="lp-footer-tag">
             The operating system for property investors.
@@ -70,7 +70,7 @@ export function Footer() {
           <div className="lp-footer-col">
             <div className="lp-footer-h">Learn</div>
             <Link href="/learn">Guides by state &amp; county</Link>
-            <Link href="/why">Why Eighty Chains</Link>
+            <Link href="/why">Why RangeMeridian</Link>
             <Link href="/glossary">Glossary</Link>
             <a href="https://acreos.substack.com" target="_blank" rel="noreferrer">Field notes</a>
           </div>

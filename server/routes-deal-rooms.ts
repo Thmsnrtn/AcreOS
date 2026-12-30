@@ -563,7 +563,7 @@ router.post('/:id/nda', asyncHandler(async (req: AuthenticatedRequest, res: Resp
       partyName,
       partyTitle,
       disclosingParty = 'AcreOS Marketplace Seller',
-      effectiveDate = clock.now().toISOString().split('T')[0],
+      effectiveDate = zoneTodayIso(req.organization?.timezone),
     } = req.body;
 
     // Generate a basic NDA document structure
@@ -713,6 +713,7 @@ export default router;
 import type { Express } from 'express';
 import { sql } from 'drizzle-orm';
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 export function registerPublicDealRoomRoute(app: Express): void {
   app.get('/api/public/deal-rooms/:slug', async (req: Request, res: Response) => {

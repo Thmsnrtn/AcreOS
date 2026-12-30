@@ -78,6 +78,7 @@ import { LeadDetailContent } from "@/components/lead-detail-content";
 import { format } from "date-fns";
 import type { SavedView } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 type LeadWithScore = Lead & {
   score: number;
@@ -599,7 +600,7 @@ export function TcpaConsentToggle({ lead }: { lead: Lead }) {
         </label>
         <p className="text-xs text-muted-foreground" data-testid={`text-consent-attestation-scope-${lead.id}`}>
           Your attestation lets you call this lead. A marketing text needs consent the lead gave in writing
-          that Eighty Chains captured, such as their opt-in reply to your text.
+          that RangeMeridian captured, such as their opt-in reply to your text.
         </p>
         <div className="flex items-center gap-2">
           <Button
@@ -793,7 +794,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const leadsLabel = useTerm("entity.lead.plural");
   const leadLabel = useTerm("entity.lead");
   const offerLabel = useTerm("entity.offer");
-  useDocumentTitle(`${leadsLabel} — Eighty Chains`);
+  useDocumentTitle(`${leadsLabel} — RangeMeridian`);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [, setLocation] = useLocation();
@@ -832,7 +833,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   const [isImportOpen, setIsImportOpen] = useState(actionFromUrl === "import");
   const [isTaxDelinquentImportOpen, setIsTaxDelinquentImportOpen] = useState(false);
   // Hank fix — column auto-mapping + APN dedupe importer. Distinct from
-  // the legacy `isImportOpen` dialog, which expects fixed Eighty Chains headers.
+  // the legacy `isImportOpen` dialog, which expects fixed RangeMeridian headers.
   // `?import=1` (Today's first-deal step "Import a list") opens the importer.
   const [isSmartCsvOpen, setIsSmartCsvOpen] = useState(() => new URLSearchParams(searchString).get("import") === "1");
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -923,7 +924,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
       selectedLeads.forEach(lead => {
         csvRows.push([lead.firstName, lead.lastName, lead.email, lead.phone, lead.status].map(escapeCell).join(","));
       });
-      const filename = `leads-export-${new Date().toISOString().split("T")[0]}.csv`;
+      const filename = `leads-export-${todayForInput()}.csv`;
       const blob = new Blob([csvRows.join("\n")], { type: "text/csv" });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");

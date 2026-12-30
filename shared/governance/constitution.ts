@@ -1,5 +1,5 @@
 /**
- * The Eighty Chains Constitution — a machine-readable registry of standing founder
+ * The RangeMeridian Constitution — a machine-readable registry of standing founder
  * decisions and HOW each one is enforced.
  *
  * WHY THIS EXISTS
@@ -29,7 +29,7 @@
 export type InvariantCategory =
   // An absolute standing decision — either founder-only forever (pricing,
   // legal signing, >$500 spends, customer-data deletion) or an outright ban
-  // (customer money never moves on Eighty Chains' own account). Either way it MUST
+  // (customer money never moves on RangeMeridian's own account). Either way it MUST
   // end up machine-enforced; the ratchet in constitution.test.ts counts the
   // ones that aren't.
   | "hard-stop"
@@ -40,7 +40,7 @@ export type InvariantCategory =
   | "rails" // BYO send rails; platform sender for system mail only
   | "ai-surface" // Pax stays ambient, never a separate destination; what it may do on its own and how the customer controls it
   // The governing POSTURE that several hard stops above are instances of.
-  // Not itself a ban: it is the rule that decides which role Eighty Chains takes when
+  // Not itself a ban: it is the rule that decides which role RangeMeridian takes when
   // a new capability is designed, and it carries explicit exceptions.
   | "responsibility-posture";
 
@@ -88,7 +88,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
     id: "posture.minimum-necessary-responsibility",
     title: "Assume only the responsibility the product actually requires",
     statement:
-      "Eighty Chains assumes only the responsibility necessary to provide exceptional property-investment intelligence, orchestration, continuity and governed automation. Where equivalent customer value can be achieved while the CUSTOMER or a SPECIALIST PROVIDER remains the principal, custodian, sender, counterparty or regulated actor, that architecture is preferred. Eighty Chains owns intelligence, canonical context, evidence and provenance, deterministic computation, Decision Memory, policy and orchestration, workflow state, governed automation, receipts and outcome learning. It does not take on custody of customer money, escrow, creditor-of-record status, sender identity where a customer-owned sender is appropriate, contractual counterparty status, licensed professional roles, consumer-reporting roles or regulated professional judgment merely because doing so would be convenient to implement.",
+      "RangeMeridian assumes only the responsibility necessary to provide exceptional property-investment intelligence, orchestration, continuity and governed automation. Where equivalent customer value can be achieved while the CUSTOMER or a SPECIALIST PROVIDER remains the principal, custodian, sender, counterparty or regulated actor, that architecture is preferred. RangeMeridian owns intelligence, canonical context, evidence and provenance, deterministic computation, Decision Memory, policy and orchestration, workflow state, governed automation, receipts and outcome learning. It does not take on custody of customer money, escrow, creditor-of-record status, sender identity where a customer-owned sender is appropriate, contractual counterparty status, licensed professional roles, consumer-reporting roles or regulated professional judgment merely because doing so would be convenient to implement.",
     category: "responsibility-posture",
     source: "Founder direction 2026-08-20 (Minimum Necessary Responsibility)",
     instances: [
@@ -114,11 +114,11 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "defensible, and it is never an argument for weaker platform security, " +
         "weaker tenant isolation, less truthfulness, or more manual approval " +
         "clicks — standing authority, scoped grants, budgets, expiry and " +
-        "revocation are how Eighty Chains stays highly autonomous WITHOUT becoming " +
-        "the customer's business principal. Eighty Chains remains fully responsible " +
+        "revocation are how RangeMeridian stays highly autonomous WITHOUT becoming " +
+        "the customer's business principal. RangeMeridian remains fully responsible " +
         "for the integrity, security, truthfulness and lawful operation of the " +
         "platform itself; this posture allocates ROLES, it does not contract " +
-        "away law that applies to Eighty Chains. " +
+        "away law that applies to RangeMeridian. " +
         "ENFORCEMENT IS INDIRECT AND HONEST ABOUT BEING SO. There is no single " +
         "chokepoint for 'prefer the customer as principal'. What IS checkable " +
         "is that the rulings this posture generated remain in force: " +
@@ -128,13 +128,13 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "THE WORKED EXAMPLE IS ALSO CHECKED, because doctrine with a real " +
         "example survives and doctrine without one rots: atrSafeHarbor.ts is " +
         "Ability-to-Repay under Reg-Z 1026.43 — a credit determination about a " +
-        "HUMAN — and Eighty Chains does not make it. It supplies the eight-factor " +
+        "HUMAN — and RangeMeridian does not make it. It supplies the eight-factor " +
         "checklist, the DTI arithmetic, a REFUSAL when third-party " +
         "verification is missing, and the retention record, while " +
         "ATR_ATTESTATION_TEXT reads 'I certify that I have made a reasonable " +
         "and good faith determination...' and is signed by a named user at the " +
         "customer. The customer stays the creditor. The test asserts that " +
-        "shape still holds, so a change making Eighty Chains the determiner breaks " +
+        "shape still holds, so a change making RangeMeridian the determiner breaks " +
         "the doctrine's own example.",
     },
   },
@@ -229,9 +229,9 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
   },
   {
     id: "hard-stop.no-platform-money-custody",
-    title: "Customer money never moves on Eighty Chains' own account",
+    title: "Customer money never moves on RangeMeridian's own account",
     statement:
-      "Customer money never moves on Eighty Chains' own account. Subscription payments TO Eighty Chains are the only payments Eighty Chains is a party to. Any customer-managed money movement (borrower note payments, rent, escrow, distributions) runs on the customer's OWN connected processor account or is routed out entirely — no platform-account fallback, no application fee, no funds transiting Eighty Chains' balance.",
+      "Customer money never moves on RangeMeridian's own account. Subscription payments TO RangeMeridian are the only payments RangeMeridian is a party to. Any customer-managed money movement (borrower note payments, rent, escrow, distributions) runs on the customer's OWN connected processor account or is routed out entirely — no platform-account fallback, no application fee, no funds transiting RangeMeridian's balance.",
     category: "hard-stop",
     source:
       'CLAUDE.md DO-NOT-DO list; founder ruling 2026-07-29 ("be the rail, not the provider")',
@@ -280,7 +280,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
     id: "hard-stop.ads-founder-only-rail",
     title: "Paid advertising is a founder instrument, never a customer feature",
     statement:
-      "Meta ads run on Eighty Chains' OWN ad account, spending Eighty Chains' own money on Eighty Chains' own advertising, and only the founder may reach them. No customer-facing path to paid advertising exists; if an org is ever to advertise, it runs on the org's OWN connected ad account, exactly as customer money movement must.",
+      "Meta ads run on RangeMeridian's OWN ad account, spending RangeMeridian's own money on RangeMeridian's own advertising, and only the founder may reach them. No customer-facing path to paid advertising exists; if an org is ever to advertise, it runs on the org's OWN connected ad account, exactly as customer money movement must.",
     category: "hard-stop",
     source:
       'Founder ruling 2026-08-13 (BLOCKERS B11): "this was meant for me as the founder to run ads for this AcreOS only. Never for a customer to be able to run their own ads." Resolves the question left open by the 2026-07-29 "be the rail, not the provider" ruling.',
@@ -295,9 +295,9 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
       note:
         "The platform ad account is the MIRROR IMAGE of the ACTUM case, not an " +
         "exception to it: one platform ACTUM_MERCHANT_ID for all orgs meant " +
-        "CUSTOMER money moving on Eighty Chains' account, which is banned; one " +
-        "platform META_AD_ACCOUNT_ID spending EIGHTY CHAINS' money on Eighty Chains' own " +
-        "advertising is Eighty Chains being its own customer, which is fine. The only " +
+        "CUSTOMER money moving on RangeMeridian's account, which is banned; one " +
+        "platform META_AD_ACCOUNT_ID spending RANGEMERIDIAN'S money on RangeMeridian's own " +
+        "advertising is RangeMeridian being its own customer, which is fine. The only " +
         "thing keeping them apart is that no customer path exists, so that is " +
         "what is asserted: every /api/founder/meta-ads/* route carries " +
         "requireFounder (creation, catalog sync AND stats reads — stats had no " +
@@ -424,7 +424,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "(registerPublicApiV1, /api/v1) and a SECOND public-API surface existed " +
         "under a different name — routes-epic-services.ts's /developer/* block, " +
         "mounted at /api behind plain isAuthenticated, minting `acr_…` keys for " +
-        "any customer and serving a spec titled 'Eighty Chains Public API', while " +
+        "any customer and serving a spec titled 'RangeMeridian Public API', while " +
         "routes-api-keys.ts stayed dormant for this same ladder. The decision " +
         "was enforced in one place and defeated in another. The keys were also " +
         "INERT (nothing verified provider='api_key'), so the response's 'store " +
@@ -516,8 +516,8 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
     statement:
       "Counterparty email and SMS require the org's own connected identity (BYO); the platform sender is for system mail only. " +
       "Physical mail is the one carve-out: postcards and letters go out on the org's own Lob/PostGrid key for no credits, " +
-      "or on Eighty Chains house mail (Eighty Chains' Lob account), pre-paid per piece from PURCHASED credits only (never the monthly " +
-      "pool, a trial or any grant) at a charge that covers Eighty Chains' cost — always under the org's own verified sender identity.",
+      "or on RangeMeridian house mail (RangeMeridian's Lob account), pre-paid per piece from PURCHASED credits only (never the monthly " +
+      "pool, a trial or any grant) at a charge that covers RangeMeridian's cost — always under the org's own verified sender identity.",
     category: "rails",
     source:
       "CLAUDE.md DO-NOT-DO list; founder decision 2026-07-17 (email/SMS); " +
@@ -556,7 +556,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "way. counterpartySmsStaysByo.test.ts keeps SMS BYO. This superseded " +
         "the deferred 'platform Lob fallback' note. " +
         "2026-10-18: a house letter is charged for its CONFIRMED page count — " +
-        "Eighty Chains renders or fetches the PDF, counts it, charges exactly that " +
+        "RangeMeridian renders or fetches the PDF, counts it, charges exactly that " +
         "(each page past the first at Lob's list extra-page price unless the " +
         "founder overrides it, capped at mail.house.max_letter_pages) and " +
         "sends Lob that PDF; a letter that cannot be counted is refused. The " +
@@ -585,7 +585,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
     id: "rails.esign-ceremony-is-external",
     title: "The signing ceremony belongs to a customer-controlled specialist rail",
     statement:
-      "Eighty Chains owns document intelligence, canonical deal/document state, preparation, workflow, authority checks, provider orchestration, receipts/reconciliation and sealed-artifact references. The signing ceremony itself — signer authentication, signature capture and provider-specific mechanics — belongs to a customer-controlled specialist e-sign rail. Eighty Chains does not attest that a counterparty signed when the only party present was an operator, and it does not take custody of a credential for a rail it has not implemented.",
+      "RangeMeridian owns document intelligence, canonical deal/document state, preparation, workflow, authority checks, provider orchestration, receipts/reconciliation and sealed-artifact references. The signing ceremony itself — signer authentication, signature capture and provider-specific mechanics — belongs to a customer-controlled specialist e-sign rail. RangeMeridian does not attest that a counterparty signed when the only party present was an operator, and it does not take custody of a credential for a rail it has not implemented.",
     category: "rails",
     source: "Founder decision 2026-08-20 (orchestrate, not build); docs/esign/PROVIDER_BOUNDARY.md",
     enforcement: {
@@ -617,7 +617,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "than restating it. " +
         "(3) The operator-minting refusal in POST /api/signatures is the " +
         "posture's sharpest instance: attesting that a counterparty acted, " +
-        "when they did not, is a responsibility Eighty Chains cannot discharge at " +
+        "when they did not, is a responsibility RangeMeridian cannot discharge at " +
         "any scale. " +
         "DELIBERATELY NOT PRESENT: a SigningRail interface. An interface with " +
         "one implementation is a description of that implementation, and the " +
@@ -774,7 +774,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
     id: "ai.routine-support-released-within-policy",
     title: "Routine support is answered on policy; everything else reaches the founder",
     statement:
-      "Eighty Chains' own support agent (Solene, answering Eighty Chains' own customers — not Pax acting for a customer) may release a support reply without a per-ticket tap only when the ticket is routine: a how-to, an account question, or a refund of $50 or less; a legal matter, money above $50, an angry or unclear ticket is held, assigned to the founder and asked once, and the policy fails closed (anything it cannot classify is held).",
+      "RangeMeridian's own support agent (Solene, answering RangeMeridian's own customers — not Pax acting for a customer) may release a support reply without a per-ticket tap only when the ticket is routine: a how-to, an account question, or a refund of $50 or less; a legal matter, money above $50, an angry or unclear ticket is held, assigned to the founder and asked once, and the policy fails closed (anything it cannot classify is held).",
     category: "ai-surface",
     source:
       "docs/company/founder-decisions-2026-10-08.md, '2026-10-09 — routine support is answered without a per-ticket tap'",
@@ -935,7 +935,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
     id: "rails.customer-acts-on-own-accounts",
     title: "Customers bring their own data and listing accounts",
     statement:
-      "Any integration acting on a customer's behalf — posting, deleting or messaging as that customer in another system — uses the customer's own credentials and account, never an Eighty Chains account.",
+      "Any integration acting on a customer's behalf — posting, deleting or messaging as that customer in another system — uses the customer's own credentials and account, never a RangeMeridian account.",
     category: "rails",
     source: "Founder decision 2026-10-20 #3 (joins \"be the rail, not the provider\", founder ruling 2026-07-29)",
     enforcement: {
@@ -946,7 +946,7 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "server/services/syndicationChannels.ts",
       ],
       note:
-        "Listing syndication read Eighty Chains' own environment credentials for every portal, " +
+        "Listing syndication read RangeMeridian's own environment credentials for every portal, " +
         "and the Facebook path used META_ACCESS_TOKEN — the founder-only ads " +
         "token — from a customer route. Credentials now come only from " +
         "channelCredentialStore.resolve (the org's own account), which " +
@@ -955,9 +955,9 @@ export const CONSTITUTION: readonly ConstitutionInvariant[] = [
         "asserts no network call (mutation-checked: one env read goes red), " +
         "enumerates the customer-acting files for credential-shaped env " +
         "reads, and pins META_ACCESS_TOKEN to the founder-only ads service. " +
-        "SCOPE AS IMPLEMENTED: data lookups through Eighty Chains' own provider " +
+        "SCOPE AS IMPLEMENTED: data lookups through RangeMeridian's own provider " +
         "registry (ATTOM, Regrid, skip trace — credit-metered, BYOK where " +
-        "offered) are Eighty Chains supplying data, not acting as the customer, and " +
+        "offered) are RangeMeridian supplying data, not acting as the customer, and " +
         "are unchanged. If the decision is meant to cover those too, that is " +
         "a registry-wide change for the founder to confirm.",
     },
