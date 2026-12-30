@@ -48,6 +48,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   "server/routes-team-readiness.ts": { count: 1, why: "success-only variable status (200 existing / 201 created)" },
   "server/routes-tax-researcher.ts": { count: 1, why: "success-only variable status (201 created / 200 existing)" },
   "server/routes-deliverability.ts": { count: 1, why: "an HTML page for an invalid or expired unsubscribe link" },
+  "server/routes-rent-ledger.ts": { count: 1, why: "an HTML page for the tenant after the card page: 200, or 404 for a code that names nobody" },
   "server/routes-public-land.ts": { count: 1, why: "an HTML 404 page for a county guide with no data" },
   "server/routes-well-known.ts": { count: 2, why: "plain-text 404 for /.well-known files" },
   "server/static.ts": { count: 2, why: "plain-text / empty 404 for a missing static asset" },

@@ -105,6 +105,7 @@ describeReal("the rest of an installment, and no more (real DB)", () => {
         getDebitState: async () => ({ state: "pending" }),
         findDebit: async () => null,
         getCardCheckoutState: async () => "absent",
+        closePaymentLink: async () => "off",
       },
       emitPaymentReceived: (e) => { events.push(e); },
       tellLender: async () => undefined,

@@ -461,6 +461,7 @@ describeReal("serviced-note payoff, part payments and autopay (real DB)", () => 
           getDebitState: async () => ({ state: "succeeded" as const, chargeId: null }),
           findDebit: async () => null,
           getCardCheckoutState: async () => "absent" as const,
+          closePaymentLink: async () => "off" as const,
         },
       } satisfies import("../../server/services/achAutopay").AchAutopayDeps;
       const live = (await autopay.dbAchAutopayStore.getNote(note.id))!;

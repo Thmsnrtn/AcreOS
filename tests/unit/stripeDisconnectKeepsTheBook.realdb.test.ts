@@ -156,6 +156,7 @@ describe.runIf(realDbAvailable)("disconnecting Stripe (real DB)", () => {
         getDebitState: async () => ({ state: "succeeded", chargeId: null }),
         findDebit: async () => null,
         getCardCheckoutState: async () => "absent",
+        closePaymentLink: async () => "off",
       },
       emitPaymentReceived: () => undefined,
       isSimulated: () => false,

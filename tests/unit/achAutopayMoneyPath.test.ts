@@ -393,6 +393,11 @@ class FakeProcessor implements AchProcessor {
     if (answer instanceof Error) throw answer;
     return answer ?? "absent";
   }
+
+  // The link itself is exercised in notePaymentLink.realdb.test.ts.
+  async closePaymentLink(): Promise<"off"> {
+    return "off";
+  }
 }
 
 function makeDeps(store: FakeStore, processor: FakeProcessor, simulated = false): AchAutopayDeps & {

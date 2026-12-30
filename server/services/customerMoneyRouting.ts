@@ -441,8 +441,8 @@ export interface RentCardCheckoutInput {
   tenantName: string;
   tenantEmail?: string;
   amountCents: number;
-  /** Absolute origin used to build the return URLs. */
-  baseUrl: string;
+  /** The public page the tenant comes back to (services/rental/rentReturnPage.ts). */
+  returnUrl: string;
 }
 
 /**
@@ -465,7 +465,6 @@ export interface RentCardCheckoutInput {
 export function buildRentCardCheckoutParams(
   input: RentCardCheckoutInput,
 ): Stripe.Checkout.SessionCreateParams {
-  const returnBase = `${input.baseUrl}/leases`;
   return {
     payment_method_types: ["card"],
     line_items: [
@@ -482,8 +481,8 @@ export function buildRentCardCheckoutParams(
       },
     ],
     mode: "payment",
-    success_url: `${returnBase}?rentPayment=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${returnBase}?rentPayment=cancelled`,
+    success_url: input.returnUrl,
+    cancel_url: `${input.returnUrl}?left=1`,
     ...(input.tenantEmail ? { customer_email: input.tenantEmail } : {}),
     metadata: {
       leaseId: String(input.leaseId),
