@@ -328,8 +328,15 @@ export class StripeConnectService {
     }
   }
 
+  /** Stops new charges and autopay on the account. The account is remembered, so money already on its way is still recorded. */
   async disconnectAccount(organizationId: number): Promise<void> {
+    const connected = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
     await storage.deleteOrganizationIntegration(organizationId, "stripe_connect");
+    const accountId = connected?.credentials?.stripeConnectAccountId;
+    if (accountId) {
+      const { tellLenderAutopayStopped } = await import("./lenderStripeNotices");
+      await tellLenderAutopayStopped(organizationId, accountId);
+    }
   }
 
   async createSetupIntent(
@@ -449,6 +456,9 @@ export class StripeConnectService {
       // reversing whole rows.
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge;
+        // Rent first: it is matched on its own ledger, and answers whose it is.
+        const { processRentRefund } = await import("./rental/rentMoneyBack");
+        if (await processRentRefund(charge, event.account ?? null)) break;
         const { WebhookHandlers } = await import("../webhookHandlers");
         await WebhookHandlers.processBorrowerPaymentRefund(charge, event.account ?? null);
         break;
@@ -469,6 +479,8 @@ export class StripeConnectService {
       case "charge.dispute.updated":
       case "charge.dispute.closed": {
         const dispute = event.data.object as Stripe.Dispute;
+        const { processRentDispute } = await import("./rental/rentMoneyBack");
+        if (await processRentDispute(event.type, dispute, event.account ?? null)) break;
         const { processBorrowerChargeDispute } = await import("./connectDisputes");
         await processBorrowerChargeDispute(
           event.type as Parameters<typeof processBorrowerChargeDispute>[0],

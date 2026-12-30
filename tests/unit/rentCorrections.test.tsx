@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Correcting a rental's ledger, on the REAL Rent roll and Leases pages: void a
- * charge, waive its late fee, add a missing deposit, clear a deposit record,
+ * charge, charge a voided month again, waive a late fee, add a missing deposit,
+ * correct one typed wrong, clear a deposit record,
  * and the notice on a lease whose property is marked sold. The fetch mock
  * answers in the shapes rentCorrections.realdb.test.ts pins on the real routes.
  */
@@ -159,7 +160,10 @@ describe("a rent charge on the ledger", () => {
     expect(button?.getAttribute("aria-label")).toBe("Void the 2026-11 charge");
     expect(byId("button-waive-fee-c1"), "no late fee to waive").toBeNull();
     await click(button);
-    expect(dialog()).toContain("Rent for 2026-11 can't be posted on this lease again");
+    // 2026-12-28: this read "Rent for 2026-11 can't be posted on this lease
+    // again", which was the defect. It is still never posted by itself.
+    expect(dialog()).toContain("It isn't posted again by itself.");
+    expect(dialog()).toContain("you can charge it again from this ledger");
     expect(byId("correction-paid")?.textContent).toContain("$400.00 has been paid on it");
     const confirm = () => byId("button-correction-confirm") as HTMLButtonElement;
     expect(confirm().disabled, "a reason first").toBe(true);
@@ -183,6 +187,46 @@ describe("a rent charge on the ledger", () => {
     expect(byId("button-void-charge-c1")).toBeNull();
     expect(byId("ledger-charge-c1")!.querySelector('select,[role="combobox"]'), "no posture on it").toBeNull();
     expect(document.body.textContent).toContain("$400.00 of it freed when this charge was voided");
+  });
+
+  it("a voided month can be charged again, at the amount typed, and the row keeps the void on it", async () => {
+    const wasVoid = { voidReason: "moved out in October", voidedAmountCents: 140_000, voidedLateFeeCents: 5_000 };
+    const freed = { id: "p1", amountCents: 40_000, receivedAt: "2026-11-03", payorType: "tenant", method: "check", notes: null, isPartial: true, appliedToThisChargeCents: 0, allocation: { releasedCents: 40_000 } };
+    charges = [charge({ ...wasVoid, amountCents: 0, balanceCents: 0, legalPosture: "ok", voidedAt: "2026-12-21T12:00:00Z", payments: [freed] })];
+    await openLedger();
+    const button = byId("button-charge-again-c1");
+    expect(button?.getAttribute("aria-label")).toBe("Charge 2026-11 again");
+    await click(button);
+    expect(dialog()).toContain("The late fee it had does not come back.");
+    const field = () => byId("input-charge-again") as HTMLInputElement;
+    const save = () => byId("button-charge-again-save") as HTMLButtonElement;
+    expect(field().value, "what it was, to change or keep").toBe("1400.00");
+    for (const bad of ["0", "", "1,4x0"]) {
+      await type("input-charge-again", bad);
+      expect(save().disabled, bad).toBe(true);
+    }
+    await type("input-charge-again", "1,300.50");
+    answers["POST /api/rent-charges/c1/charge-again"] = { status: 409, body: { error: "MONTH_ON_RENEWAL", message: "the renewed lease charges it" } };
+    await click(save());
+    expect(byId("charge-again-error")?.textContent).toContain("the renewed lease charges it");
+
+    answers["POST /api/rent-charges/c1/charge-again"] = { body: { paidFromCreditCents: 40_000, heldCreditCents: 0 } };
+    charges = [charge({ ...wasVoid, amountCents: 130_050, paidCents: 40_000, balanceCents: 90_050, payments: [freed] })];
+    await click(save());
+    expect(sent("POST", "/api/rent-charges/c1/charge-again")[1]).toEqual({ amountCents: 130_050 });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(byId("charge-voided-c1")).toBeNull();
+    expect(byId("charge-again-note-c1")?.textContent).toBe("Voided at $1,400.00, then charged again. Reason for the void: moved out in October");
+    expect(byId("button-void-charge-c1"), "it is an ordinary charge again").not.toBeNull();
+    expect(document.body.textContent).toContain("$400.00 of it freed when this charge was voided");
+  });
+
+  it("a member is not offered to charge a voided month again", async () => {
+    who.role = "member";
+    charges = [charge({ amountCents: 0, balanceCents: 0, voidedAt: "2026-12-21T12:00:00Z", voidedAmountCents: 140_000 })];
+    await openLedger();
+    expect(byId("charge-voided-c1")).not.toBeNull();
+    expect(byId("button-charge-again-c1")).toBeNull();
   });
 
   it("a late fee can be waived on its own, and the row says so", async () => {
@@ -223,6 +267,48 @@ describe("a rent charge on the ledger", () => {
   });
 });
 
+describe("a card payment on the ledger", () => {
+  const paid = (over: Record<string, unknown>) => ({
+    id: "p1", amountCents: 140_000, receivedAt: "2026-11-03", payorType: "tenant", method: "stripe", notes: null, isPartial: false,
+    stripePaymentIntentId: "pi_1", appliedToThisChargeCents: 140_000, allocation: { releasedCents: 0 }, ...over,
+  });
+
+  it("can be voided: the dialog says Stripe is asked first, and a refusal is shown", async () => {
+    charges = [charge({ balanceCents: 0, paidCents: 140_000, payments: [paid({})] })];
+    await openLedger();
+    await click(byId("button-void-payment-p1"));
+    expect(dialog()).toContain("We ask Stripe first and take off only what went back to the tenant");
+    await type("input-void-reason-p1", "lost the dispute");
+    answers["POST /api/rent-payments/p1/void"] = { status: 409, body: { error: "COLLECTED_ONLINE", message: "Refund it in your Stripe account." } };
+    await click(byId("button-confirm-void-p1"));
+    expect(sent("POST", "/api/rent-payments/p1/void")).toEqual([{ reason: "lost the dispute" }]);
+    expect(dialog(), "still open after a refusal").toContain("We ask Stripe first");
+  });
+
+  it("a payment typed by hand keeps its own words", async () => {
+    charges = [charge({ balanceCents: 0, paidCents: 140_000, payments: [paid({ stripePaymentIntentId: null, method: "check" })] })];
+    await openLedger();
+    await click(byId("button-void-payment-p1"));
+    expect(dialog()).toContain("Use this for a payment recorded by mistake");
+    expect(dialog()).not.toContain("Stripe");
+  });
+
+  it("money that went back is not called a void", async () => {
+    charges = [charge({
+      payments: [
+        paid({ voided: true, moneyWentBack: true }),
+        paid({ id: "p2", amountCents: -140_000, receivedAt: "2026-12-10", isVoidReversal: true, moneyWentBack: true, notes: "went back to the tenant" }),
+        paid({ id: "p3", amountCents: 1_000, voided: true, stripePaymentIntentId: null }),
+      ],
+    })];
+    await openLedger();
+    expect(byId("badge-payment-voided-p1")?.textContent).toBe("Money returned");
+    expect(byId("badge-payment-voided-p3")?.textContent).toBe("Voided");
+    expect(byId("payment-line-p2")?.textContent).toContain("went back, taken off 2026-11");
+    expect(byId("button-void-payment-p1")).toBeNull();
+  });
+});
+
 describe("a deposit left off the lease", () => {
   it("is added from the ended lease's line on the deposit card", async () => {
     await mount();
@@ -253,6 +339,67 @@ describe("a deposit left off the lease", () => {
     answers[`POST /api/leases/${RUN}/security-deposit`] = { status: 409, body: { message: "A security deposit is already recorded on this lease, so nothing was changed." } };
     await click(byId("button-add-deposit-save"));
     expect(byId("add-deposit-error")?.textContent).toContain("already recorded");
+  });
+});
+
+describe("a deposit amount typed wrong", () => {
+  const withDeposit = (id: string, deposit: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+    leases = leases.map((l) => (l.id === id ? { ...l, ...over, deposit: { totalCents: 150_000, securityCents: 150_000, record: none, securityMissing: false, fromInspection: false, ...deposit } } : l));
+  };
+
+  it("is corrected from the lease's ledger, and a refusal is shown", async () => {
+    withDeposit(RUN, {});
+    await openLedger();
+    expect(byId("ledger-deposit")?.textContent).toContain("Security deposit on record: $1,500.00.");
+    await click(byId("ledger-deposit")!.querySelector("button"));
+    const field = byId("input-correct-deposit") as HTMLInputElement;
+    const save = () => byId("button-correct-deposit-save") as HTMLButtonElement;
+    expect(field.value).toBe("1500.00");
+    expect(save().disabled, "nothing to change yet").toBe(true);
+    await type("input-correct-deposit", "1,05x");
+    expect(save().disabled).toBe(true);
+    await type("input-correct-deposit", "1,050");
+    const url = `/api/leases/${RUN}/security-deposit`;
+    answers[`PATCH ${url}`] = { status: 409, body: { message: "This deposit is recorded as returned." } };
+    await click(save());
+    expect(byId("correct-deposit-error")?.textContent).toContain("recorded as returned");
+    answers[`PATCH ${url}`] = { body: { deposit: {} } };
+    withDeposit(RUN, { totalCents: 105_000, securityCents: 105_000 });
+    await click(save());
+    expect(sent("PATCH", url)).toEqual([{ amountCents: 105_000 }, { amountCents: 105_000 }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(byId("ledger-deposit")?.textContent).toContain("$1,050.00");
+  });
+
+  it("says why instead of offering it once the deposit is answered, and offers it on the deadline card while it isn't", async () => {
+    const returned = { returned: { on: "2026-11-15", amountCents: 150_000 }, statement: null, kept: [] };
+    withDeposit(RUN, { record: returned });
+    withDeposit(LEFT, {});
+    withDeposit(NONE, { fromInspection: true });
+    await openLedger();
+    expect(byId("ledger-deposit")!.querySelector("button")).toBeNull();
+    expect(byId(`deposit-amount-locked-${RUN}`)?.textContent).toContain("Clear that record first, then correct the amount.");
+    await vi.waitFor(async () => { await flush(); expect(byId(`button-deposit-return-${LEFT}`)).not.toBeNull(); });
+    expect(byId(`button-correct-deposit-${LEFT}`)).not.toBeNull();
+    expect(byId(`button-deposit-return-${NONE}`)).not.toBeNull();
+    expect(byId(`button-correct-deposit-${NONE}`)).toBeNull();
+    expect(byId(`deposit-amount-locked-${NONE}`), "said on the ledger, not repeated here").toBeNull();
+  });
+
+  it("is not offered to a member, or on a lease that was renewed", async () => {
+    withDeposit(RUN, {}, { status: "renewed" });
+    await openLedger();
+    expect(byId("ledger-deposit")).toBeNull();
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    queryClient.clear();
+    who.role = "member";
+    withDeposit(RUN, {}, { status: "active" });
+    withDeposit(LEFT, {});
+    await openLedger();
+    await vi.waitFor(async () => { await flush(); expect(byId(`button-deposit-return-${LEFT}`)).not.toBeNull(); });
+    expect(byId("ledger-deposit")).toBeNull();
+    expect(byId(`button-correct-deposit-${LEFT}`)).toBeNull();
   });
 });
 

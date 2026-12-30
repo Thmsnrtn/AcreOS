@@ -138,6 +138,20 @@ describe.runIf(realDbAvailable)("workout analysis runs — real database", () =>
     expect((await listWorkoutRuns(orgIds[0], noteId)).map((r) => r.runId)).toContain(stored.runId);
   });
 
+  it("the escrow inside the payment is not run as principal and interest (2026-12-28)", async () => {
+    const { db } = await import("../../server/db");
+    const { sql } = await import("drizzle-orm");
+    const { createWorkoutRun } = await import("../../server/services/notes/workoutAnalysis");
+    const run = () => createWorkoutRun({ organizationId: orgIds[0], noteId, recordedBy: `${tag}-u`, operator: OPERATOR });
+    const setEscrow = (cents: number | null) => db.execute(sql`UPDATE acquired_notes SET payment_escrow_cents = ${cents} WHERE id = ${noteId} AND organization_id = ${orgIds[0]}`);
+    const silent = await run();
+    await setEscrow(10_000);
+    const said = await run();
+    await setEscrow(null);
+    expect(said!.inputs.note.paymentCents).toBe(silent!.inputs.note.paymentCents! - 10_000);
+    expect(said!.provenance.paymentCents.note).toBe("The recorded payment includes $100.00 of escrow. The run uses the rest: principal and interest.");
+  });
+
   it("(18) another org cannot create, list or read a run on this note", async () => {
     const { createWorkoutRun, listWorkoutRuns, getWorkoutRun } = await import("../../server/services/notes/workoutAnalysis");
     const mine = await listWorkoutRuns(orgIds[0], noteId);

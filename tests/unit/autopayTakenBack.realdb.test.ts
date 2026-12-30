@@ -128,6 +128,8 @@ describe.runIf(realDbAvailable)("a bank payment taken back after it cleared (rea
     const ownerId = `takenback-${suffix}`;
     const [org] = await db.insert(schema.organizations).values({ name: `Taken back ${suffix}`, slug: `taken-back-${suffix}`, ownerId, timezone: "UTC" }).returning();
     orgId = org.id;
+    // 2026-12-28: a debit needs the authorized account to be the one connected now.
+    await db.insert(schema.organizationIntegrations).values({ organizationId: orgId, provider: "stripe_connect", credentials: { stripeConnectAccountId: ACCT } });
     await db.insert(schema.teamMembers).values({ organizationId: orgId, userId: ownerId, role: "owner", isActive: true });
     [{ id: leadId }] = await db.insert(schema.leads).values({ organizationId: orgId, firstName: "Bo", lastName: "Rrower" }).returning();
   }, 60_000);

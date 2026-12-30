@@ -60,6 +60,8 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: (t: any) => { toasts.push(t); } }),
 }));
 
+vi.mock("@/components/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => React.createElement("main", null, children) }));
+
 const apiRequest = vi.fn();
 vi.mock("@/lib/queryClient", async () => {
   const { QueryClient: QC } = await import("@tanstack/react-query");
@@ -67,6 +69,7 @@ vi.mock("@/lib/queryClient", async () => {
 });
 
 const { PrivacyDataSettings } = await import("../../client/src/pages/settings/account-sections");
+const { default: PrivacySettingsPage } = await import("../../client/src/pages/privacy-settings");
 
 /** The 202 both endpoints actually return. */
 const QUEUE_RECEIPT = {
@@ -196,6 +199,27 @@ describe("Settings → Privacy: export is a REQUEST, not a download", () => {
       posted.some((c) => c === "POST /api/privacy/export"),
       `the export click never reached the transport. Calls seen: ${JSON.stringify(posted)}`,
     ).toBe(true);
+  });
+});
+
+describe("the box that confirms a deletion", () => {
+  // The page's frame was a component made during the render, so every letter
+  // typed replaced the whole page and the box lost the cursor.
+  it.each([["in Settings", PrivacyDataSettings], ["on its own page", PrivacySettingsPage]] as const)("keeps the cursor while you type, %s", async (_where, Page) => {
+    mount(React.createElement(Page));
+    await settle();
+    clickTestId("button-request-delete");
+    const box = container.querySelector<HTMLInputElement>('input[placeholder="Type DELETE MY DATA here"]')!;
+    box.focus();
+    for (const typed of ["D", "DE", "DELETE MY DATA"]) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, typed);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(box.isConnected, "the box was replaced by a new one").toBe(true);
+      expect(document.activeElement).toBe(box);
+      expect(box.value).toBe(typed);
+    }
   });
 });
 

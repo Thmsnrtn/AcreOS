@@ -5,44 +5,26 @@
  *
  * The subdivider persona's Finance hero (PersonaFinanceHero →
  * SubdividerLotEconomicsHero) needs an org-level aggregate over the
- * subdivision stack. This endpoint (server/routes-lot-basis.ts) serves it
- * from REAL stored rows only:
- *
- *   - plansCount          — subdivision_plans rows for the org
- *   - lotsAllocated       — lot_basis_allocations rows for the org
- *   - lotsSold            — allocations with realized_at set (COGS recorded)
- *   - basisAllocatedCents — SUM(allocated_basis_cents)
- *   - realizedSaleProceedsCents / realizedCogsCents — sums over REALIZED
- *     rows only ("where recorded" — never projected, never invented)
- *
- * These tests pin: route registration + middleware chain, the org-scoped
- * table reads, the exact response shape, honest zeros for an empty org,
- * and the standardized Errors.internal envelope on db failure.
+ * subdivision stack. The figures themselves are held to real rows in
+ * lotSalesReachFinance.realdb.test.ts (2026-12-30: a lot's sale comes from the
+ * lot, not from the realized columns of lot_basis_allocations, which no screen
+ * writes). These tests pin the route: registration, the middleware chain, that
+ * it asks for the request's own org and returns what it read, and the
+ * standardized Errors.internal envelope on failure.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // ── Mocks for routes-lot-basis's top-level imports ────────────────────────
 
-const state = {
-  // Rows served per db.select() call, in call order.
-  callRows: [] as unknown[][],
-  calls: [] as Array<{ table: unknown; where: unknown }>,
-  shouldThrow: false,
-};
+const state = vi.hoisted(() => ({ orgs: [] as number[], figures: {} as Record<string, unknown>, shouldThrow: false }));
 
-vi.mock("../../server/db", () => ({
-  db: {
-    select: (_fields?: unknown) => ({
-      from: (table: unknown) => ({
-        where: (whereArg: unknown) => {
-          if (state.shouldThrow) return Promise.reject(new Error("boom"));
-          const idx = state.calls.length;
-          state.calls.push({ table, where: whereArg });
-          return Promise.resolve(state.callRows[idx] ?? []);
-        },
-      }),
-    }),
+vi.mock("../../server/db", () => ({ db: {} }));
+vi.mock("../../server/services/subdivision/lotSales", () => ({
+  readLotEconomics: async (orgId: number) => {
+    if (state.shouldThrow) throw new Error("boom");
+    state.orgs.push(orgId);
+    return state.figures;
   },
 }));
 
@@ -66,7 +48,6 @@ vi.mock("../../server/utils/logger", () => ({
 }));
 
 import { registerLotBasisRoutes } from "../../server/routes-lot-basis";
-import { subdivisionPlans, lotBasisAllocations } from "@shared/schema";
 
 // ── Route harness (same pattern as verticalPackCatalogRoute.test.ts) ──────
 
@@ -112,8 +93,8 @@ async function callSummaryRoute(): Promise<{ status: number; body: any }> {
 }
 
 beforeEach(() => {
-  state.callRows = [];
-  state.calls = [];
+  state.orgs = [];
+  state.figures = {};
   state.shouldThrow = false;
 });
 
@@ -133,67 +114,13 @@ describe("GET /api/lots/economics-summary — registration + chain", () => {
   });
 });
 
-describe("GET /api/lots/economics-summary — aggregate shape", () => {
-  it("reads subdivision_plans then lot_basis_allocations (org-scoped) and returns the exact roll-up shape", async () => {
-    state.callRows = [
-      [{ plansCount: 2 }],
-      [{
-        lotsAllocated: 12,
-        lotsSold: 3,
-        basisAllocatedCents: 48_000_00,
-        realizedSaleProceedsCents: 21_500_00,
-        realizedCogsCents: 12_000_00,
-      }],
-    ];
-
+describe("GET /api/lots/economics-summary — the request's own org", () => {
+  it("reads the caller's org and returns the figures unchanged", async () => {
+    state.figures = { plansCount: 2, lotsSold: 3, realizedGainCents: null };
     const { status, body } = await callSummaryRoute();
     expect(status).toBe(200);
-    // Both reads hit the REAL subdivision tables — the roll-up can never be
-    // derived from anything else.
-    expect(state.calls[0].table).toBe(subdivisionPlans);
-    expect(state.calls[1].table).toBe(lotBasisAllocations);
-    expect(state.calls).toHaveLength(2);
-    // Exact shape the SubdividerLotEconomicsHero consumes.
-    expect(body).toEqual({
-      plansCount: 2,
-      lotsAllocated: 12,
-      lotsSold: 3,
-      basisAllocatedCents: 48_000_00,
-      realizedSaleProceedsCents: 21_500_00,
-      realizedCogsCents: 12_000_00,
-    });
-  });
-
-  it("coerces bigint-ish string sums to numbers (pg COUNT/SUM come back stringly)", async () => {
-    state.callRows = [
-      [{ plansCount: 1 }],
-      [{
-        lotsAllocated: 4,
-        lotsSold: 1,
-        basisAllocatedCents: "250000" as unknown as number,
-        realizedSaleProceedsCents: "90000" as unknown as number,
-        realizedCogsCents: "62500" as unknown as number,
-      }],
-    ];
-
-    const { body } = await callSummaryRoute();
-    expect(body.basisAllocatedCents).toBe(250000);
-    expect(body.realizedSaleProceedsCents).toBe(90000);
-    expect(body.realizedCogsCents).toBe(62500);
-  });
-
-  it("empty org → honest zeros across the board (never invented numbers)", async () => {
-    state.callRows = [[], []];
-    const { status, body } = await callSummaryRoute();
-    expect(status).toBe(200);
-    expect(body).toEqual({
-      plansCount: 0,
-      lotsAllocated: 0,
-      lotsSold: 0,
-      basisAllocatedCents: 0,
-      realizedSaleProceedsCents: 0,
-      realizedCogsCents: 0,
-    });
+    expect(state.orgs).toEqual([7]);
+    expect(body).toEqual(state.figures);
   });
 });
 

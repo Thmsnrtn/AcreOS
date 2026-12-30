@@ -33,6 +33,7 @@ import { getErrorMessage } from "@/lib/error-utils";
 import { parseCsv } from "@shared/leads/csvImportMapping";
 import { RESERVATION_CHANNELS } from "@shared/constants/rental";
 import { buildStayImport, STAY_IMPORT_MAX_ROWS, type StayImportPreview } from "@shared/rental/stayCsvImport";
+import { readCsvFile } from "@shared/csv/decodeCsvText";
 
 /**
  * A server refusal as plain sentences. A validation refusal names the rows the
@@ -89,7 +90,7 @@ export function ImportStaysForm({ propertyId, onDone }: { propertyId: number; on
     if (!file) return;
     setFileName(file.name);
     try {
-      const { headers, rows } = parseCsv(await file.text());
+      const { headers, rows } = parseCsv(await readCsvFile(file));
       if (headers.length === 0 || rows.length === 0) {
         setReadError("That file has no stays in it — it needs a header row and at least one row below it.");
         return;

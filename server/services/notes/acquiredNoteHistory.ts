@@ -6,6 +6,7 @@
  */
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { noteFieldObservations, notePayments } from "@shared/schema";
+import { principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import type { db } from "../../db";
 import { resolvePayoffAccrualStart } from "../notePaymentMath";
 
@@ -51,7 +52,7 @@ export async function acquiredNoteAccrualStart(
 export interface ScheduleBefore {
   /** The first payment date before a modification moved it; undefined when none did, null when there was none. */
   firstPaymentDate?: string | null;
-  /** Installments due up to `through`, paid before the change, were this much. Oldest change first. */
+  /** Installments due up to `through`, paid before the change, were this much in principal and interest. Oldest change first. */
   earlierAmounts: Array<{ through: string; amountCents: number }>;
 }
 
@@ -91,7 +92,11 @@ export async function schedulesBeforeModification(
     }
     const through = r.sourceRef.paidThroughDate;
     if (r.field === "paymentAmount" && typeof previous === "number" && typeof through === "string") {
-      before.earlierAmounts.push({ through, amountCents: previous });
+      const escrow = r.sourceRef.paymentEscrowCents;
+      before.earlierAmounts.push({
+        through,
+        amountCents: principalAndInterestCents({ paymentAmountCents: previous, paymentEscrowCents: typeof escrow === "number" ? escrow : null }),
+      });
     }
     out.set(r.noteId, before);
   }

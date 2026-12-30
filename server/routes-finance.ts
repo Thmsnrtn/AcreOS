@@ -3,10 +3,11 @@ import type { Express, Response } from "express";
 // (DEFECT-0170): old notes are the ones most likely to be late.
 import { agingReport, lateNotes, mostLateNote, openNotes, portfolioDelinquency } from "@shared/notes/noteBookReports";
 import { dashboardNoteFigures, type DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
-import { readAllDeals, readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
+import { readAssignmentFees } from "./storage/assignmentFees";
+import { readAllNotes, readAllPayments, readAllProperties, readNotePayments } from "./storage/wholeBookReads";
 import { storage, db, calculateMonthlyPayment } from "./storage";
 import { z } from "zod";
-import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as notesTable, contractAssignments, deals as dealsTable, properties as propertiesTable } from "@shared/schema";
+import { insertNoteSchema, payments as paymentsTable, paymentReminders, notes as notesTable, deals as dealsTable, properties as propertiesTable } from "@shared/schema";
 import { paymentCounts } from "@shared/notes/countedPayment";
 import { eq, and, sql, count, inArray } from "drizzle-orm";
 import { acquiredNotes as acquiredNotesTable, notePayments as acquiredNotePaymentsTable, SELLER_FINANCE_BOOK_ID } from "@shared/schema/notes-vertical";
@@ -31,7 +32,6 @@ import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
-import { addMonths } from "./utils/dateUtils";
 import { ATR_CURE_REFUSAL_MESSAGE, AtrDeterminationRequired, calculateAmortizationSchedule } from "./storage/noteRepo";
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { markInstallmentsPaid } from "./services/notes/installmentAdvance";
@@ -40,6 +40,8 @@ import { receivedAtFor } from "./services/notes/paymentReceivedDate";
 import { noteAroundPayment } from "./services/notes/noteAroundPayment";
 import { HAND_REVERSAL_REASONS, handPaymentTransactionId } from "@shared/notes/handRecordedPayment";
 import { isCalendarDate, parseCalendarDate } from "@shared/dates/calendar";
+import { monthsUpTo, recordedDay } from "@shared/dates/periods";
+import { zoneToday } from "./utils/orgToday";
 import {
   persistAtrDetermination,
   attestorUserIdToInt,
@@ -52,6 +54,8 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { ActivationRefused } from "./services/notes/originationGate";
 import { liveNote } from "./storage/liveNotes";
+import { borrowerChangeRefusal, cancelNoticesToFormerBorrower, isLiveLead } from "./services/notes/borrowerChange";
+import { NOTE_FORM_MESSAGES } from "@shared/forms/note";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 import { visiblePage } from "./services/noticeLeadScope";
@@ -102,7 +106,10 @@ function sendActivationRefusal(res: Response, e: unknown, extra?: Record<string,
 // lastReminderSentAt, taxEscrowBalance) are excluded to prevent field injection.
 const updateNoteSchema = z.object({
   propertyId: z.number().nullable().optional(),
-  borrowerId: z.number().nullable().optional(),
+  borrowerId: z.number().int().positive().nullable().optional(),
+  // The lender's answer when the note already has records on it and nobody is
+  // on it (BORROWER_RECORDS_UNCONFIRMED). Never stored on the note.
+  recordsAreTheirs: z.literal(true).optional(),
 
   // Note terms — originalPrincipal and termMonths can be corrected, but
   // interestRate is excluded (checked separately via usury logic) and
@@ -113,8 +120,9 @@ const updateNoteSchema = z.object({
 
   // Additional fees
   serviceFee: z.string().optional(),
-  lateFee: z.string().optional(),
-  gracePeriodDays: z.number().optional(),
+  lateFee: z.string().regex(/^\d{1,9}(\.\d{1,2})?$/, NOTE_FORM_MESSAGES.lateFee).optional(),
+  // null = the note states no grace period, so no late fee is charged on it.
+  gracePeriodDays: z.number().int(NOTE_FORM_MESSAGES.gracePeriodDays).min(0, NOTE_FORM_MESSAGES.gracePeriodDays).max(365, NOTE_FORM_MESSAGES.gracePeriodDays).nullable().optional(),
 
   // Property Tax Escrow — enable/disable and tax amount config
   taxEscrowEnabled: z.boolean().optional(),
@@ -484,17 +492,32 @@ export function registerFinanceRoutes(app: Express): void {
       return Errors.badRequest(res, "Invalid note ID");
     }
     const existingNote = await storage.getNote(org.id, noteId);
-    if (!existingNote) return Errors.notFound(res, "Note");
+    // A member limited to their assigned leads may not edit a note that hangs
+    // off someone else's: to them it is not there.
+    const viewer = await leadViewerForRequest(req as AuthenticatedRequest);
+    if (!existingNote || !(await mayOpenRecord(org.id, viewer, { noteId }))) return Errors.notFound(res, "Note");
 
     // Validate and whitelist fields — rejects any unexpected / sensitive keys
-    let validated: z.infer<typeof updateNoteSchema>;
+    let validated: Omit<z.infer<typeof updateNoteSchema>, "recordsAreTheirs">;
+    let recordsAreTheirs: true | undefined;
     try {
-      validated = updateNoteSchema.parse(req.body);
+      ({ recordsAreTheirs, ...validated } = updateNoteSchema.parse(req.body));
     } catch (err) {
       if (err instanceof z.ZodError) {
         return Errors.validationFailed(res, err.issues);
       }
       throw err;
+    }
+
+    // Leaving borrowerId out changes nothing; sending the same one is not a change.
+    const newBorrowerId = validated.borrowerId;
+    const borrowerChanges = newBorrowerId !== undefined && newBorrowerId !== existingNote.borrowerId;
+    if (borrowerChanges) {
+      if (newBorrowerId !== null && !((await isLiveLead(org.id, newBorrowerId)) && (await mayOpenRecord(org.id, viewer, { leadId: newBorrowerId })))) {
+        return Errors.notFound(res, "Lead");
+      }
+      const refusal = await borrowerChangeRefusal(existingNote, newBorrowerId, recordsAreTheirs);
+      if (refusal) return Errors.conflict(res, refusal.message, { code: refusal.code });
     }
 
     // Usury hard block: check updated interest rate against state law before saving
@@ -522,6 +545,7 @@ export function registerFinanceRoutes(app: Express): void {
       if (sendActivationRefusal(res, e)) return;
       throw e;
     }
+    if (borrowerChanges) await cancelNoticesToFormerBorrower(existingNote);
 
     const user = req.user;
     const userId = user?.id || user?.id;
@@ -531,7 +555,7 @@ export function registerFinanceRoutes(app: Express): void {
       action: "update",
       entityType: "note",
       entityId: noteId,
-      changes: { before: existingNote, after: note, fields: Object.keys(validated) },
+      changes: { before: existingNote, after: note, fields: Object.keys(validated), ...(borrowerChanges && recordsAreTheirs && { recordsAreTheirs }) },
       ipAddress: req.ip || req.socket?.remoteAddress,
       userAgent: req.headers["user-agent"],
     });
@@ -1121,13 +1145,12 @@ export function registerFinanceRoutes(app: Express): void {
       // shape, the new monthlyBreakdownByType field is additive.
       const monthlyCashFlow: { month: string; amount: number }[] = [];
       const monthlyBreakdownByType: { month: string; principal: number; interest: number; lateFees: number; total: number }[] = [];
-      for (let i = 11; i >= 0; i--) {
-        const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59);
-        const monthLabel = monthStart.toISOString().slice(0, 7); // YYYY-MM
+      // The lender's own months: a payment on the evening of the 31st is this one's.
+      const months = monthsUpTo(now, 12, org.timezone);
+      for (const { month: monthLabel, startsAt, endsBefore } of months) {
         const monthPayments = allPayments.filter(p => {
           const d = p.paymentDate ? new Date(p.paymentDate) : null;
-          return d && d >= monthStart && d <= monthEnd && paymentCounts(p);
+          return d && d >= startsAt && d < endsBefore && paymentCounts(p);
         });
         const amount = monthPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
         const principal = monthPayments.reduce((s, p) => s + Number(p.principalAmount || 0), 0);
@@ -1152,18 +1175,16 @@ export function registerFinanceRoutes(app: Express): void {
       const { delinquentCount, delinquencyRate } = portfolioDelinquency(allNotes, asOf);
 
       // Net inflow MTD — sum of completed payments this calendar month.
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const thisMonth = months[months.length - 1];
+      // A closing or sale date somebody picked is that day everywhere, the 1st included.
+      const isThisMonth = (at: Date | string) => recordedDay(at, org.timezone).slice(0, 7) >= thisMonth.month;
       const netInflowMtd = allPayments
-        .filter(p => paymentCounts(p) && p.paymentDate && new Date(p.paymentDate) >= monthStart)
+        .filter(p => paymentCounts(p) && p.paymentDate && new Date(p.paymentDate) >= thisMonth.startsAt)
         .reduce((s, p) => s + Number(p.amount || 0), 0);
 
-      // Wholesaler: assignment fees. These were the deals' ACCEPTED AMOUNT —
-      // the contract price — labelled "Collected MTD": a $60,000 contract
-      // read as a $60,000 fee. The fee is the recorded assignment fee on a
-      // SIGNED contract_assignments row — one per deal, the latest — the
-      // same rule the wholesaler dashboard uses; a draft is not a fee, and a
-      // closed deal with no signed assignment contributes no fee rather than
-      // its price.
+      // Wholesaler: assignment fees, by the rule the profit reports share
+      // (server/storage/assignmentFees.ts). A closed deal with no signed
+      // assignment contributes no fee rather than its price.
       // avgFeePerClose is null until a deal has closed: an average over no
       // closes is not $0, it does not exist (the hero renders "—"). The whole
       // block is null when the read FAILED — failed is not empty, so a broken
@@ -1176,49 +1197,16 @@ export function registerFinanceRoutes(app: Express): void {
         closedCount: number;
       } | null = null;
       try {
-        const deals = await readAllDeals(org.id, { realOnly: true });
-        const dealById = new Map(deals.map((d) => [d.id, d]));
-        const assignments = await db
-          .select({ id: contractAssignments.id, dealId: contractAssignments.dealId, feeCents: contractAssignments.assignmentFeeCents })
-          .from(contractAssignments)
-          .where(and(eq(contractAssignments.organizationId, org.id), eq(contractAssignments.status, "signed")));
-        // One signed assignment per deal: the latest (highest id).
-        const latestByDeal = new Map<number, (typeof assignments)[number]>();
-        for (const a of assignments) {
-          const prev = latestByDeal.get(a.dealId);
-          if (!prev || a.id > prev.id) latestByDeal.set(a.dealId, a);
-        }
-        let closedFeesCents = 0;
-        let closedMtdCents = 0;
-        let closedCount = 0;
-        let pendingCents = 0;
-        let pendingCount = 0;
-        for (const a of Array.from(latestByDeal.values())) {
-          const d = dealById.get(a.dealId);
-          if (!d) continue; // a sample deal, or a deal no longer on the book
-          const fee = Number(a.feeCents ?? 0);
-          if (d.status === "closed") {
-            closedCount += 1;
-            closedFeesCents += fee;
-            const closedAt = d.closingDate ?? d.updatedAt;
-            if (closedAt && new Date(closedAt) >= monthStart) closedMtdCents += fee;
-          } else if (!["cancelled", "dead"].includes(d.status)) {
-            pendingCount += 1;
-            pendingCents += fee;
-          }
-        }
+        const { earned, pending } = await readAssignmentFees(org.id, org.timezone);
+        const total = (fees: Array<{ feeCents: number }>) => fees.reduce((sum, fee) => sum + fee.feeCents, 0);
         assignmentFees = {
-          mtdClosedFees: closedMtdCents / 100,
-          pendingCount,
-          pendingFees: pendingCents / 100,
-          avgFeePerClose: closedCount > 0 ? Math.round(closedFeesCents / closedCount) / 100 : null,
-          closedCount,
+          mtdClosedFees: total(earned.filter((f) => f.day !== null && f.day.slice(0, 7) >= thisMonth.month)) / 100,
+          pendingCount: pending.length,
+          pendingFees: total(pending) / 100,
+          avgFeePerClose: earned.length > 0 ? Math.round(total(earned) / earned.length) / 100 : null,
+          closedCount: earned.length,
         };
       } catch (err) {
-        // A whole-book refusal (413) is not "no fees" (DEFECT-0170 audit):
-        // re-throw it rather than return zeros that look real. Any other
-        // failure leaves the block null (unavailable), never zeros.
-        if ((err as { statusCode?: number } | null)?.statusCode === 413) throw err;
         logger.warn("portfolio-summary: assignment fees unavailable", { organizationId: org.id, error: err instanceof Error ? err.message : String(err) });
         assignmentFees = null;
       }
@@ -1229,9 +1217,14 @@ export function registerFinanceRoutes(app: Express): void {
       // grossMarginPct is null until something has SOLD: a margin over no
       // sales is not 0%, it does not exist (the hero renders "—"). The block
       // is null when the read failed — failed is not empty.
+      // A property with no recorded purchase price has no profit to show: it
+      // used to count as bought for $0, so its whole price read as profit. A
+      // blank column is null; a real $0 (inherited land) is stored as "0" and
+      // counts. netMtd is null when every sale this month was left out.
       let projects: {
-        netMtd: number;
+        netMtd: number | null;
         grossMarginPct: number | null;
+        salesWithoutPurchasePrice: number;
         top: Array<{ id: number; label: string; net: number; status: string; projected: boolean }>;
       } | null = null;
       try {
@@ -1239,10 +1232,12 @@ export function registerFinanceRoutes(app: Express): void {
         // Realized figures use the SOLD price only. A list price is an ask,
         // not a sale: it was counted as sale proceeds in the gross margin
         // and as "net" (quality directive 2026-09-29).
+        const hasPurchasePrice = (p: { purchasePrice: string | null }) => p.purchasePrice != null && p.purchasePrice !== "";
+        const salesWithoutCost = properties.filter((p) => !hasPurchasePrice(p) && p.soldPrice != null && p.soldPrice !== "");
         const projectRows = properties
-          .filter((p: any) => p.purchasePrice || p.listPrice)
+          .filter(hasPurchasePrice)
           .map((p: any) => {
-            const buy = Number(p.purchasePrice || 0);
+            const buy = Number(p.purchasePrice);
             const sold = p.soldPrice != null && p.soldPrice !== "" ? Number(p.soldPrice) : null;
             const sell = sold ?? Number(p.listPrice || 0);
             const net = sell - buy;
@@ -1257,8 +1252,12 @@ export function registerFinanceRoutes(app: Express): void {
               soldAt: p.soldDate || p.updatedAt,
             };
           });
-        const soldThisMonth = projectRows.filter(p => p.realized && p.status === 'sold' && p.soldAt && new Date(p.soldAt) >= monthStart);
-        const netMtd = soldThisMonth.reduce((s, p) => s + p.net, 0);
+        const soldThisMonth = projectRows.filter(p => p.realized && p.status === 'sold' && p.soldAt && isThisMonth(p.soldAt));
+        const unknownThisMonth = salesWithoutCost.some((p) => {
+          const at = p.soldDate || p.updatedAt;
+          return p.status === "sold" && at && isThisMonth(at);
+        });
+        const netMtd = soldThisMonth.length === 0 && unknownThisMonth ? null : soldThisMonth.reduce((s, p) => s + p.net, 0);
         const realizedRows = projectRows.filter(p => p.realized);
         const totalBuy = realizedRows.reduce((s, p) => s + p.buy, 0);
         const totalSell = realizedRows.reduce((s, p) => s + p.sell, 0);
@@ -1270,8 +1269,9 @@ export function registerFinanceRoutes(app: Express): void {
           .slice(0, 3)
           .map(p => ({ id: p.id, label: p.label, net: p.net, status: p.status, projected: !p.realized }));
         projects = {
-          netMtd: Math.round(netMtd * 100) / 100,
+          netMtd: netMtd === null ? null : Math.round(netMtd * 100) / 100,
           grossMarginPct: grossMarginPct === null ? null : Math.round(grossMarginPct * 10) / 10,
+          salesWithoutPurchasePrice: salesWithoutCost.length,
           top,
         };
       } catch (err) {
@@ -1353,17 +1353,12 @@ export function registerFinanceRoutes(app: Express): void {
       const totalInterestCollected = completedPayments.reduce((sum, p) => sum + Number(p.interestAmount || 0), 0);
 
       const monthlyBreakdown: { month: string; principal: number; interest: number }[] = [];
-      const last12Months = Array.from({ length: 12 }, (_, i) => {
-        const d = addMonths(clock.now(), -(11 - i));
-        return { year: d.getFullYear(), month: d.getMonth() };
-      });
-
-      last12Months.forEach(({ year, month }) => {
+      monthsUpTo(clock.now(), 12, org.timezone).forEach(({ month, startsAt, endsBefore }) => {
         const monthPayments = completedPayments.filter(p => {
           const pd = new Date(p.paymentDate);
-          return pd.getFullYear() === year && pd.getMonth() === month;
+          return pd >= startsAt && pd < endsBefore;
         });
-        const monthName = new Date(year, month).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+        const monthName = new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
         monthlyBreakdown.push({
           month: monthName,
           principal: monthPayments.reduce((s, p) => s + Number(p.principalAmount || 0), 0),
@@ -1446,11 +1441,11 @@ export function registerFinanceRoutes(app: Express): void {
       }
 
       const projectedIncome: { month: string; expectedPayments: number; principal: number; interest: number }[] = [];
-      const now = clock.now();
+      const now = zoneToday(org.timezone);
 
       for (let i = 0; i < 12; i++) {
-        const projMonth = new Date(now.getFullYear(), now.getMonth() + i + 1, 1);
-        const monthName = projMonth.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+        const projMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i + 1, 1));
+        const monthName = projMonth.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 
         let monthlyPrincipal = 0;
         let monthlyInterest = 0;

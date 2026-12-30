@@ -9,13 +9,15 @@
  * rule (`planNoteAging`), the same one the payment route's status comes from.
  */
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { acquiredNotes, noteFieldObservations, noteLossMitCases, organizations } from "@shared/schema";
+import { acquiredNotes, noteFieldObservations, noteLossMitCases } from "@shared/schema";
 import type { AcquiredNote, LossMitStatus, NoteLossMitCase } from "@shared/schema/notes-vertical";
 import { CASE_OUTCOME_ENDS_NOTE, isEndedNoteStatus, noteStatusLabel, type EndedNoteStatus, type NoteEnding } from "@shared/notes/acquiredNoteStatus";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
-import { calendarDayIn, parseCalendarDate } from "@shared/dates/calendar";
+import { formatCents } from "@shared/finance/cents";
+import { parseCalendarDate } from "@shared/dates/calendar";
 import { db, withTransaction } from "../../db";
 import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 import { emitAgingTransitionEvent, planNoteAging } from "../../jobs/acquiredNoteAging";
 import { isUuidShape } from "../notePaymentMath";
 import { nextPaymentVerdict } from "./acquiredNoteSchedule";
@@ -46,8 +48,7 @@ interface Actor {
 
 /** Today where the organization is. Read in the caller's transaction. */
 async function orgDay(tx: Tx, orgId: number): Promise<string> {
-  const [org] = await tx.select({ timezone: organizations.timezone }).from(organizations).where(eq(organizations.id, orgId)).limit(1);
-  return calendarDayIn(clock.now(), org?.timezone).toISOString().slice(0, 10);
+  return orgTodayIso(orgId, clock.now(), tx);
 }
 
 async function lockNote(tx: Tx, orgId: number, noteId: string): Promise<AcquiredNote | null> {
@@ -364,6 +365,13 @@ async function applyModification(
     return refuse("The new maturity date is before the date this note is paid through.", field("maturityDate"));
   }
 
+  if (note.paymentEscrowCents !== null && (terms.paymentAmountCents ?? note.paymentAmountCents) < note.paymentEscrowCents) {
+    return refuse(
+      `This note says ${formatCents(note.paymentEscrowCents)} of its payment is escrow, which is more than the new payment. Correct the escrow on the note first.`,
+      field("paymentAmountCents"),
+    );
+  }
+
   const update: NoteUpdate = {};
   const history: Recorded[] = [];
   const set = (column: keyof AcquiredNote & keyof NoteUpdate, observed: string, value: string | number) => {
@@ -409,7 +417,7 @@ async function applyModification(
     basis: "entered by the signed-in operator when the loan was modified",
     asOf: start,
     // What was paid before the change was paid on the old terms (the 1098 reads this).
-    ref: { ...ref, paidThroughDate: note.paidThroughDate },
+    ref: { ...ref, paidThroughDate: note.paidThroughDate, paymentEscrowCents: note.paymentEscrowCents },
   });
   return { ok: true, note: after, changed: history.map((h) => h.field) };
 }

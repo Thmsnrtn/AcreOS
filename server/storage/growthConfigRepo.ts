@@ -353,9 +353,9 @@ export const growthConfigRepo = {
       .orderBy(desc(fieldScoutPhotos.createdAt));
   },
 
-  async getFieldScoutPhotosByLead(this: DatabaseStorage, leadId: number): Promise<FieldScoutPhoto[]> {
+  async getFieldScoutPhotosByLead(this: DatabaseStorage, organizationId: number, leadId: number): Promise<FieldScoutPhoto[]> {
     return await db.select().from(fieldScoutPhotos)
-      .where(eq(fieldScoutPhotos.leadId, leadId))
+      .where(and(eq(fieldScoutPhotos.organizationId, organizationId), eq(fieldScoutPhotos.leadId, leadId)))
       .orderBy(desc(fieldScoutPhotos.createdAt));
   },
 
@@ -365,6 +365,8 @@ export const growthConfigRepo = {
   async findFieldScoutPhotoByHash(this: DatabaseStorage, 
     organizationId: number,
     imageHash: string,
+    /** This lead's own record comes first, when it has one. */
+    leadId: number,
   ): Promise<FieldScoutPhoto | undefined> {
     const [existing] = await db
       .select()
@@ -375,6 +377,7 @@ export const growthConfigRepo = {
           eq(fieldScoutPhotos.imageHash, imageHash),
         ),
       )
+      .orderBy(sql`${fieldScoutPhotos.leadId} = ${leadId} desc nulls last`, desc(fieldScoutPhotos.id))
       .limit(1);
     return existing;
   },

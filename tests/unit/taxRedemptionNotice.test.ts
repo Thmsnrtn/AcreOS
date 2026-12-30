@@ -147,6 +147,8 @@ function noticeModel(overrides: Partial<TaxRedemptionNoticeModel> = {}): TaxRede
     noticeRequirements: "Notify the owner of record by certified mail at least 60 days before the redemption deadline.",
     noticeRequirementsSource: "Fla. Stat. §197.522",
     noticeRequirementsAsOf: "2026-06-01",
+    // 2026-12-28: the notice carries the holder's own day, passed in; it was UTC's.
+    noticeDate: "2026-03-14",
     ...overrides,
   };
 }
@@ -159,7 +161,7 @@ describe("T-P1 generator — renders the record, nothing else", () => {
     // the PDF renders the same model (jsPDF output is compressed, so its
     // text is not string-searchable — the payoff-letter suite pins the
     // same HTML-side discipline).
-    for (const needle of ["2026-06-01", "Fla. Stat. §197.482", "$1,523.40", "Fla. Stat. §197.542", "Notify the owner of record by certified mail", "Fla. Stat. §197.522", "A-12-34-56"]) {
+    for (const needle of ["2026-06-01", "2026-03-14", "Fla. Stat. §197.482", "$1,523.40", "Fla. Stat. §197.542", "Notify the owner of record by certified mail", "Fla. Stat. §197.522", "A-12-34-56"]) {
       expect(a.html).toContain(needle);
     }
     expect(a.pdf.length).toBeGreaterThan(500);

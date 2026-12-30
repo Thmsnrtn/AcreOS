@@ -28,6 +28,7 @@ vi.mock("../../server/services/mail/router", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   MailRouter: class { async route() { H.printed.push("shipment"); throw new Error("a test must never print"); } },
 }));
+vi.mock("../../server/services/teamNotices", async (importActual) => ({ ...(await importActual<Record<string, unknown>>()), tellTeamSellerReplied: vi.fn(async () => undefined) }));
 vi.mock("../../server/services/outreachStopLoss", () => ({ getOutreachStopLossStatus: async () => ({ paused: false }), notifyOutreachPausedOnce: vi.fn() }));
 
 const tag = `chstop${randomUUID().slice(0, 8)}`;
@@ -77,6 +78,7 @@ describe.runIf(realDbAvailable)("a request to stop calls, texts or letters (real
   });
   afterAll(async () => {
     if (orgId) await deleteOrgRows(db, [orgId, otherOrgId]);
+    await db.delete(s.emailSuppressions).where(orm.eq(s.emailSuppressions.email, `pat-${tag}@example.test`));
   });
   beforeEach(async () => {
     H.printed.length = 0;
@@ -99,7 +101,7 @@ describe.runIf(realDbAvailable)("a request to stop calls, texts or letters (real
       const l = await now(id);
       expect(l).toMatchObject({ tcpaConsent: false, doNotContact: false, optOutDate: null, mailOptOutDate: null });
       expect(["phone", "sms", "email", "direct_mail"].map((c) => canSendViaChannel(l, c as "phone").allowed)).toEqual([false, false, true, true]);
-      expect(await lines(id)).toEqual(['They replied by email: "Please stop calling me". No more calls or texts go to this lead: one consent covers both. Email and letters are not affected.']);
+      expect(await lines(id)).toEqual(['They replied by email: "Please stop calling me". Their consent to calls and texts is withdrawn: one consent covers both. A text about a loan they already have, or a reply within 24 hours of their own text, can still go. Email and letters are not affected.']);
       expect(await revoked(id)).toEqual([expect.objectContaining({ eventType: "revoked", channels: ["phone", "sms"], source: "inbound_email_stop", inboundMessageText: "Please stop calling me" })]);
     }
     expect((await now(neighbour.id)).tcpaConsent).toBe(true);
@@ -152,6 +154,18 @@ describe.runIf(realDbAvailable)("a request to stop calls, texts or letters (real
     expect(await lines(lead.id)).toEqual(['They replied by email: "Stop mailing me letters". No more letters go to this lead. Email, texts and calls are not affected.']);
     expect(await lines(household.id)).toHaveLength(1);
     expect(await lines(neighbour.id)).toEqual([]);
+  });
+
+  it("the team is still told: someone who wants no calls or letters still reads email", async () => {
+    const { tellTeamSellerReplied } = await import("../../server/services/teamNotices");
+    const lead = await newLead();
+    vi.mocked(tellTeamSellerReplied).mockClear();
+    await reply(lead.id, "Please stop calling me.");
+    expect(tellTeamSellerReplied).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(tellTeamSellerReplied).mock.calls[0][0]).toMatchObject({ orgId, lead: { id: lead.id } });
+    vi.mocked(tellTeamSellerReplied).mockClear();
+    await reply(lead.id, "Stop emailing me and stop calling me.");
+    expect(tellTeamSellerReplied).not.toHaveBeenCalled();
   });
 
   it("the same email delivered twice is recorded once, and a later request keeps the first date", async () => {

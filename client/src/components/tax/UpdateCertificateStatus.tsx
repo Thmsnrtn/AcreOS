@@ -25,6 +25,7 @@ import { useUserPermissions } from "@/hooks/use-organization";
 import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
 import type { Clock } from "@shared/tax/clock";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface CertificateRecord {
   status: "active" | "redeemed" | "expired_to_deed" | "deed_obtained" | "cancelled";
@@ -39,11 +40,6 @@ type Outcome = "redeemed" | "deed_obtained" | "cancelled";
 function centsOf(raw: string): number | null {
   const v = raw.replace(/[$,\s]/g, "");
   return /^\d+(\.\d{1,2})?$/.test(v) ? Math.round(Number(v) * 100) : null;
-}
-/** The day on the customer's own calendar, YYYY-MM-DD. */
-function localToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export function UpdateCertificateStatus({ certificateId, label, clock }: { certificateId: string; label: string; clock: Pick<Clock, "phase" | "deadline"> }) {
@@ -107,7 +103,7 @@ function StatusForms({ certificateId, clock, cert, onSaved }: { certificateId: s
     },
   });
 
-  const today = localToday();
+  const today = todayForInput();
   const cents = centsOf(amount);
   const redeemable = clock.phase === "redeemable";
   const problem =

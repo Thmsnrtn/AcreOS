@@ -68,9 +68,9 @@ import { LEASE_STATE_CODES, type LeaseRefusal, parseYearBuilt, postJson, refusal
 import { PropertyCombobox, propertyLabel } from "@/components/property-combobox";
 import { usePropertiesByIds, useProperty, usePropertySearch } from "@/hooks/use-properties";
 import {
-  isLeadPaintRefusal, LEAD_PAINT_UNCHECKED, LeadPaintActivationDialog, MissingYearBuilt,
+  isLeadPaintRefusal, LEAD_PAINT_UNCHECKED, LeadPaintActivationDialog, LeadPaintNotConfirmed, MissingYearBuilt,
 } from "@/components/rentals/lead-paint";
-import { LEAD_PAINT_CUTOFF_YEAR, leadPaintRuleUnknown } from "@shared/rental/leadPaint";
+import { LEAD_PAINT_CUTOFF_YEAR, leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { api } from "@shared/routes";
 import { LeaseInspections } from "@/components/rentals/lease-inspections";
 import { LeaseRowActions } from "@/components/rentals/lease-row-actions";
@@ -100,6 +100,8 @@ interface Lease {
   pastEnd?: LeasePastEnd | null;
   /** Set while the lease is still charging on a property marked sold. */
   soldProperty?: LeaseOnSoldProperty | null;
+  /** When the lead-paint disclosure was confirmed; null until it is. */
+  leadPaintDisclosureAttachedAt?: string | null;
 }
 
 /** What the server says about a lease it just created or activated. */
@@ -643,6 +645,10 @@ export default function LeasesPage() {
                           )}
                         </div>
                       ) : null}
+                      {!isCommercial && l.status === "active" && l.leadPaintDisclosureAttachedAt === null
+                        && leaseProperties.data?.get(l.propertyId) && propertyNeedsLeadPaintDisclosure(leaseProperties.data.get(l.propertyId)!) && (
+                        <LeadPaintNotConfirmed leaseId={l.id} name={l.label ?? "This lease"} />
+                      )}
                       {/* Always mounted, so the result of ending or renewing
                           stays on screen after the row's status changes. */}
                       <LeaseRowActions

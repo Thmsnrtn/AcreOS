@@ -114,9 +114,12 @@ describe("emitPermitGateApproved", () => {
   });
 });
 
+// 2026-12-28: the organization's own day comes from the caller; it was UTC's.
+const ORG_DAY = "2026-03-14";
+
 describe("emitPlanStatusChange", () => {
   it("fires plat.submitted ONLY on a genuine →county_submitted transition, real fields only", () => {
-    emitPlanStatusChange("engineer_review", plan, parent, { parentParcelId: 42 });
+    emitPlanStatusChange("engineer_review", plan, parent, { parentParcelId: 42, today: ORG_DAY });
     expect(emitSubdivisionEvent).toHaveBeenCalledTimes(1);
     const [event, orgId, entityId, data] = emitSubdivisionEvent.mock.calls[0];
     expect(event).toBe("plat.submitted");
@@ -131,7 +134,7 @@ describe("emitPlanStatusChange", () => {
     // supplies it, so the template dropped the clause rather than render a blank
     // or a fabricated month count.
     expect(data.estimatedApprovalMonths).toBeUndefined();
-    expect(data.submittedDate).toBe(TODAY); // the transition IS happening now
+    expect(data.submittedDate).toBe(ORG_DAY); // the transition IS happening now
     // planName belongs to the phase_recorded payload, not plat.submitted.
     expect(data.planName).toBeUndefined();
   });
@@ -139,6 +142,7 @@ describe("emitPlanStatusChange", () => {
   it("fires subdivision.phase_recorded ONLY on a genuine →recorded transition, real fields only", () => {
     emitPlanStatusChange("county_submitted", { ...plan, status: "recorded" }, parent, {
       parentParcelId: 42,
+      today: ORG_DAY,
     });
     expect(emitSubdivisionEvent).toHaveBeenCalledTimes(1);
     const [event, , entityId, data] = emitSubdivisionEvent.mock.calls[0];
@@ -148,7 +152,7 @@ describe("emitPlanStatusChange", () => {
     expect(data.lotCount).toBe(12);
     // planName replaces the fabricated phaseNumber — a real subdivision_plans.name.
     expect(data.planName).toBe("Plan A — 12 lots");
-    expect(data.recordedDate).toBe(TODAY);
+    expect(data.recordedDate).toBe(ORG_DAY);
     expect(data.platId).toBeUndefined();
     expect(data.phaseNumber).toBeUndefined();
   });
@@ -156,12 +160,15 @@ describe("emitPlanStatusChange", () => {
   it("no-ops on unrelated transitions and same-status edits", () => {
     emitPlanStatusChange("draft", { ...plan, status: "engineer_review" }, parent, {
       parentParcelId: 42,
+      today: ORG_DAY,
     }); // not a target state
     emitPlanStatusChange("county_submitted", { ...plan, status: "county_submitted" }, parent, {
       parentParcelId: 42,
+      today: ORG_DAY,
     }); // already submitted → no re-fire
     emitPlanStatusChange("recorded", { ...plan, status: "recorded" }, parent, {
       parentParcelId: 42,
+      today: ORG_DAY,
     }); // already recorded → no re-fire
     expect(emitSubdivisionEvent).not.toHaveBeenCalled();
   });
@@ -171,7 +178,7 @@ describe("emitPlanStatusChange", () => {
       "draft",
       { ...plan, status: "county_submitted", lotCount: null },
       { address: null, county: "Hickman", state: "TN" },
-      { parentParcelId: 9 },
+      { parentParcelId: 9, today: ORG_DAY },
     );
     expect(emitSubdivisionEvent).toHaveBeenCalledTimes(1);
     const [, , entityId, data] = emitSubdivisionEvent.mock.calls[0];
@@ -188,6 +195,7 @@ describe("emitPlanStatusChange", () => {
     expect(() =>
       emitPlanStatusChange("draft", { ...plan, status: "county_submitted" }, parent, {
         parentParcelId: 42,
+        today: ORG_DAY,
       }),
     ).not.toThrow();
   });

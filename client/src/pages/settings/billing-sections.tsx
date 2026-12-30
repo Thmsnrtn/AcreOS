@@ -424,7 +424,7 @@ export function StripeConnectSettings() {
         open={showDisconnectConfirm}
         onOpenChange={setShowDisconnectConfirm}
         title="Disconnect your Stripe account?"
-        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Payments already in Stripe keep processing and paying out to you normally. You can reconnect at any time."
+        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Automatic payments from your borrowers stop too. Payments already in Stripe keep processing, pay out to you normally and are still recorded here. Connecting again sets up a new Stripe account, and borrowers on autopay will have to authorize it again."
         confirmLabel="Disconnect Stripe"
         cancelLabel="Keep connected"
         variant="destructive"

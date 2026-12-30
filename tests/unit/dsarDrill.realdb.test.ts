@@ -68,6 +68,7 @@ const ids = {
   userU: "", userH: "", userV: "",
   tmU: 0, tmH: 0,
   teamConvU: 0,
+  chatU: 0,
   leadA: 0, leadB: 0, leadS: 0, leadH: 0, leadAssigned: 0,
   noteA: 0, noteB: 0, propA: 0, propB: 0,
   mandateA: 0, debitA: 0, mandateB: 0,
@@ -200,7 +201,15 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     ids.teamConvU = (await one(db.insert(S.teamConversations).values({ organizationId: ids.orgA, createdBy: ids.userU, participantIds: [ids.userU] } as any).returning())).id;
     await db.insert(S.teamMessages).values({ conversationId: ids.teamConvU, senderId: ids.userU, body: `team message ${tag}` } as any);
     await db.insert(S.supportTickets).values({ organizationId: ids.orgA, userId: ids.userU, subject: `ticket ${tag}`, description: "drill ticket" } as any);
-    await db.insert(S.aiConversations).values({ organizationId: ids.orgA, userId: ids.userU, title: `ai ${tag}` } as any);
+    const chat = await one(db.insert(S.aiConversations).values({ organizationId: ids.orgA, userId: ids.userU, title: `ai ${tag}` } as any).returning());
+    const colleagueChat = await one(db.insert(S.aiConversations).values({ organizationId: ids.orgA, userId: `${tag}-colleague`, title: `ai colleague ${tag}` } as any).returning());
+    await db.insert(S.aiMessages).values([
+      { conversationId: chat.id, role: "user", content: `first question ${tag}` },
+      { conversationId: chat.id, role: "assistant", content: `pax reply ${tag}` },
+      { conversationId: chat.id, role: "user", content: `second question ${tag}` },
+      { conversationId: colleagueChat.id, role: "user", content: `colleague question ${tag}` },
+    ]);
+    ids.chatU = chat.id;
     // Org A's own records ASSIGNED to U's team member — third parties / the
     // org's work; C-5 removed erasure's reach into them.
     ids.leadAssigned = (await one(db.insert(S.leads).values({ organizationId: ids.orgA, firstName: "Assigned", lastName: "Contact", email: em("assigned"), phone: "555-0109", assignedTo: ids.tmU } as any).returning())).id;
@@ -424,6 +433,11 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     expect(d.team_messages).toHaveLength(1);
     expect(d.support_tickets).toHaveLength(1);
     expect(d.ai_conversations).toHaveLength(1);
+    // What the person typed is in the file; Pax's replies and a colleague's chat are not.
+    expect(d.ai_conversations[0].messagesThePersonWrote.map((m: { content: string }) => m.content)).toEqual([`first question ${tag}`, `second question ${tag}`]);
+    expect(d.ai_conversations[0].messagesThePersonWrote[0].createdAt).toBeTruthy();
+    expect(JSON.stringify(userExport)).not.toContain(`pax reply ${tag}`);
+    expect(JSON.stringify(userExport)).not.toContain(`colleague question ${tag}`);
     expect(d.team_memberships).toHaveLength(1);
     const excluded = userExport.exclusions.map((x: { domain: string }) => x.domain);
     expect(excluded).toEqual(expect.arrayContaining(["assigned_records", "properties_user"]));
@@ -579,6 +593,7 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     expect(await count("team_messages", "sender_id", ids.userU)).toBe(0);
     expect(await count("support_tickets", "user_id", ids.userU)).toBe(0);
     expect(await count("ai_conversations", "user_id", ids.userU)).toBe(0);
+    expect(await count("ai_messages", "conversation_id", ids.chatU)).toBe(0);
     // Retained by declaration: the membership row stays.
     expect(await count("team_members", "user_id", ids.userU)).toBe(1);
 

@@ -96,6 +96,8 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
     lenderName: "Acme Note Fund LLC",
     borrowerName: null,
     propertyAddress: "12 Oak St, Austin, TX 78701",
+    // 2026-12-28: the letter carries the lender's own day, passed in; it was UTC's.
+    letterDate: "2026-11-18",
     paymentInstructions: null,
   });
 
@@ -103,6 +105,7 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
     expect(artifact.html).toContain("$120,556.00");
     expect(artifact.html).toContain("$27.95");
     expect(artifact.html).toContain("2026-11-20");
+    expect(artifact.html).toContain("2026-11-18");
     expect(artifact.html).toContain("Pat Borrower"); // falls back to the quote's recorded payer
     expect(artifact.html).toContain("N-1042");
   });
@@ -123,6 +126,7 @@ describe("N-1 payoff letter — figures are the recorded quote row's, verbatim",
       lenderName: "Acme Note Fund LLC",
       borrowerName: "Pat Borrower",
       propertyAddress: null,
+      letterDate: "2026-11-18",
       paymentInstructions: "Wire to Acme Note Fund, account on file with escrow.",
     });
     expect(withInstructions.html).toContain("Wire to Acme Note Fund, account on file with escrow.");
@@ -148,6 +152,7 @@ describe("N-2 lien release — the satisfaction paper", () => {
     originalRecordingDate: "2021-03-04",
     noteDate: "2021-03-01",
     payoffDate: "2026-11-20",
+    releaseDate: "2026-11-21",
   });
 
   it("names the parties, the property and the original instrument", () => {

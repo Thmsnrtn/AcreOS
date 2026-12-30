@@ -47,6 +47,7 @@ import { visiblePage } from "./services/noticeLeadScope";
 import { auditVisibleTo } from "./services/recordsForViewer";
 import { routeParam } from "./utils/routeParams";
 import type { ConsentSource } from "./services/consentEvents";
+import { decodeCsvText } from "@shared/csv/decodeCsvText";
 
 // Phase 4 Week 15-16 (Magdalena §1): the synchronous /api/import/:entityType
 // handler still rejects CSVs above this limit so legacy clients see a clear
@@ -158,7 +159,7 @@ export function registerImportExportRoutes(app: Express): void {
         return Errors.badRequest(res, "No file uploaded");
       }
 
-      const csvString = req.file.buffer.toString("utf-8");
+      const csvString = decodeCsvText(req.file.buffer);
       const data = parseCSV(csvString);
 
       // The import's own ceiling: what the preview refuses, the import refuses.
@@ -184,7 +185,7 @@ export function registerImportExportRoutes(app: Express): void {
         return Errors.badRequest(res, "No file uploaded");
       }
 
-      const csvString = req.file.buffer.toString("utf-8");
+      const csvString = decodeCsvText(req.file.buffer);
       const data = parseCSV(csvString);
 
       if (data.length > MAX_CSV_IMPORT_ROWS) {
@@ -359,7 +360,7 @@ export function registerImportExportRoutes(app: Express): void {
         return Errors.badRequest(res, "No file uploaded");
       }
 
-      const csvString = req.file.buffer.toString("utf-8");
+      const csvString = decodeCsvText(req.file.buffer);
       const data = parseCSV(csvString);
 
       if (data.length > MAX_IMPORT_ROWS) {

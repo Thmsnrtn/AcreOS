@@ -473,11 +473,11 @@ describe("auction worksheet — CSV lot-list import reports bad rows instead of 
     };
   }
 
-  /** A File stand-in: the import only reads `name` and `text()`. */
+  /** A File stand-in: the import reads `name` and the bytes (2026-12-30: it read `text()`, which is UTF-8 only). */
   function fakeCsvFile(csv: string): File {
     return {
       name: "shelby-lots.csv",
-      text: () => Promise.resolve(csv),
+      arrayBuffer: async () => new TextEncoder().encode(csv).buffer,
     } as unknown as File;
   }
 

@@ -12,6 +12,10 @@
  * expression — and each file holding one must call `subscriptionEndedPatch(`
  * at least as many times as it has such sites.
  *
+ * 2026-12-30: most of them now call `planEndedPatch(` (server/services/planEnd.ts),
+ * which stamps through `subscriptionEndedPatch` and also ends the dunning. It
+ * counts as the stamp; that it stamps is checked below, on the function itself.
+ *
  * Adding a new writer without the stamp fails "no unregistered writer"; a
  * registered writer losing its stamp fails its own row.
  */
@@ -20,6 +24,8 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { stripComments, REPO_SWEEP_TIMEOUT_MS } from "../helpers/stripComments";
+import { planEndedPatch } from "../../server/services/planEnd";
+import { SUBSCRIPTION_ENDED_STATUSES } from "../../server/services/borrower/servicingPhase";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
@@ -72,7 +78,7 @@ const found: Record<string, { sites: number; stamps: number }> = {};
 for (const f of files) {
   const src = stripComments(readFileSync(resolve(ROOT, f), "utf8"));
   const sites = endCapableSites(src).length;
-  if (sites > 0) found[f] = { sites, stamps: (src.match(/\bsubscriptionEndedPatch\(/g) ?? []).length };
+  if (sites > 0) found[f] = { sites, stamps: (src.match(/\b(?:subscriptionEndedPatch|planEndedPatch)\(/g) ?? []).length };
 }
 
 describe("every writer that can end a subscription stamps the wind-down clock", () => {
@@ -96,6 +102,15 @@ describe("every writer that can end a subscription stamps the wind-down clock", 
     // Assignment form.
     expect(endCapableSites(`updates.subscriptionStatus = "cancelled";`)).toHaveLength(1);
     expect(endCapableSites(`if (org.subscriptionStatus === "cancelled") {}`)).toHaveLength(0);
+  });
+
+  it("planEndedPatch stamps a plan that ends now, and never moves the date of one that had ended", () => {
+    for (const subscriptionStatus of ["active", "trialing", "past_due", "unpaid", "suspended", null]) {
+      expect(planEndedPatch({ subscriptionStatus, stripeSubscriptionId: "sub_1" }).subscriptionEndedAt, String(subscriptionStatus)).toBeInstanceOf(Date);
+    }
+    for (const subscriptionStatus of SUBSCRIPTION_ENDED_STATUSES) {
+      expect(planEndedPatch({ subscriptionStatus }), subscriptionStatus).not.toHaveProperty("subscriptionEndedAt");
+    }
   });
 
   it("no unregistered writer", () => {

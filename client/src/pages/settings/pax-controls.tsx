@@ -196,7 +196,7 @@ const CAPABILITIES: Array<{
   icon: typeof MessageSquare;
   channels: string[];
 }> = [
-  { key: "texts", icon: MessageSquare, channels: ["twilio", "telnyx"] },
+  { key: "texts", icon: MessageSquare, channels: ["twilio"] },
   { key: "email", icon: Mail, channels: ["sendgrid", "ses"] },
   { key: "mail", icon: Printer, channels: ["lob", "postgrid"] },
   { key: "data", icon: Database, channels: ["attom", "regrid", "rapidapi", "batch_skiptracing"] },

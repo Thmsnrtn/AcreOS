@@ -35,7 +35,7 @@ import { deadlineBasisOf } from "../tax/certificateClock";
 import { latestTaxEvents } from "../tax/taxEvents";
 import { buildTaxRedemptionNotice, type RailDocumentArtifact } from "./documents";
 import { deliverRailLetterByMail, type RailDeliveryReceipt } from "./delivery";
-import { clock } from "../../utils/clock";
+import { zoneTodayIso } from "../../utils/orgToday";
 
 export class TaxNoticeRefusedError extends Error {
   constructor(
@@ -75,13 +75,13 @@ export async function sendTaxRedemptionNotice(args: {
     .limit(1);
   if (!cert) throw new TaxNoticeRefusedError("certificate_not_found", "Certificate not found");
 
-  const today = clock.now().toISOString().slice(0, 10);
   const [org] = await db
-    .select({ name: organizations.name })
+    .select({ name: organizations.name, timezone: organizations.timezone })
     .from(organizations)
     .where(eq(organizations.id, args.organizationId))
     .limit(1);
   const holderName = org?.name ?? "Certificate holder";
+  const today = zoneTodayIso(org?.timezone);
 
   const procedure = await currentProcedure(args.organizationId, cert.state, cert.county);
   const computed = certificateRedemptionAmount(cert, today);
@@ -128,6 +128,7 @@ export async function sendTaxRedemptionNotice(args: {
     noticeRequirements: readiness.noticeRequirements.value,
     noticeRequirementsSource: readiness.noticeRequirements.source,
     noticeRequirementsAsOf: readiness.noticeRequirements.asOf,
+    noticeDate: today,
   });
 
   if (args.lane === "download") {

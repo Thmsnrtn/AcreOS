@@ -47,6 +47,7 @@ import { recordRentPayment, PartialPaymentUnderNoticeError } from "./paymentPost
 import { emitRentPaymentReceived, emitRentReceived } from "../rentalEvents";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Pure core — the decisions, testable without a database or Stripe
@@ -183,7 +184,7 @@ export async function postRentCheckoutPayment(
     .orderBy(desc(leaseTenants.isPrimary))
     .limit(1);
 
-  const receivedAt = now.toISOString().slice(0, 10);
+  const receivedAt = await orgTodayIso(organizationId, now);
   const paymentIntentId =
     typeof stripeSession.payment_intent === "string"
       ? stripeSession.payment_intent

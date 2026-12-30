@@ -106,6 +106,29 @@ const NOT_A_REQUEST = [
   /\b(?:did|have|has|had)\s+(?:you|they|he|she)\s+(?:\w+\s+)?(?:stop|quit|cease)\b/,
 ];
 
+/**
+ * "You never call me back" complains that nobody did: "you" is who did not call. In "I told you do not call me"
+ * and "thank you, don't call me" it is who is being asked, so "you" counts only where a clause can begin.
+ */
+const COMPLAINT =
+  /(?:\b(?:they|he|she)|(?:^|, |\b(?:and|but|so|or|because|since|if|when|that|why|do|come|guess|see|(?<!don't |do not )know|think|thought|well|though|although|while|as|yet) )you)(?: (?:guys|people|all|folks|still|just|really|always))? $/;
+/** "I told you, you do not call me" repeats the request. "I told you I would sell but you never call me back" complains. */
+const REPEATED = /\b(?:(?:told|tell|telling|asked|asking|warned|warning) you|said|saying)\b/;
+/** "You do not call me" can be a request or a complaint, so it is recorded. "Because you don't call me", "you still don't call me" and "you don't call me back" cannot. */
+const COULD_BE_AN_ORDER = /(?:^|, |\band )you(?: (?:guys|people|all|folks|just))? $/;
+/** Words that tell somebody what to do: "you never call me, please", "you never call me or I will sue". */
+const AN_ORDER = /\bagain\b|\b(?:me|us)(?: ,)? (?:please|pls|ever|thanks|thank you|or (?:i|i'll|my|any\w*|else))\b/;
+/** "If you stop calling me I might sell". "I'd like it if you stop calling" is a request. */
+const CONDITION = /^(?:(?:and|but|so|or|ok|okay|well|maybe|perhaps) )?(?:if|once) you $/;
+function saysSomethingElse(words: string, at: number): boolean {
+  const before = words.slice(0, at);
+  const from = words.slice(at);
+  if (CONDITION.test(before)) return true;
+  if (!/^(?:never|do not|don't|dont)\b/.test(from) || AN_ORDER.test(from) || !COMPLAINT.test(before)) return false;
+  if (/\b(?:me|us) back\b(?! off)/.test(from)) return true;
+  return !REPEATED.test(before) && (from.startsWith("never") || !COULD_BE_AN_ORDER.test(before));
+}
+
 /** After the request, a limit or a condition leaves the door open: a person has to read it. */
 const LIMITED = /\b(?:until|till|before|unless|at (?:my )?(?:work|office))\b/;
 
@@ -125,7 +148,7 @@ function asksToStop(sentence: string, isWholeMessage: boolean): boolean {
   if (NOT_A_REQUEST.some((re) => re.test(words))) return false;
   return REQUESTS.some((re) => {
     const at = words.search(re);
-    return at !== -1 && !LIMITED.test(words.slice(at));
+    return at !== -1 && !LIMITED.test(words.slice(at)) && !saysSomethingElse(words, at);
   });
 }
 
@@ -181,20 +204,60 @@ const FEW = "(?:\\s+(?:me|us|out|any|all|these|those|this|your|more|further|with
 /** After the thing to stop: nothing, or words that do not make it narrower ("the letter to my brother"). */
 const ENDS = `(?:${DONE}|\\s+(?:from|at|on|back|to\\s+${WHOM})\\b)`;
 
+const STOP = "(?:stop|quit|cease(?:\\s+and\\s+desist)?(?:\\s+from)?)";
+/** Nothing after it, or only a word that asks. "No calls , no letters , nothing" says what never came. */
+const ONLY = "\\s*(?:$|,?\\s*(?:please|pls|thanks?|thank you|again|any ?more|ever)\\b|\\s*,\\s*(?:just |only )?(?:e-?mail|write)\\b)";
+
 /** The first group of each holds the channels they named. */
 const CHANNEL_REQUESTS = [
-  `\\b(?:stop|quit|cease)\\s+${verbs(`(?:${CALLING}|mailing|${OTHER_VERB})`)}(?:\\s+${WHOM}\\b|${ENDS})`,
+  `\\b${STOP}\\s+${verbs(`(?:${CALLING}|mailing|${OTHER_VERB})`)}(?:\\s+${WHOM}\\b|${ENDS})`,
   `\\b(?:do not|don't|dont|never)\\s+(?:ever\\s+)?${verbs(`(?:${CALL}|mail|${OTHER_VERB})`)}\\s+${WHOM}${ENDS}`,
-  `\\b(?:stop|quit|cease)(?:\\s+(?:sending|making|receiving|getting))?${FEW}\\s+${nouns}${ENDS}`,
+  `\\b${STOP}(?:\\s+(?:sending|making|receiving|getting))?${FEW}\\s+${nouns}${ENDS}`,
   `\\b(?:do not|don't|dont|never)\\s+(?:ever\\s+)?send${FEW}\\s+${nouns}${ENDS}`,
   `\\b(?:do not|don't|dont|no longer)\\s+(?:want|wish|care|need)(?:\\s+to\\s+(?:receive|get))?${FEW}\\s+${nouns}${ENDS}`,
   `\\b(?:do not|don't|dont|no longer)\\s+(?:want|wish|care)\\s+(?:you\\s+)?to\\s+(?:be\\s+)?((?:called|phoned|texted|${CALL}\\s+${WHOM}))${ENDS}`,
-  `^(?:please\\s+)?no\\s+(?:more|further)\\s+${nouns}${ENDS}`,
+  `(?:^|, )(?:please\\s+)?no\\s+(?:more|further)\\s+${nouns}${ENDS}`,
+  `^(?:please\\s+)?no\\s+((?:${CALLS}${OR}(?:no\\s+)?){0,2}${CALLS})${ONLY}`,
+  `^(?:please\\s+)?(?:do not|don't|dont|never)\\s+(?:ever\\s+)?${verbs(CALL)}${ONLY}`,
   `\\b(?:remove|delete|drop|take|get)\\s+(?:me|us|my name|${WHOM})(?:\\s+(?:from|off|of|your|the|this|that|all|any)){0,4}\\s+(call(?:ing)?|phone|text(?:ing)?|sms)\\s+(?:and\\s+\\w+\\s+)?lists?\\b`,
   `\\b(?:remove|delete|lose)\\s+(?:my|this|our)\\s+((?:phone |cell |home |house |mobile )?number)\\b`,
   `\\btake\\s+(?:my|this|our)\\s+((?:phone |cell |home |house |mobile )?number)\\s+(?:off|out of|from)\\b`,
   `\\bon\\s+(?:the|your|a|that)\\s+(?:(?:national|federal|state)\\s+)?do[ -]not[ -](call|text)\\b`,
 ].map((source) => new RegExp(source));
+
+// A request is set aside only by words that belong to it. "Stop calling me, you
+// have called five times today" and "you text and call me all day, stop calling
+// me" are plain requests: words elsewhere in the message do not undo them. When
+// in doubt it is recorded, since the cost of a miss is a call they asked not to get.
+
+/** Where the reason they give begins: "stop calling me , I am at work". */
+const THEIR_REASON = / , (?:(?:and|but|so|because|since) )?(?:you|i|i'm|we|they|it|it's|this|that|my)\b| (?:because|since|or i|before i (?:call|sue|report|file|block|contact)) /;
+const PART_OF_DAY = "(?:day|morning|afternoon|evening|night|week|weekend|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)";
+/** Phrases that say when, and nothing else. Whole phrases: from loose words, "I'm sick of this" would pass as "a couple of" and "this week". */
+const WHEN =
+  "(?: (?:back|later|tomorrow|today|tonight|right now|now|at the moment|instead|please|thanks|thank you" +
+  "|(?:(?:until|till|at|after|around|about|by) )?(?:\\d{1,2}(?: \\d\\d)?(?: ?(?:am|pm)| o'clock)?|noon|lunch|dinner|work)" +
+  "|in (?:a|an|a few|a couple of|\\d{1,3}) (?:minutes?|hours?|days?|weeks?)" +
+  `|(?:(?:until|till|on|this|next|all|in the|for the|for the rest of the) )?${PART_OF_DAY}))*`;
+const BUSY_AT =
+  "(?:(?:at|in|on) )?(?:(?:the|a|an|my) )?(?:work|home|school|church|class|court|bed|traffic|office|hospital|doctor's?|dentist's?|airport|store|gym|bank|meeting|car|shower|movies?|road|phone|other line|bus|train|plane|call|break|trip|vacation|holiday|way(?: home)?|middle of (?:something|a meeting|dinner|work))";
+/** What they are busy with, or when to call instead. Every word is listed, so "I'm sick of you" and "I will call the police" are neither. */
+const BUSY =
+  `(?:(?:i'm|i am|im|we're|we are) (?:(?:still|just|currently|really|very|a bit) )*(?:driving|busy|working|sleeping|asleep|eating|sick|away|traveling|travelling|out of town|${BUSY_AT})${WHEN}` +
+  `|(?:please )?(?:call|try|phone|ring|text)(?: me)?(?: back)?(?= (?:later|tomorrow|tonight|next|after|in|on|at|this)\\b)${WHEN}` +
+  `|(?:i'll|i will) call (?:you|back|later|tomorrow|tonight)${WHEN}` +
+  `|it's (?:late|early|the middle of the night|not a good time)${WHEN})`;
+/** "Don't call me now, I'm at the hospital", but only when that is all it says: "I'm at work and don't call again" is a request. */
+const NOT_NOW = new RegExp(`^(?:do not|don't|dont) ${CALL} ${WHOM} now(?:(?: ,)? (?:(?:because|since|as|but|and|while|so) )?${BUSY}){1,3}$`);
+
+const A_NUMBER = "(?:\\d[ ,-]{0,3}){7}";
+/** "You call my cell every day" and "call me one more time and I will sue" ask for nothing. */
+const OFTEN = "(?!.*\\b(?:again|(?:one|1) more time|once more|another time|every|constantly|all (?:day|night|the time))\\b)";
+/** They want a call, and say on which other number. Never read against a request about texts. */
+const CALL_ELSEWHERE = new RegExp(
+  `\\b(?:new|other|different) (?:(?:phone|cell|home|mobile) )?number(?: , | )(?:is(?: ,)? ?(?:$|${A_NUMBER})|${A_NUMBER})` +
+    `|(?:^|, |\\b(?:but|instead|just|please|rather) )(?:just |please )?(?:call|phone|ring) (?:(?:me|us) (?:at|on) (?:(?:, )?${A_NUMBER}|(?:my|the|this) )|my (?:cell|mobile|home|phone|house|new|other)\\b)${OFTEN}`,
+);
 
 /** They moved, and say where letters should go instead. */
 const NEW_ADDRESS = /\b(?:new address|old address|moved|forward(?:ed|ing)?|p ?o box|send (?:it|them) to)\b/;
@@ -209,14 +272,19 @@ export interface ChannelStops {
 /** Which channels besides email they asked us to stop, in the words they used. */
 export function channelStopRequests(email: EmailToRead): ChannelStops {
   const stops: ChannelStops = {};
-  for (const sentence of theirSentences(email)) {
+  const sentences = theirSentences(email);
+  const callElsewhere = sentences.some((s) => CALL_ELSEWHERE.test(plain(s)));
+  for (const sentence of sentences) {
     const words = plain(sentence);
     if (NOT_A_REQUEST.some((re) => re.test(words))) continue;
     for (const re of CHANNEL_REQUESTS) {
       const found = re.exec(words);
-      if (!found || LIMITED.test(words.slice(found.index))) continue;
+      if (!found || saysSomethingElse(words, found.index)) continue;
+      const from = words.slice(found.index);
+      if (LIMITED.test(from.split(THEIR_REASON)[0]) || NOT_NOW.test(from)) continue;
       const named = found[1];
-      if (/\b(?:call|phon|ring|telephon|text|sms|number)/.test(named)) stops.phone ??= sentence;
+      const texts = /\b(?:text|sms)/.test(named);
+      if (texts || (/\b(?:call|phon|ring|telephon|number)/.test(named) && !callElsewhere)) stops.phone ??= sentence;
       if (/(?:^|[\s,])(?:mail(?:ing|ers)?|letters|post ?cards|fl[iy]ers)\b/.test(named) && !NEW_ADDRESS.test(words)) stops.mail ??= sentence;
     }
   }

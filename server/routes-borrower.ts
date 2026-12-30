@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { appOrigin } from "./utils/appOrigin";
 import crypto from "crypto";
+import type Stripe from "stripe";
 import { storage, db } from "./storage";
 import { eq, and } from "drizzle-orm";
 import { notes, notePayoffQuotes, organizations, properties, type BorrowerSession, type NotePayoffQuote } from "@shared/schema";
@@ -48,6 +49,7 @@ import {
   COOKIE_NAME as STMT_COOKIE_NAME,
   type BorrowerGrantResolver,
 } from "./services/borrower/statementAccess";
+import { isStillTheBorrower, readStatementScope, statementScope } from "./services/borrower/signedInBorrower";
 import {
   postBorrowerPortalCheckoutPayment,
   servicedNoteTakesPayment,
@@ -77,9 +79,9 @@ import {
 import {
   resolveOrgCardProcessor,
   prepareCustomerMoneyCall,
-  customerMoneyReadOptions,
   buildBorrowerCardCheckoutParams,
 } from "./services/customerMoneyRouting";
+import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { isCategorySimulated } from "./utils/simulationMode";
 import {
   achDebitInFlightForNote,
@@ -88,7 +90,7 @@ import {
   type CheckoutSessionsClient,
 } from "./services/borrower/cardCheckoutGuard";
 import { borrowerAmountDueNow, buildBorrowerPortalLoan, portalMessage, portalPayment } from "./services/borrower/portalView";
-import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, type BorrowerPortalServicing } from "@shared/notes/borrowerPortalView";
+import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, PAYMENT_UNCONFIRMED, type BorrowerPortalServicing } from "@shared/notes/borrowerPortalView";
 import { lenderServicingPhase, servicingEndedBorrowerMessage } from "./services/borrower/servicingPhase";
 import {
   renderBorrowerStatementPdf,
@@ -105,6 +107,8 @@ import {
 } from "./utils/borrowerSessionSecret";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
+import { isCalendarDate } from "@shared/dates/calendar";
+import { dayIn } from "@shared/dates/periods";
 
 // ─────────────────────────────────────────────────────────────────────
 // Borrower ACH autopay (Wave C — "money moves")
@@ -209,8 +213,14 @@ export function autopayStatusMessage(input: {
   autopayEnabled: boolean;
   mandateStatus: AchMandateSummary["status"];
   armed: boolean;
+  accountDisconnected?: boolean;
   availability: AchAvailability;
 }): string {
+  if (input.accountDisconnected) {
+    return input.availability.available
+      ? "Autopay has stopped because your lender changed the account they collect payments into. No further payment will be taken from your bank automatically. To use autopay again, authorize your bank account again. Until then, please make each payment yourself."
+      : "Autopay has stopped because your lender's payment account is no longer connected. No further payment will be taken from your bank automatically. Your lender has to set it up again before you can use autopay. Until then, please arrange each payment with your lender.";
+  }
   if (input.autopayEnabled && input.armed) {
     return "Autopay is on — we'll debit your authorized bank account on each due date.";
   }
@@ -354,6 +364,8 @@ async function borrowerServicingState(
     : { phase: servicing.phase, paymentsThroughPortalUntil: servicing.windDownEndsAt.toISOString().slice(0, 10) };
 }
 
+const PAYMENT_UNCONFIRMED_BORROWER_MESSAGE =
+  "We couldn't check this payment with Stripe just now, so we can't tell yet whether it went through. Please don't pay again. Look at this page again later, or ask your lender, who can see it in their Stripe account.";
 const ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE =
   "Your automatic bank payment for this loan is still processing. Please wait for it to settle before paying by card, so the installment is not paid twice.";
 
@@ -443,6 +455,14 @@ async function validateBorrowerSession(req: Request, res: Response, next: NextFu
       if (openedLink !== undefined && openedLink !== linkedNote.accessToken) {
         return Errors.unauthorized(res);
       }
+    }
+
+    // The loan's borrower may have changed since: a sign-in is for the person
+    // who made it, not for whoever holds the link.
+    if (!(await isStillTheBorrower(session))) {
+      await storage.deleteBorrowerSession(sessionToken);
+      res.clearCookie('borrower_session');
+      return Errors.unauthorized(res);
     }
 
     await storage.updateBorrowerSessionAccess(sessionToken);
@@ -654,7 +674,7 @@ export function registerBorrowerRoutes(app: Express): void {
           ) {
             return { ok: false, reason: "email_mismatch" };
           }
-          return { ok: true, scope: `note:${note.id}` };
+          return { ok: true, scope: statementScope(note.id, note.borrowerId) };
         },
       };
 
@@ -975,21 +995,18 @@ export function registerBorrowerRoutes(app: Express): void {
 
       // The charge is a direct charge on the lender's connected account, so
       // read it back from that account — never from AcreOS's.
-      const routing = await resolveOrgCardProcessor(note.organizationId);
-      if (!routing.ok) {
-        logger.warn("Borrower payment verification refused — no lender processor to read from", {
-          metadata: { noteId: note.id, organizationId: note.organizationId, reason: routing.reason },
+      // Only whether it can be READ matters here: the payment has already been
+      // made or not, whatever the account may do next, and it may have been
+      // disconnected while the borrower was paying.
+      let stripeSession: Stripe.Checkout.Session | null = null;
+      try {
+        stripeSession = await readOwnCheckoutSession(note.organizationId, String(sessionId), "borrower.card.checkout.retrieve");
+      } catch (err) {
+        logger.error("Borrower payment could not be checked with Stripe", err instanceof Error ? err : undefined, {
+          metadata: { noteId: note.id, organizationId: note.organizationId },
         });
-        return Errors.badRequest(res, routing.borrowerMessage, { reason: routing.reason });
       }
-
-      const { getUncachableStripeClient } = await import("./stripeClient");
-      const stripe = await getUncachableStripeClient();
-      const stripeSession = await stripe.checkout.sessions.retrieve(
-        sessionId,
-        undefined,
-        customerMoneyReadOptions(routing.processor, "borrower.card.checkout.retrieve"),
-      );
+      if (!stripeSession) return sendError(res, 503, PAYMENT_UNCONFIRMED, PAYMENT_UNCONFIRMED_BORROWER_MESSAGE);
 
       if (stripeSession.payment_status !== "paid") {
         return Errors.badRequest(res, "Payment not completed");
@@ -1116,7 +1133,7 @@ export function registerBorrowerRoutes(app: Express): void {
       }
 
       res.json({
-        autopayEnabled: note.autoPayEnabled === true,
+        autopayEnabled: note.autoPayEnabled === true && !mandate.accountDisconnected,
         nextPaymentDate: note.nextPaymentDate,
         mandate,
         achAvailable: availability.available,
@@ -1140,6 +1157,7 @@ export function registerBorrowerRoutes(app: Express): void {
           autopayEnabled: note.autoPayEnabled === true,
           mandateStatus: mandate.status,
           armed: mandate.armed,
+          accountDisconnected: mandate.accountDisconnected,
           availability,
         }),
       });
@@ -1365,7 +1383,7 @@ export function registerBorrowerRoutes(app: Express): void {
         res.json({
           success: true,
           alreadyActive: confirmed.alreadyActive,
-          autopayEnabled: summary.armed || note.autoPayEnabled === true,
+          autopayEnabled: summary.armed,
           mandate: summary,
         });
       } catch (err) {
@@ -1403,7 +1421,7 @@ export function registerBorrowerRoutes(app: Express): void {
         });
         return Errors.badRequest(
           res,
-          mandate.status === "pending"
+          mandate.status === "pending" && !mandate.accountDisconnected
             ? "Your bank is still verifying that account. Autopay can't be switched on — and nothing is debited — until verification finishes."
             : availability.available
               ? "Autopay needs an authorized bank account first. Add one and we'll collect each payment automatically."
@@ -1723,6 +1741,7 @@ export function registerBorrowerRoutes(app: Express): void {
         propertyAddress: property
           ? [property.address, property.city, property.state, property.zip].filter((x) => x && String(x).trim()).join(", ") || null
           : null,
+        letterDate: todayIso,
         paymentInstructions: null,
       });
       res.setHeader("Content-Type", "application/pdf");
@@ -1754,13 +1773,15 @@ export function registerBorrowerRoutes(app: Express): void {
         typeof req.cookies?.[STMT_COOKIE_NAME] === "string" ? req.cookies[STMT_COOKIE_NAME] : "";
 
       let noteIdFromSession: string | null = null;
+      /** Set when the statement cookie, which names its borrower, is what let them in. */
+      let borrowerIdFromCookie: number | null = null;
 
       // Both paths run their full cryptographic/DB verification on whatever
       // the client sent (empty string verifies to invalid) — the token value
       // never short-circuits a check, it is only ever an input to one.
       if (dbSessionToken !== "") {
         const dbSession = await storage.getBorrowerSession(dbSessionToken);
-        if (dbSession && new Date(dbSession.expiresAt) >= clock.now()) {
+        if (dbSession && new Date(dbSession.expiresAt) >= clock.now() && (await isStillTheBorrower(dbSession))) {
           noteIdFromSession = String(dbSession.noteId);
         }
       }
@@ -1769,8 +1790,10 @@ export function registerBorrowerRoutes(app: Express): void {
       // secret; unconfigured, that path simply does not authenticate.
       if (noteIdFromSession === null && isStatementPortalConfigured()) {
         const verified = verifyBorrowerSession(stmtCookie, ip);
-        if (verified.valid && verified.statementSetScope?.startsWith("note:")) {
-          noteIdFromSession = verified.statementSetScope.slice("note:".length);
+        const scope = verified.valid ? readStatementScope(verified.statementSetScope) : null;
+        if (scope) {
+          noteIdFromSession = String(scope.noteId);
+          borrowerIdFromCookie = scope.borrowerId;
         }
       }
 
@@ -1792,6 +1815,9 @@ export function registerBorrowerRoutes(app: Express): void {
       if (!note) {
         return Errors.notFound(res, "Loan");
       }
+      if (borrowerIdFromCookie !== null && note.borrowerId !== borrowerIdFromCookie) {
+        return Errors.unauthorized(res);
+      }
 
       // Borrower context for the statement payload (no email check —
       // already done at session-mint time).
@@ -1811,14 +1837,14 @@ export function registerBorrowerRoutes(app: Express): void {
       
       // Filter payments by date range if provided
       let filteredPayments = allPayments.filter(paymentCounts);
-      if (startDate) {
-        const start = new Date(startDate as string);
-        filteredPayments = filteredPayments.filter(p => new Date(p.paymentDate) >= start);
+      // By calendar day where the lender is, both ends included: the last day
+      // was dropped whole, because "through December 31" stopped as it began.
+      const paidOn = (p: { paymentDate: Date }) => dayIn(new Date(p.paymentDate), org?.timezone);
+      for (const day of [startDate, endDate]) {
+        if (day && !(typeof day === "string" && isCalendarDate(day))) return Errors.badRequest(res, "startDate and endDate must be real dates (YYYY-MM-DD)");
       }
-      if (endDate) {
-        const end = new Date(endDate as string);
-        filteredPayments = filteredPayments.filter(p => new Date(p.paymentDate) <= end);
-      }
+      if (startDate) filteredPayments = filteredPayments.filter((p) => paidOn(p) >= String(startDate).slice(0, 10));
+      if (endDate) filteredPayments = filteredPayments.filter((p) => paidOn(p) <= String(endDate).slice(0, 10));
       
       // Calculate totals
       const sumDollars = (amounts: Array<string | number | null>) =>
@@ -1898,9 +1924,10 @@ export function registerBorrowerRoutes(app: Express): void {
           maturityDate: note.maturityDate,
           nextPaymentDate: note.nextPaymentDate,
           nextPaymentAmount: Number(note.monthlyPayment),
-          autopayEnabled: note.autoPayEnabled || false,
+          // On only when a payment would really be taken: the statement is read long after it is made.
+          autopayEnabled: note.autoPayEnabled === true && (await getAchMandateSummary(note.organizationId, note.id)).armed,
           payments: filteredPayments.map(p => ({
-            date: p.paymentDate,
+            date: paidOn(p),
             amount: Number(p.amount),
             principal: Number(p.principalAmount),
             interest: Number(p.interestAmount),

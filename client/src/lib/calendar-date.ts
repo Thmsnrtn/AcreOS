@@ -81,6 +81,11 @@ export function todayForInput(now: Date = new Date()): string {
   return calendarDateToInput(viewerCalendarDay(now));
 }
 
+/** The day `days` from the viewer's today (negative: before it), as a date input expects it. */
+export function dayForInput(days: number, now: Date = new Date()): string {
+  return todayForInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
+}
+
 /**
  * Whole calendar days from the viewer's today to a stored calendar date:
  * 0 today, 1 tomorrow, -1 yesterday; null when the value is not a real day.

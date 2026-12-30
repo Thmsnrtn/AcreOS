@@ -13,8 +13,8 @@
 import { db } from "../db";
 import { notes, payments, properties, leads, organizations, trustLedger } from "@shared/schema";
 import { countedPayment } from "../storage/countedPayments";
-import { eq, and, gte, lte, sql, desc, sum, asc } from "drizzle-orm";
-import { format, startOfYear, endOfYear } from "date-fns";
+import { eq, and, gte, lt } from "drizzle-orm";
+import { format } from "date-fns";
 import { decryptValue } from "./configManager";
 import { centsFromDecimal, sumCents } from "@shared/finance/cents";
 import { clock } from "../utils/clock";
@@ -22,6 +22,8 @@ import { openNotes } from "@shared/notes/noteBookReports";
 import { liveNote } from "../storage/liveNotes";
 import type { LeadViewer } from "./noticeLeadScope";
 import { linkedVisibleTo } from "./recordsForViewer";
+import { yearIn } from "@shared/dates/periods";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 // ============================================
 // DEAL P&L CALCULATION
@@ -188,8 +190,9 @@ export async function generateAnnualInterestReport(
   /** Whose report. A page passes the person asking; tax forms are the organization's and pass nobody. */
   viewer: LeadViewer = {},
 ): Promise<AnnualInterestReport> {
-  const yearStart = startOfYear(new Date(taxYear, 0, 1));
-  const yearEnd = endOfYear(new Date(taxYear, 0, 1));
+  // The lender's year, as Form 1098 counts it: a payment on the evening of
+  // December 31 is that year's, though UTC is already on January 1.
+  const { startsAt, endsBefore } = yearIn(taxYear, await resolveOrgTimeZone(orgId));
 
   // Get all payments for the year
   const allPayments = await db
@@ -209,8 +212,8 @@ export async function generateAnnualInterestReport(
     .where(
       and(
         eq(payments.organizationId, orgId),
-        gte(payments.paymentDate, yearStart),
-        lte(payments.paymentDate, yearEnd),
+        gte(payments.paymentDate, startsAt),
+        lt(payments.paymentDate, endsBefore),
         countedPayment()
       )
     );

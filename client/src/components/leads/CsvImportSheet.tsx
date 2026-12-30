@@ -72,6 +72,7 @@ import {
   suggestMapping,
   type CsvImportTargetField,
 } from "@shared/leads/csvImportMapping";
+import { readCsvFile } from "@shared/csv/decodeCsvText";
 
 // The header → field mapping (mailing vs property address, split names, every
 // phone column, the DNC flag) and the per-request row limit live in
@@ -157,7 +158,7 @@ export function CsvImportSheet({ open, onOpenChange, onImported, onLeadsChanged 
         return;
       }
     } else {
-      ({ headers: h, rows: r } = parseCsv(await file.text()));
+      ({ headers: h, rows: r } = parseCsv(await readCsvFile(file)));
     }
     setHeaders(h);
     setRows(r);

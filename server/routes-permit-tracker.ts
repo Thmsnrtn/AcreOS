@@ -41,6 +41,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { emitPermitGateApproved } from "./services/subdivisionEvents";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 
@@ -260,10 +261,11 @@ export function registerPermitTrackerRoutes(app: Express): void {
           gatesByChecklist.get(g.checklistId)!.push(g);
         }
 
+        const today = zoneTodayIso(req.organization?.timezone);
         const out = checklists.map((c) => {
           const cgates = gatesByChecklist.get(c.id) ?? [];
           const completed = cgates.filter((g) => g.status === "approved" || g.status === "skipped").length;
-          const stalled = cgates.filter((g) => isStalledGate(g)).length;
+          const stalled = cgates.filter((g) => isStalledGate(g, today)).length;
           return { ...c, gates: cgates, completedCount: completed, stalledCount: stalled };
         });
 
@@ -476,7 +478,7 @@ export function registerPermitTrackerRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
 
         const stalled = await db
           .select({
@@ -514,10 +516,9 @@ export function registerPermitTrackerRoutes(app: Express): void {
 // Helper
 // ----------------------------------------------------------------------------
 
-function isStalledGate(g: { status: string; expectedReturnAt: string | null }): boolean {
+/** Expected back on or before `today`, the organization's own day: the rule `/api/permits/stalled` reads. */
+function isStalledGate(g: { status: string; expectedReturnAt: string | null }, today: string): boolean {
   if (!g.expectedReturnAt) return false;
   if (g.status !== "submitted" && g.status !== "in_review") return false;
-  const today = clock.now();
-  const expected = new Date(g.expectedReturnAt);
-  return expected.getTime() < today.getTime();
+  return g.expectedReturnAt.slice(0, 10) <= today;
 }

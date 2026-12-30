@@ -53,6 +53,11 @@ export function subscriptionIsRunning(stripeStatus: string): boolean {
   return !NOT_RUNNING.includes(stripeStatus);
 }
 
+/** Running with nothing overdue. `past_due` and `unpaid` run, but are not this. */
+export function subscriptionIsPaidUp(stripeStatus: string): boolean {
+  return stripeStatus === "active" || stripeStatus === "trialing";
+}
+
 /**
  * The subscription a customer runs on, from Stripe's newest-first list. An
  * unfinished second checkout must not stand in for the plan already running

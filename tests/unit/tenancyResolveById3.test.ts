@@ -243,6 +243,10 @@ beforeEach(() => {
 
 describe("getAchMandateSummary refuses another org's mandate", () => {
   const seed = () => {
+    // 2026-12-28: armed also needs the authorized account to be the connected one.
+    harness.tables.set("organization_integrations", [
+      { id: 1, organization_id: ORG_A, provider: "stripe_connect", is_enabled: true, credentials: { stripeConnectAccountId: "acct_a" } },
+    ]);
     harness.tables.set("ach_mandates", [
       {
         id: 10,

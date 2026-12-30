@@ -37,6 +37,7 @@ import { contactDuplicateReason, LEAD_SKIP_REASONS } from "./leads/contactDedupe
 import { emitPropertyCreated, emitPropertyCreatedDurably } from "./propertyEvents";
 import { emitDealCreated, emitDealCreatedDurably } from "./dealEvents";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { stripConsentForImport } from "./consentStamp";
 import { CsvInputError } from "./csvInputRefusal";
 
@@ -1842,7 +1843,7 @@ export async function importNotesFromCSV(
       if (statedNext && paidThrough && statedNext < paidThrough) {
         throw new Error(`Next Payment Date "${row.nextPaymentDate.trim()}" is before Paid Through Date "${row.paidThroughDate.trim()}"; correct one of them`);
       }
-      const now = clock.now();
+      const now = await orgToday(organizationId);
       let nextPaymentDate: Date | null;
       if (statedNext) {
         nextPaymentDate = statedNext;

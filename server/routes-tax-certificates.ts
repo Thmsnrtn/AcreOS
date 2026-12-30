@@ -34,7 +34,7 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { scraTollingHold, STATE_REDEMPTION_RULES } from "./services/redemptionClock";
 import { certificateRedemptionAmount, certificateStanding, redemptionAmountAsOf } from "./services/tax/certificateStanding";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { emitCertRedeemed } from "./services/certificateEvents";
 import {
   announceCertAcquired,
@@ -48,6 +48,7 @@ import {
   writePreparedTaxCertificate,
 } from "./services/tax/createTaxCertificate";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 
 import { deadlineBasisOf, REDEMPTION_CLOCK_ROLES } from "./services/tax/certificateClock";
@@ -116,7 +117,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         // Decorate each row with a live redemption-amount snapshot so the
         // dashboard renders the running total without N+1 calls from the
         // client.
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         const decorated = rows.map((row) => ({ ...row, ...certificateStanding(row, today) }));
 
         return res.json({
@@ -149,7 +150,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
           .limit(1);
         if (!row) return Errors.notFound(res, "Certificate");
 
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         const amt = certificateRedemptionAmount(row, today);
 
         const rule = STATE_REDEMPTION_RULES[row.state];
@@ -238,7 +239,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         const parsed = ledgerEntrySchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
         const e = parsed.data;
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         const happenedOn = happenedOnOf(e);
         if (happenedOn && happenedOn > today) {
           return Errors.unprocessable(res, "That date is in the future — record a payment or a notice once it has happened.");
@@ -319,7 +320,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
           })
           .safeParse(req.body ?? {});
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
-        if (parsed.data.redemptionAmountAsOf && parsed.data.redemptionAmountAsOf > clock.now().toISOString().slice(0, 10)) {
+        if (parsed.data.redemptionAmountAsOf && parsed.data.redemptionAmountAsOf > zoneTodayIso(req.organization?.timezone)) {
           return Errors.unprocessable(res, "The date of the county's figure is in the future. Enter the date the county gave it for, or leave the date blank.");
         }
         const { sendTaxRedemptionNotice, TaxNoticeRefusedError } = await import("./services/settlementRail/taxNotice");
@@ -564,7 +565,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         // have passed on paper, but in law it has not run — the hold reason,
         // not the date message, is the true one.
         const deadline = preImage.redemptionDeadline as unknown as string;
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         if (parsed.data.status === "deed_obtained" || parsed.data.status === "expired_to_deed") {
           const scraHold = scraTollingHold(preImage.scraTollingApplied);
           if (scraHold) {
@@ -616,7 +617,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const asOf = (req.query.asOf as string | undefined) ?? clock.now().toISOString().slice(0, 10);
+        const asOf = (req.query.asOf as string | undefined) ?? zoneTodayIso(req.organization?.timezone);
         const [row] = await db
           .select()
           .from(taxCertificates)
@@ -665,9 +666,9 @@ export function registerTaxCertificateRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const today = clock.now().toISOString().slice(0, 10);
-        const in30 = new Date(clock.nowMs() + 30 * 86_400_000).toISOString().slice(0, 10);
-        const in90 = new Date(clock.nowMs() + 90 * 86_400_000).toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
+        const in30 = addDaysIso(today, 30);
+        const in90 = addDaysIso(today, 90);
 
         const [{ active = 0 } = {}] = await db
           .select({ active: sql<number>`COUNT(*)::int` })

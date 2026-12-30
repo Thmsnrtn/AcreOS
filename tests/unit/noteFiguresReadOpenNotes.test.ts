@@ -112,6 +112,10 @@ const ACTIVE_ONLY_ON_PURPOSE: Record<string, { count: number; reason: string }> 
     count: 5,
     reason: "The reminder scheduler's work-sets (upcoming, due, overdue reminders). Same split as the due detector: delinquent notes are dunned by the ladder.",
   },
+  "server/services/lenderStripeNotices.ts": {
+    count: 1,
+    reason: "Names the notes autopay stopped drawing on. The same notes the autopay draw below reads: one it was not drawing on has not stopped.",
+  },
   "server/services/achAutopay.ts": {
     count: 1,
     reason: "Autopay draws. Drawing a delinquent borrower's account automatically is a servicing decision the lender makes, not a default.",
@@ -141,7 +145,8 @@ const CONFORMED: Array<{ file: string; adopts: RegExp; atLeast: number }> = [
   { file: "server/storage/vaBriefingFigures.ts", adopts: /\bopenNote\(\)|\bsummarizeNoteBook\(/g, atLeast: 2 },
   { file: "server/storage/noteRepo.ts", adopts: /\bopenNote\(\)/g, atLeast: 2 },
   { file: "server/services/portfolioHealth.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
-  { file: "server/services/financeEnhancements.ts", adopts: /\bopenNote\(\)/g, atLeast: 4 },
+  // 4 until 2026-12-28: the payment calendar, one of the four readers, had no screen and was removed.
+  { file: "server/services/financeEnhancements.ts", adopts: /\bopenNote\(\)/g, atLeast: 3 },
   { file: "server/services/cashFlowForecaster.ts", adopts: /\bopenNote\(\)/g, atLeast: 4 },
   { file: "server/services/portfolioPnl.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
   { file: "server/services/bookkeeping.ts", adopts: /\bopenNotes\(/g, atLeast: 1 },

@@ -44,7 +44,6 @@
 
 import { emitSubdivisionEvent } from "./workflow-engine";
 import { logger } from "../utils/logger";
-import { clock } from "../utils/clock";
 
 /** The slice of a permit_gates row this emitter needs. Real columns only. */
 export interface PermitGateEventRow {
@@ -85,8 +84,6 @@ export interface ParentParcelInfo {
   county: string;
   state: string;
 }
-
-const isoDay = (): string => clock.now().toISOString().slice(0, 10);
 
 /**
  * Honest parcel label. properties.address is nullable, so when a subdivider has
@@ -144,7 +141,8 @@ export function emitPlanStatusChange(
   beforeStatus: string | null | undefined,
   plan: SubdivisionPlanEventRow,
   parentProperty: ParentParcelInfo | null | undefined,
-  ctx: { parentParcelId: number },
+  /** `today` is the organization's own day, `YYYY-MM-DD`. */
+  ctx: { parentParcelId: number; today: string },
 ): void {
   try {
     const after = plan.status;
@@ -167,7 +165,7 @@ export function emitPlanStatusChange(
           // the plan write-path does not join), so the template no longer
           // interpolates one rather than render a blank or fabricated month
           // count — a future wire can add the join + the clause together.
-          submittedDate: isoDay(), // the transition IS happening now
+          submittedDate: ctx.today, // the transition IS happening now
         },
       );
       return;
@@ -182,7 +180,7 @@ export function emitPlanStatusChange(
           propertyAddress,
           lotCount: plan.lotCount ?? null,
           planName: plan.name, // real subdivision_plans.name — replaces the fabricated phaseNumber
-          recordedDate: isoDay(), // the transition IS happening now
+          recordedDate: ctx.today, // the transition IS happening now
         },
       );
     }

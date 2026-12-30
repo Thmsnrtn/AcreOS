@@ -74,10 +74,12 @@ import {
 } from "./orgTaxIdentity";
 import { maskTaxId } from "@shared/taxIdentity";
 import { monthlyInterestCents } from "@shared/notes/installmentDue";
+import { principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { schedulesBeforeModification } from "./notes/acquiredNoteHistory";
 import { clock } from "../utils/clock";
 import { onSampleParcel, realNote, samplePropertyIds } from "./onboarding/sampleFilters";
 import { logger } from "../utils/logger";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 // ─── Constants ────────────────────────────────────────────────────────────
 
@@ -495,21 +497,7 @@ export function dayInZone(
   return y && m && d ? `${y}-${m}-${d}` : null;
 }
 
-/**
- * The org's IANA zone, or UTC when the column is somehow empty.
- *
- * `organizations.timezone` carries a column default, so the fallback is a
- * belt-and-braces path rather than a routine one — but it is UTC and not a
- * guessed US zone, because inventing a lender's locale on a filed tax figure is
- * the same class of mistake as inventing a note's grace period.
- */
-export async function resolveOrgTimeZone(orgId: number, tx: PrimaryDb = db): Promise<string> {
-  const [row] = await tx
-    .select({ timezone: organizations.timezone })
-    .from(organizations)
-    .where(eq(organizations.id, orgId));
-  return typeof row?.timezone === "string" && row.timezone ? row.timezone : "UTC";
-}
+export { resolveOrgTimeZone };
 
 /**
  * Normalize a `date`-typed column to an ISO calendar day. ISO day strings
@@ -1645,9 +1633,10 @@ export async function collectAcquiredCandidates(
       firstDue: toIsoDay(modified.get(r.id)?.firstPaymentDate === undefined ? r.firstPaymentDate : modified.get(r.id)?.firstPaymentDate) ?? toIsoDay(r.originationDate),
       dueDay: r.paymentDueDay,
       nextDue: toIsoDay(r.nextPaymentDate),
-      amountCents: r.paymentAmountCents,
+      // The ledger compared with this counts principal and interest only.
+      amountCents: principalAndInterestCents(r),
       earlierAmounts: modified.get(r.id)?.earlierAmounts,
-      interestOnly: r.paymentAmountCents <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
+      interestOnly: principalAndInterestCents(r) <= monthlyInterestCents(r.originalPrincipalCents, r.interestRateBps),
     },
     ledger: ledgerByNote.get(r.id) ?? [],
   }));

@@ -78,7 +78,7 @@ const updateSchema = z.object({
 }).strict();
 
 const MAX_PHOTOS = 200;
-const photoUpload = createUploadMiddleware({ maxSizeMB: 10, allowedTypes: ["image"] });
+const photoUpload = createUploadMiddleware({ maxSizeMB: 10, maxFiles: 10, allowedTypes: ["image"] });
 const validatePhotos = validateFileMiddleware(["image"]);
 const PHOTO_EXTENSION: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/bmp": "bmp",
@@ -254,7 +254,7 @@ export function registerMoveInspectionRoutes(app: Express): void {
     "/api/inspections/:id/photos",
     isAuthenticated,
     getOrCreateOrg,
-    photoUpload.array("photos", 10),
+    photoUpload.array("photos"),
     validatePhotos,
     async (req: AuthenticatedRequest, res: Response) => {
       try {

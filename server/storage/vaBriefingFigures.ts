@@ -29,6 +29,7 @@ import { campaigns, leads, notes, payments, properties } from "@shared/schema";
 import { countedPayment } from "./countedPayments";
 import { liveNote } from "./liveNotes";
 import { summarizeNoteBook } from "@shared/notes/noteBook";
+import { orgToday } from "../utils/orgToday";
 import { openNote } from "./openNotes";
 
 /** Property statuses the briefing counts as an active deal. */
@@ -80,7 +81,7 @@ export async function vaBriefingFigures(orgId: number, now: Date) {
   const noteRow = {
     active: openRows.length,
     monthlyCashflow: openRows.reduce((sum, n) => sum + (Number(n.monthlyPayment) || 0), 0),
-    overdue: summarizeNoteBook(openRows, now).lateCount,
+    overdue: summarizeNoteBook(openRows, await orgToday(orgId, now)).lateCount,
   };
 
   // ── The two metrics the briefing used to store as constants ─────────────

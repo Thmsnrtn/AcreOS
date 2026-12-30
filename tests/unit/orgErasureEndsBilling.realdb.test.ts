@@ -418,6 +418,24 @@ describe.runIf(realDbAvailable)("erasing an organization ends its billing first 
     expect((await deleteOrganization(org.id)).orgRowDeleted).toBe(true);
   });
 
+  it.each([
+    ["running", "past_due", null],
+    ["already over", "cancelled", new Date("2026-06-01T00:00:00Z")],
+  ])("an overdue organization whose plan is %s is out of dunning before anything is deleted, and an end date it had is kept", async (_name, subscriptionStatus, endedAt) => {
+    const { deleteOrganization, db, S, eq } = await mods();
+    const org = await seedOrg({ subscriptionStatus, subscriptionEndedAt: endedAt, dunningStage: "warning", dunningStartedAt: new Date() });
+    await db.insert(S.dunningEvents).values({ organizationId: org.id, stripeInvoiceId: `in_${org.sub}`, eventType: "payment_failed", attemptNumber: 1, status: "pending", amountDueCents: 4900 });
+    let row: typeof S.organizations.$inferSelect | undefined;
+    let statuses: string[] = [];
+    f.onFirstDelete = async () => {
+      [row] = await db.select().from(S.organizations).where(eq(S.organizations.id, org.id));
+      statuses = (await db.select().from(S.dunningEvents).where(eq(S.dunningEvents.organizationId, org.id))).map((e) => e.status);
+    };
+    await deleteOrganization(org.id);
+    expect(row).toMatchObject({ subscriptionStatus: "cancelled", dunningStage: "cancelled", dunningStartedAt: null, subscriptionEndedAt: endedAt ?? expect.any(Date) });
+    expect(statuses).toEqual(["resolved"]);
+  });
+
   describe("a checkout that finishes while the rows are being swept", () => {
     const lateCheckout = (org: { id: number; cus: string }) => async () => {
       const { db, S, eq } = await mods();

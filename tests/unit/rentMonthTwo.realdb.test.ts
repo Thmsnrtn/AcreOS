@@ -267,7 +267,8 @@ describe.runIf(realDbAvailable)("a rental's second month — real routes, real d
     // 2026-12-28: the view also says whether a deposit is missing and whether
     // the amounts kept came from an inspection. Neither here.
     expect((await listed(id)).deposit).toEqual({
-      totalCents: 150_000, securityMissing: false, fromInspection: false,
+      // 2026-12-28: the security deposit alone is given too, so its amount can be corrected.
+      totalCents: 150_000, securityCents: 150_000, securityMissing: false, fromInspection: false,
       record: {
         returned: { on: "2027-03-10", amountCents: 120_000 }, statement: { on: "2027-03-11", method: "mail" },
         kept: [{ description: "Carpet cleaning", amountCents: 30_000 }],

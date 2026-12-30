@@ -33,6 +33,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface Assignment {
   id: string;
@@ -176,13 +177,13 @@ function GenerateAssignmentDialog({ open, onOpenChange, noteId, noteNumber }: {
   const [assigneeState, setAssigneeState] = useState("");
   const [assigneeZip, setAssigneeZip] = useState("");
   const [salePrice, setSalePrice] = useState("");
-  const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [saleDate, setSaleDate] = useState(() => todayForInput());
   const [state, setState] = useState("");
 
   const reset = () => {
     setAssigneeName(""); setAssigneeLine1(""); setAssigneeCity("");
     setAssigneeState(""); setAssigneeZip(""); setSalePrice("");
-    setSaleDate(new Date().toISOString().slice(0, 10)); setState("");
+    setSaleDate(todayForInput()); setState("");
   };
 
   const generateMutation = useMutation({

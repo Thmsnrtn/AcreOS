@@ -82,7 +82,7 @@ import { useOperationKey } from "@/hooks/use-operation-key";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { Verbs } from "@/lib/labels";
 import { DepositReturnDialog, DepositReturnFacts, depositAnsweredLabel } from "@/components/rentals/deposit-return";
-import { AddDepositButton } from "@/components/rentals/add-deposit";
+import { AddDepositButton, CorrectDepositAmount } from "@/components/rentals/add-deposit";
 import { ChargeCorrectionActions, ChargeCorrectionNote, type CorrectedChargeFacts } from "@/components/rentals/charge-corrections";
 import { LeasePastEndNotice, LeaseSoldNotice } from "@/components/rentals/lease-past-end";
 import { RENT_LEDGER_KEYS } from "@/lib/rent-ledger-keys";
@@ -94,7 +94,7 @@ import {
   type OpenChargeForAllocation,
 } from "@shared/rental/paymentAllocation";
 import type { LateFeeProposal } from "@shared/rental/lateFeeProposal";
-import { depositIsAnswered, type DepositReturnRecord } from "@shared/rental/depositReturn";
+import { depositAmountLocked, depositIsAnswered, type DepositReturnRecord } from "@shared/rental/depositReturn";
 import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
 import type { LeaseOnSoldProperty, LeasePastEnd } from "@shared/rental/leasePastEnd";
 import {
@@ -106,6 +106,7 @@ import {
   useDepositReturnRules,
   type DepositReturnRulesData,
 } from "@/lib/deposit-return-rules";
+import { todayForInput } from "@/lib/calendar-date";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -160,7 +161,7 @@ interface Lease {
   /** Set while the lease is still charging on a property marked sold. */
   soldProperty?: LeaseOnSoldProperty | null;
   /** Security plus pet deposit, and what was done with it. */
-  deposit?: { totalCents: number; record: DepositReturnRecord; securityMissing?: boolean; fromInspection?: boolean };
+  deposit?: { totalCents: number; securityCents?: number; record: DepositReturnRecord; securityMissing?: boolean; fromInspection?: boolean };
   /** The day the deposit clock runs from, and which record it came from. */
   moveOut?: { moveOutDate: string | null; basis: string };
 }
@@ -195,6 +196,8 @@ interface LedgerCharge extends CorrectedChargeFacts {
     voided?: boolean;
     /** This row IS a void — the negative reversal of another payment. */
     isVoidReversal?: boolean;
+    /** Either half of a payment whose money went back to the tenant (a refund or a lost dispute). */
+    moneyWentBack?: boolean;
     /** The line on this charge; `releasedCents` came back off it (a void or a fee waiver). */
     allocation?: { releasedCents?: number } | null;
   }>;
@@ -284,10 +287,6 @@ async function apiPost<T>(url: string, body: unknown, extraHeaders?: Record<stri
     throw new Error(msg);
   }
   return parsed as T;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function postureTone(p: string): "default" | "secondary" | "outline" | "destructive" {
@@ -1122,6 +1121,18 @@ function LeaseLedgerSection({
           </div>
         )}
 
+        {(selected?.deposit?.securityCents ?? 0) > 0 && selected?.deposit && selected.status !== "renewed" && canCorrect && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="ledger-deposit">
+            <p className="text-muted-foreground">Security deposit on record: {centsExact(selected.deposit.securityCents)}.</p>
+            <CorrectDepositAmount
+              leaseId={selected.id}
+              name={selected.label ?? LEASE_NAME_MISSING}
+              securityCents={selected.deposit.securityCents ?? 0}
+              deposit={selected.deposit}
+            />
+          </div>
+        )}
+
         {selectedLeaseId === null ? (
           <p className="text-sm text-muted-foreground">
             Pick a lease to see its ledger and record a payment.
@@ -1284,16 +1295,16 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                   <span className={p.voided ? "text-muted-foreground line-through" : "text-muted-foreground"}>
                     {String(p.receivedAt).slice(0, 10)} ·{" "}
                     <span className="text-foreground font-mono">{centsExact(p.amountCents)}</span>{" "}
-                    {p.isVoidReversal ? "void, reversed from" : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
+                    {p.isVoidReversal ? (p.moneyWentBack ? "went back, taken off" : "void, reversed from") : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
                     {p.payorType === "hap" ? " (housing authority)" : ""}
                     {p.isPartial ? " · partial" : ""}
                     {!p.voided && !p.isVoidReversal && (p.allocation?.releasedCents ?? 0) > 0
-                      ? ` · ${centsExact(p.allocation?.releasedCents)} of it freed when ${c.voidedAt ? "this charge was voided" : "the late fee was waived"}`
+                      ? ` · ${centsExact(p.allocation?.releasedCents)} of it freed when ${c.voidedAt || c.voidedAmountCents != null ? "this charge was voided" : "the late fee was waived"}`
                       : ""}
                   </span>
                   {p.voided ? (
                     <Badge variant="outline" className="shrink-0 text-muted-foreground" data-testid={`badge-payment-voided-${p.id}`}>
-                      Voided
+                      {p.moneyWentBack ? "Money returned" : "Voided"}
                     </Badge>
                   ) : null}
                   {p.isVoidReversal && p.notes ? (
@@ -1305,8 +1316,8 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                     {String(c.chargedForMonth).slice(0, 7)} balance now{" "}
                     <span className="font-mono">{centsExact(c.balanceCents)}</span>
                   </span>
-                  {canVoid && !p.voided && !p.isVoidReversal && !p.stripePaymentIntentId && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
-                    <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} />
+                  {canVoid && !p.voided && !p.isVoidReversal && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
+                    <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} byCard={!!p.stripePaymentIntentId} />
                   ) : null}
                 </motion.li>
               )),
@@ -1345,7 +1356,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
  * payment and writes a reversal beside it, reopening what it had cleared; the
  * reason is required and kept on the ledger.
  */
-function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: string; amountCents: number; receivedAt: string }) {
+function VoidPaymentButton({ paymentId, amountCents, receivedAt, byCard = false }: { paymentId: string; amountCents: number; receivedAt: string; byCard?: boolean }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -1355,7 +1366,7 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
       for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
       setOpen(false);
       setReason("");
-      toast({ title: "Payment voided", description: res.note });
+      toast({ title: byCard ? "Rent record updated" : "Payment voided", description: res.note });
     },
     onError: (err: any) => {
       toast({ title: "Couldn't void the payment", description: err?.message || "Try again — the ledger is unchanged.", variant: "destructive" });
@@ -1378,9 +1389,9 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
           <DialogHeader>
             <DialogTitle>Void the {centsExact(amountCents)} payment of {receivedAt}?</DialogTitle>
             <DialogDescription>
-              Use this for a payment recorded by mistake. It stays on the ledger, marked void, with a
-              reversal beside it, and every month it paid is open again. A payment that came in through
-              your Stripe rent checkout is refunded in Stripe instead.
+              {byCard
+                ? "This payment came in by card, so the money really moved. We ask Stripe first and take off only what went back to the tenant: a refund you made there, or a dispute you lost. If nothing went back, refund it in Stripe and the ledger follows."
+                : "Use this for a payment recorded by mistake. It stays on the ledger, marked void, with a reversal beside it, and every month it paid is open again."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
@@ -1389,7 +1400,7 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt }: { paymentId: 
               id={inputId}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. typed $14,000 instead of $1,400"
+              placeholder={byCard ? "e.g. refunded after a double payment" : "e.g. typed $14,000 instead of $1,400"}
               data-testid={`input-void-reason-${paymentId}`}
             />
           </div>
@@ -1542,7 +1553,7 @@ function RecordPaymentForm({
 }) {
   const { toast } = useToast();
   const [amount, setAmount] = useState("");
-  const [receivedAt, setReceivedAt] = useState(todayIso());
+  const [receivedAt, setReceivedAt] = useState(todayForInput());
   const [method, setMethod] = useState("");
   const [payorType, setPayorType] = useState<"tenant" | "hap">("tenant");
   const [acceptPartial, setAcceptPartial] = useState(false);
@@ -1913,7 +1924,8 @@ function DepositClockSection({ leases, leasesQuery }: { leases: Lease[]; leasesQ
 
 function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnRulesData }) {
   const [recording, setRecording] = useState(false);
-  const { totalCents, record, fromInspection: amountsFromInspection = false } = depositOf(lease);
+  const canCorrect = useCanCorrectLedger();
+  const { totalCents, securityCents = 0, record, fromInspection = false } = depositOf(lease);
   const answered = depositIsAnswered(record);
   const moveOutDate = lease.moveOut?.moveOutDate ?? (lease.endDate ? String(lease.endDate).slice(0, 10) : null);
   const dayFromInspection = lease.moveOut?.basis === "move_out_inspection";
@@ -2040,9 +2052,20 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
           {binding.unknownReason}
         </p>
       )}
-      <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid={`button-deposit-return-${lease.id}`}>
-        {answered ? "Correct this record" : "Record the return or statement"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setRecording(true)} data-testid={`button-deposit-return-${lease.id}`}>
+          {answered ? "Correct this record" : "Record the return or statement"}
+        </Button>
+        {/* Said on the lease's ledger when it can't be corrected; here the button is just not offered. */}
+        {canCorrect && securityCents > 0 && !depositAmountLocked({ record, fromInspection }) && (
+          <CorrectDepositAmount
+            leaseId={lease.id}
+            name={lease.label ?? LEASE_NAME_MISSING}
+            securityCents={securityCents}
+            deposit={{ record, fromInspection }}
+          />
+        )}
+      </div>
       {recording && (
         <DepositReturnDialog
           leaseId={lease.id}
@@ -2050,7 +2073,7 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
           totalCents={totalCents}
           record={record}
           answered={answered}
-          fromInspection={amountsFromInspection}
+          fromInspection={fromInspection}
           onClose={() => setRecording(false)}
         />
       )}

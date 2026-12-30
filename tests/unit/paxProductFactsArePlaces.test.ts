@@ -286,7 +286,9 @@ describe("the payments / sequences / cancellation facts match what the code does
     expect(i).toBeGreaterThan(0);
     const block = src.slice(i, i + 1500);
     expect(block).toContain("subscriptionStatus: 'cancelled'");
-    expect(block).toContain("subscriptionEndedPatch()");
+    // 2026-12-30: stamped through planEndedPatch, which also ends the dunning
+    // (what it stamps is tested in subscriptionEndStampsTheClock.test.ts).
+    expect(block).toContain("...planEndedPatch(org)");
     expect(block).not.toMatch(/\.delete\(/);
     expect(src).toContain("Your data is preserved");
   });

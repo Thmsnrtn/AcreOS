@@ -166,8 +166,19 @@ describe("an NSF reversal backs out one real payment, once, exactly", () => {
     expect(String(r.body.message)).toMatch(/already been reversed/);
   });
 
-  it("an unapplied_apply moved no cash — it is not reversible as a bounced payment", async () => {
-    S.paymentSelects = [[{ ...ORIGINAL, paymentType: "unapplied_apply", principalCents: 30_000, unappliedCents: -30_000 }]];
+  // 2026-12-28: this pinned a refusal, which left no way to record a part
+  // payment that bounced after its held money was applied. It moved no cash, so
+  // taking it back moves none either: the money is held again.
+  it("an unapplied_apply moved no cash — taking it back puts the same money back in held funds", async () => {
+    S.paymentSelects = [[{ ...ORIGINAL, paymentType: "unapplied_apply", principalCents: 30_000, interestCents: 0, unappliedCents: -30_000 }]];
+    const r = res();
+    await (await handler())(req({ paymentDate: "2026-09-10", paymentType: "nsf_reversal", originalPaymentId: "pay-orig" }), r);
+    expect(r.statusCode).toBe(201);
+    expect(S.inserted[0]).toMatchObject({ principalCents: -30_000, unappliedCents: 30_000, originalPaymentId: "pay-orig" });
+  });
+
+  it("a reversal is not itself reversible", async () => {
+    S.paymentSelects = [[{ ...ORIGINAL, paymentType: "nsf_reversal", principalCents: -30_000 }]];
     const r = res();
     await (await handler())(req({ paymentDate: "2026-09-10", paymentType: "nsf_reversal", originalPaymentId: "pay-orig" }), r);
     expect(r.statusCode).toBe(400);

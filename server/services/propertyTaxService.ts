@@ -16,6 +16,7 @@ import { notes, properties, leads } from "@shared/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import { addDays, addMonths, isAfter, isBefore, differenceInDays, format } from "date-fns";
 import { clock } from "../utils/clock";
+import { orgToday } from "../utils/orgToday";
 import { liveNote } from "../storage/liveNotes";
 import type { LeadViewer } from "./noticeLeadScope";
 import { linkedVisibleTo } from "./recordsForViewer";
@@ -116,7 +117,7 @@ export async function getNoteEscrowStatus(noteId: number, orgId: number): Promis
   let recommendation = "Escrow balance on track.";
 
   if (note.taxEscrowEnabled && nextTaxDue) {
-    const daysUntilDue = differenceInDays(nextTaxDue, clock.now());
+    const daysUntilDue = differenceInDays(nextTaxDue, await orgToday(orgId));
     const expectedBalance = monthlyEscrow * Math.max(0, daysUntilDue / 30);
 
     if (currentBalance < annualTax) {

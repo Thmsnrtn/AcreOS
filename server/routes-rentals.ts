@@ -87,13 +87,15 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
+import { addDaysIso } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { leaseMoveOuts, startDepositClock } from "./services/rental/depositClock";
 import { notVoidedPayment } from "./services/rental/paymentPosting";
 import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
-import { orgToday } from "./utils/orgToday";
+import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
+import { yearIn } from "@shared/dates/periods";
 import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
@@ -103,6 +105,8 @@ import {
   legalHoldRefusalDetails,
 } from "./services/legalHoldError";
 import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
+import { correctDepositAmounts, DEPOSIT_ROLE_REFUSAL, logDepositCorrected } from "./services/rental/depositAmount";
+import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -1282,11 +1286,45 @@ export function registerRentalRoutes(app: Express): void {
       if (parsed.data.leadPaintDisclosureConfirmed === true) {
         updates.leadPaintDisclosureAttachedAt = clock.now();
       }
-      const [updated] = await db.update(rentalLeases).set(updates)
-        .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)))
-        .returning();
-      if (!updated) return Errors.notFound(res, "Lease");
-      return res.json({ lease: updated });
+      const { securityDepositCents: securityCents, petDepositCents: petCents } = parsed.data;
+      const namesDeposit = securityCents !== undefined || petCents !== undefined;
+      // Changing a deposit needs the role its own routes need, once the lease is
+      // past a draft (anyone who can write the draft can still fix it). So does
+      // turning a lease back into a draft, which would lift that limit.
+      const toDraft = parsed.data.status === "draft";
+      const mayCorrectDeposit = (namesDeposit || toDraft) && req.organization
+        ? isAdminOrAbove((await getUserPermissionContext(req.user, req.organization))?.role ?? "")
+        : false;
+      const result = await db.transaction(async (tx) => {
+        const mine = and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId));
+        let wasCents: number | null = null;
+        if (namesDeposit || toDraft) {
+          // Locked, so a deposit recorded as returned at the same moment is seen.
+          const [lease] = await tx.select().from(rentalLeases).where(mine).for("update");
+          if (!lease) return { kind: "not_found" as const };
+          if (toDraft && lease.status !== "draft" && !mayCorrectDeposit) {
+            return { kind: "refused" as const, code: DEPOSIT_ROLE_REFUSAL, reason: "Only the account owner or an admin can turn a lease back into a draft." };
+          }
+          const corrected = await correctDepositAmounts(tx, { lease, securityCents, petCents, allowed: mayCorrectDeposit || lease.status === "draft" });
+          if (corrected.kind !== "ok") return corrected;
+          if (corrected.changed) wasCents = corrected.wasCents;
+        }
+        const [updated] = await tx.update(rentalLeases).set(updates).where(mine).returning();
+        return updated ? { kind: "updated" as const, updated, wasCents } : { kind: "not_found" as const };
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") {
+        return result.code === DEPOSIT_ROLE_REFUSAL
+          ? Errors.forbidden(res, result.reason)
+          : Errors.conflict(res, result.reason, { code: result.code });
+      }
+      if (result.wasCents !== null) {
+        logDepositCorrected({
+          organizationId: orgId, userId: getUserId(req), leaseId: result.updated.id,
+          wasCents: result.wasCents, amountCents: result.updated.securityDepositCents,
+        });
+      }
+      return res.json({ lease: result.updated });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -1390,7 +1428,7 @@ export function registerRentalRoutes(app: Express): void {
       const parsed = endLeaseSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { endDate, outcome } = parsed.data;
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
 
       const result = await db.transaction(async (tx) => {
         // Locked, so two clicks cannot both end it.
@@ -1596,12 +1634,9 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
 
-      const monthStart = clock.now();
-      monthStart.setDate(1);
-      const monthStartStr = monthStart.toISOString().slice(0, 10);
-      const today = clock.now().toISOString().slice(0, 10);
-      const in30Days = clock.now(); in30Days.setDate(in30Days.getDate() + 30);
-      const in30DaysStr = in30Days.toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
+      const monthStartStr = `${today.slice(0, 7)}-01`;
+      const in30DaysStr = addDaysIso(today, 30);
 
       // Active leases count.
       const leasesActive = await db.execute(sql`
@@ -1685,7 +1720,7 @@ export function registerRentalRoutes(app: Express): void {
       const parsed = renewSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const today = clock.now().toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
 
       // Read by the lead-paint gate below, whose refusal is this route's own
       // shape. Everything the renewal COPIES is re-read under the lock.
@@ -1928,14 +1963,13 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const within = Math.max(1, Math.min(365, parseInt(String(req.query.within ?? req.query.expiring_within ?? "60"), 10) || 60));
-      const today = clock.now();
-      const horizon = clock.now(); horizon.setDate(horizon.getDate() + within);
-      const todayStr = today.toISOString().slice(0, 10);
-      const horizonStr = horizon.toISOString().slice(0, 10);
+      const today = zoneToday(req.organization?.timezone);
+      const todayStr = zoneTodayIso(req.organization?.timezone);
+      const horizonStr = addDaysIso(todayStr, within);
 
       const rows = await db.execute(sql`
         SELECT id, property_id, unit_label, state, end_date, monthly_rent_cents,
-               (end_date - CURRENT_DATE) AS days_to_expiry
+               (end_date - ${todayStr}::date) AS days_to_expiry
         FROM rental_leases
         WHERE organization_id = ${orgId}
           AND status = 'active'
@@ -1975,8 +2009,8 @@ export function registerRentalRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const within = Math.max(1, Math.min(365, parseInt(String(req.query.within ?? "60"), 10) || 60));
-      const horizon = clock.now(); horizon.setDate(horizon.getDate() + within);
-      const horizonStr = horizon.toISOString().slice(0, 10);
+      const today = zoneTodayIso(req.organization?.timezone);
+      const horizonStr = addDaysIso(today, within);
 
       // Annual recert anchor = the next future anniversary of start_date.
       // We compute it in SQL by adding N years until the result is in the
@@ -1989,10 +2023,9 @@ export function registerRentalRoutes(app: Express): void {
             (
               start_date
               + (
-                  GREATEST(
-                    1,
-                    CEIL(EXTRACT(EPOCH FROM (CURRENT_DATE - start_date)) / 31557600.0)::int
-                  )
+                  -- Whole years to the day before today, plus one: an
+                  -- anniversary that falls today is due today.
+                  GREATEST(0, EXTRACT(YEAR FROM AGE(${today}::date - 1, start_date))::int) + 1
                 ) * INTERVAL '1 year'
             )::date AS next_recert_date
           FROM rental_leases
@@ -2005,10 +2038,10 @@ export function registerRentalRoutes(app: Express): void {
           id, property_id, unit_label,
           hap_portion_cents, monthly_rent_cents,
           next_recert_date,
-          (next_recert_date - CURRENT_DATE) AS days_until_recert
+          (next_recert_date - ${today}::date) AS days_until_recert
         FROM rl
         WHERE next_recert_date <= ${horizonStr}::date
-          AND next_recert_date >= CURRENT_DATE
+          AND next_recert_date >= ${today}::date
         ORDER BY next_recert_date ASC
       `);
 
@@ -2413,9 +2446,12 @@ export function registerRentalRoutes(app: Express): void {
   app.get("/api/portfolio/landlord-stats", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const now = clock.now();
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-      const yearStart = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
+      // The month and year it is where the landlord is. Rent is stored as a
+      // plain day; a finished repair is stored as a moment.
+      const timeZone = req.organization?.timezone;
+      const today = zoneTodayIso(timeZone);
+      const monthStart = `${today.slice(0, 7)}-01`;
+      const yearStartsAt = yearIn(Number(today.slice(0, 4)), timeZone).startsAt;
 
       const mtdRow = await db.execute(sql`
         SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total
@@ -2430,7 +2466,7 @@ export function registerRentalRoutes(app: Express): void {
         FROM maintenance_tickets
         WHERE organization_id = ${orgId}
           AND status = 'completed'
-          AND completed_at >= ${yearStart}::date
+          AND completed_at >= ${yearStartsAt.toISOString()}::timestamptz
       `);
       const ytdMaintenanceInvoiceCents = Number((ytdMaintRow.rows?.[0]?.total) ?? 0);
 

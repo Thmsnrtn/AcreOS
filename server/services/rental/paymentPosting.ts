@@ -53,7 +53,7 @@
 
 import { and, asc, eq, gt, max, sql, type SQL } from "drizzle-orm";
 import type { db as database } from "../../db";
-import { rentCharges, rentPaymentAllocations, rentPayments } from "@shared/schema";
+import { rentalLeases, rentCharges, rentPaymentAllocations, rentPayments } from "@shared/schema";
 import type { RentCharge, RentPayment } from "@shared/schema";
 import {
   ALLOCATION_ORDER_RULE,
@@ -166,6 +166,21 @@ export function toAllocationCharge(charge: RentCharge): OpenChargeForAllocation 
 }
 
 /**
+ * Hold a lease's ledger until this transaction ends. Everything that moves money
+ * between a lease's payments and its charges takes this first, so two of them at
+ * once run one after the other: neither can deadlock with the other, and the
+ * second reads what the first one wrote. A payment recorded while a month is
+ * being charged again therefore sees that month.
+ */
+export async function lockRentLedger(tx: RentLedgerTx, input: { organizationId: number; leaseId: string }): Promise<void> {
+  await tx
+    .select({ id: rentalLeases.id })
+    .from(rentalLeases)
+    .where(and(eq(rentalLeases.id, input.leaseId), eq(rentalLeases.organizationId, input.organizationId)))
+    .for("update");
+}
+
+/**
  * Record one received payment against every open charge on the lease.
  *
  * MUST be called inside `db.transaction(...)` — the charge read takes row
@@ -181,6 +196,7 @@ export async function recordRentPayment(
   tx: RentLedgerTx,
   input: RecordRentPaymentInput,
 ): Promise<RecordedRentPayment> {
+  await lockRentLedger(tx, input);
   const openCharges = await tx
     .select()
     .from(rentCharges)
@@ -362,15 +378,16 @@ export interface AppliedHeldCredit {
  * charge under a notice to vacate is skipped: whether to accept money against it is the
  * operator's decision (see PartialPaymentUnderNoticeError).
  *
- * MUST run inside the caller's transaction: it locks the credit payments and
- * the open charges `FOR UPDATE`, so a payment recorded at the same instant
- * cannot spend the same balance. Idempotent: with no credit or no open charge
+ * MUST run inside the caller's transaction: it locks the lease's ledger, the
+ * credit payments and the open charges, so a payment recorded at the same
+ * instant cannot spend the same balance. Idempotent: with no credit or no open charge
  * it writes nothing.
  */
 export async function applyHeldRentCredit(
   tx: RentLedgerTx,
   input: { organizationId: number; leaseId: string },
 ): Promise<AppliedHeldCredit> {
+  await lockRentLedger(tx, input);
   const credits = await tx
     .select()
     .from(rentPayments)

@@ -37,6 +37,7 @@ import { organizations, properties, propertyListings, notes as sellerFinanceNote
 import { LAND_PROFILE_FIELD_LABELS, LAND_PROFILE_FIELD_ORDER } from "@shared/landProfile";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 import { liveNote } from "../storage/liveNotes";
 
 export type LandToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
@@ -293,7 +294,7 @@ export async function paxGetLandPayoffQuote(
       },
     };
   }
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   const dateStr = typeof args.payoff_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.payoff_date.trim()) ? args.payoff_date.trim() : today;
   const payoffDate = new Date(`${dateStr}T00:00:00.000Z`);
   if (Number.isNaN(payoffDate.getTime())) {

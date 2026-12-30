@@ -16,6 +16,12 @@ import request from "supertest";
 import { getTableColumns } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 
+// The fake database holds no lead; that a sign-in ends with the borrower is
+// proved on a real one in carriedNoteGetsItsBorrower.realdb.test.ts.
+vi.mock("../../server/services/borrower/signedInBorrower", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/borrower/signedInBorrower")>()),
+  isStillTheBorrower: async () => true,
+}));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 const rows = vi.hoisted(() => ({
@@ -35,6 +41,7 @@ vi.mock("../../server/storage", () => {
     createBorrowerSession: async () => {},
     deleteBorrowerSession: async () => { rows.session = null; },
     updateBorrowerSessionAccess: async () => {},
+    getStripeAccountsEverConnected: async () => ["acct_x"],
     getOrganization: async () => rows.org,
     getLead: async () => rows.lead,
     getProperty: async () => rows.property,

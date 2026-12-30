@@ -175,7 +175,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/storage/commsRepo.ts::getCampaignResponsesCount",
   "server/storage/agentWorkflowsRepo.ts::getDueScheduledTasks",
   "server/storage/supportOpsRepo.ts::getEscalatedCases",
-  "server/storage/growthConfigRepo.ts::getFieldScoutPhotosByLead",
   "server/storage/growthConfigRepo.ts::getFieldScoutPhotosByVisit",
   "server/storage/growthConfigRepo.ts::getFieldScoutVisit",
   "server/storage/growthConfigRepo.ts::getFieldScoutVisits",

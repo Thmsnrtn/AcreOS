@@ -49,6 +49,7 @@ import {
 } from "../services/certificateEvents";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 
 // "Crosses threshold today" window. Configurable later via founder_settings
 // once we add the surface; 7d is the bucket Marcus uses in his head ("if
@@ -337,6 +338,9 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       // servicemember during the tolled period. The approaching-window
       // lanes above are operator warnings, not foreclosure steps, and are
       // unchanged.
+      // UTC turns to the next day while it is still the evening of the deadline
+      // in the US. Nothing has lapsed until the organization's own day is past it.
+      if (daysUntil < 0 && recomputed >= (await orgTodayIso(row.organizationId))) continue;
       const lapsed = daysUntil < 0 && scraTollingHold(row.scraTollingApplied) === null;
       if (lapsed) {
         const [existingFc] = await db

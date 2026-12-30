@@ -1,0 +1,11 @@
+-- 0333 — how much of a bought note's monthly payment is escrow.
+--
+-- acquired_notes.payment_amount_cents is one figure, and nothing said whether
+-- it includes escrow. So a payment that finished one month and part of the next
+-- could count as one month only, and the principal and interest worked out from
+-- the payment were too high on a note whose payment includes escrow.
+--
+-- Null means "not stated". It stays null for every note on file: nothing is
+-- worked out from other amounts and no row is changed. 0 means the payment has
+-- no escrow in it. Additive and nullable; re-running it changes nothing.
+ALTER TABLE "acquired_notes" ADD COLUMN IF NOT EXISTS "payment_escrow_cents" bigint;

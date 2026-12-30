@@ -117,11 +117,15 @@ function render(s: SQL) {
   return dialect.sqlToQuery(s);
 }
 
-/** True when `cond` pins `table` to ORG. */
+/**
+ * True when `cond` pins `table` to ORG. 2026-12-28: the finance summary reads
+ * the organization's own row for its time zone; that row is pinned by its id.
+ */
 function pinsOrg(cond: SQL | null, table: string): boolean {
   if (!cond) return false;
   const { sql, params } = render(cond);
-  const re = new RegExp(`"${table}"\\."organization_id" = \\$(\\d+)`, "g");
+  const column = table === "organizations" ? "id" : "organization_id";
+  const re = new RegExp(`"${table}"\\."${column}" = \\$(\\d+)`, "g");
   for (const m of sql.matchAll(re)) {
     if (params[Number(m[1]) - 1] === ORG) return true;
   }

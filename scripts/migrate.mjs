@@ -17063,6 +17063,10 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   // (founder decision 2026-12-28). Mirrors
   // migrations/0332_leads_mail_opt_out_date.sql.
   `ALTER TABLE "leads" ADD COLUMN IF NOT EXISTS "mail_opt_out_date" timestamp`,
+  // 0333 — how much of a bought note's monthly payment is escrow. Null = not
+  // stated, and nothing fills it in. Mirrors
+  // migrations/0333_acquired_notes_payment_escrow.sql.
+  `ALTER TABLE "acquired_notes" ADD COLUMN IF NOT EXISTS "payment_escrow_cents" bigint`,
   // 0335 — document_analysis.summary: saved once instead of written again on
   // every visit. Mirrors migrations/0335_document_analysis_summary.sql.
   `ALTER TABLE "document_analysis" ADD COLUMN IF NOT EXISTS "summary" text`,

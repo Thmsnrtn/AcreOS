@@ -44,6 +44,7 @@ import { computeNoteDelinquency } from "./acquiredNoteSchedule";
 import type { EscalationBundle, LadderView } from "@shared/notes/delinquencyLadderView";
 import { db } from "../../db";
 import { clock } from "../../utils/clock";
+import { orgToday, orgTodayIso } from "../../utils/orgToday";
 
 /** The facts the sweep hands over for one determinable, non-terminal note. */
 export interface LadderSweepInput {
@@ -151,6 +152,7 @@ export async function recordDefaultReview(params: { organizationId: number; note
     .limit(1);
   if (existing) throw new DefaultReviewRefused("Default review is already recorded for this note.");
   const latest = await latestStageRow(params.organizationId, params.noteId);
+  const today = await orgToday(params.organizationId);
   const [row] = await db
     .insert(noteEvents)
     .values({
@@ -158,13 +160,13 @@ export async function recordDefaultReview(params: { organizationId: number; note
       noteId: params.noteId,
       category: "delinquency",
       eventType: "default_review_recorded",
-      eventDate: clock.now().toISOString().slice(0, 10),
+      eventDate: today.toISOString().slice(0, 10),
       detail: {
         operatorNote: params.note,
         // A recorded fact about the recording moment, so it is derived live
         // like the ladder view (H-DEF-3) — the stored column may predate any
         // refresh and would stamp the stale count into an append-only event.
-        daysDelinquentAtRecording: delinquencyIsDeterminable(n.nextPaymentDate) ? liveDaysDelinquent(n.nextPaymentDate, clock.now()) : null,
+        daysDelinquentAtRecording: delinquencyIsDeterminable(n.nextPaymentDate) ? liveDaysDelinquent(n.nextPaymentDate, today) : null,
         recordedStageAtRecording: (latest?.detail as { stage?: string } | undefined)?.stage ?? null,
       },
       source: "operator_recorded",
@@ -211,7 +213,7 @@ export async function buildLadderView(organizationId: number, noteId: string): P
     // Reading `n.daysDelinquent` here reported the column's last refresh —
     // for a freshly imported note, the schema default 0 ("current") — as
     // the note's present state.
-    const daysDelinquent = liveDaysDelinquent(n.nextPaymentDate, clock.now());
+    const daysDelinquent = liveDaysDelinquent(n.nextPaymentDate, await orgToday(organizationId));
     const stage = ladderStageFor(daysDelinquent);
     current = { stage, label: LADDER_STAGE_LABEL[stage], daysDelinquent, nextPaymentDate: n.nextPaymentDate, paidThroughDate: n.paidThroughDate };
   }
@@ -253,7 +255,7 @@ export async function buildEscalationBundle(organizationId: number, noteId: stri
     .where(and(eq(noteLossMitCases.organizationId, organizationId), eq(noteLossMitCases.noteId, noteId)))
     .orderBy(desc(noteLossMitCases.openedAt))
     .limit(1);
-  const asOf = clock.now().toISOString().slice(0, 10);
+  const asOf = await orgTodayIso(organizationId);
   return {
     noteId,
     assembledAt: clock.now().toISOString(),

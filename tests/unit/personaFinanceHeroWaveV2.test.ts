@@ -124,7 +124,8 @@ describe("SubdividerLotEconomicsHero — real data + honest states", () => {
       "lotsSold",
       "basisAllocatedCents",
       "realizedSaleProceedsCents",
-      "realizedCogsCents",
+      // 2026-12-30: the server subtracts, over the lots whose price and cost are both known.
+      "realizedGainCents",
     ]) {
       expect(subHero![0], field).toContain(field);
     }
@@ -138,8 +139,10 @@ describe("SubdividerLotEconomicsHero — real data + honest states", () => {
     expect(empty![0]).toContain('href: "/lot-pricing"');
   });
 
-  it("no recorded closings → honest 'No closings yet' / no fabricated proceeds", () => {
-    expect(subHero![0]).toContain("No closings yet");
+  it("no lot sold → honest 'No sales yet' / no fabricated proceeds", () => {
+    expect(subHero![0]).toContain("No sales yet");
+    // 2026-12-30: it told the customer to "Record a lot sale (COGS)", which no screen offers.
+    expect(subHero![0]).not.toContain("Record a lot sale");
     expect(subHero![0]).toMatch(/lotsSold > 0 \? \(/);
     expect(subHero![0]).toContain("No lot sales recorded yet");
   });
@@ -161,15 +164,9 @@ describe("server counterpart — /api/lots/economics-summary exists and is org-s
     expect(routesSrc).toContain('"/api/lots/economics-summary"');
   });
 
-  it("aggregates are scoped to the request org on BOTH tables (no cross-org leakage)", () => {
-    expect(routesSrc).toContain("eq(subdivisionPlans.organizationId, orgId)");
-    // The allocations aggregate reuses the file's existing org-scope predicate.
-    const summaryBlock = routesSrc.match(/economics-summary[\s\S]*$/);
-    expect(summaryBlock).toBeTruthy();
-    expect(summaryBlock![0]).toContain("eq(lotBasisAllocations.organizationId, orgId)");
-  });
-
-  it("realized sums are filtered to rows where a closing was actually recorded", () => {
-    expect(routesSrc).toMatch(/realizedSalePriceCents[\s\S]*?FILTER \(WHERE[\s\S]*?realizedAt.*IS NOT NULL/);
+  // 2026-12-30: the reads moved to the shared lot-sale module; the isolation and
+  // the sums are exercised on real rows in lotSalesReachFinance.realdb.test.ts.
+  it("the figures come from the shared read, for the request's own org", () => {
+    expect(routesSrc).toContain("readLotEconomics(getOrganizationId(req))");
   });
 });

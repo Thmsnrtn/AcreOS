@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { staggerContainer, staggerItem } from "@/lib/animations";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface CalendarEvent {
   id: string;
@@ -60,7 +61,7 @@ export function CalendarWidget() {
   const eventsByDay = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};
     for (const day of weekDays) {
-      const key = day.toISOString().split("T")[0];
+      const key = todayForInput(day);
       map[key] = (events || []).filter(e => isSameDay(new Date(e.date), day));
     }
     return map;
@@ -126,7 +127,7 @@ export function CalendarWidget() {
         className="grid grid-cols-7 gap-1 list-none p-0 m-0"
       >
         {weekDays.map((day, i) => {
-          const key = day.toISOString().split("T")[0];
+          const key = todayForInput(day);
           const dayEvents = eventsByDay[key] || [];
           const isToday = isSameDay(day, today);
           const dayLabel = day.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });

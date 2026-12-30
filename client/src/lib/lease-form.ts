@@ -137,7 +137,7 @@ export function putJson<T>(url: string, body: unknown): Promise<T> {
   return sendJson("PUT", url, body);
 }
 
-/** The same for a PATCH that changes the fields it names. */
+/** The same for a PATCH that changes one thing on a record. */
 export function patchJson<T>(url: string, body: unknown): Promise<T> {
   return sendJson("PATCH", url, body);
 }

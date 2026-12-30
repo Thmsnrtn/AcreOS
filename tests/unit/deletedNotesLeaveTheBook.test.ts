@@ -189,10 +189,6 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Threshold-release check mirrors the seller-finance counter's population (R8 / §8.1): originated notes count whether or not they were deleted since.",
   },
-  "server/routes-organization.ts#registerOrganizationRoutes": {
-    sites: 1,
-    why: "Shadow-org emptiness check before the org row is deleted: a soft-deleted note (and its payment ledger) still lives in that org, so the org is not empty.",
-  },
   "server/services/bookkeeping.ts#generateAnnualInterestReport": {
     sites: 1,
     why: "Payments joined to their note for the annual interest report: interest actually received on a since-deleted note was still received and is still reportable.",

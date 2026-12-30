@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { isOfflineQueuedResponse } from "@/hooks/useOfflineSync";
 import { useLocation } from "wouter";
 import { SinglePropertyMap } from "@/components/property-map-lazy";
@@ -221,8 +221,7 @@ export function DriveMode() {
     const form = new FormData();
     form.append("photos", file);
     if (fix) {
-      form.append("lat", String(fix.lat));
-      form.append("lng", String(fix.lng));
+      form.append("metadata", JSON.stringify([{ latitude: fix.lat, longitude: fix.lng }]));
     }
     try {
       const res = await fetch(`/api/leads/${pendingPhotoLeadId}/photos`, {
@@ -236,6 +235,7 @@ export function DriveMode() {
         const body = await res.json().catch(() => null);
         throw new Error(body?.message ?? `Upload failed (${res.status})`);
       }
+      void queryClient.invalidateQueries({ queryKey: ["/api/leads", String(pendingPhotoLeadId), "photos"] });
       toast({ title: "Photo attached", description: "Saved to the lead." });
     } catch (err: any) {
       toast({

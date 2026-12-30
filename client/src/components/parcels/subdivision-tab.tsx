@@ -14,7 +14,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
-import { Layers, PlusCircle, AlertTriangle, ArrowRight, ClipboardList, CheckCircle2, Clock } from "lucide-react";
+import { Layers, PlusCircle, AlertTriangle, ArrowRight, ClipboardList, Clock, Trash2 } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,16 +22,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useUserPermissions } from "@/hooks/use-organization";
+import { useDeleteProperty } from "@/hooks/use-properties";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { SubdivisionPlanEditor } from "@/components/parcels/subdivision-plan-editor";
 import { BuildabilityScreenSection } from "@/components/parcels/buildability-screen";
 import { SubdivisionDecisionDeskSection } from "@/components/parcels/subdivision-decision-desk";
 import { Verbs } from "@/lib/labels";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface ChildLot {
   id: number;
@@ -46,6 +49,8 @@ interface ChildLot {
   daysOnMarket: number | null;
   allocatedBasisCents: number | null;
   allocationMethod: string | null;
+  /** null while unsold. A null figure inside it was not recorded. */
+  sale?: { priceCents: number | null; costCents: number | null; gainCents: number | null } | null;
 }
 
 interface SubdivisionResponse {
@@ -107,6 +112,9 @@ function statusBadge(status: string): { label: string; tone: "default" | "second
 export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
   const { toast } = useToast();
   const [showAdd, setShowAdd] = useState(false);
+  const [removing, setRemoving] = useState<ChildLot | null>(null);
+  const mayRemove = useUserPermissions().data?.permissions.canDeleteProperties === true;
+  const removeLot = useDeleteProperty();
   const [draftLots, setDraftLots] = useState<Array<{ childLotNumber: string; sizeAcres: string; listPrice: string }>>([
     { childLotNumber: "", sizeAcres: "", listPrice: "" },
   ]);
@@ -356,10 +364,21 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
                         <td className="px-2 py-2 text-right">{c.status === "sold" && !c.soldPrice ? "Not recorded" : fmtUsdString(c.soldPrice)}</td>
                         <td className="px-2 py-2 text-right text-muted-foreground">{fmtUsdCents(c.allocatedBasisCents)}</td>
                         <td className="px-2 py-2 text-right text-muted-foreground">{c.daysOnMarket ?? "—"}</td>
-                        <td className="px-2 py-2 text-right">
+                        <td className="px-2 py-2 text-right whitespace-nowrap">
                           <a href={`/parcels/${c.id}`} className="text-primary inline-flex items-center text-xs gap-1">
                             Open <ArrowRight className="w-3 h-3" aria-hidden="true" />
                           </a>
+                          {mayRemove && c.status !== "sold" && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="ml-1 h-8 w-8"
+                              aria-label={`Remove lot ${c.childLotNumber ?? c.apn}`}
+                              onClick={() => setRemoving(c)}
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </Button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -370,6 +389,26 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={`Remove lot ${removing?.childLotNumber ?? removing?.apn ?? ""}?`}
+        description={`It leaves this subdivision and your properties, and can't be brought back.${
+          data.children.some((c) => c.allocatedBasisCents !== null) ? " Run the basis allocation again afterwards, so the remaining lots carry the whole cost." : ""
+        }`}
+        confirmLabel="Remove lot"
+        isLoading={removeLot.isPending}
+        onConfirm={() => {
+          if (!removing) return;
+          removeLot.mutate(removing.id, {
+            onSettled: () => {
+              setRemoving(null);
+              queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId] });
+            },
+          });
+        }}
+      />
 
       {/* Subdivision V1 Legs 1–2: the buildability screen and lot-yield estimate — the intake gate, ahead of permits, basis and plans */}
       <BuildabilityScreenSection parentParcelId={parentParcelId} />
@@ -408,11 +447,6 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
           </a>
         </CardContent>
       </Card>
-
-      <Separator />
-      <p className="text-xs text-muted-foreground">
-        Saved subdivision plans + GeoJSON storage land in SD-7.
-      </p>
     </div>
   );
 }
@@ -601,10 +635,10 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                                 onValueChange={(next) => {
                                   const updates: any = { status: next };
                                   if (next === "submitted" && !g.submittedAt) {
-                                    updates.submittedAt = new Date().toISOString().slice(0, 10);
+                                    updates.submittedAt = todayForInput();
                                   }
                                   if (next === "approved" && !g.completedAt) {
-                                    updates.completedAt = new Date().toISOString().slice(0, 10);
+                                    updates.completedAt = todayForInput();
                                   }
                                   updateGate.mutate({ gateId: g.id, updates });
                                 }}
@@ -683,9 +717,6 @@ interface AllocationRow {
   denominator: string;
   sharePct: string;
   allocatedBasisCents: number;
-  realizedAt: string | null;
-  realizedSalePriceCents: number | null;
-  realizedCogsCents: number | null;
 }
 
 function BasisAllocationSection({
@@ -907,15 +938,13 @@ function BasisAllocationSection({
                   <tbody>
                     {children.map((c) => {
                       const a = allocByChild.get(c.id);
-                      const gain = a?.realizedSalePriceCents != null && a.realizedCogsCents != null
-                        ? a.realizedSalePriceCents - a.realizedCogsCents
-                        : null;
+                      const gain = c.sale?.gainCents ?? null;
                       return (
                         <tr key={c.id} className="border-b border-border/40">
                           <td className="px-2 py-1 font-medium">{c.childLotNumber ?? c.apn}</td>
                           <td className="px-2 py-1 text-right">{a ? `${(parseFloat(a.sharePct) * 100).toFixed(2)}%` : "—"}</td>
                           <td className="px-2 py-1 text-right">{fmtUsdCents(a?.allocatedBasisCents ?? null)}</td>
-                          <td className="px-2 py-1 text-right">{fmtUsdCents(a?.realizedSalePriceCents ?? null)}</td>
+                          <td className="px-2 py-1 text-right">{c.sale && c.sale.priceCents === null ? "Not recorded" : fmtUsdCents(c.sale?.priceCents ?? null)}</td>
                           <td className={`px-2 py-1 text-right ${gain != null && gain > 0 ? "text-acr-pos" : gain != null && gain < 0 ? "text-acr-neg" : ""}`}>
                             {gain != null ? fmtUsdCents(gain) : "—"}
                           </td>
@@ -924,6 +953,11 @@ function BasisAllocationSection({
                     })}
                   </tbody>
                 </table>
+                {children.some((c) => c.sale && c.sale.gainCents === null) && (
+                  <p className="text-xs text-muted-foreground mt-2">
+                    A sold lot shows a gain once it has both a sold price and allocated basis.
+                  </p>
+                )}
               </div>
             )}
           </>

@@ -11,7 +11,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { taxCertificates, taxEvents, type TaxRuleCited } from "@shared/schema";
 import { certificateLedger, correctsEntryId, type CertificateLedger } from "@shared/tax/ledger";
 import { certificateRedemptionAmount } from "./certificateStanding";
-import { clock } from "../../utils/clock";
+import { orgTodayIso } from "../../utils/orgToday";
 
 async function loadCertificate(organizationId: number, certificateId: string) {
   const { db } = await import("../../db");
@@ -107,7 +107,7 @@ export async function buildCertificateLedger(organizationId: number, certificate
     .from(taxEvents)
     .where(and(eq(taxEvents.organizationId, organizationId), eq(taxEvents.certificateId, certificateId)))
     .orderBy(asc(taxEvents.recordedAt));
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(organizationId);
   const amount = certificateRedemptionAmount(cert, today);
   const { countyBidStanding } = await import("./taxProcedures");
   const standing = await countyBidStanding(organizationId, cert.state, cert.county, today);
