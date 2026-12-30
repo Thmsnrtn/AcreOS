@@ -646,7 +646,7 @@ describe("RangeMeridian-as-vendor subscription billing is untouched", () => {
     vi.doMock("../../server/stripeClient", () => ({
       STRIPE_API_VERSION: "2026-02-25.clover",
       getUncachableStripeClient: async () => ({
-        checkout: { sessions: { create: record("subscription_checkout") } },
+        checkout: { sessions: { create: record("subscription_checkout"), list: async () => ({ data: [], has_more: false }) } },
       }),
     }));
     stripeCalls.list.length = 0;

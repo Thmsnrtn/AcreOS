@@ -83,7 +83,8 @@ function wrapStripeForSimulation<T extends object>(stripe: T): T {
             object: target.constructor?.name?.toLowerCase() || "object",
             type: `sim.${methodName}`,
             simulated: true,
-            status: "active",
+            // A caller that asks "did it end?" gets the answer Stripe gives.
+            status: methodName === "cancel" ? "canceled" : methodName === "expire" ? "expired" : "active",
             url: `https://sim.acreos.io/stripe/${methodName}`,
             client_secret: `sim_secret_${clock.nowMs().toString(36)}`,
           } as any;

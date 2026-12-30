@@ -187,7 +187,7 @@ describe.runIf(realDbAvailable)("guarantee refunds: intake → process → ledge
     stripeState.charges = [];
     stripeState.glFails = false;
     stripeState.refundsCreate = vi.fn(async () => ({ id: `re_${tag}_${++stripeState.refundSeq}` }));
-    stripeState.subscriptionsCancel = vi.fn(async () => ({}));
+    stripeState.subscriptionsCancel = vi.fn(async (id: string) => ({ id, status: "canceled" }));
   });
 
   afterAll(async () => {

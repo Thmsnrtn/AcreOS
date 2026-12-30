@@ -24,6 +24,7 @@ import { organizations } from "@shared/schema";
 import { db } from "../db";
 import { getUncachableStripeClient, invoiceSubscriptionId } from "../stripeClient";
 import { logger } from "../utils/logger";
+import { cancelSubscriptionNow, expireCheckout, isResourceMissing, openCheckouts, readAll, TERMINAL_SUBSCRIPTION_STATUSES } from "./platformBilling";
 
 /**
  * Stamped on every cancellation an erasure makes, and read by the
@@ -33,11 +34,6 @@ import { logger } from "../utils/logger";
  */
 export const ORG_ERASURE_CANCELLATION_COMMENT = "acreos:org_erasure";
 
-/**
- * The statuses that can never bill again. Everything else, including a status
- * Stripe adds later, is treated as able to bill.
- */
-const TERMINAL_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set(["canceled", "incomplete_expired"]);
 const LIVE_SCHEDULE_STATUSES: ReadonlySet<string> = new Set(["active", "not_started"]);
 
 export interface OrgBillingRef {
@@ -133,21 +129,8 @@ export function mergeEndedBilling(first: EndedBilling | null, second: EndedBilli
 }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const isResourceMissing = (err: unknown): boolean => (err as { code?: string } | null)?.code === "resource_missing";
 const idOf = (ref: string | { id: string } | null | undefined): string | null =>
   typeof ref === "string" ? ref : (ref?.id ?? null);
-
-/** Every page of a Stripe list. A truncated read would leave a live object behind. */
-async function readAll<T extends { id: string }>(
-  page: (after: { starting_after?: string }) => Promise<{ data: T[]; has_more: boolean }>,
-): Promise<T[]> {
-  const out: T[] = [];
-  for (;;) {
-    const res = await page(out.length ? { starting_after: out[out.length - 1].id } : {});
-    out.push(...res.data);
-    if (!res.has_more || res.data.length === 0) return out;
-  }
-}
 
 const nothingEnded = (customerId: string | null): EndedBilling => ({
   customerId,
@@ -237,12 +220,6 @@ class OrgBilling {
     return all.filter((s) => LIVE_SCHEDULE_STATUSES.has(s.status));
   }
 
-  private async openCheckouts(customer: string): Promise<Stripe.Checkout.Session[]> {
-    return this.read("list checkout sessions", customer, () =>
-      readAll((after) => this.stripe.checkout.sessions.list({ customer, status: "open", limit: 100, ...after })),
-    );
-  }
-
   /**
    * Two orgs on one Stripe customer cannot be told apart from Stripe's side, so
    * ending "the customer's" billing could end a paying organization's.
@@ -271,7 +248,8 @@ class OrgBilling {
     // Checkouts first: one completed a second from now would open a new
     // subscription, and the subscription list is read again after this.
     if (customer) {
-      for (const session of await this.openCheckouts(customer)) await this.expireCheckout(session.id);
+      const open = await this.read("list checkout sessions", customer, () => openCheckouts(this.stripe, customer));
+      for (const session of open) await this.expireCheckout(session.id);
     }
     for (const sub of await this.liveSubscriptions(customer)) await this.cancelSubscription(sub.id);
     for (const schedule of await this.liveSchedules(customer)) await this.cancelSchedule(schedule.id);
@@ -294,31 +272,29 @@ class OrgBilling {
 
   private async expireCheckout(id: string): Promise<void> {
     try {
-      const expired = await this.stripe.checkout.sessions.expire(id);
-      if (expired.status !== "expired") throw new Error(`status is ${expired.status} after expiry`);
-      this.ended.checkoutSessionsExpired.push(id);
+      // One that completed in between is settled; what it opened is in the
+      // subscription list read after this.
+      const outcome = await expireCheckout(this.stripe, id, (fn) => this.read("read checkout session", id, fn));
+      if (outcome === "expired") this.ended.checkoutSessionsExpired.push(id);
     } catch (err) {
-      // Only an open session can be expired. One that completed or expired in
-      // between is settled; what it opened is in the subscription list below.
-      const now = await this.read("read checkout session", id, () => this.stripe.checkout.sessions.retrieve(id));
-      if (now.status === "open") throw this.stop("BILLING_NOT_ENDED", "expire checkout session", id, errorText(err));
+      if (err instanceof OrgErasureBillingError) throw err;
+      throw this.stop("BILLING_NOT_ENDED", "expire checkout session", id, errorText(err));
     }
   }
 
   private async cancelSubscription(id: string): Promise<void> {
     try {
-      const cancelled = await this.stripe.subscriptions.cancel(id, {
+      const outcome = await cancelSubscriptionNow(this.stripe, id, {
         // Explicit: no final invoice, no proration credit. Money back is the founder's call.
         invoice_now: false,
         prorate: false,
         cancellation_details: { comment: ORG_ERASURE_CANCELLATION_COMMENT },
       });
-      if (!TERMINAL_SUBSCRIPTION_STATUSES.has(cancelled.status)) throw new Error(`status is ${cancelled.status} after cancellation`);
-      this.ended.subscriptionsCancelled.push(id);
+      // "Already ended" is Stripe's word; the confirming read at the end
+      // decides whether it really is.
+      if (outcome === "cancelled") this.ended.subscriptionsCancelled.push(id);
     } catch (err) {
-      // Stripe answers "no such subscription" for one already cancelled; the
-      // confirming read at the end decides whether it really is.
-      if (!isResourceMissing(err)) throw this.stop("BILLING_NOT_ENDED", "cancel subscription", id, errorText(err));
+      throw this.stop("BILLING_NOT_ENDED", "cancel subscription", id, errorText(err));
     }
   }
 

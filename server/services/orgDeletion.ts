@@ -81,7 +81,7 @@ import { auditLog } from "../utils/auditLog";
 import { getActiveHoldSummary, LegalHoldViolationError } from "./legalHold";
 import { deleteAllOrgObjects, documentStoreConfigured } from "./documentStore";
 import { endOrgBilling, mergeEndedBilling, OrgErasureBillingError, type EndedBilling } from "./orgErasureBilling";
-import { subscriptionEndedPatch, subscriptionHasEnded } from "./borrower/servicingPhase";
+import { closeOpenDunningEvents, planEndedPatch } from "./planEnd";
 import { clock } from "../utils/clock";
 import {
   ERASURE_EDGE_DECISIONS,
@@ -312,17 +312,18 @@ async function endBillingBeforeErasure(
   // erasure, the surviving org must not still show a paid plan. The customer id
   // stays, so a re-run checks Stripe again.
   if (ended.subscriptionsCancelled.length > 0 || row.stripe_subscription_id) {
+    const { subscription_status: subscriptionStatus } = row;
     await db
       .update(organizations)
       .set({
         subscriptionTier: "free",
         subscriptionStatus: "cancelled",
-        dunningStage: "cancelled",
         stripeSubscriptionId: null,
-        ...(subscriptionHasEnded(row.subscription_status) ? {} : subscriptionEndedPatch()),
+        ...planEndedPatch({ subscriptionStatus }),
         updatedAt: clock.now(),
       })
       .where(eq(organizations.id, orgId));
+    await closeOpenDunningEvents(db, orgId);
   }
   return ended;
 }

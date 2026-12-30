@@ -10,14 +10,16 @@ import {
   organizations,
   subscriptionEvents,
   subscriptionHistory,
+  systemAlerts,
 } from '@shared/schema';
 import { eq, sql } from 'drizzle-orm';
 import Stripe from 'stripe';
 import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
 import { recordSense } from './services/autopilot/perception';
-import { subscriptionEndedPatch, subscriptionHasEnded } from './services/borrower/servicingPhase';
-import { storedSubscriptionStatus, tierForStripePrice } from "./services/stripeSubscriptionState";
+import { closeOpenDunningEvents, planEndedPatch, planHasEnded, raiseEndedPlanStillBilling } from './services/planEnd';
+import { TERMINAL_SUBSCRIPTION_STATUSES } from './services/platformBilling';
+import { storedSubscriptionStatus, subscriptionIsPaidUp, subscriptionIsRunning, tierForStripePrice } from "./services/stripeSubscriptionState";
 import { clock } from "./utils/clock";
 import { ORG_ERASURE_CANCELLATION_COMMENT } from "./services/orgErasureBilling";
 
@@ -585,6 +587,8 @@ export class WebhookHandlers {
 
       if (!subscriptionId) return;
 
+      const alsoRunning = await WebhookHandlers.otherRunningSubscriptions(session, organizationId, subscriptionId);
+
       // W1.8: subscription state + the "subscribed" audit row commit
       // atomically. A crash between them used to leave a provisioned org
       // with no history marker (or, worse orderings elsewhere, history
@@ -627,6 +631,22 @@ export class WebhookHandlers {
               : null,
           } as any,
         });
+
+        // Two plans on one customer: both bill, and we can only follow one.
+        // Which to keep, and what to give back, is the founder's decision.
+        if (alsoRunning.length > 0) {
+          await tx.insert(systemAlerts).values({
+            organizationId: null,
+            type: 'second_subscription',
+            severity: 'critical',
+            title: `Two subscriptions for one organization (#${organizationId})`,
+            message:
+              `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${organizationId}, which already had ${alsoRunning.join(' and ')} running. ` +
+              `Both charge the customer. RangeMeridian now follows ${subscriptionId}; nothing was cancelled or refunded. ` +
+              `Decide in Stripe which one to cancel and whether to refund a charge.`,
+            metadata: { organizationId, subscriptionId, otherSubscriptionIds: alsoRunning, checkoutSessionId: session.id },
+          });
+        }
       });
 
       // The acknowledgment the consumer can keep (§ 17602(a)(3)): the terms,
@@ -666,6 +686,27 @@ export class WebhookHandlers {
       // charged but never provisioned, silently).
       logger.error('[webhook] Error processing subscription checkout', err instanceof Error ? err : undefined);
       throw err;
+    }
+  }
+
+  /**
+   * The customer's other subscriptions that can bill, read from Stripe: the
+   * org row names at most one, and the new subscription's own event may
+   * already have replaced it there. Never throws: the customer has paid and
+   * must be provisioned. If Stripe cannot be read, the row's answer is used.
+   */
+  private static async otherRunningSubscriptions(session: Stripe.Checkout.Session, organizationId: number, subscriptionId: string): Promise<string[]> {
+    try {
+      const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
+      if (!customerId) return [];
+      const { stripeService } = await import('./stripeService');
+      return (await stripeService.liveSubscriptions(customerId))
+        .filter((s) => s.id !== subscriptionId && subscriptionIsRunning(s.status))
+        .map((s) => s.id);
+    } catch (err) {
+      logger.warn(`[webhook] could not read org ${organizationId}'s other subscriptions from Stripe`, err instanceof Error ? err : undefined);
+      const org = await storage.getOrganization(organizationId).catch(() => undefined);
+      return org?.stripeSubscriptionId && org.stripeSubscriptionId !== subscriptionId && !planHasEnded(org) ? [org.stripeSubscriptionId] : [];
     }
   }
 
@@ -1005,17 +1046,15 @@ export class WebhookHandlers {
           .set({
             subscriptionTier: 'free',
             subscriptionStatus: 'cancelled',
-            dunningStage: 'cancelled',
             stripeSubscriptionId: null,
-            // Starts the 90-day borrower wind-down (ruling #3, DEFECT-0106) —
-            // only if it has not already ended. A dunning cancel keeps the
-            // Stripe subscription id, so Stripe's later deletion of it would
-            // otherwise restart the clock and re-open borrower payments that
-            // borrowers were already told had ended.
-            ...(subscriptionHasEnded(org.subscriptionStatus) ? {} : subscriptionEndedPatch()),
+            // Out of dunning, and the 90-day borrower wind-down starts unless
+            // it already has (a dunning or refund cancel ends the plan here
+            // before Stripe's own deletion event arrives).
+            ...planEndedPatch(org),
             updatedAt: clock.now(),
           })
           .where(eq(organizations.id, org.id));
+        await closeOpenDunningEvents(tx, org.id);
 
         // Log the subscription end. A trial that ended without paying is a
         // trial_end, not a cancel: churn counts cancels, and counting trial
@@ -1043,6 +1082,8 @@ export class WebhookHandlers {
 
       // Send cancellation confirmation email
       try {
+        // An unpaid plan was moved to Free a week before it ended.
+        const planName = previousTier === 'free' ? 'RangeMeridian' : `RangeMeridian ${previousTier}`;
         const { emailService } = await import('./services/emailService');
         const { users } = await import('@shared/models/auth');
         const { eq } = await import('drizzle-orm');
@@ -1053,12 +1094,12 @@ export class WebhookHandlers {
             subject: 'Your RangeMeridian subscription has been cancelled',
             html: `
               <h2>Subscription Cancelled</h2>
-              <p>Your RangeMeridian ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.</p>
+              <p>Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.</p>
               <p>Your data is preserved — you can re-subscribe at any time to pick up where you left off.</p>
               <p><a href="${appOrigin()}/settings">Re-subscribe</a></p>
               <p>— The RangeMeridian Team</p>
             `,
-            text: `Your RangeMeridian ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The RangeMeridian Team`,
+            text: `Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The RangeMeridian Team`,
           });
         }
       } catch (emailErr) {
@@ -1166,16 +1207,42 @@ export class WebhookHandlers {
   /**
    * Handle subscription plan changes (upgrades/downgrades, status changes).
    */
-  static async processSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
+  static async processSubscriptionUpdated(event: Stripe.Subscription): Promise<void> {
     try {
-      const customerId = typeof subscription.customer === 'string'
-        ? subscription.customer
-        : subscription.customer?.id;
+      const customerId = typeof event.customer === 'string'
+        ? event.customer
+        : event.customer?.id;
 
       if (!customerId) return;
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // Stripe delivers late and out of order, so an event saying "active" can
+      // arrive after the subscription ended and would hand out a paid plan
+      // for nothing. What is applied is what Stripe says now. A read that
+      // fails throws, and the event is delivered again.
+      const subscription = TERMINAL_SUBSCRIPTION_STATUSES.has(event.status)
+        ? event
+        : await (await getUncachableStripeClient()).subscriptions.retrieve(event.id);
+      const isOver = TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status);
+
+      // A plan that has ended comes back only with a subscription that is paid
+      // up, and one suspended for non-payment only when the payment is made.
+      const ended = planHasEnded(org);
+      if ((ended || (org.subscriptionStatus === 'suspended' && !isOver)) && !subscriptionIsPaidUp(subscription.status)) {
+        logger.info(`[webhook] ${subscription.status} subscription ${subscription.id} does not bring back org ${org.id}'s ${org.subscriptionStatus} plan`);
+        return;
+      }
+      // The plan ended here but this very subscription still runs: a
+      // guarantee refund whose cancellation Stripe did not confirm. It must
+      // not put a refunded customer back on a paid plan unnoticed. (An unpaid
+      // plan still has its dunning clock: there, paid up means it comes back.)
+      if (ended && org.stripeSubscriptionId === subscription.id && !org.dunningStartedAt) {
+        logger.error(`[webhook] subscription ${subscription.id} is ${subscription.status}, but org ${org.id}'s plan on it has ended — not applied, founder alerted`);
+        await raiseEndedPlanStillBilling(org, subscription.id);
+        return;
+      }
 
       // An update to a DIFFERENT subscription than the one the org runs on,
       // when that subscription is ending or never started, must not overwrite
@@ -1236,10 +1303,10 @@ export class WebhookHandlers {
         subscriptionStatus: storedSubscriptionStatus(subscription.status),
         stripeSubscriptionId: subscription.id,
       };
-      // A subscription that ENDS through an update (status → canceled)
-      // starts the borrower wind-down clock like a deletion does (ruling #3).
-      if (subscriptionHasEnded(updates.subscriptionStatus) && !subscriptionHasEnded(org.subscriptionStatus)) {
-        Object.assign(updates, subscriptionEndedPatch());
+      // A subscription that ENDS through an update (status → canceled) ends
+      // the plan like a deletion does: borrower wind-down (ruling #3), no dunning.
+      if (isOver) {
+        Object.assign(updates, planEndedPatch(org));
       }
 
       // Capture the priced state from Stripe for the audit log.
@@ -1261,6 +1328,10 @@ export class WebhookHandlers {
       }
 
       const previousTier = org.subscriptionTier;
+      // An unfinished first payment, or a subscription that is over, sells nothing.
+      if (!subscriptionIsRunning(subscription.status)) {
+        newTier = undefined;
+      }
       if (newTier) {
         updates.subscriptionTier = newTier;
       }
@@ -1274,6 +1345,9 @@ export class WebhookHandlers {
           .update(organizations)
           .set({ ...updates, updatedAt: clock.now() })
           .where(eq(organizations.id, org.id));
+        if (isOver) {
+          await closeOpenDunningEvents(tx, org.id);
+        }
 
         if (tierChanged) {
           await tx.insert(subscriptionEvents).values({

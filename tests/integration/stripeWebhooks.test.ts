@@ -874,7 +874,12 @@ describe("Stripe Webhook: customer.subscription.updated (Tasks #88-90)", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
-    mockStripe = { webhooks: { constructEvent: vi.fn() }, prices: { retrieve: vi.fn() } };
+    mockStripe = {
+      webhooks: { constructEvent: vi.fn() },
+      prices: { retrieve: vi.fn() },
+      // Stripe still says what the event said. (A late event is covered in planEndsForGood.realdb.test.ts.)
+      subscriptions: { retrieve: vi.fn(async () => mockStripe.webhooks.constructEvent.mock.results.at(-1)?.value.data.object) },
+    };
     const { getUncachableStripeClient } = await import("../../server/stripeClient");
     (getUncachableStripeClient as any).mockResolvedValue(mockStripe);
     const mod = await import("../../server/webhookHandlers");
