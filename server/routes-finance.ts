@@ -52,6 +52,8 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { ActivationRefused } from "./services/notes/originationGate";
 import { liveNote } from "./storage/liveNotes";
+import { borrowerChangeRefusal, cancelNoticesToFormerBorrower, isLiveLead } from "./services/notes/borrowerChange";
+import { NOTE_FORM_MESSAGES } from "@shared/forms/note";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { linkedVisibleTo, mayOpenRecord } from "./services/recordsForViewer";
 import { visiblePage } from "./services/noticeLeadScope";
@@ -102,7 +104,7 @@ function sendActivationRefusal(res: Response, e: unknown, extra?: Record<string,
 // lastReminderSentAt, taxEscrowBalance) are excluded to prevent field injection.
 const updateNoteSchema = z.object({
   propertyId: z.number().nullable().optional(),
-  borrowerId: z.number().nullable().optional(),
+  borrowerId: z.number().int().positive().nullable().optional(),
 
   // Note terms — originalPrincipal and termMonths can be corrected, but
   // interestRate is excluded (checked separately via usury logic) and
@@ -113,8 +115,9 @@ const updateNoteSchema = z.object({
 
   // Additional fees
   serviceFee: z.string().optional(),
-  lateFee: z.string().optional(),
-  gracePeriodDays: z.number().optional(),
+  lateFee: z.string().regex(/^\d{1,9}(\.\d{1,2})?$/, NOTE_FORM_MESSAGES.lateFee).optional(),
+  // null = the note states no grace period, so no late fee is charged on it.
+  gracePeriodDays: z.number().int(NOTE_FORM_MESSAGES.gracePeriodDays).min(0, NOTE_FORM_MESSAGES.gracePeriodDays).max(365, NOTE_FORM_MESSAGES.gracePeriodDays).nullable().optional(),
 
   // Property Tax Escrow — enable/disable and tax amount config
   taxEscrowEnabled: z.boolean().optional(),
@@ -484,7 +487,10 @@ export function registerFinanceRoutes(app: Express): void {
       return Errors.badRequest(res, "Invalid note ID");
     }
     const existingNote = await storage.getNote(org.id, noteId);
-    if (!existingNote) return Errors.notFound(res, "Note");
+    // A member limited to their assigned leads may not edit a note that hangs
+    // off someone else's: to them it is not there.
+    const viewer = await leadViewerForRequest(req as AuthenticatedRequest);
+    if (!existingNote || !(await mayOpenRecord(org.id, viewer, { noteId }))) return Errors.notFound(res, "Note");
 
     // Validate and whitelist fields — rejects any unexpected / sensitive keys
     let validated: z.infer<typeof updateNoteSchema>;
@@ -495,6 +501,17 @@ export function registerFinanceRoutes(app: Express): void {
         return Errors.validationFailed(res, err.issues);
       }
       throw err;
+    }
+
+    // Leaving borrowerId out changes nothing; sending the same one is not a change.
+    const newBorrowerId = validated.borrowerId;
+    const borrowerChanges = newBorrowerId !== undefined && newBorrowerId !== existingNote.borrowerId;
+    if (borrowerChanges) {
+      if (newBorrowerId !== null && !((await isLiveLead(org.id, newBorrowerId)) && (await mayOpenRecord(org.id, viewer, { leadId: newBorrowerId })))) {
+        return Errors.notFound(res, "Lead");
+      }
+      const refusal = await borrowerChangeRefusal(existingNote, newBorrowerId);
+      if (refusal) return Errors.conflict(res, refusal, { code: "BORROWER_CHANGE_REFUSED" });
     }
 
     // Usury hard block: check updated interest rate against state law before saving
@@ -522,6 +539,7 @@ export function registerFinanceRoutes(app: Express): void {
       if (sendActivationRefusal(res, e)) return;
       throw e;
     }
+    if (borrowerChanges) await cancelNoticesToFormerBorrower(existingNote);
 
     const user = req.user;
     const userId = user?.id || user?.id;

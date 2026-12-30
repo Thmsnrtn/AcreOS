@@ -67,6 +67,28 @@ export function useCreateNote() {
   });
 }
 
+/** Who owes a note and its late-fee terms. A field left out is left as it is. */
+export function useUpdateNote() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...changes }: { id: number; borrowerId?: number | null; lateFee?: string; gracePeriodDays?: number | null }) => {
+      const res = await fetch(`/api/notes/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+        credentials: "include",
+      });
+      if (!res.ok) {
+        // The server's own sentence: why a borrower may not be changed, say.
+        const body = await res.json().catch(() => null);
+        const message = body && typeof body.message === "string" && body.message.trim() ? body.message : null;
+        throw new Error(message ?? "The note could not be saved. Nothing was changed.");
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.notes.list.path] }),
+  });
+}
+
 export function useDeleteNote() {
   const queryClient = useQueryClient();
   return useMutation({

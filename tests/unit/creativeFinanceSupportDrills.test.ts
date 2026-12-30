@@ -223,6 +223,10 @@ const EDIT = "PUT /api/notes/:id";
 const ORIGINATE = "POST /api/notes/:id/originate";
 const DUNNING = "GET /api/notes/:id/dunning";
 
+// 2026-12-28: the drills used to let the deal's analysisResults (the operator's
+// own purchase analysis) stand in for the buyer's loan terms. The operator
+// types them now; the analysis stays on the deal to show it is not read.
+const TERMS = { downPayment: 10000, interestRate: 8.5, termMonths: 360 };
 const closedDeal = () => ({
   id: DEAL_ID,
   organizationId: ORG_ID,
@@ -232,7 +236,7 @@ const closedDeal = () => ({
   offerAmount: "255000",
   acceptedAmount: "260000",
   closingDate: "2026-12-01",
-  analysisResults: { downPayment: 10000, interestRate: 8.5, holdingPeriodMonths: 360 },
+  analysisResults: { downPayment: 31000, interestRate: 4, holdingPeriodMonths: 6 },
 });
 
 const pendingCarriedNote = () => ({
@@ -310,7 +314,7 @@ beforeEach(() => {
 
 describe("CF drill 1 — money moment: Close & Carry carries the deal's own terms into a pending note", () => {
   it("carries price less down payment, the rate and the term, computes $1,922.28 from them, and lands the note pending", async () => {
-    const r = await call(CARRY, { dealId: String(DEAL_ID) }, { borrowerId: BORROWER_ID });
+    const r = await call(CARRY, { dealId: String(DEAL_ID) }, { borrowerId: BORROWER_ID, ...TERMS });
     expect(r.status).toBe(201);
     expect(r.body.originatingDealId).toBe(DEAL_ID);
     expect(C.created).toHaveLength(1);
@@ -333,11 +337,9 @@ describe("CF drill 1 — money moment: Close & Carry carries the deal's own term
     expect(C.retracted).toEqual([[ORG_ID, DEAL_ID]]);
   });
 
-  it("a recorded 0% rate is a term, not a gap: the note carries it and pays principal only", async () => {
-    // The 0% is the deal's own recorded analysis, with no override: a check
-    // that treats a falsy rate as missing would refuse this carry.
-    C.store.deals[0].analysisResults = { downPayment: 10000, interestRate: 0, holdingPeriodMonths: 120 };
-    const r = await call(CARRY, { dealId: String(DEAL_ID) }, {});
+  it("a typed 0% rate is a term, not a gap: the note carries it and pays principal only", async () => {
+    // A check that treats a falsy rate as missing would refuse this carry.
+    const r = await call(CARRY, { dealId: String(DEAL_ID) }, { downPayment: 10000, interestRate: 0, termMonths: 120 });
     expect(r.status).toBe(201);
     expect(C.created[0]).toMatchObject({ interestRate: "0", termMonths: 120, originalPrincipal: "250000" });
     // Rounded to cents (H-DEF-2), never the raw quotient 2083.3333…
@@ -361,9 +363,8 @@ describe("CF drill 1 — money moment: Close & Carry carries the deal's own term
     expect(C.created).toHaveLength(0);
   });
 
-  it("a deal that records no rate or term is refused naming both, never carried on platform defaults", async () => {
-    C.store.deals[0].analysisResults = { downPayment: 10000 };
-    const r = await call(CARRY, { dealId: String(DEAL_ID) }, {});
+  it("a carry with no rate or term is refused naming both, never filled from the deal's purchase analysis", async () => {
+    const r = await call(CARRY, { dealId: String(DEAL_ID) }, { downPayment: 10000 });
     expect(r.status).toBe(400);
     expect(r.body.message).toBe(
       "interestRate and termMonths are required to carry this deal into a note — the deal does not record them, so supply them explicitly instead of originating on platform defaults",
@@ -373,7 +374,7 @@ describe("CF drill 1 — money moment: Close & Carry carries the deal's own term
   });
 
   it("a rate over the property's state usury limit is refused before any note exists", async () => {
-    const r = await call(CARRY, { dealId: String(DEAL_ID) }, { interestRate: 19 });
+    const r = await call(CARRY, { dealId: String(DEAL_ID) }, { ...TERMS, interestRate: 19 });
     expect(r.status).toBe(400);
     expect(r.body.message).toBe("Interest rate 19% exceeds TX usury limit of 18%. This note cannot be originated.");
     expect(r.body.details).toMatchObject({ code: "USURY_VIOLATION", limit: 18, rate: 19, state: "TX", dealId: DEAL_ID });
@@ -381,7 +382,7 @@ describe("CF drill 1 — money moment: Close & Carry carries the deal's own term
   });
 
   it("another account's borrower or deal is refused; nothing is carried", async () => {
-    const borrower = await call(CARRY, { dealId: String(DEAL_ID) }, { borrowerId: 3399 });
+    const borrower = await call(CARRY, { dealId: String(DEAL_ID) }, { borrowerId: 3399, ...TERMS });
     expect(borrower.status).toBe(400);
     expect(borrower.body.message).toBe("borrowerId does not match a lead in this organization");
     const deal = await call(CARRY, { dealId: "53" }, {});
