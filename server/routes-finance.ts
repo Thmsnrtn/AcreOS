@@ -105,6 +105,9 @@ function sendActivationRefusal(res: Response, e: unknown, extra?: Record<string,
 const updateNoteSchema = z.object({
   propertyId: z.number().nullable().optional(),
   borrowerId: z.number().int().positive().nullable().optional(),
+  // The lender's answer when the note already has records on it and nobody is
+  // on it (BORROWER_RECORDS_UNCONFIRMED). Never stored on the note.
+  recordsAreTheirs: z.literal(true).optional(),
 
   // Note terms — originalPrincipal and termMonths can be corrected, but
   // interestRate is excluded (checked separately via usury logic) and
@@ -493,9 +496,10 @@ export function registerFinanceRoutes(app: Express): void {
     if (!existingNote || !(await mayOpenRecord(org.id, viewer, { noteId }))) return Errors.notFound(res, "Note");
 
     // Validate and whitelist fields — rejects any unexpected / sensitive keys
-    let validated: z.infer<typeof updateNoteSchema>;
+    let validated: Omit<z.infer<typeof updateNoteSchema>, "recordsAreTheirs">;
+    let recordsAreTheirs: true | undefined;
     try {
-      validated = updateNoteSchema.parse(req.body);
+      ({ recordsAreTheirs, ...validated } = updateNoteSchema.parse(req.body));
     } catch (err) {
       if (err instanceof z.ZodError) {
         return Errors.validationFailed(res, err.issues);
@@ -510,8 +514,8 @@ export function registerFinanceRoutes(app: Express): void {
       if (newBorrowerId !== null && !((await isLiveLead(org.id, newBorrowerId)) && (await mayOpenRecord(org.id, viewer, { leadId: newBorrowerId })))) {
         return Errors.notFound(res, "Lead");
       }
-      const refusal = await borrowerChangeRefusal(existingNote, newBorrowerId);
-      if (refusal) return Errors.conflict(res, refusal, { code: "BORROWER_CHANGE_REFUSED" });
+      const refusal = await borrowerChangeRefusal(existingNote, newBorrowerId, recordsAreTheirs);
+      if (refusal) return Errors.conflict(res, refusal.message, { code: refusal.code });
     }
 
     // Usury hard block: check updated interest rate against state law before saving
@@ -549,7 +553,7 @@ export function registerFinanceRoutes(app: Express): void {
       action: "update",
       entityType: "note",
       entityId: noteId,
-      changes: { before: existingNote, after: note, fields: Object.keys(validated) },
+      changes: { before: existingNote, after: note, fields: Object.keys(validated), ...(borrowerChanges && recordsAreTheirs && { recordsAreTheirs }) },
       ipAddress: req.ip || req.socket?.remoteAddress,
       userAgent: req.headers["user-agent"],
     });

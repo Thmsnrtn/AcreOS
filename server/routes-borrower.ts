@@ -48,6 +48,7 @@ import {
   COOKIE_NAME as STMT_COOKIE_NAME,
   type BorrowerGrantResolver,
 } from "./services/borrower/statementAccess";
+import { isStillTheBorrower, readStatementScope, statementScope } from "./services/borrower/signedInBorrower";
 import {
   postBorrowerPortalCheckoutPayment,
   servicedNoteTakesPayment,
@@ -447,6 +448,14 @@ async function validateBorrowerSession(req: Request, res: Response, next: NextFu
       }
     }
 
+    // The loan's borrower may have changed since: a sign-in is for the person
+    // who made it, not for whoever holds the link.
+    if (!(await isStillTheBorrower(session))) {
+      await storage.deleteBorrowerSession(sessionToken);
+      res.clearCookie('borrower_session');
+      return Errors.unauthorized(res);
+    }
+
     await storage.updateBorrowerSessionAccess(sessionToken);
     (req as BorrowerSessionRequest).borrowerSession = session;
     next();
@@ -656,7 +665,7 @@ export function registerBorrowerRoutes(app: Express): void {
           ) {
             return { ok: false, reason: "email_mismatch" };
           }
-          return { ok: true, scope: `note:${note.id}` };
+          return { ok: true, scope: statementScope(note.id, note.borrowerId) };
         },
       };
 
@@ -1757,13 +1766,15 @@ export function registerBorrowerRoutes(app: Express): void {
         typeof req.cookies?.[STMT_COOKIE_NAME] === "string" ? req.cookies[STMT_COOKIE_NAME] : "";
 
       let noteIdFromSession: string | null = null;
+      /** Set when the statement cookie, which names its borrower, is what let them in. */
+      let borrowerIdFromCookie: number | null = null;
 
       // Both paths run their full cryptographic/DB verification on whatever
       // the client sent (empty string verifies to invalid) — the token value
       // never short-circuits a check, it is only ever an input to one.
       if (dbSessionToken !== "") {
         const dbSession = await storage.getBorrowerSession(dbSessionToken);
-        if (dbSession && new Date(dbSession.expiresAt) >= clock.now()) {
+        if (dbSession && new Date(dbSession.expiresAt) >= clock.now() && (await isStillTheBorrower(dbSession))) {
           noteIdFromSession = String(dbSession.noteId);
         }
       }
@@ -1772,8 +1783,10 @@ export function registerBorrowerRoutes(app: Express): void {
       // secret; unconfigured, that path simply does not authenticate.
       if (noteIdFromSession === null && isStatementPortalConfigured()) {
         const verified = verifyBorrowerSession(stmtCookie, ip);
-        if (verified.valid && verified.statementSetScope?.startsWith("note:")) {
-          noteIdFromSession = verified.statementSetScope.slice("note:".length);
+        const scope = verified.valid ? readStatementScope(verified.statementSetScope) : null;
+        if (scope) {
+          noteIdFromSession = String(scope.noteId);
+          borrowerIdFromCookie = scope.borrowerId;
         }
       }
 
@@ -1794,6 +1807,9 @@ export function registerBorrowerRoutes(app: Express): void {
         .where(and(eq(notes.id, parsedNoteId), liveNote()));
       if (!note) {
         return Errors.notFound(res, "Loan");
+      }
+      if (borrowerIdFromCookie !== null && note.borrowerId !== borrowerIdFromCookie) {
+        return Errors.unauthorized(res);
       }
 
       // Borrower context for the statement payload (no email check —

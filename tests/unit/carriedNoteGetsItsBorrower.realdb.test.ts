@@ -46,6 +46,7 @@ const TERMS = { downPayment: 2000, interestRate: 9, termMonths: 120 };
 describe.runIf(realDbAvailable)("a carried note and its borrower, real database", () => {
   let db: typeof import("../../server/db").db;
   let schema: typeof import("../../shared/schema");
+  let regZ: typeof import("../../shared/schema/reg-z");
   let app: express.Express;
   let org = 0;
   let otherOrg = 0;
@@ -75,11 +76,20 @@ describe.runIf(realDbAvailable)("a carried note and its borrower, real database"
 
   beforeAll(async () => {
     schema = await import("../../shared/schema");
+    regZ = await import("../../shared/schema/reg-z");
     ({ db } = await import("../../server/db"));
     const { registerNoteRoutes } = await import("../../server/routes-notes");
     const { registerFinanceRoutes } = await import("../../server/routes-finance");
+    const { registerBorrowerRoutes } = await import("../../server/routes-borrower");
+    vi.stubEnv("BORROWER_SESSION_SECRET", "s".repeat(48));
     app = express();
     app.use(express.json());
+    // The portal reads two cookies; the app's cookie parser is not mounted here.
+    app.use((req, _res, next) => {
+      req.cookies = Object.fromEntries((req.headers.cookie ?? "").split("; ").filter(Boolean).map((pair) => [pair.slice(0, pair.indexOf("=")), decodeURIComponent(pair.slice(pair.indexOf("=") + 1))]));
+      next();
+    });
+    registerBorrowerRoutes(app);
     registerNoteRoutes(app);
     registerFinanceRoutes(app);
 
@@ -99,6 +109,7 @@ describe.runIf(realDbAvailable)("a carried note and its borrower, real database"
 
   afterAll(async () => {
     const { pool } = await import("../../server/db");
+    vi.unstubAllEnvs();
     if (org) await db.delete(schema.borrowerMessages).where(eq(schema.borrowerMessages.orgId, org));
     await deleteOrgRows(db as never, [otherOrg]);
     // audit_log is hash-chained and stays, so this organization stays as an empty shell.
@@ -128,6 +139,14 @@ describe.runIf(realDbAvailable)("a carried note and its borrower, real database"
       expect(res.status).toBe(400);
       expect(res.body.details.missingTerms).toEqual(["downPayment", "interestRate", "termMonths"]);
       expect(res.body.message).toMatch(/^downPayment, interestRate and termMonths are required/);
+      expect(await db.select().from(schema.notes).where(eq(schema.notes.originatingDealId, deal.id))).toEqual([]);
+    });
+
+    it("refuses a late fee too large to be one, and a first payment date that is not a date", async () => {
+      const deal = await newDeal();
+      for (const bad of [{ lateFee: 1e12 }, { firstPaymentDate: "next month" }, { firstPaymentDate: "2027-13-45" }]) {
+        expect((await carry(deal.id, { ...TERMS, ...bad })).status, JSON.stringify(bad)).toBe(422);
+      }
       expect(await db.select().from(schema.notes).where(eq(schema.notes.originatingDealId, deal.id))).toEqual([]);
     });
 
@@ -188,6 +207,24 @@ describe.runIf(realDbAvailable)("a carried note and its borrower, real database"
   });
 
   describe("changing a borrower who is already on the note", () => {
+    const message = (noteId: number, senderType: string) => insert(schema.borrowerMessages, { orgId: org, noteId, senderType, content: "hello" });
+    const payment = (noteId: number) =>
+      insert(schema.payments, { organizationId: org, noteId, amount: "228.02", principalAmount: "93.02", interestAmount: "135", paymentDate: new Date(), dueDate: new Date(), status: "completed" });
+    const signIn = (noteId: number, email: string, expiresAt = new Date(Date.now() + 3_600_000)) =>
+      insert(schema.borrowerSessions, { organizationId: org, noteId, sessionToken: `${tag}-${noteId}-${email}-${expiresAt.getTime()}`, email, expiresAt });
+    const statement = (noteId: number) =>
+      db.insert(regZ.periodicStatements).values({
+        organizationId: org, loanId: String(noteId), cycleStart: "2026-11-01", cycleEnd: "2026-11-30", dueDate: "2026-12-01", deliveryDeadline: "2026-11-10",
+        amountDueCents: 22802, principalBalanceCents: 1800000, interestRateBps: 900, payoffCents: 1800000, transactions: [],
+        paymentApplicationExplanation: { principalCents: 9302, interestCents: 13500, escrowCents: 0, feesCents: 0 },
+        pastPaymentBreakdown: { principalCents: 0, interestCents: 0, escrowCents: 0, feesCents: 0, unappliedCents: 0, totalReceivedCents: 0 },
+      });
+    const quote = (noteId: number) =>
+      db.insert(schema.notePayoffQuotes).values({
+        organizationId: org, noteSystem: "serviced_note", noteRef: String(noteId), channel: "borrower_portal", payoffDate: "2026-12-01", goodThroughDate: "2026-12-01",
+        principalBalanceCents: 1800000, annualRateBpsHundredths: 90000, accrualStartDate: "2026-11-01", daysAccrued: 30, dayCountConvention: "actual_365",
+        perDiemInterestCents: 444, accruedInterestCents: 13315, totalPayoffCents: 1813315, engineVersion: "test", engineInputJson: {},
+      });
     const mandate = (noteId: number, over: Record<string, unknown> = {}) =>
       insert(schema.achMandates, {
         organizationId: org, noteId, authorizationText: "I agree", authorizationTextVersion: "1", agreedAt: new Date(), agreedByEmail: `ann@${tag}.test`,
@@ -211,6 +248,9 @@ describe.runIf(realDbAvailable)("a carried note and its borrower, real database"
 
     const LEFT_BEHIND: Array<[string, string, () => Promise<unknown>]> = [
       ["a payment", "payments on it", () => insert(schema.payments, { organizationId: org, noteId: id, amount: "228.02", principalAmount: "93.02", interestAmount: "135", paymentDate: new Date(), dueDate: new Date(), status: "completed" })],
+      ["a statement", "statements on it", () => statement(id)],
+      ["a payoff quote", "a payoff quote on it", () => quote(id)],
+      ["an exemption that rests on who they are", "a lending-rule exemption that depends on them", () => db.update(schema.notes).set({ atrExemptionCode: "business_purpose" }).where(eq(schema.notes.id, id))],
       ["a message", "messages on it", () => insert(schema.borrowerMessages, { orgId: org, noteId: id, senderType: "borrower", content: "hello" })],
       ["a bank authorisation, even one since revoked", "a bank account or card saved for it", () => mandate(id, { status: "revoked" })],
       ["autopay", "a bank account or card saved for it", () => db.update(schema.notes).set({ autoPayEnabled: true }).where(eq(schema.notes.id, id))],
@@ -243,8 +283,89 @@ describe.runIf(realDbAvailable)("a carried note and its borrower, real database"
       const refused = await put(orphan, { borrowerId: lead.ben });
       expect(refused.status).toBe(409);
       expect(refused.body.message).toContain("Someone else's bank account");
+      // Saying so does not make it theirs.
+      expect((await put(orphan, { borrowerId: lead.ben, recordsAreTheirs: true })).status).toBe(409);
       // The same person, back on their own note.
       expect((await put(orphan, { borrowerId: lead.ann })).status).toBe(200);
+    });
+
+    const ONLY_A_BORROWER_LEAVES: Array<[string, (noteId: number) => Promise<unknown>]> = [
+      ["a message they wrote", (n) => message(n, "borrower")],
+      ["a payoff quote from the portal", (n) => quote(n)],
+      ["a saved account", (n) => db.update(schema.notes).set({ paymentAccountId: "pm_1" }).where(eq(schema.notes.id, n))],
+      ["autopay", (n) => db.update(schema.notes).set({ autoPayEnabled: true }).where(eq(schema.notes.id, n))],
+      ["an open card payment", (n) => db.update(schema.notes).set({ pendingCheckoutSessionId: "cs_1" }).where(eq(schema.notes.id, n))],
+    ];
+    it.each(ONLY_A_BORROWER_LEAVES)("an erased borrower's note that still holds %s takes nobody else, whatever the lender says", async (_what, leave) => {
+      const orphan = await newNote();
+      await leave(orphan);
+      for (const body of [{ borrowerId: lead.ben }, { borrowerId: lead.ben, recordsAreTheirs: true }]) {
+        const res = await put(orphan, body);
+        expect(res.status).toBe(409);
+        expect(res.body.message).toContain("Someone else has been the borrower");
+      }
+      expect((await noteRow(orphan)).borrowerId).toBeNull();
+      // Unless everyone who ever signed in to it was this same person.
+      await signIn(orphan, `ben@${tag}.test`, new Date(Date.now() - 1000));
+      expect((await put(orphan, { borrowerId: lead.ben })).status).toBe(200);
+    });
+
+    it("records a lender may have typed in themselves are asked about, once, and the answer is not stored on the note", async () => {
+      for (const [leave, named] of [[payment, "payments"], [statement, "statements"], [(n: number) => message(n, "lender"), "messages"]] as const) {
+        const imported = await newNote();
+        await leave(imported);
+        const asked = await put(imported, { borrowerId: lead.ben });
+        expect(asked.status).toBe(409);
+        expect(asked.body.details.code).toBe("BORROWER_RECORDS_UNCONFIRMED");
+        expect(asked.body.message).toContain(`already has ${named} on it`);
+        expect((await noteRow(imported)).borrowerId).toBeNull();
+        expect((await put(imported, { borrowerId: lead.ben, recordsAreTheirs: false })).status).toBe(422);
+        expect((await put(imported, { borrowerId: lead.ben, recordsAreTheirs: true })).status).toBe(200);
+        expect((await noteRow(imported)).borrowerId).toBe(lead.ben);
+      }
+    });
+
+    it("the lender is not asked when someone else is known to have signed in: those records are not the new person's", async () => {
+      const orphan = await newNote();
+      await payment(orphan);
+      await signIn(orphan, `ann@${tag}.test`, new Date(Date.now() - 1000));
+      const res = await put(orphan, { borrowerId: lead.ben, recordsAreTheirs: true });
+      expect(res.status).toBe(409);
+      expect(res.body.details.code).toBe("BORROWER_CHANGE_REFUSED");
+      expect((await put(orphan, { borrowerId: lead.ann })).status).toBe(200);
+    });
+
+    it("a sign-in stops showing the loan once the person who made it is not its borrower", async () => {
+      const loan = await newNote({ borrowerId: lead.ann, accessToken: `${tag}-loan`, status: "pending" });
+      const email = `ann@${tag}.test`;
+      const verified = await request(app).post("/api/borrower/verify").send({ accessToken: `${tag}-loan`, email });
+      expect(verified.status).toBe(200);
+      const exchanged = await request(app).post("/api/borrower/auth/exchange").send({ accessToken: `${tag}-loan`, email });
+      expect(exchanged.status).toBe(204);
+      const cookie = String(exchanged.headers["set-cookie"]).split(";")[0];
+      const reads = async () => [
+        (await request(app).get("/api/borrower/statements/generate").set("x-borrower-session", verified.body.sessionToken)).status,
+        (await request(app).get("/api/borrower/statements/generate").set("cookie", cookie)).status,
+        (await request(app).get("/api/borrower/session").set("x-borrower-session", verified.body.sessionToken)).status,
+      ];
+      expect(await reads()).toEqual([200, 200, 200]);
+      await db.update(schema.notes).set({ borrowerId: lead.ben }).where(eq(schema.notes.id, loan));
+      expect(await reads()).toEqual([401, 401, 401]);
+      // It ended there: the note going back to them does not bring it back.
+      await db.update(schema.notes).set({ borrowerId: lead.ann }).where(eq(schema.notes.id, loan));
+      expect((await reads())[2]).toBe(401);
+    });
+
+    it("a sign-in ends when the borrower's lead is erased", async () => {
+      const cara = await insert(schema.leads, { organizationId: org, type: "buyer", status: "new", firstName: "Cara", lastName: "Buyer", email: `Cara@${tag}.test` });
+      const loan = await newNote({ borrowerId: cara.id });
+      await signIn(loan, `cara@${tag}.test`);
+      const [{ sessionToken }] = await db.select().from(schema.borrowerSessions).where(eq(schema.borrowerSessions.noteId, loan));
+      const read = () => request(app).get("/api/borrower/session").set("x-borrower-session", sessionToken);
+      expect((await read()).status).toBe(200);
+      await db.delete(schema.leads).where(eq(schema.leads.id, cara.id));
+      expect((await noteRow(loan)).borrowerId).toBeNull();
+      expect((await read()).status).toBe(401);
     });
   });
 });

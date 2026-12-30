@@ -178,6 +178,7 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/autopilot/hands/send-sms.ts", owner: "handler", shape: "builder", n: 1, cls: "compliance", why: "consent read before a send: a deleted row's opt-out still refuses" },
   { file: "server/services/bookkeeping.ts", owner: "generateAnnualInterestReport", shape: "builder", n: 1, cls: "by-id", why: "payments joined to the note's borrower of record: financial records keep their borrower" },
   { file: "server/services/bookkeeping.ts", owner: "syncPaymentsToQbo", shape: "builder", n: 1, cls: "by-id", why: "payments joined to the note's borrower of record: financial records keep their borrower" },
+  { file: "server/services/borrower/signedInBorrower.ts", owner: "isStillTheBorrower", shape: "builder", n: 1, cls: "by-id", why: "the note's own borrower: filing their lead away does not stop them owing the loan or reading it" },
   { file: "server/services/borrower/servicingWindDown.ts", owner: "runServicingWindDownPass", shape: "builder", n: 1, cls: "by-id", why: "notes joined to the borrower of record" },
   { file: "server/services/buyerMatchingAI.ts", owner: "createBuyerProfile", shape: "builder", n: 1, cls: "by-id", why: "existence check of a named lead id" },
   { file: "server/services/buyerMatchingAI.ts", owner: "resolveBuyerContact", shape: "builder", n: 1, cls: "by-id", why: "a buyer profile's lead by id" },

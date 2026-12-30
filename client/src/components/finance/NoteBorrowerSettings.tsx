@@ -8,8 +8,10 @@ import { useState } from "react";
 import type { Note } from "@shared/schema";
 import { NoteBorrowerFields } from "@/components/finance/NoteBorrowerFields";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { useUpdateNote } from "@/hooks/use-notes";
+import { NoteUpdateRefused, useUpdateNote } from "@/hooks/use-notes";
 import { usd } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { readLateFeeTerms, type NoteBorrowerTerms } from "@/lib/note-borrower-terms";
@@ -24,9 +26,21 @@ const typed = (note: NoteTerms): NoteBorrowerTerms => ({
 
 export function NoteBorrowerSettings({ note, canEdit }: { note: NoteTerms; canEdit: boolean }) {
   const [draft, setDraft] = useState<NoteBorrowerTerms | null>(null);
+  // The person's answer that the records already on the note are this borrower's.
+  const [recordsAreTheirs, setRecordsAreTheirs] = useState(false);
   const update = useUpdateNote();
   const { toast } = useToast();
+  const asksWhose = update.error instanceof NoteUpdateRefused && update.error.needsConfirm;
   const hasFee = Number(note.lateFee) > 0;
+
+  const change = (next: NoteBorrowerTerms) => {
+    // The answer was about the person chosen before.
+    if (draft && next.borrowerId !== draft.borrowerId) {
+      setRecordsAreTheirs(false);
+      update.reset();
+    }
+    setDraft(next);
+  };
 
   const save = () => {
     if (!draft) return;
@@ -39,7 +53,7 @@ export function NoteBorrowerSettings({ note, canEdit }: { note: NoteTerms; canEd
       ...(terms.gracePeriodDays !== note.gracePeriodDays && { gracePeriodDays: terms.gracePeriodDays }),
     };
     if (Object.keys(changes).length === 0) return setDraft(null);
-    update.mutate({ id: note.id, ...changes }, {
+    update.mutate({ id: note.id, ...changes, ...(recordsAreTheirs && { recordsAreTheirs }) }, {
       onSuccess: () => {
         setDraft(null);
         toast({ title: "Note updated" });
@@ -62,16 +76,22 @@ export function NoteBorrowerSettings({ note, canEdit }: { note: NoteTerms; canEd
         </div>
       </dl>
       {canEdit && !draft && (
-        <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => { update.reset(); setDraft(typed(note)); }} data-testid="button-edit-note-borrower">
+        <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => { update.reset(); setRecordsAreTheirs(false); setDraft(typed(note)); }} data-testid="button-edit-note-borrower">
           {note.borrowerId === null ? "Set borrower and late fee" : "Change borrower or late fee"}
         </Button>
       )}
       {canEdit && draft && (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <NoteBorrowerFields idPrefix="note" borrowerLabel="Borrower" value={draft} onChange={setDraft} />
+          <NoteBorrowerFields idPrefix="note" borrowerLabel="Borrower" value={draft} onChange={change} />
           {update.isError && <p role="alert" className="text-sm text-destructive" data-testid="text-note-borrower-refused">{update.error.message}</p>}
+          {(asksWhose || recordsAreTheirs) && (
+            <div className="flex items-center gap-2">
+              <Checkbox id="note-records-are-theirs" checked={recordsAreTheirs} onCheckedChange={(checked) => setRecordsAreTheirs(checked === true)} data-testid="checkbox-records-are-theirs" />
+              <Label htmlFor="note-records-are-theirs">The records on this note belong to this borrower</Label>
+            </div>
+          )}
           <div className="flex gap-2">
-            <Button type="submit" size="sm" className="min-h-[44px]" disabled={update.isPending} data-testid="button-save-note-borrower">
+            <Button type="submit" size="sm" className="min-h-[44px]" disabled={update.isPending || (asksWhose && !recordsAreTheirs)} data-testid="button-save-note-borrower">
               {update.isPending ? "Saving…" : Verbs.SAVE}
             </Button>
             <Button type="button" variant="outline" size="sm" className="min-h-[44px]" onClick={() => setDraft(null)} disabled={update.isPending}>

@@ -126,7 +126,24 @@ it("shows the server's own reason when the borrower may not be changed, and keep
   await click("button-save-note-borrower");
   expect($("text-note-borrower-refused")!.textContent).toBe(message);
   expect($("text-note-borrower-refused")!.getAttribute("role")).toBe("alert");
+  expect($("checkbox-records-are-theirs")).toBeNull();
   expect($("button-save-note-borrower")).not.toBeNull();
+});
+
+it("asks whose the records on the note are, and sends the answer only once it is given", async () => {
+  const message = "This note already has payments on it. The borrower you choose will be able to see them. Confirm that they belong to this person.";
+  h.answer = { status: 409, body: { error: "CONFLICT", message, details: { code: "BORROWER_RECORDS_UNCONFIRMED" }, statusCode: 409 } };
+  await open(NOTE);
+  await click("button-edit-note-borrower");
+  expect($("checkbox-records-are-theirs")).toBeNull();
+  await click("borrower");
+  await click("button-save-note-borrower");
+  expect($("text-note-borrower-refused")!.textContent).toBe(message);
+  expect($<HTMLButtonElement>("button-save-note-borrower")!.disabled).toBe(true);
+  await click("checkbox-records-are-theirs");
+  h.answer = null;
+  await click("button-save-note-borrower");
+  expect(h.puts).toEqual([["/api/notes/7", { borrowerId: 77 }], ["/api/notes/7", { borrowerId: 77, recordsAreTheirs: true }]]);
 });
 
 it("does not send a grace period that is not a number of days", async () => {

@@ -174,7 +174,7 @@ const TABLE_REGISTER: Record<string, { reads: number; why: string }> = {
   "server/services/form1098Batch.ts :: collectOriginatedCandidates": { reads: 1, why: "links each reversal to the year of its payment, so it needs every row; its own tests cover returns" },
   "server/services/migrationJobs.ts :: buildPaymentsCsv": { reads: 1, why: "the customer's export of every row, status included" },
   "server/services/noticeLeadScope.ts :: ofPayment": { reads: 1, why: "the note a payment belongs to, by the payment's id" },
-  "server/services/notes/borrowerChange.ts :: borrowerChangeRefusal": { reads: 1, why: "asks whether the borrower ever had a payment on the note, whatever its status, not how much" },
+  "server/services/notes/borrowerChange.ts :: leftOnNote": { reads: 1, why: "asks whether the borrower ever had a payment on the note, whatever its status, not how much" },
   "server/services/periodicStatements/index.ts :: hasPostedPaymentInCycle": { reads: 1, why: "asks whether anything was posted in the cycle; the statement's own figures come from the application rows" },
   "server/services/privacy/dsarExporters.ts :: loan_payments": { reads: 1, why: "a person's own data, every row and its status" },
   "server/storage/noteRepo.ts :: getPayments": { reads: 2, why: "hands out rows; its callers are judged below" },

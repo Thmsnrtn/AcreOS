@@ -67,11 +67,18 @@ export function useCreateNote() {
   });
 }
 
+/** The server's reason for refusing a note edit. `needsConfirm`: it will save once the person says the records on the note are the new borrower's. */
+export class NoteUpdateRefused extends Error {
+  constructor(message: string, readonly needsConfirm: boolean) {
+    super(message);
+  }
+}
+
 /** Who owes a note and its late-fee terms. A field left out is left as it is. */
 export function useUpdateNote() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...changes }: { id: number; borrowerId?: number | null; lateFee?: string; gracePeriodDays?: number | null }) => {
+    mutationFn: async ({ id, ...changes }: { id: number; borrowerId?: number | null; lateFee?: string; gracePeriodDays?: number | null; recordsAreTheirs?: true }) => {
       const res = await fetch(`/api/notes/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -82,7 +89,7 @@ export function useUpdateNote() {
         // The server's own sentence: why a borrower may not be changed, say.
         const body = await res.json().catch(() => null);
         const message = body && typeof body.message === "string" && body.message.trim() ? body.message : null;
-        throw new Error(message ?? "The note could not be saved. Nothing was changed.");
+        throw new NoteUpdateRefused(message ?? "The note could not be saved. Nothing was changed.", body?.details?.code === "BORROWER_RECORDS_UNCONFIRMED");
       }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.notes.list.path] }),

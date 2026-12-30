@@ -20,6 +20,12 @@ import request from "supertest";
 // Hoisted: a module these routes import reads the database as it loads, and with
 // none here it logs before this file's own constants exist (2026-12-23).
 const loggerErrors = vi.hoisted(() => [] as Array<{ msg: unknown; err?: unknown }>);
+// The fake database holds no lead; that a sign-in ends with the borrower is
+// proved on a real one in carriedNoteGetsItsBorrower.realdb.test.ts.
+vi.mock("../../server/services/borrower/signedInBorrower", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/borrower/signedInBorrower")>()),
+  isStillTheBorrower: async () => true,
+}));
 vi.mock("../../server/utils/logger", () => ({
   logger: {
     info: vi.fn(),

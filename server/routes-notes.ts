@@ -12,6 +12,7 @@
  * mutate them; we may relax the read path later if a customer asks).
  */
 
+import { NOTE_FORM_MESSAGES } from "@shared/forms/note";
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
@@ -4134,8 +4135,8 @@ export function registerNoteRoutes(app: Express): void {
           downPayment: z.number().nonnegative().optional(),
           interestRate: z.number().min(0).max(100).optional(),
           termMonths: z.number().int().min(1).max(1200).optional(),
-          firstPaymentDate: z.string().min(1).optional(),
-          lateFee: z.number().nonnegative().optional(),
+          firstPaymentDate: z.string().refine((day) => !Number.isNaN(new Date(day).getTime()), "Enter a real date").optional(),
+          lateFee: z.number().nonnegative().max(999_999_999.99, NOTE_FORM_MESSAGES.lateFee).optional(),
           gracePeriodDays: z.number().int().min(0).max(365).nullable().optional(),
         });
         const parsed = overridesSchema.safeParse(req.body ?? {});
