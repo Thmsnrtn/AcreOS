@@ -88,6 +88,7 @@ import {
   type UnitBulkCreateReport,
 } from "@shared/rental/unitInventory";
 import { RENTAL_UNIT_STATUSES, type RentalUnitKind, type RentalUnitStatus } from "@shared/constants/rental";
+import { ImportedLeadPaint } from "./lead-paint";
 import { PadHomeDialog, type PadHome } from "./pad-home-dialog";
 import { UtilityBillbackDialog } from "./utility-billback-dialog";
 
@@ -526,6 +527,8 @@ export function UnitsPanel({ initialPropertyId = null, businessType }: { initial
             open={importOpen}
             onOpenChange={setImportOpen}
             propertyId={propertyIdNum}
+            // The lead-paint rule is about homes, so a commercial book is not told.
+            asksLeadPaint={businessType !== "commercial"}
             onDone={refresh}
           />
           <EditUnitDialog
@@ -1045,9 +1048,20 @@ function BulkCreateDialog({
 // headers or guess column meanings — a mis-guessed column here would silently
 // write the wrong rent onto somebody's tenancy.
 
+/** What the import answers with, as far as this dialog reads it. */
+interface RentRollImportSummary {
+  createdUnits?: number;
+  existingUnits?: number;
+  createdLeases?: number;
+  createdTenants?: number;
+  skippedRows?: unknown[];
+  leadPaint?: Parameters<typeof ImportedLeadPaint>[0]["notice"] | null;
+}
+
 function RentRollImportDialog({
-  open, onOpenChange, propertyId, onDone,
+  open, onOpenChange, propertyId, asksLeadPaint, onDone,
 }: {
+  asksLeadPaint: boolean;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   propertyId: number;
@@ -1057,16 +1071,16 @@ function RentRollImportDialog({
   const [kind, setKind] = useState<RentalUnitKind>("unit");
   const [state, setState] = useState("TX");
   const [text, setText] = useState("");
-  const [summary, setSummary] = useState<Record<string, unknown> | null>(null);
+  const [summary, setSummary] = useState<RentRollImportSummary | null>(null);
 
   const vocab = unitVocabulary(kind);
   const parsed = useMemo(() => parseRentRollPaste(text), [text]);
 
-  // allow-no-invalidation: onSuccess calls the panel's onDone(), which
-  // invalidates the unit list and the occupancy snapshot.
+  // onDone() invalidates the unit list and the occupancy snapshot; the leases
+  // it created are on the Leases tab beside this one.
   const run = useMutation({
     mutationFn: () =>
-      postJson<Record<string, unknown>>(`/api/parcels/${propertyId}/rent-roll/import`, {
+      postJson<RentRollImportSummary>(`/api/parcels/${propertyId}/rent-roll/import`, {
         state: state.toUpperCase(),
         // The roll-level default for every row that does not carry its own
         // kind. This is the field that finally lets a park be imported AS a
@@ -1080,6 +1094,7 @@ function RentRollImportDialog({
         title: "Rent roll imported",
         description: `${result.createdUnits ?? 0} new ${vocab.plural}, ${result.existingUnits ?? 0} already there.`,
       });
+      void queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
       onDone();
     },
     onError: (e) => toast({ title: getErrorTitle(e), description: getErrorMessage(e), variant: "destructive" }),
@@ -1155,6 +1170,7 @@ function RentRollImportDialog({
                   {summary.skippedRows.length} rows were skipped, so no tenancy was created for them.
                 </p>
               )}
+              {asksLeadPaint && summary.leadPaint && <ImportedLeadPaint propertyId={propertyId} notice={summary.leadPaint} />}
             </div>
           )}
         </div>

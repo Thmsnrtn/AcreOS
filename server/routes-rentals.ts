@@ -104,6 +104,8 @@ import {
   legalHoldRefusalDetails,
 } from "./services/legalHoldError";
 import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
+import { correctDepositAmounts, DEPOSIT_ROLE_REFUSAL, logDepositCorrected } from "./services/rental/depositAmount";
+import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
 
 // ----------------------------------------------------------------------------
 // Validation
@@ -1281,11 +1283,40 @@ export function registerRentalRoutes(app: Express): void {
       if (parsed.data.leadPaintDisclosureConfirmed === true) {
         updates.leadPaintDisclosureAttachedAt = clock.now();
       }
-      const [updated] = await db.update(rentalLeases).set(updates)
-        .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)))
-        .returning();
-      if (!updated) return Errors.notFound(res, "Lease");
-      return res.json({ lease: updated });
+      const { securityDepositCents: securityCents, petDepositCents: petCents } = parsed.data;
+      const namesDeposit = securityCents !== undefined || petCents !== undefined;
+      // Changing a deposit needs the role its own routes need, once the lease is
+      // past a draft (anyone who can write the draft can still fix it).
+      const mayCorrectDeposit = namesDeposit && req.organization
+        ? isAdminOrAbove((await getUserPermissionContext(req.user, req.organization))?.role ?? "")
+        : false;
+      const result = await db.transaction(async (tx) => {
+        const mine = and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId));
+        let wasCents: number | null = null;
+        if (namesDeposit) {
+          // Locked, so a deposit recorded as returned at the same moment is seen.
+          const [lease] = await tx.select().from(rentalLeases).where(mine).for("update");
+          if (!lease) return { kind: "not_found" as const };
+          const corrected = await correctDepositAmounts(tx, { lease, securityCents, petCents, allowed: mayCorrectDeposit || lease.status === "draft" });
+          if (corrected.kind !== "ok") return corrected;
+          if (corrected.changed) wasCents = corrected.wasCents;
+        }
+        const [updated] = await tx.update(rentalLeases).set(updates).where(mine).returning();
+        return updated ? { kind: "updated" as const, updated, wasCents } : { kind: "not_found" as const };
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") {
+        return result.code === DEPOSIT_ROLE_REFUSAL
+          ? Errors.forbidden(res, result.reason)
+          : Errors.conflict(res, result.reason, { code: result.code });
+      }
+      if (result.wasCents !== null) {
+        logDepositCorrected({
+          organizationId: orgId, userId: getUserId(req), leaseId: result.updated.id,
+          wasCents: result.wasCents, amountCents: result.updated.securityDepositCents,
+        });
+      }
+      return res.json({ lease: result.updated });
     } catch (err) {
       return Errors.internal(res, err);
     }

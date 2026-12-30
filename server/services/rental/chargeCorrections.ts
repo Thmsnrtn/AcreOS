@@ -1,5 +1,6 @@
 /**
- * Correcting a rent charge: void one posted in error, or waive its late fee.
+ * Correcting a rent charge: void one posted in error, waive its late fee, or
+ * charge a voided month again.
  *
  * Only a PAYMENT could be corrected. A charge posted for a month after the
  * tenant left, or by mistake, stayed in the balance, the aging and the rent
@@ -9,6 +10,8 @@
  * payment is (paymentVoid.ts). A lease has one charge per month and kind, and
  * that unique key is what stops rent being posted twice. Keeping the row is
  * what stops the nightly job from posting the same month again tomorrow.
+ * Charging the month again therefore puts the SAME row back in use, when the
+ * landlord asks for it and at the amount they give (`chargeVoidedMonthAgain`).
  * Taking its live amounts to zero is what makes every SUM and every
  * "balance > 0" read right without each of them learning about voids. What the
  * charge was, who voided it, when and why stay on the row.
@@ -23,7 +26,9 @@
  * MONEY POSTURE: a ledger writer only. It moves no funds.
  */
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
-import { rentCharges, rentPaymentAllocations, rentPayments, type RentCharge } from "@shared/schema";
+import { formatCents } from "@shared/finance/cents";
+import { dayIn } from "@shared/dates/periods";
+import { rentalLeases, rentCharges, rentPaymentAllocations, rentPayments, type RentCharge } from "@shared/schema";
 import { clock } from "../../utils/clock";
 import { applyHeldRentCredit, notVoidedPayment, type AppliedHeldCredit, type RentLedgerTx } from "./paymentPosting";
 
@@ -31,6 +36,9 @@ import { applyHeldRentCredit, notVoidedPayment, type AppliedHeldCredit, type Ren
 export const CHARGE_CORRECTION_REFUSALS = {
   NOT_FOUND: "Rent charge not found",
   ALREADY_VOIDED: "This charge has already been voided.",
+  NOT_VOIDED: "This charge is not voided, so its month is already charged. Void it first to charge a different amount.",
+  MONTH_ON_RENEWAL:
+    "This lease was renewed before that month, so the renewed lease charges it. Charging it here too would bill the tenant twice.",
   NO_LATE_FEE: "There is no late fee on this charge to waive.",
   PAID_AMOUNT_UNEXPLAINED:
     "This charge shows more paid than the payments recorded on the lease explain. Nothing was changed, " +
@@ -79,7 +87,7 @@ interface Holding {
  * the order `applyHeldRentCredit` takes them, then the charge: the same order
  * a payment void uses, so a void and a correction at once cannot deadlock.
  */
-async function lockCharge(tx: RentLedgerTx, input: CorrectChargeInput): Promise<RentCharge> {
+async function lockCharge(tx: RentLedgerTx, input: Pick<CorrectChargeInput, "organizationId" | "chargeId">): Promise<RentCharge> {
   const mine = and(eq(rentCharges.id, input.chargeId), eq(rentCharges.organizationId, input.organizationId));
   const [found] = await tx.select({ leaseId: rentCharges.leaseId }).from(rentCharges).where(mine);
   if (!found) throw new ChargeCorrectionRefused("NOT_FOUND");
@@ -91,6 +99,12 @@ async function lockCharge(tx: RentLedgerTx, input: CorrectChargeInput): Promise<
     .for("update");
   const [charge] = await tx.select().from(rentCharges).where(mine).for("update");
   if (!charge) throw new ChargeCorrectionRefused("NOT_FOUND");
+  return charge;
+}
+
+/** The same, for a correction to a charge that still stands. */
+async function lockLiveCharge(tx: RentLedgerTx, input: CorrectChargeInput): Promise<RentCharge> {
+  const charge = await lockCharge(tx, input);
   if (charge.voidedAt) throw new ChargeCorrectionRefused("ALREADY_VOIDED");
   return charge;
 }
@@ -188,7 +202,7 @@ async function release(tx: RentLedgerTx, charge: RentCharge, cents: number): Pro
 
 /** Void a rent charge. MUST run inside `db.transaction(...)`. */
 export async function voidRentCharge(tx: RentLedgerTx, input: CorrectChargeInput): Promise<ChargeCorrection> {
-  const before = await lockCharge(tx, input);
+  const before = await lockLiveCharge(tx, input);
   const now = clock.now();
   await release(tx, before, before.paidCents);
   const [charge] = await tx.update(rentCharges).set({
@@ -212,7 +226,7 @@ export async function voidRentCharge(tx: RentLedgerTx, input: CorrectChargeInput
 
 /** Waive the late fee on a rent charge; the rent stays. MUST run inside `db.transaction(...)`. */
 export async function waiveRentLateFee(tx: RentLedgerTx, input: CorrectChargeInput): Promise<ChargeCorrection> {
-  const before = await lockCharge(tx, input);
+  const before = await lockLiveCharge(tx, input);
   if (before.lateFeeCents <= 0) {
     throw new ChargeCorrectionRefused("NO_LATE_FEE");
   }
@@ -240,4 +254,73 @@ export async function waiveRentLateFee(tx: RentLedgerTx, input: CorrectChargeInp
   }).where(and(eq(rentCharges.id, before.id), eq(rentCharges.organizationId, input.organizationId))).returning();
   const credit = await applyHeldRentCredit(tx, { organizationId: input.organizationId, leaseId: before.leaseId });
   return { charge, removedCents: before.lateFeeCents, freedCents: paidOnFee, credit };
+}
+
+export interface ChargeAgainInput {
+  organizationId: number;
+  chargeId: string;
+  /** What the month is charged at now. The landlord's figure, never assumed. */
+  amountCents: number;
+  /** The organization's time zone, for the days written on the row. */
+  timeZone: string | null | undefined;
+}
+
+export interface MonthChargedAgain {
+  charge: RentCharge;
+  /** Where the lease's held credit went afterwards, by the existing rule. */
+  credit: AppliedHeldCredit;
+}
+
+/**
+ * Charge a voided month again, on the row the void kept. Only ever because the
+ * landlord asked: the scheduled posting still sees a row for the month and
+ * leaves it alone. The void stays on record (what it was, who and why in its
+ * columns, and the days in `notes`). The late fee it had does not come back.
+ *
+ * The lease is locked first, as renewing one does, so a renewal that takes the
+ * month over and this cannot both charge it. MUST run inside `db.transaction(...)`.
+ */
+export async function chargeVoidedMonthAgain(tx: RentLedgerTx, input: ChargeAgainInput): Promise<MonthChargedAgain> {
+  const org = input.organizationId;
+  const [found] = await tx.select({ leaseId: rentCharges.leaseId }).from(rentCharges)
+    .where(and(eq(rentCharges.id, input.chargeId), eq(rentCharges.organizationId, org)));
+  if (!found) throw new ChargeCorrectionRefused("NOT_FOUND");
+  const [lease] = await tx.select({ status: rentalLeases.status, endDate: rentalLeases.endDate }).from(rentalLeases)
+    .where(and(eq(rentalLeases.id, found.leaseId), eq(rentalLeases.organizationId, org)))
+    .for("update");
+  const before = await lockCharge(tx, input);
+  if (!before.voidedAt) throw new ChargeCorrectionRefused("NOT_VOIDED");
+  if (
+    lease?.status === "renewed" && before.chargeType === "base_rent" &&
+    lease.endDate !== null && before.chargedForMonth > lease.endDate
+  ) {
+    throw new ChargeCorrectionRefused("MONTH_ON_RENEWAL");
+  }
+
+  const now = clock.now();
+  const fee = before.voidedLateFeeCents ?? 0;
+  const history =
+    `Voided ${dayIn(before.voidedAt, input.timeZone)}: was ${formatCents(before.voidedAmountCents ?? 0)}` +
+    `${fee > 0 ? ` plus a ${formatCents(fee)} late fee` : ""}. Reason: ${before.voidReason ?? "none given"}. ` +
+    `Charged again ${dayIn(now, input.timeZone)} at ${formatCents(input.amountCents)}.`;
+  // A voucher split adds up to the rent it was approved for, so on a different
+  // amount it is left unset, not stretched (the same rule as a renewal's).
+  const splitStillHolds = input.amountCents === before.voidedAmountCents;
+  await tx.update(rentCharges).set({
+    amountCents: input.amountCents,
+    balanceCents: input.amountCents,
+    lateFeeCents: 0,
+    lateFeeAppliedAt: null,
+    paidCents: 0,
+    hapPortionCents: splitStillHolds ? before.hapPortionCents : null,
+    tenantPortionCents: splitStillHolds ? before.tenantPortionCents : null,
+    voidedAt: null,
+    notes: before.notes ? `${before.notes}\n${history}` : history,
+    updatedAt: now,
+  }).where(and(eq(rentCharges.id, before.id), eq(rentCharges.organizationId, org)));
+  const credit = await applyHeldRentCredit(tx, { organizationId: org, leaseId: before.leaseId });
+  // Re-read: held credit may already have paid some of it.
+  const [charge] = await tx.select().from(rentCharges)
+    .where(and(eq(rentCharges.id, before.id), eq(rentCharges.organizationId, org)));
+  return { charge, credit };
 }

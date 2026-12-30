@@ -1,6 +1,7 @@
 /**
- * Correcting a rental's ledger: void a rent charge, waive its late fee, add a
- * deposit left off the lease, clear a deposit record without losing the
+ * Correcting a rental's ledger: void a rent charge, charge a voided month
+ * again, waive a late fee, add a deposit left off the lease, correct one typed
+ * wrong, clear a deposit record without losing the
  * inspection's amounts, and say so when a sold property's lease still charges.
  * The real routes and the real scheduled posting, on a real database.
  * SYNTHETIC data.
@@ -49,9 +50,9 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
     const { sql } = await import("drizzle-orm");
     return ((await db.execute(sql.raw(text))) as unknown as { rows: Row[] }).rows;
   };
-  const send = async (method: "get" | "post" | "put", path: string, body?: object, user = owner) =>
+  const send = async (method: "get" | "post" | "put" | "patch", path: string, body?: object, user = owner) =>
     request(app)[method](path).set("x-test-user", user).send(body);
-  const ok = async (method: "get" | "post" | "put", path: string, body?: object) => {
+  const ok = async (method: "get" | "post" | "put" | "patch", path: string, body?: object) => {
     const res = await send(method, path, body);
     expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
     return res.body;
@@ -324,6 +325,109 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
     });
   });
 
+  describe("charging a voided month again", () => {
+    const again = (id: string, body: object = { amountCents: 90_000 }, user = owner) => send("post", `/api/rent-charges/${id}/charge-again`, body, user);
+    const full = async (id: string) =>
+      (await q(`SELECT voided_at, void_reason, voided_by, voided_amount_cents::int AS was, late_fee_applied_at, legal_posture, notes,
+                hap_portion_cents::int AS hap, tenant_portion_cents::int AS tenant FROM rent_charges WHERE id='${id}'`))[0];
+
+    it("only the landlord brings it back: the scheduled posting never does, before or after", async () => {
+      await today("2027-02-10");
+      const l = await lease();
+      const jan = await charge(l.id, "2027-01", { late_fee_cents: 5_000 });
+      await ok("post", `/api/rent-charges/${jan}/void`, reason);
+      await generate("2027-02-28", l.id);
+      expect(await row(jan), "the job leaves the void alone").toEqual({ amount: 0, fee: 0, paid: 0, balance: 0 });
+
+      log.info.mockClear();
+      const res = await again(jan);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ paidFromCreditCents: 0, heldCreditCents: 0 });
+      expect(await row(jan)).toEqual({ amount: 90_000, fee: 0, paid: 0, balance: 90_000 });
+      expect(log.info.mock.calls.some(([m, d]) => m === "[BH-3] voided rent month charged again" && d.chargeId === jan && d.userId === owner && d.wasCents === 100_000)).toBe(true);
+      const after = await full(jan);
+      expect(after).toMatchObject({ voided_at: null, void_reason: "posted in error", voided_by: owner, was: 100_000, late_fee_applied_at: null, legal_posture: "ok" });
+      expect(after.notes).toBe("Voided 2027-02-10: was $1,000.00 plus a $50.00 late fee. Reason: posted in error. Charged again 2027-02-10 at $900.00.");
+
+      const book = await ledger(l.id);
+      expect(book.totals).toMatchObject({ totalBalanceCents: 190_000 });
+      expect((await ok("get", "/api/rent/aging")).charges.map((c: { id: string }) => c.id)).toContain(jan);
+      await generate("2027-02-28", l.id);
+      expect(Number((await q(`SELECT count(*)::int AS c FROM rent_charges WHERE lease_id='${l.id}'`))[0].c)).toBe(2);
+
+      // It can be voided again, and the first void is still on record.
+      await ok("post", `/api/rent-charges/${jan}/void`, { reason: "second look" });
+      expect((await again(jan, { amountCents: 100_000 })).status).toBe(200);
+      const history = String((await full(jan)).notes).split("\n");
+      expect(history).toHaveLength(2);
+      expect(history[1]).toContain("was $900.00. Reason: second look. Charged again 2027-02-10 at $1,000.00.");
+    });
+
+    it("credit freed by the void pays it again, and the payment still adds up", async () => {
+      await today("2027-01-20");
+      const l = await lease();
+      const jan = await charge(l.id, "2027-01");
+      await pay(l.id, 100_000, "2027-01-05");
+      await ok("post", `/api/rent-charges/${jan}/void`, reason);
+      expect(await credit(l.id)).toBe(100_000);
+      const res = await again(jan);
+      expect(res.body).toMatchObject({ paidFromCreditCents: 90_000, heldCreditCents: 10_000, charge: { paidCents: 90_000, balanceCents: 0 } });
+      expect(await row(jan)).toMatchObject({ paid: 90_000, balance: 0 });
+      expect(await credit(l.id)).toBe(10_000);
+      await paymentsAddUp(l.id);
+      // The money can still be followed back off it.
+      const second = await ok("post", `/api/rent-charges/${jan}/void`, reason);
+      expect(second).toMatchObject({ removedCents: 90_000, freedCents: 90_000, heldCreditCents: 100_000 });
+      await paymentsAddUp(l.id);
+    });
+
+    it("needs a voided charge, a real amount, an owner or admin, and the lease's own organization, and works once", async () => {
+      await today("2027-02-10");
+      const l = await lease();
+      const live = await charge(l.id, "2027-01");
+      const feb = await charge(l.id, "2027-02");
+      const refused = await again(live);
+      expect([refused.status, refused.body.error]).toEqual([409, "NOT_VOIDED"]);
+      expect(await row(live)).toEqual({ amount: 100_000, fee: 0, paid: 0, balance: 100_000 });
+
+      await ok("post", `/api/rent-charges/${feb}/void`, reason);
+      for (const bad of [{}, { amountCents: 0 }, { amountCents: -1 }, { amountCents: 1.5 }, { amountCents: "90000" }]) expect((await again(feb, bad)).status).toBe(422);
+      expect((await again(feb, undefined, member)).status).toBe(403);
+      expect((await again(feb, undefined, stranger)).status).toBe(404);
+      expect((await again("not-an-id")).status).toBe(404);
+      expect(await row(feb), "still voided").toEqual({ amount: 0, fee: 0, paid: 0, balance: 0 });
+      const both = await Promise.all([again(feb), again(feb, { amountCents: 80_000 })]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(String((await full(feb)).notes).split("\n")).toHaveLength(1);
+    });
+
+    it("a month the renewed lease now charges is refused; an earlier one is not", async () => {
+      await today("2027-02-10");
+      const l = await lease({ end_date: "2027-12-31" });
+      const jan = await charge(l.id, "2027-01");
+      const feb = await charge(l.id, "2027-02");
+      for (const id of [jan, feb]) await ok("post", `/api/rent-charges/${id}/void`, reason);
+      await ok("post", `/api/leases/${l.id}/renew`, { newStartDate: "2027-02-01", newEndDate: "2028-01-31", monthlyRentCents: 110_000 });
+      const res = await again(feb);
+      expect([res.status, res.body.error]).toEqual([409, "MONTH_ON_RENEWAL"]);
+      expect(await row(feb)).toMatchObject({ amount: 0, balance: 0 });
+      expect((await again(jan)).status, "January was this lease's own").toBe(200);
+    });
+
+    it("a voucher split stays only while the rent it adds up to is the same", async () => {
+      await today("2027-02-10");
+      const l = await lease();
+      const split = { hap_portion_cents: 70_000, tenant_portion_cents: 30_000 };
+      const same = await charge(l.id, "2027-01", split);
+      const other = await charge(l.id, "2027-02", split);
+      for (const id of [same, other]) await ok("post", `/api/rent-charges/${id}/void`, reason);
+      expect((await again(same, { amountCents: 100_000 })).status).toBe(200);
+      expect((await again(other)).status).toBe(200);
+      expect(await full(same)).toMatchObject({ hap: 70_000, tenant: 30_000 });
+      expect(await full(other)).toMatchObject({ hap: null, tenant: null });
+    });
+  });
+
   it("a voided payment's credit is not applied to the next charge", async () => {
     await today("2027-02-10");
     const l = await lease();
@@ -428,6 +532,111 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
       await q(`INSERT INTO security_deposits (organization_id, lease_id, tenant_id, held_cents, refunded_at, refund_cents) VALUES (${orgId}, '${back.id}', '${t}', 0, '2027-03-01', 30000)`);
       expect((await add(back.id, 1)).status).toBe(409);
       expect((await deposits(back.id))[0]).toMatchObject({ held: 0, refund: 30_000 });
+    });
+  });
+
+  describe("a deposit amount typed wrong", () => {
+    const fix = (id: string, amountCents: unknown, user = owner) => send("patch", `/api/leases/${id}/security-deposit`, { amountCents } as object, user);
+    const amounts = async (id: string) =>
+      (await q(`SELECT l.security_deposit_cents::int AS lease, d.held_cents::int AS held, d.statutory_deadline::text AS deadline, d.disposition_letter_markdown AS letter
+                FROM rental_leases l LEFT JOIN security_deposits d ON d.lease_id = l.id WHERE l.id='${id}'`))[0];
+    /** An ended lease whose $1,500.00 deposit has its record and its deadline. */
+    async function ended() {
+      const l = await lease({ security_deposit_cents: 150_000 });
+      await tenantOn(l.id);
+      await ok("post", `/api/leases/${l.id}/end`, { endDate: "2027-02-28", outcome: "ended" });
+      return l;
+    }
+
+    it("is corrected on the lease and on its deposit record together; the deadline stays, a letter with the old amount goes", async () => {
+      await today("2027-03-05");
+      const running = await lease({ security_deposit_cents: 150_000 });
+      expect((await fix(running.id, 15_000)).status).toBe(200);
+      expect(await amounts(running.id)).toMatchObject({ lease: 15_000, held: null });
+
+      const over = await ended();
+      const before = await amounts(over.id);
+      expect(before).toMatchObject({ lease: 150_000, held: 150_000 });
+      expect(before.deadline).toBeTruthy();
+      await q(`UPDATE security_deposits SET disposition_letter_markdown='You paid $1,500.00', disposition_letter_version=1, disposition_letter_generated_at=now() WHERE lease_id='${over.id}'`);
+      for (const bad of [-5, 1.5, "120000", undefined]) expect((await fix(over.id, bad)).status).toBe(422);
+      expect((await fix(over.id, 120_000, member)).status).toBe(403);
+      expect((await fix(over.id, 120_000, stranger)).status).toBe(404);
+      expect(await amounts(over.id)).toMatchObject({ lease: 150_000, held: 150_000 });
+
+      log.info.mockClear();
+      const res = await fix(over.id, 120_000);
+      expect(res.body.deposit).toMatchObject({ totalCents: 120_000, securityCents: 120_000, securityMissing: false });
+      expect(await amounts(over.id)).toEqual({ lease: 120_000, held: 120_000, deadline: before.deadline, letter: null });
+      expect((await listed(over.id)).deposit).toMatchObject({ totalCents: 120_000, securityCents: 120_000 });
+      const audit = log.info.mock.calls.filter(([m]) => m === "[BH-4] deposit amount corrected").map(([, d]) => d);
+      expect(audit).toEqual([{ orgId, userId: owner, leaseId: over.id, wasCents: 150_000, amountCents: 120_000 }]);
+    });
+
+    it("is refused with a plain reason once something is returned, itemized, kept or worked out from an inspection", async () => {
+      await today("2027-03-10");
+      const kept = [{ description: "Broken blind", amountCents: 20_000 }];
+      const returned = { on: "2027-03-08", amountCents: 100_000 };
+      const cases: Array<[string, object, RegExp]> = [
+        ["returned", { returned, statement: null, kept: [] }, /recorded as returned/],
+        ["itemized", { returned: null, statement: { on: "2027-03-08", method: "mail" }, kept: [] }, /statement of this deposit is recorded as delivered/],
+      ];
+      for (const [name, body, words] of cases) {
+        const l = await ended();
+        const put = await send("put", `/api/leases/${l.id}/security-deposit/return`, body);
+        expect(put.status, `${name}: ${JSON.stringify(put.body)}`).toBe(200);
+        const stored = await amounts(l.id);
+        const both = [await fix(l.id, 120_000), await send("patch", `/api/leases/${l.id}`, { securityDepositCents: 120_000, notes: "x" })];
+        for (const res of both) {
+          expect(res.status, name).toBe(409);
+          expect(res.body.message).toMatch(words);
+          expect(res.body.message).toContain("Clear that record first");
+        }
+        expect(await amounts(l.id), name).toEqual(stored);
+        expect((await q(`SELECT notes FROM rental_leases WHERE id='${l.id}'`))[0].notes, "nothing else was written").toBeNull();
+        await ok("put", `/api/leases/${l.id}/security-deposit/return`, { returned: null, statement: null, kept: [] });
+        expect((await fix(l.id, 120_000)).status, "cleared, so it is safe again").toBe(200);
+      }
+
+      const typed = await ended();
+      await q(`UPDATE security_deposits SET deductions='${JSON.stringify(kept)}', deductions_total_cents=20000 WHERE lease_id='${typed.id}'`);
+      expect((await fix(typed.id, 120_000)).body.message).toContain("recorded as kept");
+      const inspected = await ended();
+      const [insp] = await q(`INSERT INTO move_inspections (organization_id, property_id, lease_id, kind, inspection_date) VALUES (${orgId}, ${inspected.propertyId}, '${inspected.id}', 'move_out', '2027-02-28') RETURNING id`);
+      await q(`UPDATE security_deposits SET move_out_inspection_id='${insp.id}', refund_cents=150000 WHERE lease_id='${inspected.id}'`);
+      const res = await fix(inspected.id, 120_000);
+      expect([res.status, res.body.message]).toEqual([409, "The move-out inspection was already worked out against this deposit, so its amount can't be changed."]);
+      const renewed = await lease({ status: "renewed", security_deposit_cents: 150_000 });
+      expect((await fix(renewed.id, 1)).body.message).toContain("belongs on the current lease");
+    });
+
+    it("the lease edit follows the same rule: same amount is fine, a real change keeps both records together and needs the role", async () => {
+      await today("2027-03-05");
+      const l = await ended();
+      const edit = (body: object, user = owner) => send("patch", `/api/leases/${l.id}`, body, user);
+      expect((await edit({ securityDepositCents: 120_000 }, member)).status).toBe(403);
+      expect((await edit({ notes: "called", securityDepositCents: 150_000 }, member)).status, "nothing about the deposit changes").toBe(200);
+      expect(await amounts(l.id)).toMatchObject({ lease: 150_000, held: 150_000 });
+      expect((await edit({ securityDepositCents: 120_000 })).status).toBe(200);
+      expect(await amounts(l.id)).toMatchObject({ lease: 120_000, held: 120_000 });
+      const draft = await lease({ status: "draft", security_deposit_cents: 150_000 });
+      expect((await send("patch", `/api/leases/${draft.id}`, { securityDepositCents: 1_000 }, member)).status, "a draft stays editable").toBe(200);
+      const bare = await lease({ status: "ended", end_date: "2027-02-28" });
+      expect((await fix(bare.id, 1_000)).body.message).toContain("Add it from the Rent roll");
+    });
+
+    it("a return recorded at the same moment and a correction never both land on different amounts", async () => {
+      await today("2027-03-10");
+      for (let i = 0; i < 3; i++) {
+        const l = await ended();
+        const [corrected] = await Promise.all([
+          fix(l.id, 90_000),
+          send("put", `/api/leases/${l.id}/security-deposit/return`, { returned: { on: "2027-03-08", amountCents: 150_000 }, statement: null, kept: [] }),
+        ]);
+        const [d] = await q(`SELECT held_cents::int AS held, refund_cents::int AS refund, refunded_at IS NOT NULL AS back FROM security_deposits WHERE lease_id='${l.id}'`);
+        if (d.back) expect(corrected.status === 409 || Number(d.held) >= Number(d.refund), JSON.stringify(d)).toBe(true);
+        else expect(d.held).toBe(90_000);
+      }
     });
   });
 
