@@ -1344,7 +1344,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
         monthlyRentCents={ledger.lease.monthlyRentCents}
       />
 
-      <CollectRentSection leaseId={ledger.lease.id} hasOpenBalance={openCharges.length > 0} />
+      <CollectRentSection leaseId={ledger.lease.id} balanceCents={openCharges.reduce((sum, c) => sum + c.balanceCents, 0)} />
     </div>
   );
 }
@@ -1432,18 +1432,18 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt, byCard = false 
  * When the tenant pays, the payment posts to this ledger by the same
  * allocation rule as a recorded payment (webhook or verify — one rule).
  */
-function CollectRentSection({ leaseId, hasOpenBalance }: { leaseId: string; hasOpenBalance: boolean }) {
+function CollectRentSection({ leaseId, balanceCents }: { leaseId: string; balanceCents: number }) {
   const { toast } = useToast();
-  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  // The balance is part of the link: once it changes, the server has turned
+  // the link off or the next one replaces it, so it is no longer shown.
+  const owed = `${leaseId}|${balanceCents}`;
 
   const collect = useMutation({
-    mutationFn: async () => {
-      return apiPost<{ url: string; amountCents: number }>(`/api/leases/${leaseId}/rent-checkout`, {});
+    mutationFn: async (_owed: string) => {
+      return apiPost<{ url: string; amountCents: number; reused: boolean }>(`/api/leases/${leaseId}/rent-checkout`, {});
     },
     onSuccess: (res) => {
-      for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
-      setCheckoutUrl(res.url);
-      toast({ title: "Link created" });
+      toast({ title: res.reused ? "This link is still open" : "Link created" });
     },
     onError: (err: any) => {
       toast({
@@ -1452,28 +1452,34 @@ function CollectRentSection({ leaseId, hasOpenBalance }: { leaseId: string; hasO
         variant: "destructive",
       });
     },
+    // A refusal can mean a payment was found and recorded on the way.
+    onSettled: () => {
+      for (const key of RENT_LEDGER_KEYS) queryClient.invalidateQueries({ queryKey: [key] });
+    },
   });
+  const link = collect.data && collect.variables === owed ? collect.data : null;
 
   return (
     <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          Rent by card via your Stripe. RangeMeridian never holds rent.
+          Rent by card via your Stripe. RangeMeridian never holds rent. Recording a payment turns the link off.
         </p>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => collect.mutate()}
-          disabled={collect.isPending || !hasOpenBalance}
+          onClick={() => collect.mutate(owed)}
+          disabled={collect.isPending || balanceCents <= 0}
           data-testid="button-collect-rent"
         >
           {collect.isPending ? "Creating" : "Get link"}
         </Button>
       </div>
-      {checkoutUrl && (
-        <p className="mt-3 text-xs break-all">
-          <a className="underline" href={checkoutUrl} target="_blank" rel="noreferrer">
-            {checkoutUrl}
+      {link && (
+        <p className="mt-3 text-xs break-all" data-testid="text-rent-link">
+          For {centsExact(link.amountCents)}, open for up to a day:{" "}
+          <a className="underline" href={link.url} target="_blank" rel="noreferrer">
+            {link.url}
           </a>
         </p>
       )}

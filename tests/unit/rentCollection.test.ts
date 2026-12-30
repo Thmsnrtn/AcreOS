@@ -134,7 +134,7 @@ const CHECKOUT_INPUT = {
   tenantName: "Sam Ortiz",
   tenantEmail: "sam@example.com",
   amountCents: 140_000,
-  baseUrl: "https://app.example",
+  returnUrl: "https://app.example/rent-payment/7-code",
 };
 
 describe("buildRentCardCheckoutParams — no custody by construction", () => {
@@ -147,6 +147,9 @@ describe("buildRentCardCheckoutParams — no custody by construction", () => {
     expect(item.price_data.unit_amount).toBe(140_000);
     expect(item.price_data.product_data.name).toContain("Cedar Property Co");
     expect(item.price_data.product_data.description).toContain("does not take a cut");
+    // The tenant comes back to a page they can open, not the landlord's own.
+    expect(params.success_url).toBe("https://app.example/rent-payment/7-code");
+    expect(params.cancel_url).toBe("https://app.example/rent-payment/7-code?left=1");
   });
 
   it("contains no platform-take key at any depth", () => {

@@ -309,13 +309,15 @@ describe.runIf(realDbAvailable)("ending and renewing a lease — real routes, re
     await q(`UPDATE rental_leases SET rentable_sqft=2400, lease_type='nnn', cam_pro_rata_bps=1250, cam_estimate_monthly_cents=20000,
       cam_base_year_stop_cents=500000, pct_rent_bps=600, pct_rent_breakpoint_type='artificial', pct_rent_artificial_breakpoint_cents=9000000,
       pct_rent_frequency='annual', late_fee_type='per_diem', late_fee_flat_cents=5000, late_fee_pct_bps=500, late_fee_grace_days=7,
-      late_fee_max_cents=20000, late_fee_per_day_cents=1000 WHERE id='${id}'`);
+      late_fee_max_cents=20000, late_fee_per_day_cents=1000, rent_checkout_session_id='cs_test_old_term' WHERE id='${id}'`);
     const res = await send("post", `/api/leases/${id}/renew`, { newEndDate: "2028-05-31" });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const SET_BY_THE_RENEWAL = new Set([
       "id", "parentLeaseId", "versionNumber", "status", "startDate", "endDate", "createdAt", "updatedAt",
       // This term's own paperwork, and the old term's notes.
       "notes", "signingDocumentId", "signaturePacketSentAt", "signatureRequestedBy", "executedAt",
+      // 2026-12-30: the old term's open card page. It collects that lease's rent.
+      "rentCheckoutSessionId",
     ]);
     const { db } = await import("../../server/db");
     const { rentalLeases } = await import("@shared/schema");
@@ -325,6 +327,7 @@ describe.runIf(realDbAvailable)("ending and renewing a lease — real routes, re
     const carried = Object.keys(getTableColumns(rentalLeases)).filter((k) => !SET_BY_THE_RENEWAL.has(k)) as Array<keyof typeof parent>;
     expect(carried.length).toBeGreaterThan(28);
     for (const k of carried) expect(child[k], k).toEqual(parent[k]);
+    expect([parent.rentCheckoutSessionId, child.rentCheckoutSessionId]).toEqual(["cs_test_old_term", null]);
     // Vacuity: a term that was null on the parent would match by accident.
     expect(carried.filter((k) => parent[k] === null)).toEqual(["leadPaintDisclosureAttachedAt"]);
   });
