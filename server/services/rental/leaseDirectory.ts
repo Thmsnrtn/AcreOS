@@ -97,6 +97,8 @@ type LeaseAmounts = Pick<typeof rentalLeases.$inferSelect, "id" | "securityDepos
 export interface LeaseDepositView {
   /** Security plus pet deposit on record. 0: none recorded, so no clock runs. */
   totalCents: number;
+  /** The security deposit alone: the part whose amount can be corrected. */
+  securityCents: number;
   record: DepositReturnRecord;
   /** True when no security deposit is recorded, so one can be added. */
   securityMissing: boolean;
@@ -110,6 +112,7 @@ const deliveryMethod = (v: string | null): StatementDeliveryMethod | null =>
 export function depositView(lease: LeaseAmounts, row: DepositRow | undefined): LeaseDepositView {
   return {
     totalCents: (row?.heldCents ?? lease.securityDepositCents) + lease.petDepositCents,
+    securityCents: row?.heldCents ?? lease.securityDepositCents,
     securityMissing: (row?.heldCents ?? lease.securityDepositCents) === 0,
     fromInspection: !!row?.moveOutInspectionId,
     record: {

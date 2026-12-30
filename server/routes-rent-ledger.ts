@@ -18,6 +18,7 @@
  *                                                 OWN Stripe account (P3-3)
  *   POST  /api/leases/:id/rent-checkout/verify  — post a completed checkout
  *   POST  /api/rent-charges/:id/void            — void a charge posted in error
+ *   POST  /api/rent-charges/:id/charge-again    — charge a voided month again
  *   POST  /api/rent-charges/:id/waive-late-fee  — waive the late fee on one
  *   GET   /api/rent-charges/:id/late-fee-proposal — propose, never charge
  *   GET   /api/rent/late-fee-proposals          — org-wide proposals
@@ -28,6 +29,7 @@
  *   GET   /api/rent-ledger/summary              — money received since <date>
  *   GET   /api/leases/:id/security-deposit      — deposit + statutory clock
  *   POST  /api/leases/:id/security-deposit      — add an amount left off the lease
+ *   PATCH /api/leases/:id/security-deposit      — correct an amount typed wrong
  *   POST  /api/leases/:id/security-deposit/clock          — (re)start the clock
  *   POST  /api/leases/:id/security-deposit/disposition-letter — itemised letter
  *
@@ -118,8 +120,8 @@ import {
 } from "./services/customerMoneyRouting";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
 import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
-import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
-import { recordDepositAmount } from "./services/rental/depositAmount";
+import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
+import { correctDepositAmount, recordDepositAmount } from "./services/rental/depositAmount";
 import { recordDepositReturn } from "./services/rental/depositReturn";
 import { STATEMENT_DELIVERY_METHODS } from "@shared/rental/depositReturn";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
@@ -1625,6 +1627,11 @@ export function registerRentLedgerRoutes(app: Express): void {
   // Correct a rent charge: void one posted in error, or waive its late fee
   // (services/rental/chargeCorrections.ts). Owner or admin only, with a reason,
   // like voiding a payment: both change what a ledger says a tenant owes.
+  const refuseCorrection = (res: Response, err: unknown): void => {
+    if (!(err instanceof ChargeCorrectionRefused)) return Errors.internal(res, err);
+    if (err.code === "NOT_FOUND") return Errors.notFound(res, "Rent charge");
+    return sendError(res, 409, err.code, CHARGE_CORRECTION_REFUSALS[err.code]);
+  };
   const correctChargeSchema = z.object({ reason: z.string().trim().min(3, "Say why").max(500) });
   const correctCharge = async (kind: "void" | "waive_late_fee", req: AuthenticatedRequest, res: Response) => {
     try {
@@ -1650,15 +1657,34 @@ export function registerRentLedgerRoutes(app: Express): void {
         charges: done.credit.charges,
       });
     } catch (err) {
-      if (err instanceof ChargeCorrectionRefused) {
-        if (err.code === "NOT_FOUND") return Errors.notFound(res, "Rent charge");
-        return sendError(res, 409, err.code, CHARGE_CORRECTION_REFUSALS[err.code]);
-      }
-      return Errors.internal(res, err);
+      return refuseCorrection(res, err);
     }
   };
   app.post("/api/rent-charges/:id/void", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => correctCharge("void", req, res));
   app.post("/api/rent-charges/:id/waive-late-fee", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => correctCharge("waive_late_fee", req, res));
+
+  // Charge a voided month again, at the amount the landlord gives. The same
+  // role as voiding it: both change what a ledger says a tenant owes.
+  app.post("/api/rent-charges/:id/charge-again", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const userId = getUserId(req);
+      const parsed = z.object({ amountCents: z.number().int().positive().max(100_000_000) }).safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const chargeId = routeParam(req.params.id);
+      if (!z.string().uuid().safeParse(chargeId).success) return Errors.notFound(res, "Rent charge");
+      const done = await db.transaction((tx) => chargeVoidedMonthAgain(tx, {
+        organizationId: orgId, chargeId, amountCents: parsed.data.amountCents, timeZone: req.organization?.timezone,
+      }));
+      logger.info("[BH-3] voided rent month charged again", {
+        orgId, userId, chargeId, leaseId: done.charge.leaseId, month: done.charge.chargedForMonth,
+        amountCents: done.charge.amountCents, wasCents: done.charge.voidedAmountCents, paidFromCreditCents: done.charge.paidCents,
+      });
+      return res.json({ charge: done.charge, paidFromCreditCents: done.charge.paidCents, heldCreditCents: done.credit.stillHeldCents });
+    } catch (err) {
+      return refuseCorrection(res, err);
+    }
+  });
 
   app.get("/api/rent-charges/:id/late-fee-proposal", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -2220,6 +2246,29 @@ export function registerRentLedgerRoutes(app: Express): void {
     }
   });
 
+  // Correct a deposit amount that was typed wrong. Refused once anything was
+  // kept, returned or worked out against it (services/rental/depositAmount.ts).
+  app.patch("/api/leases/:id/security-deposit", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      // 0 takes off a deposit that was never paid.
+      const parsed = z.object({ amountCents: z.number().int().nonnegative().max(100_000_000) }).safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+      const result = await correctDepositAmount({
+        organizationId: orgId,
+        leaseId: routeParam(req.params.id),
+        amountCents: parsed.data.amountCents,
+        userId: getUserId(req),
+      });
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") return Errors.conflict(res, result.reason, { code: result.code });
+      return res.json({ deposit: result.deposit });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   // Record what the operator did with the deposit: money returned, a statement
   // delivered, what was kept and why. Writes dates and amounts; moves nothing.
   app.put("/api/leases/:id/security-deposit/return", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
@@ -2353,7 +2402,12 @@ export function registerRentLedgerRoutes(app: Express): void {
       }).where(and(
         eq(securityDeposits.id, deposit.id),
         eq(securityDeposits.organizationId, orgId),
+        // The amount corrected since it was read: this letter states the old one.
+        eq(securityDeposits.heldCents, deposit.heldCents),
       )).returning();
+      if (!updated) {
+        return Errors.conflict(res, "The deposit amount changed while this letter was being written, so it wasn't saved. Write it again.");
+      }
 
       logger.info("[BH-4] deposit disposition letter generated", {
         orgId,
@@ -2367,7 +2421,7 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       return res.json({
         letter,
-        deposit: updated ?? deposit,
+        deposit: updated,
         deadline,
         moveOut,
         // Stated on the wire so no client can imply otherwise.

@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { LeaseRefusal, parseYearBuilt, refusalText, saveYearBuilt } from "@/lib/lease-form";
+import { LeaseRefusal, parseYearBuilt, patchJson, refusalText, saveYearBuilt } from "@/lib/lease-form";
 import { Verbs } from "@/lib/labels";
 import { queryClient } from "@/lib/queryClient";
 import { LEAD_PAINT_REFUSAL_CODE } from "@shared/rental/leadPaint";
@@ -31,12 +31,19 @@ export function isLeadPaintRefusal(error: unknown): error is LeaseRefusal {
 export const LEAD_PAINT_UNCHECKED =
   "The lead-paint rule for homes built before 1978 could not be checked, because no year built is recorded for this property.";
 
+/** Said on each running lease that needs the disclosure and has none confirmed, and after an import. */
+export const LEAD_PAINT_NOT_CONFIRMED =
+  "This property needs the lead-paint disclosure for homes built before 1978, and none is confirmed yet.";
+
 export function LeadPaintConfirmation({ id, refusal, checked, onChange }: {
-  id: string; refusal: LeaseRefusal; checked: boolean; onChange: (checked: boolean) => void;
+  id: string;
+  /** The refusal that asked for this. Null when nothing was refused: the lease is already running. */
+  refusal: LeaseRefusal | null;
+  checked: boolean; onChange: (checked: boolean) => void;
 }) {
   return (
     <div className="space-y-3 rounded-md border border-border p-3 text-sm" data-testid={`${id}-notice`}>
-      <p role="alert">{refusal.message}</p>
+      {refusal && <p role="alert">{refusal.message}</p>}
       <div className="flex items-start gap-2">
         <input
           id={id}
@@ -80,6 +87,69 @@ export function LeadPaintActivationDialog({ refusal, isPending, error, onConfirm
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * A running lease with no disclosure confirmed, on a property that needs one.
+ * An imported lease starts out active, so it never met the activation gate.
+ * Recording the confirmation is the same field the gate records.
+ */
+export function LeadPaintNotConfirmed({ leaseId, name }: { leaseId: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const save = useMutation({
+    mutationFn: () => patchJson(`/api/leases/${leaseId}`, { leadPaintDisclosureConfirmed: true }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
+      setOpen(false);
+    },
+  });
+  return (
+    <div className="mt-1 max-w-xs text-xs text-acr-warning" data-testid={`lead-paint-not-confirmed-${leaseId}`}>
+      <p>{LEAD_PAINT_NOT_CONFIRMED}</p>
+      <Button
+        size="sm" variant="ghost" aria-label={`Confirm the lead-paint disclosure: ${name}`}
+        onClick={() => { setConfirmed(false); setOpen(true); }} data-testid={`button-lead-paint-confirm-${leaseId}`}
+      >
+        Confirm it
+      </Button>
+      {open && (
+        <Dialog open onOpenChange={(o) => { if (!o) setOpen(false); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Lead-paint disclosure</DialogTitle>
+              <DialogDescription>
+                {name}. Confirm this only once you have done it. RangeMeridian sends nothing to the tenant.
+              </DialogDescription>
+            </DialogHeader>
+            <LeadPaintConfirmation id="running-lead-paint" refusal={null} checked={confirmed} onChange={setConfirmed} />
+            {save.error ? <p role="alert" className="text-sm text-destructive">{refusalText(save.error)}</p> : null}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setOpen(false)}>{Verbs.CANCEL}</Button>
+              <Button disabled={!confirmed || save.isPending} onClick={() => save.mutate()} data-testid="button-running-lead-paint">
+                Save confirmation
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+/** What the rent-roll import says about the leases it just made active. */
+export function ImportedLeadPaint({ propertyId, notice }: {
+  propertyId: number; notice: { status: "needed" | "unchecked"; leases: Array<{ leaseId: string; unit: string }> };
+}) {
+  if (notice.status === "unchecked") return <MissingYearBuilt propertyId={propertyId} />;
+  return (
+    <div className="mt-2 text-acr-warning" role="status" data-testid="import-lead-paint">
+      <p>
+        {LEAD_PAINT_NOT_CONFIRMED} Imported leases: {notice.leases.map((l) => l.unit).join(", ")}.
+        Each one is marked on the Leases tab until you confirm it there.
+      </p>
+    </div>
   );
 }
 

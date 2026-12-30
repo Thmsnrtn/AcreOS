@@ -58,10 +58,10 @@ const get = (path: string) => request(app).get(path).set("x-test-org-id", String
 const roll = (units: unknown[]) => ({ state: "TX", units });
 const row = (over: Record<string, unknown>) => ({ unit: "A", tenantFirst: "Pat", tenantLast: "Sample", rentCents: 120000, ...over });
 
-async function newParcel(suffix: string): Promise<number> {
+async function newParcel(suffix: string, over: Record<string, unknown> = {}): Promise<number> {
   const { db } = await import("../../server/db");
   const { properties } = await import("@shared/schema");
-  const [p] = await db.insert(properties).values({ organizationId: orgId, apn: `${tag}-${suffix}`, county: "Test", state: "TX", sizeAcres: "0.2", status: "owned" } as never).returning();
+  const [p] = await db.insert(properties).values({ organizationId: orgId, apn: `${tag}-${suffix}`, county: "Test", state: "TX", sizeAcres: "0.2", status: "owned", ...over } as never).returning();
   return p.id;
 }
 
@@ -200,5 +200,38 @@ describe.runIf(realDbAvailable)("rent-roll import: a lease that has already ende
     expect(again.body).toMatchObject({ createdTenants: 0, createdLeases: 0, existingLeases: 2, createdCharges: 0, endedLeases: 0 });
     expect((await leasesOn(parcel)).map((l) => [l.unit, l.status])).toEqual([["E", "ended"], ["R", "active"]]);
     expect(await occupancyOf(parcel)).toEqual({ rentableUnits: 2, occupiedUnits: 1 });
+  });
+
+  // 2026-12-28: an imported lease starts out active, so it never met the
+  // lead-paint gate a lease entered by hand has to pass, and nothing said so.
+  it("says which imported leases still need the lead-paint disclosure, without blocking any", async () => {
+    const rows = roll([
+      row({ unit: "E", leaseStart: "2024-01-01", leaseEnd: "2024-12-31" }),
+      row({ unit: "R", tenantFirst: "Lee", leaseStart: "2025-01-01", leaseEnd: "2028-01-31" }),
+      row({ unit: "S", tenantFirst: "Ann", leaseStart: "2025-01-01" }),
+    ]);
+    const old = await newParcel("built-1960", { yearBuilt: 1960 });
+    const res = await post(`/api/parcels/${old}/rent-roll/import`, rows);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ createdLeases: 3, leadPaint: { status: "needed" } });
+    expect(res.body.leadPaint.leases.map((l: { unit: string }) => l.unit), "the ended one needs nothing now").toEqual(["R", "S"]);
+    expect((await leasesOn(old)).map((l) => l.status)).toEqual(["ended", "active", "active"]);
+
+    // The Leases page reads the same thing off the list, until it is confirmed.
+    const { leaseId } = res.body.leadPaint.leases[0];
+    const listed = async () => (await get("/api/leases")).body.leases.find((l: { id: string }) => l.id === leaseId);
+    expect((await listed()).leadPaintDisclosureAttachedAt).toBeNull();
+    const confirmed = await request(app).patch(`/api/leases/${leaseId}`).set("x-test-org-id", String(orgId)).send({ leadPaintDisclosureConfirmed: true });
+    expect(confirmed.status).toBe(200);
+    expect((await listed()).leadPaintDisclosureAttachedAt).toBeTruthy();
+
+    const flagged = await newParcel("flagged", { requiresLeadPaintDisclosure: true });
+    expect((await post(`/api/parcels/${flagged}/rent-roll/import`, rows)).body.leadPaint.status).toBe("needed");
+    const unknown = await newParcel("no-year");
+    expect((await post(`/api/parcels/${unknown}/rent-roll/import`, rows)).body.leadPaint).toMatchObject({ status: "unchecked" });
+    const recent = await newParcel("built-1990", { yearBuilt: 1990 });
+    expect((await post(`/api/parcels/${recent}/rent-roll/import`, rows)).body.leadPaint).toBeNull();
+    const onlyEnded = await newParcel("only-ended", { yearBuilt: 1960 });
+    expect((await post(`/api/parcels/${onlyEnded}/rent-roll/import`, roll([row({ leaseStart: "2024-01-01", leaseEnd: "2024-12-31" })]))).body.leadPaint).toBeNull();
   });
 });
