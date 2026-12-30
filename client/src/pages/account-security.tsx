@@ -20,6 +20,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
 import { SupportFeedbackButton } from "@/components/support-feedback-button";
+import { TableScroll } from "@/components/ui/table";
 
 interface Session {
   sessionId: string;
@@ -221,6 +222,7 @@ export default function AccountSecurityPage() {
           ) : list.length === 0 ? (
             <p className="px-4 py-3 text-sm text-muted-foreground">No active sessions.</p>
           ) : (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -257,6 +259,7 @@ export default function AccountSecurityPage() {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           )}
         </CardContent>
       </Card>

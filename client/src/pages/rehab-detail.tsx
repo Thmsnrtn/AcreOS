@@ -33,6 +33,7 @@ import { DrawsSection } from "@/components/rehabs/draws-section";
 import { ArvCalculator } from "@/components/parcels/arv-calculator";
 import { RehabPhotoGallery } from "@/components/rehabs/rehab-photo-gallery";
 import { todayForInput } from "@/lib/calendar-date";
+import { TableScroll } from "@/components/ui/table";
 
 const CATEGORIES = [
   "demolition", "framing", "roof", "siding", "windows",
@@ -985,6 +986,7 @@ export default function RehabDetailPage() {
           {originalBaseline ? (
             <section aria-labelledby="rehab-schedule-heading">
               <h2 id="rehab-schedule-heading" className="text-sm font-medium">Schedule: planned vs recorded</h2>
+              <TableScroll>
               <table className="mt-2 w-full text-sm">
                 <thead>
                   <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -1009,6 +1011,7 @@ export default function RehabDetailPage() {
                   ))}
                 </tbody>
               </table>
+              </TableScroll>
               {timeline.schedule.phases.length === 0 ? (
                 <p className="mt-2 text-xs text-muted-foreground">
                   No phases planned or recorded yet — a phase appears here once the baseline plans it or the status log enters it.
@@ -1092,6 +1095,7 @@ export default function RehabDetailPage() {
                 No holding costs recorded yet — add taxes, insurance, utilities, interest or HOA as they are paid.
               </p>
             ) : (
+              <TableScroll>
               <table className="mt-2 w-full text-sm">
                 <thead>
                   <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -1116,6 +1120,7 @@ export default function RehabDetailPage() {
                   ))}
                 </tbody>
               </table>
+              </TableScroll>
             )}
 
             {/* Add holding cost */}
@@ -1166,6 +1171,7 @@ export default function RehabDetailPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           {changeOrders.orders.length > 0 ? (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -1213,6 +1219,7 @@ export default function RehabDetailPage() {
                 })}
               </tbody>
             </table>
+            </TableScroll>
           ) : null}
 
           {items.length === 0 ? (
@@ -1455,6 +1462,7 @@ export default function RehabDetailPage() {
           ) : null}
         </CardHeader>
         <CardContent className="p-0">
+          <TableScroll>
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -1580,6 +1588,7 @@ export default function RehabDetailPage() {
               </tr>
             </tfoot>
           </table>
+          </TableScroll>
         </CardContent>
       </Card>
     </PageShell>

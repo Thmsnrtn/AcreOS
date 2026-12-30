@@ -20,6 +20,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
+import { TableScroll } from "@/components/ui/table";
 
 interface Draw {
   id: string;
@@ -157,6 +158,7 @@ export function DrawsSection({ rehabId }: { rehabId: string }) {
               </div>
             </div>
 
+            <TableScroll>
             <table className="w-full text-sm mt-2">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border">
@@ -218,6 +220,7 @@ export function DrawsSection({ rehabId }: { rehabId: string }) {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           </>
         )}
       </CardContent>

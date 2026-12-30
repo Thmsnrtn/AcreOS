@@ -491,7 +491,7 @@ export default function NotesPage() {
   return (
     <PageShell isLoading={false} label="Acquired notes">
       <NotesImportDialog open={isImportOpen} onOpenChange={handleImportOpenChange} />
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight" data-testid="notes-page-title">
             {getTerm("entity.property.plural", persona) === "Collateral"
@@ -506,7 +506,7 @@ export default function NotesPage() {
           {/* Standing disclaimer — servicing figures are an informational worksheet */}
           <RequiredDisclaimer type="worksheet" className="mt-3" />
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:shrink-0">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger
               className="w-44"
