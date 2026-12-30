@@ -51,9 +51,9 @@
  * and hand-recorded rent land in the ledger by exactly the same rule.
  */
 
-import { and, asc, eq, gt, max } from "drizzle-orm";
+import { and, asc, eq, gt, max, sql, type SQL } from "drizzle-orm";
 import type { db as database } from "../../db";
-import { rentCharges, rentPaymentAllocations, rentPayments } from "@shared/schema";
+import { rentalLeases, rentCharges, rentPaymentAllocations, rentPayments } from "@shared/schema";
 import type { RentCharge, RentPayment } from "@shared/schema";
 import {
   ALLOCATION_ORDER_RULE,
@@ -166,6 +166,21 @@ export function toAllocationCharge(charge: RentCharge): OpenChargeForAllocation 
 }
 
 /**
+ * Hold a lease's ledger until this transaction ends. Everything that moves money
+ * between a lease's payments and its charges takes this first, so two of them at
+ * once run one after the other: neither can deadlock with the other, and the
+ * second reads what the first one wrote. A payment recorded while a month is
+ * being charged again therefore sees that month.
+ */
+export async function lockRentLedger(tx: RentLedgerTx, input: { organizationId: number; leaseId: string }): Promise<void> {
+  await tx
+    .select({ id: rentalLeases.id })
+    .from(rentalLeases)
+    .where(and(eq(rentalLeases.id, input.leaseId), eq(rentalLeases.organizationId, input.organizationId)))
+    .for("update");
+}
+
+/**
  * Record one received payment against every open charge on the lease.
  *
  * MUST be called inside `db.transaction(...)` — the charge read takes row
@@ -181,6 +196,7 @@ export async function recordRentPayment(
   tx: RentLedgerTx,
   input: RecordRentPaymentInput,
 ): Promise<RecordedRentPayment> {
+  await lockRentLedger(tx, input);
   const openCharges = await tx
     .select()
     .from(rentCharges)
@@ -319,6 +335,15 @@ export async function recordRentPayment(
   };
 }
 
+/**
+ * A payment that has not been voided. A void keeps the original row as it was,
+ * credit included, and writes a reversal beside it (paymentVoid.ts), so a read
+ * that picks out the payments still holding credit has to leave it out: the
+ * credit of a voided $14,000 typo is not money anybody received.
+ */
+export const notVoidedPayment = (): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM rent_payments v WHERE v.organization_id = ${rentPayments.organizationId} AND v.operation_key = 'void:' || ${rentPayments.id})`;
+
 /** What applying a lease's held credit did. */
 export interface AppliedHeldCredit {
   /** Cents moved from held credit onto charges. */
@@ -348,20 +373,21 @@ export interface AppliedHeldCredit {
  *
  * Oldest credit first (by the day it was received), and each credit is spread
  * by the same allocator a new payment uses: oldest charge first, rent before
- * late fees. A charge this payment already has a line for is skipped: one
- * line per payment and charge is the table's unique key. A charge under a
- * notice to vacate is skipped: whether to accept money against it is the
+ * late fees. A charge this payment already part-paid gets a further line: that
+ * happens when another charge it had paid is voided (chargeCorrections.ts). A
+ * charge under a notice to vacate is skipped: whether to accept money against it is the
  * operator's decision (see PartialPaymentUnderNoticeError).
  *
- * MUST run inside the caller's transaction: it locks the credit payments and
- * the open charges `FOR UPDATE`, so a payment recorded at the same instant
- * cannot spend the same balance. Idempotent: with no credit or no open charge
+ * MUST run inside the caller's transaction: it locks the lease's ledger, the
+ * credit payments and the open charges, so a payment recorded at the same
+ * instant cannot spend the same balance. Idempotent: with no credit or no open charge
  * it writes nothing.
  */
 export async function applyHeldRentCredit(
   tx: RentLedgerTx,
   input: { organizationId: number; leaseId: string },
 ): Promise<AppliedHeldCredit> {
+  await lockRentLedger(tx, input);
   const credits = await tx
     .select()
     .from(rentPayments)
@@ -370,6 +396,7 @@ export async function applyHeldRentCredit(
         eq(rentPayments.leaseId, input.leaseId),
         eq(rentPayments.organizationId, input.organizationId),
         gt(rentPayments.unappliedCents, 0),
+        notVoidedPayment(),
       ),
     )
     .orderBy(asc(rentPayments.receivedAt), asc(rentPayments.createdAt), asc(rentPayments.id))
@@ -402,24 +429,11 @@ export async function applyHeldRentCredit(
   let appliedTotal = 0;
 
   for (const credit of credits) {
-    const already = new Set(
-      (
-        await tx
-          .select({ chargeId: rentPaymentAllocations.rentChargeId })
-          .from(rentPaymentAllocations)
-          .where(
-            and(
-              eq(rentPaymentAllocations.paymentId, credit.id),
-              eq(rentPaymentAllocations.organizationId, input.organizationId),
-            ),
-          )
-      ).map((r) => r.chargeId),
-    );
     // A charge under a notice to vacate is the operator's call, never this
     // job's: accepting rent against it can void the notice
     // (PartialPaymentUnderNoticeError). The credit waits for them.
     const candidates = [...live.values()].filter(
-      (c) => !already.has(c.id) && c.legalPosture !== "notice_served" && c.amountCents + c.lateFeeCents - c.paidCents > 0,
+      (c) => c.legalPosture !== "notice_served" && c.amountCents + c.lateFeeCents - c.paidCents > 0,
     );
     if (candidates.length === 0) continue;
 

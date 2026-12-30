@@ -17,6 +17,7 @@ import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { FORMER_STRIPE_CONNECT } from "./storage/integrationsRepo";
 
 /**
  * P9-2d: the vault value for twilio IS the tuple
@@ -204,6 +205,7 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
+      if (provider === FORMER_STRIPE_CONNECT) return Errors.notFound(res, "Integration");
       
       const integration = await storage.getOrganizationIntegration(org.id, provider);
       
@@ -525,6 +527,8 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const provider = routeParam(req.params.provider);
+      // The record of past Stripe accounts is not a connection, and late payments are matched by it.
+      if (provider === FORMER_STRIPE_CONNECT) return Errors.notFound(res, "Integration");
 
       // P9-2a: a regrid disconnect must also revoke the vault row, or the
       // credential would keep resolving after its legacy row is gone.

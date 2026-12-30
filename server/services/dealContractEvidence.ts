@@ -18,6 +18,7 @@ import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { deals, generatedDocuments, properties } from "@shared/schema";
 import { emitContractSigned, type ContractSignedEvidence } from "./wholesaleEvents";
+import { orgTodayIso } from "../utils/orgToday";
 
 /**
  * The evidence that a deal's purchase agreement was signed: a signed document
@@ -80,5 +81,7 @@ export async function recordContractSignedOnEscrowEntry(
   emitContractSigned(beforeStatus, { ...deal, status: deal.status ?? "" }, {
     propertyAddress: property?.address ?? null,
     evidence,
+    // The signed document's date when there is one; an attestation is made now.
+    signedOn: await orgTodayIso(orgId, evidence?.kind === "signed_document" ? evidence.signedAt ?? undefined : undefined),
   });
 }

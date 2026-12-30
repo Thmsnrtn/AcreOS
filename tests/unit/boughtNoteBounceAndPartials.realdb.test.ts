@@ -21,6 +21,11 @@ vi.mock("../../server/services/workflow-engine", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../server/services/workflow-engine")>()),
   emitPaymentEvent: (event: string, _org: number, _id: number, data: Record<string, unknown>) => void emitted.push({ event, data }),
 }));
+const paidOff = vi.hoisted(() => [] as unknown[]);
+vi.mock("../../server/services/teamNotices", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/teamNotices")>()),
+  tellTeamNotePaidOff: async (n: { noteId: unknown }) => void paidOff.push(n.noteId),
+}));
 vi.mock("../../server/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../server/auth")>()),
   isAuthenticated: (req: any, _res: any, next: any) => {
@@ -148,6 +153,7 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
   afterEach(() => {
     setSimulatedClockOffset(0);
     emitted.length = 0;
+    paidOff.length = 0;
   });
   afterAll(async () => {
     if (!orgId) return;
@@ -351,6 +357,22 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
       expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", daysLate: 0, status: "performing" });
     });
 
+    it.each([
+      ["the first one first", [0, 1]],
+      ["the second one first", [1, 0]],
+    ])("both halves of a month bounce, %s: the note is back where it started, not a month behind", async (_what, order) => {
+      const id = await makeNote();
+      setDay("2026-11-01");
+      const halves = [await pay(id, { principalCents: 50_000 }), await pay(id, { principalCents: 50_000 })];
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", streak: 4 });
+      setDay("2026-11-05");
+      expect((await bounce(id, halves[order[0]])).status).toBe(201);
+      expect((await bounce(id, halves[order[1]])).status).toBe(201);
+      expect(await state(id)).toEqual({ ...START, daysLate: 4, status: "late" });
+      await pay(id, { principalCents: MONTH });
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", daysLate: 0, status: "performing", streak: 4 });
+    });
+
     it("the borrower's statement takes back all that was received, also what was only being held", async () => {
       const { generateStatementsForCycle } = await import("../../server/services/periodicStatements");
       const id = await makeNote({ isConsumerPurpose: true, collateralIsDwelling: true, servicingArrangement: "self_serviced" });
@@ -411,6 +433,84 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
       expect((await state(id)).paidThrough).toBe("2026-11-01");
       await bounce(id, half);
       expect((await state(id)).paidThrough).toBe("2026-11-01");
+    });
+  });
+
+  // 2026-12-28: only an entry called "Payoff" closed the note. A last regular
+  // payment left it open at $0, and the nightly sweep reported December missed.
+  describe("the last payment", () => {
+    const CLOSED = { ...START, paidThrough: NOTE.maturityDate, nextDue: null, status: "paid_off", balance: 0 };
+    const sweep = async (day: string) => {
+      const { runAcquiredNoteAgingSweep } = await import("../../server/jobs/acquiredNoteAging");
+      await runAcquiredNoteAgingSweep({ asOf: new Date(`${day}T09:00:00Z`) });
+    };
+
+    it("a regular payment that clears the balance closes the note, and nothing is due after it", async () => {
+      const id = await makeNote({ currentBalanceCents: 36_250 });
+      setDay("2026-11-01");
+      const res = await post(id, { principalCents: 36_250, interestCents: 45_000 });
+      expect(res.body).toMatchObject({ status: "paid_off", currentBalanceCents: 0, nextPaymentDate: null, daysDelinquent: 0 });
+      expect(paidOff).toEqual([id]);
+      expect(await state(id)).toEqual({ ...CLOSED, streak: 4 });
+      emitted.length = 0;
+      await sweep("2027-01-20");
+      expect(await state(id)).toEqual({ ...CLOSED, streak: 4 });
+    });
+
+    it.each([
+      ["extra principal", { paymentType: "extra_principal", principalCents: 40_000 }],
+      ["money that was held", { paymentType: "unapplied_apply", principalCents: 40_000, unappliedCents: -40_000 }],
+    ])("so does %s", async (_what, body) => {
+      const id = await makeNote({ currentBalanceCents: 40_000, unappliedBalanceCents: 40_000 });
+      setDay("2026-11-01");
+      const last = await pay(id, body);
+      expect(await state(id)).toMatchObject({ status: "paid_off", nextDue: null, balance: 0 });
+      setDay("2026-11-05");
+      await bounce(id, last);
+      expect(await state(id)).toEqual({ ...START, daysLate: 4, status: "late", balance: 40_000, held: 40_000 });
+    });
+
+    it("it bounces: the note is open again, and that month is due", async () => {
+      const id = await makeNote({ currentBalanceCents: 36_250 });
+      setDay("2026-11-01");
+      const last = await pay(id, { principalCents: 36_250, interestCents: 45_000 });
+      setDay("2026-11-20");
+      await bounce(id, last);
+      expect(await state(id)).toEqual({ ...START, daysLate: 19, status: "late", streak: 0, balance: 36_250 });
+    });
+
+    it("the payment before it bounces: the last one still pays a month", async () => {
+      const id = await makeNote({ currentBalanceCents: 2 * MONTH });
+      setDay("2026-11-01");
+      const nov = await pay(id, { principalCents: MONTH });
+      setDay("2026-12-01");
+      const last = await pay(id, { principalCents: MONTH });
+      expect(await state(id)).toEqual({ ...CLOSED, streak: 5 });
+      setDay("2026-12-03");
+      await bounce(id, nov);
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", daysLate: 2, status: "late", balance: MONTH });
+      await bounce(id, last);
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-10-01", nextDue: "2026-11-01", status: "default", balance: 2 * MONTH });
+    });
+
+    it("money only held, a payment that leaves a cent, and a sold note close nothing", async () => {
+      setDay("2026-11-01");
+      const held = await makeNote({ currentBalanceCents: 0 });
+      await pay(held, { paymentType: "partial", unappliedCents: 5_000 });
+      expect((await state(held)).status).toBe("performing");
+      expect(paidOff).toEqual([]);
+      const cent = await makeNote({ currentBalanceCents: MONTH + 1 });
+      await pay(cent, { principalCents: MONTH });
+      expect(await state(cent)).toMatchObject({ status: "performing", balance: 1, nextDue: "2026-12-01" });
+      const sold = await makeNote({ currentBalanceCents: MONTH, status: "sold" });
+      await pay(sold, { principalCents: MONTH });
+      expect(await state(sold)).toMatchObject({ status: "sold", balance: 0 });
+    });
+
+    it("a note already sitting at $0 is not chased", async () => {
+      const id = await makeNote({ currentBalanceCents: 0, status: "late", daysDelinquent: 12, delinquencyStatus: "early_delinquent" });
+      await sweep("2027-01-20");
+      expect(await state(id)).toMatchObject({ status: "performing", daysLate: 0, nextDue: null, paidThrough: "2026-10-01" });
     });
   });
 

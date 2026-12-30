@@ -168,4 +168,24 @@ describe.runIf(realDbAvailable)("rent paid ahead is applied to the next charge (
       { month: "2026-12", amount: 100_000, paid: 40_000, balance: 60_000, posture: "ok" },
     ]);
   });
+
+  it("waits for anyone else changing the same lease, and then uses what they left", async () => {
+    const lease = await newLease(100_000, "waits");
+    await generate(lease, "2026-11-30");
+    await pay(lease, 130_000, "2026-11-20");
+    const { db } = await import("../../server/db");
+    const { applyHeldRentCredit, lockRentLedger } = await import("../../server/services/rental/paymentPosting");
+    let applied: ReturnType<typeof applyHeldRentCredit> | undefined;
+    await db.transaction(async (tx) => {
+      const { sql } = await import("drizzle-orm");
+      await lockRentLedger(tx, { organizationId: orgId, leaseId: lease });
+      let done = false;
+      applied = db.transaction((other) => applyHeldRentCredit(other, { organizationId: orgId, leaseId: lease }));
+      void applied.finally(() => { done = true; });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(done).toBe(false);
+      await tx.execute(sql.raw(`UPDATE rent_charges SET paid_cents = 0, balance_cents = 100000 WHERE lease_id = '${lease}'`));
+    });
+    expect(await applied).toMatchObject({ appliedCents: 30_000, stillHeldCents: 0 });
+  });
 });

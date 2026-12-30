@@ -58,9 +58,10 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { normalizeUnitLabel } from "./routes-rentals";
-import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
+import { leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { IMPORTED_LEASE_NOTE, planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
 
 /**
@@ -200,6 +201,23 @@ interface SkippedRow {
   message: string;
 }
 
+/**
+ * What the lead-paint gate would have said about the leases just imported.
+ * A lease entered by hand cannot become active on a property that needs the
+ * disclosure until it is confirmed (routes-rentals.ts). An import records
+ * tenancies that are already running, so it is not blocked, but it says which
+ * leases have no confirmation, or that the rule could not be checked because
+ * no year built is recorded. Null: nothing is outstanding.
+ */
+function importedLeadPaint(
+  prop: Pick<typeof properties.$inferSelect, "yearBuilt" | "requiresLeadPaintDisclosure">,
+  leases: Array<{ leaseId: string; unit: string }>,
+): { status: "needed" | "unchecked"; leases: Array<{ leaseId: string; unit: string }> } | null {
+  if (leases.length === 0) return null;
+  if (propertyNeedsLeadPaintDisclosure(prop)) return { status: "needed", leases };
+  return leadPaintRuleUnknown(prop) ? { status: "unchecked", leases } : null;
+}
+
 interface NoiSnapshot {
   unitCount: number;
   occupiedCount: number;
@@ -333,6 +351,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         let endedLeases = 0;
         let vacantRows = 0;
         const skippedRows: SkippedRow[] = [];
+        const activeLeasesCreated: Array<{ leaseId: string; unit: string }> = [];
 
         for (const u of parsed.data.units) {
           // ONE normalisation, shared with the lease/unit writers. See
@@ -458,7 +477,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           //   * A re-import onto a unit whose lease has ENDED therefore does
           //     create a new tenant + lease. That is correct — a new tenancy in
           //     the same unit is a new tenancy — and the summary reports it.
-          const today = clock.now().toISOString().slice(0, 10);
+          const today = zoneTodayIso(req.organization?.timezone);
           const ended = leaseHasEnded(u.leaseEnd, today);
           // A row with no stated start is a sitting tenancy the roll gives no
           // schedule for, and is recorded as starting today. An ENDED lease
@@ -537,6 +556,7 @@ export function registerRentRollImportRoutes(app: Express): void {
               : IMPORTED_LEASE_NOTE,
           }).returning();
           createdLeases++;
+          if (!ended) activeLeasesCreated.push({ leaseId: lease.id, unit: label });
 
           await tx.insert(leaseTenants).values({
             organizationId: orgId,
@@ -556,9 +576,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           // count. A row with NO stated start is a sitting tenancy the roll
           // gives no schedule for; its current month is a full period of a
           // lease already running, so it is seeded as before.
-          const month = clock.now();
-          const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
-          const currentMonth = monthStart.toISOString().slice(0, 10);
+          const currentMonth = `${today.slice(0, 7)}-01`;
           let seed: PlannedRentCharge | null = {
             chargedForMonth: currentMonth,
             dueDate: currentMonth,
@@ -575,11 +593,9 @@ export function registerRentRollImportRoutes(app: Express): void {
               startDate,
               endDate: u.leaseEnd ?? null,
               monthlyRentCents: u.rentCents,
-              today: month.toISOString().slice(0, 10),
+              today,
               currentMonth,
-              previousMonth: new Date(month.getFullYear(), month.getMonth() - 1, 1)
-                .toISOString()
-                .slice(0, 10),
+              previousMonth: `${addDaysIso(currentMonth, -1).slice(0, 7)}-01`,
             });
             seed = planned.charge;
             if (planned.skip === "future") futureStartLeases++;
@@ -613,6 +629,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           vacantRows,
           skippedRowCount: skippedRows.length,
           skippedRows,
+          leadPaint: importedLeadPaint(prop, activeLeasesCreated),
         };
       });
 
@@ -637,6 +654,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         endedLeases: summary.endedLeases,
         vacantRows: summary.vacantRows,
         skippedRowCount: summary.skippedRowCount,
+        leadPaint: summary.leadPaint?.status ?? null,
       });
       // `rowsSubmitted` is returned so the caller can check the arithmetic
       // itself: units created + already-present + skipped must equal it.

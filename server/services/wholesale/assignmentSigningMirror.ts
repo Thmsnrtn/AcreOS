@@ -41,6 +41,7 @@ import { contractAssignments } from "@shared/schema";
 import { nextAssignmentStatus, type DocumentSigningEvent } from "@shared/wholesale/assignmentSigningRule";
 import { db } from "../../db";
 import { storage } from "../../storage";
+import { settleParcelAfterAssignment } from "../../storage/parcelAtClose";
 import { clock } from "../../utils/clock";
 import { logger } from "../../utils/logger";
 import { emitAssignmentPending } from "../wholesaleEvents";
@@ -87,6 +88,8 @@ export async function mirrorAssignmentsForDocument(
         .returning();
       if (!updated) continue;
       advanced.push(updated.id);
+      // Signed after the deal had closed: the parcel follows (never throws).
+      if (next === "signed") await settleParcelAfterAssignment(organizationId, updated.dealId);
 
       if (event === "dispatched") {
         try {

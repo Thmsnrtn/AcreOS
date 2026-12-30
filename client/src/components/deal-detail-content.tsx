@@ -447,8 +447,10 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                 </CardContent>
               </Card>
 
-              {/* Close & Carry — bridge the closed deal into a serviced note. */}
-              {deal.status === 'closed' && (
+              {/* Close & Carry — bridge the closed SALE into a serviced note. On a
+                  purchase this account is the buyer and holds no loan; a note
+                  already carried from one is still linked. */}
+              {deal.status === 'closed' && (deal.type === 'disposition' || originatedNote) && (
                 <Card className="shadow-acr-1 border-acr-pos/30">
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex items-center gap-2">
@@ -470,7 +472,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                     ) : (
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-sm text-muted-foreground">
-                          Originate the serviced note from this deal — no re-keying.
+                          If you financed this sale yourself, set up the buyer's loan here. The price comes from the deal.
                         </p>
                         <Button
                           size="sm"
@@ -486,7 +488,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                 </Card>
               )}
 
-              <CarryNoteDialog deal={deal} open={isCarryOpen} onOpenChange={setIsCarryOpen} />
+              <CarryNoteDialog deal={deal} buyerId={deal.property?.buyerId ?? null} open={isCarryOpen} onOpenChange={setIsCarryOpen} />
 
               <div className="grid grid-cols-2 gap-4">
                 <Card className="shadow-acr-1">

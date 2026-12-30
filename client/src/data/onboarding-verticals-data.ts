@@ -175,7 +175,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
       path: "/money",
       cta: "Open your carried-note book →",
       blurb:
-        "Close & Carry turns a closed seller-finance deal into a serviced note with no re-keying — your carried book lives behind the Finance door, with the Dodd-Frank checker alongside.",
+        "Close & Carry turns a closed seller-finance sale into a serviced note — your carried book lives behind the Finance door, with the Dodd-Frank checker alongside.",
     },
   },
   developer: {

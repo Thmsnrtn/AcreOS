@@ -35,7 +35,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import type { SQL } from "drizzle-orm";
+import { getTableName, type SQL, type Table } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import { analyzeRouteSource, creditVerticals, engineVerticals } from "../support/verticalEvidence";
@@ -57,8 +57,12 @@ const h = vi.hoisted(() => ({
 vi.mock("../../server/db", () => ({
   db: {
     select: () => ({
-      from: () => ({
+      from: (table: Table) => ({
         where: (cond: unknown) => {
+          // 2026-12-29: "twelve months ago" is counted in the organization's
+          // own time zone, so its row is read too. It is answered by name and
+          // left out of the two reads these tests are about.
+          if (getTableName(table) === "organizations") return { limit: async () => [{ timezone: "UTC" }] };
           h.where = h.selectCount === 0 ? cond : h.where;
           h.wheres.push(cond);
           h.selectCount += 1;
@@ -241,6 +245,7 @@ describe("POST /api/mobile-home/underwrite", () => {
 
   it("the expense read binds the caller's org and the property in the SQL itself", async () => {
     await post(body);
+    expect(h.wheres).toHaveLength(2);
     const q = new PgDialect().sqlToQuery(h.wheres[1] as SQL);
     expect(q.sql).toMatch(/"organization_id" = \$\d/);
     expect(q.params).toEqual(expect.arrayContaining([ORG_ID, 7]));

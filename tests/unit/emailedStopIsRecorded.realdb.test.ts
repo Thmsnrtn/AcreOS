@@ -22,14 +22,15 @@ const H = vi.hoisted(() => {
   process.env.AWS_SECRET_ACCESS_KEY = "test-only";
   process.env.AWS_SES_FROM_EMAIL = "no-reply@example.test";
   process.env.INBOUND_EMAIL_WEBHOOK_SECRET = "inbound-test-secret";
-  return { mailed: [] as string[], suppressFails: false };
+  return { mailed: [] as string[], raw: [] as string[], suppressFails: false };
 });
 vi.mock("@aws-sdk/client-ses", () => {
   class Command { constructor(public input: unknown) {} }
   return {
     SESClient: class {
-      async send(cmd: { input: { Destinations?: string[] } }) {
+      async send(cmd: { input: { Destinations?: string[]; RawMessage?: { Data: Buffer } } }) {
         H.mailed.push(...(cmd.input.Destinations ?? []));
+        H.raw.push(String(cmd.input.RawMessage?.Data ?? ""));
         return { MessageId: randomUUID() };
       }
     },
@@ -75,7 +76,7 @@ describe.runIf(realDbAvailable)("an emailed request to stop (real DB)", () => {
     }).returning())[0];
 
   /** The email as the provider delivers it: signed, over HTTP. */
-  const reply = async (lead: { id: number }, from: string, over: { textBody?: string; htmlBody?: string; subject?: string; messageId?: string; organizationId?: number } = {}) => {
+  const reply = async (lead: { id: number }, from: string, over: { textBody?: string; htmlBody?: string; subject?: string; messageId?: string; organizationId?: number; to?: string } = {}) => {
     const { generateReplyToAddress } = await import("../../server/services/inboundEmailService");
     const { organizationId = orgId, ...parts } = over;
     const body = JSON.stringify({ from, to: generateReplyToAddress(lead.id, organizationId), subject: "Re: your land", messageId: `<${randomUUID()}@x.test>`, ...parts });
@@ -179,6 +180,72 @@ describe.runIf(realDbAvailable)("an emailed request to stop (real DB)", () => {
     expect((await optOuts(lead.id)).map((e) => e.description)).toEqual([
       `They used the unsubscribe link in an email. No more email goes to ${at("lee")}. Texts, calls and letters are not affected.`,
     ]);
+  });
+
+  it("an email to the unsubscribe address in the header stops the person it was sent to", async () => {
+    const lead = await newLead(at("mia"));
+    H.raw.length = 0;
+    expect((await sendTo(at("mia"))).success).toBe(true);
+    // The header as the mail program reads it: address, then subject.
+    const mailto = /List-Unsubscribe: <mailto:([^>]+)>/.exec(H.raw[0])![1];
+    const to = mailto.split("?")[0];
+    const subject = new URL(`mailto:${mailto}`).searchParams.get("subject")!;
+    // The mail provider's rule may name only the "inbox+" addresses that replies go to.
+    expect(to).toBe("inbox+unsubscribe@replies.acreos.io");
+    const { generateReplyToAddress } = await import("../../server/services/inboundEmailService");
+    expect(generateReplyToAddress(lead.id, orgId).split("+")[0]).toBe(to.split("+")[0]);
+    const messageId = `<${randomUUID()}@x.test>`;
+
+    H.suppressFails = true;
+    // Forwarded to another mailbox of theirs, and answered from there.
+    expect((await reply(lead, at("mia-other"), { to, subject, textBody: "", messageId })).status).toBe(500);
+    H.suppressFails = false;
+    const answer = await reply(lead, at("mia-other"), { to, subject: subject.toUpperCase(), textBody: "", messageId });
+    expect([answer.status, answer.body]).toEqual([200, { success: true }]);
+
+    expect(await listed(at("mia"))).toMatchObject({ reason: "unsubscribe_by_email", source: "unsubscribe", organizationId: orgId });
+    expect(await listed(at("mia-other"))).toBeUndefined();
+    expect((await sendTo(at("mia"))).success).toBe(false);
+    // The program may press the link too. That adds nothing.
+    await request(app).post(`/u/${/[a-f0-9]{64}/.exec(subject)![0]}`);
+    expect((await optOuts(lead.id)).map((e) => e.description)).toEqual([
+      `They sent an email to unsubscribe. No more email goes to ${at("mia")}. Texts, calls and letters are not affected.`,
+    ]);
+  });
+
+  it.each([
+    ["the space still encoded", "inbox+unsubscribe@replies.acreos.io", "unsubscribe%20"],
+    ["two addresses run together", "someone@x.test,inbox+unsubscribe@replies.acreos.io", "unsubscribe "],
+    ["mailto: left on the address", "mailto:inbox+unsubscribe@replies.acreos.io", "unsubscribe "],
+    ["the address without inbox+", "unsubscribe@replies.acreos.io", "unsubscribe "],
+    ["only the code", "Unsub <inbox+unsubscribe@replies.acreos.io>", ""],
+  ])("an odd but clear request counts: %s", async (what, to, before) => {
+    const email = at(`odd-${what.replace(/\W/g, "")}`);
+    const lead = await newLead(email);
+    const { issueToken } = await import("../../server/services/unsubscribeTokens");
+    const token = await issueToken({ email, organizationId: orgId });
+    expect((await reply(lead, email, { to, subject: before + token, textBody: "" })).status).toBe(200);
+    expect(await listed(email)).toMatchObject({ reason: "unsubscribe_by_email" });
+  });
+
+  it("without a code we issued nobody is opted out: a sender line can be forged", async () => {
+    const lead = await newLead(at("nia"));
+    for (const subject of ["unsubscribe", `unsubscribe ${"ab".repeat(32)}`, `unsubscribe ${"ab".repeat(33)}`, ""]) {
+      expect((await reply(lead, at("nia"), { to: "Unsub <unsubscribe@replies.acreos.io>", subject, textBody: "unsubscribe" })).status, subject).toBe(400);
+    }
+    expect(await listed(at("nia"))).toBeUndefined();
+  });
+
+  it("a code that could not be looked up is a failure, not \"this link is invalid\"", async () => {
+    const { issueToken } = await import("../../server/services/unsubscribeTokens");
+    const token = await issueToken({ email: at("ola"), organizationId: orgId });
+    const down = vi.spyOn(db, "select").mockImplementation(() => { throw new Error("database is down"); });
+    try {
+      expect((await request(app).get(`/u/${token}`)).status).toBe(500);
+    } finally {
+      down.mockRestore();
+    }
+    expect((await request(app).get(`/u/${token}`)).status).toBe(200);
   });
 
   it("shows on every lead of the organization at that address, and on nobody else's", async () => {

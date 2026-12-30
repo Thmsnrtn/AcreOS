@@ -10,14 +10,16 @@ import {
   organizations,
   subscriptionEvents,
   subscriptionHistory,
+  systemAlerts,
 } from '@shared/schema';
 import { eq, sql } from 'drizzle-orm';
 import Stripe from 'stripe';
 import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
 import { recordSense } from './services/autopilot/perception';
-import { subscriptionEndedPatch, subscriptionHasEnded } from './services/borrower/servicingPhase';
-import { storedSubscriptionStatus, tierForStripePrice } from "./services/stripeSubscriptionState";
+import { closeOpenDunningEvents, planEndedPatch, planHasEnded, raiseEndedPlanStillBilling } from './services/planEnd';
+import { TERMINAL_SUBSCRIPTION_STATUSES } from './services/platformBilling';
+import { storedSubscriptionStatus, subscriptionIsPaidUp, subscriptionIsRunning, tierForStripePrice } from "./services/stripeSubscriptionState";
 import { clock } from "./utils/clock";
 import { ORG_ERASURE_CANCELLATION_COMMENT } from "./services/orgErasureBilling";
 
@@ -585,6 +587,8 @@ export class WebhookHandlers {
 
       if (!subscriptionId) return;
 
+      const alsoRunning = await WebhookHandlers.otherRunningSubscriptions(session, organizationId, subscriptionId);
+
       // W1.8: subscription state + the "subscribed" audit row commit
       // atomically. A crash between them used to leave a provisioned org
       // with no history marker (or, worse orderings elsewhere, history
@@ -627,6 +631,22 @@ export class WebhookHandlers {
               : null,
           } as any,
         });
+
+        // Two plans on one customer: both bill, and we can only follow one.
+        // Which to keep, and what to give back, is the founder's decision.
+        if (alsoRunning.length > 0) {
+          await tx.insert(systemAlerts).values({
+            organizationId: null,
+            type: 'second_subscription',
+            severity: 'critical',
+            title: `Two subscriptions for one organization (#${organizationId})`,
+            message:
+              `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${organizationId}, which already had ${alsoRunning.join(' and ')} running. ` +
+              `Both charge the customer. RangeMeridian now follows ${subscriptionId}; nothing was cancelled or refunded. ` +
+              `Decide in Stripe which one to cancel and whether to refund a charge.`,
+            metadata: { organizationId, subscriptionId, otherSubscriptionIds: alsoRunning, checkoutSessionId: session.id },
+          });
+        }
       });
 
       // The acknowledgment the consumer can keep (§ 17602(a)(3)): the terms,
@@ -666,6 +686,27 @@ export class WebhookHandlers {
       // charged but never provisioned, silently).
       logger.error('[webhook] Error processing subscription checkout', err instanceof Error ? err : undefined);
       throw err;
+    }
+  }
+
+  /**
+   * The customer's other subscriptions that can bill, read from Stripe: the
+   * org row names at most one, and the new subscription's own event may
+   * already have replaced it there. Never throws: the customer has paid and
+   * must be provisioned. If Stripe cannot be read, the row's answer is used.
+   */
+  private static async otherRunningSubscriptions(session: Stripe.Checkout.Session, organizationId: number, subscriptionId: string): Promise<string[]> {
+    try {
+      const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
+      if (!customerId) return [];
+      const { stripeService } = await import('./stripeService');
+      return (await stripeService.liveSubscriptions(customerId))
+        .filter((s) => s.id !== subscriptionId && subscriptionIsRunning(s.status))
+        .map((s) => s.id);
+    } catch (err) {
+      logger.warn(`[webhook] could not read org ${organizationId}'s other subscriptions from Stripe`, err instanceof Error ? err : undefined);
+      const org = await storage.getOrganization(organizationId).catch(() => undefined);
+      return org?.stripeSubscriptionId && org.stripeSubscriptionId !== subscriptionId && !planHasEnded(org) ? [org.stripeSubscriptionId] : [];
     }
   }
 
@@ -1005,17 +1046,15 @@ export class WebhookHandlers {
           .set({
             subscriptionTier: 'free',
             subscriptionStatus: 'cancelled',
-            dunningStage: 'cancelled',
             stripeSubscriptionId: null,
-            // Starts the 90-day borrower wind-down (ruling #3, DEFECT-0106) —
-            // only if it has not already ended. A dunning cancel keeps the
-            // Stripe subscription id, so Stripe's later deletion of it would
-            // otherwise restart the clock and re-open borrower payments that
-            // borrowers were already told had ended.
-            ...(subscriptionHasEnded(org.subscriptionStatus) ? {} : subscriptionEndedPatch()),
+            // Out of dunning, and the 90-day borrower wind-down starts unless
+            // it already has (a dunning or refund cancel ends the plan here
+            // before Stripe's own deletion event arrives).
+            ...planEndedPatch(org),
             updatedAt: clock.now(),
           })
           .where(eq(organizations.id, org.id));
+        await closeOpenDunningEvents(tx, org.id);
 
         // Log the subscription end. A trial that ended without paying is a
         // trial_end, not a cancel: churn counts cancels, and counting trial
@@ -1043,6 +1082,8 @@ export class WebhookHandlers {
 
       // Send cancellation confirmation email
       try {
+        // An unpaid plan was moved to Free a week before it ended.
+        const planName = previousTier === 'free' ? 'RangeMeridian' : `RangeMeridian ${previousTier}`;
         const { emailService } = await import('./services/emailService');
         const { users } = await import('@shared/models/auth');
         const { eq } = await import('drizzle-orm');
@@ -1053,12 +1094,12 @@ export class WebhookHandlers {
             subject: 'Your RangeMeridian subscription has been cancelled',
             html: `
               <h2>Subscription Cancelled</h2>
-              <p>Your RangeMeridian ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.</p>
+              <p>Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.</p>
               <p>Your data is preserved — you can re-subscribe at any time to pick up where you left off.</p>
               <p><a href="${appOrigin()}/settings">Re-subscribe</a></p>
               <p>— The RangeMeridian Team</p>
             `,
-            text: `Your RangeMeridian ${previousTier} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The RangeMeridian Team`,
+            text: `Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The RangeMeridian Team`,
           });
         }
       } catch (emailErr) {
@@ -1166,16 +1207,42 @@ export class WebhookHandlers {
   /**
    * Handle subscription plan changes (upgrades/downgrades, status changes).
    */
-  static async processSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
+  static async processSubscriptionUpdated(event: Stripe.Subscription): Promise<void> {
     try {
-      const customerId = typeof subscription.customer === 'string'
-        ? subscription.customer
-        : subscription.customer?.id;
+      const customerId = typeof event.customer === 'string'
+        ? event.customer
+        : event.customer?.id;
 
       if (!customerId) return;
 
       const org = await storage.getOrganizationByStripeCustomerId(customerId);
       if (!org) return;
+
+      // Stripe delivers late and out of order, so an event saying "active" can
+      // arrive after the subscription ended and would hand out a paid plan
+      // for nothing. What is applied is what Stripe says now. A read that
+      // fails throws, and the event is delivered again.
+      const subscription = TERMINAL_SUBSCRIPTION_STATUSES.has(event.status)
+        ? event
+        : await (await getUncachableStripeClient()).subscriptions.retrieve(event.id);
+      const isOver = TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status);
+
+      // A plan that has ended comes back only with a subscription that is paid
+      // up, and one suspended for non-payment only when the payment is made.
+      const ended = planHasEnded(org);
+      if ((ended || (org.subscriptionStatus === 'suspended' && !isOver)) && !subscriptionIsPaidUp(subscription.status)) {
+        logger.info(`[webhook] ${subscription.status} subscription ${subscription.id} does not bring back org ${org.id}'s ${org.subscriptionStatus} plan`);
+        return;
+      }
+      // The plan ended here but this very subscription still runs: a
+      // guarantee refund whose cancellation Stripe did not confirm. It must
+      // not put a refunded customer back on a paid plan unnoticed. (An unpaid
+      // plan still has its dunning clock: there, paid up means it comes back.)
+      if (ended && org.stripeSubscriptionId === subscription.id && !org.dunningStartedAt) {
+        logger.error(`[webhook] subscription ${subscription.id} is ${subscription.status}, but org ${org.id}'s plan on it has ended — not applied, founder alerted`);
+        await raiseEndedPlanStillBilling(org, subscription.id);
+        return;
+      }
 
       // An update to a DIFFERENT subscription than the one the org runs on,
       // when that subscription is ending or never started, must not overwrite
@@ -1236,10 +1303,10 @@ export class WebhookHandlers {
         subscriptionStatus: storedSubscriptionStatus(subscription.status),
         stripeSubscriptionId: subscription.id,
       };
-      // A subscription that ENDS through an update (status → canceled)
-      // starts the borrower wind-down clock like a deletion does (ruling #3).
-      if (subscriptionHasEnded(updates.subscriptionStatus) && !subscriptionHasEnded(org.subscriptionStatus)) {
-        Object.assign(updates, subscriptionEndedPatch());
+      // A subscription that ENDS through an update (status → canceled) ends
+      // the plan like a deletion does: borrower wind-down (ruling #3), no dunning.
+      if (isOver) {
+        Object.assign(updates, planEndedPatch(org));
       }
 
       // Capture the priced state from Stripe for the audit log.
@@ -1261,6 +1328,10 @@ export class WebhookHandlers {
       }
 
       const previousTier = org.subscriptionTier;
+      // An unfinished first payment, or a subscription that is over, sells nothing.
+      if (!subscriptionIsRunning(subscription.status)) {
+        newTier = undefined;
+      }
       if (newTier) {
         updates.subscriptionTier = newTier;
       }
@@ -1274,6 +1345,9 @@ export class WebhookHandlers {
           .update(organizations)
           .set({ ...updates, updatedAt: clock.now() })
           .where(eq(organizations.id, org.id));
+        if (isOver) {
+          await closeOpenDunningEvents(tx, org.id);
+        }
 
         if (tierChanged) {
           await tx.insert(subscriptionEvents).values({
@@ -1894,8 +1968,11 @@ export class WebhookHandlers {
 
   /**
    * TENANCY, org-scoped. The Connect account an event arrived on belongs to
-   * `organizationId` iff THAT ORG'S OWN stripe_connect integration row names
-   * the account. This must never be resolved with the cross-org credential
+   * `organizationId` iff THAT ORG'S OWN integration rows name the account: the
+   * one it has connected now, or one it had connected and has since
+   * disconnected or replaced. A payment made on a page opened before that
+   * still arrives from the old account, and it is this org's money.
+   * This must never be resolved with the cross-org credential
    * lookup (`findOrganizationIntegrationByCredential`): it returns the first
    * row in scan order naming the account, so when two orgs' rows name the
    * same account (a shared test account, re-onboarding, support-seeded
@@ -1909,8 +1986,21 @@ export class WebhookHandlers {
     organizationId: number,
     connectedAccountId: string,
   ): Promise<boolean> {
-    const own = await storage.getOrganizationIntegration(organizationId, 'stripe_connect');
-    return own?.credentials?.stripeConnectAccountId === connectedAccountId;
+    return (await storage.getStripeAccountsEverConnected(organizationId)).includes(connectedAccountId);
+  }
+
+  /**
+   * A paid session that could not go on the ledger. Told to the lender, and
+   * only after `connectedAccountBelongsToOrg` said the account is theirs:
+   * anyone can write another organization's id into their own session.
+   */
+  private static async reportUnrecordedPayment(
+    session: Stripe.Checkout.Session,
+    payment: { organizationId: number; accountId: string; paidFor: { kind: "note"; noteId: number } | { kind: "lease"; leaseId: string }; reason: string },
+  ): Promise<void> {
+    if (session.payment_status !== 'paid') return;
+    const { tellLenderPaymentNotRecorded } = await import('./services/lenderStripeNotices');
+    await tellLenderPaymentNotRecorded({ ...payment, sessionId: session.id, amountCents: session.amount_total ?? null });
   }
 
   /**
@@ -1959,6 +2049,7 @@ export class WebhookHandlers {
     const note = await storage.getNote(organizationId, noteId);
     if (!note) {
       logger.error(`[webhook] payment-link session ${session.id} names note ${noteId} which organization ${organizationId} does not have — refusing`);
+      await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId }, reason: 'note_not_found' });
       return;
     }
 
@@ -1973,6 +2064,7 @@ export class WebhookHandlers {
         logger.warn(`[webhook] payment-link payment ${session.id} not posted: ${result.reason}`, {
           metadata: { noteId, organizationId, reason: result.reason },
         });
+        await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId }, reason: result.reason });
         return;
       case 'already_recorded':
         logger.info(`Payment already recorded for payment-link session: ${session.id}`);
@@ -2036,6 +2128,7 @@ export class WebhookHandlers {
         logger.warn(`[webhook] rent payment ${session.id} not posted: ${result.reason}`, {
           metadata: { leaseId, organizationId, reason: result.reason },
         });
+        await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'lease', leaseId }, reason: result.reason });
         return;
       case 'already_recorded':
         logger.info(`Rent payment already recorded for session: ${session.id}`);
@@ -2078,6 +2171,15 @@ export class WebhookHandlers {
       const note = await storage.getNoteByAccessToken(accessToken);
       if (!note) {
         logger.error('Note not found for the session access token', { metadata: { noteId } });
+        const organizationId = Number(session.metadata?.organizationId);
+        if (
+          connectedAccountId &&
+          Number.isInteger(organizationId) &&
+          Number.isInteger(Number(noteId)) &&
+          (await WebhookHandlers.connectedAccountBelongsToOrg(organizationId, connectedAccountId))
+        ) {
+          await WebhookHandlers.reportUnrecordedPayment(session, { organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId: Number(noteId) }, reason: 'note_not_found' });
+        }
         return;
       }
 
@@ -2147,6 +2249,7 @@ export class WebhookHandlers {
           logger.warn(`[webhook] borrower payment ${session.id} not posted: ${result.reason}`, {
             metadata: { noteId: note.id, organizationId: note.organizationId, reason: result.reason },
           });
+          await WebhookHandlers.reportUnrecordedPayment(session, { organizationId: note.organizationId, accountId: connectedAccountId, paidFor: { kind: 'note', noteId: note.id }, reason: result.reason });
           return;
         case "already_recorded":
           // The browser return won the race. Its row is the record; nothing
@@ -2250,7 +2353,12 @@ export class WebhookHandlers {
       (s: Stripe.Checkout.Session) =>
         s.metadata?.type === 'borrower_portal_payment' || s.metadata?.paymentType === 'note_payment',
     );
-    if (!session) {
+    // An autopay debit has no Checkout session; its row is keyed on the
+    // PaymentIntent itself.
+    const { autopayPaymentBehind } = await import('./services/borrower/autopayTakenBack');
+    const debit = session ? null : await autopayPaymentBehind(paymentIntentId, connectedAccountId);
+    const postedAs = session?.id ?? (debit ? paymentIntentId : null);
+    if (!postedAs) {
       // Lenders refund their OWN unrelated charges on this account all the
       // time. Not ours, nothing to reverse.
       logger.info(`[webhook] Refund on charge ${charge.id} is not a borrower portal payment — no note ledger to reverse`);
@@ -2263,22 +2371,22 @@ export class WebhookHandlers {
     const [original] = await db
       .select()
       .from(payments)
-      .where(eqOp(payments.transactionId, session.id))
+      .where(eqOp(payments.transactionId, postedAs))
       .limit(1);
 
     if (!original) {
       logger.error(
         '[webhook] Refund of a borrower payment RangeMeridian never recorded — no ledger row to reverse',
-        new Error(`checkoutSession=${session.id} charge=${charge.id}`),
+        new Error(`postedAs=${postedAs} charge=${charge.id}`),
       );
       return;
     }
 
-    const sessionOrgId = Number(session.metadata?.organizationId ?? NaN);
+    const sessionOrgId = Number(debit?.organizationId ?? session?.metadata?.organizationId ?? NaN);
     if (Number.isFinite(sessionOrgId) && sessionOrgId !== original.organizationId) {
       logger.error(
         '[webhook] Refund org mismatch between the checkout session and the ledger row — refusing to write',
-        new Error(`checkoutSession=${session.id} sessionOrg=${sessionOrgId} ledgerOrg=${original.organizationId}`),
+        new Error(`postedAs=${postedAs} sessionOrg=${sessionOrgId} ledgerOrg=${original.organizationId}`),
       );
       return;
     }
@@ -2291,7 +2399,7 @@ export class WebhookHandlers {
     // Reversals already on the ledger for THIS payment. The link lives in the
     // unique transaction id (see form1098Batch's reversal-link helpers), which
     // is what makes redelivery idempotent without a schema column.
-    const reversalPrefix = refundReversalTransactionId(session.id, '');
+    const reversalPrefix = refundReversalTransactionId(postedAs, '');
     const existingReversals = (
       await db
         .select({ transactionId: payments.transactionId, amount: payments.amount })
@@ -2321,7 +2429,7 @@ export class WebhookHandlers {
       }));
 
     const alreadyReversedRefundIds = new Set<string>(
-      refundFacts.filter((f) => existingTxIds.has(refundReversalTransactionId(session.id, f.id))).map((f) => f.id),
+      refundFacts.filter((f) => existingTxIds.has(refundReversalTransactionId(postedAs, f.id))).map((f) => f.id),
     );
 
     if (refundFacts.length === 0) {
@@ -2372,7 +2480,7 @@ export class WebhookHandlers {
       original,
       chargeId: charge.id,
       reversals,
-      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(session.id, refundId),
+      reversalTransactionIdFor: (refundId) => refundReversalTransactionId(postedAs, refundId),
     });
 
     logger.info('[webhook] Borrower card refund reversed on the note ledger', {

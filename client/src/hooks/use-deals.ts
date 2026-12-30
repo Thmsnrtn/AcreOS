@@ -332,6 +332,7 @@ export function useBulkStageUndo() {
     // moved again after the bulk move; audit of 9ed61f4).
     onSuccess: (data: { restoredCount?: number; errors?: Array<{ id: number; error: string }> }) => {
       queryClient.invalidateQueries({ queryKey: ['/api/deals'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/properties'] }); // undoing a close puts its parcel back too
       const restored = data?.restoredCount ?? 0;
       const skipped = data?.errors?.length ?? 0;
       if (restored === 0) {

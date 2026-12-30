@@ -150,6 +150,35 @@ describe.runIf(realDbAvailable)("uploading a tax list again", () => {
     expect(await upload(AGAIN)).toMatchObject({ duplicatesSkipped: 1, blanksFilled: 0 });
   });
 
+  it("a parcel listed twice in one file is filled from its first line, as the import itself does", async () => {
+    await upload(FIRST);
+    expect(await upload(AGAIN, { ...AGAIN, mailing_address: "900 Second Row Rd", mailing_city: "Tulsa", mailing_state: "OK", mailing_zip: "74101" })).toMatchObject({ duplicatesSkipped: 2, blanksFilled: 1 });
+    expect((await stored())[0]).toMatchObject({ address: "44 Oak St", city: "Dallas", state: "TX" });
+  });
+
+  it("a lead with no note of its parcel's state gets one when the owner turns out to live elsewhere", async () => {
+    await upload(FIRST);
+    await change({ notes: null });
+    const { property_address: _none, ...noProperty } = AGAIN;
+    await upload(noProperty);
+    expect((await stored())[0]).toMatchObject({ state: "TX", notes: "Property State: TN" });
+  });
+
+  it("an edit made while the list uploads is kept", async () => {
+    await upload(FIRST);
+    const [{ id }] = await stored();
+    const { fillBlankLeadFields } = await import("../../server/services/leads/fillBlanks");
+    let filling: Promise<number> = Promise.resolve(0);
+    await db.transaction(async (tx) => {
+      await tx.update(s.leads).set({ acreage: "13" }).where(orm.eq(s.leads.id, id));
+      filling = fillBlankLeadFields(orgId, new Map([[id, { firstName: "", lastName: "SMITH JOHN", acreage: "12.5", taxDelinquentYears: 4 }]]));
+      // Long enough for the fill to have read the lead, if it did not wait for this edit.
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(await filling).toBe(1);
+    expect((await stored())[0]).toMatchObject({ acreage: "13", taxDelinquentYears: 4 });
+  });
+
   it("another organization's lead on the same parcel is not touched", async () => {
     await db.insert(s.leads).values({ organizationId: otherOrg, firstName: "JOHN", lastName: "SMITH", apn: FIRST.parcel_id, county: "Shelby", state: "TN" });
     expect(await upload(AGAIN)).toMatchObject({ successCount: 1, blanksFilled: 0 });

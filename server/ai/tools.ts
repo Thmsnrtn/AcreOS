@@ -57,7 +57,7 @@ import type { PaxSearchRefusalReason, PaxSearchStep } from "../services/paxBrows
 // `appIntents/catalog` would be (catalog imports executeTool from this file).
 import { userHasScope } from "../middleware/roleScope";
 import { scopeForIntent, PII_SCOPES } from "../services/appIntents/intentScopes";
-import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
+import { assignedLeadScopeForUser, newLeadAssigneeForUser } from "../utils/assignedLeadScope";
 import type { LeadViewer } from "../services/noticeLeadScope";
 import { PAX_LEAD_RULES, paxToolReachesLeads, refuseLeadOutsideScope } from "./paxLeadScope";
 // Wave B "Wire the engine" — a lead Pax creates is a lead like any other, and
@@ -1671,7 +1671,7 @@ export const toolDefinitions = {
   },
   get_finance_summary: {
     name: "get_finance_summary",
-    description: "Read-only: what Finance has RECORDED for a period — payments received in two separate books — notes you carry (seller financing: total, principal, interest, fees, late fees) and notes you bought (principal, interest, late fees, with escrow held apart as not income) — and the acquisition/improvement costs entered on properties bought in the period. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Use for 'what did I collect this year' and 'am I profitable' (answer with the recorded figures and the gap).",
+    description: "Read-only: what Finance has RECORDED for a period — payments received in two separate books — notes you carry (seller financing: total, principal, interest, fees, late fees) and notes you bought (principal, interest, late fees, with escrow held apart as not income) — plus assignment fees on contracts assigned to a buyer, by the day the deal closed, and the acquisition/improvement costs entered on properties bought in the period. It does not compute profit (there is no operating-expense ledger); say what is recorded and what is not. Use for 'what did I collect this year' and 'am I profitable' (answer with the recorded figures and the gap).",
     parameters: {
       type: "object",
       properties: {
@@ -2491,6 +2491,7 @@ export async function executeTool(
           type: args.type || "buyer",
           source: leadFence.webSourced ? leadFence.tag : (args.source || "AI Assistant"),
           notes: args.notes || null,
+          assignedTo: await newLeadAssigneeForUser(org, options?.userId),
           status: "new"
         });
         emitLeadCreated(org.id, lead);

@@ -21,7 +21,7 @@ import { estimateClosingCosts } from "./services/closingCostEstimator";
 import { isPropertyClass, PROPERTY_CLASSES } from "@shared/regulatory/transferTax";
 import { routeParam } from "./utils/routeParams";
 import { mapboxToken } from "./utils/mapboxToken";
-import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { leadViewerForRequest, newLeadAssignee } from "./utils/assignedLeadScope";
 import { visiblePage } from "./services/noticeLeadScope";
 import { activityVisibleTo } from "./services/activityForViewer";
 
@@ -90,6 +90,7 @@ export function registerMicroFeatureRoutes(app: Express): void {
         phone: extracted.phone || undefined,
         address: extracted.address || undefined,
         source: "field_capture",
+        assignedTo: await newLeadAssignee(req),
         status: "new",
         type: "seller",
         notes: `Captured from field photo. OCR text: ${extractedText.substring(0, 500)}`,

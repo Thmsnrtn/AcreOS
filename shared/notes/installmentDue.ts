@@ -39,6 +39,14 @@ export function installmentDueCents(note: InstallmentTerms): number {
   return Math.min(centsFromDecimal(note.monthlyPayment), mostOwedCents);
 }
 
+/** What earlier payments already put toward the installment that is due. */
+export interface InstallmentPaid {
+  amountCents: number;
+  interestCents: number;
+}
+
+const NOTHING_PAID: InstallmentPaid = { amountCents: 0, interestCents: 0 };
+
 /**
  * What `count` installments in a row ask for, with none of them paid: the rule
  * above applied `count` times, each against the balance the one before leaves.
@@ -52,7 +60,7 @@ export function installmentDueCents(note: InstallmentTerms): number {
 export function installmentsDueCents(
   note: InstallmentTerms,
   count: number,
-  paid: { amountCents: number; interestCents: number } = { amountCents: 0, interestCents: 0 },
+  paid: InstallmentPaid = NOTHING_PAID,
 ): number {
   const bps = percentToBps(note.interestRate);
   const paymentCents = centsFromDecimal(note.monthlyPayment);
@@ -85,13 +93,17 @@ export interface ScheduledDebitParts {
  * The parts of one autopay debit. Each rounds at the cents boundary on its own
  * and they sum exactly (the W3.3 money rule). A note with nothing left to pay
  * is debited nothing: no fee, no escrow.
+ *
+ * `paid` is what part payments already put toward the installment; only the
+ * rest of it is asked for. The escrow and the service fee are asked for whole:
+ * this debit is the only thing that collects them, so no part payment did.
  */
-export function scheduledDebitParts(note: ScheduledDebitTerms): ScheduledDebitParts {
+export function scheduledDebitParts(note: ScheduledDebitTerms, paid: InstallmentPaid = NOTHING_PAID): ScheduledDebitParts {
   if (centsFromDecimal(note.currentBalance) <= 0) {
     return { installmentCents: 0, escrowCents: 0, serviceFeeCents: 0 };
   }
   return {
-    installmentCents: installmentDueCents(note),
+    installmentCents: installmentsDueCents(note, 1, paid),
     escrowCents: note.taxEscrowEnabled ? centsFromDecimal(note.monthlyTaxEscrow) : 0,
     serviceFeeCents: centsFromDecimal(note.serviceFee),
   };
@@ -102,10 +114,15 @@ export function scheduledDebitParts(note: ScheduledDebitTerms): ScheduledDebitPa
  * parts. The note may have changed since, so the installment is covered first,
  * then escrow, then the service fee (a fee never makes an installment short).
  * Whatever remains stays with the installment: the parts always sum to the
- * amount.
+ * amount. `paid` is the same as above: without it the escrow and the fee of a
+ * debit for the rest of an installment would be recorded as principal.
  */
-export function splitDebitIntoParts(amountCents: number, note: ScheduledDebitTerms): ScheduledDebitParts {
-  const terms = scheduledDebitParts(note);
+export function splitDebitIntoParts(
+  amountCents: number,
+  note: ScheduledDebitTerms,
+  paid: InstallmentPaid = NOTHING_PAID,
+): ScheduledDebitParts {
+  const terms = scheduledDebitParts(note, paid);
   let left = Math.max(0, amountCents - terms.installmentCents);
   const escrowCents = Math.min(Math.max(0, terms.escrowCents), left);
   left -= escrowCents;

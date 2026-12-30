@@ -139,6 +139,24 @@ beforeEach(() => {
 });
 
 describe("T-P1 service — witnessed send", () => {
+  it("dates the notice, its record and its amount by the holder's own day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-15T02:00:00Z") });
+    try {
+      const send = async (timezone: string) => {
+        fake.selectRows.set(organizations, [{ name: "Sunshine Lien Holdings LLC", timezone }]);
+        const { artifact } = await sendTaxRedemptionNotice({ organizationId: ORG, certificateId: CERT_ID, lane: "certified_mail", recordedByUserId: "user-1" });
+        return { html: artifact.html, recorded: callsOn("insert", taxEvents).at(-1)!.values as { eventDate: string } };
+      };
+      const west = await send("America/Los_Angeles");
+      expect(west.html).toContain("2026-07-14");
+      expect(west.html).not.toContain("2026-07-15");
+      expect(west.recorded.eventDate).toBe("2026-07-14");
+      expect((await send("UTC")).recorded.eventDate).toBe("2026-07-15");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("mails through the rail and records the send FROM the provider receipt", async () => {
     const result = await sendTaxRedemptionNotice({
       organizationId: ORG,

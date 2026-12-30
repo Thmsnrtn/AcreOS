@@ -27,6 +27,7 @@ import { NoteScopeChoice, type NoteScopeDraft } from "@/components/notes/NoteSco
 import { servicingArrangementLabel, type ServicingArrangement } from "@shared/notes/servicingArrangement";
 import { type NoteTapeFieldKey, type NoteTapeGroup } from "@shared/notes/noteTapeFields";
 import { useNoteTapeFields } from "@/lib/note-tape-fields";
+import { readCsvFile } from "@shared/csv/decodeCsvText";
 
 type Mapping = Partial<Record<NoteTapeFieldKey, number | null>>;
 type Overrides = Record<string, Partial<Record<NoteTapeFieldKey, string>>>;
@@ -111,7 +112,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
 
   async function chooseFile(f: File | null) {
     if (!f) return;
-    const text = await f.text();
+    const text = await readCsvFile(f);
     setFile({ name: f.name, text });
     setOverrides({});
     setExcluded(new Set());

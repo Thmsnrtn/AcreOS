@@ -5,6 +5,7 @@ import { answerDealWriteRefusal } from "./utils/dealWriteRefusal";
 import { answerWriteFailure } from "./utils/writeFailure";
 import { ChecklistTargetNotFoundError, HandoffIncompleteError } from "./storage/checklistErrors";
 import { ForeignReferenceError } from "./storage/ownedReferences";
+import { settleParcelAfterAssignment } from "./storage/parcelAtClose";
 import { paxTurnScope } from "./services/paxTurnContext";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
 import { fraudGateRefusal, sealWireAttestation, stampWireConfirmation, withdrawWireConfirmation } from "./services/closingEvidence";
@@ -665,6 +666,9 @@ export function registerDealRoutes(app: Express): void {
         .returning();
       if (!updated) return Errors.notFound(res, "Assignment");
 
+      // Signed after the deal had closed: the parcel follows (never throws).
+      if (updated.status === "signed" && beforeAssignment?.status !== "signed") await settleParcelAfterAssignment(org.id, updated.dealId);
+
       // Audit Wave 1 (wholesaler beta→core) — deal.assignment_pending. An
       // assignment genuinely reaching "sent_for_signature" is the pending-signature
       // moment the template handles. Resolve the deal→property join for the honest
@@ -989,26 +993,6 @@ export function registerDealRoutes(app: Express): void {
         } catch { /* non-fatal */ }
       }
 
-      // Push notification when deal is accepted (T61)
-      if (validated.status === "accepted" && existingDeal.status !== "accepted") {
-        setImmediate(async () => {
-          try {
-            const { notifyDealAccepted } = await import("./services/pushNotificationService");
-            const user = req.user;
-            const userId = user?.id ?? user?.id;
-            if (userId) {
-              const property = await storage.getProperty(org.id, deal.propertyId);
-              await notifyDealAccepted(
-                org.id,
-                userId,
-                deal.id,
-                (property as any)?.address || `Property #${deal.propertyId}`
-              );
-            }
-          } catch (_) {}
-        });
-      }
-      
       res.json(deal);
     } catch (err) {
       // The deal moved on between this route's read and the write: the

@@ -29,7 +29,7 @@ import { calendarDaysUntil, formatCalendarDate, formatCalendarDateLong } from "@
 // Statement PDFs are rendered on the server (BD-1): the portal asks
 // /api/borrower/statements/generate?format=pdf and downloads the result.
 // jsPDF no longer ships to the browser at all.
-import { BORROWER_LINK_HEADER, type BorrowerPortalLoan, type BorrowerPortalMessage } from "@shared/notes/borrowerPortalView";
+import { AMOUNT_DUE_CHANGED, BORROWER_LINK_HEADER, PAYMENT_UNCONFIRMED, type BorrowerPortalLoan, type BorrowerPortalMessage, type BorrowerPortalPaying } from "@shared/notes/borrowerPortalView";
 import { LegalDocReadAloud } from "@/components/LegalDocReadAloud";
 import { StatementsPanel } from "@/components/borrower/StatementsPanel";
 // The S-1 borrower letter (P2-6 S2) loads only when its tab is opened: a
@@ -50,6 +50,7 @@ type AutopayStatus = {
   nextPaymentDate: string | null;
   mandate: {
     armed: boolean;
+    accountDisconnected: boolean;
     status: "none" | "pending" | "active" | "revoked" | "invalid" | "superseded";
     bankName: string | null;
     accountLast4: string | null;
@@ -702,7 +703,7 @@ function BorrowerDashboard({
         const data = await res.json();
         setPaymentStatusMessage({
           type: 'error',
-          message: (data.message || "We couldn't verify your payment yet.") + " If you were charged, your lender will reconcile it within 24 hours — you don't need to pay again.",
+          message: data.error === PAYMENT_UNCONFIRMED ? data.message : (data.message || "We couldn't verify your payment yet.") + " If you were charged, your lender will reconcile it within 24 hours — you don't need to pay again.",
         });
       }
     } catch (err) {
@@ -715,7 +716,7 @@ function BorrowerDashboard({
     }
   };
   
-  const handleMakePayment = async (dollars: number) => {
+  const handleMakePayment = async (dollars: number, paying: BorrowerPortalPaying) => {
     // Nothing owed is nothing to charge. The server reads an amount of 0 as
     // "not given" and would charge the full monthly payment.
     if (dollars <= 0) return;
@@ -725,7 +726,7 @@ function BorrowerDashboard({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', [BORROWER_LINK_HEADER]: linkToken },
-        body: JSON.stringify({ amount: dollars }),
+        body: JSON.stringify({ amount: dollars, paying }),
       });
       
       if (res.ok) {
@@ -735,6 +736,18 @@ function BorrowerDashboard({
         }
       } else {
         const data = await res.json();
+        if (data.error === AMOUNT_DUE_CHANGED) {
+          // Show the new amount before anything is charged; paying it is the
+          // borrower's next click, never ours.
+          const refreshed = await refreshLoan();
+          setPaymentStatusMessage({
+            type: 'error',
+            message: refreshed
+              ? "The amount due changed while this page was open, so no card was charged. The new amount is shown below. Check it, then choose Pay again."
+              : "The amount due changed while this page was open, so no card was charged. Reload this page to see the new amount.",
+          });
+          return;
+        }
         setPaymentStatusMessage({
           type: 'error',
           message: (data.message || "We couldn't start your payment right now.") + " No card was charged — please try again.",
@@ -1212,7 +1225,7 @@ function BorrowerDashboard({
                 <Button
                   size="lg"
                   className="w-full sm:w-auto text-lg px-8 py-6"
-                  onClick={() => handleMakePayment(amountDueDollars)}
+                  onClick={() => handleMakePayment(amountDueDollars, "payment")}
                   disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
                   data-testid="button-make-payment"
                   variant={autopayEnabled && autopayArmed ? "outline" : "default"}
@@ -1229,7 +1242,7 @@ function BorrowerDashboard({
                     size="lg"
                     variant="outline"
                     className="w-full sm:w-auto tabular-nums"
-                    onClick={() => handleMakePayment(catchUp.amountCents / 100)}
+                    onClick={() => handleMakePayment(catchUp.amountCents / 100, "catch_up")}
                     disabled={isProcessingPayment || paymentsClosed}
                     data-testid="button-pay-catch-up"
                   >
@@ -1354,7 +1367,9 @@ function BorrowerDashboard({
                       <Skeleton className="h-5 w-24 mt-1" />
                     ) : (
                       <p className="text-sm font-medium" data-testid="text-autopay-status">
-                        {autopayEnabled && autopayArmed
+                        {autopayStatus?.mandate.accountDisconnected
+                          ? 'Stopped'
+                          : autopayEnabled && autopayArmed
                           ? 'Enabled'
                           : autopayEnabled
                             ? 'On — not yet collecting'
@@ -1404,6 +1419,18 @@ function BorrowerDashboard({
                     </>
                   )}
                 </p>
+              )}
+              {autopayStatus?.mandate.accountDisconnected && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mt-2 px-0"
+                  onClick={() => submitAutopayToggle(false)}
+                  disabled={isTogglingAutopay}
+                  data-testid="button-withdraw-autopay"
+                >
+                  Withdraw my old bank authorization
+                </Button>
               )}
             </CardContent>
           </Card>
@@ -1551,7 +1578,7 @@ function BorrowerDashboard({
                       subtitle="Once your first payment goes through, it shows up here with exactly how it was applied — principal, interest, and your new balance."
                       cta={{
                         label: "Make my first payment",
-                        onClick: () => handleMakePayment(amountDueDollars),
+                        onClick: () => handleMakePayment(amountDueDollars, "payment"),
                         "data-testid": "empty-payments-pay",
                       }}
                       actionIcon={null}
@@ -2087,7 +2114,7 @@ function BorrowerDashboard({
           <Button
             variant="ghost"
             className="flex flex-col items-center gap-1 h-auto py-2 min-h-14"
-            onClick={() => handleMakePayment(amountDueDollars)}
+            onClick={() => handleMakePayment(amountDueDollars, "payment")}
             disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
             data-testid="mobile-button-pay"
           >

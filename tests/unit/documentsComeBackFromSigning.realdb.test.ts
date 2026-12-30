@@ -104,6 +104,7 @@ describe.runIf(realDbAvailable)("a document comes back from signing — real dat
 
   it("nobody has signed: the links stop, and the document is filed as cancelled", async () => {
     const x = await outForSignature();
+    expect((await open(x.links[0])).body.organization, "the signing page names who sent it").toEqual({ name: tag });
     const r = await withdraw(x.id);
     expect(r.status, r.text).toBe(200);
     expect(r.body.document.status).toBe("cancelled");

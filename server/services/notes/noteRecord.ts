@@ -126,6 +126,7 @@ const TERM_FIELDS: Array<[NoteTapeFieldKey, keyof typeof acquiredNotes.$inferSel
 ];
 const YIELD_FIELDS: Array<[NoteTapeFieldKey, keyof typeof acquiredNotes.$inferSelect]> = [
   ["remainingTermMonths", "remainingTermMonths"],
+  ["paymentEscrow", "paymentEscrowCents"],
   ["balloonAmount", "balloonAmountCents"],
   ["balloonDate", "balloonDate"],
   ["paidThroughDate", "paidThroughDate"],

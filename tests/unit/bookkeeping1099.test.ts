@@ -41,6 +41,8 @@ vi.mock("../../server/db", () => {
 
 // configManager.decryptValue is exercised — feed a no-op stub so we don't
 // need real AES keys in CI. We treat ciphertext as plaintext.
+// 2026-12-28: the report's year is the lender's, so it asks for their time zone.
+vi.mock("../../server/utils/orgTimeZone", () => ({ resolveOrgTimeZone: async () => "UTC" }));
 vi.mock("../../server/services/configManager", () => ({
   decryptValue: (s: string) => s,
 }));

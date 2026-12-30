@@ -36,7 +36,7 @@ const st = vi.hoisted(() => ({
 
 const stripe = vi.hoisted(() => ({
   refundsCreate: vi.fn(async (_params: unknown, _opts: unknown) => ({ id: "re_1" })),
-  subscriptionsCancel: vi.fn(async (_id: string) => ({})),
+  subscriptionsCancel: vi.fn(async (id: string) => ({ id, status: "canceled" })),
 }));
 const spies = vi.hoisted(() => ({
   askFounder: vi.fn(async (_i: unknown) => ({ askId: 1, pagerFired: false, pagerEventId: null, deduped: false })),
@@ -283,7 +283,7 @@ beforeEach(() => {
   stripe.refundsCreate.mockReset();
   stripe.refundsCreate.mockResolvedValue({ id: "re_1" });
   stripe.subscriptionsCancel.mockReset();
-  stripe.subscriptionsCancel.mockResolvedValue({});
+  stripe.subscriptionsCancel.mockImplementation(async (id: string) => ({ id, status: "canceled" }));
   for (const s of [spies.askFounder, spies.sendEmail, spies.auditLog, spies.history, spies.createSystemAlert, spies.updateOrganization, spies.logSubscriptionEvent, spies.loggedErrors]) s.mockClear();
 });
 
@@ -315,7 +315,8 @@ describe("guarantee-eligible first charge → processed end-to-end, at any amoun
       expect.objectContaining({ action: "billing.refund_issued", target: { type: "billing", id: 7 }, metadata: expect.objectContaining({ op: "auto_refund", amountCents, stripeRefundId: "re_1", refundRequestId: row.id }) }),
     );
     // Ledger effects live in the charge.refunded webhook: the executor posts none.
-    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests"]));
+    // (2026-12-30: a plan that ends also closes its open dunning events.)
+    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests", "dunning_events"]));
     // And the customer is not told about a dollar rule.
     if (r.kind === "recorded") expect(r.message).not.toMatch(/\$50|over \$|manual approval/i);
   }
@@ -697,7 +698,8 @@ describe("credits hook — S2 settles nothing, shows the founder the position", 
     // No money moved and no credit state changed.
     expect(st.tables["credit_transactions"] ?? []).toHaveLength(0);
     expect(spies.updateOrganization.mock.calls.every(([, u]) => !("creditBalance" in u))).toBe(true);
-    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests"]));
+    // (2026-12-30: a plan that ends also closes its open dunning events.)
+    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests", "dunning_events"]));
   });
 
   it("an org with no credit balance → nothing to settle, no noise", async () => {

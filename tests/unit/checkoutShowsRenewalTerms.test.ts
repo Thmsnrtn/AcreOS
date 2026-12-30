@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 const H = vi.hoisted(() => ({ cfg: [] as any[] }));
 vi.mock("../../server/stripeClient", () => ({
-  getUncachableStripeClient: async () => ({ checkout: { sessions: { create: async (cfg: any) => { H.cfg.push(cfg); return { url: "u" }; } } } }),
+  getUncachableStripeClient: async () => ({ checkout: { sessions: { create: async (cfg: any) => { H.cfg.push(cfg); return { url: "u" }; }, list: async () => ({ data: [], has_more: false }) } } }),
 }));
 import { StripeService } from "../../server/stripeService";
 

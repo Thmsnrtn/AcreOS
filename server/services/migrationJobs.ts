@@ -84,6 +84,7 @@ import { tellTeamLeadsImported } from "./teamNotices";
 import { DATA_IMPORT_JOB_MAX_ROWS } from "@shared/product-limits";
 import { clock } from "../utils/clock";
 import { liveProperty } from "../storage/liveBook";
+import { decodeCsvText } from "@shared/csv/decodeCsvText";
 
 const deflateRaw = promisify(zlib.deflateRaw);
 
@@ -296,7 +297,7 @@ export async function createImportJob(input: {
   // Pre-scan CSV for total rows and reject too-large uploads early.
   let totalRows = 0;
   if (input.kind !== "documents") {
-    const csvString = input.payload.toString("utf8");
+    const csvString = decodeCsvText(input.payload);
     const parsed = parseCSV(csvString);
     if (parsed.length > MAX_IMPORT_ROWS) throw new ImportTooLargeError(parsed.length);
     totalRows = parsed.length;
@@ -349,11 +350,12 @@ export async function createExportJob(input: {
 export type ImportJobSummary = Omit<ImportJob, "payloadBytes">;
 const { payloadBytes: _payloadBytes, ...IMPORT_JOB_SUMMARY_COLUMNS } = getTableColumns(importJobs);
 
-export async function getImportJob(orgId: number, jobId: number): Promise<ImportJobSummary | null> {
+/** `startedBy`: only a job that person started. */
+export async function getImportJob(orgId: number, jobId: number, startedBy?: string): Promise<ImportJobSummary | null> {
   const [job] = await db
     .select(IMPORT_JOB_SUMMARY_COLUMNS)
     .from(importJobs)
-    .where(and(eq(importJobs.id, jobId), eq(importJobs.organizationId, orgId)))
+    .where(and(eq(importJobs.id, jobId), eq(importJobs.organizationId, orgId), startedBy === undefined ? undefined : eq(importJobs.userId, startedBy)))
     .limit(1);
   return job ?? null;
 }
@@ -370,11 +372,11 @@ export async function getExportJob(orgId: number, jobId: number): Promise<Export
   return job ?? null;
 }
 
-export async function listImportJobs(orgId: number, limit = 25): Promise<ImportJobSummary[]> {
+export async function listImportJobs(orgId: number, limit = 25, startedBy?: string): Promise<ImportJobSummary[]> {
   return db
     .select(IMPORT_JOB_SUMMARY_COLUMNS)
     .from(importJobs)
-    .where(eq(importJobs.organizationId, orgId))
+    .where(and(eq(importJobs.organizationId, orgId), startedBy === undefined ? undefined : eq(importJobs.userId, startedBy)))
     .orderBy(sql`${importJobs.createdAt} DESC`)
     .limit(limit);
 }
@@ -578,7 +580,7 @@ export async function runImportJob(job: ImportJob): Promise<void> {
     }
 
     // CSV-shaped imports: leads / properties / deals / notes
-    const csvData = parseCSV(payload.toString("utf8"));
+    const csvData = parseCSV(decodeCsvText(payload));
     const total = csvData.length;
     let success = 0;
     let errorCount = 0;
@@ -731,7 +733,7 @@ async function processCommunicationsImport(
   duplicatesSkipped: number;
   errors: Array<{ row: number; error: string }>;
 }> {
-  const rows = parseCSV(payload.toString("utf8"));
+  const rows = parseCSV(decodeCsvText(payload));
   let success = 0;
   let errorCount = 0;
   const errorSamples: Array<{ row: number; error: string }> = [];

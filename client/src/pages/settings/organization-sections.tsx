@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/empty-state";
 import { useToast } from "@/hooks/use-toast";
 import { usd, formatDate } from "@/lib/format";
 import { Target, Calendar, Plus, X, Loader2 } from "lucide-react";
+import { dayForInput, todayForInput } from "@/lib/calendar-date";
 
 interface GoalPayload {
   label: string;
@@ -43,8 +44,8 @@ export function GoalsSettings() {
     label: "",
     goalType: "deals_closed",
     targetValue: "",
-    periodStart: new Date().toISOString().slice(0, 10),
-    periodEnd: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    periodStart: todayForInput(),
+    periodEnd: dayForInput(90),
   });
 
   const { data: goals = [], isLoading, isError, error, refetch, isRefetching } = useQuery<any[]>({
@@ -57,7 +58,7 @@ export function GoalsSettings() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/goals"] });
       setShowForm(false);
-      setForm({ label: "", goalType: "deals_closed", targetValue: "", periodStart: new Date().toISOString().slice(0, 10), periodEnd: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) });
+      setForm({ label: "", goalType: "deals_closed", targetValue: "", periodStart: todayForInput(), periodEnd: dayForInput(90) });
       toast({ title: "Goal created", description: "Your new goal has been saved." });
     },
     onError: (err: any) =>

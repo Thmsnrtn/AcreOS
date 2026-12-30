@@ -167,6 +167,11 @@ vi.mock("../../server/storage", () => ({
         ? { organizationId: orgId, provider, credentials: { stripeConnectAccountId: accountId } }
         : undefined;
     }),
+    // 2026-12-28: an account the org used to have connected counts too; this org never had another.
+    getStripeAccountsEverConnected: vi.fn(async (orgId: number) => {
+      const accountId = state.ownAccounts.get(orgId);
+      return accountId ? [accountId] : [];
+    }),
     deleteOrganizationIntegration: vi.fn(async () => undefined),
   },
   db: {},
@@ -195,6 +200,11 @@ vi.mock("../../server/services/notes/servicedLateFees", async (orig) => ({
     return { assessed: true, alreadyExisted: false, feeCents: 2500, reason: "test" };
   },
   outstandingServicedLateFeesCents: async () => 2500,
+}));
+// 2026-12-28: a paid session the org's own account sent and nothing could take is told to the lender.
+const TOLD = vi.hoisted(() => ({ list: [] as Array<{ organizationId: number; sessionId: string }> }));
+vi.mock("../../server/services/lenderStripeNotices", () => ({
+  tellLenderPaymentNotRecorded: async (p: { organizationId: number; sessionId: string }) => void TOLD.list.push(p),
 }));
 vi.mock("../../server/services/activation", () => ({ recordActivationEventAsync: vi.fn() }));
 vi.mock("../../server/stripeClient", () => ({
@@ -255,6 +265,7 @@ describe("DEFECT-0116 — Payment Link payments post through the one rule, keyed
   beforeEach(() => {
     resetState();
     LEDGER.assessed = [];
+    TOLD.list = [];
   });
 
   it("(1) a note_payment Checkout Session posts ONE row keyed on the session, cents-split, and emits payment.received", async () => {
@@ -284,6 +295,7 @@ describe("DEFECT-0116 — Payment Link payments post through the one rule, keyed
   it("(2) the same session arriving on a DIFFERENT connected account posts nothing", async () => {
     await fire(connectEvent("checkout.session.completed", linkSession(), "acct_someone_else"));
     expect(state.payments.size).toBe(0);
+    expect(TOLD.list).toEqual([]);
     expect(state.updateNoteCalls).toHaveLength(0);
     expect(state.events).toHaveLength(0);
   });
@@ -296,6 +308,7 @@ describe("DEFECT-0116 — Payment Link payments post through the one rule, keyed
   it("(2c) a session naming a note the org does not have posts nothing", async () => {
     await fire(connectEvent("checkout.session.completed", linkSession({ metadata: { organizationId: "5", noteId: "78", paymentType: "note_payment" } })));
     expect(state.payments.size).toBe(0);
+    expect(TOLD.list).toMatchObject([{ organizationId: 5, sessionId: "cs_link_1" }]);
   });
 
   it("(3) payment_intent.succeeded for a note_payment PaymentIntent no longer posts anything", async () => {

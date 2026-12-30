@@ -109,15 +109,40 @@ describe("the record-payment dialog on a bought note", () => {
     expect(posts).toEqual([expect.objectContaining({ unappliedCents: -40_000, principalCents: 30_000, interestCents: 10_000 })]);
   });
 
-  it("a bounce says which payment is due now, and offers only payments that brought cash in", async () => {
+  it("says when a payment will close the note, and that it did", async () => {
+    const says = () => document.body.querySelector('[data-testid="record-payment-closes-note"]')?.textContent;
+    replies = [{ status: 201, body: { nextPaymentDate: null, status: "paid_off" } }];
+    await type("b-principal", "49999.99");
+    expect(says()).toBeUndefined();
+    await type("b-principal", "50000");
+    expect(says()).toBe("This clears the balance, so the note will be marked paid off.");
+    await press();
+    expect(posts).toEqual([expect.objectContaining({ paymentType: "regular", principalCents: 5_000_000 })]);
+    expect(toasts).toEqual([{ title: "Payment recorded", description: "Regular payment logged. The note is now paid off." }]);
+  });
+
+  // 2026-12-28: "Apply held funds" (pay-2) used to be left out of this list, so
+  // a part payment that bounced after it was applied could not be recorded.
+  it("a bounce says which payment is due now, and names a held-funds entry by what it drew", async () => {
     replies = [{ status: 201, body: { nextPaymentDate: "2026-11-01" } }];
     await choose("nsf_reversal");
-    expect(document.body.querySelector('option[value="pay-2"]')).toBeNull();
+    expect(document.body.querySelector('option[value="pay-2"]')?.textContent).toBe("2026-11-01 · $400.00 · held funds applied");
     await choose("pay-1");
     await press();
     expect(posts[0]).toMatchObject({ paymentType: "nsf_reversal", originalPaymentId: "pay-1" });
     expect(posts[0]).not.toHaveProperty("paidThroughDate");
     expect(toasts).toEqual([{ title: "Bounced payment reversed", description: expect.stringMatching(/next payment due is now Nov 1, 2026/) }]);
+  });
+
+  it("taking back held funds says the money is held again, not that a payment bounced", async () => {
+    replies = [{ status: 201, body: { nextPaymentDate: "2026-11-01" } }];
+    await choose("nsf_reversal");
+    expect(document.body.textContent).toContain('reverse the "Apply held funds" entry first');
+    await choose("pay-2");
+    expect(document.body.textContent).toContain("The money goes back to held funds and comes off the loan.");
+    await press();
+    expect(posts[0]).toMatchObject({ paymentType: "nsf_reversal", originalPaymentId: "pay-2" });
+    expect(toasts).toEqual([{ title: "Held funds put back", description: "$400.00 is held again. The next payment due is now Nov 1, 2026." }]);
   });
 
   it("when the server can't tell what the note was paid through, it asks for the date and sends it", async () => {

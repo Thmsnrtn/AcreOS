@@ -21,7 +21,7 @@
  * and never reaches Stripe or any ACH rail.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   submitDebitForNote,
   submitDueDebits,
@@ -32,6 +32,7 @@ import {
   idempotencyKeyFor,
   periodKeyForDueDate,
   scheduledDebitAmountCents,
+  buildAchPaymentReceivedEventData,
   buildAuthorizationText,
   MAX_ATTEMPTS_PER_PERIOD,
   type AchAutopayDeps,
@@ -39,17 +40,20 @@ import {
   type AchProcessor,
   type AutopayNote,
   type ClaimAttemptInput,
+  type FindDebitInput,
   type PostSettlementInput,
   type PostSettlementResult,
   type PostReversalInput,
   type PostReversalResult,
   type ProcessorDebitState,
   type SubmitDebitInput,
+  type SubmitDebitResult,
 } from "../../server/services/achAutopay";
 import { classifyAchReturn } from "../../server/services/actumProcessing";
 import type { AchDebitAttempt, AchMandate } from "../../shared/schema/ach-autopay";
 import type { ServicingPhase } from "../../server/services/borrower/servicingPhase";
 import type { CardCheckoutState } from "../../server/services/borrower/cardCheckoutGuard";
+import type { LedgerRow } from "../../server/services/notes/servicedPaymentAllocation";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Fixtures
@@ -57,6 +61,8 @@ import type { CardCheckoutState } from "../../server/services/borrower/cardCheck
 
 const NOW = new Date("2026-08-01T12:00:00.000Z");
 const DUE = new Date("2026-08-01T00:00:00.000Z");
+/** An hour on: any request made at NOW has long been answered or lost. */
+const LATER = new Date("2026-08-01T13:00:00.000Z");
 
 function makeNote(overrides: Partial<AutopayNote> = {}): AutopayNote {
   return {
@@ -97,6 +103,7 @@ function makeMandate(overrides: Partial<AchMandate> = {}): AchMandate {
     accountType: "checking",
     authorizationText: "I authorize…",
     authorizationTextVersion: "2026-07-29.v1",
+    authorizationChallengeId: null,
     authorizationMethod: "web",
     agreedAt: new Date("2026-07-20T00:00:00.000Z"),
     agreedIpAddress: "203.0.113.9",
@@ -189,6 +196,12 @@ class FakeStore implements AchAutopayStore {
     return this.mandates.find((m) => m.noteId === noteId && m.status === "active") ?? null;
   }
 
+  /** The lender's connected Stripe account now; null after a disconnect. */
+  connectedAccountId: string | null = "acct_test";
+  async getConnectedAccountId(): Promise<string | null> {
+    return this.connectedAccountId;
+  }
+
   async getMandateById(mandateId: number): Promise<AchMandate | null> {
     return this.mandates.find((m) => m.id === mandateId) ?? null;
   }
@@ -222,9 +235,13 @@ class FakeStore implements AchAutopayStore {
   slotClears: Array<{ noteId: number; sessionId: string; cleared: boolean }> = [];
 
   async readNoteAfterClaim(noteId: number, organizationId: number) {
-    const n = this.notes.find((x) => x.id === noteId && x.organizationId === organizationId);
-    if (!n) return null;
-    return { pendingCheckoutSessionId: n.pendingCheckoutSessionId ?? null, nextPaymentDate: n.nextPaymentDate };
+    return this.notes.find((x) => x.id === noteId && x.organizationId === organizationId) ?? null;
+  }
+
+  /** The note's payments, newest first as the real read returns them. */
+  ledger: LedgerRow[] = [];
+  async readNoteLedger(): Promise<LedgerRow[]> {
+    return [...this.ledger];
   }
 
   async clearPendingCheckout(noteId: number, organizationId: number, sessionId: string): Promise<boolean> {
@@ -257,14 +274,14 @@ class FakeStore implements AchAutopayStore {
     this.patch(attemptId, { status: "failed", failureReason });
   }
 
-  async markAttemptCanceled(attemptId: number, reason: string) {
-    this.patch(attemptId, { status: "canceled", failureReason: reason });
-  }
-
   async listInFlightAttempts(limit: number): Promise<AchDebitAttempt[]> {
     return this.attempts
       .filter((a) => ["created", "submitted", "processing"].includes(a.status))
       .slice(0, limit);
+  }
+
+  async findAttemptByPaymentIntent(paymentIntentId: string): Promise<AchDebitAttempt | null> {
+    return this.attempts.find((a) => a.processorPaymentIntentId === paymentIntentId) ?? null;
   }
 
   async recordReturn(input: {
@@ -306,7 +323,7 @@ class FakeStore implements AchAutopayStore {
   async postReversal(input: PostReversalInput): Promise<PostReversalResult> {
     this.reversalsPosted += 1;
     this.events.push("postReversal");
-    return { reversalPaymentId: 900, created: true };
+    return { reversalPaymentId: 900, created: true, dueAgainOn: null };
   }
 
   async setMandateStatus(mandateId: number, status: "revoked" | "invalid") {
@@ -336,9 +353,24 @@ class FakeProcessor implements AchProcessor {
   submissions: SubmitDebitInput[] = [];
   nextState: ProcessorDebitState = { state: "pending" };
   states: ProcessorDebitState[] = [];
+  /** The debits that exist at the processor, whether or not we heard back. */
+  debits = new Map<string, ProcessorDebitState>();
+  /** "lost": the debit is made and the answer never arrives. "unsent": nothing is made. */
+  line: "up" | "lost" | "unsent" | "down" = "up";
+  finds: FindDebitInput[] = [];
 
-  async submitDebit(input: SubmitDebitInput) {
+  async findDebit(input: FindDebitInput) {
+    this.finds.push(input);
+    if (this.line === "down") throw new Error("connection refused");
+    const key = `${input.noteId}|${input.periodKey}|${input.attemptNumber}`;
+    const state = this.debits.get(key);
+    return state ? { paymentIntentId: `pi_found_${key}`, state } : null;
+  }
+
+  async submitDebit(input: SubmitDebitInput): Promise<SubmitDebitResult> {
     this.submissions.push(input);
+    if (this.line !== "unsent") this.debits.set(`${input.metadata.noteId}|${input.metadata.periodKey}|${input.metadata.attemptNumber}`, this.nextState);
+    if (this.line !== "up") return { ok: false, error: "socket hang up", failureCode: null, answer: "none" };
     // Stripe returns the SAME PaymentIntent for a replayed idempotency key.
     return {
       ok: true as const,
@@ -382,6 +414,8 @@ function makeDeps(store: FakeStore, processor: FakeProcessor, simulated = false)
       store.events.push("emit");
       emitted.push({ paymentId: event.paymentId });
     },
+    tellLender: async () => undefined,
+    tellLenderAutopayStopped: async () => undefined,
     isSimulated: () => simulated,
     now: () => NOW,
     emitted,
@@ -395,11 +429,15 @@ describe("ACH autopay — pure helpers", () => {
     expect(periodKeyForDueDate(DUE)).toBe("2026-08-01");
   });
 
-  it("builds a deterministic idempotency key per (note, period, attempt)", () => {
-    expect(idempotencyKeyFor(42, "2026-08-01", 1)).toBe("ach:note:42:2026-08-01:a1");
+  // (2026-12-28) The amount is part of the key: a debit prepared again after a
+  // part payment asks for less, and the processor refuses a key replayed with
+  // a different amount.
+  it("builds a deterministic idempotency key per (note, period, attempt, amount)", () => {
+    expect(idempotencyKeyFor(42, "2026-08-01", 1, 102_500)).toBe("ach:note:42:2026-08-01:a1:102500");
+    expect(idempotencyKeyFor(42, "2026-08-01", 1, 62_500)).toBe("ach:note:42:2026-08-01:a1:62500");
     // The attempt number is part of the key — a permitted re-presentment is a
     // DIFFERENT debit, not a retry of the same one.
-    expect(idempotencyKeyFor(42, "2026-08-01", 2)).toBe("ach:note:42:2026-08-01:a2");
+    expect(idempotencyKeyFor(42, "2026-08-01", 2, 102_500)).toBe("ach:note:42:2026-08-01:a2:102500");
   });
 
   it("sums payment + service fee + escrow with independent cent rounding", () => {
@@ -475,6 +513,7 @@ describe("ACH autopay — a debit requires a stored authorization", () => {
     const result = evaluateDebitEligibility({
       note: makeNote(),
       mandate: makeMandate({ status: "revoked" }),
+      connectedAccountId: "acct_test",
       amountCents: 102_500,
       now: NOW,
       priorAttempts: 0,
@@ -486,6 +525,7 @@ describe("ACH autopay — a debit requires a stored authorization", () => {
     const result = evaluateDebitEligibility({
       note: makeNote({ id: 42 }),
       mandate: makeMandate({ noteId: 43 }),
+      connectedAccountId: "acct_test",
       amountCents: 102_500,
       now: NOW,
       priorAttempts: 0,
@@ -647,14 +687,15 @@ describe("ACH autopay — IDEMPOTENCY: exactly one debit per (note, period)", ()
 
   it("replays the SAME idempotency key to the processor as the claimed row carries", async () => {
     await submitDebitForNote(deps, note, NOW);
-    expect(processor.submissions[0].idempotencyKey).toBe("ach:note:42:2026-08-01:a1");
+    expect(processor.submissions[0].idempotencyKey).toBe("ach:note:42:2026-08-01:a1:102500");
     expect(store.attempts[0].idempotencyKey).toBe(processor.submissions[0].idempotencyKey);
   });
 
-  it("a CRASH between claim and submit is recovered as a cancel, not a second live debit", async () => {
+  it("a CRASH between claim and submit is looked up, given back, and tried again", async () => {
     // Reconciliation sees a `created` attempt with no PaymentIntent — the exact
-    // residue of a crash after the claim. It must cancel the claim (so the
-    // period is not wedged) and must never invent a settlement.
+    // residue of a crash after the claim. It must ask the processor, give the
+    // claim back when there is no debit (so the period is not wedged), and
+    // must never invent a settlement.
     const { reconcileInFlightDebits } = await import("../../server/services/achAutopay");
     await store.claimAttempt({
       organizationId: note.organizationId,
@@ -662,17 +703,78 @@ describe("ACH autopay — IDEMPOTENCY: exactly one debit per (note, period)", ()
       mandateId: 5,
       periodKey: "2026-08-01",
       attemptNumber: 1,
-      idempotencyKey: idempotencyKeyFor(note.id, "2026-08-01", 1),
+      idempotencyKey: idempotencyKeyFor(note.id, "2026-08-01", 1, 102_500),
       amountCents: 102_500,
       dueDate: DUE,
       retryOfAttemptId: null,
     });
 
-    await reconcileInFlightDebits(deps);
+    // Just claimed: the request that made it may still be under way.
+    expect(await reconcileInFlightDebits(deps)).toMatchObject({ stillPending: 1, released: 0 });
+    expect(processor.finds).toHaveLength(0);
 
-    expect(store.attempts[0].status).toBe("canceled");
+    // (2026-12-29) It used to be marked canceled with "No debit was created",
+    // without asking, and the month was never tried again.
+    const later = { ...deps, now: () => LATER };
+    expect(await reconcileInFlightDebits(later)).toMatchObject({ checked: 1, released: 1, errors: 0 });
+    expect(processor.finds).toEqual([{
+      processorAccountId: "acct_test", processorCustomerId: "cus_test", claimedAt: NOW, noteId: note.id, periodKey: "2026-08-01", attemptNumber: 1,
+    }]);
+    expect(store.attempts).toHaveLength(0);
     expect(store.postedTransactionIds.size).toBe(0);
     expect(processor.submissions).toHaveLength(0);
+    expect((await submitDebitForNote(later, note, LATER)).status).toBe("submitted");
+  });
+
+  it("the bank took the debit and the answer was lost: it is found, posted once, and never taken twice", async () => {
+    const { reconcileInFlightDebits } = await import("../../server/services/achAutopay");
+    processor.line = "lost";
+    expect(await submitDebitForNote(deps, note, NOW)).toMatchObject({ status: "error", reason: "processor_unconfirmed" });
+    expect(store.attempts[0]).toMatchObject({ status: "created", processorPaymentIntentId: null });
+
+    processor.line = "up";
+    const later = { ...deps, now: () => LATER };
+    expect(await submitDebitForNote(later, note, LATER)).toMatchObject({ status: "refused", reason: "already_attempted" });
+    expect(processor.submissions).toHaveLength(1);
+
+    processor.debits.set("42|2026-08-01|1", { state: "succeeded", chargeId: "ch_1" });
+    expect(await reconcileInFlightDebits(later)).toMatchObject({ settled: 1, released: 0 });
+    expect(store.attempts[0]).toMatchObject({ status: "succeeded", processorPaymentIntentId: "pi_found_42|2026-08-01|1", submittedAt: NOW });
+    expect(store.postedTransactionIds.size).toBe(1);
+    expect(processor.submissions).toHaveLength(1);
+  });
+
+  it("the request never arrived: the claim is given back and the next cycle debits once", async () => {
+    const { reconcileInFlightDebits } = await import("../../server/services/achAutopay");
+    processor.line = "unsent";
+    await submitDebitForNote(deps, note, NOW);
+    processor.line = "up";
+    const later = { ...deps, now: () => LATER };
+    expect(await reconcileInFlightDebits(later)).toMatchObject({ released: 1 });
+    expect(await submitDebitForNote(later, note, LATER)).toMatchObject({ status: "submitted", attemptNumber: 1 });
+  });
+
+  it("the processor can't be asked: nothing is decided, and nothing new is taken", async () => {
+    const { reconcileInFlightDebits } = await import("../../server/services/achAutopay");
+    processor.line = "down";
+    await submitDebitForNote(deps, note, NOW);
+    const later = { ...deps, now: () => LATER };
+    expect(await reconcileInFlightDebits(later)).toMatchObject({ errors: 1, released: 0, settled: 0 });
+    expect(store.attempts[0].status).toBe("created");
+    expect(await submitDebitForNote(later, note, LATER)).toMatchObject({ reason: "already_attempted" });
+  });
+
+  it("a plain refusal is still a failure, not a question", async () => {
+    vi.spyOn(processor, "submitDebit").mockResolvedValueOnce({ ok: false, error: "No such payment method", failureCode: "resource_missing", answer: "refused" });
+    expect(await submitDebitForNote(deps, note, NOW)).toMatchObject({ status: "error", reason: "processor_error" });
+    expect(store.attempts[0].status).toBe("failed");
+  });
+
+  it("a problem on our side doesn't end the month: nothing was taken, and the next cycle debits", async () => {
+    vi.spyOn(processor, "submitDebit").mockResolvedValueOnce({ ok: false, error: "Invalid API key", failureCode: null, answer: "not_tried" });
+    expect(await submitDebitForNote(deps, note, NOW)).toMatchObject({ status: "error", reason: "processor_error" });
+    expect(store.attempts).toHaveLength(0);
+    expect(await submitDebitForNote(deps, note, LATER)).toMatchObject({ status: "submitted", attemptNumber: 1 });
   });
 
   it("a settlement processed TWICE posts one ledger row and emits once", async () => {
@@ -694,6 +796,7 @@ describe("ACH autopay — IDEMPOTENCY: exactly one debit per (note, period)", ()
     const result = evaluateDebitEligibility({
       note: makeNote(),
       mandate: makeMandate(),
+      connectedAccountId: "acct_test",
       amountCents: 102_500,
       now: NOW,
       priorAttempts: MAX_ATTEMPTS_PER_PERIOD,
@@ -739,7 +842,7 @@ describe("ACH autopay — payment.received is emitted only AFTER the commit", ()
     const deps = makeDeps(store, processor);
     await submitDebitForNote(deps, makeNote(), NOW);
     // Pre-poison the ledger so postSettlement reports created: false.
-    store.postedTransactionIds.add(`pi_ach:note:42:2026-08-01:a1`);
+    store.postedTransactionIds.add(`pi_ach:note:42:2026-08-01:a1:102500`);
     store.events.length = 0;
 
     await applyProcessorState(deps, store.attempts[0], { state: "succeeded", chargeId: "ch_1" }, NOW);
@@ -1043,5 +1146,100 @@ describe("ACH autopay — an installment paid by hand while the debit was prepar
     const outcome = await submitDebitForNote(deps, note, NOW);
     expect(outcome.status).toBe("submitted");
     expect(processor.submissions).toHaveLength(1);
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// (2026-12-28) Part of the installment has already been paid.
+// The note: $1,000.00 a month, $25.00 service fee, $100,000.00 at 8.5%.
+// ───────────────────────────────────────────────────────────────────────────
+
+let ledgerId = 0;
+function paid(amount: string, overrides: Partial<LedgerRow> = {}): LedgerRow {
+  return {
+    id: ++ledgerId, status: "completed", paymentMethod: "card", dueDate: DUE,
+    amount, interestAmount: "0", transactionId: null, ...overrides,
+  };
+}
+
+describe("ACH autopay — debits what is still owed for the installment, never more", () => {
+  let store: FakeStore;
+  let processor: FakeProcessor;
+  let deps: ReturnType<typeof makeDeps>;
+  let note: AutopayNote;
+
+  beforeEach(() => {
+    store = new FakeStore();
+    processor = new FakeProcessor();
+    note = makeNote();
+    store.notes.push(note);
+    store.mandates.push(makeMandate());
+    deps = makeDeps(store, processor);
+  });
+
+  it("$400.00 of $1,000.00 was paid by card: the debit is $600.00 and the $25.00 fee", async () => {
+    store.ledger = [paid("400.00")];
+    expect((await submitDebitForNote(deps, note, NOW)).status).toBe("submitted");
+    expect(processor.submissions.map((s) => s.amountCents)).toEqual([62_500]);
+    expect(store.attempts[0]).toMatchObject({ amountCents: 62_500, idempotencyKey: "ach:note:42:2026-08-01:a1:62500" });
+  });
+
+  it.each([
+    ["a refunded part payment", () => [paid("400.00"), paid("-400.00", { paymentMethod: "card_refund" })], 102_500],
+    ["a returned bank payment", () => [paid("400.00", { status: "failed", paymentMethod: "ach" }), paid("-400.00", { paymentMethod: "ach_return" })], 102_500],
+    ["a payment taken back by hand", () => [paid("400.00", { status: "reversed" }), paid("-400.00", { status: "reversed" })], 102_500],
+    ["extra principal", () => [paid("400.00", { transactionId: "op:7:extra-principal:abc" })], 102_500],
+    ["last month's payment", () => [paid("1000.00", { dueDate: new Date("2026-07-01T00:00:00Z") })], 102_500],
+    ["two part payments", () => [paid("400.00"), paid("350.00")], 27_500],
+  ])("%s counts for what it is", async (_what, rows, expected) => {
+    store.ledger = rows();
+    await submitDebitForNote(deps, note, NOW);
+    expect(processor.submissions.map((s) => s.amountCents)).toEqual([expected]);
+  });
+
+  it("the installment is already paid: nothing is debited, not even the fee, and the run says why", async () => {
+    store.ledger = [paid("400.00"), paid("600.00")];
+    const summary = await submitDueDebits(deps);
+    expect(summary.outcomes).toMatchObject([{ status: "refused", reason: "installment_already_paid" }]);
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+  });
+
+  it("less is left than the processor will debit: refused and said so, one cent more is debited", async () => {
+    note.serviceFee = "0";
+    store.ledger = [paid("999.51")];
+    expect(await submitDebitForNote(deps, note, NOW)).toMatchObject({ status: "refused", reason: "below_processor_minimum" });
+    expect(processor.submissions).toHaveLength(0);
+    store.ledger = [paid("999.50")];
+    expect((await submitDebitForNote(deps, note, NOW)).status).toBe("submitted");
+    expect(processor.submissions.map((s) => s.amountCents)).toEqual([50]);
+  });
+
+  it("a part payment posted while the claim was written: withdrawn before the bank, and the next run asks for the rest", async () => {
+    store.afterClaim = () => { store.ledger = [paid("400.00")]; };
+    expect(await submitDebitForNote(deps, note, NOW)).toMatchObject({ status: "refused", reason: "amount_changed_meanwhile" });
+    expect(processor.submissions).toHaveLength(0);
+    expect(store.attempts).toHaveLength(0);
+    store.afterClaim = null;
+    await submitDebitForNote(deps, note, NOW);
+    expect(processor.submissions).toMatchObject([{ amountCents: 62_500, idempotencyKey: "ach:note:42:2026-08-01:a1:62500" }]);
+  });
+
+  it("the last payment is capped at what is left on the loan, after a part payment too", async () => {
+    // $300.00 left at 12%: $3.00 interest. $100.00 was paid, $3.00 of it interest.
+    Object.assign(note, { currentBalance: "203.00", interestRate: "12", serviceFee: "0" });
+    store.ledger = [paid("100.00", { interestAmount: "3.00" })];
+    await submitDebitForNote(deps, note, NOW);
+    expect(processor.submissions.map((s) => s.amountCents)).toEqual([20_300]);
+  });
+
+  it("the workflow event calls the rest of an installment a full payment, not a partial one", () => {
+    const facts = {
+      organizationId: 7, noteId: 42, paymentId: 1, amountCents: 62_500, principalCents: 0, interestCents: 60_000, lateFeeCents: 0,
+      scheduledPaymentCents: 100_000, dueDate: DUE, paymentDate: NOW, remainingBalanceCents: 9_900_000,
+    };
+    const nobody = { borrowerName: null, borrowerEmail: null, orgName: null, onTimeStreak: null, nextDueDate: null };
+    expect(buildAchPaymentReceivedEventData({ ...facts, installmentSettled: true }, nobody)).toMatchObject({ isFullPayment: true, isPartial: false });
+    expect(buildAchPaymentReceivedEventData({ ...facts, installmentSettled: false }, nobody)).toMatchObject({ isFullPayment: false, isPartial: true });
   });
 });

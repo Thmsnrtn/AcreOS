@@ -264,8 +264,11 @@ describe.runIf(realDbAvailable)("a rental's second month — real routes, real d
       to_char(disposition_letter_delivered_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS letter, disposition_letter_delivery_method AS how, held_cents::int AS held
       FROM security_deposits WHERE lease_id='${id}'`))[0];
     expect(await row()).toEqual({ returned: "2027-03-10", cents: 120_000, kept: 30_000, letter: "2027-03-11", how: "mail", held: 150_000 });
+    // 2026-12-28: the view also says whether a deposit is missing and whether
+    // the amounts kept came from an inspection. Neither here.
     expect((await listed(id)).deposit).toEqual({
-      totalCents: 150_000,
+      // 2026-12-28: the security deposit alone is given too, so its amount can be corrected.
+      totalCents: 150_000, securityCents: 150_000, securityMissing: false, fromInspection: false,
       record: {
         returned: { on: "2027-03-10", amountCents: 120_000 }, statement: { on: "2027-03-11", method: "mail" },
         kept: [{ description: "Carpet cleaning", amountCents: 30_000 }],

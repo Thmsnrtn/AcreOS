@@ -18,9 +18,11 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { sql, eq, desc } from "drizzle-orm";
 import { countyReviews } from "@shared/schema";
+import { paymentCounts } from "@shared/notes/countedPayment";
 import { z } from "zod";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { dayIn, monthsUpTo } from "@shared/dates/periods";
 
 export function registerPlatformFeatureRoutes(app: Express): void {
 
@@ -99,12 +101,12 @@ export function registerPlatformFeatureRoutes(app: Express): void {
       // not recorded anywhere, so they stay 0 rather than being guessed.
       const payments = await readAllPayments(org.id, { realOnly: true });
       const months: Array<{ month: string; grossDue: number; collected: number; lateFees: number; servicingCosts: number; netCashFlow: number }> = [];
-      const now = clock.now();
 
-      for (let i = 6; i >= 0; i--) {
-        const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59);
-        const monthLabel = monthStart.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+      for (const { month, startsAt, endsBefore } of monthsUpTo(clock.now(), 7, org.timezone)) {
+        // A note's own dates are picked days, stored at UTC midnight or noon.
+        const monthStart = new Date(`${month}-01T00:00:00.000Z`);
+        const monthEnd = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1) - 1);
+        const monthLabel = monthStart.toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
         const inForce = notes.filter((n) => {
           if (n.status === "pending") return false;
           const start = n.startDate ? new Date(n.startDate) : null;
@@ -114,7 +116,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
         const grossDue = inForce.reduce((sum, n) => sum + Number(n.monthlyPayment || 0), 0);
         const paid = payments.filter((p) => {
           const d = p.paymentDate ? new Date(p.paymentDate) : null;
-          return p.status === "completed" && d !== null && d >= monthStart && d <= monthEnd;
+          return paymentCounts(p) && d !== null && d >= startsAt && d < endsBefore;
         });
         const collected = paid.reduce((sum, p) => sum + Number(p.amount || 0), 0);
         const lateFees = paid.reduce((sum, p) => sum + Number(p.lateFeeAmount || 0), 0);
@@ -147,8 +149,8 @@ export function registerPlatformFeatureRoutes(app: Express): void {
       const { getPortfolioPnl } = await import("./services/portfolioPnl");
       let portfolioAvgRoi = 0;
       try {
-        const ytdStart = new Date(clock.now().getFullYear(), 0, 1);
-        const pnl = await getPortfolioPnl(org.id, ytdStart, clock.now(), "quarterly");
+        const today = dayIn(clock.now(), org.timezone);
+        const pnl = await getPortfolioPnl(org.id, `${today.slice(0, 4)}-01-01`, today, "quarterly");
         portfolioAvgRoi = pnl?.totals?.irr || 0;
       } catch {}
 

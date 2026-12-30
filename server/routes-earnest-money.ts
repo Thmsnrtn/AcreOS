@@ -49,13 +49,9 @@ import { logger } from "./utils/logger";
 import { assertEntityBelongsToOrg } from "./utils/orgScope";
 import { clientIpOrNull } from "./utils/clientIp";
 import { clock } from "./utils/clock";
+import { addDaysIso } from "@shared/dates/calendar";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
-
-function addDaysIso(baseIso: string, days: number): string {
-  const d = new Date(baseIso);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 // ── earnest_money_events writer (0086) ─────────────────────────────────────
 // Append-only discipline: this helper is the ONLY write path to the events
@@ -174,7 +170,7 @@ export function registerEarnestMoneyRoutes(app: Express): void {
           90,
           Math.max(1, parseInt(String(req.query.withinDays ?? "7"), 10) || 7),
         );
-        const today = clock.now().toISOString().slice(0, 10);
+        const today = zoneTodayIso(req.organization?.timezone);
         const horizon = addDaysIso(today, withinDays);
 
         const rows = await db

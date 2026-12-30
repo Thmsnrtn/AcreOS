@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { openCheckoutOrTellFounder } from './services/checkoutRefusal';
 import { stripeCircuitBreaker } from './utils/circuitBreaker';
 import { clock } from "./utils/clock";
+import { expireOlderPlanCheckouts } from './services/platformBilling';
 
 /** Deterministic idempotency key for a given operation + seed. */
 function idempotencyKey(operation: string, ...seeds: (string | number | undefined)[]): string {
@@ -165,7 +166,7 @@ export class StripeService {
       sessionConfig.allow_promotion_codes = true;
     }
 
-    return await openCheckoutOrTellFounder(() => stripe.checkout.sessions.create(
+    const session = await openCheckoutOrTellFounder(() => stripe.checkout.sessions.create(
       sessionConfig,
       {
         idempotencyKey: subscriptionCheckoutIdempotencyKey({
@@ -176,6 +177,11 @@ export class StripeService {
         }),
       }
     ));
+    // A page left open in another tab could be paid as well. If it cannot be
+    // closed this fails, rather than leaving two that both bill.
+    // (A simulated session is not at Stripe, so it has no siblings there.)
+    if (!('simulated' in session)) await expireOlderPlanCheckouts(stripe, customerId, session);
+    return session;
   }
 
   async createCreditPurchaseCheckout(

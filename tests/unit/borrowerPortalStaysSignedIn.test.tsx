@@ -34,6 +34,9 @@ let calls: Array<{ url: string; method: string; headers: Record<string, string>;
 let session: BorrowerPortalLoan | null;
 let sessionReads: number;
 let sessionDown: boolean;
+/** Set: what the server answers when it is asked about a payment. */
+let verifyAnswer: { status: number; body: unknown } | null;
+let autopay: Record<string, unknown> | null;
 
 const loan = (over: Partial<BorrowerPortalLoan> = {}, note: Partial<BorrowerPortalLoan["note"]> = {}): BorrowerPortalLoan => ({
   note: {
@@ -53,6 +56,8 @@ beforeEach(() => {
   session = null;
   sessionReads = 0;
   sessionDown = false;
+  verifyAnswer = null;
+  autopay = null;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -66,7 +71,9 @@ beforeEach(() => {
       if (sessionDown) return reply(503, {});
       return session ? reply(200, session) : reply(401, {});
     }
+    if (url === "/api/borrower/autopay" && autopay) return reply(200, autopay);
     if (url === "/api/borrower/verify-payment") {
+      if (verifyAnswer) return reply(verifyAnswer.status, verifyAnswer.body);
       // The payment is on the books once the server has confirmed it.
       session = loan({}, { currentBalance: "9600.00" });
       return reply(200, { success: true });
@@ -152,10 +159,37 @@ describe("back from paying by card", () => {
     expect(at("text-balance")).not.toBeNull();
   }, 10_000);
 
+  // 2026-12-28: the page added its own sentence, so "No card was charged" ran into "If you were charged…".
+  it("when Stripe couldn't be asked, the server's answer is the whole answer", async () => {
+    session = loan();
+    const message = "We can't tell yet whether it went through. Please don't pay again.";
+    verifyAnswer = { status: 503, body: { error: "PAYMENT_UNCONFIRMED", message } };
+    await open("?payment=success&session_id=cs_1");
+    expect(container.textContent).toContain(message);
+    expect(container.textContent).not.toContain("If you were charged");
+  });
+
   it("when the session has ended, the form says why they are here", async () => {
     await open("?payment=success&session_id=cs_1");
     expect(at("input-borrower-email")).not.toBeNull();
     expect(container.textContent).toContain("Sign in again to see the result of your payment");
+  });
+});
+
+describe("autopay on a Stripe account the lender disconnected", () => {
+  it("reads as stopped, and the old bank authorization can be withdrawn", async () => {
+    session = loan({}, { autoPayEnabled: true });
+    autopay = {
+      autopayEnabled: false, nextPaymentDate: null, achAvailable: false, achUnavailableMessage: null, authorization: null, statusMessage: "Autopay has stopped.",
+      mandate: { armed: false, accountDisconnected: true, status: "active", bankName: null, accountLast4: "6789", maxAmountCents: null, scheduleDescription: null, agreedAt: null },
+    };
+    await open();
+    expect(at("text-autopay-status")!.textContent).toBe("Stopped");
+    expect(at("text-autopay-help")!.textContent).toBe("Autopay has stopped.");
+    expect(at("switch-autopay")!.getAttribute("aria-checked")).toBe("false");
+    act(() => (at("button-withdraw-autopay") as HTMLButtonElement).click());
+    await settle();
+    expect(calls.find((c) => c.url === "/api/borrower/autopay" && c.method === "POST")!.body).toEqual({ enabled: false });
   });
 });
 

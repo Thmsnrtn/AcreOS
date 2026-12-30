@@ -22,6 +22,8 @@ import { getComparableProperties, ComparableProperty } from "./comps";
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
 import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
+import { addDaysIso } from "@shared/dates/calendar";
 
 type DispositionStrategy = "list_retail" | "sell_wholesale" | "owner_finance" | "auction" | "hold";
 type MarketingChannel = "mls" | "facebook" | "craigslist" | "landwatch" | "direct_mail" | "buyer_list";
@@ -347,8 +349,7 @@ export class DispositionOptimizerService {
       optimalListDateOffset = 30;
     }
 
-    const optimalListDate = clock.now();
-    optimalListDate.setDate(optimalListDate.getDate() + optimalListDateOffset);
+    const optimalListDate = addDaysIso(await orgTodayIso(organizationId), optimalListDateOffset);
 
     let urgencyScore = 50;
     if (marketCondition === "heating") {
@@ -372,7 +373,7 @@ export class DispositionOptimizerService {
     }
 
     return {
-      optimalListDate: optimalListDate.toISOString().split('T')[0],
+      optimalListDate,
       seasonality,
       marketTrend: marketCondition,
       urgencyScore,

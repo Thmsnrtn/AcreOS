@@ -189,10 +189,6 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Threshold-release check mirrors the seller-finance counter's population (R8 / §8.1): originated notes count whether or not they were deleted since.",
   },
-  "server/routes-organization.ts#registerOrganizationRoutes": {
-    sites: 1,
-    why: "Shadow-org emptiness check before the org row is deleted: a soft-deleted note (and its payment ledger) still lives in that org, so the org is not empty.",
-  },
   "server/services/bookkeeping.ts#generateAnnualInterestReport": {
     sites: 1,
     why: "Payments joined to their note for the annual interest report: interest actually received on a since-deleted note was still received and is still reportable.",
@@ -200,6 +196,10 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
   "server/services/bookkeeping.ts#syncPaymentsToQbo": {
     sites: 1,
     why: "Payment ledger sync to the accounting system: the ledger survives a note delete by ruling, so its rows still sync.",
+  },
+  "server/services/borrower/portalPaymentPosting.ts#postServicedNoteAchReversal": {
+    sites: 1,
+    why: "Locks the note a returned bank debit was posted to. The bank took the money back whether or not the note was deleted since, as with a card refund.",
   },
   "server/services/borrower/portalPaymentPosting.ts#postServicedNoteCardRefundReversals": {
     sites: 1,

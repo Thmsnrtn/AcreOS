@@ -101,6 +101,7 @@ import { CourthouseMode } from "@/components/mobile/CourthouseMode";
 import { CountyWatchesPanel } from "@/components/tax/CountyWatchesPanel";
 import { Verbs } from "@/lib/labels";
 import { staggerContainer, staggerItem } from "@/lib/animations";
+import { readCsvFile } from "@shared/csv/decodeCsvText";
 
 type AcquisitionSource = "auction" | "otc" | "pre_sale_list" | "private";
 
@@ -1667,7 +1668,7 @@ function LotListImportCard({ defaultAuctionId }: { defaultAuctionId: number | nu
     setResult(null);
     setFileName(file.name);
     try {
-      const text = await file.text();
+      const text = await readCsvFile(file);
       setCsv(text);
       setMapping(null);
       runPreview.mutate({ csv: text, mapping: null });

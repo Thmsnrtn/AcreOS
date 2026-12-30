@@ -560,6 +560,8 @@ export interface NoteLedgerEntry {
   originalPaymentId: string | null;
   /** The scheduled payment when this entry was posted. null = not known. */
   scheduledCents: number | null;
+  /** How much of `scheduledCents` was escrow then. null = the note did not say. */
+  scheduledEscrowCents?: number | null;
   /** What the posting recorded. null on entries older than the record. */
   posting: {
     periods: number;
@@ -592,9 +594,11 @@ const NOTHING_CARRIED: CarriedInstallment = { cents: 0, escrowCents: 0 };
  * The excess of a payment that covers a month by itself is not carried: that
  * is extra principal, not a start on the next month.
  *
- * Escrow can be part of a month (some notes' payment includes it) but never
- * earns one on top: once an entry covers its own month, only principal and
- * interest can complete another with what was carried.
+ * When the note says how much of its payment is escrow, a month is that much
+ * escrow and the rest in principal and interest, and `monthsCovered` counts
+ * both. When it does not say, escrow can be part of a month (some notes'
+ * payment includes it) but never earns one on top: once an entry covers its own
+ * month, only principal and interest can complete another with what was carried.
  */
 export function creditInstallment(input: {
   carried: CarriedInstallment;
@@ -603,9 +607,14 @@ export function creditInstallment(input: {
   /** The escrow inside `servicedCents`. */
   escrowCents: number;
   scheduledCents: number | null;
+  /** How much of `scheduledCents` is escrow. null or left out = the note does not say. */
+  scheduledEscrowCents?: number | null;
 }): { periods: number; carried: CarriedInstallment } {
   const { carried: before, servicedCents, scheduledCents } = input;
   if (servicedCents <= 0) return { periods: 0, carried: before };
+  if (scheduledCents && scheduledCents > 0 && input.scheduledEscrowCents != null) {
+    return creditStatedInstallment(before, input, { cents: scheduledCents, escrowCents: Math.min(input.scheduledEscrowCents, scheduledCents) });
+  }
   const alone = periodsAlone(servicedCents, scheduledCents);
   if (!scheduledCents || scheduledCents <= 0) return { periods: alone, carried: NOTHING_CARRIED };
   // The scheduled payment can have been lowered since the part payment.
@@ -620,6 +629,38 @@ export function creditInstallment(input: {
   const periods = Math.max(1, alone, Math.floor(loanCents / scheduledCents));
   if (periods === alone) return { periods, carried };
   return { periods, carried: { cents: Math.max(0, loanCents - periods * scheduledCents), escrowCents: 0 } };
+}
+
+/**
+ * Whole months this money pays when each one is `month.cents`, of which
+ * `month.escrowCents` is escrow. Principal and interest beyond a month's share
+ * can stand in for its escrow. Escrow beyond its share pays nothing else.
+ */
+function monthsCovered(paid: CarriedInstallment, month: CarriedInstallment): number {
+  const byTotal = Math.floor(paid.cents / month.cents);
+  const loanShare = month.cents - month.escrowCents;
+  return loanShare > 0 ? Math.min(byTotal, Math.floor((paid.cents - paid.escrowCents) / loanShare)) : byTotal;
+}
+
+/** `creditInstallment` for a note that says how much of its payment is escrow. */
+function creditStatedInstallment(
+  before: CarriedInstallment,
+  entry: { servicedCents: number; escrowCents: number },
+  month: CarriedInstallment,
+): { periods: number; carried: CarriedInstallment } {
+  const paid = { cents: entry.servicedCents, escrowCents: entry.escrowCents };
+  // The scheduled payment can have been lowered since the part payment.
+  const cents = monthsCovered(before, month) > 0 ? month.cents - 1 : before.cents;
+  const carried = { cents, escrowCents: Math.min(before.escrowCents, cents) };
+  const both = { cents: carried.cents + paid.cents, escrowCents: carried.escrowCents + paid.escrowCents };
+  const alone = monthsCovered(paid, month);
+  const periods = Math.max(alone, monthsCovered(both, month));
+  if (periods === 0) return { periods, carried: both };
+  if (periods === alone) return { periods, carried };
+  return {
+    periods,
+    carried: { cents: both.cents - periods * month.cents, escrowCents: Math.max(0, both.escrowCents - periods * month.escrowCents) },
+  };
 }
 
 /** Walk entries in posting order, skipping reversals and what they took back. */
@@ -640,8 +681,45 @@ function walkLedger(entries: NoteLedgerEntry[], without: ReadonlySet<string>): {
   return { periods, carried };
 }
 
+/** Did this entry close the note? Any payment can that clears the balance; before postings were recorded, only a payoff did. */
+const closedTheNote = (e: NoteLedgerEntry): boolean => (e.posting ? e.posting.closedNote : e.paymentType === "payoff");
+
 const reversedIds = (entries: NoteLedgerEntry[]): Set<string> =>
   new Set(entries.flatMap((e) => (e.paymentType === "nsf_reversal" && e.originalPaymentId ? [e.originalPaymentId] : [])));
+
+/**
+ * How many of the months an entry covers still rest on the note. `months` is
+ * the count from a walk without the payments taken back so far.
+ *
+ * That count, not the one recorded at posting: when the first of two part
+ * payments bounced, the month they made together went back with it, and the
+ * second one's own bounce must not take it back again. The recorded count
+ * matters only where maturity stopped the note short of what the money covered.
+ */
+function monthsResting(entries: NoteLedgerEntry[], e: NoteLedgerEntry, months: number): number {
+  if (!e.posting || months <= e.posting.periods) return months;
+  const before = entries.slice(0, entries.indexOf(e));
+  const goneThen = reversedIds(before);
+  // Posted while the note was closed, and the payment that closed it has
+  // bounced since: its months were counted again from the reopened date.
+  const goneSince = reversedIds(entries);
+  if (before.some((c) => closedTheNote(c) && !goneThen.has(c.id) && goneSince.has(c.id))) return months;
+  const covered = walkLedger([...before, e], goneThen).periods.get(e.id) ?? 0;
+  return covered > e.posting.periods ? e.posting.periods : months;
+}
+
+/**
+ * The entry that holds the paid-through from before the note was closed.
+ *
+ * Closing a note writes maturity over it, so an entry posted on a closed note
+ * recorded maturity as its own "before", which says nothing. The entry that
+ * closed it can itself have bounced while later payments still covered the
+ * balance: it is still the one that remembers the date.
+ */
+function closingEntry(entries: NoteLedgerEntry[], maturityDate: string): NoteLedgerEntry | undefined {
+  const closing = entries.filter(closedTheNote);
+  return closing.findLast((e) => !e.posting || e.posting.paidThroughBefore !== maturityDate) ?? closing[closing.length - 1];
+}
 
 /** Money applied toward the month now due that has not completed it. */
 export function carriedInstallment(entries: NoteLedgerEntry[]): CarriedInstallment {
@@ -667,10 +745,11 @@ export type ReversalRestoration =
  * Normally: back by the periods the note loses without that entry. For a part
  * payment that is the month a later entry completed with it.
  *
- * A payoff wrote maturity over paid-through, so when a payoff is (or was)
- * closing the note, the answer starts from what the payoff recorded as the
- * earlier value. A payoff older than that record is rebuilt by applying the
- * ledger from the note's first known paid-through (`startPaidThrough`).
+ * The payment that closed a note wrote maturity over paid-through, so for a
+ * note that is (or was) paid off the answer starts from what that payment
+ * recorded as the earlier value. A payoff older than that record is rebuilt by
+ * applying the ledger from the note's first known paid-through
+ * (`startPaidThrough`).
  *
  * `{ known: false }` when an amount the count depends on is not on record.
  */
@@ -691,25 +770,18 @@ export function restoreAfterReversal(input: {
   const goneNow = new Set(goneBefore).add(reversedId);
   const was = walkLedger(entries, goneBefore).periods;
   const now = walkLedger(entries, goneNow).periods;
-  const lostBy = (e: NoteLedgerEntry): number =>
-    now.has(e.id) ? (was.get(e.id) ?? 0) - (now.get(e.id) ?? 0) : (e.posting?.periods ?? was.get(e.id) ?? 0);
-  const periodsLost = Math.max(0, entries.reduce((sum, e) => (was.has(e.id) ? sum + lostBy(e) : sum), 0));
+  const resting = (e: NoteLedgerEntry, walk: Map<string, number>): number => monthsResting(entries, e, walk.get(e.id) ?? 0);
+  const periodsLost = Math.max(0, entries.reduce((sum, e) => sum + resting(e, was) - resting(e, now), 0));
   const rest = {
     periodsLost,
-    countedSince: entries.slice(at).filter((e) => (e.posting?.periods ?? was.get(e.id) ?? 0) > 0 && was.has(e.id)).length,
+    countedSince: entries.slice(at).filter((e) => resting(e, was) > 0).length,
     later: entries.slice(at + 1).flatMap((e) => {
-      const periods = now.get(e.id) ?? 0;
+      const periods = resting(e, now);
       return periods > 0 ? [{ paymentDate: e.paymentDate, periods }] : [];
     }),
   };
 
-  const livePayoffs = entries.filter((e) => e.paymentType === "payoff" && !goneBefore.has(e.id));
-  const payoff =
-    target.paymentType === "payoff" && (!target.posting || target.posting.closedNote)
-      ? target
-      : input.noteIsPaidOff
-        ? livePayoffs[livePayoffs.length - 1]
-        : undefined;
+  const payoff = closedTheNote(target) || input.noteIsPaidOff ? closingEntry(entries, facts.maturityDate) : undefined;
 
   if (!payoff) {
     // No schedule was ever established (unseen history), so nothing moved.
@@ -721,19 +793,16 @@ export function restoreAfterReversal(input: {
   }
 
   if (payoff.posting) {
-    // Undo whatever bounced since the payoff, then count what was paid after it.
+    // Undo whatever bounced since the payoff, then count it and what was paid
+    // after it. A payoff counts no month; a last regular payment counts its own.
     const cut = entries.indexOf(payoff);
     const upTo = entries.slice(0, cut);
     const goneAtPayoff = reversedIds(upTo);
     const then = walkLedger(upTo, goneAtPayoff).periods;
-    let lost = 0;
-    for (const e of upTo) {
-      if (!then.has(e.id)) continue;
-      lost += now.has(e.id) ? (then.get(e.id) ?? 0) - (now.get(e.id) ?? 0) : (e.posting?.periods ?? then.get(e.id) ?? 0);
-    }
+    const lost = upTo.reduce((sum, e) => sum + resting(e, then) - resting(e, now), 0);
     const base = { ...facts, paidThroughDate: payoff.posting.paidThroughBefore };
     const back = retreatPaidThrough(base, Math.max(0, lost));
-    const paidSince = entries.slice(cut + 1).reduce((sum, e) => sum + (now.get(e.id) ?? 0), 0);
+    const paidSince = entries.slice(cut).reduce((sum, e) => sum + (now.get(e.id) ?? 0), 0);
     return { known: true, paidThroughDate: advancePaidThrough({ ...facts, paidThroughDate: back }, paidSince) ?? back, ...rest };
   }
 

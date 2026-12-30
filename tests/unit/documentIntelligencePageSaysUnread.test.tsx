@@ -81,3 +81,12 @@ it("a document nothing has read offers to run the analysis", async () => {
   await flush();
   expect(calls).toContain("/api/document-intelligence/documents/5/process");
 });
+
+it("a key term says how important it is, not a made-up kind", async () => {
+  const term = { term: "Purchase Price", value: "$5,000", importance: "high" };
+  answer = (url) => ({ status: 200, body: url.endsWith("/key-terms") ? { terms: [term] } : url.endsWith("/risks") ? { risks: [] } : { summary: "A sale." } });
+  await openResults();
+  expect(text()).toContain("Purchase Price");
+  expect(text()).toContain("high importance");
+  expect(document.querySelector('[aria-label="Extracted key terms"]')!.textContent).not.toContain("clause");
+});

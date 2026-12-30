@@ -48,12 +48,12 @@ describe.runIf(realDbAvailable)("an assigned contract is not a purchase in the r
     orgs.push(org.id);
     return { orgId: org.id as number, user };
   }
-  async function closedDeal(orgId: number, type = "acquisition") {
+  async function closedDeal(orgId: number, type = "acquisition", closingDate = new Date("2026-12-01T12:00:00Z")) {
     const [p] = await db.insert(s.properties).values({
       organizationId: orgId, apn: `${tag}-${Math.random()}`, county: "Navajo", state: "AZ", sizeAcres: "10", status: "prospect",
     } as never).returning();
     const [d] = await db.insert(s.deals).values({
-      organizationId: orgId, propertyId: p.id, type, status: "closed", acceptedAmount: "80000", closingDate: new Date("2026-12-01T12:00:00Z"),
+      organizationId: orgId, propertyId: p.id, type, status: "closed", acceptedAmount: "80000", closingDate,
     } as never).returning();
     return { dealId: d.id as number, propertyId: p.id as number };
   }
@@ -66,7 +66,7 @@ describe.runIf(realDbAvailable)("an assigned contract is not a purchase in the r
     const r = pnl.body.report;
     return {
       body: pnl.body,
-      cost: r.totals.acquisitionCost, net: r.totals.netProfit, assigned: r.dealsAssigned,
+      cost: r.totals.acquisitionCost, fees: r.totals.assignmentFees, net: r.totals.netProfit, assigned: r.dealsAssigned,
       acquired: r.periods.reduce((n: number, p: { dealsAcquired: number }) => n + p.dealsAcquired, 0),
       deals: outcome.body.dealsClosed,
     };
@@ -87,11 +87,12 @@ describe.runIf(realDbAvailable)("an assigned contract is not a purchase in the r
     await (await import("../../server/db")).pool.end();
   });
 
-  it("a signed assignment: no cost, no loss, nothing bought, and one assigned", async () => {
+  // 2026-12-28: the $10,000 fee is income now. It was in no profit figure.
+  it("a signed assignment: no cost, the fee as profit, nothing bought, and one assigned", async () => {
     const { orgId, user } = await newOrg();
     await assign(orgId, (await closedDeal(orgId)).dealId);
     expect(await reports(user)).toMatchObject({
-      cost: 0, net: 0, assigned: 1, acquired: 0,
+      cost: 0, fees: 10000, net: 10000, assigned: 1, acquired: 0,
       deals: { total: 1, acquisitions: 0, dispositions: 0, assigned: 1 },
     });
   });
@@ -100,13 +101,13 @@ describe.runIf(realDbAvailable)("an assigned contract is not a purchase in the r
     const { orgId, user } = await newOrg();
     await assign(orgId, (await closedDeal(orgId)).dealId);
     await closedDeal(orgId);
-    expect(await reports(user)).toMatchObject({ cost: 80000, net: -80000, assigned: 1, acquired: 1, deals: { total: 2, acquisitions: 1, assigned: 1 } });
+    expect(await reports(user)).toMatchObject({ cost: 80000, fees: 10000, net: -70000, assigned: 1, acquired: 1, deals: { total: 2, acquisitions: 1, assigned: 1 } });
   });
 
   it.each(["draft", "sent_for_signature", "cancelled"])("an assignment that is %s did not happen: still a purchase", async (status) => {
     const { orgId, user } = await newOrg();
     await assign(orgId, (await closedDeal(orgId)).dealId, status);
-    expect(await reports(user)).toMatchObject({ cost: 80000, assigned: 0, acquired: 1, deals: { acquisitions: 1, assigned: 0 } });
+    expect(await reports(user)).toMatchObject({ cost: 80000, fees: 0, assigned: 0, acquired: 1, deals: { acquisitions: 1, assigned: 0 } });
   });
 
   it("a double close recorded after the assignment took title; one recorded before it did not", async () => {
@@ -120,14 +121,28 @@ describe.runIf(realDbAvailable)("an assigned contract is not a purchase in the r
     } as never);
     await side(after.propertyId, new Date(Date.now() + 60_000));
     await side(before.propertyId, new Date("2020-01-01T00:00:00Z"));
-    expect(await reports(user)).toMatchObject({ cost: 80000, assigned: 1, acquired: 1, deals: { acquisitions: 1, assigned: 1 } });
+    expect(await reports(user)).toMatchObject({ cost: 80000, fees: 10000, assigned: 1, acquired: 1, deals: { acquisitions: 1, assigned: 1 } });
+  });
+
+  it("the profit by business line: an assigned contract's price is not a cost, this month or in all", async () => {
+    const { aggregateMultiVerticalPnL } = await import("../../server/services/multiVerticalPnL");
+    const land = async (orgId: number) => {
+      const pnl = await aggregateMultiVerticalPnL(orgId);
+      return pnl.verticals.find((v) => v.vertical === "land");
+    };
+    const { orgId } = await newOrg();
+    // 2026-12-28: the last 30 days go by the closing day, so these close today.
+    await assign(orgId, (await closedDeal(orgId, "acquisition", new Date())).dealId);
+    expect(await land(orgId)).toMatchObject({ costsCents: 0, netCents: 1_000_000, trailing30Days: { costsCents: 0 } });
+    await closedDeal(orgId, "acquisition", new Date());
+    expect(await land(orgId)).toMatchObject({ costsCents: 8_000_000, netCents: -7_000_000, trailing30Days: { costsCents: 8_000_000 } });
   });
 
   it("another account's assignment on the same deal number changes nothing", async () => {
     const mine = await newOrg();
     const other = await newOrg();
     await assign(other.orgId, (await closedDeal(mine.orgId)).dealId);
-    expect(await reports(mine.user)).toMatchObject({ cost: 80000, assigned: 0, acquired: 1 });
+    expect(await reports(mine.user)).toMatchObject({ cost: 80000, fees: 0, assigned: 0, acquired: 1 });
   });
 
   it("the P&L page says why the deal is not a cost, and says nothing when there is none", async () => {
@@ -147,13 +162,29 @@ describe.runIf(realDbAvailable)("an assigned contract is not a purchase in the r
       }, { timeout: 10_000 });
     };
     await show();
+    expect(host!.textContent).not.toContain("Assignment fees");
     const note = () => host!.querySelector('[data-testid="pnl-assigned-note"]');
     expect(note()).toBeNull();
     clear();
-    await assign(orgId, (await closedDeal(orgId)).dealId);
+    const assigned = await closedDeal(orgId);
+    await assign(orgId, assigned.dealId);
     await show();
     expect(note()?.textContent).toBe(
-      "1 closed deal was assigned to a buyer. You did not buy that land, so no purchase cost is counted. Assignment fees are not in these totals.",
+      "1 closed deal was assigned to a buyer. You did not buy that land, so no purchase cost is counted. The fee in each signed assignment is counted as revenue on the day its deal closed; this page can't tell whether the money has arrived. Fees are not part of cash-on-cash return or IRR.",
     );
+    const lines = [...host!.querySelectorAll("dl.space-y-2 > div")].map((row) => row.textContent);
+    expect(lines.slice(0, 3)).toEqual(["Sales and interest+$80,000.00", "Assignment fees+$10,000.00", "Total revenue+$90,000.00"]);
+    const otherHalf = () => host!.querySelector('[data-testid="pnl-counted-as-fee-note"]')?.textContent;
+    expect(otherHalf()).toBeUndefined();
+    clear();
+    // The sale to that buyer, entered as a deal of its own.
+    await db.insert(s.deals).values({
+      organizationId: orgId, propertyId: assigned.propertyId, type: "disposition", status: "closed", acceptedAmount: "90000", closingDate: new Date("2026-12-01T12:00:00Z"),
+    } as never);
+    await show();
+    expect(otherHalf()).toBe(
+      "1 other closed deal is on land whose contract was assigned. The assignment fee is counted instead of its price, so the same money is not counted twice.",
+    );
+    expect(host!.textContent).toContain("Total revenue+$90,000.00");
   });
 });

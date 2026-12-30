@@ -320,7 +320,10 @@
   "0329_owner_team_row_backfill.sql": "7898606b2580060e5ab9f7206128908fef7d47461b68ae1c6fa6900fa23a4ee8",
   "0330_payments_note_fk_restrict.sql": "ea26f9a68e93b40786eb4860af378abd27e03f694f0366cae378673cad44d1dc",
   "0331_subdivision_plans_road_feet_numeric.sql": "b254a9acecc8f8b93e5ce7682055b53254aed953319194748c3e3e8df9c38cba",
-  "0332_leads_mail_opt_out_date.sql": "0f82128bd657fa19c5c4ce8d9ade882d7a24e879301a343b081bd0455f8403ad"
+  "0333_acquired_notes_payment_escrow.sql": "f250eff77a34450543c8f5eb4ae3076bc694b46695aa2e1914e31ff2929c60dc",
+  "0332_leads_mail_opt_out_date.sql": "0f82128bd657fa19c5c4ce8d9ade882d7a24e879301a343b081bd0455f8403ad",
+  "0335_document_analysis_summary.sql": "1a99b2531fa0be063eb4a859a6e6da564cb994b6f5a1d1bcb875c6adbaa3cad2",
+  "0334_rent_charge_corrections.sql": "98d7770044c16bee50fb29090231e624d2bb2c03f845a5aff8c64ba8baa1ab00"
  },
  "grandfatheredFiles": [
   "0020_clerk_migration.sql",

@@ -32,7 +32,7 @@ import { and, eq, gte, inArray, isNull, or } from "drizzle-orm";
 import { db } from "../db";
 import { leads, radarConfigs, targetCounties, taxSaleListings, territories } from "@shared/schema";
 import { computeSellerMotivationScore, type SellerMotivationInput } from "./sellerMotivationEngine";
-import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
 import { parcelStateOfLead } from "@shared/leads/parcelState";
 
@@ -188,7 +188,7 @@ export async function matchOrgTaxListings(organizationId: number): Promise<Feeds
   const box = await loadOrgBuyBox(organizationId);
   if (!box) return { ok: false, reason: "no_buy_box" };
 
-  const today = new Date(Date.UTC(clock.now().getUTCFullYear(), clock.now().getUTCMonth(), clock.now().getUTCDate()));
+  const today = await orgTodayIso(organizationId);
   const listings = await db
     .select()
     .from(taxSaleListings)
@@ -196,7 +196,7 @@ export async function matchOrgTaxListings(organizationId: number): Promise<Feeds
       and(
         eq(taxSaleListings.organizationId, organizationId),
         eq(taxSaleListings.status, "available"),
-        or(isNull(taxSaleListings.saleDate), gte(taxSaleListings.saleDate, today.toISOString().slice(0, 10))),
+        or(isNull(taxSaleListings.saleDate), gte(taxSaleListings.saleDate, today)),
       ),
     )
     .limit(MAX_LISTINGS_CONSIDERED);

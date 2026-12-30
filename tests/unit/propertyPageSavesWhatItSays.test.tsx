@@ -11,7 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../client/src/components/ui/tooltip";
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), search: "", businessType: "land_flipper" }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), search: "", businessType: "land_flipper", addedMeanwhile: "", slow: undefined as Promise<void> | undefined }));
 vi.mock("wouter", async (original) => ({ ...(await original<object>()), useSearch: () => h.search }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }), toast: h.toast }));
 vi.mock("@/hooks/use-persona", () => ({ useTerm: (k: string) => k, usePersona: () => "land_investor" }));
@@ -50,6 +50,8 @@ beforeEach(() => {
   reads = [];
   h.toast.mockReset();
   h.search = "";
+  h.addedMeanwhile = "";
+  h.slow = undefined;
   h.businessType = "land_flipper";
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -58,9 +60,16 @@ beforeEach(() => {
     if (method !== "GET") {
       if (/csrf|telemetry|track/.test(url)) return json({});
       const body = init?.body ? JSON.parse(String(init.body)) : {};
-      writes.push({ method, url, body });
+      writes.push({ method, url, body: { ...body } });
       if (method === "PUT" && url === "/api/properties/7") {
         row = { ...row, ...body, dueDiligenceData: { ...row.dueDiligenceData, ...body.dueDiligenceData } };
+        return json(row);
+      }
+      if (method === "PUT" && url === "/api/properties/7/research-notes") {
+        if (h.addedMeanwhile) body.text += h.addedMeanwhile;
+        h.addedMeanwhile = "";
+        await h.slow;
+        row = { ...row, dueDiligenceData: { ...row.dueDiligenceData, researchNotes: body.text } };
         return json(row);
       }
       if (method === "POST" && url === "/api/properties") return json({ ...PARCEL, id: 8, ...body }, 201);
@@ -147,8 +156,10 @@ describe("Pursue and Pass", () => {
   });
 });
 
+// Rewritten 2026-12-28: the box saves through its own route, and says which text it
+// started from, so a note added meanwhile is kept (researchNotesKeepBoth.realdb.test.ts).
 describe("Research notes", () => {
-  it("save through PUT, sending only the notes", async () => {
+  it("save the box and the text it started from, and nothing else", async () => {
     await openDetail();
     expect(at<HTMLTextAreaElement>("textarea-research-notes")!.value).toBe("old note");
     const comps = compsReads();
@@ -156,8 +167,48 @@ describe("Research notes", () => {
     await settle(1700);
     expect(comps).toBeGreaterThan(0);
     expect(compsReads()).toBe(comps);
-    expect(puts()).toEqual([["PUT", { dueDiligenceData: { researchNotes: "Road washed out", researchNotesUpdatedAt: expect.any(String) } }]]);
+    expect(puts()).toEqual([["PUT", { text: "Road washed out", basedOn: "old note" }]]);
     expect(row.dueDiligenceData.distress).toEqual({ taxDelinquent: false });
+  }, 15_000);
+
+  it("a note added while typing appears in the box, and the next save starts from it", async () => {
+    await openDetail();
+    h.addedMeanwhile = "\n\nGate code 4411";
+    await type("textarea-research-notes", "Road washed out");
+    await settle(1700);
+    const box = () => at<HTMLTextAreaElement>("textarea-research-notes")!.value;
+    expect(box()).toBe("Road washed out\n\nGate code 4411");
+    expect(h.toast.mock.calls.map(([t]) => t.title)).toEqual(["Someone added to these notes while you were typing"]);
+    await type("textarea-research-notes", `${box()}\nCall first`);
+    await settle(1700);
+    expect(puts().map(([, b]) => b.basedOn)).toEqual(["old note", "Road washed out\n\nGate code 4411"]);
+  }, 15_000);
+
+  it("typing on during a save keeps what is typed, and the second save waits for the first", async () => {
+    await openDetail();
+    let answer = () => {};
+    h.slow = new Promise((r) => { answer = r; });
+    await type("textarea-research-notes", "Road");
+    await settle(1700);
+    await type("textarea-research-notes", "Road washed out");
+    await settle(1700);
+    expect(puts()).toHaveLength(1);
+    answer();
+    await settle(200);
+    expect(puts().map(([, b]) => b)).toEqual([{ text: "Road", basedOn: "old note" }, { text: "Road washed out", basedOn: "Road" }]);
+    expect(at<HTMLTextAreaElement>("textarea-research-notes")!.value).toBe("Road washed out");
+  }, 15_000);
+
+  it("what is typed while a save is out is not replaced by the answer", async () => {
+    await openDetail();
+    let answer = () => {};
+    h.slow = new Promise((r) => { answer = r; });
+    await type("textarea-research-notes", "Road");
+    await settle(1700);
+    await type("textarea-research-notes", "Road washed out");
+    answer();
+    await settle(200);
+    expect(at<HTMLTextAreaElement>("textarea-research-notes")!.value).toBe("Road washed out");
   }, 15_000);
 
   it("text typed just before the dialog closes is still saved", async () => {

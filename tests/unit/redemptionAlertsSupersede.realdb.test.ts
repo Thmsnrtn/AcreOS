@@ -81,7 +81,10 @@ describe.runIf(realDbAvailable)("redemption alerts, night by night — real data
   beforeAll(async () => {
     const { db } = await import("../../server/db");
     const { organizations } = await import("@shared/schema");
-    const mkOrg = async (s: string) => (await db.insert(organizations).values({ name: s, slug: s, ownerId: `${s}-o` } as never).returning())[0].id;
+    // 2026-12-28: a window lapses by the holder's own day, and the nights below are
+    // counted in UTC days, so these holders are on UTC. The US evening is in
+    // customersOwnDay.realdb.
+    const mkOrg = async (s: string) => (await db.insert(organizations).values({ name: s, slug: s, ownerId: `${s}-o`, timezone: "UTC" } as never).returning())[0].id;
     h.org = { id: await mkOrg(tag) };
     h.otherOrg = await mkOrg(`${tag}x`);
     const mkCert = async (organizationId: number, apn: string) =>

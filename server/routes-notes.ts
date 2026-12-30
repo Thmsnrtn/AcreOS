@@ -12,6 +12,7 @@
  * mutate them; we may relax the read path later if a customer asks).
  */
 
+import { NOTE_FORM_MESSAGES } from "@shared/forms/note";
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
@@ -35,9 +36,10 @@ import {
   notes as sellerFinanceNotes,
   organizations,
 } from "@shared/schema";
-import { isCalendarDate } from "@shared/dates/calendar";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { formatCents } from "@shared/finance/cents";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
+import { ESCROW_OVER_PAYMENT, escrowExceedsPayment, principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { ENDED_NOTE_STATUSES, NOTE_STATUSES, isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 import { SERVICING_ARRANGEMENTS } from "@shared/notes/servicingArrangement";
 import { renderAssignmentPdf } from "./services/noteAssignmentPdf";
@@ -46,7 +48,8 @@ import { renderAssignmentPdf } from "./services/noteAssignmentPdf";
 import { analyzeEscrowAccount } from "./services/respaEscrowAnalysis";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
-import { storage, calculateMonthlyPayment } from "./storage";
+import { calculateMonthlyPayment, carriedPrincipal } from "@shared/notes/monthlyPayment";
+import { storage } from "./storage";
 import type { InsertNote, NotePayoffQuote } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -103,6 +106,7 @@ import {
 } from "./services/notes/servicedNotePayoff";
 import { resolveOrgTimeZone } from "./services/form1098Batch";
 import { clock } from "./utils/clock";
+import { zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { setAcquiredNoteServicingArrangement } from "./services/notes/servicingArrangement";
 import { acquiredNoteAccrualStart } from "./services/notes/acquiredNoteHistory";
 import { endedNoteHasNoPayoff, readNoteEnding, updateLossMitCase } from "./services/notes/noteLifecycle";
@@ -111,6 +115,8 @@ import { routeParam } from "./utils/routeParams";
 import { checkUsury } from "./services/usury";
 import { registerSettlementRailRoutes } from "./services/settlementRail/routes";
 import { liveNote } from "./storage/liveNotes";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -137,6 +143,8 @@ const createNoteSchema = z.object({
   interestRateBps: z.number().int().min(0).max(100_000),
   termMonths: z.number().int().min(1).max(1200),
   paymentAmountCents: z.number().int().nonnegative(),
+  // How much of the payment is escrow. Null or left out = not stated.
+  paymentEscrowCents: z.number().int().nonnegative().nullable().optional(),
   paymentDueDay: z.number().int().min(1).max(31),
   originationDate: z.string().min(1), // ISO 8601 date
   maturityDate: z.string().min(1),
@@ -496,8 +504,12 @@ export interface PaymentScheduleInput {
   carried?: CarriedInstallment;
   /** acquired_notes.payment_amount_cents — the scheduled amount for a period. */
   scheduledPaymentAmountCents: number | null;
+  /** acquired_notes.payment_escrow_cents — the escrow in it; null = not stated. */
+  scheduledEscrowCents?: number | null;
   /** Balance AFTER this payment (payoff detection). */
   newCurrentBalanceCents: number;
+  /** True when this payment cleared the balance of an open note, whatever it was called. */
+  closesNote?: boolean;
   /** The note's stored schedule facts, pre-payment. */
   facts: AcquiredNoteScheduleFacts;
   /** The stored due date this payment is being measured against. */
@@ -539,6 +551,7 @@ export function periodsSatisfiedByPayment(input: {
   escrowCents: number;
   carried?: CarriedInstallment;
   scheduledPaymentAmountCents: number | null;
+  scheduledEscrowCents?: number | null;
 }): number {
   if (!SCHEDULE_ADVANCING_PAYMENT_TYPES.has(input.paymentType)) return 0;
   // No scheduled amount on file: we can tell money serviced the loan but not
@@ -548,6 +561,7 @@ export function periodsSatisfiedByPayment(input: {
     servicedCents: input.principalCents + input.interestCents + input.escrowCents,
     escrowCents: input.escrowCents,
     scheduledCents: input.scheduledPaymentAmountCents,
+    scheduledEscrowCents: input.scheduledEscrowCents,
   }).periods;
 }
 
@@ -555,8 +569,10 @@ export function periodsSatisfiedByPayment(input: {
  * Apply a posted payment to the note's schedule + reperforming counters.
  *
  * Rules that carry weight:
- *  - A payoff that zeroes the balance is paid through MATURITY and has no next
- *    payment. Nothing further is contractually due on the monthly schedule.
+ *  - A payment that closes the note (a payoff, or any other that clears the
+ *    balance: `closesNote`) is paid through MATURITY and has no next payment.
+ *    Nothing further is contractually due on the monthly schedule. A last
+ *    installment still counts as the month it pays.
  *  - `onTime` is measured against the due date the payment was FOR (the stored
  *    `nextPaymentDate`), plus grace. When there is no stored due date we return
  *    `null` and leave the streak alone — "we could not tell" is not "late".
@@ -645,13 +661,12 @@ export function applyPaymentToSchedule(
     status = noteStatusForDelinquency(delinquencyStatus);
   }
 
+  const schedule = input.closesNote
+    ? { paidThroughDate: input.facts.maturityDate, nextPaymentDate: null, daysDelinquent: 0, delinquencyStatus: "current" as const, status: input.status }
+    : { paidThroughDate, nextPaymentDate, daysDelinquent, delinquencyStatus, status };
   return {
     periodsPaid,
-    paidThroughDate,
-    nextPaymentDate,
-    daysDelinquent,
-    delinquencyStatus,
-    status,
+    ...schedule,
     consecutiveOnTimePayments: streak,
     reperformingThresholdMet: thresholdMet,
     reperformingThresholdJustMet: thresholdMet && !input.reperformingThresholdMet,
@@ -736,8 +751,16 @@ interface SchedulePosting {
   /** Whole months this entry moved paid-through. Negative for a reversal. */
   periods: number;
   scheduledCents: number;
+  /** The escrow in `scheduledCents`. Null, or absent on older entries = the note did not say. */
+  scheduledEscrowCents?: number | null;
   paidThroughBefore: string | null;
   closedNote: boolean;
+  /**
+   * How much this entry changed the principal recorded beyond what was owed. The
+   * balance stops at zero, so without this a bounce would add back money that
+   * never came off the loan. Absent on entries from before it was recorded.
+   */
+  overpaidChangeCents?: number;
 }
 
 /**
@@ -752,7 +775,7 @@ async function readNoteScheduleLedger(
   tx: Pick<typeof db, "select">,
   orgId: number,
   note: { id: string; createdAt: Date; paymentAmountCents: number },
-): Promise<{ entries: NoteLedgerEntry[]; startPaidThrough: string | null }> {
+): Promise<{ entries: NoteLedgerEntry[]; startPaidThrough: string | null; overpaidCents: number }> {
   const rows = await tx
     .select({
       id: notePayments.id,
@@ -810,6 +833,7 @@ async function readNoteScheduleLedger(
 
   return {
     startPaidThrough: start ? String(start.value) : null,
+    overpaidCents: [...postings.values()].reduce((sum, p) => sum + (p.overpaidChangeCents ?? 0), 0),
     entries: rows.map((r) => {
       const posting = postings.get(r.id);
       return {
@@ -820,6 +844,7 @@ async function readNoteScheduleLedger(
         escrowCents: Number(r.escrowCents),
         originalPaymentId: r.originalPaymentId,
         scheduledCents: posting ? posting.scheduledCents : scheduledOn(r.createdAt),
+        scheduledEscrowCents: posting?.scheduledEscrowCents ?? null,
         posting: posting ? { periods: posting.periods, paidThroughBefore: posting.paidThroughBefore, closedNote: posting.closedNote } : null,
       };
     }),
@@ -969,12 +994,18 @@ export function computeAmortization(input: {
 
 // ─── Close & Carry — deal → note field mapping ───────────────────────────────
 //
-// The lifecycle bridge: a closed seller-finance deal one-click-originates the
-// serviced note with NO re-keying. This pure function is the contract — given a
-// deal (its accepted/offer amount + saved ROI analysis) plus any operator
-// edits from the one-confirm screen, it produces the `notes`-table insert
-// payload. Kept framework-free so the field mapping (the thing a customer
-// notices in week one) is unit-testable without a DB.
+// The lifecycle bridge: a closed sale the seller financed becomes the serviced
+// note. This pure function is the contract — given a deal (its accepted/offer
+// amount) and the loan terms the operator typed on the confirm screen, it
+// produces the `notes`-table insert payload. Kept framework-free so the field
+// mapping (the thing a customer notices in week one) is unit-testable without
+// a DB.
+//
+// The buyer's loan terms come from the operator and from nowhere else. A deal
+// has no column for them: `deals.analysisResults` is the ROI calculator's own
+// record of the investor's PURCHASE (what they paid down, how long they hold
+// the land), and reading it as the buyer's loan put the wrong payment on the
+// note (2026-12-28).
 //
 // Money on the deal/note tables is stored as decimal strings (numeric columns),
 // NOT cents — matching the seller-finance `notes` table and POST /api/notes.
@@ -989,15 +1020,9 @@ export interface CarryableDeal {
   offerAmount: string | null;
   acceptedAmount: string | null;
   closingDate: Date | string | null;
-  analysisResults: {
-    downPayment?: number;
-    interestRate?: number;
-    holdingPeriodMonths?: number;
-    financedAmount?: number;
-  } | null;
 }
 
-/** Operator edits from the one-confirm screen. All optional → deal supplies the default. */
+/** What the operator confirmed. The price and dates fall back to the deal; the loan terms never do. */
 export interface CarryOverrides {
   borrowerId?: number | null;
   salePrice?: number; // total sale price (dollars)
@@ -1005,7 +1030,12 @@ export interface CarryOverrides {
   interestRate?: number; // annual percent
   termMonths?: number;
   firstPaymentDate?: string; // ISO date
+  lateFee?: number; // dollars; omitted = the note has no late-fee clause
+  gracePeriodDays?: number | null; // omitted or null = the note states none
 }
+
+/** The overrides once missingCarryTerms has found nothing missing. */
+export type CarryWithTerms = CarryOverrides & Required<Pick<CarryOverrides, CarryTermField>>;
 
 export interface MappedNoteFields {
   organizationId: number;
@@ -1018,17 +1048,12 @@ export interface MappedNoteFields {
   termMonths: number;
   monthlyPayment: string;
   downPayment: string;
+  lateFee: string;
+  gracePeriodDays: number | null;
   startDate: Date;
   firstPaymentDate: Date;
   status: string;
 }
-
-const DEFAULT_TERM_MONTHS = 120; // 10yr — the common land-contract default
-const DEFAULT_INTEREST_RATE = 0; // operator must set a real rate on the confirm screen
-// H-DEF-2: those two fallbacks are the MAPPER's contract only. The carry
-// route refuses a carry whose rate/term would come from them (see
-// missingCarryTerms below) — a platform default must never be written to
-// a note as if it were a fact about the deal.
 
 /**
  * Add `months` calendar months to a date, clamping the day for short months.
@@ -1042,13 +1067,15 @@ function addCalendarMonths(base: Date, months: number): Date {
 }
 
 /**
- * Map a closed seller-finance deal (+ operator edits) → the `notes` insert
- * payload. Pure: no DB, no side effects.
+ * Map a closed seller-finance deal (+ the operator's terms) → the `notes`
+ * insert payload. Pure: no DB, no side effects.
  *
  * - Sale price: override.salePrice ?? deal.acceptedAmount ?? deal.offerAmount
- * - Down payment: override.downPayment ?? analysisResults.downPayment ?? 0
+ * - Down payment, rate, term: the operator's, always (see missingCarryTerms)
  * - Financed principal: salePrice - downPayment (never negative)
- * - Rate / term: override ?? analysisResults ?? sensible default
+ * - Late fee: the operator's, or $0 (no clause)
+ * - Grace: the operator's, or null (none stated) — sent as null, never left
+ *   out, or the column default would invent a 10-day grace period
  * - Start date: deal.closingDate ?? now
  * - First payment: override ?? one month after start (clamped)
  *
@@ -1058,7 +1085,7 @@ function addCalendarMonths(base: Date, months: number): Date {
  */
 export function mapDealToNoteFields(
   deal: CarryableDeal,
-  overrides: CarryOverrides,
+  overrides: CarryWithTerms,
   now: Date = clock.now(),
 ): MappedNoteFields {
   const salePrice =
@@ -1067,22 +1094,10 @@ export function mapDealToNoteFields(
     (deal.offerAmount != null ? Number(deal.offerAmount) : null) ??
     0;
 
-  const downPayment = Math.max(
-    0,
-    overrides.downPayment ?? deal.analysisResults?.downPayment ?? 0,
-  );
+  const { downPayment, interestRate, termMonths } = overrides;
+  const toCents = (dollars: number) => Math.round(dollars * 100) / 100;
 
-  const financedPrincipal = Math.max(0, salePrice - downPayment);
-
-  const interestRate =
-    overrides.interestRate ??
-    deal.analysisResults?.interestRate ??
-    DEFAULT_INTEREST_RATE;
-
-  const termMonths =
-    overrides.termMonths ??
-    deal.analysisResults?.holdingPeriodMonths ??
-    DEFAULT_TERM_MONTHS;
+  const financedPrincipal = carriedPrincipal(salePrice, downPayment);
 
   const startDate = deal.closingDate ? new Date(deal.closingDate) : new Date(now);
 
@@ -1102,7 +1117,9 @@ export function mapDealToNoteFields(
     interestRate: String(interestRate),
     termMonths,
     monthlyPayment: String(monthlyPayment),
-    downPayment: String(downPayment),
+    downPayment: String(toCents(downPayment)),
+    lateFee: String(toCents(overrides.lateFee ?? 0)),
+    gracePeriodDays: overrides.gracePeriodDays ?? null,
     startDate,
     firstPaymentDate,
     // Always land 'pending' so origination runs through the audited Reg-Z
@@ -1112,31 +1129,18 @@ export function mapDealToNoteFields(
   };
 }
 
-/** Money terms a carry can only take from the deal or the operator. */
-export type CarryTermField = "interestRate" | "termMonths";
+/** Loan terms a carry can only take from the operator. */
+export type CarryTermField = "downPayment" | "interestRate" | "termMonths";
 
 /**
- * H-DEF-2 — which money terms a carry would have to take from the platform
- * defaults (DEFAULT_INTEREST_RATE / DEFAULT_TERM_MONTHS) because NEITHER
- * the deal's saved analysis NOR the operator's confirm-screen overrides
- * supply them. Pure, mirroring the mapper's own fallback chain field by
- * field. An explicitly supplied 0% rate (override or deal analysis) is a
- * recorded fact, not a default, and is NOT missing. The carry route
- * refuses when this is non-empty — the same discipline as POST /api/notes
- * (STR-020: reject missing terms instead of persisting invented ones).
+ * H-DEF-2 — which loan terms the operator did not supply. Pure. An explicit
+ * 0% rate or $0 down is a fact, not a gap, and is NOT missing. The carry
+ * route refuses when this is non-empty — the same discipline as POST
+ * /api/notes (STR-020: reject missing terms instead of persisting invented
+ * ones).
  */
-export function missingCarryTerms(
-  deal: CarryableDeal,
-  overrides: CarryOverrides,
-): CarryTermField[] {
-  const missing: CarryTermField[] = [];
-  if (overrides.interestRate == null && deal.analysisResults?.interestRate == null) {
-    missing.push("interestRate");
-  }
-  if (overrides.termMonths == null && deal.analysisResults?.holdingPeriodMonths == null) {
-    missing.push("termMonths");
-  }
-  return missing;
+export function missingCarryTerms(overrides: CarryOverrides): CarryTermField[] {
+  return (["downPayment", "interestRate", "termMonths"] as const).filter((term) => overrides[term] == null);
 }
 
 /** A carry the state usury table refuses: what the operator is told. */
@@ -1151,8 +1155,7 @@ export interface CarryUsuryRefusal {
  * the deal create/update routes refuse a rate over the property's state
  * ceiling; the carry, which is how a land flip's seller-financed sale
  * becomes a serviced note, did not. It now applies the same check to the
- * rate the note will actually carry (the operator's override or the deal's
- * analysis), with the same scope: a note against a property in a known
+ * rate the note will actually carry, with the same scope: a note against a property in a known
  * state. No property, or a state with no table, is not a refusal, exactly
  * as on the other two paths. Pure, so the decision is testable on its own.
  */
@@ -1642,6 +1645,7 @@ const EDIT_OBSERVED_COLUMNS: Record<string, string> = {
   interestRateBps: "interestRate",
   termMonths: "termMonths",
   paymentAmountCents: "paymentAmount",
+  paymentEscrowCents: "paymentEscrow",
   paymentDueDay: "paymentDueDay",
   originationDate: "originationDate",
   maturityDate: "maturityDate",
@@ -1759,7 +1763,7 @@ export function registerNoteRoutes(app: Express): void {
         // `delinquencyStatus` ride along as real columns (written by the daily
         // aging sweep and by the payment path); `lateFeeAdvisory` is derived
         // per response and is ADVICE — nothing has been charged.
-        const asOfList = clock.now();
+        const asOfList = zoneToday(req.organization?.timezone);
         const safe = rows.map(({ payerEncryptedTin: _stripped, ...rest }) => ({
           ...rest,
           lateFeeAdvisory: noteLateFeeAdvisory(rest, asOfList),
@@ -1806,6 +1810,8 @@ export function registerNoteRoutes(app: Express): void {
           return Errors.validationFailed(res, parsed.error.flatten());
         }
         const data = parsed.data;
+        const paymentEscrowCents = data.paymentEscrowCents ?? null;
+        if (escrowExceedsPayment({ ...data, paymentEscrowCents })) return Errors.unprocessable(res, `${ESCROW_OVER_PAYMENT} Nothing was saved.`);
 
         const encryptedTin = data.payerTin ? encryptField(data.payerTin) : null;
 
@@ -1821,6 +1827,7 @@ export function registerNoteRoutes(app: Express): void {
             interestRateBps: data.interestRateBps,
             termMonths: data.termMonths,
             paymentAmountCents: data.paymentAmountCents,
+            paymentEscrowCents,
             paymentDueDay: data.paymentDueDay,
             originationDate: data.originationDate,
             maturityDate: data.maturityDate,
@@ -1869,10 +1876,8 @@ export function registerNoteRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const today = clock.now();
-        const horizon = new Date(today.getTime() + 60 * 86_400_000);
-        const horizonIso = horizon.toISOString().slice(0, 10);
-        const todayIso = today.toISOString().slice(0, 10);
+        const todayIso = zoneTodayIso(req.organization?.timezone);
+        const horizonIso = addDaysIso(todayIso, 60);
 
         const rows = await db
           .select({
@@ -1913,9 +1918,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const withinDays = Math.min(365, Math.max(1, parseInt(String(req.query.withinDays ?? "60"), 10) || 60));
-        const today = clock.now();
-        const horizon = new Date(today.getTime() + withinDays * 86_400_000);
-        const horizonIso = horizon.toISOString().slice(0, 10);
+        const horizonIso = addDaysIso(zoneTodayIso(req.organization?.timezone), withinDays);
 
         const rows = await db
           .select({
@@ -1965,7 +1968,7 @@ export function registerNoteRoutes(app: Express): void {
           return Errors.notFound(res, "Note");
         }
         const { payerEncryptedTin: _stripped, ...safe } = row;
-        const asOfDetail = clock.now();
+        const asOfDetail = zoneToday(req.organization?.timezone);
         // Same discriminators + the same advisory shape as the list, so a
         // consumer never has to derive lateness itself (which is how the
         // browser came to invent a friendly "next payment" date in the first
@@ -2017,6 +2020,7 @@ export function registerNoteRoutes(app: Express): void {
         if (patch.interestRateBps !== undefined) update.interestRateBps = patch.interestRateBps;
         if (patch.termMonths !== undefined) update.termMonths = patch.termMonths;
         if (patch.paymentAmountCents !== undefined) update.paymentAmountCents = patch.paymentAmountCents;
+        if (patch.paymentEscrowCents !== undefined) update.paymentEscrowCents = patch.paymentEscrowCents;
         if (patch.paymentDueDay !== undefined) update.paymentDueDay = patch.paymentDueDay;
         if (patch.originationDate !== undefined) update.originationDate = patch.originationDate;
         if (patch.maturityDate !== undefined) update.maturityDate = patch.maturityDate;
@@ -2054,19 +2058,22 @@ export function registerNoteRoutes(app: Express): void {
             .select()
             .from(acquiredNotes)
             .where(and(eq(acquiredNotes.id, id), eq(acquiredNotes.organizationId, orgId)))
-            .limit(1);
+            .limit(1)
+            .for("update");
           if (!before) return undefined;
+          // Either figure can be sent alone, so check what the note would hold.
+          if (escrowExceedsPayment({ ...before, ...update })) return { refusal: ESCROW_OVER_PAYMENT };
           // Coming back from an ending is its own audited step, with the status
           // worked out from the paid-through date (POST /api/notes/:id/reopen).
           if (update.status !== undefined && isEndedNoteStatus(before.status) && update.status !== before.status) {
-            return { endedAs: before.status };
+            return { refusal: `This note is ${noteStatusLabel(before.status).toLowerCase()}. Reopen it to change its status.` };
           }
           const [after] = await tx
             .update(acquiredNotes)
             .set(update)
             .where(and(eq(acquiredNotes.id, id), eq(acquiredNotes.organizationId, orgId)))
             .returning();
-          const asOf = clock.now().toISOString().slice(0, 10);
+          const asOf = zoneTodayIso(req.organization?.timezone);
           const observations: Array<typeof noteFieldObservations.$inferInsert> = [];
           for (const [column, observedField] of Object.entries(EDIT_OBSERVED_COLUMNS)) {
             if (!(column in update)) continue;
@@ -2098,9 +2105,7 @@ export function registerNoteRoutes(app: Express): void {
         if (!row) {
           return Errors.notFound(res, "Note");
         }
-        if ("endedAs" in row) {
-          return Errors.unprocessable(res, `This note is ${noteStatusLabel(row.endedAs).toLowerCase()}. Reopen it to change its status. Nothing was changed.`);
-        }
+        if ("refusal" in row) return Errors.unprocessable(res, `${row.refusal} Nothing was changed.`);
         const { payerEncryptedTin: _stripped, ...safe } = row;
         return res.json({ note: safe });
       } catch (err) {
@@ -2236,6 +2241,10 @@ export function registerNoteRoutes(app: Express): void {
               kind: "posted";
               posted: PostedNotePayment;
               row: typeof notePayments.$inferSelect;
+              /** This payment closed the note as paid off. */
+              closedNote: boolean;
+              /** An "Apply held funds" entry was taken back: no cash moved. */
+              putsHeldFundsBack: boolean;
               /** Schedule + delinquency state AFTER the payment, for the response. */
               schedule: PaymentScheduleOutcome;
               lateFeeAdvisory: ReturnType<typeof noteLateFeeAdvisory>;
@@ -2260,6 +2269,7 @@ export function registerNoteRoutes(app: Express): void {
               payerName: acquiredNotes.payerName,
               borrowerId: acquiredNotes.borrowerId,
               paymentAmountCents: acquiredNotes.paymentAmountCents,
+              paymentEscrowCents: acquiredNotes.paymentEscrowCents,
               paymentDueDay: acquiredNotes.paymentDueDay,
               createdAt: acquiredNotes.createdAt,
               // Schedule facts — a payment must advance the note's clock, not
@@ -2322,6 +2332,7 @@ export function registerNoteRoutes(app: Express): void {
           // common cases.
           const isReversal = data.paymentType === "nsf_reversal";
           const isUnappliedApply = data.paymentType === "unapplied_apply";
+          let putsHeldFundsBack = false;
           const allowNegative = isReversal || isUnappliedApply;
           for (const [field, val] of [
             ["principalCents", data.principalCents],
@@ -2363,15 +2374,13 @@ export function registerNoteRoutes(app: Express): void {
             if (!original) {
               return { kind: "bad_request", message: "originalPaymentId does not name a payment on this note" };
             }
-            // Only a payment that brought cash in can bounce. An
-            // unapplied_apply moved held funds, not cash; a reversal is not
-            // itself reversible.
-            if (!["regular", "partial", "extra_principal", "payoff"].includes(original.paymentType)) {
-              return {
-                kind: "bad_request",
-                message: `A ${original.paymentType} entry did not bring cash in, so it cannot be reversed as a bounced payment`,
-              };
+            // Everything but a reversal can be taken back. An "Apply held
+            // funds" entry brought no cash in: taking it back puts the money it
+            // drew into held funds again, and off the loan (2026-12-28).
+            if (original.paymentType === "nsf_reversal") {
+              return { kind: "bad_request", message: "That entry is itself a reversal, so it can't be reversed. Nothing was recorded." };
             }
+            putsHeldFundsBack = original.paymentType === "unapplied_apply";
             const [priorReversal] = await tx
               .select({ id: notePayments.id })
               .from(notePayments)
@@ -2401,12 +2410,12 @@ export function registerNoteRoutes(app: Express): void {
             // A bounced partial whose held funds were already applied: taking
             // them back would drive the unapplied balance below zero, and the
             // balance write would clamp it — the ledger and the note would
-            // disagree. Reverse the application first (audit of 0e54c75).
+            // disagree. The application comes back first (audit of 0e54c75).
             if ((note.unappliedBalanceCents ?? 0) + expected.unappliedCents < 0) {
               return {
                 kind: "bad_request",
                 message:
-                  "That part payment was already applied to the note with \"Apply held funds\", and that entry can't be taken back here. Nothing was recorded.",
+                  "Money held from that payment was already applied to the note. Reverse the \"Apply held funds\" entry first, then this payment. Nothing was recorded.",
               };
             }
             const mismatch = bucketKeys.filter((k) => data[k] !== expected[k]);
@@ -2486,14 +2495,22 @@ export function registerNoteRoutes(app: Express): void {
             acquisitionDate: note.acquisitionDate ?? "",
           };
           const ledger = await readNoteScheduleLedger(tx, orgId, note);
+          // The balance before it is stopped at zero: what is owed, less any
+          // principal already recorded beyond it. A balance somebody has since
+          // typed in stands on its own.
+          const owedBefore = note.currentBalanceCents ?? 0;
+          const balanceAfter = owedBefore - (owedBefore === 0 ? ledger.overpaidCents : 0) - data.principalCents;
           let restored: ReversalRestoration | null = null;
           // A paid-off note whose balance stays zero after this bounce (an
-          // unapplied deposit, say) is still paid off.
+          // unapplied deposit, or a payoff that later payments still cover) is
+          // still paid off. A payoff of no principal only marked it so.
           const reopens =
             isReversal &&
             note.status === "paid_off" &&
-            ((note.currentBalanceCents ?? 0) - data.principalCents > 0 ||
-              ledger.entries.some((e) => e.id === data.originalPaymentId && e.paymentType === "payoff"));
+            (balanceAfter > 0 ||
+              (balanceAfter === 0 &&
+                data.principalCents === 0 &&
+                ledger.entries.some((e) => e.id === data.originalPaymentId && e.paymentType === "payoff")));
           if (isReversal && data.originalPaymentId && (note.status !== "paid_off" || reopens)) {
             restored = restoreAfterReversal({
               facts,
@@ -2570,14 +2587,15 @@ export function registerNoteRoutes(app: Express): void {
 
           // ── Write 2: the denormalized running balances on the note.
           // currentBalance: subtract principal applied (negative principal on
-          //   reversal restores balance).
+          //   reversal restores balance). Never below zero; the rest is kept on
+          //   the posting so a bounce gives back only what came off.
           // unappliedBalance: add unapplied delta (positive on partial,
           //   negative on unapplied_apply or unapplied-restoring reversal).
-          // status flips to 'paid_off' on a payoff that zeroes the balance.
-          const newCurrentBalance = Math.max(
-            0,
-            (note.currentBalanceCents ?? 0) - data.principalCents,
-          );
+          // status flips to 'paid_off' when the balance is cleared, whatever
+          // the payment was called. Only a "Payoff" used to close the note: a
+          // last regular payment left it open at $0, and the nightly sweep
+          // reported the next month as missed.
+          const newCurrentBalance = Math.max(0, balanceAfter);
           const newUnappliedBalance = Math.max(
             0,
             (note.unappliedBalanceCents ?? 0) + data.unappliedCents,
@@ -2587,7 +2605,9 @@ export function registerNoteRoutes(app: Express): void {
             unappliedBalanceCents: newUnappliedBalance,
             updatedAt: clock.now(),
           };
-          if (data.paymentType === "payoff" && newCurrentBalance === 0) {
+          const clearsBalance =
+            !isReversal && newCurrentBalance === 0 && data.principalCents > 0 && !isEndedNoteStatus(note.status);
+          if (clearsBalance || (data.paymentType === "payoff" && newCurrentBalance === 0)) {
             updates.status = "paid_off";
           }
 
@@ -2598,7 +2618,7 @@ export function registerNoteRoutes(app: Express): void {
           // and the status badge follows — inside the SAME transaction and the
           // SAME FOR UPDATE row as the balance write, so a concurrent payment
           // cannot advance from a stale paid-through.
-          const asOfPayment = clock.now();
+          const asOfPayment = zoneToday(req.organization?.timezone);
           const schedule: PaymentScheduleOutcome = !isReversal
             ? applyPaymentToSchedule({
                 paymentType: data.paymentType,
@@ -2608,7 +2628,9 @@ export function registerNoteRoutes(app: Express): void {
                 escrowCents: data.escrowCents,
                 carried: carriedInstallment(ledger.entries),
                 scheduledPaymentAmountCents: note.paymentAmountCents ?? null,
+                scheduledEscrowCents: note.paymentEscrowCents,
                 newCurrentBalanceCents: newCurrentBalance,
+                closesNote: clearsBalance,
                 facts,
                 storedNextPaymentDate: note.nextPaymentDate ?? null,
                 gracePeriodDays: note.gracePeriodDays ?? 0,
@@ -2651,8 +2673,10 @@ export function registerNoteRoutes(app: Express): void {
             paymentId: row.id,
             periods: isReversal || closedNote ? schedule.periodsPaid : periodsBetween(facts, schedule.paidThroughDate),
             scheduledCents: note.paymentAmountCents ?? 0,
+            scheduledEscrowCents: note.paymentEscrowCents,
             paidThroughBefore: facts.paidThroughDate,
             closedNote,
+            overpaidChangeCents: Math.max(0, -balanceAfter) - ledger.overpaidCents,
           };
           await tx.insert(noteFieldObservations).values({
             organizationId: orgId,
@@ -2694,6 +2718,8 @@ export function registerNoteRoutes(app: Express): void {
           return {
             kind: "posted",
             row,
+            putsHeldFundsBack,
+            closedNote,
             schedule,
             lateFeeAdvisory: noteLateFeeAdvisory(
               {
@@ -2747,10 +2773,14 @@ export function registerNoteRoutes(app: Express): void {
         // The receipt fields (borrower email, org name, streak, next due
         // date) are resolved first — reads that live outside the posting
         // transaction by design.
-        emitNotePaymentWorkflowEvent(
-          await resolveNotePaymentWorkflowFields(outcome.posted, outcome.schedule),
-        );
-        if (outcome.posted.paymentType === "payoff" && outcome.posted.noteStatus === "paid_off" && outcome.posted.principalCents > 0) {
+        // Held funds put back are no event: nothing bounced and nothing was
+        // received, so an automation must not write to the borrower about it.
+        if (!outcome.putsHeldFundsBack) {
+          emitNotePaymentWorkflowEvent(
+            await resolveNotePaymentWorkflowFields(outcome.posted, outcome.schedule),
+          );
+        }
+        if (outcome.closedNote && outcome.posted.principalCents > 0) {
           void tellTeamNotePaidOff({ orgId, noteId: id, paymentId: outcome.posted.paymentId });
         }
 
@@ -2997,7 +3027,7 @@ export function registerNoteRoutes(app: Express): void {
           acquisitionPriceCents: note.acquisitionPriceCents,
           currentBalanceCents: note.currentBalanceCents,
           interestRateBps: note.interestRateBps,
-          paymentAmountCents: note.paymentAmountCents,
+          paymentAmountCents: principalAndInterestCents(note),
           termMonths: note.termMonths,
           acquisitionDate: note.acquisitionDate as unknown as string,
           payments: payments.map((p) => ({
@@ -3622,7 +3652,7 @@ export function registerNoteRoutes(app: Express): void {
         const orgId = getOrganizationId(req);
         const id = routeParam(req.params.id);
         const dateParam =
-          (req.query.date as string | undefined) ?? clock.now().toISOString().slice(0, 10);
+          (req.query.date as string | undefined) ?? zoneTodayIso(req.organization?.timezone);
         let payoffDate: Date;
         try {
           payoffDate = parseIsoDateUtc(dateParam);
@@ -3690,7 +3720,7 @@ export function registerNoteRoutes(app: Express): void {
   // pattern would silently shadow each other by registration order.
 
   const createPayoffQuoteSchema = z.object({
-    /** Date the payoff funds are good. Defaults to today (UTC). */
+    /** Date the payoff funds are good. Defaults to today where the lender is. */
     payoffDate: z.string().min(1).optional(),
     /** Org-configured payoff/processing fee. Must be supplied, never assumed. */
     payoffFeeCents: z.number().int().nonnegative().optional(),
@@ -3717,7 +3747,7 @@ export function registerNoteRoutes(app: Express): void {
         let payoffDate: Date;
         try {
           payoffDate = parseIsoDateUtc(
-            parsed.data.payoffDate ?? clock.now().toISOString().slice(0, 10),
+            parsed.data.payoffDate ?? zoneTodayIso(req.organization?.timezone),
           );
         } catch {
           return Errors.badRequest(res, "payoffDate must be a valid ISO date (YYYY-MM-DD)");
@@ -3956,24 +3986,25 @@ export function registerNoteRoutes(app: Express): void {
         // minus months elapsed since origination. We clamp at 1..termMonths
         // to keep the schedule well-formed for paid-down notes.
         const origDate = new Date(note.originationDate as unknown as string);
+        const today = zoneToday(req.organization?.timezone);
         const monthsElapsed = Math.max(
           0,
-          (clock.now().getUTCFullYear() - origDate.getUTCFullYear()) * 12 +
-            (clock.now().getUTCMonth() - origDate.getUTCMonth()),
+          (today.getUTCFullYear() - origDate.getUTCFullYear()) * 12 +
+            (today.getUTCMonth() - origDate.getUTCMonth()),
         );
         const remaining = Math.max(1, note.termMonths - monthsElapsed);
 
         const schedule = computeAmortization({
           currentBalanceCents: note.currentBalanceCents,
           interestRateBps: note.interestRateBps,
-          paymentAmountCents: note.paymentAmountCents,
+          paymentAmountCents: principalAndInterestCents(note),
           termMonthsRemaining: remaining,
           // Anchor on the note's real next due date when one is on file. Using
           // "today" ignored paidThroughDate entirely, so the projected schedule
           // disagreed with the due date shown everywhere else on the same note.
           startDate: note.nextPaymentDate
             ? new Date(`${note.nextPaymentDate}T00:00:00.000Z`)
-            : clock.now(),
+            : today,
           paymentDueDay: note.paymentDueDay,
         });
 
@@ -3982,6 +4013,7 @@ export function registerNoteRoutes(app: Express): void {
           currentBalanceCents: note.currentBalanceCents,
           interestRateBps: note.interestRateBps,
           paymentAmountCents: note.paymentAmountCents,
+          paymentEscrowCents: note.paymentEscrowCents,
           termMonthsRemaining: remaining,
           schedule,
         });
@@ -4028,7 +4060,7 @@ export function registerNoteRoutes(app: Express): void {
           );
         }
 
-        let computationYearStart = clock.now();
+        let computationYearStart = zoneToday(req.organization?.timezone);
         const rawStart = req.query.computationYearStart;
         if (typeof rawStart === "string" && rawStart.length > 0) {
           const parsedStart = new Date(`${rawStart}T00:00:00.000Z`);
@@ -4088,10 +4120,9 @@ export function registerNoteRoutes(app: Express): void {
 
   // ── Close & Carry — POST /api/notes/from-deal/:dealId ──────────────────────
   //
-  // The lifecycle bridge. A closed seller-finance deal one-click-originates the
-  // serviced `notes` row with NO re-keying: buyer (operator-confirmed), sale
-  // price, down payment, rate, term, first-payment date all pre-filled from the
-  // deal. Links deal.id ↔ note.id (notes.originatingDealId). The deal's document
+  // The lifecycle bridge. A closed sale the seller financed becomes the
+  // serviced `notes` row: price and dates from the deal; buyer, down payment,
+  // rate, term and late-fee terms from the operator. Links deal.id ↔ note.id (notes.originatingDealId). The deal's document
   // package stays the note's origination folder — reachable through the deal
   // link, so nothing is copied/duplicated.
   //
@@ -4118,7 +4149,9 @@ export function registerNoteRoutes(app: Express): void {
           downPayment: z.number().nonnegative().optional(),
           interestRate: z.number().min(0).max(100).optional(),
           termMonths: z.number().int().min(1).max(1200).optional(),
-          firstPaymentDate: z.string().min(1).optional(),
+          firstPaymentDate: z.string().refine((day) => !Number.isNaN(new Date(day).getTime()), "Enter a real date").optional(),
+          lateFee: z.number().nonnegative().max(999_999_999.99, NOTE_FORM_MESSAGES.lateFee).optional(),
+          gracePeriodDays: z.number().int().min(0).max(365).nullable().optional(),
         });
         const parsed = overridesSchema.safeParse(req.body ?? {});
         if (!parsed.success) {
@@ -4164,10 +4197,22 @@ export function registerNoteRoutes(app: Express): void {
           return res.status(200).json({ note: existing, alreadyCarried: true });
         }
 
+        // On a purchase this account is the buyer, so it holds no loan to
+        // carry. After the probe above, so a note carried from one before this
+        // rule is still answered with that note.
+        if (deal.type !== "disposition") {
+          return Errors.badRequest(
+            res,
+            "Only a sale can be carried into a note. This deal is a purchase, so the loan on it is not yours to collect.",
+            { dealType: deal.type },
+          );
+        }
+
         // If the operator named a borrower, it must be a lead in THIS org.
         if (overrides.borrowerId != null) {
           const lead = await storage.getLead(orgId, overrides.borrowerId);
-          if (!lead) {
+          const viewer = await leadViewerForRequest(req);
+          if (!lead || lead.deletedAt || !(await mayOpenRecord(orgId, viewer, { leadId: lead.id }))) {
             return Errors.badRequest(res, "borrowerId does not match a lead in this organization");
           }
         }
@@ -4181,24 +4226,24 @@ export function registerNoteRoutes(app: Express): void {
           offerAmount: deal.offerAmount,
           acceptedAmount: deal.acceptedAmount,
           closingDate: deal.closingDate,
-          analysisResults: deal.analysisResults ?? null,
         };
 
-        // H-DEF-2: a deal that records no rate/term must not originate a
-        // note on the platform defaults (0% / 120mo) as if they were the
-        // deal's terms. The operator supplies them explicitly — the
-        // confirm screen already sends both on every carry — or the
-        // carry is refused naming what is missing. No note is created.
-        const missingTerms = missingCarryTerms(carryableDeal, overrides);
+        // H-DEF-2: loan terms the operator did not give are never filled in.
+        // The carry is refused naming what is missing; no note is created.
+        const missingTerms = missingCarryTerms(overrides);
         if (missingTerms.length > 0) {
+          const named = [missingTerms.slice(0, -1).join(", "), missingTerms[missingTerms.length - 1]].filter(Boolean).join(" and ");
           return Errors.badRequest(
             res,
-            `${missingTerms.join(" and ")} ${missingTerms.length > 1 ? "are" : "is"} required to carry this deal into a note — the deal does not record ${missingTerms.length > 1 ? "them" : "it"}, so supply ${missingTerms.length > 1 ? "them" : "it"} explicitly instead of originating on platform defaults`,
+            `${named} ${missingTerms.length > 1 ? "are" : "is"} required to carry this deal into a note — the deal does not record ${missingTerms.length > 1 ? "them" : "it"}, so supply ${missingTerms.length > 1 ? "them" : "it"} explicitly instead of originating on platform defaults`,
             { missingTerms, dealId },
           );
         }
 
-        const mapped = mapDealToNoteFields(carryableDeal, overrides);
+        const mapped = mapDealToNoteFields(carryableDeal, overrides as CarryWithTerms);
+        if (Number(mapped.originalPrincipal) <= 0) {
+          return Errors.badRequest(res, "The sale price less the down payment leaves no loan to carry.", { dealId });
+        }
 
         // L-18: refuse a rate over the property's state usury ceiling before
         // any note exists, the same hard block POST /api/notes applies.

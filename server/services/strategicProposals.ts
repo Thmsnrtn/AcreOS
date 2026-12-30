@@ -39,8 +39,8 @@ import {
   organizations,
   payments,
 } from "@shared/schema";
-import { and, desc, eq, gte, lt, ne, sql } from "drizzle-orm";
-import { REVERSED_PAYMENT_STATUS } from "@shared/notes/handRecordedPayment";
+import { countedPayment } from "../storage/countedPayments";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { founderOverrideRecorded } from "./decisions/founderOverrideSql";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
@@ -372,7 +372,7 @@ async function buildWeeklyDomainSummary(
           last7_total: sql<number>`coalesce(sum(amount), 0)::numeric`,
         })
         .from(payments)
-        .where(and(gte(payments.createdAt, since), ne(payments.status, REVERSED_PAYMENT_STATUS))),
+        .where(and(gte(payments.createdAt, since), countedPayment())),
       db
         .select({
           total: sql<number>`count(*)::int`,

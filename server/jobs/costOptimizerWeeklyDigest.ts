@@ -77,12 +77,12 @@ function generateHtml(d: DigestPayload | null, appUrl: string): { html: string; 
       text:
         "The cost optimiser has not produced a run yet. The first nightly run will land within 24 hours; " +
         "next Monday's digest will include the full report.\n\n" +
-        `Open dashboard: ${appUrl}/founder/cost-optimizer`,
+        `Open dashboard: ${appUrl}/founder/admin/costs?tab=optimizer`,
       html: `<!doctype html>
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:680px;margin:0 auto;padding:20px;color:#1a1a1a;">
   <h1 style="font-size:18px;">RangeMeridian Weekly Spend Report</h1>
   <p>The cost optimiser has not produced a run yet. The first nightly run will land within 24 hours; next Monday's digest will include the full report.</p>
-  <p><a href="${appUrl}/founder/cost-optimizer" style="color:#1e3a5f;">Open cost-optimiser dashboard →</a></p>
+  <p><a href="${appUrl}/founder/admin/costs?tab=optimizer" style="color:#1e3a5f;">Open cost-optimiser dashboard →</a></p>
 </body></html>`,
     };
   }
@@ -118,7 +118,7 @@ function generateHtml(d: DigestPayload | null, appUrl: string): { html: string; 
     `${d.summary}\n\n` +
     `${open.length} open recommendation${open.length === 1 ? "" : "s"} (est ${fmtUsd(totalSavings)} savings).\n` +
     `${applied.length + d.autoAppliedActions.length} auto-applied actions.\n\n` +
-    `Open dashboard: ${appUrl}/founder/cost-optimizer`;
+    `Open dashboard: ${appUrl}/founder/admin/costs?tab=optimizer`;
 
   const html = `<!doctype html>
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:680px;margin:0 auto;padding:20px;color:#1a1a1a;background:#fff;">
@@ -158,7 +158,7 @@ ${open.length === 0 ? `<div style="font-size:13px;color:#6b7280;">No open recomm
 <ul style="margin:0;padding-left:18px;">${appliedRows}</ul>
 
 <div style="text-align:center;margin:24px 0;">
-  <a href="${appUrl}/founder/cost-optimizer" style="display:inline-block;background:#1e3a5f;color:white;padding:11px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Open cost-optimiser dashboard →</a>
+  <a href="${appUrl}/founder/admin/costs?tab=optimizer" style="display:inline-block;background:#1e3a5f;color:white;padding:11px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Open cost-optimiser dashboard →</a>
 </div>
 
 <p style="text-align:center;font-size:11px;color:#9ca3af;margin-top:18px;">

@@ -42,7 +42,7 @@ import {
   tenants,
 } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
-import { clock } from "../utils/clock";
+import { orgTodayIso } from "../utils/orgToday";
 
 export type BuyHoldToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -134,7 +134,7 @@ export async function paxGetRentRoll(orgId: number): Promise<BuyHoldToolOutcome>
   for (const l of leases) if (l.unitId) leaseByUnit.set(l.unitId, l);
   const balanceByLease = new Map<string, number>();
   const overdueByLease = new Map<string, number>();
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   for (const c of openCharges) {
     if (c.balanceCents > 0) {
       balanceByLease.set(c.leaseId, (balanceByLease.get(c.leaseId) ?? 0) + c.balanceCents);
@@ -208,7 +208,7 @@ export async function paxGetRentalLeases(
         `this answer lists THIS account's leases only (${shown.length} shown${status ? `, status ${status}` : ", every status"}). ` +
           "Tenant names are not on this list — ask for the tenants list, which is permission-scoped to tenant records.",
       ),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       leases: shown.map(shapeLease),
       capped: rows.length > LIST_CAP,
     },
@@ -244,7 +244,7 @@ export async function paxGetTenants(
         `this answer lists THIS account's tenant records only (${shown.length} shown${status ? `, status ${status}` : ", every status"}). ` +
           "It shows names and contact details as recorded; it never shows screening results, dates of birth or ID numbers.",
       ),
-      asOf: clock.now().toISOString().slice(0, 10),
+      asOf: await orgTodayIso(orgId),
       tenants: shown.map((t) => ({
         id: t.id,
         displayName: t.isEntity ? (t.companyName ?? null) : [t.firstName, t.lastName].filter(Boolean).join(" ") || null,
@@ -280,7 +280,7 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
     .from(rentPaymentAllocations)
     .where(and(eq(rentPaymentAllocations.leaseId, lease.id), eq(rentPaymentAllocations.organizationId, orgId)))
     .orderBy(asc(rentPaymentAllocations.sequence));
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   const open = charges.filter((c) => c.balanceCents > 0);
   return {
     ok: true,
@@ -310,6 +310,11 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
         balanceCents: c.balanceCents,
         legalPosture: c.legalPosture,
         legalPostureAt: c.legalPostureAt ?? null,
+        // A voided charge is owed by nobody: what it was, and why it went.
+        voided: c.voidedAt
+          ? { at: c.voidedAt, reason: c.voidReason, amountCents: c.voidedAmountCents, lateFeeCents: c.voidedLateFeeCents }
+          : null,
+        lateFeeWaivedCents: c.lateFeeWaivedCents,
       })),
       payments: payments.map((p) => ({
         id: p.id,
@@ -326,6 +331,8 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
         rentChargeId: a.rentChargeId,
         sequence: a.sequence,
         appliedCents: a.appliedCents,
+        // Given back to the payment when the charge was voided or its fee waived.
+        releasedCents: a.releasedCents,
         appliedToRentCents: a.appliedToRentCents,
         appliedToLateFeeCents: a.appliedToLateFeeCents,
         balanceAfterCents: a.balanceAfterCents,
@@ -583,7 +590,7 @@ export async function paxRecordRentPayment(
   if (!lease) return noLease();
   const amountCents = typeof args.amount_cents === "number" ? args.amount_cents : Number(args.amount_cents);
   const receivedAt = typeof args.received_at === "string" ? args.received_at : "";
-  const today = clock.now().toISOString().slice(0, 10);
+  const today = await orgTodayIso(orgId);
   if (!Number.isInteger(amountCents) || amountCents <= 0 || !DATE.test(receivedAt)) {
     return {
       ok: false,
@@ -730,7 +737,7 @@ export async function paxGenerateScheduledRentCharges(
   const throughDate =
     typeof args.through_date === "string" && DATE.test(args.through_date)
       ? args.through_date
-      : clock.now().toISOString().slice(0, 10);
+      : await orgTodayIso(orgId);
   const { generateScheduledCharges } = await import("../services/rental/rentChargeGenerator");
   const result = await generateScheduledCharges({
     organizationId: orgId,

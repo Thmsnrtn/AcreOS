@@ -77,7 +77,7 @@ export interface CheckoutSessionsClient {
   };
 }
 
-function isResourceMissing(err: unknown): boolean {
+export function isResourceMissing(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
   const e = err as { code?: unknown; statusCode?: unknown };
   return e.code === "resource_missing" || e.statusCode === 404;

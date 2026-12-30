@@ -40,6 +40,8 @@ const FOUNDER_ONLY_TYPES = [
   "borrower_charge_dispute", "stripe_connect_onboarding_stall",
   // A payment for an organization that was erased (#1621): there is no customer left to tell
   "erased_org_charged",
+  // Which subscription to cancel, and what to refund, is the founder's decision
+  "second_subscription", "ended_plan_still_billing",
   // Platform operation
   "system_error", "api_error", "service_degraded", "data_source_down", "health_check_failure", "invariant_breach",
   "cost_optimizer_margin", "agent_anomaly", "breach_notification", "dsar_breach",
@@ -299,10 +301,12 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   "server/services/alerting.ts": "internal",
   "server/services/alertPolicy.ts": "internal",
   "server/services/finance/costWarning.ts": "internal", // its own type: was the founder told in the last 30 days?
+  "server/services/planEnd.ts": "internal", // its own type: is the founder already told about this subscription?
   "server/services/unitEconomics.ts": "internal",
   "server/services/usageLimits.ts": "internal",
   "server/services/churnEngine.ts": "internal",
   "server/services/externalStatusMonitor.ts": "internal",
+  "server/services/lenderStripeNotices.ts": "internal", // was this organization already told?
   "server/services/leaseExpiryDetector.ts": "internal", // was this ended lease already raised?
   "server/services/refunds/requestGuaranteeRefund.ts": "internal",
   "server/jobs/autonomousHealthMonitor.ts": "internal",

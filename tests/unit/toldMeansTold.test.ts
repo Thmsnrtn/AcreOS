@@ -29,8 +29,10 @@ vi.mock("../../server/stripeClient", () => ({
       sessions: {
         create: async () => {
           if (h.code) throw Object.assign(new Error("Stripe refused the request."), { code: h.code });
-          return { url: "https://checkout.stripe.test/s" };
+          return { id: "cs_new", created: 2, url: "https://checkout.stripe.test/s" };
         },
+        // Nothing else is open for this customer.
+        list: async () => ({ data: [], has_more: false }),
       },
     },
   }),

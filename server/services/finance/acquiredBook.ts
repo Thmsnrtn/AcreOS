@@ -97,7 +97,7 @@ export function summarizeAcquiredBook(
   rows: AcquiredBookNote[],
   payments: AcquiredBookPayment[],
   now: Date,
-  /** The day late is counted from. The lender's calendar day, where the caller has it. */
+  /** The day late is counted from, and whose month is "this month". The lender's calendar day, where the caller has it. */
   lateAsOf: Date = now,
 ): AcquiredBookSummary {
   const active = rows.filter(isActive);
@@ -138,14 +138,13 @@ export function summarizeAcquiredBook(
   // negative cents, so they net out in the sums rather than being filtered).
   const monthlyCashFlow: AcquiredBookSummary["monthlyCashFlow"] = [];
   const monthlyBreakdownByType: AcquiredBookSummary["monthlyBreakdownByType"] = [];
+  // `payment_date` is a plain date, so it is compared as one, in the month it is
+  // where the lender is.
+  const monthBack = (back: number) =>
+    new Date(Date.UTC(lateAsOf.getUTCFullYear(), lateAsOf.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
   for (let i = 11; i >= 0; i--) {
-    const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59);
-    const monthLabel = monthStart.toISOString().slice(0, 7);
-    const monthPayments = payments.filter((p) => {
-      const d = p.paymentDate ? new Date(p.paymentDate) : null;
-      return d && d >= monthStart && d <= monthEnd;
-    });
+    const monthLabel = monthBack(i);
+    const monthPayments = payments.filter((p) => String(p.paymentDate ?? "").slice(0, 7) === monthLabel);
     const principal = monthPayments.reduce((s, p) => s + Number(p.principalCents || 0), 0);
     const interest = monthPayments.reduce((s, p) => s + Number(p.interestCents || 0), 0);
     const lateFees = monthPayments.reduce((s, p) => s + Number(p.lateFeeCents || 0), 0);
@@ -160,10 +159,10 @@ export function summarizeAcquiredBook(
     });
   }
 
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const thisMonth = monthBack(0);
   const netInflowMtd = dollars(
     payments
-      .filter((p) => p.paymentDate && new Date(p.paymentDate) >= monthStart)
+      .filter((p) => String(p.paymentDate ?? "").slice(0, 7) >= thisMonth)
       .reduce((s, p) => s + Number(p.principalCents || 0) + Number(p.interestCents || 0) + Number(p.lateFeeCents || 0), 0),
   );
 

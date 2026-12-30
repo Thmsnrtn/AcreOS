@@ -5,6 +5,7 @@ import { generateMonthlyMarketReport, generateCountyReport } from './services/ma
 import { logger } from './utils/logger';
 import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
+import { zoneToday } from "./utils/orgToday";
 
 const router = Router();
 
@@ -103,7 +104,7 @@ router.get('/county-report', async (req: Request, res: Response) => {
     if (!state || !county) {
       return Errors.badRequest(res, 'state and county query params required');
     }
-    const pdf = await generateCountyReport(state as string, county as string);
+    const pdf = await generateCountyReport(state as string, county as string, zoneToday(req.organization?.timezone));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${county}-${state}-deep-dive.pdf"`);
     res.send(pdf);

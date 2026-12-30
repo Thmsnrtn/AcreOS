@@ -115,6 +115,10 @@ function PropertyEditFields({ property, onDone }: { property: EditableProperty; 
       queryClient.invalidateQueries({ queryKey: ["/api/properties"], predicate: (q) => !isPaidCompsRead(q.queryKey) });
       queryClient.invalidateQueries({ queryKey: [`/api/properties/${property.id}`] });
       queryClient.invalidateQueries({ queryKey: ["/api/today"] });
+      // A sale or a cost recorded here shows on the parent's lots and in Finance.
+      queryClient.invalidateQueries({ queryKey: ["/api/parcels"], predicate: (q) => q.queryKey[2] === "subdivision" });
+      queryClient.invalidateQueries({ queryKey: ["/api/lots/economics-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/finance/portfolio-summary"] });
       // New coordinates put the flood and wetlands checks back to "needs a check".
       queryClient.invalidateQueries({ queryKey: ["/api/due-diligence", property.id] });
       toast({ title: "Property saved" });

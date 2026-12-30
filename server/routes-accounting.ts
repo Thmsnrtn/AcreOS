@@ -41,6 +41,7 @@ import { db } from "./db";
 import { outbox, organizations } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { clock } from "./utils/clock";
+import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 import { getUserPermissionContext } from "./utils/permissions";
 
@@ -94,7 +95,7 @@ router.get("/trial-balance", async (req: AuthenticatedRequest, res: Response) =>
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const asOfRaw = (req.query.asOfDate as string) ?? clock.now().toISOString().slice(0, 10);
+    const asOfRaw = (req.query.asOfDate as string) ?? zoneTodayIso(org.timezone);
     const asOf = /^\d{4}-\d{2}-\d{2}$/.test(asOfRaw) ? asOfRaw : null;
     if (!asOf) {
       return Errors.badRequest(res, "asOfDate must be YYYY-MM-DD");
@@ -113,8 +114,8 @@ router.get("/general-ledger.pdf", async (req: AuthenticatedRequest, res: Respons
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const from = (req.query.from as string) ?? `${clock.now().getFullYear()}-01-01`;
-    const to = (req.query.to as string) ?? clock.now().toISOString().slice(0, 10);
+    const from = (req.query.from as string) ?? `${zoneTodayIso(org.timezone).slice(0, 4)}-01-01`;
+    const to = (req.query.to as string) ?? zoneTodayIso(org.timezone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
       return Errors.badRequest(res, "from/to must be YYYY-MM-DD");
     }
@@ -145,8 +146,8 @@ router.post("/general-ledger.pdf", async (req: AuthenticatedRequest, res: Respon
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const from = (req.body?.from as string) ?? `${clock.now().getFullYear()}-01-01`;
-    const to = (req.body?.to as string) ?? clock.now().toISOString().slice(0, 10);
+    const from = (req.body?.from as string) ?? `${zoneTodayIso(org.timezone).slice(0, 4)}-01-01`;
+    const to = (req.body?.to as string) ?? zoneTodayIso(org.timezone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
       return Errors.badRequest(res, "from/to must be YYYY-MM-DD");
     }
@@ -210,8 +211,8 @@ router.get("/qbo-export", async (req: AuthenticatedRequest, res: Response) => {
   if (!requireFounder(req, res)) return;
   try {
     const org = getOrganization(req);
-    const from = (req.query.from as string) ?? `${clock.now().getFullYear()}-01-01`;
-    const to = (req.query.to as string) ?? clock.now().toISOString().slice(0, 10);
+    const from = (req.query.from as string) ?? `${zoneTodayIso(org.timezone).slice(0, 4)}-01-01`;
+    const to = (req.query.to as string) ?? zoneTodayIso(org.timezone);
     const format = ((req.query.format as string) || "json").toLowerCase();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
       return Errors.badRequest(res, "from/to must be YYYY-MM-DD");

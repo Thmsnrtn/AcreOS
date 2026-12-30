@@ -39,6 +39,8 @@ import {
   messages,
   teamMembers,
 } from "@shared/schema";
+import { countedPayment } from "../storage/countedPayments";
+import { readAssignmentFees } from "../storage/assignmentFees";
 import { creditsToDollars, type SendRails } from "./sendPricing";
 import { creditService } from "./credits";
 import { getAllUsageLimits, getSeatInfo } from "./usageLimits";
@@ -58,6 +60,9 @@ import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 import { activityVisibleTo } from "./activityForViewer";
 import { visiblePage, type LeadViewer } from "./noticeLeadScope";
 import { activityInLeadScope } from "../storage/workspaceActivityRepo";
+import { calendarDayIn } from "@shared/dates/calendar";
+import { dayStartsAt } from "@shared/dates/periods";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -552,10 +557,13 @@ export async function countContactableLeadsForPax(
 export type FinancePeriod = "this_year" | "last_year" | "this_quarter" | "this_month" | "last_30_days";
 const FINANCE_PERIODS: readonly FinancePeriod[] = ["this_year", "last_year", "this_quarter", "this_month", "last_30_days"];
 
-/** [start, end) in UTC for a named period. Pure, so the window is testable. */
-function financeWindow(period: FinancePeriod, now: Date = clock.now()): { start: Date; end: Date } {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
+/**
+ * [start, end) as calendar days (UTC midnights), counted from `today`, the
+ * organization's own day.
+ */
+function financeWindow(period: FinancePeriod, today: Date): { start: Date; end: Date } {
+  const y = today.getUTCFullYear();
+  const m = today.getUTCMonth();
   switch (period) {
     case "last_year":
       return { start: new Date(Date.UTC(y - 1, 0, 1)), end: new Date(Date.UTC(y, 0, 1)) };
@@ -566,7 +574,7 @@ function financeWindow(period: FinancePeriod, now: Date = clock.now()): { start:
     case "this_month":
       return { start: new Date(Date.UTC(y, m, 1)), end: new Date(Date.UTC(y, m + 1, 1)) };
     case "last_30_days":
-      return { start: new Date(now.getTime() - 30 * DAY_MS), end: new Date(now.getTime() + DAY_MS) };
+      return { start: new Date(today.getTime() - 30 * DAY_MS), end: new Date(today.getTime() + DAY_MS) };
     case "this_year":
     default:
       return { start: new Date(Date.UTC(y, 0, 1)), end: new Date(Date.UTC(y + 1, 0, 1)) };
@@ -581,7 +589,8 @@ function financeWindow(period: FinancePeriod, now: Date = clock.now()): { start:
  * the acquired-note ledger the 1099-INT aggregation reads). A note investor's
  * whole income lives in the second book; reading only the first told them they
  * had received nothing. Escrow collected on a bought note is held for taxes and
- * insurance, not income, so it is reported apart. Costs = the
+ * insurance, not income, so it is reported apart. A wholesaler's assignment fees
+ * are the figure Finance and the P&L show, by the same rule. Costs = the
  * acquisition and improvement costs recorded on the org's properties bought in
  * the period. There is no operating-expense ledger in Finance (mailing spend,
  * software), so profit is deliberately not computed: the result says so.
@@ -593,7 +602,12 @@ export async function readFinanceSummaryForPax(
   const period: FinancePeriod = FINANCE_PERIODS.includes(opts.period as FinancePeriod)
     ? (opts.period as FinancePeriod)
     : "this_year";
-  const { start, end } = financeWindow(period, opts.now ?? clock.now());
+  const timeZone = await resolveOrgTimeZone(organizationId);
+  const { start, end } = financeWindow(period, calendarDayIn(opts.now ?? clock.now(), timeZone));
+  // Borrower payments are stored as moments, so their window is the same days
+  // where the organization is.
+  const receivedFrom = dayStartsAt(start.toISOString().slice(0, 10), timeZone);
+  const receivedBefore = dayStartsAt(end.toISOString().slice(0, 10), timeZone);
 
   const [income] = await db
     .select({
@@ -608,9 +622,9 @@ export async function readFinanceSummaryForPax(
     .where(
       and(
         eq(payments.organizationId, organizationId),
-        eq(payments.status, "completed"),
-        gte(payments.paymentDate, start),
-        lt(payments.paymentDate, end),
+        countedPayment(),
+        gte(payments.paymentDate, receivedFrom),
+        lt(payments.paymentDate, receivedBefore),
       ),
     );
 
@@ -633,6 +647,11 @@ export async function readFinanceSummaryForPax(
         lt(notePayments.paymentDate, end.toISOString().slice(0, 10)),
       ),
     );
+
+  const firstDay = start.toISOString().slice(0, 10);
+  const dayAfter = end.toISOString().slice(0, 10);
+  const fees = (await readAssignmentFees(organizationId, timeZone)).earned
+    .filter((f) => f.day !== null && f.day >= firstDay && f.day < dayAfter);
 
   const [costs] = await db
     .select({
@@ -677,6 +696,12 @@ export async function readFinanceSummaryForPax(
       lateFees: boughtLateFees,
       escrowHeld: dollars(bought?.escrowCents),
       escrowNote: "Escrow is held for the borrower's taxes and insurance; it is not income and is not in totalReceived.",
+    },
+    assignmentFeesRecorded: {
+      source: "signed assignments on deals that closed in the period, by the day each deal closed",
+      dealsClosed: fees.length,
+      total: fees.reduce((sum, f) => sum + f.feeCents, 0) / 100,
+      note: "This is the fee in each signed assignment. Finance does not record when the money arrived, so do not say it was received.",
     },
     booksNote:
       "The two income books are separate: notes you carry and notes you bought. Report each one; do not add them into a single income figure unless the customer asks for the combined total.",

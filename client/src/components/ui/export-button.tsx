@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Download, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { todayForInput } from "@/lib/calendar-date";
 
 type Entity = "leads" | "properties" | "deals" | "notes";
 
@@ -50,7 +51,7 @@ export function ExportButton({
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      const date = new Date().toISOString().slice(0, 10);
+      const date = todayForInput();
       a.href = url;
       a.download = `${entity}_export_${date}.${format}`;
       document.body.appendChild(a);

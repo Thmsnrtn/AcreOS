@@ -39,6 +39,7 @@ import { formatDate } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { useOperationKey } from "@/hooks/use-operation-key";
 import { isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface Props {
   open: boolean;
@@ -74,8 +75,8 @@ const TYPE_OPTIONS: Array<{ value: NotePaymentType; label: string; help: string 
   },
   {
     value: "nsf_reversal",
-    label: "NSF reversal (bounced payment)",
-    help: "Back out a previously recorded payment. Requires the original payment ID.",
+    label: "Reversal (bounced payment or held funds)",
+    help: "Back out a payment that bounced (NSF), or take back an \"Apply held funds\" entry.",
   },
 ];
 
@@ -86,13 +87,15 @@ function dollarsToCents(s: string): number {
   return Math.round(n * 100);
 }
 
-/** Payments that can still be reversed: cash came in, and they were not already reversed. */
+/** Entries that can still be reversed: not a reversal, and not already reversed. */
 function reversiblePayments(all: NotePayment[]): NotePayment[] {
   const reversed = new Set(all.map((p) => p.originalPaymentId).filter((id): id is string => !!id));
-  return all.filter((p) => p.paymentType !== "nsf_reversal" && p.paymentType !== "unapplied_apply" && !reversed.has(p.id));
+  return all.filter((p) => p.paymentType !== "nsf_reversal" && !reversed.has(p.id));
 }
 
 function formatPaymentChoice(p: NotePayment): string {
+  // It moved money already held, so what came in is $0. Name what it drew.
+  if (p.paymentType === "unapplied_apply") return `${p.paymentDate} · ${fmtUsd(-p.unappliedCents)} · held funds applied`;
   const cents = p.principalCents + p.interestCents + p.escrowCents + p.lateFeeCents + p.unappliedCents;
   return `${p.paymentDate} · ${fmtUsd(cents)} · ${p.paymentType.replace(/_/g, " ")}`;
 }
@@ -106,7 +109,7 @@ function asksForPaidThrough(err: unknown): boolean {
 export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
   const { toast } = useToast();
   const [paymentType, setPaymentType] = useState<NotePaymentType>("regular");
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => todayForInput());
   const [paymentMethod, setPaymentMethod] = useState<"ach" | "check" | "wire" | "cash" | "other">("ach");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
@@ -114,7 +117,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
   // Asked for only when the server says the records can't answer it.
   const [askPaidThrough, setAskPaidThrough] = useState(false);
   const [paidThroughDate, setPaidThroughDate] = useState("");
-  // The note's own recorded payments, so a bounced one is picked from a list
+  // The note's own recorded entries, so a bounced one is picked from a list
   // (date, amount, kind) rather than named by a copied row id. Same endpoint and
   // cache entry the note page reads.
   const paymentsQuery = useQuery<{ payments: NotePayment[] }>({
@@ -127,6 +130,9 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
     },
   });
 
+  const reversing = paymentsQuery.data?.payments.find((p) => p.id === originalPaymentId);
+  const undoesApply = reversing?.paymentType === "unapplied_apply";
+
   // Per-bucket dollar inputs
   const [principalDollars, setPrincipalDollars] = useState("");
   const [interestDollars, setInterestDollars] = useState("");
@@ -137,7 +143,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
 
   const reset = () => {
     setPaymentType("regular");
-    setPaymentDate(new Date().toISOString().slice(0, 10));
+    setPaymentDate(todayForInput());
     setPaymentMethod("ach");
     setReferenceNumber("");
     setPaymentNotes("");
@@ -316,17 +322,19 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
       );
       return res.json();
     },
-    onSuccess: (recorded: { nextPaymentDate?: string | null }) => {
+    onSuccess: (recorded: { nextPaymentDate?: string | null; status?: string }) => {
       operationKey.settle();
       if (paymentType === "nsf_reversal") {
         toast({
-          title: "Bounced payment reversed",
-          description: recorded.nextPaymentDate
-            ? `The next payment due is now ${formatDate(recorded.nextPaymentDate)}.`
-            : "The balance is restored.",
+          title: undoesApply ? "Held funds put back" : "Bounced payment reversed",
+          description: `${undoesApply && reversing ? `${fmtUsd(-reversing.unappliedCents)} is held again. ` : ""}${
+            recorded.nextPaymentDate
+              ? `The next payment due is now ${formatDate(recorded.nextPaymentDate)}.`
+              : "The balance is restored."
+          }`,
         });
       } else {
-        toast({ title: "Payment recorded", description: `${typeMeta.label} logged.` });
+        toast({ title: "Payment recorded", description: `${typeMeta.label} logged.${recorded.status === "paid_off" ? " The note is now paid off." : ""}` });
       }
       queryClient.invalidateQueries({ queryKey: ["/api/notes", note.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/notes", note.id, "payments"] });
@@ -458,7 +466,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
 
           {paymentType === "nsf_reversal" && (
             <div className="space-y-1.5">
-              <Label htmlFor="orig-id">Payment that bounced</Label>
+              <Label htmlFor="orig-id">Entry to reverse</Label>
               <Select
                 value={originalPaymentId}
                 onValueChange={(v) => {
@@ -467,8 +475,8 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
                   setPaidThroughDate("");
                 }}
               >
-                <SelectTrigger id="orig-id" aria-label="Payment that bounced">
-                  <SelectValue placeholder={paymentsQuery.isLoading ? "Loading payments…" : "Choose the payment"} />
+                <SelectTrigger id="orig-id" aria-label="Entry to reverse">
+                  <SelectValue placeholder={paymentsQuery.isLoading ? "Loading payments…" : "Choose the entry"} />
                 </SelectTrigger>
                 <SelectContent>
                   {reversiblePayments(paymentsQuery.data?.payments ?? []).map((p) => (
@@ -484,8 +492,9 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
                 <p className="text-xs text-muted-foreground">There are no recorded payments on this note to reverse.</p>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                The reversal backs out exactly what that payment posted — you don't re-enter the amounts. Any
-                month it paid is due again.
+                {undoesApply
+                  ? "The money goes back to held funds and comes off the loan. Any month it paid is due again. If the part payment itself bounced, reverse that next."
+                  : "The reversal backs out exactly what that entry posted — you don't re-enter the amounts. Any month it paid is due again. If its money was held and then applied, reverse the \"Apply held funds\" entry first."}
               </p>
               {askPaidThrough && (
                 <div className="space-y-1.5 pt-2" role="alert">
@@ -529,7 +538,7 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
                   <p>
                     This note is <strong>{noteStatusLabel(note.status).toLowerCase()}</strong>. Recording
                     a new payment will create an orphan ledger entry and corrupt the
-                    year's interest totals. Use NSF reversal instead if a prior payment bounced.
+                    year's interest totals. Use Reversal instead if a prior payment bounced.
                   </p>
                 )}
                 {preview.exceedsUnapplied && (
@@ -602,6 +611,9 @@ export function NoteRecordPaymentModal({ open, onOpenChange, note }: Props) {
                     </span>
                   </span>
                 </div>
+              )}
+              {preview.newCurrentBalance === 0 && preview.principalApplied > 0 && !preview.noteAlreadyPaidOff && (
+                <p data-testid="record-payment-closes-note">This clears the balance, so the note will be marked paid off.</p>
               )}
             </div>
           )}

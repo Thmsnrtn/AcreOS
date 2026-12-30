@@ -23,6 +23,7 @@ import { queryClient } from "@/lib/queryClient";
 import { Verbs } from "@/lib/labels";
 import { formatCents } from "@shared/finance/cents";
 import { ENDABLE_LEASE_STATUSES, defaultRenewalStart, type LeaseEndOutcome } from "@shared/rental/leaseTransitions";
+import { todayForInput } from "@/lib/calendar-date";
 
 interface RunningLease {
   id: string;
@@ -67,10 +68,6 @@ interface RenewResult {
   unpostedChangeoverMonth: string | null;
   earlierStartNotice?: string | null;
   leadPaintUnchecked?: boolean;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 /** The other reads that follow a lease: its tenants, units, occupancy and rent due. */
@@ -204,8 +201,8 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               {chargesAfterEnd.length > 0 && (
                 <>
                   <p>
-                    These charges are for months after the lease ended. They stay on the ledger and still count as owed,
-                    because RangeMeridian has no way to void a rent charge yet. Leave them out if the tenant does not owe them.
+                    These charges are for months after the lease ended, and they still count as owed. If the tenant does not owe
+                    one, an owner or admin can void it on the Rent roll, in this lease's ledger.
                   </p>
                   <ul className="list-disc pl-5">
                     {chargesAfterEnd.map((c) => <li key={c.id}>{chargeLine(c)}</li>)}
@@ -241,7 +238,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
     >
       <div>
         <Label htmlFor="end-lease-date">Move-out date</Label>
-        <Input id="end-lease-date" type="date" max={todayIso()} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        <Input id="end-lease-date" type="date" max={todayForInput()} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
       </div>
       {lease.endDate && endDate > lease.endDate && (
         <p data-testid="end-lease-unposted">
@@ -269,7 +266,7 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
 function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
   lease: RunningLease; name: string; isCommercial: boolean; onClose: () => void;
 }) {
-  const [startDate, setStartDate] = useState(() => defaultRenewalStart(lease.endDate, todayIso()));
+  const [startDate, setStartDate] = useState(() => defaultRenewalStart(lease.endDate, todayForInput()));
   const [endDate, setEndDate] = useState("");
   const [monthToMonth, setMonthToMonth] = useState(false);
   const [rent, setRent] = useState("");
@@ -294,7 +291,7 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
   if (renew.data) {
     const r = renew.data;
     const term = r.lease.endDate ? `from ${r.lease.startDate} to ${r.lease.endDate}` : `month to month from ${r.lease.startDate}`;
-    const oldEnded = r.currentLeaseEndDate < todayIso();
+    const oldEnded = r.currentLeaseEndDate < todayForInput();
     return (
       <Shell
         title="Lease renewed"
@@ -304,13 +301,13 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
       >
         <div data-testid="renew-lease-result" className="space-y-2">
           {r.earlierStartNotice && <p>{r.earlierStartNotice}</p>}
-          {oldEnded && !r.earlierStartNotice && r.lease.startDate <= todayIso() && (
+          {oldEnded && !r.earlierStartNotice && r.lease.startDate <= todayForInput() && (
             <p>
               Rent for the full months that have begun since {r.lease.startDate} is posted to the new lease overnight, or now from
               Rent due on the Rent roll. Record anything the tenant already paid for them.
             </p>
           )}
-          {defaultRenewalStart(r.currentLeaseEndDate, todayIso()) < r.lease.startDate && (
+          {defaultRenewalStart(r.currentLeaseEndDate, todayForInput()) < r.lease.startDate && (
             <p>
               No lease covers the time between {r.currentLeaseEndDate} and {r.lease.startDate}, so no rent is posted for it.
             </p>
