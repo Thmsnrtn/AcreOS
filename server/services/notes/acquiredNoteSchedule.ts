@@ -708,6 +708,19 @@ function monthsResting(entries: NoteLedgerEntry[], e: NoteLedgerEntry, months: n
   return covered > e.posting.periods ? e.posting.periods : months;
 }
 
+/**
+ * The entry that holds the paid-through from before the note was closed.
+ *
+ * Closing a note writes maturity over it, so an entry posted on a closed note
+ * recorded maturity as its own "before", which says nothing. The entry that
+ * closed it can itself have bounced while later payments still covered the
+ * balance: it is still the one that remembers the date.
+ */
+function closingEntry(entries: NoteLedgerEntry[], maturityDate: string): NoteLedgerEntry | undefined {
+  const closing = entries.filter(closedTheNote);
+  return closing.findLast((e) => !e.posting || e.posting.paidThroughBefore !== maturityDate) ?? closing[closing.length - 1];
+}
+
 /** Money applied toward the month now due that has not completed it. */
 export function carriedInstallment(entries: NoteLedgerEntry[]): CarriedInstallment {
   return walkLedger(entries, reversedIds(entries)).carried;
@@ -768,13 +781,7 @@ export function restoreAfterReversal(input: {
     }),
   };
 
-  const livePayoffs = entries.filter((e) => closedTheNote(e) && !goneBefore.has(e.id));
-  const payoff =
-    closedTheNote(target)
-      ? target
-      : input.noteIsPaidOff
-        ? livePayoffs[livePayoffs.length - 1]
-        : undefined;
+  const payoff = closedTheNote(target) || input.noteIsPaidOff ? closingEntry(entries, facts.maturityDate) : undefined;
 
   if (!payoff) {
     // No schedule was ever established (unseen history), so nothing moved.
