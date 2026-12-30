@@ -157,7 +157,7 @@ export function HelpContent({ onNavigateToSupport }: HelpContentProps) {
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>
-                  Texts send from your own Twilio or Telnyx number, and a prospecting text needs the person's written consent first
+                  Texts send from your own Twilio number, and a prospecting text needs the person's written consent first
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary mt-1">•</span>

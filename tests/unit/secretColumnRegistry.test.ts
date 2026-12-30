@@ -134,7 +134,7 @@ const REVIEWED_NOT_SECRET: Record<string, string> = {
   "byok_credentials.credential_key_fingerprint": "fingerprint for display; not reversible to the key",
   "integration_credentials.credential_type": "category label",
   "organization_integrations.credentials":
-    "handlers serve a masked projection under this key that integrations-settings reads (credentials.maskedKey); a stored enc:v1 envelope inside it is removed by the guard's envelope lane",
+    "handlers serve a masked projection under this key (credentials.maskedKey); a stored enc:v1 envelope inside it is removed by the guard's envelope lane",
   "users.password_reset_expires_at": "timestamp",
   "title_orders.wire_instructions_hmac": "integrity MAC over the issued instructions, not a key",
   "chart_of_accounts.account_number": "general-ledger account code (e.g. 1000), not a bank account",
