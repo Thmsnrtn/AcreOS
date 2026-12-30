@@ -17086,6 +17086,11 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   // already part-paid: a second line for that pair, told apart by its sequence.
   `DROP INDEX IF EXISTS "rent_payment_allocations_payment_charge_uk"`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "rent_payment_allocations_payment_charge_uk" ON "rent_payment_allocations" ("payment_id", "rent_charge_id", "sequence")`,
+  // 0337 — the payment link that is out for a note and the card page open for a
+  // lease, so an earlier one is not left payable beside a new one. Mirrors
+  // migrations/0337_open_payment_links.sql.
+  `ALTER TABLE "notes" ADD COLUMN IF NOT EXISTS "payment_link_id" text`,
+  `ALTER TABLE "rental_leases" ADD COLUMN IF NOT EXISTS "rent_checkout_session_id" text`,
 ];
 
 if (LIST_STATEMENTS) {

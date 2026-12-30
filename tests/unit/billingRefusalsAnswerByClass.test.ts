@@ -90,8 +90,12 @@ vi.mock("../../server/services/stripeConnect", () => ({
     getOrganizationConnectStatus: () => connectCall({ isConnected: true }),
     updateAccountStatus: () => connectCall(undefined),
     disconnectAccount: () => connectCall(undefined),
-    getPaymentLink: () => connectCall({ url: "https://buy.stripe.com/x", paymentLinkId: "plink_1" }),
   },
+}));
+// 2026-12-28: the payment-link route makes links through this module.
+vi.mock("../../server/services/borrower/notePaymentLink", () => ({
+  NotePaymentLinkRefused: class extends Error {},
+  makeNotePaymentLink: () => connectCall({ url: "https://buy.stripe.com/x", paymentLinkId: "plink_1", amountCents: 50_000, reused: false }),
 }));
 vi.mock("../../server/services/trialService", () => ({
   trialService: {
