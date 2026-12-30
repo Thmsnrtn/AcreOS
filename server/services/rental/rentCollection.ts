@@ -291,6 +291,9 @@ export async function postRentCheckoutPayment(
     rentPeriodMonth: firstCharge?.chargedForMonth ?? null,
   });
 
+  // This page is paid, or another one is open for a balance that has gone down.
+  void import("./rentCheckoutLink").then(({ withdrawRentCheckout }) => withdrawRentCheckout(organizationId, leaseId, stripeSession.id));
+
   return {
     outcome: "posted",
     payment,

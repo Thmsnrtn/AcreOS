@@ -504,6 +504,10 @@ export const rentalLeases = pgTable(
     // audit row exists for each of them. Never inferred.
     executedAt: timestamp("executed_at", { withTimezone: true }),
 
+    // The card page open for this lease's rent, on the landlord's own Stripe
+    // account (services/rental/rentCheckoutLink.ts). Null when none is.
+    rentCheckoutSessionId: text("rent_checkout_session_id"),
+
     // ── Commercial lease terms (Wave 4: commercial → core) ─────────────────
     // Every column below is ADDITIVE and NULLABLE, and is null for every
     // existing lease and every residential lease — a residential SFR/duplex

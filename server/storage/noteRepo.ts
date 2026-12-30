@@ -525,3 +525,29 @@ export async function swapCardCheckoutSlot(
   });
 }
 
+
+/**
+ * Name `to` as the payment link that is out for the note, only while the note
+ * still names `from`. False means somebody else changed it first: the caller's
+ * own link was never named, so the caller turns it off.
+ */
+export async function movePaymentLinkSlot(
+  noteId: number,
+  organizationId: number,
+  from: string | null,
+  to: string | null,
+): Promise<boolean> {
+  const moved = await db
+    .update(notes)
+    .set({ paymentLinkId: to, updatedAt: clock.now() })
+    .where(
+      and(
+        eq(notes.id, noteId),
+        eq(notes.organizationId, organizationId),
+        from === null ? isNull(notes.paymentLinkId) : eq(notes.paymentLinkId, from),
+        liveNote(),
+      ),
+    )
+    .returning({ id: notes.id });
+  return moved.length > 0;
+}

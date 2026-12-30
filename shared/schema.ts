@@ -1098,6 +1098,10 @@ export const notes = pgTable("notes", {
   
   // Pending checkout session ID for webhook verification
   pendingCheckoutSessionId: text("pending_checkout_session_id"),
+
+  // The Stripe Payment Link that is out for this note, on the lender's own
+  // account (services/borrower/notePaymentLink.ts). Null when none is.
+  paymentLinkId: text("payment_link_id"),
   
   // Delinquency tracking
   lastReminderSentAt: timestamp("last_reminder_sent_at"),

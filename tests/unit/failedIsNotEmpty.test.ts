@@ -187,6 +187,7 @@ const REGISTER: Row[] = [
   { file: "client/src/components/finance/CollateralWatchPanel.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/finance/CustomerOutcomeCard.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/finance/FinanceBook.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
+  { file: "client/src/components/finance/NotePaymentLink.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   // 1 -> 0 (2026-12-08): the portfolio-summary query now renders QueryErrorState on error instead of the skeleton forever.
   // uses 3 -> 4 (2026-12-20, DEFECT-0171): the note heroes read the whole-book figures (useFinanceBookFigures); its error renders QueryErrorState.
   { file: "client/src/components/finance/PersonaFinanceHero.tsx", doors: ["Finance"], uses: 4, violations: 0, blind: 0 },

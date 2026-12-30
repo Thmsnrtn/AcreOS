@@ -151,12 +151,14 @@ const CLAIMS: Claim[] = [
         return charges.test(src) && rentTables.test(src);
       });
       if (members.length === 0) return "no rent charge path found: the population predicate stopped matching";
-      if (!members.includes("server/routes-rent-ledger.ts")) return `the rent card checkout route is not in the population (${members.join(", ")})`;
+      // The page is opened by the rent link's own service since 2026-12-28; the route calls it.
+      if (!members.includes("server/services/rental/rentCheckoutLink.ts")) return `the rent card checkout route is not in the population (${members.join(", ")})`;
       for (const p of members) {
         const src = code(p);
         if (!importsOf(src).some((s) => s.endsWith("customerMoneyRouting"))) return `${p} opens a rent charge without customerMoneyRouting`;
       }
       if (!/\bbuildRentCardCheckoutParams\(/.test(code("server/routes-rent-ledger.ts"))) return "routes-rent-ledger.ts does not build its checkout with buildRentCardCheckoutParams";
+      if (!/\bopenRentCheckout\(/.test(code("server/routes-rent-ledger.ts"))) return "the rent card checkout route does not open its page through rentCheckoutLink.ts";
       const bad = movesNoMoney("server/services/rental/depositDisposition.ts");
       return bad.length === 0 || `depositDisposition.ts: ${bad.join(", ")}`;
     },

@@ -103,7 +103,7 @@ function sendActivationRefusal(res: Response, e: unknown, extra?: Record<string,
 // Zod schema for note updates — only user-editable fields are allowed.
 // Sensitive fields (organizationId, currentBalance, interestRate, accessToken,
 // amortizationSchedule, id, createdAt, updatedAt, deletedAt, deletedBy,
-// pendingCheckoutSessionId, daysDelinquent, delinquencyStatus, reminderCount,
+// pendingCheckoutSessionId, paymentLinkId, daysDelinquent, delinquencyStatus, reminderCount,
 // lastReminderSentAt, taxEscrowBalance) are excluded to prevent field injection.
 const updateNoteSchema = z.object({
   propertyId: z.number().nullable().optional(),
@@ -560,6 +560,13 @@ export function registerFinanceRoutes(app: Express): void {
       ipAddress: req.ip || req.socket?.remoteAddress,
       userAgent: req.headers["user-agent"],
     });
+    // A payment link already sent asks for the old payment, or for a note that takes none now.
+    if (existingNote.paymentLinkId) {
+      const { servicedNoteTakesPayment, turnOffPaymentLink } = await import("./services/borrower/portalPaymentPosting");
+      if (!servicedNoteTakesPayment(note.status) || Number(note.monthlyPayment) !== Number(existingNote.monthlyPayment)) {
+        turnOffPaymentLink(existingNote, existingNote.paymentLinkId);
+      }
+    }
 
     res.json(note);
   });
@@ -727,6 +734,10 @@ export function registerFinanceRoutes(app: Express): void {
     const deleted = await storage.deleteNote(noteId, org.id, userId ?? null);
     if (!deleted) {
       return Errors.notFound(res, "Note");
+    }
+    if (existingNote.paymentLinkId) {
+      const { turnOffPaymentLink } = await import("./services/borrower/portalPaymentPosting");
+      turnOffPaymentLink(existingNote, existingNote.paymentLinkId);
     }
 
     await storage.createAuditLogEntry({
