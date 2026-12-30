@@ -768,7 +768,6 @@ const DEBT: Record<string, ProposedSurface> = {
   // server/routes-organization.ts
   "server/routes-organization.ts route:GET /api/recent-items": "review",
   "server/routes-organization.ts route:GET /api/team/performance": "review",
-  "server/routes-organization.ts route:POST /api/organization/invitations/accept": "review",
   // server/routes-outreach-mail.ts
   "server/routes-outreach-mail.ts route:POST /api/outreach/mail/preview": "review",
   "server/routes-outreach-mail.ts route:POST /api/outreach/mail/queue": "review",
@@ -979,7 +978,9 @@ const DEBT: Record<string, ProposedSurface> = {
 // 229 → 228 (2026-12-21, counts-that-mean-what-they-say): GET
 // /api/founder/leading-indicators counts leads against the plan cap and names
 // no contact column, so it is no longer a person-adjacent read.
-const DEBT_BASELINE = 228;
+// 228 → 227 (2026-12-28, join-keeps-company): accepting an invitation no longer
+// reads the person's own company's leads, because it no longer deletes it.
+const DEBT_BASELINE = 227;
 
 /**
  * Every file holding a dispatch switch (≥10 snake_case case labels, raw count)
