@@ -56,7 +56,7 @@ import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
 import { clock } from "../utils/clock";
 import { effectiveTierFor } from "./effectiveTier";
 import { resolveViewOnlyAssignedLeads } from "../utils/permissions";
-import { inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
+import { fromLeadInScope, inLeadScope, type AssignedLeadScope } from "../storage/leadScope";
 import { activityVisibleTo } from "./activityForViewer";
 import { visiblePage, type LeadViewer } from "./noticeLeadScope";
 import { activityInLeadScope } from "../storage/workspaceActivityRepo";
@@ -235,17 +235,8 @@ export async function readInboxRepliesForPax(
       and(
         eq(inboxMessages.organizationId, organizationId),
         gte(inboxMessages.receivedAt, since),
-        // A message from a lead assigned to someone else is left out; one that
-        // matched no lead is ordinary mail and stays.
-        opts.leadScope
-          ? or(
-              isNull(inboxMessages.leadId),
-              inArray(
-                inboxMessages.leadId,
-                db.select({ id: leads.id }).from(leads).where(and(eq(leads.organizationId, organizationId), isNull(leads.deletedAt), inLeadScope(opts.leadScope))),
-              ),
-            )
-          : undefined,
+        // The Inbox page's own rule, so Pax cannot read out mail the page hides.
+        fromLeadInScope(organizationId, opts.leadScope, inboxMessages.leadId, inboxMessages.senderEmail),
       ),
     )
     .orderBy(desc(inboxMessages.receivedAt))

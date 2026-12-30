@@ -38,6 +38,9 @@
  * one attestation never silently covers N lookups under a different purpose.
  * This is a deliberate breaking change to the request contract: the prior
  * contract (no purpose field at all) was the §1681b violation.
+ *
+ * Both POSTs require the `tenant_pii_write` scope, as POST /api/skip-traces
+ * does (founder decision 2026-12-28).
  */
 
 import { Router, type Response } from "express";
@@ -50,6 +53,7 @@ import { logger } from "./utils/logger";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
 import { createRateLimiter } from "./middleware/rateLimit";
+import { requireScope } from "./middleware/roleScope";
 import { purposeLedger, fcraAttestations, type Lead, type SkipTrace } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 import { buildFcraDefenseFile, fcraDefenseFileToCsv } from "./services/fcraDefenseFile";
@@ -321,7 +325,7 @@ function toTraceResponse(lead: Lead, trace: SkipTraceResult, persisted: Persiste
 // ── Routes ──────────────────────────────────────────────────────────────────
 
 // POST /api/skip-tracing/trace/:leadId — trace a single lead
-router.post("/trace/:leadId", skipTraceLimiter, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/trace/:leadId", requireScope("tenant_pii_write"), skipTraceLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orgId = getOrganizationId(req);
     const leadId = parseInt(routeParam(req.params.leadId));
@@ -436,7 +440,7 @@ router.post("/trace/:leadId", skipTraceLimiter, async (req: AuthenticatedRequest
 });
 
 // POST /api/skip-tracing/batch — trace the next page of untraced leads
-router.post("/batch", skipTraceLimiter, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/batch", requireScope("tenant_pii_write"), skipTraceLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orgId = getOrganizationId(req);
 

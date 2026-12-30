@@ -218,6 +218,9 @@ describe("nothing the client calls was removed", () => {
     const a = app();
     expect((await request(a).get("/api/property-tax/escrow/7")).status).toBe(200);
     expect((await request(a).get("/api/property-tax/escrow/8")).status).toBe(404);
-    expect((await request(a).get("/api/property-tax/escrow/abc")).status).toBe(400);
+    // Rewritten 2026-12-30 (was 400 for "abc"): an id that is not a loan's
+    // number names no loan, and a bought note's code is not shortened to one.
+    expect((await request(a).get("/api/property-tax/escrow/abc")).status).toBe(404);
+    expect((await request(a).get("/api/property-tax/escrow/7af34fd6-7397-479e-9718-49aea0529c19")).status).toBe(404);
   });
 });

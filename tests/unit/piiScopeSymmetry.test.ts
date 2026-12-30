@@ -48,6 +48,9 @@ const PII_ROUTES = [
   { file: "server/routes-leads.ts", match: 'api.get("/api/skip-traces/:id"', scope: "tenant_pii_read" },
   { file: "server/routes-leads.ts", match: 'api.get("/api/skip-traces/lead/:leadId"', scope: "tenant_pii_read" },
   { file: "server/routes-leads.ts", match: 'api.post("/api/skip-traces"', scope: "tenant_pii_write" },
+  // The Skip tracing page's two ways in ran the same lookup with no scope until 2026-12-28.
+  { file: "server/routes-skip-tracing.ts", match: 'router.post("/trace/:leadId"', scope: "tenant_pii_write" },
+  { file: "server/routes-skip-tracing.ts", match: 'router.post("/batch"', scope: "tenant_pii_write" },
 ] as const;
 
 function registration(src: string, match: string): string {

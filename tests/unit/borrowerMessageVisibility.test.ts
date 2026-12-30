@@ -259,4 +259,18 @@ describe("S-05: a borrower message appears on the lender side", () => {
     const count = await request(app).get("/api/notes/999/borrower-messages/unread-count");
     expect(count.status).toBe(404);
   });
+
+  it("a bought note's id is never read as the loan its first digits spell", async () => {
+    await request(app).post("/api/borrower/messages").set(BORROWER).send({ content: "Only my lender should read this." });
+    const bought = "42af34fd-7397-479e-9718-49aea0529c19";
+    const reads = [
+      await request(app).get(`/api/notes/${bought}/borrower-messages`),
+      await request(app).get(`/api/notes/${bought}/borrower-messages/unread-count`),
+      await request(app).post(`/api/notes/${bought}/borrower-messages/reply`).send({ content: "Sent to the wrong borrower" }),
+    ];
+    expect(reads.map((r) => r.status)).toEqual([404, 404, 404]);
+    // Nothing was written to loan 42's thread and its message is still unread.
+    expect(ROWS.list).toHaveLength(1);
+    expect(ROWS.list[0].readAt).toBeNull();
+  });
 });

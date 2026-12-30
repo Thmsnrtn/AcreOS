@@ -73,7 +73,7 @@ export async function notifyLenderOfBorrowerMessage(
       about,
       title: "New borrower message",
       body: "A borrower sent a message on one of your notes. Open the note to read and reply.",
-      url: `/notes/${notice.noteId}`,
+      url: `/finance?note=${notice.noteId}`,
       tag: `borrower-message-note-${notice.noteId}`,
     });
   } catch (err) {
@@ -98,7 +98,7 @@ export async function notifyLenderOfBorrowerMessage(
       source: "borrower_message",
       noteId: notice.noteId,
       borrowerMessageId: notice.messageId,
-      actionUrl: `/notes/${notice.noteId}`,
+      actionUrl: `/finance?note=${notice.noteId}`,
     },
   });
   result.inApp = inApp.inApp;

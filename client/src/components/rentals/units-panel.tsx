@@ -74,6 +74,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient, fetchJsonArray } from "@/lib/queryClient";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { todayForInput } from "@/lib/calendar-date";
 import { Verbs } from "@/lib/labels";
 
 import {
@@ -85,8 +86,14 @@ import {
   UNIT_KIND_OPTIONS,
   UNIT_BULK_MAX_LABELS,
   parseRentRollPaste,
+  RENT_ROLL_COLUMNS,
+  type RentRollPasteRow,
   type UnitBulkCreateReport,
 } from "@shared/rental/unitInventory";
+import { stateCodeOf } from "@shared/leads/parcelState";
+import { formatCents } from "@shared/finance/cents";
+import { useProperty } from "@/hooks/use-properties";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { RENTAL_UNIT_STATUSES, type RentalUnitKind, type RentalUnitStatus } from "@shared/constants/rental";
 import { ImportedLeadPaint } from "./lead-paint";
 import { PadHomeDialog, type PadHome } from "./pad-home-dialog";
@@ -524,6 +531,8 @@ export function UnitsPanel({ initialPropertyId = null, businessType }: { initial
             onDone={refresh}
           />
           <RentRollImportDialog
+            // A roll pasted for one property is never left over for the next.
+            key={propertyIdNum}
             open={importOpen}
             onOpenChange={setImportOpen}
             propertyId={propertyIdNum}
@@ -1043,8 +1052,8 @@ function BulkCreateDialog({
 // one action. Unwired, that was a column that could hold a value rather than an
 // inventory an operator has.
 //
-// The parser below is deliberately dumb: comma-separated columns in a fixed
-// order, previewed row-by-row before anything is sent. It does not sniff
+// The parser is deliberately dumb: columns in a fixed order, previewed
+// row-by-row before anything is sent. It does not sniff
 // headers or guess column meanings — a mis-guessed column here would silently
 // write the wrong rent onto somebody's tenancy.
 
@@ -1054,8 +1063,32 @@ interface RentRollImportSummary {
   existingUnits?: number;
   createdLeases?: number;
   createdTenants?: number;
+  createdCharges?: number;
+  monthAlreadyPaidLeases?: number;
+  endedLeases?: number;
+  futureStartLeases?: number;
+  partialPeriodLeases?: number;
   skippedRows?: unknown[];
   leadPaint?: Parameters<typeof ImportedLeadPaint>[0]["notice"] | null;
+}
+
+/** The import adds such a row as a past lease and a former tenant, and never charges it. */
+function leaseIsOver(r: RentRollPasteRow): boolean {
+  return !r.isVacant && !!r.leaseEnd && r.leaseEnd < todayForInput();
+}
+
+/** One pasted row, as it was read, so a column in the wrong place is seen before it is sent. */
+function pastedRowText(r: RentRollPasteRow): string {
+  const who = r.isVacant ? "vacant" : [r.tenantFirst, r.tenantLast].filter(Boolean).join(" ");
+  return [
+    `${r.unit}: ${who}`,
+    r.isVacant && r.rentCents === 0 ? null : `${formatCents(r.rentCents)}${r.isVacant ? " asking" : " a month"}`,
+    r.securityDepositCents === undefined ? null : `${formatCents(r.securityDepositCents)} deposit`,
+    r.leaseStart ? `from ${r.leaseStart}` : null,
+    r.leaseEnd ? `to ${r.leaseEnd}${leaseIsOver(r) ? " (already ended, no rent)" : ""}` : null,
+    r.email ?? null,
+    r.phone ?? null,
+  ].filter(Boolean).join(", ");
 }
 
 function RentRollImportDialog({
@@ -1069,12 +1102,20 @@ function RentRollImportDialog({
 }) {
   const { toast } = useToast();
   const [kind, setKind] = useState<RentalUnitKind>("unit");
-  const [state, setState] = useState("TX");
+  // The property's own state until someone changes it: it picks the late-fee and
+  // deposit rules, so it is never guessed.
+  const [stateTyped, setState] = useState<string | null>(null);
+  const property = useProperty(open ? propertyId : null);
+  const state = stateTyped ?? stateCodeOf(property.data?.state) ?? "";
+  // No answer to start with: either one, assumed wrongly, is a month's rent.
+  const [monthRent, setMonthRent] = useState<"owed" | "already_paid" | null>(null);
   const [text, setText] = useState("");
   const [summary, setSummary] = useState<RentRollImportSummary | null>(null);
 
   const vocab = unitVocabulary(kind);
   const parsed = useMemo(() => parseRentRollPaste(text), [text]);
+  const hasTenants = parsed.rows.some((r) => !r.isVacant);
+  const over = parsed.rows.filter(leaseIsOver).length;
 
   // onDone() invalidates the unit list and the occupancy snapshot; the leases
   // it created are on the Leases tab beside this one.
@@ -1086,6 +1127,7 @@ function RentRollImportDialog({
         // kind. This is the field that finally lets a park be imported AS a
         // park instead of as 60 apartments.
         unitKind: kind,
+        currentMonthRent: monthRent ?? undefined,
         units: parsed.rows,
       }),
     onSuccess: (result) => {
@@ -1124,7 +1166,7 @@ function RentRollImportDialog({
               aria-describedby="import-state-help"
             />
             <p id="import-state-help" className="text-micro text-muted-foreground mt-1">
-              Two letters. Drives the statutory late-fee rule on every lease created here.
+              Two letters. It sets the late-fee and deposit rules on every lease created here.
             </p>
           </div>
 
@@ -1140,12 +1182,10 @@ function RentRollImportDialog({
               aria-describedby="import-rows-help"
             />
             <p id="import-rows-help" className="text-micro text-muted-foreground mt-1">
-              One row per {vocab.singular}: <span className="font-mono">label, tenant first, tenant last, monthly rent</span>.
-              Leave both name columns empty for a vacant {vocab.singular} — its rent is then read as
-              the ASKING rent. On an occupied row the rent is what the sitting tenant pays, and it is
-              never copied to asking rent. Write rent without a thousands separator (1400, not
-              1,400) — the comma is the column separator, and a row that splits into five columns is
-              refused rather than read as $1.
+              One row per {vocab.singular}, copied from a spreadsheet or typed with commas:{" "}
+              <span className="font-mono">{RENT_ROLL_COLUMNS.join(", ")}</span>. The last five can be left
+              off. Leave both names empty for a vacant {vocab.singular}, and its rent is read as the asking
+              rent. If you type the commas, write 1400 and not 1,400.
             </p>
           </div>
 
@@ -1157,7 +1197,37 @@ function RentRollImportDialog({
               <strong className="tabular-nums">{parsed.rows.length}</strong> rows ·{" "}
               <strong className="tabular-nums">{parsed.rows.filter((r) => r.isVacant).length}</strong> vacant
             </p>
+            {parsed.rows.length > 0 && (
+              <ul className="max-h-40 overflow-y-auto space-y-0.5" data-testid="import-rows-read" tabIndex={0} aria-label="Rows as read">
+                {parsed.rows.map((r) => <li key={r.unit}>{pastedRowText(r)}</li>)}
+              </ul>
+            )}
+            {over > 0 && (
+              <p className="text-acr-warning" data-testid="import-leases-over">
+                {over === 1 ? "1 lease has" : `${over} leases have`} already ended. Each comes in as a past tenant and is
+                never charged rent. If the tenant stayed on, write MTM as the lease end.
+              </p>
+            )}
           </div>
+
+          {hasTenants && (
+            <fieldset className="sm:col-span-2">
+              <legend className="text-xs font-medium">Has this month's rent already been paid? *</legend>
+              <RadioGroup value={monthRent ?? ""} onValueChange={(v) => setMonthRent(v === "owed" ? "owed" : "already_paid")} className="mt-2 gap-2">
+                <div className="flex items-start gap-2">
+                  <RadioGroupItem value="already_paid" id="import-month-paid" data-testid="radio-import-month-paid" />
+                  <Label htmlFor="import-month-paid" className="text-xs font-normal">Yes. Start charging next month.</Label>
+                </div>
+                <div className="flex items-start gap-2">
+                  <RadioGroupItem value="owed" id="import-month-owed" data-testid="radio-import-month-owed" />
+                  <Label htmlFor="import-month-owed" className="text-xs font-normal">No. Charge each tenant this month's rent now.</Label>
+                </div>
+              </RadioGroup>
+              <p className="text-micro text-muted-foreground mt-1">
+                If it differs by tenant, pick the usual one and correct the others on the Rent roll.
+              </p>
+            </fieldset>
+          )}
 
           {summary && (
             <div className="sm:col-span-2 rounded-md border border-border p-3 text-xs" data-testid="import-result">
@@ -1165,6 +1235,17 @@ function RentRollImportDialog({
                 {String(summary.createdUnits ?? 0)} new {vocab.plural}, {String(summary.existingUnits ?? 0)} already there,{" "}
                 {String(summary.createdLeases ?? 0)} leases, {String(summary.createdTenants ?? 0)} tenants.
               </p>
+              <p className="mt-1" data-testid="import-result-rent">
+                {`This month's rent was charged on ${summary.createdCharges ?? 0} of the new leases`}
+                {summary.monthAlreadyPaidLeases ? ` and recorded as already paid on ${summary.monthAlreadyPaidLeases}` : ""}.
+              </p>
+              {([
+                [summary.endedLeases, "already ended, so the tenant is a past tenant and pays no rent"],
+                [summary.futureStartLeases, "not started yet, so this month was not charged"],
+                [summary.partialPeriodLeases, "starting or ending partway through this month, so this month was not charged"],
+              ] as const).filter(([n]) => !!n).map(([n, why]) => (
+                <p key={why} className="mt-1" data-testid="import-result-uncharged">{`${n} of the leases: ${why}.`}</p>
+              ))}
               {Array.isArray(summary.skippedRows) && summary.skippedRows.length > 0 && (
                 <p className="text-muted-foreground mt-1">
                   {summary.skippedRows.length} rows were skipped, so no tenancy was created for them.
@@ -1181,7 +1262,7 @@ function RentRollImportDialog({
             // A refused row is DROPPED, so importing with errors present would
             // quietly bring in fewer tenancies than the operator pasted. Fix
             // the named lines first.
-            disabled={parsed.rows.length === 0 || parsed.errors.length > 0 || state.trim().length !== 2 || run.isPending}
+            disabled={parsed.rows.length === 0 || parsed.errors.length > 0 || stateCodeOf(state) === null || (hasTenants && monthRent === null) || run.isPending}
             onClick={() => run.mutate()}
             data-testid="button-import-rent-roll-submit"
           >
