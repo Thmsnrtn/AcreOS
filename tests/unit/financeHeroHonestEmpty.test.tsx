@@ -44,7 +44,7 @@ afterEach(() => {
 const KEY = ["/api/finance/portfolio-summary"];
 const BASE = { totalNotes: 0, activeNotes: 0, totalPortfolioValue: 0, totalMonthlyPayment: 0, monthlyCashFlow: [] };
 
-async function render(persona: string, summary: unknown | "fail"): Promise<HTMLDivElement> {
+async function render(persona: string, summary: unknown | "fail", key: string[] = KEY): Promise<HTMLDivElement> {
   P.persona = persona;
   const qc = new QueryClient({
     defaultOptions: {
@@ -59,7 +59,7 @@ async function render(persona: string, summary: unknown | "fail"): Promise<HTMLD
   });
   // A served summary is seeded as the cached answer (what the hero renders once
   // the request resolves); "fail" runs the failing queryFn for real.
-  if (summary !== "fail") qc.setQueryData(KEY, summary);
+  if (summary !== "fail") qc.setQueryData(key, summary);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -140,10 +140,60 @@ describe("projects hero — the margin", () => {
     expect(byTestId(h, "text-projects-margin")?.textContent).toBe("33.3%");
   });
 
+  it("sales with no purchase price are named, and nothing is called unsold or $0", async () => {
+    const h = await render("fix_flipper", { ...BASE, projects: { netMtd: null, grossMarginPct: null, salesWithoutPurchasePrice: 1, top: [] } });
+    expect(byTestId(h, "text-projects-uncosted")?.textContent).toContain("1 sale has no purchase price recorded, so it is left out");
+    expect(byTestId(h, "text-projects-net-mtd")?.textContent).toBe("—Not known");
+    expect(h.textContent).not.toContain("Nothing sold yet");
+  });
+
+  it("two such sales beside a costed one: both figures and the count show", async () => {
+    const h = await render("fix_flipper", { ...BASE, projects: { netMtd: 1000, grossMarginPct: 33.3, salesWithoutPurchasePrice: 2, top: [] } });
+    expect(byTestId(h, "text-projects-uncosted")?.textContent).toContain("2 sales have no purchase price recorded");
+    expect(byTestId(h, "text-projects-net-mtd")?.textContent).toBe("$1,000");
+  });
+
   it("project P&L the server could not read: an error with retry, not zeros", async () => {
     const h = await render("landlord", { ...BASE, projects: null });
     expect(byTestId(h, "projects-pnl-error")).toBeTruthy();
     expect(byTestId(h, "text-projects-net-mtd")).toBeNull();
+  });
+});
+
+describe("subdivider hero — lot sales", () => {
+  const LOTS = {
+    plansCount: 1, lotsAllocated: 10, basisAllocatedCents: 10_000_000, lotsSold: 3, lotsSoldWithoutPrice: 0, lotsSoldWithoutCost: 0,
+    realizedSaleProceedsCents: 9_000_000, lotsWithGain: 3, realizedGainCents: 6_000_000, sampleExcluded: { properties: 0 },
+  };
+  const hero = (over: object) => render("subdivider", { ...LOTS, ...over }, ["/api/lots/economics-summary"]);
+
+  it("three sold at $30,000: the count, the proceeds and the gain", async () => {
+    const h = await hero({});
+    expect(h.textContent).toContain("3 sold");
+    expect(byTestId(h, "text-lots-proceeds")?.textContent).toBe("$90,000");
+    expect(byTestId(h, "text-lots-gain")?.textContent).toBe("$60,000 realized over allocated basis across 3 sold lots.");
+  });
+
+  it("a lot sold with no price, and nothing else: not recorded, never $0", async () => {
+    const h = await hero({ lotsSold: 1, lotsSoldWithoutPrice: 1, realizedSaleProceedsCents: 0, lotsWithGain: 0, realizedGainCents: null });
+    expect(byTestId(h, "text-lots-proceeds")?.textContent).toBe("Not recorded");
+    expect(byTestId(h, "text-lots-gain")?.textContent).toBe("Gain not known yet. Sold price not recorded on 1 lot.");
+    expect(h.textContent).not.toContain("$0");
+  });
+
+  it("lots sold with no plan and no split cost still show, with no gain claimed", async () => {
+    const h = await hero({ plansCount: 0, lotsAllocated: 0, basisAllocatedCents: 0, lotsSoldWithoutCost: 3, lotsWithGain: 0, realizedGainCents: null });
+    expect(byTestId(h, "lots-hero-empty")).toBeNull();
+    expect(byTestId(h, "text-lots-proceeds")?.textContent).toBe("$90,000");
+    expect(byTestId(h, "text-lots-gain")?.textContent).toBe("Gain not known yet. No basis allocated to 3 lots sold.");
+  });
+
+  it("nothing sold: it names what the property form offers, and the sample lots left out", async () => {
+    const h = await hero({ lotsSold: 0, realizedSaleProceedsCents: 0, lotsWithGain: 0, realizedGainCents: null, sampleExcluded: { properties: 2 } });
+    expect(byTestId(h, "text-lots-proceeds")?.textContent).toBe("No sales yet");
+    expect(h.textContent).toContain("Open a lot, choose Edit property, set its status to Sold and enter the sold price.");
+    expect(h.textContent).not.toContain("COGS");
+    expect(byTestId(h, "text-sample-excluded")?.textContent).toContain("2 sample properties");
   });
 });
 

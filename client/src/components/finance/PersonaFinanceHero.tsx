@@ -53,10 +53,15 @@ interface PortfolioSummary {
     avgFeePerClose: number | null;
     closedCount: number;
   } | null;
-  /** null = unreadable. grossMarginPct is null until something has sold. */
+  /**
+   * null = unreadable. grossMarginPct is null until something has sold at a
+   * known cost; netMtd is null when no sale this month has one.
+   */
   projects?: {
-    netMtd: number;
+    netMtd: number | null;
     grossMarginPct: number | null;
+    /** Sales left out of both figures: what the property cost is not recorded. */
+    salesWithoutPurchasePrice?: number;
     top: Array<{ id: number; label: string; net: number; status: string; projected?: boolean }>;
   } | null;
   /** The "Try with sample data" book, left out of every figure above. */
@@ -79,15 +84,22 @@ interface TaxCertificateSummary {
 
 /**
  * Shape of GET /api/lots/economics-summary (server/routes-lot-basis.ts) —
- * org-scoped roll-up of subdivision_plans + lot_basis_allocations.
+ * plans on file, lots carrying a share of the parent's cost, and the sales
+ * recorded on the lots themselves.
  */
 interface LotEconomicsSummary {
   plansCount: number;
   lotsAllocated: number;
-  lotsSold: number;
   basisAllocatedCents: number;
+  lotsSold: number;
+  lotsSoldWithoutPrice: number;
+  /** Sold at a known price, with no share of the parent's cost. */
+  lotsSoldWithoutCost: number;
   realizedSaleProceedsCents: number;
-  realizedCogsCents: number;
+  /** The lots the gain covers: both a price and a cost are known. */
+  lotsWithGain: number;
+  realizedGainCents: number | null;
+  sampleExcluded?: Partial<SampleExcludedCounts>;
 }
 
 
@@ -113,7 +125,7 @@ interface LotEconomicsSummary {
  *     ownerOrAdmin-gated, so members get an honest access note, never zeros.
  *   subdivider     → Lot economics hero (wave V2, ruling #11): plans on file,
  *     lots allocated/sold, basis allocated vs recorded sale proceeds from
- *     /api/lots/economics-summary (subdivision_plans + lot_basis_allocations).
+ *     /api/lots/economics-summary.
  *   fix_flipper / landlord → Project P&L hero.
  *   land_investor / unknown → null (existing land hero stays).
  *
@@ -318,6 +330,7 @@ export function PersonaFinanceHero() {
       />
     );
   }
+  const uncosted = projects.salesWithoutPurchasePrice ?? 0;
   return (
     <Card className="mb-6 glass-panel">
       <CardContent className="p-6">
@@ -331,9 +344,16 @@ export function PersonaFinanceHero() {
         <div className="grid grid-cols-2 gap-4 mb-4">
           <div>
             <p className="text-xs text-muted-foreground">Net (MTD)</p>
-            <p className={`text-2xl font-bold tabular-nums ${projects.netMtd < 0 ? "text-acr-neg" : "text-acr-pos"}`} data-testid="text-projects-net-mtd">
-              {usd(projects.netMtd, { noCents: true })}
-            </p>
+            {projects.netMtd === null ? (
+              <p className="text-2xl font-bold" data-testid="text-projects-net-mtd">
+                <span aria-hidden="true">—</span>
+                <span className="sr-only">Not known</span>
+              </p>
+            ) : (
+              <p className={`text-2xl font-bold tabular-nums ${projects.netMtd < 0 ? "text-acr-neg" : "text-acr-pos"}`} data-testid="text-projects-net-mtd">
+                {usd(projects.netMtd, { noCents: true })}
+              </p>
+            )}
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Gross margin</p>
@@ -341,19 +361,24 @@ export function PersonaFinanceHero() {
               {projects.grossMarginPct === null ? (
                 <>
                   <span aria-hidden="true">—</span>
-                  <span className="sr-only">Nothing sold yet</span>
+                  <span className="sr-only">{uncosted > 0 ? "Not known" : "Nothing sold yet"}</span>
                 </>
               ) : (
                 `${projects.grossMarginPct.toFixed(1)}%`
               )}
             </p>
-            {projects.grossMarginPct === null && (
+            {projects.grossMarginPct === null && uncosted === 0 && (
               <p className="text-[11px] text-muted-foreground/80 mt-0.5" data-testid="text-projects-margin-empty">
                 Nothing sold yet
               </p>
             )}
           </div>
         </div>
+        {uncosted > 0 && (
+          <p className="text-xs text-muted-foreground mb-4" data-testid="text-projects-uncosted">
+            {uncosted} {uncosted === 1 ? "sale has" : "sales have"} no purchase price recorded, so {uncosted === 1 ? "it is" : "they are"} left out of these figures. To add one, choose Edit property on its page.
+          </p>
+        )}
         {projects.top.length > 0 ? (
           <ul className="space-y-2" data-testid="list-top-projects">
             {projects.top.map((p) => (
@@ -814,7 +839,6 @@ function CertificatesBookHero() {
 
 // ── subdivider (wave V2, ruling #11) ─────────────────────────────────────
 function SubdividerLotEconomicsHero() {
-  const closedLower = useTerm("pipeline.stage.closed").toLowerCase();
   const { data, isLoading, error, refetch, isRefetching } = useQuery<LotEconomicsSummary>({
     queryKey: ["/api/lots/economics-summary"],
   });
@@ -838,28 +862,35 @@ function SubdividerLotEconomicsHero() {
     );
   }
 
-  if (data.plansCount === 0 && data.lotsAllocated === 0) {
+  if (data.plansCount === 0 && data.lotsAllocated === 0 && data.lotsSold === 0) {
     return (
       <div className="mb-6">
         <EmptyState
           icon={Layers}
           headline="No subdivision plans yet"
-          subtitle="Sketch lot lines on a parent parcel's Subdivision tab and allocate its basis across child lots — plans, basis, and recorded closings roll up here."
+          subtitle="Sketch lot lines on a parent parcel's Subdivision tab and allocate its basis across child lots — plans, basis, and lot sales roll up here."
           cta={{ label: "Open your parcels", href: "/properties", "data-testid": "lots-hero-empty-parcels" }}
           secondaryCta={{ label: "Lot pricing rules", href: "/lot-pricing", "data-testid": "lots-hero-empty-pricing" }}
           actionIcon={null}
           framed
           testId="lots-hero-empty"
         />
+        <SampleExcludedNote sample={data.sampleExcluded} />
       </div>
     );
   }
 
-  const realizedMarginCents = data.realizedSaleProceedsCents - data.realizedCogsCents;
+  const gain = data.realizedGainCents;
+  const lots = (n: number) => `${n} lot${n === 1 ? "" : "s"}`;
+  const unpriced = data.lotsSoldWithoutPrice > 0 ? `Sold price not recorded on ${lots(data.lotsSoldWithoutPrice)}` : null;
+  const unknownGain = [
+    unpriced && `${unpriced}.`,
+    data.lotsSoldWithoutCost > 0 && `No basis allocated to ${lots(data.lotsSoldWithoutCost)} sold.`,
+  ].filter(Boolean).join(" ");
   return (
     <HeroFrame
       eyebrow="Lot economics"
-      blurb="Plans on file, parent basis spread across child lots, and what recorded closings brought back."
+      blurb="Plans on file, parent basis spread across child lots, and what sold lots brought back."
       icon={Layers}
     >
       <motion.div
@@ -902,18 +933,18 @@ function SubdividerLotEconomicsHero() {
         </motion.div>
         <motion.div variants={staggerItem}>
           <p className="text-xs text-muted-foreground">Sale proceeds</p>
-          {data.lotsSold > 0 ? (
+          {data.lotsSold > data.lotsSoldWithoutPrice ? (
             <p className="text-2xl font-bold tabular-nums text-acr-pos" data-testid="text-lots-proceeds">
               {usd(data.realizedSaleProceedsCents / 100, { noCents: true })}
             </p>
           ) : (
             <p className="text-base font-medium text-muted-foreground" data-testid="text-lots-proceeds">
-              No closings yet
+              {data.lotsSold > 0 ? "Not recorded" : "No sales yet"}
             </p>
           )}
-          {data.lotsSold === 0 && (
+          {(data.lotsSold === 0 || unpriced) && (
             <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-              Record a lot sale (COGS) to see proceeds against basis.
+              {unpriced ?? "Open a lot, choose Edit property, set its status to Sold and enter the sold price."}
             </p>
           )}
         </motion.div>
@@ -922,17 +953,27 @@ function SubdividerLotEconomicsHero() {
       {data.lotsSold > 0 ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className={`tabular-nums ${realizedMarginCents < 0 ? "text-acr-neg" : "text-acr-pos"}`}>
-            {usd(realizedMarginCents / 100, { noCents: true })}
-          </span>
-          {" "}realized over allocated basis across {data.lotsSold} {closedLower} {data.lotsSold === 1 ? "lot" : "lots"}.
+          <p data-testid="text-lots-gain">
+            {gain === null ? (
+              "Gain not known yet."
+            ) : (
+              <>
+                <span className={`tabular-nums ${gain < 0 ? "text-acr-neg" : "text-acr-pos"}`}>
+                  {usd(gain / 100, { noCents: true })}
+                </span>
+                {" "}realized over allocated basis across {data.lotsWithGain} sold {data.lotsWithGain === 1 ? "lot" : "lots"}.
+              </>
+            )}
+            {unknownGain && ` ${unknownGain}`}
+          </p>
         </div>
       ) : (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-          No lot sales recorded yet — realized margin shows once the first closing is recorded.
+          No lot sales recorded yet — the gain shows once a lot with allocated basis is marked sold.
         </div>
       )}
+      <SampleExcludedNote sample={data.sampleExcluded} />
     </HeroFrame>
   );
 }
