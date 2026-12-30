@@ -163,6 +163,11 @@ describe("a notice opens the record it is about", () => {
     expect(await linkOf({ entityType: "deal", entityId: 3, metadata: { actionUrl: "//evil.example/x" } })).toBe("/deals");
   });
 
+  it("opens a loan for a notice that names only its number", async () => {
+    // Added 2026-12-30: this answered /notes/12, the bought-note page.
+    expect(await linkOf({ entityType: "note", entityId: 12 })).toBe("/finance?note=12");
+  });
+
   it("opens the note named in the Finance link, once", async () => {
     const note = {
       id: 7, organizationId: 5, status: "active", borrowerId: null, propertyId: null, originalPrincipal: "10000.00", currentBalance: "9000.00",

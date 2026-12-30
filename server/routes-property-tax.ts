@@ -25,14 +25,15 @@ import {
 import { Errors } from "./utils/errors";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { routeParam } from "./utils/routeParams";
+import { originatedNoteId } from "./utils/originatedNoteId";
 
 const router = Router();
 
 router.get("/escrow/:noteId", async (req: Request, res: Response) => {
   try {
     const org = req.organization;
-    const noteId = parseInt(routeParam(req.params.noteId));
-    if (isNaN(noteId)) return Errors.badRequest(res, "Invalid note ID");
+    const noteId = originatedNoteId(routeParam(req.params.noteId));
+    if (noteId === null) return Errors.notFound(res, "Note");
 
     const status = await getNoteEscrowStatus(noteId, org.id);
     if (!status) return Errors.notFound(res, "Note");

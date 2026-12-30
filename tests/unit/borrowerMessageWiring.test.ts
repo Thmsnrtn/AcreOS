@@ -6,8 +6,12 @@
  * called the lender routes and the borrower's POST notified no one. These
  * pins fail if any leg of the wire is removed:
  *   borrower POST → message row → lender notification (notify service)
- *   lender surface → note-detail panel → thread / unread-count / reply routes
- *   in-app row → notification-center entity link → the note
+ *   lender surface → loan details on Finance → thread / unread-count / reply routes
+ *   in-app row → notification-center entity link → the loan
+ *
+ * Rewritten 2026-12-30: these pins held the panel on the bought-note page and
+ * the links at /notes/<number>. A bought note's payer has no portal and that
+ * page answers "not found" for a number, so every leg was wired to nowhere.
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -53,14 +57,13 @@ describe("S-05 wire: borrower send notifies the lender", () => {
 });
 
 describe("S-05 wire: the lender surface calls the lender routes", () => {
-  it("the panel calls thread, unread-count and reply, and is mounted on the note page", () => {
+  it("the panel calls thread, unread-count and reply, and is mounted in the loan's details", () => {
     const panel = read("client/src/components/notes/BorrowerMessagesPanel.tsx");
     expect(panel).toContain("/borrower-messages`");
     expect(panel).toContain("/borrower-messages/unread-count`");
     expect(panel).toContain("/borrower-messages/reply`");
-    const page = read("client/src/pages/note-detail.tsx");
-    expect(page).toContain("BorrowerMessagesPanel");
-    expect(page).toContain("<BorrowerMessagesPanel noteId={note.id} />");
+    expect(read("client/src/pages/finance.tsx")).toContain("<BorrowerMessagesPanel noteId={note.id} />");
+    expect(read("client/src/pages/note-detail.tsx")).not.toContain("BorrowerMessagesPanel");
   });
 
   it("the lender routes the panel calls exist server-side", () => {
@@ -70,9 +73,13 @@ describe("S-05 wire: the lender surface calls the lender routes", () => {
     expect(admin).toContain('api.get("/api/notes/:noteId/borrower-messages/unread-count"');
   });
 
-  it("the notification center links a note entity to the note page", () => {
+  it("the notification center links a note entity to the loan", () => {
     const center = read("client/src/components/notification-center.tsx");
     expect(center).toContain('notification.entityType === "note"');
-    expect(center).toContain("/notes/${notification.entityId}");
+    expect(center).toContain("/finance?note=${notification.entityId}");
+  });
+
+  it("Pax's Open note link opens the loan its request names by number", () => {
+    expect(read("client/src/components/pax/PaxAskCard.tsx")).toContain('typeof ref.noteId === "number") return { href: `/finance?note=${ref.noteId}`');
   });
 });

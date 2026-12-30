@@ -84,7 +84,8 @@ describe("notifyLenderOfBorrowerMessage", () => {
     ];
     expect(orgId).toBe(7);
     expect(ev.family).toBe("borrower_message");
-    expect(ev.url).toBe("/notes/42");
+    // Rewritten 2026-12-30: /notes/42 is the bought-note page and said "not found".
+    expect(ev.url).toBe("/finance?note=42");
     expect(ev.tag).toContain("42");
     // No counterparty content on a lock screen: neither the message text
     // nor any part of it rides in the push payload.
@@ -106,7 +107,7 @@ describe("notifyLenderOfBorrowerMessage", () => {
     expect(row.entityType).toBe("note");
     expect(row.entityId).toBe(42);
     const metadata = row.metadata as Record<string, unknown>;
-    expect(metadata.actionUrl).toBe("/notes/42");
+    expect(metadata.actionUrl).toBe("/finance?note=42");
     expect(metadata.borrowerMessageId).toBe(99);
     // The in-app row (inside the lender's own app) carries the preview.
     expect(row.message).toContain("payment will be two days late");

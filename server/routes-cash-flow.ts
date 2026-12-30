@@ -9,6 +9,7 @@ import {
 import { Errors } from './utils/errors';
 import { getOrganizationId } from './types/request';
 import { routeParam } from "./utils/routeParams";
+import { originatedNoteId } from "./utils/originatedNoteId";
 
 const router = Router();
 
@@ -103,7 +104,9 @@ router.get('/portfolio/high-risk', async (req: Request, res: Response) => {
 
 router.get('/notes/:noteId/health', async (req: Request, res: Response) => {
   try {
-    const health = await cashFlowForecasterService.analyzePaymentHealth(parseInt(routeParam(req.params.noteId)), getOrganizationId(req));
+    const noteId = originatedNoteId(routeParam(req.params.noteId));
+    if (noteId === null) return Errors.notFound(res, "Note");
+    const health = await cashFlowForecasterService.analyzePaymentHealth(noteId, getOrganizationId(req));
     res.json({ health });
   } catch (error) {
     refuse(res, error);
@@ -112,8 +115,10 @@ router.get('/notes/:noteId/health', async (req: Request, res: Response) => {
 
 router.get('/notes/:noteId/risk-score', async (req: Request, res: Response) => {
   try {
-    const riskScore = await cashFlowForecasterService.calculatePaymentRiskScore(parseInt(routeParam(req.params.noteId)), getOrganizationId(req));
-    const riskFactors = await cashFlowForecasterService.identifyRiskFactors(parseInt(routeParam(req.params.noteId)), getOrganizationId(req));
+    const noteId = originatedNoteId(routeParam(req.params.noteId));
+    if (noteId === null) return Errors.notFound(res, "Note");
+    const riskScore = await cashFlowForecasterService.calculatePaymentRiskScore(noteId, getOrganizationId(req));
+    const riskFactors = await cashFlowForecasterService.identifyRiskFactors(noteId, getOrganizationId(req));
     res.json({ riskScore, riskFactors });
   } catch (error) {
     refuse(res, error);
