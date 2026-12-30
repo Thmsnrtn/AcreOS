@@ -306,6 +306,7 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   "server/services/usageLimits.ts": "internal",
   "server/services/churnEngine.ts": "internal",
   "server/services/externalStatusMonitor.ts": "internal",
+  "server/services/lenderStripeNotices.ts": "internal", // was this organization already told?
   "server/services/leaseExpiryDetector.ts": "internal", // was this ended lease already raised?
   "server/services/refunds/requestGuaranteeRefund.ts": "internal",
   "server/jobs/autonomousHealthMonitor.ts": "internal",

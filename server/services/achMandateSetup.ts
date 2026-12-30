@@ -146,6 +146,11 @@ export interface ConnectContext {
   accountId: string;
 }
 
+async function connectedStripeAccountId(organizationId: number): Promise<string | null> {
+  const integration = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
+  return integration?.credentials?.stripeConnectAccountId ?? null;
+}
+
 /**
  * Resolve the lender's connected account and assert it can actually take ACH.
  * Refuses rather than falling back to the platform account.
@@ -423,6 +428,14 @@ export async function confirmAchMandateSetup(input: {
   if (!mandate.processorAccountId) {
     return { ok: false, reason: "stripe_error", message: "This bank setup is missing its processor account." };
   }
+  if (mandate.processorAccountId !== (await connectedStripeAccountId(mandate.organizationId))) {
+    // Activating it would replace an authorization that works with one that can't.
+    return {
+      ok: false,
+      reason: "not_completed",
+      message: "Your lender changed the account they collect payments into while you were setting this up, so this bank setup can't be used. Please set up autopay again.",
+    };
+  }
 
   try {
     const { getUncachableStripeClient } = await import("../stripeClient");
@@ -614,6 +627,11 @@ export async function revokeAchMandatesForNote(input: {
 export interface AchMandateSummary {
   /** true only when a debit could actually be created today. */
   armed: boolean;
+  /**
+   * The borrower authorized a Stripe account the lender no longer has
+   * connected. Nothing is debited on it; a new authorization is needed.
+   */
+  accountDisconnected: boolean;
   status: AchMandate["status"] | "none";
   bankName: string | null;
   accountLast4: string | null;
@@ -654,15 +672,26 @@ export async function getAchMandateSummary(
     )
     .orderBy(achMandates.id);
 
+  const live = rows.some((r) => r.status === "active" || r.status === "pending");
+  const connectedAccountId = live ? await connectedStripeAccountId(organizationId) : null;
+  const disconnected = (r: AchMandate) =>
+    (r.status === "active" || r.status === "pending") && !!r.processorAccountId && r.processorAccountId !== connectedAccountId;
+
   // Newest meaningful record wins: an active mandate beats a pending one,
-  // which beats a terminal one.
-  const active = rows.filter((r) => r.status === "active").pop();
-  const pending = rows.filter((r) => r.status === "pending").pop();
-  const chosen = active ?? pending ?? rows[rows.length - 1] ?? null;
+  // which beats a terminal one. One the lender's connected account can still
+  // use beats one it can't.
+  const usable = rows.filter((r) => !disconnected(r));
+  const chosen =
+    usable.filter((r) => r.status === "active").pop() ??
+    usable.filter((r) => r.status === "pending").pop() ??
+    rows.filter((r) => r.status === "active").pop() ??
+    rows[rows.length - 1] ??
+    null;
 
   if (!chosen) {
     return {
       armed: false,
+      accountDisconnected: false,
       status: "none",
       bankName: null,
       accountLast4: null,
@@ -678,7 +707,9 @@ export async function getAchMandateSummary(
       chosen.status === "active" &&
       !!chosen.processorPaymentMethodId &&
       !!chosen.processorCustomerId &&
-      !!chosen.processorAccountId,
+      !!chosen.processorAccountId &&
+      !disconnected(chosen),
+    accountDisconnected: disconnected(chosen),
     status: chosen.status,
     bankName: chosen.bankName,
     accountLast4: chosen.accountLast4,

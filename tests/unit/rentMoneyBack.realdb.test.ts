@@ -47,10 +47,6 @@ vi.mock("../../server/stripeClient", async (importOriginal) => ({
     return { charges: { list: list(() => seam.charges) }, disputes: { list: list(() => seam.disputes) } };
   },
 }));
-vi.mock("../../server/services/customerMoneyRouting", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../server/services/customerMoneyRouting")>()),
-  resolveOrgCardProcessor: async () => ({ ok: true, processor: { accountId: "acct_landlord" } }),
-}));
 // The note ledger's handlers: reached only when the charge is not rent.
 vi.mock("../../server/webhookHandlers", () => ({
   WebhookHandlers: { processBorrowerPaymentRefund: async (c: { id: string }) => void seam.notes.push(`refund:${c.id}`) },
@@ -356,8 +352,9 @@ describe.runIf(realDbAvailable)("rent money that went back", () => {
     expect(done.body.note).toContain("$700.00 went back to the tenant");
     expect(await total(leaseId)).toBe(30_000);
     expect(await balances(leaseId)).toEqual([70_000, 100_000]);
-    // Asked about this payment, on the landlord's own account.
-    expect(seam.asked).toEqual([0, 1].map(() => ({ params: { payment_intent: pi, limit: 100 }, options: { stripeAccount: "acct_landlord" } })));
+    // Asked about this payment, on the landlord's own account. (2026-12-28: the
+    // account on file, not one cleared to take a new charge.)
+    expect(seam.asked).toEqual([0, 1].map(() => ({ params: { payment_intent: pi, limit: 100 }, options: { stripeAccount: account } })));
 
     const kept = (await db.select().from(schema.rentPayments).where(orm.eq(schema.rentPayments.operationKey, `kept:${paymentId}`)))[0];
     expect((await voidIt(kept.id)).status).toBe(409);

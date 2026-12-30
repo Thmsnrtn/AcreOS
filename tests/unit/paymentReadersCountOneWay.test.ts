@@ -172,6 +172,7 @@ const TABLE_REGISTER: Record<string, { reads: number; why: string }> = {
   "server/services/connectDisputes.ts :: defaultFindPaymentBySessionId": { reads: 1, why: "the one disputed payment, by its processor id" },
   "server/services/connectDisputes.ts :: defaultListOpenDisputes": { reads: 1, why: "payments with an open dispute, whatever their status" },
   "server/services/form1098Batch.ts :: collectOriginatedCandidates": { reads: 1, why: "links each reversal to the year of its payment, so it needs every row; its own tests cover returns" },
+  "server/services/lenderStripeNotices.ts :: onTheBook": { reads: 1, why: "asks whether one Stripe payment is already in the ledger, by its session id" },
   "server/services/migrationJobs.ts :: buildPaymentsCsv": { reads: 1, why: "the customer's export of every row, status included" },
   "server/services/noticeLeadScope.ts :: ofPayment": { reads: 1, why: "the note a payment belongs to, by the payment's id" },
   "server/services/notes/borrowerChange.ts :: leftOnNote": { reads: 1, why: "asks whether the borrower ever had a payment on the note, whatever its status, not how much" },

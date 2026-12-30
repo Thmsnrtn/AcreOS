@@ -59,6 +59,7 @@ vi.mock("../../server/storage", () => {
     updateBorrowerSessionAccess: async () => {},
     getOrganization: async (id: number) => ({ id, name: "Acme Lender", settings: {} }),
     getLead: async () => null,
+    getStripeAccountsEverConnected: async () => ["acct_lender"],
     updateNote: vi.fn(async () => NOTE_ROW),
   };
   const makeStep: () => any = () => ({
@@ -119,7 +120,6 @@ vi.mock("../../server/stripeClient", () => ({
 vi.mock("../../server/services/customerMoneyRouting", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../server/services/customerMoneyRouting")>()),
   resolveOrgCardProcessor: async () => ({ ok: true, processor: { stripeAccount: "acct_lender" } }),
-  customerMoneyReadOptions: () => ({}),
 }));
 
 import { registerBorrowerRoutes } from "../../server/routes-borrower";

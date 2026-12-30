@@ -115,9 +115,9 @@ import {
 import {
   resolveOrgCardProcessor,
   prepareCustomerMoneyCall,
-  customerMoneyReadOptions,
   buildRentCardCheckoutParams,
 } from "./services/customerMoneyRouting";
+import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
 import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
@@ -159,6 +159,8 @@ import {
 } from "@shared/rental/utilityBillback";
 import { computeCommercialLateFee } from "@shared/rental/commercialLateFee";
 import { computePerSqftMetrics } from "@shared/rental/perSqft";
+import type Stripe from "stripe";
+import { PAYMENT_UNCONFIRMED } from "@shared/notes/borrowerPortalView";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
@@ -1514,18 +1516,16 @@ export function registerRentLedgerRoutes(app: Express): void {
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
       if (!lease) return Errors.notFound(res, "Lease");
 
-      const routing = await resolveOrgCardProcessor(orgId);
-      if (!routing.ok) {
-        return Errors.badRequest(res, routing.operatorMessage, { reason: routing.reason });
+      // The payment is made or not already: only whether it can be read matters.
+      let session: Stripe.Checkout.Session | null = null;
+      try {
+        session = await readOwnCheckoutSession(orgId, parsed.data.sessionId, "rent.card.checkout.retrieve");
+      } catch (err) {
+        logger.error("[rent] checkout could not be checked with Stripe", err instanceof Error ? err : undefined, { metadata: { orgId, leaseId: lease.id } });
       }
-
-      const { getUncachableStripeClient } = await import("./stripeClient");
-      const stripe = await getUncachableStripeClient();
-      const session = await stripe.checkout.sessions.retrieve(
-        parsed.data.sessionId,
-        undefined,
-        customerMoneyReadOptions(routing.processor, "rent.card.checkout.retrieve"),
-      );
+      if (!session) {
+        return sendError(res, 503, PAYMENT_UNCONFIRMED, "We couldn't check this payment with Stripe just now, so we can't tell yet whether the tenant paid. Look for it in your Stripe account before asking for the rent again.");
+      }
 
       const result = await postRentCheckoutPayment({
         organizationId: orgId,

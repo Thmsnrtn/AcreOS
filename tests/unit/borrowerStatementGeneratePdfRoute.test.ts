@@ -99,6 +99,11 @@ vi.mock("../../server/db", () => ({
   db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) },
   withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
 }));
+// 2026-12-28: "Autopay: Enabled" is printed only when a payment would really be taken.
+vi.mock("../../server/services/achMandateSetup", async (orig) => ({
+  ...(await orig<typeof import("../../server/services/achMandateSetup")>()),
+  getAchMandateSummary: async () => ({ armed: true }),
+}));
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));

@@ -108,6 +108,7 @@ describeReal("the rest of an installment, and no more (real DB)", () => {
       },
       emitPaymentReceived: (e) => { events.push(e); },
       tellLender: async () => undefined,
+      tellLenderAutopayStopped: async () => undefined,
       isSimulated: () => false,
       now: () => LATER,
     };
@@ -131,6 +132,8 @@ describeReal("the rest of an installment, and no more (real DB)", () => {
       name: `Remainder ${suffix}`, slug: `remainder-${suffix}`, ownerId: `remainder-${suffix}`, timezone: "UTC",
     }).returning();
     orgId = org.id;
+    // 2026-12-28: a debit needs the authorized account to be the one connected now.
+    await db.insert(schema.organizationIntegrations).values({ organizationId: orgId, provider: "stripe_connect", credentials: { stripeConnectAccountId: "acct_lender" } });
     [{ id: leadId }] = await db.insert(schema.leads).values({ organizationId: orgId, firstName: "Bo", lastName: "Rrower" }).returning();
     const { registerBorrowerRoutes } = await import("../../server/routes-borrower");
     app = express();
