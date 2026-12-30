@@ -1,5 +1,10 @@
 /**
- * Borrower messages — the lender inbox on the note detail page (S-05, P1-4b).
+ * Borrower messages — the lender's side of the portal thread (S-05, P1-4b).
+ *
+ * It opens inside a loan the lender wrote, on the Finance page. Until
+ * 2026-12-30 it sat on the bought-note page instead: a bought note's payer has
+ * no portal, so it could never show a message there, and the loans whose
+ * borrowers do write had nowhere to show one.
  *
  * Why this exists: the borrower portal has always let a borrower write to
  * their lender (`POST /api/borrower/messages`), and the lender read/reply
@@ -32,26 +37,36 @@ import { useToast } from "@/hooks/use-toast";
 import type { BorrowerMessage } from "@shared/schema";
 
 interface BorrowerMessagesPanelProps {
-  noteId: number | string;
+  /** A loan the lender wrote. A bought note's id is a UUID and has no portal thread. */
+  noteId: number;
 }
+
+/** The server answers 404 when this person may not open the loan's borrower. */
+class NotYoursToRead extends Error {}
 
 export function BorrowerMessagesPanel({ noteId }: BorrowerMessagesPanelProps) {
   const { toast } = useToast();
   const [reply, setReply] = useState("");
+  const [writing, setWriting] = useState(false);
   const id = String(noteId);
 
-  const threadKey = ["/api/notes", id, "borrower-messages"];
-  const unreadKey = ["/api/notes", id, "borrower-messages", "unread-count"];
+  // Not under "/api/notes": saving the loan waits for everything there to be
+  // read again, and a thread that will not load would hold its Save button.
+  const threadKey = ["/api/borrower-messages", id];
+  const unreadKey = ["/api/borrower-messages", id, "unread-count"];
 
   const {
     data: messages,
     isLoading,
     isError,
+    error,
     refetch,
   } = useQuery<BorrowerMessage[]>({
     queryKey: threadKey,
+    retry: (count, err) => !(err instanceof NotYoursToRead) && count < 2,
     queryFn: async () => {
       const res = await fetch(`/api/notes/${id}/borrower-messages`, { credentials: "include" });
+      if (res.status === 404) throw new NotYoursToRead();
       if (!res.ok) throw new Error(`Failed to load borrower messages (${res.status})`);
       const data = (await res.json()) as BorrowerMessage[];
       // Viewing the thread marks borrower messages read server-side; the
@@ -71,6 +86,7 @@ export function BorrowerMessagesPanel({ noteId }: BorrowerMessagesPanelProps) {
       return res.json();
     },
     refetchInterval: 60_000,
+    enabled: !(error instanceof NotYoursToRead),
   });
   const unread = unreadData?.count ?? 0;
 
@@ -83,14 +99,14 @@ export function BorrowerMessagesPanel({ noteId }: BorrowerMessagesPanelProps) {
       setReply("");
       void queryClient.invalidateQueries({ queryKey: threadKey });
       toast({
-        title: "Reply sent",
+        title: "Message sent",
         description: "The borrower will see it in their portal messages.",
       });
     },
     onError: () => {
       toast({
-        title: "Reply didn't send",
-        description: "Your reply is still in the box — check your connection and try again.",
+        title: "Your message didn't send",
+        description: "It's still in the box — check your connection and try again.",
         variant: "destructive",
       });
     },
@@ -102,8 +118,12 @@ export function BorrowerMessagesPanel({ noteId }: BorrowerMessagesPanelProps) {
     replyMutation.mutate(content);
   };
 
+  if (error instanceof NotYoursToRead) return null;
+
+  const empty = !isLoading && !isError && messages?.length === 0;
+
   return (
-    <Card className="p-5 mb-6" data-testid="borrower-messages-panel">
+    <Card className="p-4" data-testid="borrower-messages-panel">
       <div className="flex items-center gap-2 mb-1">
         <MailOpen className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
         <h2 className="text-base font-semibold">Borrower messages</h2>
@@ -134,10 +154,9 @@ export function BorrowerMessagesPanel({ noteId }: BorrowerMessagesPanelProps) {
         </div>
       )}
 
-      {!isLoading && !isError && messages && messages.length === 0 && (
+      {empty && (
         <p className="text-sm text-muted-foreground" data-testid="borrower-messages-empty">
-          No messages yet. When the borrower writes from their portal, it will appear here —
-          and you'll get a notification.
+          No messages yet.
         </p>
       )}
 
@@ -171,16 +190,30 @@ export function BorrowerMessagesPanel({ noteId }: BorrowerMessagesPanelProps) {
         </div>
       )}
 
-      <div className="flex items-end gap-2">
+      {empty && !writing && (
+        <Button
+          variant="outline"
+          className="mt-3 min-h-11 pointer-fine:sm:min-h-9"
+          onClick={() => setWriting(true)}
+          data-testid="borrower-message-write-first"
+        >
+          Write to the borrower
+        </Button>
+      )}
+
+      {/* Nothing to answer until the thread has loaded: a reply typed under
+          "couldn't load" would answer a message nobody has read. */}
+      {messages && (!empty || writing) && (
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end mt-3">
         <Textarea
           value={reply}
           onChange={(e) => setReply(e.target.value)}
-          placeholder="Reply to the borrower…"
+          placeholder="Write to the borrower…"
           rows={2}
           maxLength={10000}
           className="flex-1"
           data-testid="borrower-message-reply-input"
-          aria-label="Reply to the borrower"
+          aria-label="Message to the borrower"
         />
         <Button
           onClick={sendReply}
@@ -188,9 +221,10 @@ export function BorrowerMessagesPanel({ noteId }: BorrowerMessagesPanelProps) {
           data-testid="borrower-message-reply-send"
         >
           <Send className="w-4 h-4 mr-1" aria-hidden="true" />
-          {replyMutation.isPending ? "Sending…" : "Send reply"}
+          {replyMutation.isPending ? "Sending…" : empty ? "Send message" : "Send reply"}
         </Button>
       </div>
+      )}
     </Card>
   );
 }
