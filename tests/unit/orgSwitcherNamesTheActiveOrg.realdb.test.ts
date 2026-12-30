@@ -35,9 +35,13 @@ describe.runIf(realDbAvailable)("GET /api/auth/organizations names the active or
     h.userId = `${tag}-va`;
     const { db } = await import("../../server/db");
     const { organizations, teamMembers } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
     const mk = async (name: string, ownerId: string) =>
       (await db.insert(organizations).values({ name: `${tag} ${name}`, slug: `${tag}-${name}`, ownerId, lastActiveAt: new Date() } as never).returning())[0].id;
     ids.own = await mk("own", h.userId);
+    // 2026-12-30: a company its owner uses. One that was only made at sign-in
+    // and never set up gives way to the team joined; the last test says so.
+    await db.update(organizations).set({ onboardingCompleted: true }).where(eq(organizations.id, ids.own));
     ids.client = await mk("client", `${tag}-boss`);
     ids.stranger = await mk("stranger", `${tag}-other`);
     await db.insert(teamMembers).values({ organizationId: ids.client, userId: h.userId, role: "va", isActive: true, displayName: "VA" } as never);
@@ -76,5 +80,15 @@ describe.runIf(realDbAvailable)("GET /api/auth/organizations names the active or
   it("a cookie for an org the user does not belong to is not honoured", async () => {
     const res = await request(app).get("/api/auth/organizations").set("Cookie", `acreos_active_org=${ids.stranger}`);
     expect(res.body.activeOrganizationId).toBe(ids.own);
+  });
+
+  it("someone who never set up their own company is shown the team they joined", async () => {
+    const { db } = await import("../../server/db");
+    const { organizations } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+    await db.update(organizations).set({ onboardingCompleted: false }).where(eq(organizations.id, ids.own));
+    const res = await request(app).get("/api/auth/organizations");
+    expect(res.body.activeOrganizationId).toBe(ids.client);
+    expect(res.body.organizations.map((o: { id: number }) => o.id)).toContain(ids.own);
   });
 });

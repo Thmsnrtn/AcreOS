@@ -14,12 +14,12 @@ saying how to reach the team they had just joined.
 - The notes walk-through test counts its days from the lender's today. It counted from
   UTC's, so it failed every US evening.
 - Carries the `tar` 8.1.9 security update that has its own pull request, so this one's security check can pass.
-- Four registers of customer-record reads lose the entry for the deleted code (purpose-ledger debt 228 → 227).
+- Five registers of customer-record reads lose the entry for the deleted code (purpose-ledger debt 228 → 227).
 
 **Proof.** `joiningKeepsYourCompany.realdb.test.ts` accepts invitations through the real
 route and asks the real middleware which company the next request works in: a company
 holding only bought notes, an empty one, a paid one, a new device, and someone later
-removed from the team. All 8 deliberate breaks were caught. All 299 test files that name a changed file or walk the whole code pass.
+removed from the team. `orgSwitcherNamesTheActiveOrg.realdb.test.ts` now starts from a company its owner uses, and says what the switcher shows when they never set it up. All 8 deliberate breaks were caught. All 299 test files that name a changed file or walk the whole code pass.
 
 Every lint and ratchet step of `npm run check` passes and the commit hook
 type-checked it. CI runs the rest.
