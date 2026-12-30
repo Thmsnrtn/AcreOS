@@ -366,7 +366,6 @@ const BASELINE = new Set([
   "server/services/skipTracingService.ts::phone.confidence || 0.7",
   "server/services/strategicProposals.ts::p.confidence ?? 50",
   "server/services/strategicProposals.ts::s.confidence ?? 50",
-  "server/services/stripeConnect.ts::invoice.attempt_count ?? 1",
   "server/services/supportBrain.ts::result.confidence || 0.5",
   "server/services/writingStyle.ts::analysis.confidenceScore || 0.5",
   "server/services/writingStyle.ts::result.confidence || 0.5",

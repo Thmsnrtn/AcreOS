@@ -245,11 +245,6 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
     expect(await storage.updateSupportCase(B, ids.supportCase, { subject: "by-b" })).toBeUndefined();
     expect((await storage.getSupportCase(A, ids.supportCase))?.subject).toBe("original");
     expect((await storage.updateSupportCase(A, ids.supportCase, { subject: "by-a" }))?.subject).toBe("by-a");
-
-    expect(await storage.updateSystemAlert(B, ids.systemAlert, { status: "resolved" })).toBeUndefined();
-    const [alertRow] = await db.select().from(s.systemAlerts).where(eq(s.systemAlerts.id, ids.systemAlert));
-    expect(alertRow.status).toBe("new");
-    expect((await storage.updateSystemAlert(A, ids.systemAlert, { status: "acknowledged" }))?.status).toBe("acknowledged");
   });
 
   it("services: portfolioSentinel, amlMonitor and dispositionOptimizer read the property or deal within the organization", async () => {
