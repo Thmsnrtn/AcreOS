@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import request from "supertest";
 import { eq } from "drizzle-orm";
 import { deleteOrgRows } from "../helpers/deleteOrgRows";
@@ -70,7 +71,7 @@ describe.runIf(realDbAvailable)("joining a team keeps your own company — real 
     (await import("../../server/routes-organization")).registerOrganizationRoutes(app);
     const { isAuthenticated } = await import("../../server/auth");
     const { getOrCreateOrg } = await import("../../server/middleware/getOrCreateOrg");
-    app.get("/which", isAuthenticated, getOrCreateOrg, (req, res) => void res.json({ id: (req as unknown as { organization: { id: number } }).organization.id }));
+    app.get("/which", rateLimit({ windowMs: 60_000, limit: 10_000 }), isAuthenticated, getOrCreateOrg, (req, res) => void res.json({ id: (req as unknown as { organization: { id: number } }).organization.id }));
     team = await company(`${tag}-boss`, { onboardingCompleted: true, seatCount: 10 } as object);
   }, 120_000);
   afterAll(async () => {
