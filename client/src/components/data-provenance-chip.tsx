@@ -48,7 +48,7 @@ function confidenceVar(
     return "var(--acr-heat-warm)";
   }
   if (classification === "unknown") {
-    return "var(--acr-muted, var(--muted-foreground))";
+    return "hsl(var(--muted-foreground))";
   }
   if (confidence == null) {
     // Authoritative source with no numeric confidence still reads as trusted.

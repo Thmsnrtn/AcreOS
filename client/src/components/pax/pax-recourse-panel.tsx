@@ -174,7 +174,7 @@ function RefusalCard({ refusal }: { refusal: Refusal }) {
           aria-hidden="true"
         />
         <div className="min-w-0 flex-1">
-          <p className="text-sm text-acr-ink-1">{refusal.refusalText}</p>
+          <p className="text-sm text-acr-ink">{refusal.refusalText}</p>
         </div>
       </div>
 
@@ -248,7 +248,7 @@ function AppealState({ appeal }: { appeal: RefusalAppeal }) {
               ? "We reversed this decision"
               : "We reviewed and the decision stands"}
           </p>
-          <p className="text-xs text-acr-ink-1 leading-snug">
+          <p className="text-xs text-acr-ink leading-snug">
             {appeal.outcomeMessage}
           </p>
         </div>

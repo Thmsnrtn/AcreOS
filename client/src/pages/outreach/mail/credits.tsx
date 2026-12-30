@@ -268,9 +268,9 @@ function FuelGauge({ data }: { data: CreditSummary }) {
     return "text-acr-neg";
   }, [usedPct]);
   const strokeColorClass = useMemo(() => {
-    if (usedPct < 60) return "stroke-[hsl(var(--acr-pos,142_71%_45%))]";
-    if (usedPct < 85) return "stroke-[hsl(var(--acr-warn,38_92%_50%))]";
-    return "stroke-[hsl(var(--acr-neg,0_84%_60%))]";
+    if (usedPct < 60) return "stroke-acr-pos";
+    if (usedPct < 85) return "stroke-acr-warn";
+    return "stroke-acr-neg";
   }, [usedPct]);
 
   // Arc: 180° gauge using SVG. Outer radius 80, center at (100, 90).

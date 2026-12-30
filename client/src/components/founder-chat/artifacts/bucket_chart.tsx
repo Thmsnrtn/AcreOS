@@ -22,11 +22,11 @@ const BUCKETS: Array<{
   label: string;
   hex: string;
 }> = [
-  { key: "taxReserveCents",    label: "Tax reserve",    hex: "hsl(var(--acr-warn))"   },
-  { key: "refundReserveCents", label: "Refund reserve", hex: "hsl(var(--acr-neg))"    },
-  { key: "profitReserveCents", label: "Profit reserve", hex: "hsl(var(--acr-pos))"    },
-  { key: "ownerDrawCents",     label: "Owner draw",     hex: "hsl(var(--acr-brand))"  },
-  { key: "opexAvailableCents", label: "Opex available", hex: "hsl(var(--acr-accent))" },
+  { key: "taxReserveCents",    label: "Tax reserve",    hex: "var(--acr-warn)"   },
+  { key: "refundReserveCents", label: "Refund reserve", hex: "var(--acr-neg)"    },
+  { key: "profitReserveCents", label: "Profit reserve", hex: "var(--acr-pos)"    },
+  { key: "ownerDrawCents",     label: "Owner draw",     hex: "var(--acr-brand)"  },
+  { key: "opexAvailableCents", label: "Opex available", hex: "var(--acr-accent)" },
 ];
 
 function fmtUSD(cents: number): string {

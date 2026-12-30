@@ -89,7 +89,7 @@ export function AccessibilityPanel() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Type className="h-5 w-5 text-acr-info" aria-hidden="true" />
+            <Type className="h-5 w-5 text-acr-accent" aria-hidden="true" />
             <CardTitle>Reading & font</CardTitle>
           </div>
           <CardDescription>
@@ -150,7 +150,7 @@ export function AccessibilityPanel() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Wind className="h-5 w-5 text-acr-info" aria-hidden="true" />
+            <Wind className="h-5 w-5 text-acr-accent" aria-hidden="true" />
             <CardTitle>Motion</CardTitle>
           </div>
           <CardDescription>
@@ -175,7 +175,7 @@ export function AccessibilityPanel() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Brain className="h-5 w-5 text-acr-info" aria-hidden="true" />
+            <Brain className="h-5 w-5 text-acr-accent" aria-hidden="true" />
             <CardTitle>More time, less density</CardTitle>
           </div>
           <CardDescription>
@@ -199,7 +199,7 @@ export function AccessibilityPanel() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Hand className="h-5 w-5 text-acr-info" aria-hidden="true" />
+            <Hand className="h-5 w-5 text-acr-accent" aria-hidden="true" />
             <CardTitle>Larger taps</CardTitle>
           </div>
           <CardDescription>
@@ -223,7 +223,7 @@ export function AccessibilityPanel() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <ImageIcon className="h-5 w-5 text-acr-info" aria-hidden="true" />
+            <ImageIcon className="h-5 w-5 text-acr-accent" aria-hidden="true" />
             <CardTitle>Picture-first parcel cards</CardTitle>
           </div>
           <CardDescription>
@@ -246,7 +246,7 @@ export function AccessibilityPanel() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Clock className="h-5 w-5 text-acr-info" aria-hidden="true" />
+            <Clock className="h-5 w-5 text-acr-accent" aria-hidden="true" />
             <CardTitle>Focus mode & quiet hours</CardTitle>
           </div>
           <CardDescription>

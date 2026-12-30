@@ -135,7 +135,7 @@ function FunnelTile({
     tone === "warn"
       ? "text-acr-warn"
       : tone === "ok"
-        ? "text-acr-ok"
+        ? "text-acr-pos"
         : "text-acr-brand";
   return (
     <Card data-testid={testId}>

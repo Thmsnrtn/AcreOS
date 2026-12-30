@@ -339,7 +339,7 @@ export default function SellerFinanceCalculator({
                     must receive this disclosure at application AND at closing.
                   </p>
                   {balloonUnderFiveYears && (
-                    <p className="text-xs leading-relaxed text-acr-warn-foreground bg-acr-warn-soft/70 dark:bg-acr-warn-soft/40 rounded px-2 py-1.5 mt-1">
+                    <p className="text-xs leading-relaxed text-acr-warn-soft-ink bg-acr-warn-soft/70 dark:bg-acr-warn-soft/40 rounded px-2 py-1.5 mt-1">
                       <span className="font-semibold">
                         Balloon under 5 years —{" "}
                       </span>

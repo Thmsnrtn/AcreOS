@@ -61,7 +61,7 @@ export function MrrSparklineArtifact({ series, label }: MrrSparklineProps) {
       .join(" ");
   }, [data]);
 
-  const strokeColor = isUp ? "hsl(var(--acr-pos))" : "hsl(var(--acr-neg))";
+  const strokeColor = isUp ? "var(--acr-pos)" : "var(--acr-neg)";
   const firstDate = data[0]?.date;
   const lastDate = data[data.length - 1]?.date;
 

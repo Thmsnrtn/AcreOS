@@ -20,7 +20,6 @@
  * Public API:
  *   - `chartPalette` — ordered array of 8 hex colors, color-blind safe.
  *   - `chartPaletteSet2` — ColorBrewer Set2 (qualitative pastels).
- *   - `chartPaletteSemantic` — semantic palette tied to acr-* tokens.
  *   - `assignSeriesColors(keys)` — deterministic color/shape/dash assignment.
  *   - `ChartPattern` — SVG <defs> component that registers all hatching
  *     patterns; mount once per chart container.
@@ -53,18 +52,6 @@ export const chartPaletteSet2 = [
   "#E5C494",
   "#B3B3B3",
 ] as const;
-
-// Semantic palette — when a chart represents canonical AcreOS concepts
-// (success / warn / danger), prefer these so the chart matches the rest of
-// the UI. Pulled from acr-* design tokens at runtime via CSS variables.
-export const chartPaletteSemantic = {
-  primary: "hsl(var(--primary))",
-  success: "hsl(var(--acr-success))",
-  warn: "hsl(var(--acr-warn))",
-  danger: "hsl(var(--acr-danger))",
-  info: "hsl(var(--acr-info))",
-  muted: "hsl(var(--muted-foreground))",
-} as const;
 
 // ---------------------------------------------------------------------------
 // Stroke dash patterns — paired with colors so a B&W print or grayscale CVD

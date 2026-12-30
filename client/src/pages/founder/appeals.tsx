@@ -238,7 +238,7 @@ function AppealCard({ appeal }: { appeal: FounderAppeal }) {
             <ShieldCheck className="h-3 w-3" aria-hidden="true" />
             What Pax told the customer
           </p>
-          <p className="text-sm text-acr-ink-1">{appeal.refusal.refusalText}</p>
+          <p className="text-sm text-acr-ink">{appeal.refusal.refusalText}</p>
           {appeal.refusal.citedImmutableText && (
             <p className="text-xs text-muted-foreground mt-1.5 leading-snug">
               Rule cited: {appeal.refusal.citedImmutableText}
@@ -251,7 +251,7 @@ function AppealCard({ appeal }: { appeal: FounderAppeal }) {
           <p className="text-xs font-medium text-acr-ink-2 mb-0.5">
             The customer's appeal
           </p>
-          <p className="text-sm text-acr-ink-1 whitespace-pre-wrap">
+          <p className="text-sm text-acr-ink whitespace-pre-wrap">
             {appeal.appealReason}
           </p>
         </div>
@@ -264,7 +264,7 @@ function AppealCard({ appeal }: { appeal: FounderAppeal }) {
                 <p className="text-xs font-medium text-acr-ink-2 mb-0.5">
                   Outcome sent to the customer
                 </p>
-                <p className="text-sm text-acr-ink-1">
+                <p className="text-sm text-acr-ink">
                   {appeal.customerMessage}
                 </p>
               </div>
