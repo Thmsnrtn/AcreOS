@@ -55,6 +55,7 @@ let orgId = 0;
 let app: express.Express;
 let db: typeof import("../../server/db").db;
 let seq = 0;
+const RUNS = 40;
 
 const setDay = (day: string) => setSimulatedClockOffset(Date.parse(`${day}T15:00:00Z`) - Date.now());
 
@@ -97,6 +98,11 @@ async function pay(noteId: string, principalCents: number, paymentType = "extra_
 async function bounce(noteId: string, originalPaymentId: string): Promise<void> {
   const res = await post(noteId, { paymentType: "nsf_reversal", originalPaymentId });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
+}
+async function due(noteId: string) {
+  const [n] = await db.select().from(acquiredNotes).where(and(eq(acquiredNotes.id, noteId), eq(acquiredNotes.organizationId, orgId)));
+  // Another file's nightly sweep can move an open note between late bands meanwhile, so only paid off or open is read.
+  return { balance: n.currentBalanceCents, status: n.status === "paid_off" ? "paid_off" : "open", paidThrough: n.paidThroughDate, nextDue: n.nextPaymentDate };
 }
 async function state(noteId: string) {
   const [n] = await db.select().from(acquiredNotes).where(and(eq(acquiredNotes.id, noteId), eq(acquiredNotes.organizationId, orgId)));
@@ -162,6 +168,28 @@ describe.runIf(realDbAvailable)("a bought note paid more principal than was owed
     expect(await state(id)).toEqual({ balance: 0, status: "paid_off" });
   });
 
+  // Paying a note off writes its maturity over the paid-through date. The date
+  // from before comes back when it is owed again, whichever bounce does that.
+  it.each([["the first, then the second", 0], ["the second, then the first", 1]])("two payments that each clear the balance both bounce, %s: owed again, due when it was", async (_order, firstBack) => {
+    const id = await makeNote();
+    setDay("2026-11-01");
+    const both = [await pay(id, 50_000), await pay(id, 50_000)];
+    await bounce(id, both[firstBack]);
+    expect(await state(id)).toEqual({ balance: 0, status: "paid_off" });
+    await bounce(id, both[1 - firstBack]);
+    expect(await due(id)).toEqual({ balance: OWED, status: "open", paidThrough: "2026-10-01", nextDue: "2026-11-01" });
+  });
+
+  it.each([0, 1])("two payoffs are recorded and one of them (%i) bounces: the other holds, and the note stays paid off", async (back) => {
+    const id = await makeNote(50_000);
+    setDay("2026-11-01");
+    const both = [await pay(id, 50_000, "payoff"), await pay(id, 50_000, "payoff")];
+    await bounce(id, both[back]);
+    expect(await state(id)).toEqual({ balance: 0, status: "paid_off" });
+    await bounce(id, both[1 - back]);
+    expect(await due(id)).toEqual({ balance: 50_000, status: "open", paidThrough: "2026-10-01", nextDue: "2026-11-01" });
+  });
+
   it("a balance somebody has since corrected by hand is taken as it stands", async () => {
     const id = await makeNote();
     setDay("2026-11-01");
@@ -176,6 +204,62 @@ describe.runIf(realDbAvailable)("a bought note paid more principal than was owed
     await bounce(id, over);
     expect((await state(id)).balance).toBe(20_000);
   });
+
+  it("a payoff that moved no principal bounces: the note it only marked as paid off is open again", async () => {
+    const id = await makeNote(0);
+    setDay("2026-11-01");
+    const marked = await post(id, { paymentType: "payoff", principalCents: 0, interestCents: 1_000 });
+    expect(marked.status, JSON.stringify(marked.body)).toBe(201);
+    expect(await state(id)).toEqual({ balance: 0, status: "paid_off" });
+    await bounce(id, marked.body.payment.id);
+    expect(await due(id)).toEqual({ balance: 0, status: "open", paidThrough: "2026-10-01", nextDue: "2026-11-01" });
+  });
+
+  it("the closing payment bounces after somebody reopened the note by hand: due when it was, not years ahead", async () => {
+    const id = await makeNote();
+    setDay("2026-11-01");
+    const last = await pay(id, 50_000);
+    expect((await due(id)).paidThrough).toBe(NOTE.maturityDate);
+    await db.update(acquiredNotes).set({ currentBalanceCents: 20_000, status: "performing" }).where(eq(acquiredNotes.id, id));
+    await bounce(id, last);
+    expect(await due(id)).toMatchObject({ status: "open", paidThrough: "2026-10-01", nextDue: "2026-11-01" });
+  });
+
+  it("random payments and bounces: what is owed and when it is due match a note that got only the payments that held", async () => {
+    let seed = 40_261_230;
+    const rnd = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const KINDS = ["extra_principal", "regular", "payoff"];
+    let reopened = 0;
+    const wrong: string[] = [];
+    for (let run = 0; run < RUNS; run++) {
+      const owed = 40_000 + rnd(200_000);
+      const id = await makeNote(owed);
+      setDay("2026-11-01");
+      const held: Array<{ id: string; cents: number; kind: string }> = [];
+      const story: string[] = [];
+      for (let step = 0; step < 7; step++) {
+        const paid = held.reduce((a, b) => a + b.cents, 0);
+        if (held.length > 0 && rnd(5) < 2) {
+          const [back] = held.splice(rnd(held.length), 1);
+          await bounce(id, back.id);
+          story.push(`back ${back.kind} ${back.cents}`);
+          const fresh = await makeNote(owed);
+          for (const h of held) await pay(fresh, h.cents, h.kind);
+          const [is, should] = [await due(id), await due(fresh)];
+          if (is.status !== "paid_off" && paid >= owed) reopened++;
+          if (JSON.stringify(is) !== JSON.stringify(should)) { wrong.push(`${owed}: ${story.join(", ")} -> ${JSON.stringify(is)} not ${JSON.stringify(should)}`); break; }
+        } else {
+          // A payoff counts for no month, so it is recorded here only on a note already covered.
+          const kind = KINDS[rnd(owed > paid ? 2 : 3)];
+          const cents = kind === "payoff" ? 1 + rnd(MONTH - 1) : kind === "regular" ? [MONTH, MONTH, 40_625, 2 * MONTH][rnd(4)] : 1 + rnd(120_000);
+          held.push({ id: await pay(id, cents, kind), cents, kind });
+          story.push(`${kind} ${cents}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(reopened).toBeGreaterThan(5);
+  }, 600_000);
 
   it("random payments and bounces: the balance is always what the payments that held leave", async () => {
     let seed = 20_261_230;

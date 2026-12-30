@@ -357,6 +357,22 @@ describe.runIf(realDbAvailable)("a bought note after bounced and part payments â
       expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", daysLate: 0, status: "performing" });
     });
 
+    it.each([
+      ["the first one first", [0, 1]],
+      ["the second one first", [1, 0]],
+    ])("both halves of a month bounce, %s: the note is back where it started, not a month behind", async (_what, order) => {
+      const id = await makeNote();
+      setDay("2026-11-01");
+      const halves = [await pay(id, { principalCents: 50_000 }), await pay(id, { principalCents: 50_000 })];
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", streak: 4 });
+      setDay("2026-11-05");
+      expect((await bounce(id, halves[order[0]])).status).toBe(201);
+      expect((await bounce(id, halves[order[1]])).status).toBe(201);
+      expect(await state(id)).toEqual({ ...START, daysLate: 4, status: "late" });
+      await pay(id, { principalCents: MONTH });
+      expect(await state(id)).toMatchObject({ paidThrough: "2026-11-01", nextDue: "2026-12-01", daysLate: 0, status: "performing", streak: 4 });
+    });
+
     it("the borrower's statement takes back all that was received, also what was only being held", async () => {
       const { generateStatementsForCycle } = await import("../../server/services/periodicStatements");
       const id = await makeNote({ isConsumerPurpose: true, collateralIsDwelling: true, servicingArrangement: "self_serviced" });

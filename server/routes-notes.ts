@@ -2520,12 +2520,15 @@ export function registerNoteRoutes(app: Express): void {
           const balanceAfter = owedBefore - (owedBefore === 0 ? ledger.overpaidCents : 0) - data.principalCents;
           let restored: ReversalRestoration | null = null;
           // A paid-off note whose balance stays zero after this bounce (an
-          // unapplied deposit, say) is still paid off.
+          // unapplied deposit, or a payoff that later payments still cover) is
+          // still paid off. A payoff of no principal only marked it so.
           const reopens =
             isReversal &&
             note.status === "paid_off" &&
             (balanceAfter > 0 ||
-              (balanceAfter === 0 && ledger.entries.some((e) => e.id === data.originalPaymentId && e.paymentType === "payoff")));
+              (balanceAfter === 0 &&
+                data.principalCents === 0 &&
+                ledger.entries.some((e) => e.id === data.originalPaymentId && e.paymentType === "payoff")));
           if (isReversal && data.originalPaymentId && (note.status !== "paid_off" || reopens)) {
             restored = restoreAfterReversal({
               facts,
