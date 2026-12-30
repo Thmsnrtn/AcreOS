@@ -42,7 +42,6 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import { UsageDashboard } from "@/components/usage-dashboard";
 import { PricingGuide } from "@/components/pricing-guide";
-import { IntegrationsSettings } from "@/components/integrations-settings";
 import { EmailDomainsSettings } from "@/components/email-domains-settings";
 import { PhoneNumbersSettings } from "@/components/phone-numbers-settings";
 import { EmailSettingsContent } from "@/components/email-settings-content";
@@ -1583,12 +1582,18 @@ export default function Settings() {
 
               <div className="space-y-4" data-testid="section-integrations">
                 <div>
-                  <h2 className="text-section-h2">Communication Integrations</h2>
+                  <h2 className="text-section-h2">Your sending accounts</h2>
                   <p className="text-muted-foreground text-sm">
-                    Connect your own email, SMS, and direct mail providers for branded communications.
+                    Email and texts to the people you deal with go out on your own accounts. Connect Amazon SES,
+                    Twilio, Lob and the rest in one place.
                   </p>
                 </div>
-                <IntegrationsSettings />
+                <Button asChild variant="outline" className="min-h-11 pointer-fine:sm:min-h-9">
+                  <Link href="/settings/byok" data-testid="link-settings-sending-accounts">
+                    Open your provider keys
+                    <ExternalLink className="w-4 h-4 ml-2" aria-hidden="true" />
+                  </Link>
+                </Button>
                 <EmailDomainsSettings />
               </div>
 

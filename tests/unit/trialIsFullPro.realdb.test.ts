@@ -250,15 +250,17 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
   });
 
   it("an own provider key can be connected in the trial, and still seen and removed after it", async () => {
-    const connect = () => request(app).post("/api/byok").set(as).send({ channel: "mapbox", plaintext: "pk.trial-test-key", requireValidation: false });
+    // Lob, not Mapbox (2026-12-28): the app reads no customer's Mapbox key, so
+    // connecting one is refused in every plan (ownKeysReallyConnect).
+    const connect = () => request(app).post("/api/byok").set(as).send({ channel: "lob", plaintext: "test_trial-key", requireValidation: false });
     const first = await connect();
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     await closeWindow();
     const list = await request(app).get("/api/byok").set(as);
     expect(list.status).toBe(200);
-    expect(list.body.channels.find((c: { channel: string }) => c.channel === "mapbox").status).toBe("byok");
+    expect(list.body.channels.find((c: { channel: string }) => c.channel === "lob").status).toBe("byok");
     expect((await connect()).status).toBe(403);
-    expect((await request(app).delete("/api/byok/mapbox").set(as)).status).toBe(200);
+    expect((await request(app).delete("/api/byok/lob").set(as)).status).toBe(200);
   });
 
   it("startTrial opens the window and leaves the stored plan alone; a second trial is refused", async () => {
