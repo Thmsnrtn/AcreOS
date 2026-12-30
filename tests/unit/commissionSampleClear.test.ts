@@ -26,6 +26,8 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 
 const ORG = 9;
+/** The middle of a year, so its year is 2026 in every time zone. The summaries take the year as an argument (2026-12-30). */
+const CLOSED_AT = new Date("2026-06-15T12:00:00Z");
 
 const H = vi.hoisted(() => {
   process.env.FIELD_ENCRYPTION_KEY ||= "0".repeat(64);
@@ -123,7 +125,7 @@ const MEMBER = {
 };
 
 function makeRecord(dealId: number, totalOwedCents: number, paidCents = 0) {
-  const now = new Date();
+  const now = CLOSED_AT;
   return {
     id: `comm_${dealId}_41_1`,
     organizationId: ORG,
@@ -183,7 +185,7 @@ describe("removeCommissionsForDeals — the AG5-3 store seam", () => {
     expect(removed).toBe(1);
     expect(H.writes).toHaveLength(1);
 
-    const summaries = await svc.getAgentCommissionSummaries(ORG);
+    const summaries = await svc.getAgentCommissionSummaries(ORG, 2026);
     expect(summaries).toHaveLength(1);
     const s = summaries[0];
     expect(s.ytdDeals).toBe(2);
@@ -200,7 +202,7 @@ describe("removeCommissionsForDeals — the AG5-3 store seam", () => {
     expect(await svc.removeCommissionsForDeals(ORG, [999])).toBe(0);
     expect(H.writes).toHaveLength(0);
 
-    const summaries = await svc.getAgentCommissionSummaries(ORG);
+    const summaries = await svc.getAgentCommissionSummaries(ORG, 2026);
     expect(summaries[0].ytdDeals).toBe(3);
     expect(summaries[0].ytdOwedCents).toBe(500_00 + 700_00 + 900_00);
   });
