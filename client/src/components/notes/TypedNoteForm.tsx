@@ -95,7 +95,7 @@ export function TypedNoteForm<T>({ fields, onCommitted }: { fields: readonly Not
     const options = f.kind === "document" ? DOCUMENT_OPTIONS : f.kind === "status" ? STATUS_OPTIONS : null;
     const set = (v: string) => setValues((cur) => ({ ...cur, [f.key]: v }));
     const problem = problems[f.key];
-    const shared = { id, "aria-invalid": Boolean(problem), "aria-describedby": `${id}-hint` };
+    const shared = { "aria-invalid": Boolean(problem), "aria-describedby": `${id}-hint` };
     return (
       <div key={f.key} className="space-y-1">
         <Label htmlFor={id}>
@@ -104,13 +104,14 @@ export function TypedNoteForm<T>({ fields, onCommitted }: { fields: readonly Not
         </Label>
         {options ? (
           <Select value={values[f.key] ?? ""} onValueChange={set} name={f.key}>
-            <SelectTrigger {...shared}><SelectValue placeholder="Choose" /></SelectTrigger>
+            <SelectTrigger id={id} {...shared}><SelectValue placeholder="Choose" /></SelectTrigger>
             <SelectContent>
               {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
             </SelectContent>
           </Select>
         ) : (
           <Input
+            id={id}
             {...shared}
             type={f.kind === "date" ? "date" : "text"}
             inputMode={f.kind === "money" || f.kind === "rate" ? "decimal" : f.kind === "int" || f.kind === "day" ? "numeric" : undefined}
