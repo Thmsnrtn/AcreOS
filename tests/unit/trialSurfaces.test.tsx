@@ -118,6 +118,51 @@ describe("seats and keys around the end of a trial", () => {
   });
 });
 
+// 2026-12-28: Amazon SES had one box, which could only save half of the key.
+describe("connecting Amazon SES", () => {
+  const type = async (id: string, value: string) => {
+    const input = document.getElementById(id) as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const button = (text: string) => [...document.querySelectorAll("button")].filter((b) => b.textContent === text);
+
+  it("asks for each part, and saves them as the sender reads them", async () => {
+    const rows = ["ses", "lob"].map((channel) => ({ channel, status: "platform", fingerprint: null, lastUsedAt: null, createdAt: null }));
+    const text = await render(<ByokSettingsPage />, {
+      "/api/organization": { id: 1, subscriptionTier: "pro", effectiveTier: "pro" },
+      "/api/byok": { channels: rows, history: [] },
+    });
+    // Email goes out only on the customer's own account; mail has a house lane.
+    expect(text.match(/Not connected/g)).toHaveLength(1);
+    expect(text.match(/Platform default/g)).toHaveLength(1);
+
+    await act(async () => { button("Connect")[0].click(); });
+    expect(document.getElementById("byok-key")).toBeNull();
+    expect((document.getElementById("byok-ses-secretAccessKey") as HTMLInputElement).type).toBe("password");
+    await type("byok-ses-accessKeyId", " AKIAIOSFODNN7EXAMPLE "); // secret-scan:allow
+    expect((button("Save credential")[0] as HTMLButtonElement).disabled).toBe(true);
+    await type("byok-ses-secretAccessKey", "secret");
+    await type("byok-ses-fromEmail", "me@sender.test");
+
+    const sent: unknown[] = [];
+    const reply = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") sent.push(JSON.parse(String(init.body)));
+      return reply(input, init);
+    });
+    await act(async () => { button("Save credential")[0].click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(sent).toHaveLength(1);
+    const { channel, plaintext } = sent[0] as { channel: string; plaintext: string };
+    const { parseSesVaultCredential } = await import("../../server/services/providers/sesCredential");
+    expect([channel, parseSesVaultCredential(plaintext)]).toEqual([
+      "ses", { accessKeyId: "AKIAIOSFODNN7EXAMPLE", secretAccessKey: "secret", fromEmail: "me@sender.test" }, // secret-scan:allow
+    ]);
+  });
+});
+
 // Founder ruling 20 (2026-12-22).
 describe("what a trial includes, where the customer reads it", () => {
   const usage = (over: Record<string, unknown>) => ({

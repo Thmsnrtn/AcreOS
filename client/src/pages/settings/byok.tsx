@@ -71,15 +71,16 @@ interface ByokGetResponse {
 
 // C1 legibility: lead with what the channel DOES in plain words; the
 // "Format:" fragment stays as an input hint for the technical half.
-const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: string }> = {
+const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: string; ownOnly?: boolean }> = {
   twilio: {
     name: "Twilio",
     help: "Texts and calls. Format: accountSid:authToken:phoneNumber",
     placeholder: "ACxxxxxxxx:xxxxxxxx:+15551234567",
+    ownOnly: true,
   },
   telnyx: { name: "Telnyx", help: "Texts and calls (alternate carrier).", placeholder: "KEYxxxxxxxxxxxxxxxxxxxx" },
   sendgrid: { name: "SendGrid", help: "Domain authentication (DKIM/SPF) for your sending domain, in your own SendGrid account. Email is sent via Amazon SES, not SendGrid.", placeholder: "SG.xxxxxxxxxx" },
-  ses: { name: "Amazon SES", help: "Email sending (via your AWS account).", placeholder: "AKIAxxxxxxxxxx" },
+  ses: { name: "Amazon SES", help: "Email sending (via your AWS account).", placeholder: "AKIAxxxxxxxxxxxxxxxx", ownOnly: true },
   lob: { name: "Lob", help: "Prints and mails your letters.", placeholder: "live_xxxxxxxxxx" },
   postgrid: { name: "PostGrid", help: "Prints and mails your letters (alternate).", placeholder: "key_live_xxxxxxxxxx" },
   openrouter: { name: "OpenRouter", help: "Powers Pax with your own AI account.", placeholder: "sk-or-v1-xxxxxxxx" },
@@ -90,7 +91,24 @@ const CHANNEL_LABELS: Record<string, { name: string; help: string; placeholder: 
   s3: { name: "S3 / R2", help: "Stores your files. Format: accessKeyId:secretAccessKey:bucket", placeholder: "AKIA...:wJalr...:my-bucket" },
   attom: { name: "ATTOM Data", help: "Property details, valuations, and comps — your ATTOM account, billed direct.", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
   regrid: { name: "Regrid", help: "Nationwide parcel boundaries and owner data — your Regrid account, billed direct.", placeholder: "xxxxxxxx-xxxx-xxxx" },
+  rapidapi: { name: "RapidAPI", help: "Property boundary lines — your RapidAPI account, billed direct.", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
 };
+
+/** Amazon SES needs several values, so its form has a field for each. */
+const SES_FIELDS = [
+  { key: "accessKeyId", label: "Access key ID", placeholder: "AKIAxxxxxxxxxxxxxxxx", secret: false, help: "" },
+  { key: "secretAccessKey", label: "Secret access key", placeholder: "", secret: true, help: "" },
+  { key: "region", label: "AWS region", placeholder: "us-east-1", secret: false, help: "Leave blank for us-east-1." },
+  { key: "fromEmail", label: "Send from", placeholder: "you@yourcompany.com", secret: false, help: "An address or domain you've verified in Amazon SES. You can leave this blank if you've verified a sending domain in Settings." },
+  { key: "fromName", label: "Sender name", placeholder: "", secret: false, help: "Optional. The name people see on your email." },
+] as const;
+
+/** What to save, or "" while a value that has to be there is missing. */
+function sesCredential(fields: Record<string, string>): string {
+  const filled = SES_FIELDS.flatMap(({ key }) => (fields[key]?.trim() ? [[key, fields[key].trim()]] : []));
+  const bag = Object.fromEntries(filled);
+  return bag.accessKeyId && bag.secretAccessKey ? JSON.stringify(bag) : "";
+}
 
 // R1 Connectors hub: group the channels by what they DO, so the surface reads
 // as "connect the tools your business runs on" (the home-base reshape) rather
@@ -102,7 +120,7 @@ const CHANNEL_GROUPS: Array<{ title: string; blurb: string; channels: string[]; 
   { title: "Email", blurb: "Send on your own Amazon SES account, or authenticate your domain with SendGrid for better deliverability.", channels: ["sendgrid", "ses"], icon: Mail },
   { title: "Print & mail", blurb: "Print and post physical letters and postcards to owners.", channels: ["lob", "postgrid"], icon: Printer },
   { title: "AI & Pax", blurb: "Power Pax and every AI feature with your own AI account past the included monthly AI.", channels: ["openrouter", "anthropic", "openai"], icon: Sparkles },
-  { title: "Property data", blurb: "Pull parcels, owners, comps, and skip-trace on your own data account.", channels: ["batch_skiptracing", "attom", "regrid"], icon: Database },
+  { title: "Property data", blurb: "Pull parcels, owners, comps, and skip-trace on your own data account.", channels: ["batch_skiptracing", "attom", "regrid", "rapidapi"], icon: Database },
   { title: "Storage & maps", blurb: "Bring your own file storage and mapping tokens.", channels: ["s3", "mapbox"], icon: MapPin },
 ];
 
@@ -111,6 +129,8 @@ export default function ByokSettingsPage() {
   const { toast } = useToast();
   const [openChannel, setOpenChannel] = useState<string | null>(null);
   const [plaintext, setPlaintext] = useState("");
+  const [sesFields, setSesFields] = useState<Record<string, string>>({});
+  const toSave = openChannel === "ses" ? sesCredential(sesFields) : plaintext;
   const [requireValidation, setRequireValidation] = useState(true);
 
   // Bring-your-own keys are a paid-plan feature: the server answers 403 to a
@@ -136,6 +156,7 @@ export default function ByokSettingsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/byok"] });
       setOpenChannel(null);
       setPlaintext("");
+      setSesFields({});
       toast({ title: "Credential saved" });
     },
     onError: (err: Error) => {
@@ -279,7 +300,7 @@ export default function ByokSettingsPage() {
                         Connected · …{row.fingerprint}
                       </Badge>
                     ) : (
-                      <Badge variant="secondary">Platform default</Badge>
+                      <Badge variant="secondary">{meta.ownOnly ? "Not connected" : "Platform default"}</Badge>
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -305,6 +326,7 @@ export default function ByokSettingsPage() {
                     onClick={() => {
                       setOpenChannel(channel);
                       setPlaintext("");
+                      setSesFields({});
                     }}
                   >
                     <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -359,7 +381,25 @@ export default function ByokSettingsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <div>
+            {openChannel === "ses" ? SES_FIELDS.map((field) => (
+              <div key={field.key}>
+                <Label htmlFor={`byok-ses-${field.key}`}>{field.label}</Label>
+                <Input
+                  id={`byok-ses-${field.key}`}
+                  type={field.secret ? "password" : "text"}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  placeholder={field.placeholder}
+                  value={sesFields[field.key] ?? ""}
+                  onChange={(e) => setSesFields((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                  aria-describedby={field.help ? `byok-ses-${field.key}-help` : undefined}
+                />
+                {field.help && (
+                  <p id={`byok-ses-${field.key}-help`} className="mt-1 text-xs text-muted-foreground">{field.help}</p>
+                )}
+              </div>
+            )) : <div>
               <Label htmlFor="byok-key">Key</Label>
               <Input
                 id="byok-key"
@@ -369,7 +409,7 @@ export default function ByokSettingsPage() {
                 value={plaintext}
                 onChange={(e) => setPlaintext(e.target.value)}
               />
-            </div>
+            </div>}
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <Label htmlFor="byok-validate" className="text-sm">
@@ -392,10 +432,10 @@ export default function ByokSettingsPage() {
             </Button>
             <Button
               onClick={() => {
-                if (!openChannel || !plaintext) return;
-                setMutation.mutate({ channel: openChannel, plaintext, requireValidation });
+                if (!openChannel || !toSave) return;
+                setMutation.mutate({ channel: openChannel, plaintext: toSave, requireValidation });
               }}
-              disabled={!plaintext || setMutation.isPending}
+              disabled={!toSave || setMutation.isPending}
             >
               {setMutation.isPending ? "Saving…" : "Save credential"}
             </Button>

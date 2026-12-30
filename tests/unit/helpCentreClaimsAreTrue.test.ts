@@ -121,7 +121,9 @@ describe("messages to people go out on the customer's own accounts", () => {
   });
 
   it("the copy that replaced it says texts come from the customer's own number", () => {
-    expect(hits(/your own Twilio or Telnyx number/).length).toBeGreaterThan(0);
+    // 2026-12-28: the copy also offered Telnyx, which nothing sends through.
+    expect(hits(/your own Twilio number/).length).toBeGreaterThan(0);
+    expect(hits(/telnyx/i)).toEqual([]);
   });
 });
 

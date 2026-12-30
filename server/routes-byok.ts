@@ -41,7 +41,8 @@ import { logger } from "./utils/logger";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
-import { BYOK_AI_CHANNELS, byokTierAllows } from "@shared/billing/byok-tiers";
+import { BYOK_AI_CHANNELS, BYOK_CHANNELS_NOT_BUILT, byokTierAllows } from "@shared/billing/byok-tiers";
+import { parseSesVaultCredential, type SesCredentialBag } from "./services/providers/sesCredential";
 import { routeParam } from "./utils/routeParams";
 
 const router = Router();
@@ -97,6 +98,55 @@ const setBodySchema = z.object({
 }).strict();
 
 /**
+ * What is wrong with the way a credential is written, or null.
+ *
+ * Asked on every save, whatever the "check the key" switch says: a value the
+ * sender cannot read is not a connection. An Amazon SES key saved as one bare
+ * string showed "Connected" while every email was refused.
+ */
+async function credentialShapeProblem(organizationId: number, channel: string, plaintext: string): Promise<string | null> {
+  if (channel === "twilio") {
+    const parts = plaintext.split(":");
+    if (parts.length !== 3) return "Twilio key must be formatted accountSid:authToken:phoneNumber";
+    // The SID goes into the request path; refuse any other shape.
+    if (!isTwilioAccountSid(parts[0])) return "Twilio Account SID must start with AC followed by 32 hex characters";
+    return null;
+  }
+  if (channel !== "ses") return null;
+  const bag = parseSesVaultCredential(plaintext);
+  if (!bag) return "Amazon SES needs both an access key ID and its secret access key";
+  if (!/^[A-Z0-9]{16,128}$/.test(bag.accessKeyId)) return "That access key ID doesn't look right. It is the short one, usually starting with AKIA";
+  // The region becomes part of the address the request goes to.
+  if (bag.region && !/^[a-z]{2}(-[a-z]+){1,2}-\d$/.test(bag.region)) return "Write the AWS region the way Amazon does, such as us-east-1";
+  if (bag.fromEmail && !z.string().email().safeParse(bag.fromEmail).success) return "The address to send from isn't a valid email address";
+  if (!bag.fromEmail) {
+    // Without either, the sender has no address of the customer's to write
+    // from and refuses every message.
+    const { storage } = await import("./storage");
+    const domains = await storage.getVerifiedEmailDomains(organizationId);
+    if (!domains.some((d) => d.status === "verified")) return "Add the email address to send from. It must be one you've verified in Amazon SES";
+  }
+  return null;
+}
+
+/** Ask Amazon whether the pair signs in. A key allowed only to send is a good key. */
+async function amazonAcceptsKey(bag: SesCredentialBag): Promise<boolean> {
+  const { SESClient, GetSendQuotaCommand } = await import("@aws-sdk/client-ses");
+  const client = new SESClient({
+    region: bag.region || "us-east-1",
+    credentials: { accessKeyId: bag.accessKeyId, secretAccessKey: bag.secretAccessKey },
+  });
+  try {
+    await client.send(new GetSendQuotaCommand({}));
+  } catch (err) {
+    const name = err instanceof Error ? err.name : "";
+    if (["InvalidClientTokenId", "SignatureDoesNotMatch", "UnrecognizedClientException"].includes(name)) return false;
+    if (name !== "AccessDenied" && name !== "AccessDeniedException") throw err;
+  }
+  return true;
+}
+
+/**
  * Best-effort credential validation. Calls the provider's "whoami" /
  * account-info endpoint to confirm the key authenticates. Soft-fails (we
  * don't reject the store on network errors), but throws when the
@@ -140,12 +190,8 @@ async function validateCredential(channel: ByokChannel, plaintext: string): Prom
         return { ok: true };
       }
       case "twilio": {
-        // Expected format: "<accountSid>:<authToken>:<phoneNumber>".
-        const parts = plaintext.split(":");
-        if (parts.length !== 3) return { ok: false, reason: "Twilio key must be formatted accountSid:authToken:phoneNumber" };
-        const [sid, token] = parts;
-        // The SID goes into the request path; refuse any other shape.
-        if (!isTwilioAccountSid(sid)) return { ok: false, reason: "Twilio Account SID must start with AC followed by 32 hex characters" };
+        // credentialShapeProblem has already checked "<accountSid>:<authToken>:<phoneNumber>".
+        const [sid, token] = plaintext.split(":");
         const auth = Buffer.from(`${sid}:${token}`).toString("base64");
         const r = await fetch(twilioAccountUrl(sid), {
           headers: { Authorization: `Basic ${auth}` },
@@ -158,8 +204,13 @@ async function validateCredential(channel: ByokChannel, plaintext: string): Prom
         if (r.status === 401 || r.status === 403) return { ok: false, reason: "Mapbox rejected the token" };
         return { ok: true };
       }
-      // batch_skiptracing, postgrid, ses, telnyx, s3 — no cheap auth-only
-      // probe; skip validation, defer to first real use.
+      case "ses": {
+        const bag = parseSesVaultCredential(plaintext);
+        if (!bag || !(await amazonAcceptsKey(bag))) return { ok: false, reason: "Amazon rejected the key" };
+        return { ok: true };
+      }
+      // batch_skiptracing, postgrid, attom, regrid, rapidapi — no cheap
+      // auth-only probe; skip validation, defer to first real use.
       default:
         return { ok: true };
     }
@@ -184,7 +235,8 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
         activeByChannel.set(c.channel, c);
       }
     }
-    const channels = BYOK_CHANNELS.map((ch) => {
+    const listed = BYOK_CHANNELS.filter((ch) => !BYOK_CHANNELS_NOT_BUILT.includes(ch) || activeByChannel.has(ch));
+    const channels = listed.map((ch) => {
       const active = activeByChannel.get(ch) ?? null;
       return {
         channel: ch,
@@ -209,6 +261,11 @@ router.post("/", requirePermission("canAccessSettings"), async (req: Authenticat
     }
     const { channel, plaintext, requireValidation } = parsed.data;
     if (!requireByokTier(req, res, channel)) return;
+    if (BYOK_CHANNELS_NOT_BUILT.includes(channel)) {
+      return Errors.badRequest(res, "RangeMeridian doesn't use this service yet, so there is nothing to connect");
+    }
+    const problem = await credentialShapeProblem(organizationId, channel, plaintext);
+    if (problem) return Errors.badRequest(res, problem);
 
     if (requireValidation) {
       const v = await validateCredential(channel as ByokChannel, plaintext);
