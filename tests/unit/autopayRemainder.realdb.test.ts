@@ -233,6 +233,8 @@ describeReal("the rest of an installment, and no more (real DB)", () => {
       lateFee: "0", gracePeriodDays: 10,
     });
     const token = `sess-${++n}-${suffix}`;
+    // A sign-in counts only while its email is the borrower's.
+    await db.update(schema.leads).set({ email: "bo@example.test" }).where(d.eq(schema.leads.id, leadId));
     await db.insert(schema.borrowerSessions).values({
       noteId: note.id, organizationId: orgId, sessionToken: token, email: "bo@example.test", expiresAt: new Date(Date.now() + 3_600_000),
     });

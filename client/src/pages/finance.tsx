@@ -16,6 +16,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { noteRowHealth, describeExcluded, describeNoteBookScope } from "@shared/notes/noteBook";
 import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
 import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
+import { NoteBorrowerSettings } from "@/components/finance/NoteBorrowerSettings";
 import { noteCreateFormSchema, type NoteCreateFormValues } from "@shared/forms/note";
 import { buildNoteCreatePayload, previewMonthlyPayment } from "@/lib/note-create-form";
 import type { Note, Lead, Payment, Property } from "@shared/schema";
@@ -1932,8 +1933,11 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                   </div>
                 </dl>
               ) : (
-                <p className="text-muted-foreground">No borrower linked.</p>
+                <p className="text-muted-foreground">
+                  {note.borrowerId ? "The borrower's details couldn't be loaded." : "No borrower linked. This note can't send payment reminders or open the borrower portal until it has one."}
+                </p>
               )}
+              <NoteBorrowerSettings note={note} canEdit={permissions?.permissions.canEditNotes === true} />
             </CardContent>
           </Card>
         </div>

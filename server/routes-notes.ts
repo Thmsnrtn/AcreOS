@@ -12,6 +12,7 @@
  * mutate them; we may relax the read path later if a customer asks).
  */
 
+import { NOTE_FORM_MESSAGES } from "@shared/forms/note";
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
@@ -47,7 +48,8 @@ import { renderAssignmentPdf } from "./services/noteAssignmentPdf";
 import { analyzeEscrowAccount } from "./services/respaEscrowAnalysis";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
-import { storage, calculateMonthlyPayment } from "./storage";
+import { calculateMonthlyPayment, carriedPrincipal } from "@shared/notes/monthlyPayment";
+import { storage } from "./storage";
 import type { InsertNote, NotePayoffQuote } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -113,6 +115,8 @@ import { routeParam } from "./utils/routeParams";
 import { checkUsury } from "./services/usury";
 import { registerSettlementRailRoutes } from "./services/settlementRail/routes";
 import { liveNote } from "./storage/liveNotes";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
+import { mayOpenRecord } from "./services/recordsForViewer";
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -983,12 +987,18 @@ export function computeAmortization(input: {
 
 // ─── Close & Carry — deal → note field mapping ───────────────────────────────
 //
-// The lifecycle bridge: a closed seller-finance deal one-click-originates the
-// serviced note with NO re-keying. This pure function is the contract — given a
-// deal (its accepted/offer amount + saved ROI analysis) plus any operator
-// edits from the one-confirm screen, it produces the `notes`-table insert
-// payload. Kept framework-free so the field mapping (the thing a customer
-// notices in week one) is unit-testable without a DB.
+// The lifecycle bridge: a closed sale the seller financed becomes the serviced
+// note. This pure function is the contract — given a deal (its accepted/offer
+// amount) and the loan terms the operator typed on the confirm screen, it
+// produces the `notes`-table insert payload. Kept framework-free so the field
+// mapping (the thing a customer notices in week one) is unit-testable without
+// a DB.
+//
+// The buyer's loan terms come from the operator and from nowhere else. A deal
+// has no column for them: `deals.analysisResults` is the ROI calculator's own
+// record of the investor's PURCHASE (what they paid down, how long they hold
+// the land), and reading it as the buyer's loan put the wrong payment on the
+// note (2026-12-28).
 //
 // Money on the deal/note tables is stored as decimal strings (numeric columns),
 // NOT cents — matching the seller-finance `notes` table and POST /api/notes.
@@ -1003,15 +1013,9 @@ export interface CarryableDeal {
   offerAmount: string | null;
   acceptedAmount: string | null;
   closingDate: Date | string | null;
-  analysisResults: {
-    downPayment?: number;
-    interestRate?: number;
-    holdingPeriodMonths?: number;
-    financedAmount?: number;
-  } | null;
 }
 
-/** Operator edits from the one-confirm screen. All optional → deal supplies the default. */
+/** What the operator confirmed. The price and dates fall back to the deal; the loan terms never do. */
 export interface CarryOverrides {
   borrowerId?: number | null;
   salePrice?: number; // total sale price (dollars)
@@ -1019,7 +1023,12 @@ export interface CarryOverrides {
   interestRate?: number; // annual percent
   termMonths?: number;
   firstPaymentDate?: string; // ISO date
+  lateFee?: number; // dollars; omitted = the note has no late-fee clause
+  gracePeriodDays?: number | null; // omitted or null = the note states none
 }
+
+/** The overrides once missingCarryTerms has found nothing missing. */
+export type CarryWithTerms = CarryOverrides & Required<Pick<CarryOverrides, CarryTermField>>;
 
 export interface MappedNoteFields {
   organizationId: number;
@@ -1032,17 +1041,12 @@ export interface MappedNoteFields {
   termMonths: number;
   monthlyPayment: string;
   downPayment: string;
+  lateFee: string;
+  gracePeriodDays: number | null;
   startDate: Date;
   firstPaymentDate: Date;
   status: string;
 }
-
-const DEFAULT_TERM_MONTHS = 120; // 10yr — the common land-contract default
-const DEFAULT_INTEREST_RATE = 0; // operator must set a real rate on the confirm screen
-// H-DEF-2: those two fallbacks are the MAPPER's contract only. The carry
-// route refuses a carry whose rate/term would come from them (see
-// missingCarryTerms below) — a platform default must never be written to
-// a note as if it were a fact about the deal.
 
 /**
  * Add `months` calendar months to a date, clamping the day for short months.
@@ -1056,13 +1060,15 @@ function addCalendarMonths(base: Date, months: number): Date {
 }
 
 /**
- * Map a closed seller-finance deal (+ operator edits) → the `notes` insert
- * payload. Pure: no DB, no side effects.
+ * Map a closed seller-finance deal (+ the operator's terms) → the `notes`
+ * insert payload. Pure: no DB, no side effects.
  *
  * - Sale price: override.salePrice ?? deal.acceptedAmount ?? deal.offerAmount
- * - Down payment: override.downPayment ?? analysisResults.downPayment ?? 0
+ * - Down payment, rate, term: the operator's, always (see missingCarryTerms)
  * - Financed principal: salePrice - downPayment (never negative)
- * - Rate / term: override ?? analysisResults ?? sensible default
+ * - Late fee: the operator's, or $0 (no clause)
+ * - Grace: the operator's, or null (none stated) — sent as null, never left
+ *   out, or the column default would invent a 10-day grace period
  * - Start date: deal.closingDate ?? now
  * - First payment: override ?? one month after start (clamped)
  *
@@ -1072,7 +1078,7 @@ function addCalendarMonths(base: Date, months: number): Date {
  */
 export function mapDealToNoteFields(
   deal: CarryableDeal,
-  overrides: CarryOverrides,
+  overrides: CarryWithTerms,
   now: Date = clock.now(),
 ): MappedNoteFields {
   const salePrice =
@@ -1081,22 +1087,10 @@ export function mapDealToNoteFields(
     (deal.offerAmount != null ? Number(deal.offerAmount) : null) ??
     0;
 
-  const downPayment = Math.max(
-    0,
-    overrides.downPayment ?? deal.analysisResults?.downPayment ?? 0,
-  );
+  const { downPayment, interestRate, termMonths } = overrides;
+  const toCents = (dollars: number) => Math.round(dollars * 100) / 100;
 
-  const financedPrincipal = Math.max(0, salePrice - downPayment);
-
-  const interestRate =
-    overrides.interestRate ??
-    deal.analysisResults?.interestRate ??
-    DEFAULT_INTEREST_RATE;
-
-  const termMonths =
-    overrides.termMonths ??
-    deal.analysisResults?.holdingPeriodMonths ??
-    DEFAULT_TERM_MONTHS;
+  const financedPrincipal = carriedPrincipal(salePrice, downPayment);
 
   const startDate = deal.closingDate ? new Date(deal.closingDate) : new Date(now);
 
@@ -1116,7 +1110,9 @@ export function mapDealToNoteFields(
     interestRate: String(interestRate),
     termMonths,
     monthlyPayment: String(monthlyPayment),
-    downPayment: String(downPayment),
+    downPayment: String(toCents(downPayment)),
+    lateFee: String(toCents(overrides.lateFee ?? 0)),
+    gracePeriodDays: overrides.gracePeriodDays ?? null,
     startDate,
     firstPaymentDate,
     // Always land 'pending' so origination runs through the audited Reg-Z
@@ -1126,31 +1122,18 @@ export function mapDealToNoteFields(
   };
 }
 
-/** Money terms a carry can only take from the deal or the operator. */
-export type CarryTermField = "interestRate" | "termMonths";
+/** Loan terms a carry can only take from the operator. */
+export type CarryTermField = "downPayment" | "interestRate" | "termMonths";
 
 /**
- * H-DEF-2 — which money terms a carry would have to take from the platform
- * defaults (DEFAULT_INTEREST_RATE / DEFAULT_TERM_MONTHS) because NEITHER
- * the deal's saved analysis NOR the operator's confirm-screen overrides
- * supply them. Pure, mirroring the mapper's own fallback chain field by
- * field. An explicitly supplied 0% rate (override or deal analysis) is a
- * recorded fact, not a default, and is NOT missing. The carry route
- * refuses when this is non-empty — the same discipline as POST /api/notes
- * (STR-020: reject missing terms instead of persisting invented ones).
+ * H-DEF-2 — which loan terms the operator did not supply. Pure. An explicit
+ * 0% rate or $0 down is a fact, not a gap, and is NOT missing. The carry
+ * route refuses when this is non-empty — the same discipline as POST
+ * /api/notes (STR-020: reject missing terms instead of persisting invented
+ * ones).
  */
-export function missingCarryTerms(
-  deal: CarryableDeal,
-  overrides: CarryOverrides,
-): CarryTermField[] {
-  const missing: CarryTermField[] = [];
-  if (overrides.interestRate == null && deal.analysisResults?.interestRate == null) {
-    missing.push("interestRate");
-  }
-  if (overrides.termMonths == null && deal.analysisResults?.holdingPeriodMonths == null) {
-    missing.push("termMonths");
-  }
-  return missing;
+export function missingCarryTerms(overrides: CarryOverrides): CarryTermField[] {
+  return (["downPayment", "interestRate", "termMonths"] as const).filter((term) => overrides[term] == null);
 }
 
 /** A carry the state usury table refuses: what the operator is told. */
@@ -1165,8 +1148,7 @@ export interface CarryUsuryRefusal {
  * the deal create/update routes refuse a rate over the property's state
  * ceiling; the carry, which is how a land flip's seller-financed sale
  * becomes a serviced note, did not. It now applies the same check to the
- * rate the note will actually carry (the operator's override or the deal's
- * analysis), with the same scope: a note against a property in a known
+ * rate the note will actually carry, with the same scope: a note against a property in a known
  * state. No property, or a state with no table, is not a refusal, exactly
  * as on the other two paths. Pure, so the decision is testable on its own.
  */
@@ -4124,10 +4106,9 @@ export function registerNoteRoutes(app: Express): void {
 
   // ── Close & Carry — POST /api/notes/from-deal/:dealId ──────────────────────
   //
-  // The lifecycle bridge. A closed seller-finance deal one-click-originates the
-  // serviced `notes` row with NO re-keying: buyer (operator-confirmed), sale
-  // price, down payment, rate, term, first-payment date all pre-filled from the
-  // deal. Links deal.id ↔ note.id (notes.originatingDealId). The deal's document
+  // The lifecycle bridge. A closed sale the seller financed becomes the
+  // serviced `notes` row: price and dates from the deal; buyer, down payment,
+  // rate, term and late-fee terms from the operator. Links deal.id ↔ note.id (notes.originatingDealId). The deal's document
   // package stays the note's origination folder — reachable through the deal
   // link, so nothing is copied/duplicated.
   //
@@ -4154,7 +4135,9 @@ export function registerNoteRoutes(app: Express): void {
           downPayment: z.number().nonnegative().optional(),
           interestRate: z.number().min(0).max(100).optional(),
           termMonths: z.number().int().min(1).max(1200).optional(),
-          firstPaymentDate: z.string().min(1).optional(),
+          firstPaymentDate: z.string().refine((day) => !Number.isNaN(new Date(day).getTime()), "Enter a real date").optional(),
+          lateFee: z.number().nonnegative().max(999_999_999.99, NOTE_FORM_MESSAGES.lateFee).optional(),
+          gracePeriodDays: z.number().int().min(0).max(365).nullable().optional(),
         });
         const parsed = overridesSchema.safeParse(req.body ?? {});
         if (!parsed.success) {
@@ -4200,10 +4183,22 @@ export function registerNoteRoutes(app: Express): void {
           return res.status(200).json({ note: existing, alreadyCarried: true });
         }
 
+        // On a purchase this account is the buyer, so it holds no loan to
+        // carry. After the probe above, so a note carried from one before this
+        // rule is still answered with that note.
+        if (deal.type !== "disposition") {
+          return Errors.badRequest(
+            res,
+            "Only a sale can be carried into a note. This deal is a purchase, so the loan on it is not yours to collect.",
+            { dealType: deal.type },
+          );
+        }
+
         // If the operator named a borrower, it must be a lead in THIS org.
         if (overrides.borrowerId != null) {
           const lead = await storage.getLead(orgId, overrides.borrowerId);
-          if (!lead) {
+          const viewer = await leadViewerForRequest(req);
+          if (!lead || lead.deletedAt || !(await mayOpenRecord(orgId, viewer, { leadId: lead.id }))) {
             return Errors.badRequest(res, "borrowerId does not match a lead in this organization");
           }
         }
@@ -4217,24 +4212,24 @@ export function registerNoteRoutes(app: Express): void {
           offerAmount: deal.offerAmount,
           acceptedAmount: deal.acceptedAmount,
           closingDate: deal.closingDate,
-          analysisResults: deal.analysisResults ?? null,
         };
 
-        // H-DEF-2: a deal that records no rate/term must not originate a
-        // note on the platform defaults (0% / 120mo) as if they were the
-        // deal's terms. The operator supplies them explicitly — the
-        // confirm screen already sends both on every carry — or the
-        // carry is refused naming what is missing. No note is created.
-        const missingTerms = missingCarryTerms(carryableDeal, overrides);
+        // H-DEF-2: loan terms the operator did not give are never filled in.
+        // The carry is refused naming what is missing; no note is created.
+        const missingTerms = missingCarryTerms(overrides);
         if (missingTerms.length > 0) {
+          const named = [missingTerms.slice(0, -1).join(", "), missingTerms[missingTerms.length - 1]].filter(Boolean).join(" and ");
           return Errors.badRequest(
             res,
-            `${missingTerms.join(" and ")} ${missingTerms.length > 1 ? "are" : "is"} required to carry this deal into a note — the deal does not record ${missingTerms.length > 1 ? "them" : "it"}, so supply ${missingTerms.length > 1 ? "them" : "it"} explicitly instead of originating on platform defaults`,
+            `${named} ${missingTerms.length > 1 ? "are" : "is"} required to carry this deal into a note — the deal does not record ${missingTerms.length > 1 ? "them" : "it"}, so supply ${missingTerms.length > 1 ? "them" : "it"} explicitly instead of originating on platform defaults`,
             { missingTerms, dealId },
           );
         }
 
-        const mapped = mapDealToNoteFields(carryableDeal, overrides);
+        const mapped = mapDealToNoteFields(carryableDeal, overrides as CarryWithTerms);
+        if (Number(mapped.originalPrincipal) <= 0) {
+          return Errors.badRequest(res, "The sale price less the down payment leaves no loan to carry.", { dealId });
+        }
 
         // L-18: refuse a rate over the property's state usury ceiling before
         // any note exists, the same hard block POST /api/notes applies.

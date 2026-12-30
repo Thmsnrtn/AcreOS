@@ -1,16 +1,17 @@
 /**
  * CarryNoteDialog — the "Close & Carry" bridge UI.
  *
- * Welds the Deals door to the Finance door: when a seller-finance deal closes,
- * one click pre-fills a serviced note (sale price, down, rate, term, first
- * payment) from the deal — no re-keying — and POSTs to
- * /api/notes/from-deal/:dealId, then routes to the new note.
+ * Welds the Deals door to the Finance door: when a sale the operator financed
+ * closes, this sets up the serviced note through POST
+ * /api/notes/from-deal/:dealId, then routes to the Finance door.
  *
- * The one-confirm screen is fully editable; everything is seeded from the deal
- * so the operator usually just reviews and confirms. shadcn/ui + accessible
- * (labelled inputs, focus states) + mobile/desktop via ResponsiveModal.
+ * The price and first payment date come from the deal. The buyer's down
+ * payment, rate and term do not: a deal records no such terms (its saved
+ * analysis is the ROI calculator's record of the operator's own purchase), so
+ * they start blank and are required. shadcn/ui + accessible (labelled inputs,
+ * focus states) + mobile/desktop via ResponsiveModal.
  */
-import React, { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   ResponsiveModal,
   ResponsiveModalContent,
@@ -20,8 +21,7 @@ import {
   ResponsiveModalFooter,
 } from "@/components/ui/responsive-modal";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { NoteBorrowerFields, TermField } from "@/components/finance/NoteBorrowerFields";
 import { Banknote, Loader2, ArrowRight } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -30,12 +30,17 @@ import { useToast } from "@/hooks/use-toast";
 import type { Deal } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
 import { todayForInput } from "@/lib/calendar-date";
+import { usd } from "@/lib/format";
+import { readLateFeeTerms, typedNumber, type NoteBorrowerTerms } from "@/lib/note-borrower-terms";
+import { calculateMonthlyPayment, carriedPrincipal } from "@shared/notes/monthlyPayment";
 
 interface CarryNoteDialogProps {
   deal: Pick<
     Deal,
-    "id" | "acceptedAmount" | "offerAmount" | "closingDate" | "analysisResults"
+    "id" | "acceptedAmount" | "offerAmount" | "closingDate"
   >;
+  /** The lead the property records as its buyer, if it records one. Never the seller. */
+  buyerId: number | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -50,61 +55,64 @@ function oneMonthAfter(iso: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function CarryNoteDialog({ deal, open, onOpenChange }: CarryNoteDialogProps) {
+export function CarryNoteDialog({ deal, buyerId, open, onOpenChange }: CarryNoteDialogProps) {
+  return (
+    <ResponsiveModal open={open} onOpenChange={onOpenChange}>
+      <ResponsiveModalContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        {/* Mounted when the dialog opens, so what is typed starts from the deal each time and a background refetch cannot wipe it. */}
+        <CarryNoteForm key={deal.id} deal={deal} buyerId={buyerId} onOpenChange={onOpenChange} />
+      </ResponsiveModalContent>
+    </ResponsiveModal>
+  );
+}
+
+function CarryNoteForm({ deal, buyerId, onOpenChange }: Omit<CarryNoteDialogProps, "open">) {
   const { toast } = useToast();
   const [, navigate] = useLocation();
 
-  // Seed defaults from the deal — the heart of "no re-keying".
-  const seeded = useMemo(() => {
-    const salePrice =
-      deal.acceptedAmount != null && deal.acceptedAmount !== ""
-        ? Number(deal.acceptedAmount)
-        : deal.offerAmount != null && deal.offerAmount !== ""
-          ? Number(deal.offerAmount)
-          : 0;
-    const analysis = deal.analysisResults ?? undefined;
-    const downPayment = analysis?.downPayment ?? 0;
-    const interestRate = analysis?.interestRate ?? 0;
-    const termMonths = analysis?.holdingPeriodMonths ?? 120;
+  const [salePrice, setSalePrice] = useState(() => String(deal.acceptedAmount || deal.offerAmount || ""));
+  const [downPayment, setDownPayment] = useState("");
+  const [interestRate, setInterestRate] = useState("");
+  const [termMonths, setTermMonths] = useState("");
+  const [firstPaymentDate, setFirstPaymentDate] = useState(() => {
     const closing = deal.closingDate
       ? new Date(deal.closingDate).toISOString().slice(0, 10)
       : todayForInput();
-    return {
-      salePrice: String(salePrice),
-      downPayment: String(downPayment),
-      interestRate: String(interestRate),
-      termMonths: String(termMonths),
-      firstPaymentDate: oneMonthAfter(closing),
-    };
-  }, [deal]);
+    return oneMonthAfter(closing);
+  });
+  const [borrower, setBorrower] = useState<NoteBorrowerTerms>({ borrowerId: buyerId ?? null, lateFee: "", gracePeriodDays: "" });
+  const [tried, setTried] = useState(false);
 
-  const [salePrice, setSalePrice] = useState(seeded.salePrice);
-  const [downPayment, setDownPayment] = useState(seeded.downPayment);
-  const [interestRate, setInterestRate] = useState(seeded.interestRate);
-  const [termMonths, setTermMonths] = useState(seeded.termMonths);
-  const [firstPaymentDate, setFirstPaymentDate] = useState(seeded.firstPaymentDate);
-
-  // Re-seed when the dialog (re)opens for a different deal.
-  React.useEffect(() => {
-    if (open) {
-      setSalePrice(seeded.salePrice);
-      setDownPayment(seeded.downPayment);
-      setInterestRate(seeded.interestRate);
-      setTermMonths(seeded.termMonths);
-      setFirstPaymentDate(seeded.firstPaymentDate);
-    }
-  }, [open, seeded]);
-
-  const financedPrincipal = Math.max(0, Number(salePrice || 0) - Number(downPayment || 0));
+  const price = typedNumber(salePrice);
+  const down = typedNumber(downPayment);
+  const rate = typedNumber(interestRate);
+  const term = typedNumber(termMonths);
+  const late = readLateFeeTerms(borrower);
+  const errors = {
+    price: price !== null && price > 0 ? undefined : "Enter the sale price.",
+    down: down === null || Number.isNaN(down)
+      ? "Enter the buyer's down payment. Type 0 if there was none."
+      : price !== null && down >= price ? "The down payment must be less than the sale price." : undefined,
+    rate: rate !== null && rate <= 100 ? undefined : "Enter the yearly interest rate, from 0 to 100.",
+    term: term !== null && Number.isInteger(term) && term >= 1 && term <= 1200 ? undefined : "Enter the term in whole months, at least 1.",
+  };
+  const loanIsComplete = !errors.price && !errors.down && !errors.rate && !errors.term;
+  const financed = price !== null && down !== null && !errors.price && !errors.down ? carriedPrincipal(price, down) : null;
+  const payment = loanIsComplete && financed !== null && rate !== null && term !== null ? calculateMonthlyPayment(financed, rate, term) : null;
+  // A blank field is not scolded before the first try to save.
+  const shown = (text: string, error?: string) => (tried || text.trim() !== "" ? error : undefined);
 
   const carryMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/notes/from-deal/${deal.id}`, {
-        salePrice: Number(salePrice || 0),
-        downPayment: Number(downPayment || 0),
-        interestRate: Number(interestRate || 0),
-        termMonths: Number(termMonths || 0),
+        salePrice: price,
+        downPayment: down,
+        interestRate: rate,
+        termMonths: term,
         firstPaymentDate: firstPaymentDate || undefined,
+        borrowerId: borrower.borrowerId,
+        lateFee: late.lateFee,
+        gracePeriodDays: late.gracePeriodDays,
       });
       return (await res.json()) as { note: { id: number }; alreadyCarried?: boolean };
     },
@@ -122,123 +130,100 @@ export function CarryNoteDialog({ deal, open, onOpenChange }: CarryNoteDialogPro
       // shape — the seller-finance servicing book is the Finance door.)
       navigate("/finance");
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       toast({
         title: "Couldn't carry this note",
-        description: `${error?.message ?? "Unknown error"} — the deal is unchanged.`,
+        description: `${error.message} — the deal is unchanged.`,
         variant: "destructive",
       });
     },
   });
 
+  const confirm = () => {
+    setTried(true);
+    if (loanIsComplete && !late.errors.lateFee && !late.errors.gracePeriodDays) carryMutation.mutate();
+  };
+
   return (
-    <ResponsiveModal open={open} onOpenChange={onOpenChange}>
-      <ResponsiveModalContent className="max-w-lg max-h-[85vh] overflow-y-auto">
-        <ResponsiveModalHeader>
-          <ResponsiveModalTitle className="flex items-center gap-2">
-            <Banknote className="w-5 h-5 text-acr-pos" aria-hidden="true" />
-            Carry this note
-          </ResponsiveModalTitle>
-          <ResponsiveModalDescription>
-            Originate the serviced note from this closed deal. Everything is pre-filled — review and confirm.
-          </ResponsiveModalDescription>
-        </ResponsiveModalHeader>
+    <>
+      <ResponsiveModalHeader>
+        <ResponsiveModalTitle className="flex items-center gap-2">
+          <Banknote className="w-5 h-5 text-acr-pos" aria-hidden="true" />
+          Carry this note
+        </ResponsiveModalTitle>
+        <ResponsiveModalDescription>
+          Set up the loan you gave the buyer on this closed sale. The price comes from the deal. Enter the
+          down payment, rate and term from your agreement with the buyer.
+        </ResponsiveModalDescription>
+      </ResponsiveModalHeader>
 
-        <div className="space-y-4 py-2">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="carry-sale-price">Sale price</Label>
-              <Input
-                id="carry-sale-price"
-                inputMode="decimal"
-                value={salePrice}
-                onChange={(e) => setSalePrice(e.target.value)}
-                data-testid="input-carry-sale-price"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="carry-down-payment">Down payment</Label>
-              <Input
-                id="carry-down-payment"
-                inputMode="decimal"
-                value={downPayment}
-                onChange={(e) => setDownPayment(e.target.value)}
-                data-testid="input-carry-down-payment"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="carry-interest-rate">Interest rate (%)</Label>
-              <Input
-                id="carry-interest-rate"
-                inputMode="decimal"
-                value={interestRate}
-                onChange={(e) => setInterestRate(e.target.value)}
-                data-testid="input-carry-interest-rate"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="carry-term-months">Term (months)</Label>
-              <Input
-                id="carry-term-months"
-                inputMode="numeric"
-                value={termMonths}
-                onChange={(e) => setTermMonths(e.target.value)}
-                data-testid="input-carry-term-months"
-              />
-            </div>
-            <div className="space-y-1.5 col-span-2">
-              <Label htmlFor="carry-first-payment">First payment date</Label>
-              <Input
-                id="carry-first-payment"
-                type="date"
-                value={firstPaymentDate}
-                onChange={(e) => setFirstPaymentDate(e.target.value)}
-                data-testid="input-carry-first-payment"
-              />
-            </div>
+      <div className="space-y-4 py-2">
+        <div className="grid grid-cols-2 gap-3">
+          <TermField id="carry-sale-price" label="Sale price" inputMode="decimal" required value={salePrice} onChange={setSalePrice} error={shown(salePrice, errors.price)} data-testid="input-carry-sale-price" />
+          <TermField id="carry-down-payment" label="Down payment" inputMode="decimal" required value={downPayment} onChange={setDownPayment} error={shown(downPayment, errors.down)} data-testid="input-carry-down-payment" />
+          <TermField id="carry-interest-rate" label="Interest rate (%)" inputMode="decimal" required value={interestRate} onChange={setInterestRate} error={shown(interestRate, errors.rate)} data-testid="input-carry-interest-rate" />
+          <TermField id="carry-term-months" label="Term (months)" inputMode="numeric" required value={termMonths} onChange={setTermMonths} error={shown(termMonths, errors.term)} data-testid="input-carry-term-months" />
+          <div className="col-span-2">
+            <TermField id="carry-first-payment" label="First payment date" type="date" value={firstPaymentDate} onChange={setFirstPaymentDate} data-testid="input-carry-first-payment" />
           </div>
-
-          <div className="rounded-card bg-muted/50 p-3 text-sm flex items-center justify-between">
-            <span className="text-muted-foreground">Financed principal</span>
-            <span className="tabular-nums font-medium" data-testid="text-carry-financed">
-              ${financedPrincipal.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </span>
-          </div>
-
-          <p className="text-xs text-muted-foreground">
-            The note starts as <strong>pending</strong>. You'll set the buyer and complete
-            Reg-Z origination on the note. The deal's documents stay linked as the
-            note's origination record.
-          </p>
         </div>
 
-        <ResponsiveModalFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            className="min-h-[44px]"
-            data-testid="button-carry-cancel"
-          >
-            {Verbs.CANCEL}
-          </Button>
-          <Button
-            onClick={() => carryMutation.mutate()}
-            disabled={carryMutation.isPending}
-            className="min-h-[44px] gap-2"
-            data-testid="button-carry-confirm"
-          >
-            {carryMutation.isPending ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Carrying…
-              </>
-            ) : (
-              <>
-                Carry note <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </>
-            )}
-          </Button>
-        </ResponsiveModalFooter>
-      </ResponsiveModalContent>
-    </ResponsiveModal>
+        <div role="status" aria-live="polite">
+          <dl className="rounded-card bg-muted/50 p-3 text-sm space-y-1">
+            <div className="flex items-center justify-between">
+              <dt className="text-muted-foreground">Financed principal</dt>
+              <dd className="tabular-nums font-medium" data-testid="text-carry-financed">{usd(financed)}</dd>
+            </div>
+            <div className="flex items-center justify-between">
+              <dt className="text-muted-foreground">Monthly payment</dt>
+              <dd className="tabular-nums font-medium" data-testid="text-carry-payment">
+                {payment === null ? "Enter the terms to see it" : usd(payment)}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <NoteBorrowerFields
+          idPrefix="carry"
+          borrowerLabel="Buyer"
+          borrowerHint="You can leave this for later and set it on the note in Finance. Until then the note can't send payment reminders or open the borrower portal."
+          value={borrower}
+          onChange={setBorrower}
+        />
+
+        <p className="text-xs text-muted-foreground">
+          The note starts as <strong>pending</strong>. You'll complete
+          Reg-Z origination on the note. The deal's documents stay linked as the
+          note's origination record.
+        </p>
+      </div>
+
+      <ResponsiveModalFooter>
+        <Button
+          variant="outline"
+          onClick={() => onOpenChange(false)}
+          className="min-h-[44px]"
+          data-testid="button-carry-cancel"
+        >
+          {Verbs.CANCEL}
+        </Button>
+        <Button
+          onClick={confirm}
+          disabled={carryMutation.isPending}
+          className="min-h-[44px] gap-2"
+          data-testid="button-carry-confirm"
+        >
+          {carryMutation.isPending ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Carrying…
+            </>
+          ) : (
+            <>
+              Carry note <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </>
+          )}
+        </Button>
+      </ResponsiveModalFooter>
+    </>
   );
 }

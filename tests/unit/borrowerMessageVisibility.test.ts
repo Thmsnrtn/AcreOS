@@ -32,6 +32,12 @@ import request from "supertest";
 
 // 2026-12-21: these routes also ask whether the caller is limited to their assigned leads. This one is not.
 vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: async () => ({}), assignedLeadScopeForRequest: async () => undefined }));
+// The fake database holds no lead; that a sign-in ends with the borrower is
+// proved on a real one in carriedNoteGetsItsBorrower.realdb.test.ts.
+vi.mock("../../server/services/borrower/signedInBorrower", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/borrower/signedInBorrower")>()),
+  isStillTheBorrower: async () => true,
+}));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
