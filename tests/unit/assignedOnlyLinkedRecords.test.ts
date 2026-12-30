@@ -63,6 +63,7 @@ describe("records that hang off a lead", () => {
       ["server/routes-x.ts", `${head}export function register(app) { app.get("/api/x/:id", isAuthenticated, ${body}); }`],
       ["server/routes-y.ts", `${table}export async function rowFor(req, id) { return (await leadViewerForRequest(req)) && db.select().from(tasks); }`],
       ["server/storage/xRepo.ts", `${table}export const xRepo = { async rowsOf(org) { return db.select().from(tasks); } };`],
+      ["server/storage/xReads.ts", `${table}export async function readRows(org) { return db.select().from(tasks); }`],
       ["server/services/x.ts", `${table}export class X { async listRows(org) { return db.query.tasks.findMany({}); } }`],
     ]);
     const only = (files: Map<string, string>) => linkedRoutesIn(files).routes.filter((r) => r.file === "server/routes-x.ts");
@@ -74,6 +75,7 @@ describe("records that hang off a lead", () => {
       ["a namespace", at("async (req, res) => { res.json(await db.select().from(schema.tasks)); }", 'import * as schema from "@shared/schema";\n')],
       ["a write in a transaction", at("async (req, res) => { await db.transaction(async (tx) => { await tx.insert(tasks).values(req.body); }); }")],
       ["a storage method", at("async (req, res) => { res.json(await storage.rowsOf(org)); }")],
+      ["a function a storage file exports", at("async (req, res) => { res.json(await readRows(org)); }", 'import { readRows } from "./storage/xReads";\n')],
       ["a service", at("async (req, res) => { res.json(await x.listRows(org)); }", 'import { x } from "./services/x";\n')],
       ["a service imported in the handler", at('async (req, res) => { const { x } = await import("./services/x"); res.json(await x.listRows(org)); }', "")],
       ["a function in the file", at("handle", `${table}const handle = async (req, res) => { res.json(await rows()); };\nasync function rows() { return db.select().from(tasks); }\n`)],

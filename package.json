@@ -288,7 +288,7 @@
     "form-data": "^4.0.6",
     "undici": "^7.28.0",
     "dompurify": "^3.4.11",
-    "tar": "^8.0.0",
+    "tar": "^8.1.9",
     "protobufjs": "^7.6.3",
     "@opentelemetry/core": "^2.8.0",
     "esbuild": "^0.28.1",
