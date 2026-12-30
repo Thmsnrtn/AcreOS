@@ -16,10 +16,10 @@
  * Tier gate (Tier 1I, 2026-06-10): AI channels (anthropic / openrouter /
  * openai) are available to ALL paid tiers — Starter included — because the
  * economics guardrail makes BYOK the continuation path past the monthly
- * AI-turn threshold, and Starter has a threshold too. Non-AI channels
- * (mail/sms/data lanes) remain Pro+: they are a support-heavy path scoped
- * to tiers where the unit economics justify the overhead. Free receives
- * 403 on everything.
+ * AI-turn threshold, and Starter has a threshold too. The customer's own
+ * texting and email (twilio / ses / sendgrid) are on all paid tiers as well
+ * (founder decision 2026-12-30). Printed mail and data lanes remain Pro+.
+ * Free receives 403 on everything.
  *
  * Audit: every mutation lands in founder_audit via key-vault helpers; the
  * route itself is intentionally thin.
@@ -41,7 +41,7 @@ import { logger } from "./utils/logger";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
-import { BYOK_AI_CHANNELS, BYOK_CHANNELS_NOT_BUILT, byokTierAllows } from "@shared/billing/byok-tiers";
+import { BYOK_AI_CHANNELS, BYOK_CHANNELS_NOT_BUILT, BYOK_SENDING_CHANNELS, byokTierAllows } from "@shared/billing/byok-tiers";
 import { parseSesVaultCredential, type SesCredentialBag } from "./services/providers/sesCredential";
 import { routeParam } from "./utils/routeParams";
 
@@ -60,8 +60,8 @@ const AI_CHANNELS: readonly string[] = BYOK_AI_CHANNELS;
  * typically on a paid tier; if a founder org is misconfigured we still let
  * them through to dogfood the flow.
  *
- * - AI channels (anthropic/openrouter/openai): any paid tier (Starter+).
- * - All other channels: Pro+ only.
+ * - AI, texting and email channels: any paid tier (Starter+).
+ * - Printed mail and property data: Pro+ only.
  *
  * It gates CONNECTING a key. Listing and removing are open to the org on any
  * plan (see the handlers): both only concern keys it already has.
@@ -76,7 +76,6 @@ function requireByokTier(
   // Connecting an own key is a feature (the org pays its provider), so an open
   // trial has Pro's lanes (founder ruling 16).
   const tier = tierForSubscriptionTier(effectiveTierFor(org));
-  const aiChannelScope = AI_CHANNELS.includes(channel);
 
   // The rule itself is shared with Pax's product facts, so what Pax says a
   // plan can connect is what this gate lets it connect.
@@ -84,9 +83,11 @@ function requireByokTier(
 
   Errors.forbidden(
     res,
-    aiChannelScope
+    AI_CHANNELS.includes(channel)
       ? "Bring-your-own AI keys are available on paid plans. Upgrade to add your own Anthropic, OpenRouter, or OpenAI key."
-      : "This provider key lane is available on the Pro plan and above. Upgrade to bring your own provider keys.",
+      : BYOK_SENDING_CHANNELS.includes(channel)
+        ? "Connecting your own texting and email accounts is on every paid plan. Upgrade to connect yours."
+        : "Connecting your own printed mail and property data accounts needs the Pro plan or above. Upgrade to connect yours.",
   );
   return false;
 }

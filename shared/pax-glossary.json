@@ -301,7 +301,7 @@
     "cardTitle": "Pax — when it asks, what runs on its own",
     "cardOpen": "Open",
     "byokCardTitle": "Use your own provider accounts",
-    "byokCardBody": "Plug in your own Twilio, SendGrid, Lob or AI account so texts, emails, mail and Pax bill to you directly.",
+    "byokCardBody": "Plug in your own Twilio, Amazon SES, Lob or AI account so texts, emails, mail and Pax bill to you directly.",
     "byokOpen": "Open your keys",
     "quickFind": {
       "pax": {
@@ -318,7 +318,7 @@
       },
       "byok": {
         "label": "Your own keys (BYOK)",
-        "description": "Twilio, SendGrid, Lob, AI, property data"
+        "description": "Twilio, Amazon SES, Lob, AI, property data"
       }
     }
   },

@@ -110,7 +110,7 @@ describe("B-3: 'run on ours' is scoped to what the platform identity actually ca
       hero: { proof: string }
     }
     for (const proof of [LANDING_COPY.hero.proof, served.hero.proof]) {
-      expect(proof).toContain("Connect your own Twilio, SendGrid, Lob") // non-vacuous
+      expect(proof).toContain("Connect your own Twilio, Amazon SES, Lob") // non-vacuous; 2026-12-30: email goes out through Amazon SES, never SendGrid
       expect(proof).not.toMatch(/or run on ours/i)
       expect(proof).toMatch(/only Lob house mail and platform property data run on ours/i)
     }

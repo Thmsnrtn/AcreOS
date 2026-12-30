@@ -145,7 +145,7 @@ export const PAX_SETTINGS_COPY = {
   cardOpen: "Open",
   byokCardTitle: "Use your own provider accounts",
   byokCardBody:
-    "Plug in your own Twilio, SendGrid, Lob or AI account so texts, emails, mail and Pax bill to you directly.",
+    "Plug in your own Twilio, Amazon SES, Lob or AI account so texts, emails, mail and Pax bill to you directly.",
   byokOpen: "Open your keys",
   quickFind: {
     pax: { label: "Pax — pause, when it asks", description: "One page: pause, stance, what runs on its own" },
@@ -153,7 +153,7 @@ export const PAX_SETTINGS_COPY = {
     // pinned verbatim by tests/unit/paxGlossaryServedAsData.test.ts.
     pause: { label: "Pause Pax", description: "Stop everything Pax and your rules do on their own" },
     waiting: { label: PAX_LABELS.queue, description: "Approve, edit or reject what Pax wrote" },
-    byok: { label: "Your own keys (BYOK)", description: "Twilio, SendGrid, Lob, AI, property data" },
+    byok: { label: "Your own keys (BYOK)", description: "Twilio, Amazon SES, Lob, AI, property data" },
   },
 } as const;
 

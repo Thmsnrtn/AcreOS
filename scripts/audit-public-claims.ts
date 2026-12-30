@@ -340,8 +340,8 @@ const CLAIMS: { claim: string; anchor: string; surface?: "trust" | "inapp" }[] =
     // lane contract); "run on ours" is true only for Lob house mail and
     // platform property data. The landing line was reworded to say so.
     claim:
-      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — counterparty texts and email send from your own accounts; only Lob house mail and platform property data run on RangeMeridian'.",
-    anchor: "Connect your own Twilio, SendGrid, Lob",
+      "Connect your own Twilio, Amazon SES, Lob, and property-data accounts — counterparty texts and email send from your own accounts; only Lob house mail and platform property data run on RangeMeridian'.",
+    anchor: "Connect your own Twilio, Amazon SES, Lob",
   },
   {
     // FAQ "Can the AI assistant be turned off?" — the witnessed-send rule

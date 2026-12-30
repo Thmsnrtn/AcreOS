@@ -69,6 +69,33 @@ describe.runIf(realDbAvailable)("connecting your own accounts — real database"
     vi.unstubAllEnvs();
   });
 
+  // Founder decision 2026-12-30: texts and email go out only on the customer's
+  // own accounts, so every paid plan may connect them.
+  it("Starter connects its own email and texting, and can then send; Lob and data stay on Pro; Free gets none", async () => {
+    const pro = org;
+    try {
+      org = { ...pro, subscriptionTier: "starter" };
+      expect((await save("ses", good)).status).toBe(200);
+      expect((await mayEmail()).canSend).toBe(true);
+      expect((await save("twilio", `AC${"0".repeat(32)}:token:+15550001111`)).status).toBe(200);
+      expect(await connected("twilio")).toBe(true);
+      for (const channel of ["lob", "postgrid", "regrid", "attom", "batch_skiptracing", "rapidapi"]) {
+        const res = await save(channel, "live_0000000000");
+        expect(res.status, channel).toBe(403);
+        expect(res.body.message, channel).toContain("needs the Pro plan or above");
+        expect(await connected(channel), channel).toBe(false);
+      }
+      org = { ...pro, subscriptionTier: "free" };
+      for (const channel of ["ses", "twilio", "sendgrid"]) {
+        const res = await save(channel, channel === "ses" ? good : "AC:token:+1");
+        expect(res.status, channel).toBe(403);
+        expect(res.body.message, channel).toContain("on every paid plan");
+      }
+    } finally {
+      org = pro;
+    }
+  });
+
   it("an Amazon key saved here is the one email goes out on", async () => {
     expect((await mayEmail()).canSend).toBe(false);
     const res = await save("ses", good);
