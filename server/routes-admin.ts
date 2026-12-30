@@ -52,6 +52,7 @@ import { wrapUntrusted } from "./ai/untrustedEnvelope";
 import { clock } from "./utils/clock";
 import { meteredChatCompletion } from "./services/aiSpendGuard";
 import { routeParam } from "./utils/routeParams";
+import { originatedNoteId } from "./utils/originatedNoteId";
 import { mapboxToken } from "./utils/mapboxToken";
 import {
   LegalHoldViolationError,
@@ -412,7 +413,8 @@ export function registerAdminRoutes(app: Express): void {
   api.get("/api/notes/:noteId/borrower-messages", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
@@ -429,7 +431,8 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/notes/:noteId/borrower-messages/reply", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const parsed = z.object({ content: z.string().min(1).max(10000) }).safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { content } = parsed.data;
@@ -456,7 +459,8 @@ export function registerAdminRoutes(app: Express): void {
   api.get("/api/notes/:noteId/borrower-messages/unread-count", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");

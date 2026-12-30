@@ -38,6 +38,7 @@ import {
   type RightsStackInput,
   type StackAmount,
 } from "@shared/tax/maxBid";
+import { TableScroll } from "@/components/ui/table";
 
 export interface BidDisciplineListing {
   id: number;
@@ -92,6 +93,7 @@ export function MaxBidLine({ listing }: { listing: BidDisciplineListing }) {
 
 function StackLines({ lines }: { lines: MaxBidRecord["lines"] }) {
   return (
+    <TableScroll>
     <table className="w-full text-xs" aria-label="Rights stack">
       <tbody>
         {lines.map((l) => (
@@ -103,6 +105,7 @@ function StackLines({ lines }: { lines: MaxBidRecord["lines"] }) {
         ))}
       </tbody>
     </table>
+    </TableScroll>
   );
 }
 

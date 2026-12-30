@@ -44,12 +44,12 @@ function commentsVisibleTo<T extends Parameters<typeof commentSubject>[0]>(orgId
   return aboutVisibleTo(orgId, viewer, rows, commentSubject);
 }
 
-/** The members these mentions name who may be told what the comment is about, and the names of those who may not. */
+/** The current members these mentions name who may be told what the comment is about, and the names of those who may not. */
 async function whoToNotify(orgId: number, mentions: string[], about: NoticeSubject) {
   const members = await db
     .select()
     .from(teamMembers)
-    .where(eq(teamMembers.organizationId, orgId));
+    .where(and(eq(teamMembers.organizationId, orgId), eq(teamMembers.isActive, true)));
   const named = mentions.flatMap((mention) => members.find((m) => {
     const name = `${m.displayName || ""}`.toLowerCase().trim().replace(/\s+/g, "-");
     const username = (m.email || "").split("@")[0].toLowerCase();

@@ -91,7 +91,7 @@ function sourceLink(ask: PaxAskItem): { href: string; label: string } | null {
   if (!ref) return null;
   if (typeof ref.leadId === "number") return { href: `/leads/${ref.leadId}`, label: "Open lead" };
   if (typeof ref.dealId === "number") return { href: `/deals/${ref.dealId}`, label: "Open deal" };
-  if (typeof ref.noteId === "number") return { href: `/notes/${ref.noteId}`, label: "Open note" };
+  if (typeof ref.noteId === "number") return { href: `/finance?note=${ref.noteId}`, label: "Open note" };
   if (typeof ref.ticketId === "number") return { href: "/help", label: "Open support" };
   if (typeof ref.scheduledTaskId === "number") return { href: "/settings/pax", label: "Open scheduled prompts" };
   return null;

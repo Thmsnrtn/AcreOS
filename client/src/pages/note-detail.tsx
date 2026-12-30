@@ -13,7 +13,7 @@
  */
 
 import { useState } from "react";
-import { useRoute, Link } from "wouter";
+import { Redirect, useRoute, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, FileText, AlertCircle, HelpCircle, MapPin, Plus, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
 
@@ -40,7 +40,6 @@ import { NoteLossMitCard } from "@/components/note-loss-mit-card";
 import { DocumentsPanel } from "@/components/documents-panel";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
 import { NoteRecordPanels } from "@/components/notes/NoteRecordPanels";
-import { BorrowerMessagesPanel } from "@/components/notes/BorrowerMessagesPanel";
 import { NoteWorkoutAnalysisPanel } from "@/components/notes/NoteWorkoutAnalysisPanel";
 import { NoteServicingArrangementCard } from "@/components/notes/NoteServicingArrangementCard";
 import { NoteScopeCard } from "@/components/notes/NoteScopeCard";
@@ -461,9 +460,19 @@ function ReconciliationCard({ noteId }: { noteId: string }) {
   );
 }
 
+/**
+ * /notes/:id is a bought note's page. A loan the lender wrote has a whole
+ * number for an id and opens on the Finance page; notices sent before
+ * 2026-12-30 link one here, and this page would call it "not found".
+ */
 export default function NoteDetailPage() {
   const [, params] = useRoute<{ id: string }>("/notes/:id");
   const id = params?.id ?? null;
+  if (id && /^\d+$/.test(id)) return <Redirect to={`/finance?note=${id}`} replace />;
+  return <BoughtNotePage id={id} />;
+}
+
+function BoughtNotePage({ id }: { id: string | null }) {
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
 
   const { data: organization } = useOrganization();
@@ -610,11 +619,6 @@ export default function NoteDetailPage() {
       {/* V-Notes-1 N2: terms and status first, each value with its provenance;
           the document set; then the collateral's data picture. */}
       <NoteRecordPanels noteId={note.id} />
-
-      {/* S-05 (P1-4b): the borrower's portal messages, surfaced where the
-          lender works the note — before this panel no client called the
-          lender message routes and borrower messages were a dead letter. */}
-      <BorrowerMessagesPanel noteId={note.id} />
 
       {/* Top stat cards — the line Linnea's CPA cares about goes first.
           Acquisition price separated from face value is the basis story. */}

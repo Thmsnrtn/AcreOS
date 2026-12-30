@@ -23,6 +23,15 @@ const Table = React.forwardRef<
 ))
 Table.displayName = "Table"
 
+/**
+ * Lets a plain `<table>` scroll sideways inside its own box. The page itself
+ * clips what is wider than the screen, so on a phone a table outside one of
+ * these loses its last columns, and the buttons in them, for good.
+ */
+function TableScroll({ children }: { children: React.ReactNode }) {
+  return <div className="relative w-full overflow-x-auto" tabIndex={0}>{children}</div>
+}
+
 const TableHeader = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
@@ -114,6 +123,7 @@ const TableCaption = React.forwardRef<
 TableCaption.displayName = "TableCaption"
 
 export {
+  TableScroll,
   Table,
   TableHeader,
   TableBody,

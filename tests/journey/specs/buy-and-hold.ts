@@ -85,7 +85,7 @@ export const BH_LEASES = [
 /**
  * The seller's rent roll, as the operator pastes it into the units panel:
  * `label, tenant first, tenant last, monthly rent`, one row per unit (the
- * fixed four-column contract of `parseRentRollPaste` in
+ * short form of the fixed columns `parseRentRollPaste` reads, in
  * shared/rental/unitInventory.ts). A row with both name columns empty is a
  * vacant unit, and its rent is the asking rent.
  */

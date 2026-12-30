@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { formatDate } from "@/lib/format";
+import { TableScroll } from "@/components/ui/table";
 
 interface StalledGate {
   id: string;
@@ -110,6 +111,7 @@ export default function PermitsPage() {
               testId="permits-query-error"
             />
           ) : stalled.data && stalled.data.count > 0 ? (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border">
@@ -141,6 +143,7 @@ export default function PermitsPage() {
                 })}
               </tbody>
             </table>
+            </TableScroll>
           ) : (
             <p className="text-sm text-muted-foreground py-3">
               Nothing stalled. Either no checklists yet — or every gate is moving on time. Brigid would say: it's the latter on a good day, the former before the first project lands.

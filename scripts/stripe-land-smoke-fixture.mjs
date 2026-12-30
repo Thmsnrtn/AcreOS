@@ -6,8 +6,8 @@
  * Three modes:
  *   node scripts/stripe-land-smoke-fixture.mjs setup
  *     Mints a Clerk session token for the smoke user, checks the
- *     smoke org's Stripe Connect status, creates a FRESH serviced
- *     note via the product API, mints its payment link, and writes
+ *     smoke org's Stripe Connect status, creates and originates a
+ *     FRESH note via the product API, mints its payment link, and writes
  *     the fixture JSON the browser spec consumes.
  *   node scripts/stripe-land-smoke-fixture.mjs verify
  *     Polls the product API until the browser payment posts, then
@@ -65,7 +65,7 @@ const BASE = (process.env.STRIPE_LAND_SMOKE_URL || "https://acreos-staging.fly.d
 const FIXTURE_PATH = process.env.STRIPE_LAND_FIXTURE || "stripe-land-fixture.json";
 const CLERK_API = "https://api.clerk.com/v1";
 
-const { fixtureNoteCreateBody } = await import("./lib/stripe-land-smoke-cleanup.mjs");
+const { fixtureNoteCreateBody, fixtureOriginateBody } = await import("./lib/stripe-land-smoke-cleanup.mjs");
 
 /**
  * Write the fixture file. Setup calls this as soon as the note exists,
@@ -270,6 +270,13 @@ async function setup() {
   // The note exists now. Put its id on disk before any later call can
   // fail, so cleanup can remove it even if setup dies below.
   await writeFixture({ noteId, base: BASE });
+
+  // A new note is pending and takes no payment until it is originated.
+  const originated = await appFetch(`/api/notes/${noteId}/originate`, {
+    method: "POST",
+    body: JSON.stringify(fixtureOriginateBody()),
+  });
+  if (originated.status !== 200) fail(`POST /api/notes/${noteId}/originate -> ${originated.status}: ${originated.text.slice(0, 300)}`);
 
   const readBack = await appFetch(`/api/notes/${noteId}`);
   if (readBack.status !== 200) fail(`GET /api/notes/${noteId} -> ${readBack.status}`);
