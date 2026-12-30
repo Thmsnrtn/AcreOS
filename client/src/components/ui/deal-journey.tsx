@@ -70,7 +70,7 @@ export function DealJourney({ status, dense = false, className }: DealJourneyPro
           : `${dealLabel} stage: ${STAGES[safeIdx]?.label ?? status} (step ${safeIdx + 1} of ${STAGES.length})`
       }
     >
-      <div className={cn("flex items-center", dense ? "gap-1" : "gap-0")} aria-hidden="true">
+      <div className={cn("flex", dense ? "items-center gap-1" : "items-start sm:items-center gap-0")} aria-hidden="true">
         {STAGES.map((stage, i) => {
           const done = !cancelled && i < safeIdx;
           const current = !cancelled && i === safeIdx;
@@ -93,6 +93,9 @@ export function DealJourney({ status, dense = false, className }: DealJourneyPro
                   <span
                     className={cn(
                       "text-micro mt-1 whitespace-nowrap",
+                      // Six labels are wider than a phone: there, name only
+                      // the stage the deal is in (the dots show the rest).
+                      !current && "hidden sm:block",
                       current
                         ? "font-semibold text-foreground"
                         : done
@@ -108,7 +111,7 @@ export function DealJourney({ status, dense = false, className }: DealJourneyPro
                 <div
                   className={cn(
                     "flex-1 h-0.5 min-w-[8px]",
-                    dense ? "mx-0.5" : "mx-1 mb-4",
+                    dense ? "mx-0.5" : "mx-1 mt-[7px] sm:mt-0 sm:mb-4",
                     done
                       ? "bg-emerald-500/60"
                       : "bg-muted-foreground/20",

@@ -1579,7 +1579,6 @@ export function registerAIRoutes(app: Express): void {
   const assistantExecuteSchema = z.object({
     message: z.string().min(1, "message is required"),
     useAIClassification: z.boolean().optional(),
-    useTrialToken: z.boolean().optional(),
   });
 
   api.post("/api/assistant/execute", isAuthenticated, getOrCreateOrg, async (req, res) => {
@@ -1590,11 +1589,11 @@ export function registerAIRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { message, useAIClassification, useTrialToken } = parsed.data;
+      const { message, useAIClassification } = parsed.data;
 
       const { classifyIntentSimple, classifyIntentWithAI } = await import('./services/intent-router');
       const { executeAgentTask } = await import('./services/core-agents');
-      const { checkSkillPermission, mapIntentToAction, checkTrialTokenEligibility } = await import('./services/skill-permissions');
+      const { checkSkillPermission, mapIntentToAction } = await import('./services/skill-permissions');
 
       const intent = useAIClassification 
         ? await classifyIntentWithAI(message)
@@ -1602,37 +1601,15 @@ export function registerAIRoutes(app: Express): void {
 
       const isFounder = user?.id === 'founder' || org?.stripeCustomerId?.includes('founder');
       const tier: SubscriptionTier = effectiveTierFor(org);
-      const trialTokens = await storage.getTrialTokens(org.id);
       
       // Permission check for gated actions
       const actionId = mapIntentToAction(intent.action);
-      let usedTrialToken = false;
       
       if (actionId) {
-        const permissionCheck = checkSkillPermission(actionId, tier, isFounder, trialTokens);
-        
+        const permissionCheck = checkSkillPermission(actionId, tier, isFounder);
         if (!permissionCheck.allowed) {
-          // Action is gated - check if user wants to use a trial token
-          if (useTrialToken) {
-            const eligibility = checkTrialTokenEligibility(actionId, tier, trialTokens);
-            if (!eligibility.eligible) {
-              return Errors.forbidden(res, eligibility.reason);
-            }
-            
-            // Attempt to consume a trial token atomically
-            const consumption = await storage.consumeTrialToken(org.id);
-            if (!consumption.success) {
-              return Errors.forbidden(res, "No trial tokens available");
-            }
-            
-            // Trial token consumed successfully - action is now allowed
-            usedTrialToken = true;
-          } else {
-            // No trial token requested - deny access
-            return Errors.forbidden(res, permissionCheck.reason);
-          }
+          return Errors.forbidden(res, permissionCheck.reason);
         }
-        // If permissionCheck.allowed is true, action proceeds normally
       }
 
       const result = await executeAgentTask(intent.agentType, {
@@ -1644,15 +1621,10 @@ export function registerAIRoutes(app: Express): void {
         },
       });
 
-      // Get updated trial token count
-      const remainingTokens = await storage.getTrialTokens(org.id);
-
       res.json({
         intent,
         result,
         skill: intent.skillLabel,
-        trialTokensRemaining: remainingTokens,
-        usedTrialToken,
       });
     } catch (err) {
       logger.error("Assistant execute error", err instanceof Error ? err : undefined);
@@ -1666,7 +1638,6 @@ export function registerAIRoutes(app: Express): void {
       const user = req.user;
       const isFounder = user?.id === 'founder' || org?.stripeCustomerId?.includes('founder');
       const tier: SubscriptionTier = effectiveTierFor(org);
-      const trialTokens = await storage.getTrialTokens(org.id);
       
       const { getAvailableActions } = await import('./services/skill-permissions');
       const { insights, actions } = getAvailableActions(tier, isFounder);
@@ -1689,30 +1660,11 @@ export function registerAIRoutes(app: Express): void {
         ...s,
         available: availableIds.has(s.actionId),
         currentTier: tier,
-        canUseTrialToken: !availableIds.has(s.actionId) && s.category === "action" && trialTokens > 0,
       }));
       
       res.json({ 
         suggestions: enrichedSuggestions,
-        trialTokens,
         tier,
-      });
-    } catch (err) {
-      Errors.internal(res, err);
-    }
-  });
-
-  // Get trial token info
-  api.get("/api/assistant/trial-tokens", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const trialTokens = await storage.getTrialTokens(org.id);
-      const tier: SubscriptionTier = effectiveTierFor(org);
-      
-      res.json({
-        trialTokens,
-        tier,
-        maxTokens: 5, // Initial tokens granted to new users
       });
     } catch (err) {
       Errors.internal(res, err);

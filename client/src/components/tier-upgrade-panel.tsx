@@ -6,6 +6,7 @@ import { Check, X, Sparkles } from "lucide-react";
 import { usd } from "@/lib/format";
 import { TIER_PRICES_CENTS } from "@shared/billing/tier-pricing";
 import { TIER_LIMITS, isTierVisible, nextPaidTier } from "@shared/billing/tier-limits";
+import { TableScroll } from "@/components/ui/table";
 
 // Lens 3 (Pricing Coherence): the in-app upgrade modal now shows the same
 // tier set as /pricing — including Scale, which `pricing_scale_tier_enabled`
@@ -276,6 +277,7 @@ export function TierUpgradePanel({ onSelectTier, pending, annual, onAnnualChange
 
       {/* Feature comparison table */}
       <div className="border rounded-card overflow-hidden">
+        <TableScroll>
         <table className="w-full text-sm" aria-label="Plan feature comparison">
           <thead>
             <tr className="border-b bg-muted/50">
@@ -298,6 +300,7 @@ export function TierUpgradePanel({ onSelectTier, pending, annual, onAnnualChange
             ))}
           </tbody>
         </table>
+        </TableScroll>
       </div>
 
       {/* Lens 3 (Pricing Coherence): Scale ships in this modal — its row is
