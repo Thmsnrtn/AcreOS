@@ -36,6 +36,7 @@ describe.runIf(realDbAvailable)("joining a team keeps your own company — real 
   let db: typeof import("../../server/db").db;
   let s: typeof import("@shared/schema");
   let team = 0;
+  let ACTIVE_ORG_COOKIE = "";
   const made: number[] = [];
 
   async function company(owner: string, more: Partial<typeof import("@shared/schema").organizations.$inferInsert> = {}): Promise<number> {
@@ -44,11 +45,11 @@ describe.runIf(realDbAvailable)("joining a team keeps your own company — real 
     made.push(org.id);
     return org.id;
   }
-  const accept = async (person: string) => {
+  const accept = async (person: string, to = team) => {
     const { hashInviteToken, inviteTokenLast4 } = await import("../../server/utils/inviteTokens");
-    const token = `${person}-0123456789abcdef`;
+    const token = `${person}-${to}-0123456789abcdef`;
     await db.insert(s.organizationInvitations).values({
-      organizationId: team, email: `${person}@joining.test`, role: "member", invitedByUserId: `${tag}-boss`,
+      organizationId: to, email: `${person}@joining.test`, role: "member", invitedByUserId: `${tag}-boss`,
       inviteTokenHash: hashInviteToken(token), inviteTokenLast4: inviteTokenLast4(token), expiresAt: new Date(Date.now() + 86_400_000),
     } as typeof s.organizationInvitations.$inferInsert);
     const res = await request(app).post("/api/organization/invitations/accept").set("x-test-user", person).send({ token });
@@ -70,7 +71,8 @@ describe.runIf(realDbAvailable)("joining a team keeps your own company — real 
     app.use(express.json());
     (await import("../../server/routes-organization")).registerOrganizationRoutes(app);
     const { isAuthenticated } = await import("../../server/auth");
-    const { getOrCreateOrg } = await import("../../server/middleware/getOrCreateOrg");
+    const { getOrCreateOrg, ...picker } = await import("../../server/middleware/getOrCreateOrg");
+    ({ ACTIVE_ORG_COOKIE } = picker);
     app.get("/which", rateLimit({ windowMs: 60_000, limit: 10_000 }), isAuthenticated, getOrCreateOrg, (req, res) => void res.json({ id: (req as unknown as { organization: { id: number } }).organization.id }));
     team = await company(`${tag}-boss`, { onboardingCompleted: true, seatCount: 10 } as object);
   }, 120_000);
@@ -102,6 +104,25 @@ describe.runIf(realDbAvailable)("joining a team keeps your own company — real 
     const cookie = cookieOf(await accept(person));
     expect(await opens(person, cookie)).toBe(team);
     expect(await opens(person, cookie.replace(String(team), String(own)))).toBe(own);
+  });
+
+  it("a company picked in the switcher opens, even one that was never set up", async () => {
+    const person = `${tag}-picker`;
+    const own = await company(person);
+    const unfinishedTeam = await company(`${tag}-boss2`, { seatCount: 10 } as object);
+    const pick = (id: number) => `${ACTIVE_ORG_COOKIE}=${id}`;
+
+    expect(await opens(person, cookieOf(await accept(person)))).toBe(team);
+    expect(await opens(person, pick(own))).toBe(own);
+    // The team just joined opens too, though it has not finished setting up.
+    expect(await opens(person, cookieOf(await accept(person, unfinishedTeam)))).toBe(unfinishedTeam);
+    expect(await opens(person, pick(team))).toBe(team);
+
+    // "Re-run onboarding" marks a company as not set up; it stays the one picked.
+    await db.update(s.organizations).set({ onboardingCompleted: true }).where(eq(s.organizations.id, own));
+    expect(await opens(person, pick(own))).toBe(own);
+    await db.update(s.organizations).set({ onboardingCompleted: false }).where(eq(s.organizations.id, own));
+    expect(await opens(person, pick(own))).toBe(own);
   });
 
   it("on a new device: the team, unless their own company is one they set up or pay for", async () => {

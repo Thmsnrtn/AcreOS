@@ -118,6 +118,8 @@ export async function getOrCreateOrg(req: Request, res: Response, next: NextFunc
     }
   }
 
+  // A company the person picked is the one they open, whatever state it is in.
+  const picked = !!org;
   if (!org) {
     org = await storage.getOrganizationByOwner(userId);
   }
@@ -130,7 +132,7 @@ export async function getOrCreateOrg(req: Request, res: Response, next: NextFunc
   // The same for someone whose own company was made for them at sign-in and
   // never set up: on a new device, with no choice remembered, they open the
   // team they joined. Their own company stays, under the company switcher.
-  const neverSetUp = !!org && !org.onboardingCompleted && !org.stripeSubscriptionId && !org.isFounder;
+  const neverSetUp = !picked && !!org && !org.onboardingCompleted && !org.stripeSubscriptionId && !org.isFounder;
   if (!org || neverSetUp) {
     try {
       const memberships = await db
