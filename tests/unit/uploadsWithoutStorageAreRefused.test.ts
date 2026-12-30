@@ -145,6 +145,7 @@ type Verdict = "kept-in-store-or-refused" | "parsed-not-kept" | "stored-in-db";
 const UPLOAD_SITES: Record<string, Verdict> = {
   "server/routes-rehab-photos.ts": "kept-in-store-or-refused",
   "server/routes-field-scout.ts": "kept-in-store-or-refused", // photos; its voice memo is transcribed or 503
+  "server/routes-move-inspections.ts": "kept-in-store-or-refused", // inspection photos: 503 before any write (inspectionRecords.realdb.test.ts)
   "server/routes-properties.ts": "parsed-not-kept", // CSV import
   "server/routes-leads.ts": "parsed-not-kept", // CSV import
   "server/routes-import-export.ts": "parsed-not-kept", // CSV / ZIP jobs: payload in the row; documents to S3 or refused (DEFECT-0143)

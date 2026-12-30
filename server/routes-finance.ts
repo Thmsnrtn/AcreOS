@@ -39,6 +39,7 @@ import { decimalDollarsToCents } from "./services/notePaymentMath";
 import { receivedAtFor } from "./services/notes/paymentReceivedDate";
 import { noteAroundPayment } from "./services/notes/noteAroundPayment";
 import { HAND_REVERSAL_REASONS, handPaymentTransactionId } from "@shared/notes/handRecordedPayment";
+import { DISPUTE_LOST_REASON } from "@shared/notes/lostDispute";
 import { isCalendarDate, parseCalendarDate } from "@shared/dates/calendar";
 import { monthsUpTo, recordedDay } from "@shared/dates/periods";
 import { zoneToday } from "./utils/orgToday";
@@ -1754,7 +1755,8 @@ export function registerFinanceRoutes(app: Express): void {
   });
 
   // POST /api/payments/:id/reverse — take back a payment recorded by hand
-  // (the check bounced, or it was a mistake). Bookkeeping only: no money moves.
+  // (the check bounced, or it was a mistake), or a card payment whose dispute
+  // the lender lost. Bookkeeping only: no money moves.
   // The same roles as recording one. A payment has one reversal, so a retry or
   // a double click answers with the one already recorded.
   api.post("/api/payments/:id/reverse", isAuthenticated, getOrCreateOrg, requireRole(["owner", "admin"]), async (req, res) => {
@@ -1762,17 +1764,21 @@ export function registerFinanceRoutes(app: Express): void {
       const org = req.organization;
       const paymentId = Number(routeParam(req.params.id));
       if (!Number.isSafeInteger(paymentId) || paymentId <= 0) return Errors.badRequest(res, "Invalid payment ID");
-      const body = z.object({ reason: z.enum(HAND_REVERSAL_REASONS) }).safeParse(req.body ?? {});
+      const body = z.object({ reason: z.enum([...HAND_REVERSAL_REASONS, DISPUTE_LOST_REASON]) }).safeParse(req.body ?? {});
       if (!body.success) return Errors.badRequest(res, "Say why: the payment bounced, or it was entered by mistake.");
       const { reason } = body.data;
 
       const { reverseHandRecordedPayment } = await import("./services/borrower/portalPaymentPosting");
-      const result = await reverseHandRecordedPayment({
-        organizationId: org.id,
-        paymentId,
-        reason,
-        around: await noteAroundPayment(org.id, paymentId),
-      });
+      const { bookLostDispute } = await import("./services/borrower/lostDispute");
+      const result =
+        reason === DISPUTE_LOST_REASON
+          ? await bookLostDispute({ organizationId: org.id, paymentId })
+          : await reverseHandRecordedPayment({
+              organizationId: org.id,
+              paymentId,
+              reason,
+              around: await noteAroundPayment(org.id, paymentId),
+            });
       if (result.outcome === "not_found") return Errors.notFound(res, "Payment");
       if (result.outcome === "refused") return sendError(res, 409, result.code, result.message);
       if (result.outcome === "already_reversed") return res.json({ ...result.reversal, replayed: true });
