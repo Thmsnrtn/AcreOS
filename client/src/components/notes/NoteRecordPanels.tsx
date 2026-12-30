@@ -80,7 +80,7 @@ interface NoteEventView {
 }
 
 const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Corrected during import", warehouse: "RangeMeridian parcel record" };
+const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Typed in", warehouse: "RangeMeridian parcel record" };
 
 type NoteTapeFormat = (field: NoteTapeFieldKey, v: unknown) => string;
 
@@ -176,7 +176,7 @@ export function NoteRecordPanels({ noteId }: { noteId: string }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5" data-testid="note-record-terms">
           <h2 className="mb-1 text-sm font-semibold">Terms as recorded</h2>
-          <p className="mb-3 text-xs text-muted-foreground">Each value shows where it came from. Tap a source to see the file row and cell.</p>
+          <p className="mb-3 text-xs text-muted-foreground">Each value shows where it came from. Tap a source to see the details.</p>
           <dl className="divide-y">
             {data.terms.map((r) => <ValueRow key={r.field} r={r} emptyText="not on record" format={format} />)}
           </dl>

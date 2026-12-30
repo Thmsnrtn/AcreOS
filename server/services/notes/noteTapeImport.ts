@@ -132,7 +132,7 @@ function parseRate(raw: string): Parsed<number> {
   const t = raw.trim().replace(/%$/, "").trim();
   if (!/^\d+(\.\d+)?$/.test(t)) return { ok: false, message: `"${raw}" is not a percentage` };
   const pct = Number(t);
-  if (!(pct > 0 && pct <= 36)) return { ok: false, message: `${pct}% is outside 0–36% — check whether the tape states the rate as a fraction` };
+  if (!(pct > 0 && pct <= 36)) return { ok: false, message: `${pct}% is outside 0–36% — check whether the rate is written as a fraction` };
   return { ok: true, value: Math.round(pct * 100) };
 }
 
@@ -281,7 +281,7 @@ export function validateNoteTape(opts: { sheet: ParsedSheet; mapping: NoteTapeMa
     const exceptionNote = v<string>("docExceptionNote");
     const exceptions = Object.entries(docs).filter(([, s]) => s === "exception").map(([k]) => k as NoteTapeFieldKey);
     if (exceptions.length > 0 && !exceptionNote) {
-      for (const k of exceptions) errors.push({ field: k, column: null, value: "exception", message: `${NOTE_TAPE_FIELD[k].label} is marked exception, but the exception is not recorded`, fix: `map "${NOTE_TAPE_FIELD.docExceptionNote.label}" and say what the exception is — an exception is recorded, never assumed` });
+      for (const k of exceptions) errors.push({ field: k, column: null, value: "exception", message: `${NOTE_TAPE_FIELD[k].label} has a problem that is not recorded: say what it is in "${NOTE_TAPE_FIELD.docExceptionNote.label}"`, fix: `map "${NOTE_TAPE_FIELD.docExceptionNote.label}" and say what the exception is — an exception is recorded, never assumed` });
     }
     const num = v<string>("noteNumber");
     if (num) {

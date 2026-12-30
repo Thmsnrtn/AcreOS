@@ -36,6 +36,8 @@ const mappingSchema = z.partialRecord(fieldKey, z.number().int().min(0).nullable
 const baseBody = z.object({
   csv: z.string().min(1).max(5 * 1024 * 1024),
   fileName: z.string().trim().min(1).max(240),
+  // One note typed into the form, not read from a file: recorded as typed.
+  typed: z.boolean().default(false),
   mapping: mappingSchema.optional(),
   overrides: z.record(z.string().regex(/^\d+$/), z.partialRecord(fieldKey, z.string().max(500))).optional(),
 });
@@ -103,6 +105,7 @@ export function registerNoteTapeRoutes(app: Express): void {
       } catch (err) {
         return answerDelimitedFileFailure(res, err);
       }
+      if (parsed.data.typed && tape.sheet.rows.length !== 1) return Errors.badRequest(res, "Type one note at a time, or import a file.");
       const validation = validateNoteTape({ sheet: tape.sheet, mapping: parsed.data.mapping, overrides: toOverrides(parsed.data.overrides) });
       assertNoRowLost(validation);
       const { commitNoteTape } = await import("./services/notes/noteTapeCommit");
@@ -116,6 +119,7 @@ export function registerNoteTapeRoutes(app: Express): void {
         excludeRows: parsed.data.excludeRows,
         servicingArrangement: parsed.data.servicingArrangement,
         scope: { isConsumerPurpose: parsed.data.isConsumerPurpose, collateralIsDwelling: parsed.data.collateralIsDwelling },
+        typed: parsed.data.typed,
       });
       if (result.status === "refused") {
         return Errors.badRequest(res, result.reason, { unmappedRequired: result.unmappedRequired, unresolvedRows: result.unresolvedRows, rejected: validation.rejected });
