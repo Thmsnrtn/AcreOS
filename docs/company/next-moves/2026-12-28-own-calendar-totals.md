@@ -16,6 +16,7 @@ and the income forecast skipped a month.
 - The 12-month income forecast starts with the customer's own next month.
 - The notes walk-through test counts its days from the lender's today. It counted from
   UTC's, so it failed every US evening.
+- Carries the `tar` 8.1.9 security update that has its own pull request, so this one's security check can pass.
 
 **Proof.** `commissionAndRentPeriods.realdb.test.ts` asks the real routes about an office
 in Chicago and one in UTC at 7:30 in the evening of December 31. All 13
