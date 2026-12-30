@@ -308,7 +308,8 @@ export function registerBillingRoutes(app: Express): void {
         packId,
         pack.priceCents,
         pack.name,
-        `${appOrigin(req, org.id)}/settings?credits=success`,
+        // Stripe fills in the session, so the page can look for THIS purchase.
+        `${appOrigin(req, org.id)}/settings?credits=success&checkout={CHECKOUT_SESSION_ID}`,
         `${appOrigin(req, org.id)}/settings?credits=cancelled`,
         { 
           organizationId: String(org.id),

@@ -128,6 +128,12 @@ describe("the Connect webhook subscription mirrors the Connect dispatcher", () =
     expect(subscribed).toEqual(handled);
   });
 
+  it("takes no invoice events: a lender's own invoices are not our plan bills", () => {
+    // 2026-12-30: this endpoint only hears about lenders' own Stripe accounts,
+    // yet its invoice branches changed what the lender owed RangeMeridian.
+    expect(handledEventTypes().filter((e) => e.startsWith("invoice."))).toEqual([]);
+  });
+
   it("includes charge.refunded — the branch that keeps refunded interest off Form 1098", () => {
     // The specific regression: handled, and previously undeliverable.
     expect(handledEventTypes()).toContain("charge.refunded");
