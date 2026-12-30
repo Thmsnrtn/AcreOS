@@ -1496,7 +1496,14 @@ export function registerRentLedgerRoutes(app: Express): void {
       logger.info("[P3-3] rent checkout ready", {
         metadata: { organizationId: orgId, leaseId: lease.id, sessionId: page.sessionId, amountCents: page.amountCents, outstandingCents: page.outstandingCents, reused: page.reused },
       });
-      return res.json({ ...page, collectedBy: org?.name || null });
+      return res.json({
+        url: page.url,
+        sessionId: page.sessionId,
+        amountCents: page.amountCents,
+        outstandingCents: page.outstandingCents,
+        reused: page.reused,
+        collectedBy: org?.name || null,
+      });
     } catch (err) {
       return Errors.internal(res, err);
     }
