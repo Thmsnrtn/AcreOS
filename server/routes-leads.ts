@@ -70,6 +70,7 @@ import { activityVisibleTo } from "./services/activityForViewer";
 import { callOutcomeIsResponse, pauseSequencesOnResponse } from "./services/leadResponse";
 import { teamMemberIdOf } from "./services/teamMemberId";
 import { routeParam } from "./utils/routeParams";
+import { decodeCsvText } from "@shared/csv/decodeCsvText";
 
 // Partial update schema for PUT endpoints. The soft-delete fields are server-
 // owned: a lead is deleted and restored only through the dedicated paths
@@ -1689,7 +1690,7 @@ export function registerLeadRoutes(app: Express): void {
         return Errors.badRequest(res, "No file uploaded");
       }
 
-      const csvString = file.buffer.toString("utf-8");
+      const csvString = decodeCsvText(file.buffer);
       const csvData = parseCSV(csvString);
 
       if (csvData.length === 0) {
@@ -1732,7 +1733,7 @@ export function registerLeadRoutes(app: Express): void {
         return Errors.badRequest(res, "No file uploaded");
       }
 
-      const csvString = file.buffer.toString("utf-8");
+      const csvString = decodeCsvText(file.buffer);
       const csvData = parseCSV(csvString);
 
       if (csvData.length === 0) {

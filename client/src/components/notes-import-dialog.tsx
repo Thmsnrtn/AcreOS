@@ -24,6 +24,8 @@ import { Verbs } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { useTerm } from "@/hooks/use-persona";
 import { NoteTapeImport } from "@/components/notes/NoteTapeImport";
+import { readCsvFile } from "@shared/csv/decodeCsvText";
+import { parseCsv } from "@shared/leads/csvImportMapping";
 
 type ImportIntent = "acquired" | "originated";
 
@@ -170,27 +172,18 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
     if (!f) return;
     setFile(f);
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const lines = text.trim().split(/\r?\n/);
-      if (lines.length < 2) {
+    readCsvFile(f).then((text) => {
+      const { headers, rows: body } = parseCsv(text);
+      const cols = headers.map((c) => c.trim());
+      const filled = body.filter((r) => r.some((c) => c.trim() !== ""));
+      if (filled.length === 0) {
         toast({ title: "Invalid CSV", description: "File must have a header row and at least one data row.", variant: "destructive" });
         return;
       }
-      // Parse header
-      const headerLine = lines[0];
-      const cols = headerLine.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
       setCsvColumns(cols);
 
-      // Parse up to 3 preview rows
-      const rows: Record<string, string>[] = [];
-      for (let i = 1; i <= Math.min(3, lines.length - 1); i++) {
-        const vals = lines[i].split(",").map((v) => v.trim().replace(/^"|"$/g, ""));
-        const row: Record<string, string> = {};
-        cols.forEach((col, idx) => { row[col] = vals[idx] || ""; });
-        rows.push(row);
-      }
+      // Up to 3 preview rows
+      const rows = filled.slice(0, 3).map((vals) => Object.fromEntries(cols.map((col, idx) => [col, (vals[idx] ?? "").trim()])));
       setPreviewRows(rows);
 
       // Auto-detect field mappings (intent-aware: acquisition headers
@@ -199,8 +192,9 @@ export function NotesImportDialog({ open, onOpenChange }: Props) {
       cols.forEach((col) => { detected[col] = autoDetectField(col, intent); });
       setFieldMap(detected);
       setStep("map");
-    };
-    reader.readAsText(f);
+    }).catch(() => {
+      toast({ title: "The file could not be read", description: "Nothing was imported. Save it as CSV and choose it again.", variant: "destructive" });
+    });
     // `intent` too: without it every originated file was matched against the
     // acquired columns, the intent the dialog opens with.
   }, [toast, intent]);
