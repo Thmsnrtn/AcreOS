@@ -2402,7 +2402,12 @@ export function registerRentLedgerRoutes(app: Express): void {
       }).where(and(
         eq(securityDeposits.id, deposit.id),
         eq(securityDeposits.organizationId, orgId),
+        // The amount corrected since it was read: this letter states the old one.
+        eq(securityDeposits.heldCents, deposit.heldCents),
       )).returning();
+      if (!updated) {
+        return Errors.conflict(res, "The deposit amount changed while this letter was being written, so it wasn't saved. Write it again.");
+      }
 
       logger.info("[BH-4] deposit disposition letter generated", {
         orgId,
@@ -2416,7 +2421,7 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       return res.json({
         letter,
-        deposit: updated ?? deposit,
+        deposit: updated,
         deadline,
         moveOut,
         // Stated on the wire so no client can imply otherwise.

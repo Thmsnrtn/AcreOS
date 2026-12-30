@@ -573,6 +573,28 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
       expect(audit).toEqual([{ orgId, userId: owner, leaseId: over.id, wasCents: 150_000, amountCents: 120_000 }]);
     });
 
+    it("a letter being written while the amount is corrected is not saved with the old amount", async () => {
+      await today("2027-03-05");
+      const { db } = await import("../../server/db");
+      const { sql } = await import("drizzle-orm");
+      const l = await ended();
+      const write = () => send("post", `/api/leases/${l.id}/security-deposit/disposition-letter`, {});
+      let answer: Promise<{ status: number; body: { message?: string } }>;
+      let settled = false;
+      await db.transaction(async (tx) => {
+        await tx.execute(sql.raw(`SELECT id FROM security_deposits WHERE lease_id='${l.id}' FOR UPDATE`));
+        answer = Promise.resolve(write()).then((r) => { settled = true; return r; });
+        await new Promise((done) => setTimeout(done, 600));
+        expect(settled, "it read the old amount and waits to save").toBe(false);
+        await tx.execute(sql.raw(`UPDATE security_deposits SET held_cents=120000 WHERE lease_id='${l.id}'`));
+      });
+      const res = await answer!;
+      expect([res.status, res.body.message]).toEqual([409, "The deposit amount changed while this letter was being written, so it wasn't saved. Write it again."]);
+      expect((await amounts(l.id)).letter).toBeNull();
+      expect((await write()).status).toBe(200);
+      expect((await amounts(l.id)).letter).toContain("1,200.00");
+    });
+
     it("is refused with a plain reason once something is returned, itemized, kept or worked out from an inspection", async () => {
       await today("2027-03-10");
       const kept = [{ description: "Broken blind", amountCents: 20_000 }];
@@ -621,6 +643,16 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
       expect(await amounts(l.id)).toMatchObject({ lease: 120_000, held: 120_000 });
       const draft = await lease({ status: "draft", security_deposit_cents: 150_000 });
       expect((await send("patch", `/api/leases/${draft.id}`, { securityDepositCents: 1_000 }, member)).status, "a draft stays editable").toBe(200);
+      // Turning a running lease back into a draft would lift the limit, so it needs the same role.
+      const running = await lease({ status: "active", security_deposit_cents: 150_000 });
+      const move = (body: object, user = owner) => send("patch", `/api/leases/${running.id}`, body, user);
+      for (const body of [{ status: "draft" }, { status: "draft", securityDepositCents: 1_000 }, { status: "draft", petDepositCents: 1_000 }]) {
+        expect((await move(body, member)).status, JSON.stringify(body)).toBe(403);
+      }
+      expect((await move({ securityDepositCents: 1_000 }, member)).status).toBe(403);
+      expect((await q(`SELECT status, security_deposit_cents::int AS cents, pet_deposit_cents::int AS pet FROM rental_leases WHERE id='${running.id}'`))[0]).toEqual({ status: "active", cents: 150_000, pet: 0 });
+      expect((await move({ status: "draft" })).status, "the owner may").toBe(200);
+      expect((await move({ status: "draft", notes: "x" }, member)).status, "already a draft").toBe(200);
       const bare = await lease({ status: "ended", end_date: "2027-02-28" });
       expect((await fix(bare.id, 1_000)).body.message).toContain("Add it from the Rent roll");
     });

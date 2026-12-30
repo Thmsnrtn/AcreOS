@@ -1286,17 +1286,22 @@ export function registerRentalRoutes(app: Express): void {
       const { securityDepositCents: securityCents, petDepositCents: petCents } = parsed.data;
       const namesDeposit = securityCents !== undefined || petCents !== undefined;
       // Changing a deposit needs the role its own routes need, once the lease is
-      // past a draft (anyone who can write the draft can still fix it).
-      const mayCorrectDeposit = namesDeposit && req.organization
+      // past a draft (anyone who can write the draft can still fix it). So does
+      // turning a lease back into a draft, which would lift that limit.
+      const toDraft = parsed.data.status === "draft";
+      const mayCorrectDeposit = (namesDeposit || toDraft) && req.organization
         ? isAdminOrAbove((await getUserPermissionContext(req.user, req.organization))?.role ?? "")
         : false;
       const result = await db.transaction(async (tx) => {
         const mine = and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId));
         let wasCents: number | null = null;
-        if (namesDeposit) {
+        if (namesDeposit || toDraft) {
           // Locked, so a deposit recorded as returned at the same moment is seen.
           const [lease] = await tx.select().from(rentalLeases).where(mine).for("update");
           if (!lease) return { kind: "not_found" as const };
+          if (toDraft && lease.status !== "draft" && !mayCorrectDeposit) {
+            return { kind: "refused" as const, code: DEPOSIT_ROLE_REFUSAL, reason: "Only the account owner or an admin can turn a lease back into a draft." };
+          }
           const corrected = await correctDepositAmounts(tx, { lease, securityCents, petCents, allowed: mayCorrectDeposit || lease.status === "draft" });
           if (corrected.kind !== "ok") return corrected;
           if (corrected.changed) wasCents = corrected.wasCents;
