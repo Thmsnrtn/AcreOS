@@ -30,17 +30,48 @@ export class FakeConnectStripe {
     return `${prefix}_${this.tag}_${++this.n}`;
   }
 
+  /** What Stripe says about an account when it isn't the usual: more to say, gone, or no answer. */
+  accountSays = new Map<string, Obj | "gone" | "down">();
+  /** Every account made, with the options it was made with. */
+  accountsMade: Array<{ id: string; params: Obj; options?: Obj }> = [];
+  /** Every onboarding page opened, by account. */
+  onboarding: string[] = [];
+  accountsLookedUp: string[] = [];
+
   accounts = {
-    retrieve: async (id: string) => ({
-      id, charges_enabled: true, payouts_enabled: true, details_submitted: true,
-      capabilities: { card_payments: "active", transfers: "active" },
-    }),
+    retrieve: async (id: string): Promise<Obj> => {
+      this.accountsLookedUp.push(id);
+      const says = this.accountSays.get(id);
+      if (this.down || says === "down") throw new Error("stripe is down");
+      // Stripe answers the same for a closed account and one that took back access.
+      if (says === "gone") throw Object.assign(new Error(`The provided key does not have access to account '${id}' (or that account does not exist).`), { code: "account_invalid", statusCode: 403 });
+      return {
+        id, charges_enabled: true, payouts_enabled: true, details_submitted: true,
+        capabilities: { card_payments: "active", transfers: "active" }, ...says,
+      };
+    },
+    create: async (params: Obj, options?: Obj): Promise<Obj> => {
+      if (this.down) throw new Error("stripe is down");
+      const again = this.accountsMade.find((a) => options?.idempotencyKey && a.options?.idempotencyKey === options.idempotencyKey);
+      if (again) return { id: again.id };
+      const id = `acct_${this.id("made")}`;
+      this.accountsMade.push({ id, params, options });
+      return { id };
+    },
+  };
+  accountLinks = {
+    create: async (p: Obj): Promise<Obj> => {
+      if (this.down) throw new Error("stripe is down");
+      this.onboarding.push(p.account);
+      return { url: `https://connect.example/${p.account}` };
+    },
   };
 
   client() {
     const self = this;
     return {
       accounts: self.accounts,
+      accountLinks: self.accountLinks,
       prices: {
         create: async (p: Obj, o: Obj) => {
           self.ask(o);

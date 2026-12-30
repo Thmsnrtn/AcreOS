@@ -961,6 +961,8 @@ export function registerBillingRoutes(app: Express): void {
   const connectLinkSchema = z.object({
     email: z.string().email().optional(),
     businessName: z.string().optional(),
+    /** The lender has seen the account they had before, and wants another one. */
+    differentAccount: z.boolean().optional(),
   });
 
   api.post("/api/stripe/connect/link", isAuthenticated, getOrCreateOrg, requirePermission("canManageBilling"), async (req, res) => {
@@ -994,6 +996,16 @@ export function registerBillingRoutes(app: Express): void {
         });
       }
 
+      // Founder decision 2026-12-30: the account they had before is offered
+      // first. A page opened before the disconnect doesn't know to ask.
+      if (!parsed.data.differentAccount && (await storage.getFormerStripeAccounts(org.id)).length > 0) {
+        return Errors.conflict(
+          res,
+          "You had a Stripe account connected before. Choose whether to reconnect it or connect a different one.",
+          { reason: "had_an_account_before" },
+        );
+      }
+
       const result = await stripeConnectService.createConnectedAccount(org.id, email, businessName);
 
       try {
@@ -1013,6 +1025,57 @@ export function registerBillingRoutes(app: Express): void {
       res.json(result);
     } catch (err: any) {
       logger.error("Stripe Connect link error", err instanceof Error ? err : undefined);
+      answerStripeConnectFailure(res, err);
+    }
+  });
+
+  // The Stripe accounts this organization had connected before, to offer back.
+  api.get("/api/stripe/connect/former", isAuthenticated, getOrCreateOrg, requirePermission("canManageBilling"), async (req, res) => {
+    try {
+      const { formerStripeAccountOffers } = await import("./services/stripeReconnect");
+      res.json({ accounts: await formerStripeAccountOffers(getOrganization(req).id) });
+    } catch (err) {
+      logger.error("Stripe Connect former accounts error", err instanceof Error ? err : undefined);
+      answerStripeConnectFailure(res, err);
+    }
+  });
+
+  // `formerAccount` names our own record of the account, looked up inside the
+  // caller's organization. A Stripe account id is never taken from the browser.
+  const reconnectSchema = z.object({ formerAccount: z.number().int().positive() }).strict();
+
+  api.post("/api/stripe/connect/reconnect", isAuthenticated, getOrCreateOrg, requirePermission("canManageBilling"), async (req, res) => {
+    try {
+      const parsed = reconnectSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const org = getOrganization(req);
+      const { reconnectStripeAccount } = await import("./services/stripeReconnect");
+      const result = await reconnectStripeAccount(org.id, parsed.data.formerAccount);
+      if (!result.ok) {
+        if (result.reason === "not_found") return Errors.notFound(res, "Stripe account");
+        if (result.reason === "unknown") return Errors.serviceUnavailable(res, result.message);
+        return Errors.conflict(res, result.message, { reason: result.reason });
+      }
+      if (result.changed) {
+        try {
+          await storage.createAuditLogEntry({
+            organizationId: org.id,
+            userId: req.user?.id?.toString() || null,
+            action: "update",
+            entityType: "stripe_connect_account",
+            entityId: org.id,
+            changes: { after: { stripeAccountId: result.accountId }, fields: ["reconnected"] },
+            ipAddress: req.ip || null,
+            userAgent: req.headers["user-agent"] || null,
+            metadata: { stripeAccountId: result.accountId, notesOnAutopay: result.autopay.on },
+          });
+        } catch (e) {
+          logger.warn("Stripe reconnect was not written to the audit log", { metadata: { organizationId: org.id, error: e instanceof Error ? e.message : String(e) } });
+        }
+      }
+      res.json({ last4: result.last4, autopay: result.autopay, needsInformation: result.needsInformation, onboardingUrl: result.onboardingUrl });
+    } catch (err) {
+      logger.error("Stripe Connect reconnect error", err instanceof Error ? err : undefined);
       answerStripeConnectFailure(res, err);
     }
   });

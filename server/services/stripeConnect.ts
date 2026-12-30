@@ -24,6 +24,7 @@
  * which move no money.
  */
 
+import { createHash } from "node:crypto";
 import Stripe from "stripe";
 import { storage } from "../storage";
 import { logger } from "../utils/logger";
@@ -36,6 +37,7 @@ import {
 import { clock } from "../utils/clock";
 import { StripeNotConfiguredError } from "./billing/billingRefusals";
 import type { PaymentLinksWithdrawn } from "./borrower/notePaymentLink";
+import { isResourceMissing } from "./borrower/cardCheckoutGuard";
 
 function isStripeConfigured(): boolean {
   return !!process.env.STRIPE_SECRET_KEY;
@@ -126,6 +128,41 @@ export interface StripeConnectStatus {
   };
 }
 
+type StripeAccountLookup =
+  | { found: "yes"; name: string | null; status: StripeConnectStatus }
+  /** It no longer exists, or it no longer lets us use it. Stripe gives one answer for both. */
+  | { found: "gone" }
+  | { found: "unknown" };
+
+function statusOf(account: Stripe.Account): StripeConnectStatus {
+  return {
+    isConnected: true,
+    accountId: account.id,
+    chargesEnabled: account.charges_enabled || false,
+    payoutsEnabled: account.payouts_enabled || false,
+    detailsSubmitted: account.details_submitted || false,
+    capabilities: {
+      cardPayments: account.capabilities?.card_payments,
+      transfers: account.capabilities?.transfers,
+      usBankAccountAchPayments: account.capabilities?.us_bank_account_ach_payments,
+    },
+    requirements: account.requirements ? {
+      currentlyDue: account.requirements.currently_due || [],
+      eventuallyDue: account.requirements.eventually_due || [],
+      pastDue: account.requirements.past_due || [],
+    } : undefined,
+    businessProfile: {
+      name: account.business_profile?.name || undefined,
+      url: account.business_profile?.url || undefined,
+    },
+  };
+}
+
+function isAccountGone(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  return (err as { code?: unknown }).code === "account_invalid" || isResourceMissing(err);
+}
+
 export class StripeConnectService {
   private static instance: StripeConnectService;
 
@@ -159,11 +196,22 @@ export class StripeConnectService {
     // customer's behalf (Standard holders manage their own), no `transfers`
     // (AcreOS never transfers to them — charges are direct), and no
     // hard-coded land-investing product description for every vertical.
-    const account = await stripe.accounts.create({
-      type: "standard",
-      email,
-      ...(businessName ? { business_profile: { name: businessName } } : {}),
-    });
+    //
+    // One account per connection: two clicks, or a retry after Stripe answered
+    // and we did not hear it, get the same one back. Connecting a different
+    // account after a disconnect counts one more, so it gets a new one. Only
+    // disconnected accounts count: the first click may have saved its account
+    // by the time the second one gets here.
+    const had = (await storage.getFormerStripeAccounts(organizationId)).length;
+    const asked = createHash("sha256").update(JSON.stringify([email, businessName ?? null])).digest("hex").slice(0, 16);
+    const account = await stripe.accounts.create(
+      {
+        type: "standard",
+        email,
+        ...(businessName ? { business_profile: { name: businessName } } : {}),
+      },
+      { idempotencyKey: `connect-account:${organizationId}:${had}:${asked}` },
+    );
 
     await this.saveConnectedAccount(organizationId, account.id);
 
@@ -203,29 +251,7 @@ export class StripeConnectService {
     }
     
     try {
-      const account = await stripe.accounts.retrieve(accountId);
-
-      return {
-        isConnected: true,
-        accountId: account.id,
-        chargesEnabled: account.charges_enabled || false,
-        payoutsEnabled: account.payouts_enabled || false,
-        detailsSubmitted: account.details_submitted || false,
-        capabilities: {
-          cardPayments: account.capabilities?.card_payments,
-          transfers: account.capabilities?.transfers,
-          usBankAccountAchPayments: account.capabilities?.us_bank_account_ach_payments,
-        },
-        requirements: account.requirements ? {
-          currentlyDue: account.requirements.currently_due || [],
-          eventuallyDue: account.requirements.eventually_due || [],
-          pastDue: account.requirements.past_due || [],
-        } : undefined,
-        businessProfile: {
-          name: account.business_profile?.name || undefined,
-          url: account.business_profile?.url || undefined,
-        },
-      };
+      return statusOf(await stripe.accounts.retrieve(accountId));
     } catch (error) {
       logger.error("Error retrieving Stripe account", error);
       return {
@@ -234,6 +260,32 @@ export class StripeConnectService {
         payoutsEnabled: false,
         detailsSubmitted: false,
       };
+    }
+  }
+
+  /**
+   * What Stripe says about one account, telling "it's gone" (closed, or it took
+   * back our access) from "we couldn't ask", which `getAccountStatus` does not.
+   */
+  async lookUpAccount(accountId: string): Promise<StripeAccountLookup> {
+    const stripe = getStripeClient();
+    if (!stripe) {
+      throw new StripeNotConfiguredError();
+    }
+    try {
+      const account = await stripe.accounts.retrieve(accountId);
+      if ("deleted" in account && account.deleted) return { found: "gone" };
+      return {
+        found: "yes",
+        name: account.settings?.dashboard?.display_name || account.business_profile?.name || null,
+        status: statusOf(account),
+      };
+    } catch (err) {
+      if (isAccountGone(err)) return { found: "gone" };
+      logger.warn("Stripe could not be asked about an account", {
+        metadata: { accountId, error: err instanceof Error ? err.message : String(err) },
+      });
+      return { found: "unknown" };
     }
   }
 
@@ -273,8 +325,9 @@ export class StripeConnectService {
     });
   }
 
-  async updateAccountStatus(organizationId: number, accountId: string): Promise<void> {
-    const status = await this.getAccountStatus(accountId);
+  /** `seen` is what Stripe has just said about it, when the caller already asked. */
+  async updateAccountStatus(organizationId: number, accountId: string, seen?: StripeConnectStatus): Promise<void> {
+    const status = seen ?? (await this.getAccountStatus(accountId));
     const integration = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
 
     if (integration) {

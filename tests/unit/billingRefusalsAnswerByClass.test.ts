@@ -92,6 +92,12 @@ vi.mock("../../server/services/stripeConnect", () => ({
     disconnectAccount: () => connectCall({ paymentLinksStillOn: 0, paymentLinksChecked: true }),
   },
 }));
+// 2026-12-30: an account the organization had before is offered back here.
+vi.mock("../../server/services/stripeReconnect", () => ({
+  formerStripeAccountOffers: () => connectCall([]),
+  reconnectStripeAccount: () =>
+    connectCall({ ok: true, accountId: "acct_1", last4: "ct_1", changed: true, autopay: { on: 0, dueNow: 0, staysOff: 0 }, needsInformation: false, onboardingUrl: null }),
+}));
 // 2026-12-28: the payment-link route makes links through this module.
 vi.mock("../../server/services/borrower/notePaymentLink", () => ({
   NotePaymentLinkRefused: class extends Error {},
@@ -150,7 +156,9 @@ async function call(key: string, params: Record<string, string> = {}, body: unkn
 }
 
 /** Every Stripe Connect route that called a throwing Connect service method. */
-const CONNECT_ROUTES: Array<{ key: string; params?: Record<string, string> }> = [
+const CONNECT_ROUTES: Array<{ key: string; params?: Record<string, string>; body?: unknown }> = [
+  { key: "GET /api/stripe/connect/former" },
+  { key: "POST /api/stripe/connect/reconnect", body: { formerAccount: 1 } },
   { key: "POST /api/stripe/connect/link" },
   { key: "GET /api/stripe/connect/status" },
   { key: "POST /api/stripe/connect/refresh" },
@@ -175,7 +183,7 @@ afterEach(() => {
 describe("Stripe Connect routes answer 'Stripe is not configured' by class", () => {
   it("every route is registered and succeeds when the service does (vacuity floor)", async () => {
     for (const r of CONNECT_ROUTES) {
-      const out = await call(r.key, r.params);
+      const out = await call(r.key, r.params, r.body);
       expect(out.status, r.key).toBe(200);
     }
   });
@@ -183,7 +191,7 @@ describe("Stripe Connect routes answer 'Stripe is not configured' by class", () 
   for (const r of CONNECT_ROUTES) {
     it(`${r.key}: StripeNotConfiguredError is a 503 with the fixed copy`, async () => {
       h.connectThrows = new StripeNotConfiguredError();
-      const out = await call(r.key, r.params);
+      const out = await call(r.key, r.params, r.body);
       expect(out.status).toBe(503);
       expect(out.body.error).toBe("SERVICE_UNAVAILABLE");
       expect(out.body.message).toBe(STRIPE_NOT_CONFIGURED_COPY);
@@ -191,7 +199,7 @@ describe("Stripe Connect routes answer 'Stripe is not configured' by class", () 
 
     it(`${r.key}: any other error saying "not configured" is a 500 that carries none of its text`, async () => {
       h.connectThrows = new Error(LEAK);
-      const out = await call(r.key, r.params);
+      const out = await call(r.key, r.params, r.body);
       expect(out.status).toBe(500);
       expect(JSON.stringify(out.body)).not.toContain("pg_internal_detail_7f3a");
       expect(JSON.stringify(out.body)).not.toContain("not configured");

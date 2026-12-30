@@ -3,16 +3,19 @@
  * have come apart: money Stripe took that could not be recorded, and autopay
  * that stopped because the account it was authorized for was disconnected.
  *
- * Each is one alert on Today, told ONCE. The alert spine's own window is an
+ * Each is one alert on Today, told ONCE (autopay stopping: once per disconnect). The alert spine's own window is an
  * hour, and a payment event can be redelivered for days while the autopay job
  * runs every hour, so the alert already on file is looked up first. A dismissed
  * one counts: the lender has seen it.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { notes, payments, rentPayments, systemAlerts } from "@shared/schema";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { achMandates } from "@shared/schema/ach-autopay";
 import { db } from "../db";
+import { storage } from "../storage";
 import { liveNote } from "../storage/liveNotes";
+import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
 import { raiseAlert } from "./alertSpine";
 
@@ -89,6 +92,54 @@ export async function tellLenderPaymentNotRecorded(input: UnrecordedStripePaymen
   }
 }
 
+export interface AutopayNoteOnStripe {
+  id: number;
+  nextPaymentDate: Date | null;
+  /** The Stripe account the borrower authorized. Autopay runs only while it is the one connected. */
+  accountId: string;
+}
+
+/** Every open note whose borrower has autopay on, with the Stripe account they authorized. */
+export async function autopayNotesOnStripe(organizationId: number): Promise<AutopayNoteOnStripe[]> {
+  const rows = await db
+    .selectDistinct({ id: notes.id, nextPaymentDate: notes.nextPaymentDate, accountId: achMandates.processorAccountId })
+    .from(notes)
+    .innerJoin(achMandates, and(eq(achMandates.noteId, notes.id), eq(achMandates.organizationId, notes.organizationId)))
+    .where(
+      and(
+        eq(notes.organizationId, organizationId),
+        eq(notes.status, "active"),
+        eq(notes.autoPayEnabled, true),
+        liveNote(),
+        eq(achMandates.status, "active"),
+      ),
+    )
+    .orderBy(notes.id);
+  return rows.flatMap((row) => (row.accountId ? [{ ...row, accountId: row.accountId }] : []));
+}
+
+const AUTOPAY_STOPPED = "autopay_stopped_stripe_disconnected";
+const aboutAccount = (organizationId: number, accountId: string) =>
+  and(
+    eq(systemAlerts.organizationId, organizationId),
+    eq(systemAlerts.type, AUTOPAY_STOPPED),
+    sql`${systemAlerts.metadata}->>'accountId' = ${accountId}`,
+  );
+
+/** The account is connected again: "Autopay stopped" is no longer true. Best effort: never throws. */
+export async function closeAutopayStoppedNotice(organizationId: number, accountId: string): Promise<void> {
+  try {
+    await db
+      .update(systemAlerts)
+      .set({ status: "resolved", resolvedAt: clock.now() })
+      .where(and(aboutAccount(organizationId, accountId), inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ])));
+  } catch (err) {
+    logger.error("[lenderStripeNotices] could not close the autopay-stopped notice", err instanceof Error ? err : undefined, {
+      metadata: { organizationId },
+    });
+  }
+}
+
 const NAMED_NOTES = 5;
 
 function nameNotes(ids: number[]): string {
@@ -107,23 +158,18 @@ function nameNotes(ids: number[]): string {
  */
 export async function tellLenderAutopayStopped(organizationId: number, accountId: string): Promise<void> {
   try {
-    const dedupeKey = `${organizationId}:${accountId}`;
-    if (await alreadyTold(organizationId, "autopay_stopped_stripe_disconnected", dedupeKey)) return;
-    const stopped = await db
-      .selectDistinct({ id: notes.id })
-      .from(notes)
-      .innerJoin(achMandates, and(eq(achMandates.noteId, notes.id), eq(achMandates.organizationId, notes.organizationId)))
-      .where(
-        and(
-          eq(notes.organizationId, organizationId),
-          eq(notes.status, "active"),
-          eq(notes.autoPayEnabled, true),
-          liveNote(),
-          eq(achMandates.status, "active"),
-          eq(achMandates.processorAccountId, accountId),
-        ),
-      )
-      .orderBy(notes.id);
+    // Connected again while the caller was looking.
+    if ((await storage.getOrganizationIntegration(organizationId, "stripe_connect"))?.credentials?.stripeConnectAccountId === accountId) return;
+    // Told once for each time it was disconnected, not once ever.
+    const since = (await storage.getFormerStripeAccounts(organizationId)).find((a) => a.accountId === accountId)?.disconnectedAt;
+    const [told] = await db
+      .select({ id: systemAlerts.id })
+      .from(systemAlerts)
+      .where(and(aboutAccount(organizationId, accountId), since && gte(systemAlerts.createdAt, since)))
+      .limit(1);
+    if (told) return;
+    const dedupeKey = `${organizationId}:${accountId}${since ? `:${since.getTime()}` : ""}`;
+    const stopped = (await autopayNotesOnStripe(organizationId)).filter((n) => n.accountId === accountId);
     if (stopped.length === 0) return;
     const noteIds = stopped.map((n) => n.id);
     await raiseAlert({
@@ -134,7 +180,7 @@ export async function tellLenderAutopayStopped(organizationId: number, accountId
       detail:
         `The Stripe account ${noteIds.length === 1 ? "this borrower" : "these borrowers"} authorized is no longer connected, so no new payment will be taken automatically on ${nameNotes(noteIds)}. ` +
         `A debit already sent to the bank still finishes and is recorded. ` +
-        `To start again, connect Stripe in Settings, then ask each borrower to authorize autopay again in the borrower portal. Until then, collect those payments another way.`,
+        `To start again, reconnect the same Stripe account in Settings, under Billing. If you connect a different one, each borrower has to authorize autopay again in the borrower portal. Until then, collect those payments another way and record them here.`,
       dedupeKey,
       citedReason: "A lender must know when payments they expect to be collected are not.",
       organizationId,
