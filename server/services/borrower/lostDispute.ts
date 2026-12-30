@@ -74,9 +74,8 @@ export async function bookLostDispute(input: { organizationId: number; paymentId
     ],
     alreadyReversedRefundIds: new Set([refundedId]),
   });
-  if (reversals.length === 0) {
-    return { outcome: "refused", code: "NOTHING_LEFT_TO_TAKE_OFF", message: "Refunds have already taken this whole payment off the book." };
-  }
+  const nothingLeft = { outcome: "refused", code: "NOTHING_LEFT_TO_TAKE_OFF", message: "Refunds have already taken this whole payment off the book." } as const;
+  if (reversals.length === 0) return nothingLeft;
 
   const { postServicedNoteCardRefundReversals } = await import("./portalPaymentPosting");
   await postServicedNoteCardRefundReversals({
@@ -89,6 +88,6 @@ export async function bookLostDispute(input: { organizationId: number; paymentId
 
   const after = (await read()) ?? found;
   const reversal = (await reversalsOnBook()).find((row) => row.transactionId === wanted);
-  if (!reversal) throw new Error(`Lost dispute ${original.disputeId} on payment ${paymentId} was not posted`);
+  if (!reversal) return nothingLeft; // refunds booked while this ran took the rest
   return { outcome: "reversed", reversal, noteId: original.noteId, noteStatus: after.noteStatus, balanceCents: centsFromDecimal(after.noteBalance), nextPaymentDate: after.nextPaymentDate };
 }

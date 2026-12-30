@@ -194,7 +194,8 @@ describe("get_product_facts answers from the enforcing constants", () => {
     expect(r.data.imports.rowsPerFile).toBe(CSV_IMPORT_MAX_ROWS_PER_FILE);
     const va = r.data.team.roles.find((x: any) => x.role === "va");
     expect(va.seesOnlyAssignedLeads).toBe(true);
-    expect(r.data.sending.textsPlanRequirement).toEqual(["pro", "scale"]);
+    // Every paid plan connects its own texting since 2026-12-30 (founder decision); Free does not.
+    expect(r.data.sending.textsPlanRequirement).toEqual(["starter", "pro", "scale"]);
   });
 });
 

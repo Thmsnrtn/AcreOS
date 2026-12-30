@@ -266,6 +266,28 @@ describe.runIf(realDbAvailable)("corrections on a carried note (real DB, real ro
       expect(rows.slice(2).map((r) => cents(r.amount))).toEqual([-20_000, -30_000]);
     });
 
+    it("a refund heard of late, or at the same moment, never takes the book past the payment", async () => {
+      const x = await disputed();
+      const [nov] = await ledger(x.id);
+      const paid = await state(x.id);
+      await lost(x.payment);
+      await refund(x.session, 20_000);
+      expect((await ledger(x.id)).slice(2).map((r) => cents(r.amount))).toEqual([-50_000]);
+      expect((await state(x.id)).balance).toBe(paid.balance + cents(nov.principalAmount));
+
+      for (let i = 0; i < 8; i++) {
+        const y = await disputed();
+        const [first] = await ledger(y.id);
+        const before = await state(y.id);
+        const [out] = await Promise.all([lost(y.payment), refund(y.session, 20_000)]);
+        expect(out.status, JSON.stringify(out.body)).toBe(200);
+        const back = (await ledger(y.id)).slice(2);
+        const total = (part: "amount" | "principalAmount" | "interestAmount") => back.reduce((sum, r) => sum + cents(r[part]), 0);
+        expect([total("amount"), total("principalAmount"), total("interestAmount")]).toEqual([-50_000, -cents(first.principalAmount), -cents(first.interestAmount)]);
+        expect((await state(y.id)).balance).toBe(before.balance + cents(first.principalAmount));
+      }
+    });
+
     it.each([
       ["open", { disputeStatus: "needs_response", disputeClosedAt: null }],
       ["won", { disputeStatus: "won" }],

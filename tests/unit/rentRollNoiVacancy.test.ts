@@ -54,7 +54,7 @@ const WALKED_UNITS: RollUnit[] = [
 ];
 
 function roll(units: RollUnit[], extra: { vacancyRate?: number } = {}) {
-  return { state: "TX", unitKind: "unit" as const, units, ...extra };
+  return { state: "TX", unitKind: "unit" as const, currentMonthRent: "owed" as const, units, ...extra };
 }
 
 describe("MF-DEF-1 — rent-roll NOI subtracts vacancy exactly once", () => {

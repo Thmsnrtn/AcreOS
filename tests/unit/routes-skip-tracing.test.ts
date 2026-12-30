@@ -210,12 +210,12 @@ const FCRA_BODY = {
   justification: "Locating debtor for collection of delinquent note",
 };
 
-function makeApp() {
+function makeApp(userId = USER_ID) {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => {
-    req.user = { id: USER_ID };
-    req.organization = { id: ORG_ID, name: "Test Org" };
+    req.user = { id: userId };
+    req.organization = { id: ORG_ID, name: "Test Org", ownerId: USER_ID };
     req.organizationId = ORG_ID;
     next();
   });
@@ -351,6 +351,17 @@ describe("GET /api/skip-tracing/stats", () => {
 });
 
 // ── POST /trace/:leadId ─────────────────────────────────────────────────────
+
+// Same scope as POST /api/skip-traces, which runs the same lookup (founder decision 2026-12-28).
+describe("someone whose role may not look people up", () => {
+  it.each(["trace/1", "batch"])("POST /api/skip-tracing/%s is refused before any charge or lookup", async (route) => {
+    LEADS = [lead(1)];
+    const res = await request(makeApp("someone-else")).post(`/api/skip-tracing/${route}`).send(FCRA_BODY);
+    expect(res.status).toBe(403);
+    expect([EVENTS, TRACES]).toEqual([[], []]);
+    expect(recordPurposeMock).not.toHaveBeenCalled();
+  });
+});
 
 describe("POST /api/skip-tracing/trace/:leadId", () => {
   it("D2e: writes ONE purpose-ledger row carrying the declared purpose and the debit, and hands its receipt to the vendor call", async () => {

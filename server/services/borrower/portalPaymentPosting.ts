@@ -35,7 +35,7 @@
  */
 
 import type Stripe from "stripe";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { achDebitAttempts, notes, payments, type Note, type Payment } from "@shared/schema";
 import { paymentApplications } from "@shared/schema/reg-z";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
@@ -1181,6 +1181,10 @@ export interface ServicedNoteCardRefundInput {
  * webhookHandlers.processBorrowerPaymentRefund (Q8 P1); the caller keeps
  * the session lookup, the org-mismatch refusal, the already-reversed
  * pre-check and the refund split (deriveRefundReversals).
+ *
+ * Refunds and a lost dispute can arrive in any order, or at once, so the note
+ * is locked before anything is written, and never more than what is left of
+ * the payment comes off the book.
  */
 export async function postServicedNoteCardRefundReversals(
   input: ServicedNoteCardRefundInput,
@@ -1189,7 +1193,50 @@ export async function postServicedNoteCardRefundReversals(
   const reasonFor = input.reasonFor ?? ((refundId: string) => `Refunded on the lender's Stripe account (refund ${refundId})`);
   const restored = await withTransaction(async (tx) => {
     let restored = 0;
-    for (const rev of reversals) {
+    const [locked] = await tx
+      .select()
+      .from(notes)
+      .where(and(eq(notes.id, original.noteId), eq(notes.organizationId, original.organizationId)))
+      .for('update');
+    const prefix = reversalTransactionIdFor('');
+    const left = {
+      amountCents: centsFromDecimal(original.amount),
+      principalCents: centsFromDecimal(original.principalAmount),
+      interestCents: centsFromDecimal(original.interestAmount),
+      feeCents: centsFromDecimal(original.feeAmount),
+      lateFeeCents: centsFromDecimal(original.lateFeeAmount),
+    };
+    const takeOff = (row: typeof left) => {
+      for (const part of Object.keys(left) as Array<keyof typeof left>) left[part] += row[part];
+    };
+    const onBook = await tx
+      .select()
+      .from(payments)
+      .where(and(eq(payments.organizationId, original.organizationId), eq(payments.noteId, original.noteId), like(payments.transactionId, `${prefix}%`)));
+    for (const row of onBook) {
+      if (!row.transactionId?.startsWith(prefix)) continue; // `_` in a Stripe id is a LIKE wildcard
+      takeOff({
+        amountCents: centsFromDecimal(row.amount),
+        principalCents: centsFromDecimal(row.principalAmount),
+        interestCents: centsFromDecimal(row.interestAmount),
+        feeCents: centsFromDecimal(row.feeAmount),
+        lateFeeCents: centsFromDecimal(row.lateFeeAmount),
+      });
+    }
+    for (const asked of reversals) {
+      if (left.amountCents <= 0) break;
+      // The last of the payment comes off as exactly what is left of each part.
+      const rev =
+        -asked.amountCents < left.amountCents
+          ? asked
+          : {
+              ...asked,
+              amountCents: -left.amountCents,
+              principalCents: -left.principalCents,
+              interestCents: -left.interestCents,
+              feeCents: -left.feeCents,
+              lateFeeCents: -left.lateFeeCents,
+            };
       const inserted = await tx
         .insert(payments)
         .values({
@@ -1225,6 +1272,7 @@ export async function postServicedNoteCardRefundReversals(
         .returning();
       if (inserted.length === 0) continue; // already posted by a redelivery
       restored += -rev.principalCents;
+      takeOff(rev);
 
       // The reversal's own application breakdown, in the SAME transaction
       // (D4): a reversal row is itself a 'completed' posting, so without a
@@ -1250,11 +1298,6 @@ export async function postServicedNoteCardRefundReversals(
     }
 
     if (restored !== 0) {
-      const [locked] = await tx
-        .select()
-        .from(notes)
-        .where(and(eq(notes.id, original.noteId), eq(notes.organizationId, original.organizationId)))
-        .for('update');
       if (locked) {
         const newBalance = Number(locked.currentBalance) + restored / 100;
         const updated = await tx

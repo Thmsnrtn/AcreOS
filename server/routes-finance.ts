@@ -53,6 +53,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { originatedNoteId } from "./utils/originatedNoteId";
 import { ActivationRefused } from "./services/notes/originationGate";
 import { liveNote } from "./storage/liveNotes";
 import { borrowerChangeRefusal, cancelNoticesToFormerBorrower, isLiveLead } from "./services/notes/borrowerChange";
@@ -1923,9 +1924,11 @@ export function registerFinanceRoutes(app: Express): void {
       // returns null and answers 404, which is also the right disclosure
       // posture — it does not reveal that the id exists elsewhere.
       const organizationId = getOrganizationId(req as AuthenticatedRequest);
-      if (!(await mayOpenRecord(organizationId, await leadViewerForRequest(req), { noteId: parseInt(routeParam(req.params.noteId)) }))) return Errors.notFound(res, "Note");
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
+      if (!(await mayOpenRecord(organizationId, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
       const snapshot = await ltvMonitorService.getLTVSnapshot(
-        parseInt(routeParam(req.params.noteId)),
+        noteId,
         organizationId,
       );
       if (!snapshot) return Errors.notFound(res, "Note");

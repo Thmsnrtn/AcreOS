@@ -21,6 +21,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { usePageMeta } from "@/hooks/use-document-title";
 import { SupportFeedbackButton } from "@/components/support-feedback-button";
 import { useSubProcessors } from "@/lib/sub-processors";
+import { TableScroll } from "@/components/ui/table";
 
 export default function SubProcessorsPage() {
   usePageMeta(
@@ -63,6 +64,7 @@ export default function SubProcessorsPage() {
 
         <Card ref={docRef as any}>
           <CardContent className="p-0">
+            <TableScroll>
             <table className="w-full text-sm">
               <thead className="bg-muted/40 border-b border-border">
                 <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -128,6 +130,7 @@ export default function SubProcessorsPage() {
                 )}
               </tbody>
             </table>
+            </TableScroll>
           </CardContent>
         </Card>
 

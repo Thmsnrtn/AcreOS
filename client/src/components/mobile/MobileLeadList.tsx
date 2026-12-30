@@ -306,7 +306,7 @@ export function MobileLeadList() {
 
   return (
     <div className="space-y-3" data-testid="mobile-lead-list">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
         <h1 className="acr-cc-greeting text-2xl" data-testid="text-page-title">Leads</h1>
         <Button
           variant="outline"

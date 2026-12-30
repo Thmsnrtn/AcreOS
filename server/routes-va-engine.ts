@@ -17,6 +17,7 @@ import * as vaManagement from "./services/vaManagement";
 import { clock } from "./utils/clock";
 import { OfferBatchUnavailableError, assertOfferBatchCreatable } from "./services/offerBatchGate";
 import { routeParam } from "./utils/routeParams";
+import { originatedNoteId } from "./utils/originatedNoteId";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import type { InsertAdPosting, InsertDdAssignment } from "@shared/schema";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
@@ -767,7 +768,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.get("/api/collection-enrollments/note/:noteId", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       // 2026-06-10 (T0-2 sweep): verify the note belongs to this org.
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
@@ -1229,7 +1231,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.get("/api/notes/:noteId/autopay", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const enrollment = await storage.getAutopayEnrollmentByNote(org.id, noteId);
       res.json(enrollment);
     } catch (error) {
@@ -1370,7 +1373,8 @@ export async function registerVAEngineRoutes(app: Express): Promise<void> {
   api.get("/api/notes/:noteId/delinquency", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const escalation = await storage.getDelinquencyEscalationByNote(org.id, noteId);
       res.json(escalation ? [escalation] : []);
     } catch (error) {

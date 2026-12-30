@@ -22,6 +22,7 @@
  *     monthlyOpExpenseEstimateCents?: number,
  *     vacancyRate?: number,
  *     unitKind?: "unit" | "pad" | "suite",   // default for rows that omit it
+ *     currentMonthRent?: "owed" | "already_paid",   // default "owed"
  *     units: [
  *       { unit: "1A", tenantFirst: "Maria", tenantLast: "Lopez",
  *         email?, phone?, rentCents: 140000, leaseEnd: "2026-08-31",
@@ -63,6 +64,8 @@ import { routeParam } from "./utils/routeParams";
 import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { IMPORTED_LEASE_NOTE, planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
+import { RENT_ROLL_LABEL_MAX, RENT_ROLL_MAX_ROWS } from "@shared/rental/unitInventory";
+import { clock } from "./utils/clock";
 
 /**
  * A lease date is a real calendar day (YYYY-MM-DD) or absent. A blank cell
@@ -88,7 +91,7 @@ const unitSchema = z.object({
   // waves it through and the building ends up with two 3Bs — both of which sit
   // in the occupancy denominator. Every write site trims through
   // `normalizeUnitLabel` (server/routes-rentals.ts).
-  unit: z.string().trim().min(1).max(64),
+  unit: z.string().trim().min(1).max(RENT_ROLL_LABEL_MAX),
   tenantFirst: z.string().optional(),
   tenantLast: z.string().optional(),
   email: z.string().email().optional().or(z.literal("")),
@@ -125,7 +128,14 @@ const rentRollSchema = z.object({
   vacancyRate: z.coerce.number().min(0).max(1).optional(),  // 0.05 = 5%
   /** Applies to every row that does not carry its own `kind`. */
   unitKind: z.enum(RENTAL_UNIT_KINDS).default("unit"),
-  units: z.array(unitSchema).min(1).max(200),
+  /**
+   * Whether the tenants still owe this month. A building changes hands mid-month
+   * after the seller collected it, and every tenant was then called late the next
+   * morning. `already_paid` keeps the month on each ledger as a voided charge, so
+   * nothing is owed, no job posts it, and one tenant's can be charged again.
+   */
+  currentMonthRent: z.enum(["owed", "already_paid"]).default("owed"),
+  units: z.array(unitSchema).min(1).max(RENT_ROLL_MAX_ROWS),
 });
 
 /**
@@ -191,6 +201,9 @@ function planCurrentMonthCharge(args: {
 export function leaseHasEnded(endDate: string | null | undefined, today: string): boolean {
   return !!endDate && endDate < today;
 }
+
+/** What the ledger says about a month the seller had already collected. */
+const PAID_BEFORE_IMPORT = "Already paid when this rent roll was imported.";
 
 /** Why a payload row produced no tenancy. Returned to the caller, never swallowed. */
 type SkippedRowReason = "unit_unresolved" | "no_tenant_identity";
@@ -346,6 +359,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         let createdLeases = 0;
         let existingLeases = 0;
         let createdCharges = 0;
+        let monthAlreadyPaidLeases = 0;
         let futureStartLeases = 0;
         let partialPeriodLeases = 0;
         let endedLeases = 0;
@@ -603,16 +617,25 @@ export function registerRentRollImportRoutes(app: Express): void {
             else if (planned.skip === "ended") endedLeases++;
           }
           if (seed) {
+            const alreadyPaid = parsed.data.currentMonthRent === "already_paid";
             await tx.insert(rentCharges).values({
               organizationId: orgId,
               leaseId: lease.id,
               chargedForMonth: seed.chargedForMonth,
               dueDate: seed.dueDate,
-              amountCents: seed.amountCents,
+              amountCents: alreadyPaid ? 0 : seed.amountCents,
               paidCents: 0,
-              balanceCents: seed.amountCents,
+              balanceCents: alreadyPaid ? 0 : seed.amountCents,
+              ...(alreadyPaid && {
+                voidedAt: clock.now(),
+                voidedBy: userId,
+                voidReason: PAID_BEFORE_IMPORT,
+                voidedAmountCents: seed.amountCents,
+                voidedLateFeeCents: 0,
+              }),
             }).onConflictDoNothing();
-            createdCharges++;
+            if (alreadyPaid) monthAlreadyPaidLeases++;
+            else createdCharges++;
           }
         }
 
@@ -623,6 +646,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           createdLeases,
           existingLeases,
           createdCharges,
+          monthAlreadyPaidLeases,
           futureStartLeases,
           partialPeriodLeases,
           endedLeases,
@@ -649,6 +673,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         createdLeases: summary.createdLeases,
         existingLeases: summary.existingLeases,
         createdCharges: summary.createdCharges,
+        monthAlreadyPaidLeases: summary.monthAlreadyPaidLeases,
         futureStartLeases: summary.futureStartLeases,
         partialPeriodLeases: summary.partialPeriodLeases,
         endedLeases: summary.endedLeases,

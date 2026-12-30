@@ -55,6 +55,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatDateTime } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
+import { TableScroll } from "@/components/ui/table";
 
 interface Blast {
   id: string;
@@ -154,7 +155,7 @@ export function BuyerBlastsPanel() {
 
   return (
     <>
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Send className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -272,6 +273,7 @@ function BlastDetail({ blastId }: { blastId: string }) {
         <div className="p-5">
           <h2 className="text-sm font-semibold mb-2">Recipients</h2>
           <Separator className="mb-3" />
+          <TableScroll>
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-muted-foreground">
@@ -301,6 +303,7 @@ function BlastDetail({ blastId }: { blastId: string }) {
               ))}
             </tbody>
           </table>
+          </TableScroll>
         </div>
       </Card>
 

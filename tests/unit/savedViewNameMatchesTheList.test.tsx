@@ -23,7 +23,7 @@ import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
-type Row = Pick<SavedView, "id" | "name" | "isDefault" | "isShared" | "createdBy" | "sortBy" | "sortOrder" | "filters">;
+type Row = Pick<SavedView, "id" | "name" | "isDefault" | "isShared" | "createdBy" | "sortBy" | "sortOrder" | "filters"> & { mayChange?: boolean };
 const view = (id: number, name: string, stage: string | null, over: Partial<Row> = {}): Row => ({
   id, name, isDefault: false, isShared: false, createdBy: "me", sortBy: null, sortOrder: "desc",
   filters: stage ? [{ field: "stage", operator: "equals", value: stage }] : null, ...over,
@@ -83,6 +83,18 @@ afterEach(async () => {
 });
 
 describe("saved views on a list", () => {
+  it.each([[true, true], [false, false]])("the server says they may change it: %s. Delete is offered: %s", async (mayChange, offered) => {
+    views = [view(1, "Hot leads", "hot", { isShared: true, createdBy: "ana", mayChange })];
+    localStorage.setItem("savedView:lead", "1");
+    await open();
+    const actions = container.querySelector('[data-testid="button-view-actions"]')!;
+    await act(async () => {
+      actions.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(document.querySelector('[data-testid="button-set-default-view"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="button-delete-view"]') !== null).toBe(offered);
+  });
+
   it("a view remembered from last time is not named over an unfiltered list", async () => {
     views = [view(1, "Hot leads", "hot")];
     localStorage.setItem("savedView:lead", "1");

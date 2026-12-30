@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
+import { TableScroll } from "@/components/ui/table";
 
 interface PreviewContractor {
   id: string;
@@ -223,6 +224,7 @@ export default function Contractor1099NecPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
+              <TableScroll>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -251,6 +253,7 @@ export default function Contractor1099NecPage() {
                   ))}
                 </tbody>
               </table>
+              </TableScroll>
             </CardContent>
           </Card>
         </>
