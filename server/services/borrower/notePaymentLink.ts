@@ -10,8 +10,8 @@
  * Every call here is on the lender's own Stripe account.
  */
 import type Stripe from "stripe";
-import { and, eq } from "drizzle-orm";
-import { payments, type Note } from "@shared/schema";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { notes, payments, type Note } from "@shared/schema";
 import { formatCents } from "@shared/finance/cents";
 import { db } from "../../db";
 import { storage } from "../../storage";
@@ -336,15 +336,16 @@ export async function closeLinkForAutopay(input: {
 /**
  * Turn off the note's link after a payment is recorded or its terms change.
  * Runs after the ledger is saved and never throws. When Stripe cannot be asked
- * the note keeps naming the link, so the next one made turns it off.
+ * the note keeps naming the link, so the next one made turns it off. False
+ * means the link may still be on. `madeOn` names an account just disconnected.
  */
-export async function withdrawNotePaymentLink(note: Pick<Note, "id" | "organizationId" | "paymentLinkId">): Promise<void> {
+export async function withdrawNotePaymentLink(note: Pick<Note, "id" | "organizationId" | "paymentLinkId">, madeOn?: string): Promise<boolean> {
   const { id: noteId, organizationId, paymentLinkId: held } = note;
-  if (!held) return;
+  if (!held) return true;
   try {
-    if (defaultCustomerMoneyRoutingDeps.isSimulated()) return;
-    const accountId = await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(organizationId);
-    if (!accountId) return;
+    if (defaultCustomerMoneyRoutingDeps.isSimulated()) return true;
+    const accountId = madeOn ?? (await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(organizationId));
+    if (!accountId) return false;
     const { getUncachableStripeClient } = await import("../../stripeClient");
     try {
       await turnOff(await getUncachableStripeClient(), held, { accountId });
@@ -352,9 +353,32 @@ export async function withdrawNotePaymentLink(note: Pick<Note, "id" | "organizat
       if (!isResourceMissing(err)) throw err;
     }
     await movePaymentLinkSlot(noteId, organizationId, held, null);
+    return true;
   } catch (err) {
     logger.warn("[notePaymentLink] could not turn off a note's payment link", {
       metadata: { organizationId, noteId, error: err instanceof Error ? err.message : String(err) },
     });
+    return false;
   }
+}
+
+const AT_ONCE = 10;
+
+/**
+ * Turn off every link this lender has out on an account they disconnected. A
+ * borrower keeps the link we sent, so it would go on taking cards there.
+ * Answers how many may still be on.
+ */
+export async function withdrawPaymentLinksOn(organizationId: number, accountId: string): Promise<number> {
+  const out = await db
+    .select({ id: notes.id, organizationId: notes.organizationId, paymentLinkId: notes.paymentLinkId })
+    .from(notes)
+    .where(and(eq(notes.organizationId, organizationId), isNotNull(notes.paymentLinkId)))
+    .orderBy(notes.id);
+  let stillOn = 0;
+  for (let i = 0; i < out.length; i += AT_ONCE) {
+    const done = await Promise.all(out.slice(i, i + AT_ONCE).map((note) => withdrawNotePaymentLink(note, accountId)));
+    stillOn += done.filter((off) => !off).length;
+  }
+  return stillOn;
 }
